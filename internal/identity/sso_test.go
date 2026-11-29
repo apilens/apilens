@@ -604,17 +604,3 @@ func TestEmailStartSSORequired(t *testing.T) {
 		t.Fatalf("other domain: %d %s", resp.Code, resp.Body)
 	}
 }
-
-func TestOAuthCallbackSSORequired(t *testing.T) {
-	h := newCallbackHarness(t)
-	h.o.signIn.SSO = NewSSOEnforcement(fakeSSOLookup{"acme.example.com": {Slug: "acme", Enforce: true}}, "https://id.example.com")
-	f := beginOAuth(t, h.api, "google", "")
-	h.idp.Grant("g-code", googleGrant(f, "google-sub-1", "ada@acme.example.com"))
-	wantSignInError(t, h.callback(t, "google", url.Values{"code": {"g-code"}, "state": {f.state}}), "sso_required")
-	if len(h.users.seen) != 0 || len(h.sessions.metas) != 0 {
-		t.Fatalf("signed in: users %v sessions %d", h.users.seen, len(h.sessions.metas))
-	}
-	if ev := h.lastEvent(t); ev.Kind != audit.LoginFailed || ev.Meta["code"] != "sso_required" {
-		t.Fatalf("audit = %+v", ev)
-	}
-}

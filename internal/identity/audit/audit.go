@@ -55,6 +55,9 @@ const (
 	RecoveryRequested    Kind = "recovery.requested"
 	RecoveryConfirmed    Kind = "recovery.confirmed"
 	RecoveryCancelled    Kind = "recovery.cancelled"
+	// Google and GitHub sign-in is gone, so nothing writes these two any
+	// more. They stay so events already in the log still have a kind the
+	// catalogue knows and the account activity list can name.
 	OAuthLinked          Kind = "oauth.linked"
 	OAuthUnlinked        Kind = "oauth.unlinked"
 	OrgCreated           Kind = "org.created"

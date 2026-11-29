@@ -16,8 +16,6 @@ import (
 type AuthProviders struct {
 	Email    bool `json:"email" doc:"Email code / magic link sign-in. Always enabled."`
 	Passkeys bool `json:"passkeys" doc:"Passkey (WebAuthn) sign-in. Always enabled."`
-	Google   bool `json:"google" doc:"Sign in with Google (identity.oauth.google is configured)."`
-	GitHub   bool `json:"github" doc:"Sign in with GitHub (identity.oauth.github is configured)."`
 	SSO      bool `json:"sso" doc:"Enterprise SSO (SAML/OIDC) is available."`
 }
 
@@ -27,15 +25,9 @@ type ProvidersOutput struct {
 }
 
 // ProvidersFor derives the enabled sign-in methods from cfg. Email and
-// passkeys are built in; Google and GitHub follow their client IDs. SSO is
-// set per request by RegisterProviders.
-func ProvidersFor(cfg config.IdentityConfig) AuthProviders {
-	return AuthProviders{
-		Email:    true,
-		Passkeys: true,
-		Google:   cfg.OAuth.Google.Enabled(),
-		GitHub:   cfg.OAuth.GitHub.Enabled(),
-	}
+// passkeys are built in. SSO is set per request by RegisterProviders.
+func ProvidersFor(config.IdentityConfig) AuthProviders {
+	return AuthProviders{Email: true, Passkeys: true}
 }
 
 // SSOAvailability reports whether any organization signs in with SSO;
