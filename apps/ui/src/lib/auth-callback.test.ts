@@ -56,7 +56,7 @@ function handle(req: IncomingMessage, res: ServerResponse) {
 }
 
 let GET: (req: NextRequest) => Promise<Response>;
-let oauth: typeof import("./oauth");
+let oauth: typeof import("./auth-callback");
 let session: typeof import("./session");
 let routes: typeof import("./auth-routes");
 
@@ -68,7 +68,7 @@ beforeAll(async () => {
   process.env.APILENS_PUBLIC_API_URL = `${PUBLIC_API_URL}/`;
   process.env.SESSION_SECRET = "z".repeat(48);
   process.env.APILENS_PUBLIC_URL = PUBLIC_URL;
-  oauth = await import("./oauth");
+  oauth = await import("./auth-callback");
   session = await import("./session");
   routes = await import("./auth-routes");
   GET = (await import("@/app/auth/callback/route")).GET;
@@ -101,35 +101,6 @@ async function callback(query: Record<string, string>, cookies: Record<string, s
 function cookieValue(setCookies: string[], name: string): string | undefined {
   return setCookies.find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1).split(";")[0];
 }
-
-describe("oauthStartUrl / oauthStartLinks", () => {
-  it("points at identity's start endpoint with next, intent and remember", () => {
-    const url = new URL(oauth.oauthStartUrl("https://api.example.com/", "github", { next: "/acme/requests?range=7d" }));
-    expect(url.origin + url.pathname).toBe("https://api.example.com/api/v1/auth/oauth/github/start");
-    expect(Object.fromEntries(url.searchParams)).toEqual({ next: "/acme/requests?range=7d", intent: "login", remember: "true" });
-  });
-
-  it("carries an unticked keep-me-signed-in as remember=false", () => {
-    const url = new URL(oauth.oauthStartUrl("https://api.example.com", "google", { remember: false }));
-    expect(url.searchParams.get("remember")).toBe("false");
-  });
-
-  it.each(["//evil.example", "/\\evil.example", "https://evil.example/x", "javascript:alert(1)", "evil", `/${"a".repeat(600)}`])(
-    "drops an off-origin next (%s)",
-    (next) => {
-      const url = new URL(oauth.oauthStartUrl("https://api.example.com", "google", { next }));
-      expect(url.searchParams.has("next")).toBe(false);
-      expect(url.host).toBe("api.example.com");
-    },
-  );
-
-  it("builds links only for the enabled providers, on APILENS_PUBLIC_API_URL", () => {
-    expect(oauth.oauthStartLinks({ google: false, github: false, sso: true }, "/x")).toEqual({});
-    const links = oauth.oauthStartLinks({ google: true, github: false, sso: false }, "/x");
-    expect(Object.keys(links)).toEqual(["google"]);
-    expect(links.google).toBe(`${PUBLIC_API_URL}/api/v1/auth/oauth/google/start?next=%2Fx&intent=login&remember=true`);
-  });
-});
 
 describe("GET /auth/callback", () => {
   it("success: redeems the code, seals the session and redirects to next", async () => {

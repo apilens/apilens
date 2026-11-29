@@ -1,11 +1,9 @@
-// Social sign-in (Google, GitHub) from the UI's side (#317).
+// The `/auth/callback` handoff, from the UI's side. Organization SSO is the only flow that uses
+// it now that Google and GitHub are gone (#317 removed them).
 //
-// 1. The sign-in and sign-up pages (Server Components) render the buttons as plain links to
-//    identity's `GET {APILENS_PUBLIC_API_URL}/api/v1/auth/oauth/{provider}/start?next=…&intent=…`
-//    ({@link oauthStartLinks}). Built on the server so the URL is right for each environment.
-// 2. Identity sends the browser to the provider and, after its callback, back to
-//    `/auth/callback?code=…` with a one-time handoff code (or to `/sign-in?error=<code>`).
-// 3. The `/auth/callback` Route Handler runs {@link exchangeHandoff}: it redeems the code at
+// 1. Identity sends the browser to the organization's identity provider and, after its callback,
+//    back to `/auth/callback?code=…` with a one-time handoff code (or to `/sign-in?error=<code>`).
+// 2. The `/auth/callback` Route Handler runs {@link exchangeHandoff}: it redeems the code at
 //    identity (`POST /auth/handoff`) on the server, seals the session cookie and redirects to the
 //    sign-in's `next` (identity points a new user at onboarding), or parks the 2FA challenge in the
 //    pre-auth cookie and goes to the two-factor step. Tokens never appear in a URL or a body.
@@ -27,7 +25,6 @@ import {
 import { SECOND_FACTOR_PENDING } from "./last-signin";
 import { safeNext } from "./safe-next";
 import { SESSION_COOKIE_NAME, open } from "./session";
-import type { OAuthLinks, OAuthProvider, SignInMethods } from "./sign-in-methods";
 import { redirectTo } from "@/lib/redirect";
 
 /** The page identity redirects to with the handoff code. */
@@ -45,29 +42,6 @@ const DEAD_CODE = "invalid_token";
 
 /** What a failed redirect to `/sign-in` says when identity's code cannot be used (as identity's callback does). */
 const FALLBACK_ERROR = "internal_error";
-
-/**
- * `GET {apiBase}/api/v1/auth/oauth/{provider}/start?…`: where a provider button navigates.
- * `next` is dropped unless it is a same-origin path (identity checks it again).
- */
-export function oauthStartUrl(apiBase: string, provider: OAuthProvider, opts: { next?: string; remember?: boolean } = {}): string {
-  const q = new URLSearchParams();
-  const next = safeNext(opts.next, "");
-  if (next) q.set("next", next);
-  q.set("intent", "login");
-  q.set("remember", String(opts.remember ?? true));
-  return `${apiBase.replace(/\/+$/, "")}/api/v1/auth/oauth/${provider}/start?${q}`;
-}
-
-/** The start links for the enabled providers, on this environment's public API URL. */
-export function oauthStartLinks(methods: SignInMethods, next?: string, apiBase?: string): OAuthLinks {
-  const links: OAuthLinks = {};
-  const providers = (["google", "github"] as const).filter((p) => methods[p]);
-  if (providers.length === 0) return links;
-  const base = apiBase ?? env().publicApiUrl;
-  for (const p of providers) links[p] = oauthStartUrl(base, p, { next });
-  return links;
-}
 
 /** `/sign-in?error=<code>`, with an unusable code replaced by a generic one. */
 export function signInErrorPath(code: string | null | undefined): string {

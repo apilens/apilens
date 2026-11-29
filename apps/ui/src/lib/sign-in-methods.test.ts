@@ -12,16 +12,20 @@ vi.mock("./identity", async (orig) => ({
 
 describe("toSignInMethods", () => {
   it("keeps only the optional methods", () => {
-    expect(toSignInMethods({ email: true, passkeys: true, google: true, github: false, sso: true })).toEqual({
-      google: true,
-      github: false,
-      sso: true,
-    });
+    expect(toSignInMethods({ email: true, passkeys: true, sso: true })).toEqual({ sso: true });
   });
 
   it("treats missing or non-boolean flags as off", () => {
     expect(toSignInMethods(null)).toEqual(EMAIL_ONLY);
-    expect(toSignInMethods({ google: "yes" as unknown as boolean })).toEqual(EMAIL_ONLY);
+    expect(toSignInMethods({ sso: "yes" as unknown as boolean })).toEqual(EMAIL_ONLY);
+  });
+
+  // A deployment that somehow still answers with the removed providers must not grow a method
+  // out of them: the shape carries SSO and nothing else.
+  it("ignores google and github however they are reported", () => {
+    const legacy = { email: true, passkeys: true, google: true, github: true, sso: false } as Record<string, boolean>;
+    expect(toSignInMethods(legacy)).toEqual({ sso: false });
+    expect(altMethods(toSignInMethods(legacy), { email: true })).toEqual(["email"]);
   });
 });
 
@@ -31,14 +35,9 @@ describe("altMethods", () => {
     expect(altMethods(EMAIL_ONLY, { email: false })).toEqual([]);
   });
 
-  it("never offers Google or GitHub, however the deployment reports them", () => {
-    expect(altMethods({ google: true, github: true, sso: false }, { email: true })).toEqual(["email"]);
-    expect(altMethods({ google: true, github: true, sso: false }, { email: false })).toEqual([]);
-  });
-
   it("offers SSO when the deployment has it", () => {
-    expect(altMethods({ google: false, github: false, sso: true }, { email: true })).toEqual(["email", "sso"]);
-    expect(altMethods({ google: true, github: true, sso: true }, { email: false })).toEqual(["sso"]);
+    expect(altMethods({ sso: true }, { email: true })).toEqual(["email", "sso"]);
+    expect(altMethods({ sso: true }, { email: false })).toEqual(["sso"]);
   });
 });
 
@@ -50,9 +49,9 @@ describe("signInMethods (server loader)", () => {
   });
 
   it("maps the providers response and forwards the request context", async () => {
-    providers.mockResolvedValue({ email: true, passkeys: true, google: false, github: true, sso: false });
+    providers.mockResolvedValue({ email: true, passkeys: true, sso: true });
     const { signInMethods } = await import("./sign-in-providers");
-    await expect(signInMethods()).resolves.toEqual({ google: false, github: true, sso: false });
+    await expect(signInMethods()).resolves.toEqual({ sso: true });
     expect(providers).toHaveBeenCalledWith(expect.objectContaining({ requestId: "req-312", userAgent: "vitest" }));
   });
 
