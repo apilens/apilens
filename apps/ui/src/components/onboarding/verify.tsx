@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_RETRY_AFTER, NETWORK_MESSAGE, errorMessage, startEmail } from "@/lib/email-start";
@@ -20,7 +21,7 @@ import { REMEMBER_PARAM, rememberFromParam } from "@/lib/keep-signed-in";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
 import { KeepSignedIn } from "./keep-signed-in";
-import { BackNext, ObIcon, ObShell } from "./ob";
+import { ObIcon, ObShell } from "./ob";
 
 type Problem =
   | { kind: "invalid_code"; left: number }
@@ -200,7 +201,6 @@ export function Verify() {
   })();
   const offerResend = problem?.kind === "code_expired" || problem?.kind === "too_many_attempts";
 
-  const mail = (host: string) => `https://${host}`;
   const cell = (i: number) => (
     <span key={i} className={i === code.length && !locked ? "cur" : undefined} aria-hidden="true">
       {code[i] ?? ""}
@@ -224,16 +224,13 @@ export function Verify() {
           Enter the 6-digit code we sent to <b>{email}</b>.
         </>
       }
-      footer={<BackNext back={signin ? "/sign-in" : "/sign-up"} nextLabel="Verify" disabled={!ready} loading={sending} onNext={() => verify()} />}
     >
       <div
         className={`ob-code6${shake ? " is-shake" : ""}${locked ? " is-locked" : ""}`}
         onClick={() => input.current?.focus()}
         onAnimationEnd={() => setShake(false)}
       >
-        {[0, 1, 2].map(cell)}
-        <span className="gap" aria-hidden="true" />
-        {[3, 4, 5].map(cell)}
+        {[0, 1, 2, 3, 4, 5].map(cell)}
         <input
           ref={input}
           value={code}
@@ -287,34 +284,42 @@ export function Verify() {
         ) : (
           <div className="ob-note">
             <ObIcon name="info" />
-            <span>Paste the whole code, or open the link in the email.</span>
+            <span>The code lasts 10 minutes. Paste it and it fills every box.</span>
           </div>
         )}
       </div>
       <KeepSignedIn checked={remember} onChange={setRemember} disabled={sending} />
-      <div className="ob-actions">
-        <a className="ah-btn ah-btn--secondary ah-btn--sm" href={mail("mail.google.com")} target="_blank" rel="noreferrer">
-          <ObIcon name="out" />
-          Open Gmail
-        </a>
-        <a className="ah-btn ah-btn--secondary ah-btn--sm" href={mail("outlook.live.com")} target="_blank" rel="noreferrer">
-          <ObIcon name="out" />
-          Open Outlook
-        </a>
+      <div className="vf-go">
         <button
           type="button"
-          className={`ah-btn ah-btn--ghost ah-btn--sm${left > 0 ? " is-disabled" : ""}${resending ? " is-loading" : ""}`}
-          onClick={resend}
-          disabled={left > 0 || resending}
-          aria-busy={resending || undefined}
+          className={`ah-btn ah-btn--primary au-btn-full${!ready ? " is-disabled" : ""}${sending ? " is-loading" : ""}`}
+          onClick={() => verify()}
+          disabled={!ready}
+          aria-busy={sending || undefined}
         >
-          <ObIcon name="redo" />
-          {left > 0 ? `Resend in ${countdown(left)}` : "Resend code"}
+          Continue
         </button>
+        <div className="vf-row">
+          <span className="vf-ask">
+            Didn&rsquo;t get it?{" "}
+            <button
+              type="button"
+              className="cp-link"
+              onClick={resend}
+              disabled={left > 0 || resending}
+              aria-busy={resending || undefined}
+            >
+              {left > 0 ? `Resend in ${countdown(left)}` : "Resend code"}
+            </button>
+          </span>
+          <Link className="cp-link" href={signin ? "/sign-in" : "/sign-up"}>
+            Use another email
+          </Link>
+        </div>
         {passkeys ? (
           <button
             type="button"
-            className={`ah-btn ah-btn--ghost ah-btn--sm${passkeyBusy ? " is-loading" : ""}`}
+            className={`cp-link vf-pk${passkeyBusy ? " is-loading" : ""}`}
             onClick={passkey}
             disabled={passkeyBusy || sending}
             aria-busy={passkeyBusy || undefined}
