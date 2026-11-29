@@ -17,7 +17,7 @@ import {
   twoFactorErrorMessage,
   wrongTwoFactorMessage,
 } from "@/lib/two-factor";
-import { BackNext, ObIcon, ObShell } from "./ob";
+import { ObIcon, ObShell } from "./ob";
 
 type Mode = "totp" | "backup";
 
@@ -132,7 +132,6 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           <>Enter the 6-digit code from your authenticator app.</>
         )
       }
-      footer={<BackNext back="/sign-in" nextLabel="Verify" disabled={!ready} loading={sending} onNext={() => submit()} />}
     >
       {usingBackup ? (
         <form
@@ -171,9 +170,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
         </form>
       ) : (
         <div className={`ob-code6${shake ? " is-shake" : ""}`} onClick={() => totpInput.current?.focus()} onAnimationEnd={() => setShake(false)}>
-          {[0, 1, 2].map(cell)}
-          <span className="gap" aria-hidden="true" />
-          {[3, 4, 5].map(cell)}
+          {[0, 1, 2, 3, 4, 5].map(cell)}
           <input
             ref={totpInput}
             value={code}
@@ -220,14 +217,28 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           </div>
         )}
       </div>
-      <div className="ob-actions">
-        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={toggle} disabled={sending}>
-          <ObIcon name={usingBackup ? "code" : "lock"} />
-          {usingBackup ? "Use your authenticator app" : "Use a backup code"}
+      <div className="au-go">
+        <button
+          type="button"
+          className={`ah-btn ah-btn--primary au-btn-full${!ready ? " is-disabled" : ""}${sending ? " is-loading" : ""}`}
+          onClick={() => submit()}
+          disabled={!ready}
+          aria-busy={sending || undefined}
+        >
+          Verify
         </button>
-        <Link className="ah-btn ah-btn--ghost ah-btn--sm" href={RECOVERY_PATH}>
-          <ObIcon name="help" />
-          Lost your device?
+        <div className="au-row">
+          <button type="button" className="cp-link" onClick={toggle} disabled={sending}>
+            {usingBackup ? "Use your authenticator app" : "Use a backup code"}
+          </button>
+          <Link className="cp-link" href={RECOVERY_PATH}>
+            Lost your device?
+          </Link>
+        </div>
+        {/* Abandoning the second factor has to stay possible. */}
+        <Link className="cp-link au-pk" href="/sign-in">
+          <ObIcon name="back" />
+          Back to sign-in
         </Link>
       </div>
     </ObShell>

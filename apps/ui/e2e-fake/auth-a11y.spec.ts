@@ -187,7 +187,7 @@ test("reduced motion stills the code-box cursor and the loading ring", async ({ 
     await open(page, `/verify?${new URLSearchParams({ email: EMAIL, flow: "signin" })}`, "Check your inbox");
     const names = await page.evaluate(() => {
       const cursor = document.querySelector(".ob-code6 span.cur");
-      const button = document.querySelector<HTMLElement>(".vf-go .ah-btn");
+      const button = document.querySelector<HTMLElement>(".au-go .ah-btn");
       button?.classList.add("is-loading");
       return {
         cursor: cursor ? getComputedStyle(cursor, "::after").animationName : "missing",

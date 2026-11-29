@@ -393,14 +393,14 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 /* Every way in that is not the email code, as one stack of identical buttons: the column used to
    carry a passkey button, a rule, the email block, then a second rule and a provider grid. */
 .au-provs { display: grid; gap: 8px; }
-.vf-go { margin: 28px 0 8px; display: grid; gap: 16px; justify-items: start; }
-.vf-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; font: 400 12px/18px var(--font-sans); }
-.vf-ask { color: var(--ink-muted); }
+.au-go { margin: 28px 0 8px; display: grid; gap: 16px; justify-items: start; }
+.au-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; font: 400 12px/18px var(--font-sans); }
+.au-ask { color: var(--ink-muted); }
 /* While it counts down it is still a button (so the control keeps its name), but it must not
    look like something worth pressing. */
-.vf-ask button.cp-link:disabled { color: var(--ink-muted); opacity: 1; }
-.vf-pk { display: inline-flex; align-items: center; gap: 6px; }
-.vf-pk .ob-ic { width: 14px; height: 14px; }
+.au-ask button.cp-link:disabled { color: var(--ink-muted); opacity: 1; }
+.au-pk { display: inline-flex; align-items: center; gap: 6px; }
+.au-pk .ob-ic { width: 14px; height: 14px; }
 .ob-or { display: flex; align-items: center; gap: 12px; margin: 22px 0; font: 400 12px/1 var(--font-sans); color: var(--ink-muted); }
 .ob-or::before, .ob-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 /* Six equal cells at the approved size: 70px tall boxes with a 30px glyph read as a keypad, not
@@ -409,9 +409,6 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-code6 span { width: 46px; height: 54px; border-radius: var(--radius-card); border: 1px solid var(--border-strong); background: var(--bg); display: grid; place-items: center; font: 500 20px/1 var(--font-mono); color: var(--ink); }
 .ob-code6 span.cur { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .ob-code6 span.cur::after { content: ""; width: 2px; height: 22px; background: var(--accent-ink); }
-.ob-foot { margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 18px 0 26px; border-top: 1px solid var(--border); }
-.ob-foot .sp { flex: 1; }
-.ob-foot .k { display: inline-flex; gap: 6px; align-items: center; font: 400 12px/1 var(--font-sans); color: var(--ink-muted); }
 .ob-check { display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: start; padding: 14px 16px; }
 .ob-check + .ob-check { border-top: 1px solid var(--border); }
 .ob-check .st { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; }
@@ -493,7 +490,6 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-opt.slim { grid-template-columns: 32px 1fr auto; padding: 10px 12px; }
 .ob-opt.slim .ti { width: 32px; height: 32px; }
 .ob-row.slim { padding: 10px 14px; } .ob-row.slim b { font-size: 13.5px; }
-.ob-foot { padding: 20px 0 28px; }
 .ob-pv { justify-content: center; align-items: center; padding: 32px 48px; }
 .ob-stage { width: 100%; max-width: 508px; display: flex; flex-direction: column; gap: 14px; }
 .ob-win { height: 500px; }
@@ -729,7 +725,6 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-ftop .ob-tr { width: auto; }
 .ob-fbody { flex: 1; min-height: 0; display: flex; align-items: center; }
 .ob-fbody .ob-col { margin: 0 auto; }
-.ob-fp .ob-foot { border-top: 1px solid var(--border); }
 .ob-fp > .ob-col { margin: 0 auto; }
 /* invite list */
 .ob-inv { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); }
@@ -820,7 +815,6 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-row { border-radius: 10px; padding: 10px 14px; }
 .ob-dd { height: 32px; border-radius: 7px; }
 .ob-inv .add .ob-in, .ob-inv .add .ob-dd, .ob-inv .add .ah-btn { height: 36px; }
-.ob-foot { padding: 18px 0 26px; }
 .ob-or { margin: 18px 0; }
 .ob-code .hd { height: 36px; }
 .ob-code6 { gap: 8px; }

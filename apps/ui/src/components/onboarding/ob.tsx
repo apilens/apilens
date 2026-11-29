@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/logo";
 import { LINKS, extLink } from "@/lib/links";
@@ -51,7 +50,6 @@ export interface ObProps {
   title: string;
   lead: ReactNode;
   children: ReactNode;
-  footer?: ReactNode;
   below?: ReactNode;
 }
 
@@ -60,7 +58,7 @@ export interface ObProps {
  * comes first in the DOM (the grid puts the panel back on the left), so keyboard and screen-reader
  * order reach the form and its `h1` before the brand panel's `h2` and footer links.
  */
-export function ObShell({ eyebrow, headline, body, receipt, badge, title, lead, children, footer, below }: ObProps) {
+export function ObShell({ eyebrow, headline, body, receipt, badge, title, lead, children, below }: ObProps) {
   return (
     <div className="ah ob2">
       <main className="ob-fp">
@@ -88,11 +86,6 @@ export function ObShell({ eyebrow, headline, body, receipt, badge, title, lead, 
             {children}
           </div>
         </div>
-        {footer ? (
-          <div className="ob-col" style={{ width: "100%" }}>
-            {footer}
-          </div>
-        ) : null}
         {below ? (
           <div className="ob-col" style={{ width: "100%" }}>
             <p className="ob-p ob-below">{below}</p>
@@ -124,32 +117,6 @@ export function ObShell({ eyebrow, headline, body, receipt, badge, title, lead, 
           <a {...extLink(LINKS.status)}>Status</a>
         </div>
       </aside>
-    </div>
-  );
-}
-
-export function BackNext({ back, next, nextLabel, disabled, onNext, loading }: { back?: string; next?: string; nextLabel: string; disabled?: boolean; onNext?: () => void; loading?: boolean }) {
-  const primaryClass = `ah-btn ah-btn--primary${disabled ? " is-disabled" : ""}${loading ? " is-loading" : ""}`;
-  return (
-    <div className="ob-foot">
-      {back ? (
-        <Link className="ah-btn ah-btn--ghost" href={back}>
-          <ObIcon name="back" />
-          Back
-        </Link>
-      ) : null}
-      <span className="sp" />
-      {next ? (
-        <Link className={primaryClass} href={next} aria-disabled={disabled || undefined}>
-          {nextLabel}
-          <ObIcon name="next" />
-        </Link>
-      ) : (
-        <button type="button" className={primaryClass} onClick={onNext} disabled={disabled} aria-disabled={disabled || undefined}>
-          {nextLabel}
-          <ObIcon name="next" />
-        </button>
-      )}
     </div>
   );
 }

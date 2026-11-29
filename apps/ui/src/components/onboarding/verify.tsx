@@ -289,7 +289,7 @@ export function Verify() {
         )}
       </div>
       <KeepSignedIn checked={remember} onChange={setRemember} disabled={sending} />
-      <div className="vf-go">
+      <div className="au-go">
         <button
           type="button"
           className={`ah-btn ah-btn--primary au-btn-full${!ready ? " is-disabled" : ""}${sending ? " is-loading" : ""}`}
@@ -299,8 +299,8 @@ export function Verify() {
         >
           Continue
         </button>
-        <div className="vf-row">
-          <span className="vf-ask">
+        <div className="au-row">
+          <span className="au-ask">
             Didn&rsquo;t get it?{" "}
             <button
               type="button"
@@ -319,7 +319,7 @@ export function Verify() {
         {passkeys ? (
           <button
             type="button"
-            className={`cp-link vf-pk${passkeyBusy ? " is-loading" : ""}`}
+            className={`cp-link au-pk${passkeyBusy ? " is-loading" : ""}`}
             onClick={passkey}
             disabled={passkeyBusy || sending}
             aria-busy={passkeyBusy || undefined}
