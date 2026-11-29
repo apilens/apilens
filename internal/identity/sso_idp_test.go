@@ -25,9 +25,8 @@ type fakeIdP struct {
 	srv *httptest.Server
 	key *rsa.PrivateKey
 
-	mu         sync.Mutex
-	grants     map[string]idpGrant // by authorization code
-	tokenCalls int
+	mu     sync.Mutex
+	grants map[string]idpGrant // by authorization code
 }
 
 // idpGrant is what one authorization code yields: the id_token claims. iss,
@@ -78,19 +77,12 @@ func (f *fakeIdP) Grant(code string, g idpGrant) {
 	f.grants[code] = g
 }
 
-func (f *fakeIdP) calls() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.tokenCalls
-}
-
 func (f *fakeIdP) token(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
 		return
 	}
 	f.mu.Lock()
-	f.tokenCalls++
 	code := r.PostForm.Get("code")
 	g, ok := f.grants[code]
 	delete(f.grants, code)

@@ -122,59 +122,16 @@ or, when the user has confirmed TOTP and the method was not a passkey, in
    Code checks are rate-limited per address
    (`identity.rate_limits.code_verify_per_email`).
 
-### Google and GitHub
+### Google and GitHub (removed)
 
-1. The sign-in page links to `GET /api/v1/auth/oauth/{provider}/start?next=&remember=&intent=login|link`.
-   Identity stores `{provider, PKCE verifier, nonce (Google), next, intent,
-   remember}` in Valkey for 10 minutes under a random `state` and redirects
-   (302) to the provider.
-2. The provider redirects to `GET /api/v1/auth/oauth/{provider}/callback`.
-   Identity takes the state (atomic `GETDEL`, so it is single use), exchanges
-   the code with the PKCE verifier and gets a **verified** email: Google from
-   the `id_token` (`email_verified`, nonce checked), GitHub from the primary
-   verified address in `/user/emails`. No verified email means
-   `oauth_email_unverified`.
-3. The user is matched by (provider, subject), then by verified email (the
-   identity is linked), else created. The session bundle (or the 2FA
-   challenge) is stored under a one-time **handoff code** (60 s, Valkey) and
-   the browser is sent to `{public_ui_url}/auth/callback?code=…`. Tokens never
-   appear in a URL.
-4. `web` redeems the code with `POST /api/v1/auth/handoff` and sets the
-   cookie. Errors redirect to `{public_ui_url}/sign-in?error=<code>`:
-   `oauth_state_mismatch` (unknown, used, expired or foreign state; a code or
-   PKCE verifier the provider rejects; an id_token with the wrong nonce,
-   audience or signature), `oauth_email_unverified`, `oauth_denied` (consent
-   declined at the provider; the page shows its generic notice),
-   `account_deleting`, `invalid_request` or `internal_error`. Every failure is
-   audited as `login.failed` with the provider as `method`.
+Social sign-in is gone. The ways in are an emailed code, a passkey and per-org SSO.
+The endpoints, the `identity.oauth.*` config and the `oauth_identities` table were
+removed in migration `00047_drop_oauth_identities.sql`; the branch point before the
+removal is kept as `archive/google-github-oauth`. The audit kinds `oauth.linked` and
+`oauth.unlinked` remain, without a writer, so events already logged still have a name.
 
-The callback lives in `internal/identity/oauth_callback.go`. A session is
-audited as `login.succeeded` with `method` and `amr` set to the provider; the
-identity's `last_login_at`, email and profile are refreshed on each sign-in.
-Handoff codes are kept in Valkey under their SHA-256 only
-(`internal/identity/handoff.go`). `POST /api/v1/auth/handoff` `{code}`
-answers the stored session bundle or `2fa_required` payload and deletes the
-code in the same step (`GETDEL`), so a code works once; an unknown, expired
-or already redeemed code answers `invalid_token`. It is rate-limited per IP
-(`identity.rate_limits.handoff_per_ip`, 30 / 15 min;
-`internal/identity/handoff_redeem.go`).
-
-`intent=link` attaches the provider to the signed-in user instead (Settings →
-Connected accounts). The session is optional on `…/start` and required for
-`intent=link`, so the UI's server calls it with the bearer and sends the
-browser to the returned `Location`. The state carries the user id; the
-callback links the provider account to that user (`internal/identity/oauth_link.go`),
-audits `oauth.linked`, emails a `security_change` alert and redirects to
-`{public_ui_url}{next}?linked={provider}`. A provider account already linked to
-another user ends on `/sign-in?error=oauth_identity_taken`; one already linked
-to the same user is a no-op.
-
-`GET /api/v1/users/me/identities` lists the connected accounts (provider,
-email, name, username, avatar, `created_at`, `last_login_at`) and
-`DELETE /api/v1/users/me/identities/{id}` disconnects one (`oauth.unlinked`,
-`security_change` alert; `oauth_identity_gone` for an id that is not the
-user's). Email is always a sign-in method, so the last connected account can
-be disconnected too.
+The provider-agnostic plumbing this shared with SSO lives in
+`internal/identity/browser_signin.go`.
 
 ### Passkeys
 
@@ -951,7 +908,6 @@ an unknown `?reason=` shows nothing. The copy lives in
 | `?reason=account_deleted` | Account settings, after `DELETE /api/v1/users/me` | Your account is scheduled for deletion and you're signed out everywhere. It's removed for good in 30 days. |
 | `?reason=2fa_locked` | Two-factor step after the fifth wrong code (`too_many_attempts`) | Too many wrong two-factor codes. Sign in again to start over. |
 | `?reason=2fa_expired` | Two-factor step when the pending sign-in is gone (`invalid_token`, `2fa_session_expired`) | Your two-factor step timed out. Sign in again to continue. |
-| `?error=oauth_email_unverified` | OAuth callback | That provider account has no verified email. Verify it with the provider, or sign in with an email code. |
-| `?error=oauth_identity_taken` | OAuth callback (`intent=link`) | That provider account is already linked to a different APILens account. Sign in to that account instead. |
+| `?error=oauth_email_unverified` | SSO callback | That provider account has no verified email. Verify it with the provider, or sign in with an email code. |
 | `?error=account_deleting` | Sign-in to an account in its deletion grace period | This account is scheduled for deletion, so it can't sign in. Contact support to restore it. |
-| `?error=sso_required` | Email or social sign-in on an SSO-enforced domain | Your organization requires single sign-on. Sign in through your company's identity provider. |
+| `?error=sso_required` | Email sign-in on an SSO-enforced domain | Your organization requires single sign-on. Sign in through your company's identity provider. |

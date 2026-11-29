@@ -47,8 +47,6 @@ type callbackFailure struct {
 	code   string
 	reason string
 	err    error
-	// intent is the flow's intent, once its state is known.
-	intent string
 }
 
 func (f *callbackFailure) Error() string {

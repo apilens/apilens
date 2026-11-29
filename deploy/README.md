@@ -63,7 +63,7 @@ Published ports: the API on 8080 and the dashboard on 3000. Postgres, ClickHouse
 |---|---|---|---|
 | `APILENS_PUBLIC_URL` | `http://localhost:3000` | `web`, `apilens` | Origin users open the dashboard at. `web` uses it for links, redirects and the session cookie (`Secure` when https); identity uses it for email links and as the default WebAuthn origin |
 | `APILENS_PUBLIC_INGEST_URL` | `http://localhost:8080` | `web` | Public URL of port 8080 that SDKs send events to, used in the dashboard's setup snippets |
-| `APILENS_IDENTITY__ISSUER` | `http://localhost:8080` | `apilens`, `web` | Token issuer: the public URL of the API (port 8080). `web` sends the Google and GitHub sign-in buttons there (`APILENS_PUBLIC_API_URL`) |
+| `APILENS_IDENTITY__ISSUER` | `http://localhost:8080` | `apilens`, `web` | Token issuer: the public URL of the API (port 8080). `web` sends the SSO sign-in links there (`APILENS_PUBLIC_API_URL`) |
 | `APILENS_IDENTITY__WEBAUTHN__RP_ID` | `localhost` | `apilens` | Passkey relying party: the dashboard's registrable domain, no scheme or port |
 | `SESSION_SECRET` | (required) | `web` | Encrypts the dashboard session cookie; at least 32 characters. Rotating it signs everyone out |
 | `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` | (required) | `apilens` | 32 random bytes, base64. Encrypts token signing keys and TOTP secrets at rest |
@@ -160,42 +160,17 @@ The compose stack does not back itself up.
 - **ClickHouse:** use `clickhouse-backup` or the native `BACKUP ... TO S3/GCS`.
 - **Restores:** test them regularly.
 
-### OAuth sign-in (Google, GitHub)
+### Sign-in methods
 
-Email codes and passkeys always work. Google and GitHub sign-in are optional and independent: a provider is enabled when its client ID is set, and APILens refuses to start if the ID is set without the secret (or the other way round). `GET /api/v1/auth/providers` reports what is enabled, and the sign-in page shows only those buttons.
+Email codes and passkeys work on every deployment, with no configuration. Organization
+SSO is offered once an organization has an OIDC connection; `GET /api/v1/auth/providers`
+reports it, and the sign-in page shows only the methods that work.
 
-The redirect (callback) URI is derived from `APILENS_IDENTITY__ISSUER`, the public URL of the API:
-
-```
-<issuer>/api/v1/auth/oauth/google/callback
-<issuer>/api/v1/auth/oauth/github/callback
-```
-
-For example, with `APILENS_IDENTITY__ISSUER=https://api.example.com`, register `https://api.example.com/api/v1/auth/oauth/google/callback`. The URI must match exactly: same scheme, host, port and path, with no trailing slash.
-
-**Google**
-1. In the Google Cloud console, open *Google Auth Platform* and configure the consent screen (app name, support email, the `openid`, `email` and `profile` scopes).
-2. Go to *Clients* > *Create client*, choose *Web application*, and add the redirect URI above under *Authorized redirect URIs*.
-3. Copy the client ID and secret into `.env`:
-
-   ```bash
-   APILENS_IDENTITY__OAUTH__GOOGLE__CLIENT_ID=1234-abc.apps.googleusercontent.com
-   APILENS_IDENTITY__OAUTH__GOOGLE__CLIENT_SECRET=GOCSPX-...
-   ```
-
-**GitHub**
-1. Go to *Settings* > *Developer settings* > *OAuth Apps* > *New OAuth App* (under an organization's settings to own it there).
-2. Set *Homepage URL* to the dashboard URL (`APILENS_PUBLIC_URL`) and *Authorization callback URL* to the redirect URI above.
-3. Generate a client secret and copy both values into `.env`:
-
-   ```bash
-   APILENS_IDENTITY__OAUTH__GITHUB__CLIENT_ID=Ov23li...
-   APILENS_IDENTITY__OAUTH__GITHUB__CLIENT_SECRET=...
-   ```
-
-Then `docker compose up -d --wait` to apply. On Kubernetes, pass the same `APILENS_IDENTITY__OAUTH__*` variables, keeping the secrets in a Secret.
-
-Social sign-in needs Valkey: `GET /api/v1/auth/oauth/{provider}/start` keeps each attempt (state, PKCE verifier, nonce) there for 10 minutes so the callback can land on any replica, and is rate-limited per IP (`APILENS_IDENTITY__RATE_LIMITS__OAUTH_START_PER_IP__*`, 30 per 15 minutes by default). The compose stack bundles Valkey.
+Google and GitHub sign-in have been removed. SSO needs Valkey: the start endpoint keeps
+each attempt (state, PKCE verifier, nonce) there for 10 minutes so the callback can land
+on any replica, rate-limited per IP
+(`APILENS_IDENTITY__RATE_LIMITS__OAUTH_START_PER_IP__*`, 30 per 15 minutes by default).
+The compose stack bundles Valkey.
 
 ## Kubernetes
 

@@ -1,24 +1,24 @@
 ---
 title: "Sign in and 2FA"
-description: "Email codes, magic links, passkeys, Google and GitHub, two-factor authentication and sessions."
+description: "Email codes, magic links, passkeys, SSO, two-factor authentication and sessions."
 ---
 
 <Info>
 This page describes APILens v2 identity, which ships with milestone M2. On self-hosted v2 builds, some methods may not be available yet; the sign-in page only shows the methods your deployment offers.
 </Info>
 
-APILens has no passwords. You prove who you are with something you already control: your inbox, a passkey on your device, or an account with Google or GitHub.
+APILens has no passwords. You prove who you are with something you already control: your inbox, a passkey on your device, or your company's single sign-on.
 
 <Frame caption="The sign-in methods a deployment offers. Self-hosters choose which ones appear.">
-  <img src="/images/auth-sign-in-methods.png" alt="Sign-in buttons: Continue with a passkey, Email code, GitHub and Google" />
+  <img src="/images/auth-sign-in-methods.png" alt="Sign-in buttons: Continue with a passkey, Continue with SSO and Continue with email" />
 </Frame>
 
 ## Sign up
 
-Enter your work email and select **Continue**. APILens emails you a 6-digit code and a sign-in link. You can also sign up with GitHub or Google if your deployment has them turned on.
+Enter your work email and select **Continue with email**. APILens emails you a 6-digit code and a sign-in link. If your organization uses single sign-on, you can sign in through it instead.
 
 <Frame caption="Creating an account takes an email address. There is no password.">
-  <img src="/images/auth-sign-up.png" alt="Create your APILens account form with a work email field, Continue button, and GitHub and Google buttons" />
+  <img src="/images/auth-sign-up.png" alt="Create your APILens account form with a work email field and a Continue with email button" />
 </Frame>
 
 After you verify your email, one Welcome screen asks for your name and your organization. It offers any invitation waiting for your address and any organization your verified email domain may join, or creates a new one with its first project. Either way you land in a project.
@@ -33,7 +33,7 @@ After you verify your email, one Welcome screen asks for your name and your orga
     Type the 6-digit code, paste the whole code into the first box, or open the link in the email. Codes and links expire after 15 minutes and work once.
   </Step>
   <Step title="Stay signed in (optional)">
-    **Keep me signed in** keeps your session for 30 days. Without it, the session ends after 24 hours. The box sits on the sign-in and sign-up pages and applies to the 6-digit code, Google, GitHub, SSO and passkeys. Opening the link in the email instead of typing the code always keeps you signed in for 30 days, because the link can be opened on another device.
+    **Keep me signed in** keeps your session for 30 days. Without it, the session ends after 24 hours. The box sits on the sign-in and sign-up pages and applies to the 6-digit code, SSO and passkeys. Opening the link in the email instead of typing the code always keeps you signed in for 30 days, because the link can be opened on another device.
   </Step>
 </Steps>
 
@@ -56,16 +56,6 @@ A passkey is a key stored by your device or password manager (Touch ID, Windows 
 - **Use it:** select **Continue with a passkey** on the sign-in page. Your browser may also offer it when you focus the email field.
 - **Remove it:** Settings → Security → Passkeys. You can rename or remove any passkey.
 
-## Google and GitHub
-
-Select **Google** or **GitHub** and approve the request. APILens uses only your verified email address:
-
-- If an APILens account has that email, you sign in to it and the provider is linked.
-- Otherwise a new account is created.
-- If the provider has no verified email for you, sign-in stops with *Your account with this provider has no verified email*. Verify the address with the provider, or sign in with email.
-
-Link or unlink providers in Settings → Connected accounts.
-
 ## Two-factor authentication
 
 Turn on two-factor authentication (TOTP) in Settings → Security → Two-factor:
@@ -82,7 +72,7 @@ Turn on two-factor authentication (TOTP) in Settings → Security → Two-factor
   </Step>
 </Steps>
 
-From then on, signing in with email, Google, GitHub or SSO asks for a code from your app, or a backup code. You have 5 minutes and 5 attempts to finish this step. Passkey sign-ins skip it.
+From then on, signing in with email or SSO asks for a code from your app, or a backup code. You have 5 minutes and 5 attempts to finish this step. Passkey sign-ins skip it.
 
 ### Lost your authenticator?
 

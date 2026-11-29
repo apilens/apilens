@@ -43,17 +43,6 @@ First sign-in:
 {{- end }}
   3. Create your organization and project; the onboarding flow issues the
      ingest API key for your SDK.
-{{- if or .Values.identity.oauth.google.clientId .Values.identity.oauth.github.clientId }}
-
-  OAuth redirect URI(s) to register with the provider:
-{{- $issuer := default "http://localhost:8080" (include "apilens.identityIssuer" .) }}
-{{- if .Values.identity.oauth.google.clientId }}
-    {{ $issuer }}/api/v1/auth/oauth/google/callback
-{{- end }}
-{{- if .Values.identity.oauth.github.clientId }}
-    {{ $issuer }}/api/v1/auth/oauth/github/callback
-{{- end }}
-{{- end }}
 {{- end }}
 {{- if and $identityRole (not .Values.secrets.existingSecret) (not .Values.secrets.identityKeyEncryptionKey) }}
 

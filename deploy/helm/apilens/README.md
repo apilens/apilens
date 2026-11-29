@@ -22,7 +22,7 @@ Datastores are **not bundled**. Run Postgres, ClickHouse and Valkey with their o
      --from-literal=spicedb-datastore-uri='postgres://apilens:PASS@pg-rw:5432/spicedb?sslmode=require'
    ```
 
-   The two `spicedb-*` keys are needed only with authorization enabled (`spicedb.enabled` or `authz.endpoint`). `smtp-password` is needed only with `email.provider=smtp`; add `oauth-google-client-secret` / `oauth-github-client-secret` when you enable social sign-in.
+   The two `spicedb-*` keys are needed only with authorization enabled (`spicedb.enabled` or `authz.endpoint`). `smtp-password` is needed only with `email.provider=smtp`.
 
    Keep `identity-key-encryption-key` safe: it encrypts token signing keys and TOTP secrets at rest, and losing or changing it makes them unreadable.
 
@@ -57,7 +57,7 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `roles.<role>.enabled` | `all: true` | One Deployment and Service per enabled role |
 | `roles.<role>.replicas` | 1 (`edge`, `identity`, `api`: 2) | Ignored when `autoscaling.enabled` is true |
 | `roles.<role>.autoscaling` | disabled | Creates a CPU-based HPA |
-| `roles.identity` / `roles.api` | disabled | Split sign-in (`/api/v1/auth/*`, OAuth, email worker) and the control-plane API out of `all`. Disable `all` and enable `edge`, `identity` and `api` together |
+| `roles.identity` / `roles.api` | disabled | Split sign-in (`/api/v1/auth/*`, SSO, email worker) and the control-plane API out of `all`. Disable `all` and enable `edge`, `identity` and `api` together |
 | `config` | log, sink settings | Extra `APILENS_*` env vars (`__` = nesting); these override chart-managed keys |
 | `config.APILENS_IDENTITY__SENSITIVE_ACTION_MAX_AGE` / `APILENS_PROJECT__DELETION_GRACE` | `10m` / `168h` | Sign-in age allowed for sensitive actions; restore window of a deleted project |
 | `config.APILENS_ACCESS__MAX_DIRECT_MEMBERS_PER_PROJECT` / `APILENS_INGEST__MAX_KEYS_PER_PROJECT` | `500` / `50` | People added to a project directly; active API keys per project (`0` = no limit) |
@@ -67,13 +67,12 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `config.APILENS_RETENTION__*` | requests `90`, logs `90`, spans `90`, rollups_1m `30`, rollups_1h `400` | Telemetry retention in days, applied to the ClickHouse TTLs by the migrations Job; shortening one needs `apilens migrate -confirm-retention-change` once. See `deploy/README.md` |
 | `externalClickHouse.*` | `clickhouse:9000`, db `apilens` | Native protocol addresses, user, TLS, cluster name |
 | `externalValkey.addr` | `[]` (disabled) | API-key cache invalidation; when empty, falls back to TTL |
-| `identity.issuer` | from `ingress.ingestHost` | Token `iss` and OAuth callback base: the public URL browsers reach `/api/v1/auth/*` at |
-| `identity.publicUiUrl` | `web.publicUrl` / `ingress.webHost` | Dashboard origin for email links and OAuth redirects |
+| `identity.issuer` | from `ingress.ingestHost` | Token `iss` and SSO callback base: the public URL browsers reach `/api/v1/auth/*` at |
+| `identity.publicUiUrl` | `web.publicUrl` / `ingress.webHost` | Dashboard origin for email links and SSO redirects |
 | `identity.cookieDomain` | — (host-only) | Session cookie domain |
 | `identity.webauthn.rpId` / `rpName` / `origins` | dashboard host / `APILens` / dashboard origin | WebAuthn relying party (passkeys) |
 | `identity.corsOrigins` | `[]` | Browser origins allowed to call `/api/v1/auth/*` cross-origin; the dashboard does not need it |
 | `identity.trustedProxies` | `[]` | IPs/CIDRs whose `X-Forwarded-For` the auth rate limits trust; set to your ingress controller's pod CIDR |
-| `identity.oauth.google.clientId` / `github.clientId` | — (disabled) | Social sign-in; the secret comes from `oauth-google-client-secret` / `oauth-github-client-secret`. Register `<issuer>/api/v1/auth/oauth/{google,github}/callback` as the redirect URI |
 | `email.provider` | `log` | `log` writes sign-in codes and invitations to the pod log; `smtp` delivers them |
 | `email.host` / `port` / `username` / `from` / `replyTo` | — / `587` | SMTP relay; `host` and `from` are required for `smtp`. The password comes from `smtp-password` |
 | `email.tls` / `email.timeout` | `starttls` / `10s` | `starttls` (587), `tls` (implicit, 465) or `none` (local relays only) |
@@ -81,7 +80,7 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `authz.insecure` / `authz.cacheTTL` | `false` / `5s` | Plaintext gRPC (forced on for the in-chart SpiceDB); permission check cache lifetime |
 | `spicedb.enabled` | `false` | Runs SpiceDB in-chart (Deployment + Service, datastore migrations as an init container) on a separate Postgres database |
 | `spicedb.image` / `replicas` / `resources` / `extraEnv` | pinned `v1.57.0` digest / 1 | For HA, run the SpiceDB operator and use `authz.endpoint` instead |
-| `secrets.existingSecret` | — | Keys: `postgres-url`, `clickhouse-password`, `valkey-password` (optional), `session-secret` (web UI), `identity-key-encryption-key` (32 bytes, base64; required by the `all` and `identity` roles), `smtp-password` (optional), `oauth-google-client-secret` / `oauth-github-client-secret` (when that provider is enabled), `spicedb-preshared-key` (when authz is enabled), `spicedb-datastore-uri` (with `spicedb.enabled`) |
+| `secrets.existingSecret` | — | Keys: `postgres-url`, `clickhouse-password`, `valkey-password` (optional), `session-secret` (web UI), `identity-key-encryption-key` (32 bytes, base64; required by the `all` and `identity` roles), `smtp-password` (optional), `spicedb-preshared-key` (when authz is enabled), `spicedb-datastore-uri` (with `spicedb.enabled`) |
 | `secrets.*` (inline) | — | Development only; renders a chart-managed Secret |
 | `migrations.enabled` | `true` | `pre-install`/`pre-upgrade` hook Job running `apilens migrate`; with `spicedb.enabled`, a `post-install`/`post-upgrade` Job applies the SpiceDB schema (`apilens migrate -only=authz`) |
 | `web.*` | enabled | Web UI (`apps/ui`) |
@@ -109,7 +108,7 @@ ingress:
   webHost: app.example.com
 ```
 
-The web UI then calls the `identity` Service, and the ingress sends `/api/v1/auth/*` (including OAuth callbacks) to it. The dashboard read path (`query` role) is not split out by the chart yet and still runs only inside `all`.
+The web UI then calls the `identity` Service, and the ingress sends `/api/v1/auth/*` (including SSO callbacks) to it. The dashboard read path (`query` role) is not split out by the chart yet and still runs only inside `all`.
 
 
 ## Running the datastores

@@ -108,8 +108,6 @@
         "sessionSecret": { "type": "string" },
         "identityKeyEncryptionKey": { "type": "string" },
         "smtpPassword": { "type": "string" },
-        "oauthGoogleClientSecret": { "type": "string" },
-        "oauthGithubClientSecret": { "type": "string" },
         "spicedbPresharedKey": { "type": "string" },
         "spicedbDatastoreUri": { "type": "string" }
       }
@@ -130,23 +128,7 @@
           "additionalProperties": false
         },
         "corsOrigins": { "type": "array", "items": { "type": "string", "pattern": "^https?://.+" } },
-        "trustedProxies": { "type": "array", "items": { "type": "string" } },
-        "oauth": {
-          "type": "object",
-          "properties": {
-            "google": {
-              "type": "object",
-              "properties": { "clientId": { "type": "string" } },
-              "additionalProperties": false
-            },
-            "github": {
-              "type": "object",
-              "properties": { "clientId": { "type": "string" } },
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        }
+        "trustedProxies": { "type": "array", "items": { "type": "string" } }
       },
       "additionalProperties": false
     },

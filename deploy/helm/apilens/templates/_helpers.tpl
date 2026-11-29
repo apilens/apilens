@@ -126,14 +126,6 @@ Keys whose value is empty are left out so the binary defaults apply. */}}
 {{- if and (eq $email.provider "smtp") (or (not $email.host) (not $email.from)) }}
 {{- fail "email.provider=smtp requires email.host and email.from" }}
 {{- end }}
-{{- if not .Values.secrets.existingSecret }}
-{{- if and $id.oauth.google.clientId (not .Values.secrets.oauthGoogleClientSecret) }}
-{{- fail "identity.oauth.google.clientId is set: set secrets.oauthGoogleClientSecret (or the oauth-google-client-secret key of secrets.existingSecret)" }}
-{{- end }}
-{{- if and $id.oauth.github.clientId (not .Values.secrets.oauthGithubClientSecret) }}
-{{- fail "identity.oauth.github.clientId is set: set secrets.oauthGithubClientSecret (or the oauth-github-client-secret key of secrets.existingSecret)" }}
-{{- end }}
-{{- end }}
 {{- $ui := include "apilens.identityPublicUiUrl" . }}
 {{- $origins := $id.webauthn.origins }}
 {{- if and (not $origins) $ui }}
@@ -152,8 +144,6 @@ Keys whose value is empty are left out so the binary defaults apply. */}}
   "APILENS_IDENTITY__WEBAUTHN__ORIGINS" (join "," $origins)
   "APILENS_IDENTITY__CORS_ORIGINS" (join "," $id.corsOrigins)
   "APILENS_IDENTITY__RATE_LIMITS__TRUSTED_PROXIES" (join "," $id.trustedProxies)
-  "APILENS_IDENTITY__OAUTH__GOOGLE__CLIENT_ID" $id.oauth.google.clientId
-  "APILENS_IDENTITY__OAUTH__GITHUB__CLIENT_ID" $id.oauth.github.clientId
   "APILENS_EMAIL__PROVIDER" $email.provider
   "APILENS_EMAIL__HOST" $email.host
   "APILENS_EMAIL__PORT" (toString $email.port)
@@ -239,18 +229,6 @@ Chart-managed keys first; entries in .Values.config override them. */}}
     secretKeyRef:
       name: {{ .secretName }}
       key: smtp-password
-      optional: true
-- name: APILENS_IDENTITY__OAUTH__GOOGLE__CLIENT_SECRET
-  valueFrom:
-    secretKeyRef:
-      name: {{ .secretName }}
-      key: oauth-google-client-secret
-      optional: true
-- name: APILENS_IDENTITY__OAUTH__GITHUB__CLIENT_SECRET
-  valueFrom:
-    secretKeyRef:
-      name: {{ .secretName }}
-      key: oauth-github-client-secret
       optional: true
 - name: APILENS_AUTHZ__PRESHARED_KEY
   valueFrom:
