@@ -6,7 +6,7 @@ import { SetupReminder } from "@/components/onboarding/setup-reminder";
 import { getContext, getSession } from "@/lib/auth/server";
 import { PAGE_SIZE, apiQuery, bucketFor, exploreUrl, hasLegacy, readExploreUrl } from "@/lib/explore-query";
 import { type NamedApp, type RequestRow, type RequestTimeline, identity, isApiError } from "@/lib/identity";
-import { LATER_PARAM, LATER_VALUE } from "@/lib/install";
+import { LATER_PARAM, LATER_VALUE, withSetupReminder } from "@/lib/install";
 import { findProject } from "@/lib/scope";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 
@@ -25,7 +25,7 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
   const q = readExploreUrl(sp);
   const later = sp[LATER_PARAM] === LATER_VALUE;
   const next = exploreUrl(project, q);
-  if (hasLegacy(sp)) redirect(later ? `${next}${next.includes("?") ? "&" : "?"}${LATER_PARAM}=${LATER_VALUE}` : next);
+  if (hasLegacy(sp)) redirect(later ? withSetupReminder(next) : next);
   const context = await getContext(next);
   const found = findProject(context, project);
   if (!found) notFound();

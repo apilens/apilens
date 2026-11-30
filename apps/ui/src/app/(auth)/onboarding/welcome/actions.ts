@@ -7,6 +7,7 @@
 import { createOrg, createProjectIn } from "@/lib/create-scope";
 import { HOME_VIEW } from "@/lib/data";
 import { type OnboardingAnswers, type UserContext, identity, isApiError } from "@/lib/identity";
+import { withSetupReminder } from "@/lib/install";
 import { invitationsError } from "@/lib/invitations";
 import { joinError } from "@/lib/join-org";
 import { landingAfterJoin } from "@/lib/landing";
@@ -126,5 +127,8 @@ export async function createOrganization(name: string, slug: string): Promise<Cr
   const answers: OnboardingAnswers = project.ok ? { org_slug: org.slug, project_slug: project.slug } : { org_slug: org.slug };
   await withActionSession((session) => complete(session, answers));
   if (!project.ok) return { ok: true, href: orgHref(org.slug), projectFailed: true };
-  return { ok: true, href: projectHref(project.slug, HOME_VIEW) };
+  // The project is brand new and nothing sends to it yet, so it opens with the reminder to install
+  // the SDK (#333). Only here: joining an existing organization lands on a project someone else
+  // has already instrumented, and the org page above has no reminder to show.
+  return { ok: true, href: withSetupReminder(projectHref(project.slug, HOME_VIEW)) };
 }

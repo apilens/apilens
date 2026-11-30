@@ -7,6 +7,7 @@ import {
   appNameNote,
   sdkBaseUrl,
   snippetsFor,
+  withSetupReminder,
 } from "./install";
 
 const KEY = "apl_live_0123456789abcdef0123456789abcdef";
@@ -126,5 +127,17 @@ describe("capture posture (#601)", () => {
     expect(sdk("python")).toContain('capture_profile="metadata"');
     expect(sdk("node")).toContain('captureProfile: "metadata"');
     expect(sdk("java")).toContain("apilens.capture-profile=metadata");
+  });
+});
+
+describe("withSetupReminder", () => {
+  it("asks a plain project href for the reminder", () => {
+    expect(withSetupReminder("/project/my-api/traffic")).toBe("/project/my-api/traffic?setup=later");
+  });
+
+  it("appends to an href that already carries a query", () => {
+    expect(withSetupReminder("/project/my-api/explore?env=production")).toBe(
+      "/project/my-api/explore?env=production&setup=later",
+    );
   });
 });

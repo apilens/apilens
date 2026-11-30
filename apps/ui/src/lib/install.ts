@@ -7,6 +7,15 @@ import { languageOf } from "./instrument";
 export const LATER_PARAM = "setup";
 export const LATER_VALUE = "later";
 
+/**
+ * `href` with the "finish setting up" reminder asked for. A project created by onboarding has no
+ * data and nothing installed yet, so it opens with the reminder; joining an existing organization
+ * does not, where someone else already instrumented the service.
+ */
+export function withSetupReminder(href: string): string {
+  return `${href}${href.includes("?") ? "&" : "?"}${LATER_PARAM}=${LATER_VALUE}`;
+}
+
 /** What the snippets show in place of the key once the raw key is gone (it is never stored). */
 export const KEY_PLACEHOLDER = "<your-ingest-key>";
 

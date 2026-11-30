@@ -145,9 +145,17 @@ test("creating an organization creates my-api with it and lands in the project",
   await page.getByRole("button", { name: "Create organization" }).click();
   await page.waitForURL((url) => url.pathname === "/project/my-api/traffic");
 
-  // Onboarding is finished: Welcome now sends the user back to their project.
+  // Nothing sends to the new project yet, so it opens asking for the SDK (#333).
+  await expect(page).toHaveURL(/[?&]setup=later\b/);
+  const reminder = page.locator(".setup-reminder");
+  await expect(reminder).toContainText("add the APILens SDK");
+  await expect(reminder.getByRole("link", { name: "API keys" })).toBeVisible();
+
+  // Onboarding is finished: Welcome now sends the user back to their project — and a user coming
+  // back is not nagged again.
   await page.goto(PAGE);
   await page.waitForURL((url) => url.pathname === "/project/my-api/traffic");
+  await expect(page.locator(".setup-reminder")).toHaveCount(0);
 });
 
 // Project addresses are unique per deployment, so the organization above took the only `my-api`
