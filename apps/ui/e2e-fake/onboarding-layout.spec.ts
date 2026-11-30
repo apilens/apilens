@@ -13,6 +13,10 @@ const SCREENS: { name: string; path: string; title: string | RegExp }[] = [
   { name: "verify-sign-up", path: `/verify?${new URLSearchParams({ email: EMAIL, flow: "signup", retry_after: "30" })}`, title: "Check your inbox" },
   { name: "two-factor", path: "/auth/2fa", title: "Two-factor authentication" },
   { name: "recovery", path: `/auth/recovery?${new URLSearchParams({ email: EMAIL })}`, title: "Lost your device?" },
+  // The outcome screens, which keep their icon badge: it carries the result.
+  { name: "magic-link-problem", path: `/verify?${new URLSearchParams({ token: "ml_unknown", email: EMAIL })}`, title: /Link expired|couldn’t sign you in/ },
+  { name: "recovery-status", path: "/auth/recovery/status?token=rc_unknown", title: /Link not valid|couldn’t load/ },
+  { name: "recovery-cancel", path: "/auth/recovery/cancel?token=rc_unknown", title: /Link not valid|couldn’t load/ },
 ];
 
 /** Controls meant to span the column. Each must match its left and right edges. */
