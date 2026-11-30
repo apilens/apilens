@@ -124,7 +124,7 @@ test("tab order reaches the form before the brand panel", async ({ page }) => {
   }
 });
 
-test("sign-in tab order: the provider stack, then email, keep me signed in, Continue", async ({ page }) => {
+test("sign-in tab order: the provider stack, then email, then Continue", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, "/sign-in", "Welcome back");
   await expect(page.getByLabel("Work email")).toBeFocused();
@@ -137,9 +137,9 @@ test("sign-in tab order: the provider stack, then email, keep me signed in, Cont
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Work email")).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("checkbox", { name: /Keep me signed in/ })).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Continue with email", exact: true })).toBeFocused();
+  // No session-length checkbox anywhere on the page.
+  await expect(page.getByRole("checkbox", { name: /Keep me signed in/ })).toHaveCount(0);
 });
 
 test("sign-in: a passkey autofill that cannot start says nothing", async ({ page }) => {

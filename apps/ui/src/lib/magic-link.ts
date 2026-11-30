@@ -36,10 +36,7 @@ export const LINK_ROUTE = "/api/auth/email/verify-link";
 export const VERIFY_PATH = "/verify";
 /** Longest token accepted (matches `POST /api/auth/email/verify-link`). */
 export const MAX_TOKEN_LENGTH = 2048;
-/**
- * A magic link opens straight into a session with no form to ask on, so it takes the default of
- * the "keep me signed in" control on the code page (#322): a 30-day session and cookie.
- */
+/** Every sign-in takes the long session (#322): a 30-day session and cookie. */
 export const LINK_REMEMBER = true;
 
 /** Why a link could not sign in, carried as `?link=` on `/verify`. */

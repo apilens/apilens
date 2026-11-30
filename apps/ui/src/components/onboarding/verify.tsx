@@ -17,10 +17,8 @@ import {
   wrongCodeMessage,
 } from "@/lib/email-verify";
 import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
-import { REMEMBER_PARAM, rememberFromParam } from "@/lib/keep-signed-in";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
-import { KeepSignedIn } from "./keep-signed-in";
 import { ObIcon, ObShell } from "./ob";
 
 type Problem =
@@ -69,7 +67,6 @@ export function Verify() {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [sent, setSent] = useState(false);
   const [shake, setShake] = useState(false);
-  const [remember, setRemember] = useState(() => rememberFromParam(params.get(REMEMBER_PARAM)));
   // The resend cooldown starts where `/api/auth/email/start` said (`retry_after`, #313).
   const [left, setLeft] = useCountdown(secondsParam(params.get("retry_after")));
   // A verify rate limit (429 `rate_limited`) blocks checking codes until it runs out.
@@ -102,7 +99,7 @@ export function Verify() {
     const res = await verifyEmailCode({
       email,
       code: value,
-      remember,
+      remember: true,
       next: verifyNext(asked),
     });
     if (res.kind === "signed_in" || res.kind === "2fa_required") {
@@ -165,7 +162,7 @@ export function Verify() {
     if (passkeyBusy || sending) return;
     setPasskeyBusy(true);
     setProblem(null);
-    const res = await signInWithPasskey({ mediation: "optional", email, next: asked, remember });
+    const res = await signInWithPasskey({ mediation: "optional", email, next: asked });
     if (res.ok) {
       rememberAccount(res.email ?? email, "passkey");
       rememberSignIn("passkey", res.email ?? email);
@@ -288,7 +285,6 @@ export function Verify() {
           </div>
         )}
       </div>
-      <KeepSignedIn checked={remember} onChange={setRemember} disabled={sending} />
       <div className="au-go">
         <button
           type="button"

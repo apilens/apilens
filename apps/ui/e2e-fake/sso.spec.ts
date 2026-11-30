@@ -94,21 +94,21 @@ test("sign-in: a failed lookup still never sends a code; sso_required shows the 
   await expect(page).toHaveURL(/\/sign-in/);
 });
 
-test("sign-in: unticking keep me signed in reaches the SSO session", async ({ page }) => {
+test("sign-in: an SSO sign-in takes the long session", async ({ page }) => {
   await page.goto("/sign-in");
   await page.getByLabel("Work email").fill("ada@acme.example.com");
-  await page.getByRole("checkbox", { name: /Keep me signed in/ }).uncheck();
   const link = ssoLink(page, "Acme");
   await expect(link).toBeVisible();
-  expect(new URL((await link.getAttribute("href")) ?? "").searchParams.get("remember")).toBe("false");
+  // The box that asked for a short session is gone: nothing requests one.
+  await expect(page.getByRole("checkbox", { name: /Keep me signed in/ })).toHaveCount(0);
+  expect(new URL((await link.getAttribute("href")) ?? "").searchParams.get("remember")).not.toBe("false");
 
   await link.click();
   await page.getByRole("link", { name: "Sign in" }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/auth/") && url.pathname !== "/sign-in");
   const cookie = (await page.context().cookies()).find((c) => c.name === SESSION_COOKIE);
   const left = (cookie?.expires ?? 0) - Date.now() / 1000;
-  expect(left).toBeGreaterThan(24 * 3600 - 300);
-  expect(left).toBeLessThan(24 * 3600 + 300);
+  expect(left).toBeGreaterThan(24 * 3600);
 });
 
 test("sign-in: ?error=sso_required shows the banner", async ({ page }) => {
