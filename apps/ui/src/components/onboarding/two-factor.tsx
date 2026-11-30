@@ -123,7 +123,6 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           2fa · <b>totp</b> · 30 s window
         </>
       }
-      badge="lock"
       title="Two-factor authentication"
       lead={
         usingBackup ? (
@@ -146,7 +145,6 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
             Backup code
           </label>
           <div className={`ob-in${problem?.kind === "invalid_code" ? " bad" : ""}`}>
-            <ObIcon name="lock" />
             <input
               ref={backupInput}
               id="tf-backup"

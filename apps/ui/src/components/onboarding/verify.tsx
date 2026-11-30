@@ -214,7 +214,6 @@ export function Verify() {
           #incident · <b>47</b> messages · <b>0</b> answers
         </>
       }
-      badge="mail"
       title="Check your inbox"
       lead={
         <>

@@ -118,7 +118,6 @@ export function SignUp({ methods, next }: { methods: SignInMethods; next?: strin
           alert · error rate <b>31%</b>
         </>
       }
-      badge="user"
       title="Create your APILens account"
       lead="Free for 3 services. No card needed."
       below={
@@ -141,7 +140,6 @@ export function SignUp({ methods, next }: { methods: SignInMethods; next?: strin
             Work email
           </label>
           <div className={`ob-in${bad ? " bad" : ""}`}>
-            <ObIcon name="mail" />
             <input id="su-email" type="email" autoComplete="email" autoFocus placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "su-err", problemText && "su-problem")} />
           </div>
           {bad ? (

@@ -46,25 +46,31 @@ export interface ObProps {
   headline: string[];
   body: string;
   receipt: ReactNode;
-  badge: ObIconName;
+  /** Status icon over the heading. The plain auth screens have none, as Supabase's do not. */
+  badge?: ObIconName;
   title: string;
   lead: ReactNode;
+  /**
+   * A roomier column (520px) with the heading ranged left, for a setup form rather than a sign-in:
+   * several fields, or cards to choose between. Supabase does the same on New project.
+   */
+  wide?: boolean;
   children: ReactNode;
   below?: ReactNode;
 }
 
 /**
- * The onboarding split layout: brand panel (560px) on the left, the form on the right. The form
- * comes first in the DOM (the grid puts the panel back on the left), so keyboard and screen-reader
- * order reach the form and its `h1` before the brand panel's `h2` and footer links.
+ * The onboarding split layout, Supabase's shape: the form on the left and the brand panel (480px)
+ * on the right, which is also the DOM order, so keyboard and screen-reader order reach the form and
+ * its `h1` before the panel's `h2` and footer links. The logo sits at the form's top left; the
+ * panel carries no second one. Below 1100px the panel is hidden and the form fills the window.
  */
-export function ObShell({ eyebrow, headline, body, receipt, badge, title, lead, children, below }: ObProps) {
+export function ObShell({ eyebrow, headline, body, receipt, badge, title, lead, wide, children, below }: ObProps) {
   return (
     <div className="ah ob2">
       <main className="ob-fp">
         <div className="ob-ftop">
           <span className="ob-mlogo"><Logo height={34} /></span>
-          <span />
           <div className="ob-tr">
             <a className="ah-btn ah-btn--ghost ah-btn--sm" {...extLink(LINKS.docs)} title="Docs" aria-label="Docs">
               <ObIcon name="book" />
@@ -77,26 +83,21 @@ export function ObShell({ eyebrow, headline, body, receipt, badge, title, lead, 
           </div>
         </div>
         <div className="ob-fbody">
-          <div className="ob-col">
-            <div className="ob-badge">
-              <ObIcon name={badge} />
-            </div>
+          <div className={`ob-col${wide ? " wide" : ""}`}>
+            {badge ? (
+              <div className="ob-badge">
+                <ObIcon name={badge} />
+              </div>
+            ) : null}
             <h1 className="ob-h">{title}</h1>
             <p className="ob-p">{lead}</p>
             {children}
+            {below ? <p className="ob-p ob-below">{below}</p> : null}
           </div>
         </div>
-        {below ? (
-          <div className="ob-col" style={{ width: "100%" }}>
-            <p className="ob-p ob-below">{below}</p>
-          </div>
-        ) : null}
       </main>
 
       <aside className="ob-bp" aria-label="About APILens">
-        <div className="ob-bp-top">
-          <Logo height={44} />
-        </div>
         <div className="ob-bp-mid">
           <div className="ob-eb">{eyebrow}</div>
           <h2>

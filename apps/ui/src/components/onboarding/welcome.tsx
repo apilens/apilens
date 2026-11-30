@@ -168,7 +168,7 @@ export function Welcome({
           project · <b>my-api</b> · production
         </>
       }
-      badge="user"
+      wide
       title="Welcome to APILens"
       lead="Tell us your name and where your projects should live."
     >
@@ -177,7 +177,6 @@ export function Welcome({
           Full name
         </label>
         <div className={`ob-in${nameError ? " bad" : ""}`}>
-          <ObIcon name="user" />
           <input
             id="welcome-name"
             autoFocus
@@ -244,7 +243,6 @@ export function Welcome({
               Organization name
             </label>
             <div className={`ob-in${needsName ? " bad" : ""}`}>
-              <ObIcon name="building" />
               <input
                 id="welcome-org"
                 autoComplete="organization"
@@ -269,7 +267,6 @@ export function Welcome({
               Address<small>used in links and the CLI</small>
             </label>
             <div className={`ob-in${taken || needsAddress ? " bad" : ""}`}>
-              <ObIcon name="link" />
               {host ? <span className="pre">{host}/org/</span> : null}
               <input
                 id="welcome-slug"

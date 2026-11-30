@@ -48,10 +48,16 @@
 .cp-side.is-collapsed .cp-sitem:focus-visible .cp-tip { display: block; }
 
 /* ── Auth and onboarding: the system's .ob2 is a fixed 1440×920 frame; make it fluid ── */
-.ob2 { width: 100%; height: 100dvh; min-height: 640px; }
-/* The form comes first in the DOM (tab and reading order); the grid keeps the brand panel left. */
-.ob2 > .ob-bp { grid-column: 1; grid-row: 1; }
-.ob2 > .ob-fp { grid-column: 2; grid-row: 1; }
+.ob2 { width: 100%; height: 100dvh; min-height: 640px; grid-template-columns: 1fr 480px; }
+/* Supabase's auth shape: form left, brand panel right — which is also the DOM order, so tab and
+   reading order reach the form's h1 before the panel's h2 and footer links. */
+.ob2 > .ob-fp { grid-column: 1; grid-row: 1; }
+.ob2 > .ob-bp { grid-column: 2; grid-row: 1; }
+.ob-bp { border-right: 0; border-left: 1px solid var(--border); padding: 40px 44px; }
+.ob-bp h2 { font: 600 28px/36px var(--font-sans); letter-spacing: -0.02em; }
+.ob-bp p { margin-top: 14px; max-width: 340px; font: 400 14px/22px var(--font-sans); }
+.ob-eb { margin-bottom: 14px; }
+.ob-rc { margin-top: 28px; }
 .ob-fp { overflow-y: auto; }
 /* A screen taller than the window scrolls instead of overflowing under the top bar and footer. */
 .ob-fbody { flex: 1 0 auto; }
@@ -60,7 +66,8 @@
 .ob-in input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
 .ob-in:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .ob-in.bad { border-color: var(--error); }
-.ob-below { font-size: 13px; padding: 20px 0 28px; margin: 0; border-top: 1px solid var(--border); }
+/* Under the form, not pinned to the foot of the window — where Supabase puts it. */
+.ob2 .ob-below { font-size: 12.5px; margin: 20px 0 0; padding: 0; border-top: 0; text-align: center; }
 .ob-pick { width: 100%; text-align: left; font: inherit; color: inherit; }
 .ob-pick:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .ob-err { margin-top: 8px; font: 400 13px/18px var(--font-sans); color: var(--error); }
@@ -98,6 +105,42 @@
 .ah-btn { font-family: var(--font-sans); }
 button.ah-btn { cursor: pointer; }
 
+/* ── Supabase's auth treatment: one narrow centred column, a centred heading with no icon over it,
+   and smaller controls on a 6px radius. The /design playground keeps bundle.css's larger mockups.
+   Every rule is scoped to .ob2: .ob-in, .ob-l and .ob-code6 are also worn by project settings,
+   access, apps, list search and account → two-factor, which keep the app's 40px control scale. ── */
+.ob2 .ob-col { max-width: 320px; }
+/* A setup form (Welcome: a name, organization cards, the create fields) needs more room than a
+   sign-in card, and reads better ranged left — Supabase's New project does the same. */
+.ob2 .ob-col.wide { max-width: 520px; }
+.ob2 .ob-col.wide .ob-h, .ob2 .ob-col.wide .ob-h + .ob-p { text-align: left; }
+.ob2 .ob-col.wide .ob-below { text-align: left; }
+.ob2 .ob-ftop { justify-content: space-between; }
+.ob2 .ob-mlogo { display: inline-flex; }
+.ob2 .ob-badge { margin-inline: auto; }
+.ob2 .ob-h { font: 600 22px/28px var(--font-sans); letter-spacing: -0.02em; }
+.ob2 .ob-h, .ob2 .ob-h + .ob-p { text-align: center; }
+.ob2 .ob-h + .ob-p { margin-top: 6px; font-size: 13px; line-height: 20px; }
+/* One gap under the lead on every screen. Without the icon badge nothing else separates the
+   heading block from the first control, and each screen reaches that control differently —
+   straight to a provider stack, into a <form>, or through a notice. Measured by
+   onboarding-layout.spec.ts, which found 0px here, 22px there and 50px on recovery. */
+.ob2 .ob-h + .ob-p { margin-bottom: 22px; }
+.ob2 .ob-h + .ob-p + * { margin-top: 0; }
+.ob2 .ob-h + .ob-p + form > :first-child { margin-top: 0; }
+.ob2 .ob-l { font-weight: 400; font-size: 12px; color: var(--ink-soft); margin-bottom: 6px; }
+/* No leading icon in an auth field, as Supabase has none; 14px of inset was drawn around one. */
+.ob2 .ob-in { height: 36px; border-radius: 6px; font-size: 13px; padding: 0 10px; }
+.ob2 .ob-or { margin: 16px 0; font-size: 11px; }
+.ob2 .ob-note { margin-top: 10px; font-size: 12px; line-height: 18px; }
+.ob2 .ob-code6 { justify-content: center; gap: 6px; margin-top: 18px; }
+.ob2 .ob-code6 span { width: 40px; height: 44px; border-radius: 6px; font-size: 17px; }
+/* The trailing link under the actions ("Back to sign-in", "Use a passkey instead") is inline-flex,
+   so it sat hard left under a space-between row. Centre it with the rest of the column. */
+.ob2 .au-pk { display: flex; justify-content: center; }
+/* The stacked full-width actions (primary, providers, SSO). Docs/Help keep their --sm height. */
+.ob2 .au-btn-full, .ob2 .ah-btn--primary, .ob2 .ah-btn--secondary { height: 36px; border-radius: 6px; font-size: 13px; }
+
 @media (max-width: 1100px) {
   .ob2 { grid-template-columns: 1fr; }
   .ob-bp { display: none; }
@@ -107,9 +150,11 @@ button.ah-btn { cursor: pointer; }
 }
 @media (max-width: 720px) {
   .ob-ftop { height: 64px; }
-  .ob-h { font-size: 26px; line-height: 34px; }
+  .ob2 .ob-h { font-size: 20px; line-height: 26px; }
   .ob-code6 { gap: 6px; }
+  /* Account → two-factor keeps the 56px box; onboarding's is the smaller Supabase one. */
   .ob-code6 span { width: calc((100% - 30px) / 6); height: 56px; }
+  .ob2 .ob-code6 span { width: calc((100% - 30px) / 6); height: 48px; font-size: 16px; }
   .ob-code6 .gap { display: none; }
   /* Tap targets: every auth button (small ones too) is at least 44 px tall on a phone. */
   .ob2 .ah-btn { height: 44px; }

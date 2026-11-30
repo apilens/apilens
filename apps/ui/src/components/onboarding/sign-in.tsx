@@ -330,7 +330,6 @@ export function SignIn({
           <b>resolved</b> · 27 min · PR #318 merged
         </>
       }
-      badge="lock"
       title="Welcome back"
       lead="Sign in to APILens."
       below={
@@ -396,7 +395,6 @@ export function SignIn({
                 Work email
               </label>
               <div className={`ob-in${bad ? " bad" : ""}`}>
-                <ObIcon name="mail" />
                 <input ref={emailInput} id="si-email" name="email" type="email" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} autoFocus placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem")} />
               </div>
               {bad ? (
