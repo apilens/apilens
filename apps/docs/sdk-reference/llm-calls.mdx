@@ -34,6 +34,24 @@ Prompts and completions are never read. Calls are never sampled: every call is s
 
     Turn it off with `captureLlmCalls: false` or `APILENS_CAPTURE_LLM_CALLS=false`.
   </Tab>
+  <Tab title="Java (Spring Boot)">
+    Nothing to do: with `apilens.api-key` set, the auto-configuration turns capture on, adds the interceptor to every `RestClient.Builder`, `RestTemplateBuilder`, `WebClient.Builder` and `OkHttpClient` bean, wraps `java.net.http.HttpClient` beans, and registers a `TaskDecorator` so `@Async` and task-executor work keeps the request's attribution.
+
+    ```properties
+    apilens.capture-llm-calls=true          # default; or APILENS_CAPTURE_LLM_CALLS=false
+    apilens.llm-hosts[llm-gateway.internal:4000]=litellm
+    apilens.propagate-thread-context=true   # the TaskDecorator; skipped if you define your own
+    ```
+  </Tab>
+  <Tab title="Java">
+    ```java
+    ApiLensClient client = new ApiLensClient(ApiLensConfig.fromEnv());
+    ApiLensLlm.instrument(client);
+
+    HttpClient http = ApiLensHttpClient.wrap(HttpClient.newHttpClient(), ApiLensHttpTracing.of(client));
+    ExecutorService pool = ApiLensExecutors.wrap(Executors.newFixedThreadPool(8));
+    ```
+  </Tab>
 </Tabs>
 
 ## What is covered
@@ -105,30 +123,9 @@ In TypeScript a streamed `fetch` response is handed to your code in a `Response`
 
 The capture never changes a request (except with `inject_stream_usage`) and never raises into your code: a response it cannot parse costs a record, not your call. Error messages are never sent, only error codes. Your own telemetry uploads are never captured. A self-hosted server older than AI-call support answers `404`; the SDK then stops sending AI calls instead of failing every batch.
 
-## Java
+## Java libraries
 
-The Java SDK (`ai.apilens:apilens-java-sdk`) records the same calls with the same rules: never sampled, attributed to the request's endpoint and consumer, at most 500 calls per request, streams read as your code reads them.
-
-<Tabs>
-  <Tab title="Spring Boot">
-    Nothing to do: with `apilens.api-key` set, the auto-configuration turns capture on, adds the interceptor to every `RestClient.Builder`, `RestTemplateBuilder`, `WebClient.Builder` and `OkHttpClient` bean, wraps `java.net.http.HttpClient` beans, and registers a `TaskDecorator` so `@Async` and task-executor work keeps the request's attribution.
-
-    ```properties
-    apilens.capture-llm-calls=true          # default; or APILENS_CAPTURE_LLM_CALLS=false
-    apilens.llm-hosts[llm-gateway.internal:4000]=litellm
-    apilens.propagate-thread-context=true   # the TaskDecorator; skipped if you define your own
-    ```
-  </Tab>
-  <Tab title="Plain Java">
-    ```java
-    ApiLensClient client = new ApiLensClient(ApiLensConfig.fromEnv());
-    ApiLensLlm.instrument(client);
-
-    HttpClient http = ApiLensHttpClient.wrap(HttpClient.newHttpClient(), ApiLensHttpTracing.of(client));
-    ExecutorService pool = ApiLensExecutors.wrap(Executors.newFixedThreadPool(8));
-    ```
-  </Tab>
-</Tabs>
+The Java SDK records the calls of these libraries; turn it on as above.
 
 | Library | How it is covered |
 |---|---|
