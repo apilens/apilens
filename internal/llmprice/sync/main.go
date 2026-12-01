@@ -61,8 +61,9 @@ var tokenFields = []struct{ name, bucket string }{
 }
 
 var unitFields = map[string]string{
-	"output_cost_per_image": "image", "input_cost_per_second": "second", "output_cost_per_second": "second",
+	"output_cost_per_image": "image", "input_cost_per_second": "second",
 	"input_cost_per_character": "character", "input_cost_per_query": "query",
+	"output_cost_per_second": "output_second",
 }
 
 // suffixRE is what may follow a price family: a context tier, then a
@@ -106,9 +107,24 @@ func convert(raw []byte, source, generated string) (llmprice.Catalog, error) {
 	if err := json.Unmarshal(raw, &src); err != nil {
 		return llmprice.Catalog{}, fmt.Errorf("parse: %w", err)
 	}
+	// Sorted, and unprefixed names before routed ones ("x" before
+	// "vertex_ai/x"), so a name two entries reduce to always keeps the same
+	// price and the output is the same on every run.
+	names := make([]string, 0, len(src))
+	for name := range src {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		pi, pj := strings.Count(names[i], "/"), strings.Count(names[j], "/")
+		if pi != pj {
+			return pi < pj
+		}
+		return names[i] < names[j]
+	})
 	seen := map[string]bool{}
 	cat := llmprice.Catalog{Source: source, Generated: generated}
-	for name, entry := range src {
+	for _, name := range names {
+		entry := src[name]
 		provider, ok := providers[str(entry["litellm_provider"])]
 		if !ok {
 			// vertex_ai-language-models, vertex_ai-anthropic_models, ...

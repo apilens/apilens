@@ -12,8 +12,8 @@
 -- The rollups are keyed by everything the price depends on (model,
 -- operation, pricing_tier, service_tier, unit_kind), so the query multiplies
 -- summed buckets by one price per group. `apilens migrate` applies
--- retention.llm_calls, retention.llm_rollups_1m and retention.llm_rollups_1h
--- on top (internal/migrations/retention.go).
+-- retention.llm_calls, retention.llm_rollups_1m, retention.llm_rollups_1h and
+-- retention.llm_consumer_rollups_1h on top (internal/migrations/retention.go).
 
 -- ClickHouse DDL is not transactional; every statement is idempotent instead.
 -- +goose NO TRANSACTION

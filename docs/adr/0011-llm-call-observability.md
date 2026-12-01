@@ -27,8 +27,16 @@
   - A self-hosted install prices calls offline.
   - Org-level overrides (negotiated discounts, custom or self-hosted models) are plan P9.
   - The catalog holds current prices only. A price change is applied to history when the catalog PR lands. Effective-dated prices arrive with the overrides.
-- **Dedupe on the provider's response id.** One call may be seen by our client patch, a customer's OpenInference/OpenLLMetry instrumentor and LiteLLM callbacks. The edge stores the first report of a `response_id` and drops repeats within 10 minutes. This is per ingest process and best effort: a repeat landing on another replica is stored twice. Ids are remembered only after the write succeeds, so a retried batch is not dropped.
+- **Dedupe on the provider's response id.**
+  - One call may be seen by our client patch, a customer's OpenInference/OpenLLMetry instrumentor and LiteLLM callbacks. The edge stores the first report of a `response_id` and drops repeats within about 10 minutes. A dropped repeat still counts as accepted, because the call is stored.
+  - Keys are a 16-byte digest of project and id, reserved at check time and released if the write fails, so a retried batch is not dropped. Each generation holds at most 500k keys, and 100k per project, so one project cannot flush the others' window.
+  - It is per ingest process and best effort: a repeat landing on another replica is stored twice.
 - **Retention signals** `llm_calls` (90 d), `llm_rollups_1m` (30 d), `llm_rollups_1h` (400 d) and `llm_consumer_rollups_1h` (400 d), configured and applied like the others. Project purge deletes all four tables.
+
+**Limits accepted for now.**
+- `pricing_tier` is decided at ingest from the call's input size, and the rollups do not keep that size. A context tier added to the catalog later reprices only new calls; older long-context calls of that model stay at the base rate. Rates still reprice history; tier membership does not.
+- The rollup keys include `path`, `job_name` and `model` as sent. An integration that sends raw URLs as `path` gets one rollup row per URL, as `api_requests_1h` does today. The SDKs send templates.
+- Calls older than 7 days are refused, so late rows cannot land in old partitions or backfill spend.
 
 **Consequences.**
 - Every SDK needs LLM client instrumentation (plan P2 and P6) before any data appears. Until then the endpoint serves hand-built integrations and the docs.

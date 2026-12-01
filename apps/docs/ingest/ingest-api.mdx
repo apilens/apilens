@@ -87,10 +87,11 @@ One record per call your app made to an LLM provider (OpenAI, Anthropic, Gemini,
 
 - **`provider`** and one of **`request_model`** / **`response_model`** are required. Prices are looked up by the response model when there is one.
 - **`usage` buckets must not overlap.** `input` is the uncached input only: subtract cache reads and cache writes (OpenAI's `prompt_tokens` includes cached tokens; Anthropic's `input_tokens` already excludes them). `output` excludes `reasoning`. Other buckets: `cache_write_1h`, `audio_in`, `audio_out`, `image_in`.
-- **Non-token billing**: `units` with `unit_kind` (`image`, `second`, `character`, `query`, `web_search_call`).
+- **Non-token billing**: `units` (up to 10⁹) with `unit_kind` (`image`, `second`, `output_second`, `character`, `query`, `web_search_call`); `unit_kind` is required when `units` is set.
 - **`provider_cost_usd`**: the cost a gateway reported (OpenRouter, LiteLLM proxy). It is used as is instead of the catalog price.
 - **Attribution**: `method` + `path` (+ `consumer_*`) tie the call to the request that made it; `job_name` names a background job instead. `attribution` (`request`, `job`, `propagated`, `none`) is derived when omitted.
-- **`response_id`** is the provider's id (`chatcmpl-…`, `msg_…`). A call reported twice with the same id within 10 minutes is stored once.
+- **`response_id`** is the provider's id (`chatcmpl-…`, `msg_…`, up to 128 characters). A call reported twice with the same id within about 10 minutes is stored once; the repeat still counts in `accepted`, because the call is stored.
+- **`timestamp`** must be within the last 7 days.
 - Optional: `service_tier` (`batch`, `flex`, `priority`), `error_type`, `attempt`, `usage_estimated`, `after_response`, `agent_name`, `conversation_id`, `tool_calls` (names), `capture_layer`, `sdk`, `release`.
 
 ## Responses and errors

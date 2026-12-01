@@ -16,7 +16,9 @@ const sample = `{
  "bedrock/us-east-1/anthropic.claude-x": {"litellm_provider": "bedrock", "mode": "chat", "input_cost_per_token": 1e-06},
  "fal_ai/thing": {"litellm_provider": "fal_ai", "mode": "image_generation", "output_cost_per_image": 0.1},
  "dall-x": {"litellm_provider": "openai", "mode": "image_generation", "output_cost_per_image": 0.04},
- "no-price": {"litellm_provider": "openai", "mode": "chat"}
+ "no-price": {"litellm_provider": "openai", "mode": "chat"},
+ "openai/dall-x": {"litellm_provider": "openai", "mode": "image_generation", "output_cost_per_image": 9.99},
+ "veo-x": {"litellm_provider": "gemini", "mode": "chat", "input_cost_per_second": 0.001, "output_cost_per_second": 0.5}
 }`
 
 func TestConvert(t *testing.T) {
@@ -28,8 +30,12 @@ func TestConvert(t *testing.T) {
 	for i, m := range cat.Models {
 		byName[m.Provider+"/"+m.Model] = i
 	}
-	if len(cat.Models) != 3 {
-		t.Fatalf("models = %v; want claude-x, gem-x, dall-x (regional bedrock, unknown providers and unpriced skipped)", byName)
+	if len(cat.Models) != 4 {
+		t.Fatalf("models = %v; want claude-x, gem-x, dall-x, veo-x (regional bedrock, unknown providers and unpriced skipped)", byName)
+	}
+	veo := cat.Models[byName["gemini/veo-x"]].Rates[""].Units
+	if veo["second"] != 0.001 || veo["output_second"] != 0.5 {
+		t.Fatalf("per-second prices = %v; output must not overwrite input", veo)
 	}
 	claude := cat.Models[byName["anthropic/claude-x"]]
 	std := claude.Rates[""]
@@ -53,6 +59,7 @@ func TestConvert(t *testing.T) {
 		t.Fatalf("gemini above_200k priority = %+v", gem.Tiers[0].Rates)
 	}
 	dall := cat.Models[byName["openai/dall-x"]]
+	// "dall-x" and "openai/dall-x" reduce to the same name: the unprefixed one wins, every run.
 	if dall.Operation != "image_generation" || dall.Rates[""].Units["image"] != 0.04 {
 		t.Fatalf("image model = %+v", dall)
 	}

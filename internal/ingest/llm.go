@@ -1,12 +1,15 @@
 package ingest
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"math"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/llmprice"
 	"github.com/apilens/apilens/internal/pipeline"
@@ -18,8 +21,11 @@ const (
 	maxLlmTokens     = 1 << 32 // per bucket; more is a broken counter, not a call
 	maxLlmToolCalls  = 32
 	maxLlmAttempt    = 100
+	maxLlmUnits      = 1e9
+	llmMaxAge        = 7 * 24 * time.Hour // late rows would land in old partitions and rollups
 	llmDedupeWindow  = 10 * time.Minute
-	llmDedupeEntries = 200_000 // per generation
+	llmDedupeEntries = 500_000 // per generation, all projects
+	llmDedupeProject = 100_000 // per generation and project, so one project cannot flush the others
 )
 
 // llmCallRecord is one LLM call on POST /v1/llm-calls. Token buckets never
@@ -119,8 +125,12 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 			return ": request_model or response_model is required"
 		case !rec.Usage.valid():
 			return ".usage buckets must be between 0 and 2^32"
-		case rec.Units < 0 || math.IsNaN(rec.Units) || math.IsInf(rec.Units, 0):
-			return ".units must be a non-negative number"
+		case now.Sub(rec.Timestamp.Time) > llmMaxAge:
+			return ".timestamp is older than 7 days"
+		case rec.Units < 0 || rec.Units > maxLlmUnits || math.IsNaN(rec.Units):
+			return ".units must be between 0 and 1000000000"
+		case rec.Units > 0 && llmLabel(rec.UnitKind) == "":
+			return ".unit_kind is required with units"
 		case rec.ProviderCostUSD != nil && (*rec.ProviderCostUSD < 0 || math.IsNaN(*rec.ProviderCostUSD) || *rec.ProviderCostUSD > 1e6):
 			return ".provider_cost_usd must be between 0 and 1000000"
 		case rec.TraceID != "" && hexID(rec.TraceID, traceIDHexLen) == "":
@@ -153,26 +163,11 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 	recs = filterRecords(recs, func(rec llmCallRecord) string { return rec.AppID }, batch)
 	apps := batch.apps
 
-	cat, err := llmprice.Default()
-	if err != nil {
-		e.logger.Error("llm price catalog unavailable", "error", err)
-	}
+	cat := e.llmCatalog()
 	rs := e.redactors(p.ProjectID)
 	rows := make([]pipeline.LlmCallRow, 0, len(recs))
-	var keys []string
-	inBatch := map[string]bool{}
 	for _, rec := range recs {
 		appID := apps[strings.TrimSpace(rec.AppID)]
-		responseID := short(rec.ResponseID)
-		if responseID != "" {
-			// The same call reported twice (the SDK and a framework instrumentor).
-			key := p.ProjectID.String() + "\x00" + responseID
-			if inBatch[key] || e.llmSeen.has(key, now) {
-				continue
-			}
-			inBatch[key] = true
-			keys = append(keys, key)
-		}
 		redactor, aerr := rs.get(r.Context(), appID)
 		if aerr != nil {
 			e.fail(w, signal, aerr)
@@ -180,7 +175,6 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 		}
 		row := llmCallRow(rec)
 		row.ProjectID, row.AppID = p.ProjectID, appID
-		row.ResponseID = responseID
 		row.Path = short(redactor.RawPath(rec.Path))
 		if cat != nil {
 			inputTotal := row.InputTokens + row.CacheRead + row.CacheWrite5m + row.CacheWrite1h
@@ -192,26 +186,53 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	if len(rows) > 0 {
-		if err := e.sink.SubmitLlmCalls(r.Context(), rows); err != nil {
-			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
-			for _, row := range rows {
+	// The same call reported twice (the SDK and a framework instrumentor) is
+	// stored once. Keys are reserved now and released if the write fails, so
+	// a retry is not taken for a duplicate.
+	ids := make([]string, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].ResponseID
+	}
+	dup, reserved := e.llmSeen.reserve(p.ProjectID, ids, now)
+	fresh := rows[:0:0]
+	for i, row := range rows {
+		if dup[i] {
+			e.llmDuplicates.Inc()
+			t.accept(row.AppID, row.Environment) // already stored: accepted, not lost
+			continue
+		}
+		fresh = append(fresh, row)
+	}
+	if len(fresh) > 0 {
+		if err := e.sink.SubmitLlmCalls(r.Context(), fresh); err != nil {
+			e.llmSeen.release(p.ProjectID, reserved)
+			e.records.WithLabelValues(signal, "failed").Add(float64(len(fresh)))
+			for _, row := range fresh {
 				t.reject(row.AppID, ReasonStorageUnavailable, 1)
 			}
 			e.fail(w, signal, e.submitError(err))
 			return
 		}
 	}
-	// Only stored calls are remembered, so a retry after a failed write is not taken for a duplicate.
-	e.llmSeen.add(keys, now)
-	for _, row := range rows {
+	for _, row := range fresh {
 		t.accept(row.AppID, row.Environment)
 	}
 	e.answer(w, signal, len(rows), batch, inv)
 }
 
-// llmCallRow normalises a record. Project, app, response id, path and
-// pricing tier are set by the caller.
+// llmCatalog is the embedded price catalog, or nil (logged once) when it
+// does not parse; calls are then stored without a pricing tier.
+func (e *Edge) llmCatalog() *llmprice.Catalog {
+	cat, err := llmprice.Default()
+	if err != nil {
+		e.llmCatalogLog.Do(func() { e.logger.Error("llm price catalog unavailable", "error", err) })
+		return nil
+	}
+	return cat
+}
+
+// llmCallRow normalises a record. Project, app, path and pricing tier are
+// set by the caller.
 func llmCallRow(rec llmCallRecord) pipeline.LlmCallRow {
 	method := strings.ToUpper(truncate(strings.TrimSpace(rec.Method), 16))
 	jobName := short(rec.JobName)
@@ -219,6 +240,7 @@ func llmCallRow(rec llmCallRecord) pipeline.LlmCallRow {
 		Environment:     environment(rec.Environment),
 		Timestamp:       rec.Timestamp.Time,
 		TraceID:         hexID(rec.TraceID, traceIDHexLen),
+		ResponseID:      llmLabel(rec.ResponseID),
 		SpanID:          hexID(rec.SpanID, spanIDHexLen),
 		Attribution:     llmAttribution(rec.Attribution, method, rec.Path, jobName),
 		Method:          method,
@@ -328,40 +350,86 @@ func llmCaptureLayer(l string) string {
 	return "client"
 }
 
-// llmDedupe remembers the response ids seen in roughly the last
+// llmDedupe remembers the response ids stored in roughly the last
 // llmDedupeWindow per ingest process, in two generations so memory stays
-// bounded without per-entry timestamps. A call reported by two
-// instrumentations within the window is stored once; one reported across
-// ingest replicas may be stored twice (best effort, ADR 0011).
+// bounded without per-entry timestamps. Keys are a fixed 16-byte digest of
+// project and response id. A project past llmDedupeProject ids in a
+// generation stops being remembered rather than rotating everyone's window
+// away. Best effort: a repeat landing on another replica is stored twice
+// (ADR 0011).
 type llmDedupe struct {
 	mu        sync.Mutex
-	cur, prev map[string]struct{}
+	cur, prev map[llmKey]struct{}
+	perProj   map[uuid.UUID]int
 	rotated   time.Time
 }
 
-func (d *llmDedupe) has(key string, now time.Time) bool {
+type llmKey [16]byte
+
+func llmDedupeKey(project uuid.UUID, responseID string) llmKey {
+	h := sha256.New()
+	h.Write(project[:])
+	h.Write([]byte(responseID))
+	var k llmKey
+	copy(k[:], h.Sum(nil))
+	return k
+}
+
+// reserve reports which ids were seen already (dup[i]) and remembers the
+// rest, also within the batch. reserved is what release undoes.
+func (d *llmDedupe) reserve(project uuid.UUID, ids []string, now time.Time) (dup []bool, reserved []llmKey) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.rotate(now)
-	_, inCur := d.cur[key]
-	_, inPrev := d.prev[key]
-	return inCur || inPrev
+	dup = make([]bool, len(ids))
+	for i, id := range ids {
+		if id == "" {
+			continue
+		}
+		k := llmDedupeKey(project, id)
+		_, inCur := d.cur[k]
+		_, inPrev := d.prev[k]
+		if inCur || inPrev {
+			dup[i] = true
+			continue
+		}
+		if d.perProj[project] >= llmDedupeProject {
+			continue
+		}
+		if len(d.cur) >= llmDedupeEntries {
+			d.shift(now)
+		}
+		d.cur[k] = struct{}{}
+		d.perProj[project]++
+		reserved = append(reserved, k)
+	}
+	return dup, reserved
 }
 
-func (d *llmDedupe) add(keys []string, now time.Time) {
+// release forgets reserved keys after a failed write.
+func (d *llmDedupe) release(project uuid.UUID, keys []llmKey) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, k := range keys {
-		d.rotate(now)
-		d.cur[k] = struct{}{}
+		if _, ok := d.cur[k]; ok {
+			delete(d.cur, k)
+			d.perProj[project]--
+		}
+		// A size rotation since the reserve moved it to prev; a retry must not find it there either.
+		delete(d.prev, k)
 	}
 }
 
 func (d *llmDedupe) rotate(now time.Time) {
 	switch elapsed := now.Sub(d.rotated); {
 	case d.cur == nil || elapsed >= llmDedupeWindow:
-		d.prev, d.cur, d.rotated = nil, make(map[string]struct{}), now
-	case elapsed >= llmDedupeWindow/2 || len(d.cur) >= llmDedupeEntries:
-		d.prev, d.cur, d.rotated = d.cur, make(map[string]struct{}), now
+		d.cur = nil // both generations are older than the window
+		d.shift(now)
+	case elapsed >= llmDedupeWindow/2:
+		d.shift(now)
 	}
+}
+
+func (d *llmDedupe) shift(now time.Time) {
+	d.prev, d.cur, d.perProj, d.rotated = d.cur, make(map[llmKey]struct{}), map[uuid.UUID]int{}, now
 }

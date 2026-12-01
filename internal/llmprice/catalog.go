@@ -56,8 +56,7 @@ type Catalog struct {
 	Generated string  `json:"generated"`
 	Models    []Model `json:"models"`
 
-	byKey   map[string]*Model
-	byModel map[string][]*Model
+	byKey map[string]*Model
 }
 
 //go:embed catalog.json
@@ -87,13 +86,10 @@ func Parse(b []byte) (*Catalog, error) {
 
 func (c *Catalog) index() {
 	c.byKey = make(map[string]*Model, len(c.Models))
-	c.byModel = map[string][]*Model{}
 	for i := range c.Models {
 		m := &c.Models[i]
 		sort.Slice(m.Tiers, func(a, b int) bool { return m.Tiers[a].MinInputTokens > m.Tiers[b].MinInputTokens })
 		c.byKey[key(m.Provider, m.Model, m.Operation)] = m
-		name := normalizeModel(m.Model)
-		c.byModel[name] = append(c.byModel[name], m)
 	}
 }
 
@@ -240,7 +236,11 @@ func (m *Model) Cost(u Usage, pricingTier, serviceTier string) (uint64, bool) {
 		}
 		usd += u.Units * price
 	}
-	return uint64(math.Round(usd * 1e9)), true
+	nusd := math.Round(usd * 1e9)
+	if nusd >= math.MaxUint64 {
+		return 0, false // a sum this large is broken input, not a price
+	}
+	return uint64(nusd), true
 }
 
 // rates picks the sheet for a context tier and service tier, falling back to

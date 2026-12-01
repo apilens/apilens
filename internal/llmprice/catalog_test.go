@@ -64,6 +64,8 @@ func TestCost(t *testing.T) {
 		{"unpriced unit kind", "openai", "gpt-test", "chat", Usage{Units: 1, UnitKind: "second"}, "", "", 0, false},
 		{"unknown model", "openai", "nope", "chat", Usage{Input: 1}, "", "", 0, false},
 		{"zero usage", "openai", "gpt-test", "chat", Usage{}, "", "", 0, true},
+		// Past uint64 nano-USD: unpriced rather than a wrapped number.
+		{"overflow", "openai", "image-test", "image_generation", Usage{Units: 1e12, UnitKind: "image"}, "", "", 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
