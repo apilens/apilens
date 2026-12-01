@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LlmCall, LlmCallsSummary } from "./identity";
-import { chipLabel, chipText, costNote, costText, formatCost, formatTokens, summaryText, tokenRows } from "./llm-calls";
+import { chipLabel, chipText, costNote, costText, formatCost, formatTokens, spendCell, summaryText, tokenRows } from "./llm-calls";
 
 const usage = { input: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, output: 0, reasoning: 0, audio_in: 0, audio_out: 0, image_in: 0 };
 
@@ -108,5 +108,25 @@ describe("costNote and tokenRows", () => {
       ["Output", 400],
       ["Reasoning", 10],
     ]);
+  });
+});
+
+describe("spendCell", () => {
+  const total = { calls: 10, cost_nusd: 4_000_000_000, unpriced_calls: 1, input_tokens: 0, output_tokens: 0 };
+  it("is the cost and its share of every consumer's", () => {
+    expect(spendCell({ calls: 4, cost_nusd: 1_520_000_000, unpriced_calls: 0, input_tokens: 32_000, output_tokens: 4_100 }, total)).toEqual({
+      text: "$1.52",
+      share: "38%",
+      title: "4 AI calls, 32k tokens in, 4.1k out",
+    });
+  });
+  it("says unpriced calls, a tiny share and no calls", () => {
+    expect(spendCell({ calls: 2, cost_nusd: 100, unpriced_calls: 1, input_tokens: 5, output_tokens: 1 }, total)).toEqual({
+      text: "<$0.0001",
+      share: "<1%",
+      title: "2 AI calls, 5 tokens in, 1 out; 1 unpriced, not in the cost",
+    });
+    expect(spendCell({ calls: 1, cost_nusd: 0, unpriced_calls: 1, input_tokens: 5, output_tokens: 1 }, total).text).toBe("price unknown");
+    expect(spendCell(undefined, total)).toEqual({ text: "—", share: "", title: "No AI calls in this range" });
   });
 });

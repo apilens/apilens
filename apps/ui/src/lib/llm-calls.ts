@@ -1,6 +1,6 @@
 // LLM calls in the request drawer (ADR 0011): how a call's model, tokens and cost read on the
 // Timeline chip and in its detail. Pure helpers, unit-tested in llm-calls.test.ts.
-import type { LlmCall, LlmCallsSummary, LlmUsage } from "./identity";
+import type { AiSpend, LlmCall, LlmCallsSummary, LlmUsage } from "./identity";
 
 /** Nano-USD as dollars: `$0.0111`, `$0.123`, `$1.24`, `<$0.0001` for a non-zero cost too small to show, `—` when unknown. */
 export function formatCost(nusd: number | null | undefined): string {
@@ -104,4 +104,18 @@ export function tokenRows(u: LlmUsage): [string, number][] {
     ["Image in", u.image_in],
   ];
   return rows.filter(([, n]) => n > 0);
+}
+
+/**
+ * A consumer’s AI spend in the Consumers table: its cost and its share of every consumer’s
+ * (`$1.24 (38%)` in the table), `—` when it made no AI calls. Unpriced calls are said in the title, not hidden.
+ */
+export function spendCell(spend: AiSpend | undefined, total: AiSpend | undefined): { text: string; share: string; title: string } {
+  if (!spend || spend.calls === 0) return { text: "—", share: "", title: "No AI calls in this range" };
+  const priced = spend.calls - spend.unpriced_calls;
+  const text = priced === 0 ? "price unknown" : formatCost(spend.cost_nusd);
+  const pct = total && total.cost_nusd > 0 ? (spend.cost_nusd / total.cost_nusd) * 100 : 0;
+  const share = priced === 0 || !total?.cost_nusd ? "" : pct < 1 ? "<1%" : `${Math.round(pct)}%`;
+  const calls = `${spend.calls} AI ${spend.calls === 1 ? "call" : "calls"}, ${formatTokens(spend.input_tokens)} tokens in, ${formatTokens(spend.output_tokens)} out`;
+  return { text, share, title: spend.unpriced_calls ? `${calls}; ${spend.unpriced_calls} unpriced, not in the cost` : calls };
 }

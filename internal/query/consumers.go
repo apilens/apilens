@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -71,6 +72,7 @@ type consumerRow struct {
 	New           bool      `json:"new" doc:"Whether first_seen falls within the range."`
 	StatusSplit
 	Sparkline []uint64 `json:"sparkline" doc:"Requests per bucket of the range (bucket_seconds wide), oldest first, zero-filled."`
+	AI        *aiSpend `json:"ai,omitempty" doc:"What the consumer's LLM calls cost in the range (ADR 0011); absent when it made none."`
 }
 
 // ConsumerCounts counts unique consumers, split by whether they were first
@@ -98,6 +100,10 @@ type consumersOutput struct {
 		Points        []consumersPoint `json:"points" doc:"Unique consumers per bucket, zero-filled; new means first seen within that bucket."`
 		Total         uint64           `json:"total" doc:"Consumers matching group and search in the range, across all pages."`
 		Consumers     []consumerRow    `json:"consumers" doc:"One page of consumers (limit, offset), in sort order."`
+		// AI spend follows the range, environment, app, route and group filters; a request status
+		// filter does not apply to LLM calls.
+		AITotals      *aiSpend `json:"ai_totals,omitempty" doc:"What every identified consumer's LLM calls cost in the range; absent when there were none. The share of a consumer is its ai.cost_nusd over this."`
+		AIUnavailable bool     `json:"ai_unavailable,omitempty" doc:"True when the AI spend could not be read; the rest of the page is complete."`
 	}
 }
 
@@ -297,6 +303,26 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 		return nil, internalError("consumers summary", err)
 	}
 	b.Summary.Returning = b.Summary.Consumers - b.Summary.New
+
+	// AI spend (ADR 0011): the listed consumers' and every consumer's. A failure leaves the
+	// page whole and says so, as request detail does.
+	listed := make([]string, len(b.Consumers))
+	for i, c := range b.Consumers {
+		listed[i] = c.ConsumerID
+	}
+	spend, total, spendErr := s.consumersAISpend(qctx, p.ProjectID, w, in, listed)
+	switch {
+	case spendErr != nil:
+		slog.Warn("consumers AI spend unavailable", "error", spendErr)
+		b.AIUnavailable = true
+	case total.Calls > 0:
+		b.AITotals = &total
+		for i := range b.Consumers {
+			if sp, ok := spend[b.Consumers[i].ConsumerID]; ok {
+				b.Consumers[i].AI = &sp
+			}
+		}
+	}
 	return out, nil
 }
 

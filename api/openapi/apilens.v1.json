@@ -355,6 +355,49 @@
         ],
         "type": "object"
       },
+      "AiSpend": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "LLM calls.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "cost_nusd",
+          "unpriced_calls",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "type": "object"
+      },
       "AlertEvent": {
         "additionalProperties": false,
         "properties": {
@@ -2853,6 +2896,10 @@
       "ConsumerRow": {
         "additionalProperties": false,
         "properties": {
+          "ai": {
+            "$ref": "#/components/schemas/AiSpend",
+            "description": "What the consumer's LLM calls cost in the range (ADR 0011); absent when it made none."
+          },
           "client_errors": {
             "description": "Requests with a 4xx status code.",
             "format": "int64",
@@ -2984,6 +3031,14 @@
             "format": "uri",
             "readOnly": true,
             "type": "string"
+          },
+          "ai_totals": {
+            "$ref": "#/components/schemas/AiSpend",
+            "description": "What every identified consumer's LLM calls cost in the range; absent when there were none. The share of a consumer is its ai.cost_nusd over this."
+          },
+          "ai_unavailable": {
+            "description": "True when the AI spend could not be read; the rest of the page is complete.",
+            "type": "boolean"
           },
           "bucket_seconds": {
             "description": "Width of each series bucket, in seconds.",
