@@ -1,0 +1,15 @@
+# Heartbeat sidecar for Mira AI on the sandbox server (mira-heartbeat.py).
+# Mira itself is not changed: this sends its heartbeats from outside.
+[Unit]
+Description=APILens heartbeat sidecar for Mira AI (no change to Mira)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/mira-heartbeat
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

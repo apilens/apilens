@@ -50,3 +50,24 @@ it and restarts. Only a change to the `.service` unit needs the `install` lines 
   that deploy fails and rolls back until it is run by hand.
 - Pause: `sudo systemctl stop apilens-sandbox-deploy`. Redeploy the same commit: remove
   `/var/lib/apilens-sandbox/deployed` (or `failed`).
+
+## Mira AI heartbeat sidecar
+
+Mira's packaged binary bundles `apilenss 0.3.0`, which predates heartbeats, and Mira itself is
+not changed for APILens. `mira-heartbeat.py` (systemd `mira-heartbeat`) beats for it from
+outside: while the `motadata-mira ai` process runs and its port 8000 accepts a connection, it
+sends a heartbeat for `mira-ai` every 30 s with the process's pid, uptime and CPU, memory,
+threads and open files read from `/proc`. It reads the key, app and environment from Mira's
+`/motadata/motadata/config/agentic-ai.json`, never sends Mira an HTTP request, and uses the
+standard library only.
+
+```sh
+sudo install -m 0755 ~/apilens-sandbox/deploy/sandbox/mira-heartbeat.py /usr/local/bin/mira-heartbeat
+sudo install -m 0644 ~/apilens-sandbox/deploy/sandbox/mira-heartbeat.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now mira-heartbeat
+journalctl -u mira-heartbeat -f
+```
+
+Remove: `sudo systemctl disable --now mira-heartbeat`. While it beats, Mira's own request
+batches record no extra instance (the edge skips data-based instances for an app and
+environment with recent heartbeats).

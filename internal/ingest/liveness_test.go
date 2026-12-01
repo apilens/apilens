@@ -116,3 +116,18 @@ func TestOTLPInstanceFromResource(t *testing.T) {
 		t.Errorf("bare: %+v", got)
 	}
 }
+
+func TestDataRecordsNoInstanceWhileHeartbeatsArrive(t *testing.T) {
+	store := &fakeHeartbeats{}
+	h := newHeartbeatEdge(t, store, nil, nil)
+	beat := `{"project_slug":"shop","app_id":"storefront","environment":"","instance_id":"sidecar-1","sdk_name":"apilens-sidecar","sdk_version":"0.1.0"}`
+	if rec := post(t, h, "/v1/heartbeat", beat, nil); rec.Code != http.StatusOK {
+		t.Fatalf("heartbeat: %d %s", rec.Code, rec.Body)
+	}
+	if rec := post(t, h, "/v1/requests", validRequest, map[string]string{"User-Agent": "apilenss/0.3.0"}); rec.Code != http.StatusOK {
+		t.Fatalf("requests: %d", rec.Code)
+	}
+	if len(store.rows) != 1 || store.rows[0].InstanceID != "sidecar-1" {
+		t.Errorf("instances %+v: want only the heartbeating one", store.rows)
+	}
+}

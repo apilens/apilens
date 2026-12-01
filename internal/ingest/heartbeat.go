@@ -247,6 +247,7 @@ func (e *Edge) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, errUnavailable("Could not store heartbeat, retry later"))
 		return
 	}
+	e.liveness.beat(appID, env, now)
 	if hasResources {
 		e.submitResources(r.Context(), p.ProjectID, appID, env, instance, now, body, ident, sample)
 	}

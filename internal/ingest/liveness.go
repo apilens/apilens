@@ -31,6 +31,11 @@ const livenessEvery = 30 * time.Second
 // livenessKeys bounds the in-process throttle map; it is cleared when full.
 const livenessKeys = 10000
 
+// beatingWindow is how long after a real heartbeat for an app and
+// environment its data records no instance: the heartbeating process (an SDK,
+// or a sidecar beating for a process that cannot) already reports it.
+const beatingWindow = 5 * time.Minute
+
 // heartbeatSDKs is the first version of each SDK that sends heartbeats; older
 // versions get an instance from their request batches instead.
 var heartbeatSDKs = map[string]string{"apilenss": "0.5.0"}
@@ -43,10 +48,30 @@ type livenessInstance struct {
 	pid                                                         *int64
 }
 
-// livenessGate throttles instance writes per process.
+// livenessGate throttles instance writes per process and remembers which app
+// and environment real heartbeats arrived for.
 type livenessGate struct {
-	mu   sync.Mutex
-	last map[string]time.Time
+	mu    sync.Mutex
+	last  map[string]time.Time
+	beats map[string]time.Time
+}
+
+// beat records a real heartbeat for app in env.
+func (g *livenessGate) beat(appID uuid.UUID, env string, now time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.beats == nil || len(g.beats) >= livenessKeys {
+		g.beats = map[string]time.Time{}
+	}
+	g.beats[appID.String()+"|"+env] = now
+}
+
+// beating reports whether a real heartbeat for app in env arrived within beatingWindow.
+func (g *livenessGate) beating(appID uuid.UUID, env string, now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	t, ok := g.beats[appID.String()+"|"+env]
+	return ok && now.Sub(t) < beatingWindow
 }
 
 func (g *livenessGate) due(key string, now time.Time) bool {
@@ -76,7 +101,7 @@ func (e *Edge) touchLiveness(ctx context.Context, projectID, appID uuid.UUID, en
 	}
 	key := appID.String() + "|" + env + "|" + li.instanceID
 	now := e.now().UTC()
-	if !e.liveness.due(key, now) {
+	if e.liveness.beating(appID, env, now) || !e.liveness.due(key, now) {
 		return
 	}
 	err := e.heartbeats.UpsertAppInstance(ctx, db.UpsertAppInstanceParams{
