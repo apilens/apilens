@@ -1767,6 +1767,56 @@ export interface AiPresence {
   has_calls: boolean;
 }
 
+/** One call of `GET /ai/calls`: the call as request detail shows it, what made it and who for. */
+export type AiCallRow = LlmCall & {
+  /** Opaque, for `GET /ai/calls/{id}`. */
+  id: string;
+  environment: string;
+  trace_id: string;
+  /** The endpoint whose request made the call; both empty outside a request. */
+  method: string;
+  path: string;
+  consumer_id: string;
+  consumer_name: string;
+  /** The background job that made the call (attribution job). */
+  job_name: string;
+};
+
+/** `GET /ai/calls`: one page of the window's calls, latest first. */
+export interface AiCalls {
+  range: string;
+  from: string;
+  to: string;
+  total: number;
+  calls: AiCallRow[];
+}
+
+/** `GET /ai/calls/{id}`: the call and the request whose serving made it ("" when none is kept). */
+export interface AiCall {
+  call: AiCallRow;
+  request_id: string;
+}
+
+/** One model of `GET /ai/models`: its spend, latency and the endpoints that call it most (at most 5). */
+export type AiModelRow = AiSpend & {
+  provider: string;
+  model: string;
+  errors: number;
+  duration_p50_ms: number | null;
+  duration_p95_ms: number | null;
+  ttft_p95_ms: number | null;
+  endpoints: (AiSpend & { method: string; path: string })[];
+  unlinked: AiSpend;
+};
+
+/** `GET /ai/models`: every model called in the window (at most 100), by cost. */
+export interface AiModels {
+  range: string;
+  from: string;
+  to: string;
+  models: AiModelRow[];
+}
+
 /** `GET /ai/overview`: what the window's LLM calls cost, and the models, endpoints and consumers that spent it (ADR 0011). */
 export interface AiOverview {
   range: string;
@@ -3181,6 +3231,30 @@ export function createClient(config: ClientConfig) {
     incidents: (projectSlug: string, q: { range?: IncidentsRange; limit?: number }, o: Authed) =>
       request<Incidents>("GET", `/projects/${seg(projectSlug)}/incidents`, { ...o, query: q }),
     aiPresence: (projectSlug: string, o: Authed) => request<AiPresence>("GET", "/ai/presence", { ...o, query: { project: projectSlug } }),
+    aiCalls: (
+      projectSlug: string,
+      q: {
+        range?: QueryRange;
+        env?: string;
+        app?: string;
+        from?: string;
+        to?: string;
+        method?: string;
+        path?: string;
+        consumer?: string;
+        provider?: string;
+        model?: string;
+        status?: "ok" | "error";
+        attribution?: "request" | "job" | "propagated" | "none";
+        estimated?: boolean;
+        limit?: number;
+        offset?: number;
+      },
+      o: Authed,
+    ) => request<AiCalls>("GET", "/ai/calls", { ...o, query: { project: projectSlug, ...q } }),
+    aiCall: (projectSlug: string, id: string, o: Authed) => request<AiCall>("GET", `/ai/calls/${seg(id)}`, { ...o, query: { project: projectSlug } }),
+    aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
+      request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
     aiOverview: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiOverview>("GET", "/ai/overview", { ...o, query: { project: projectSlug, ...q } }),
     listConsumers: (

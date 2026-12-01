@@ -218,7 +218,7 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 			b.Unpriced = append(b.Unpriced, aiUnpricedModel{Provider: m.Provider, Model: m.Model, Calls: m.UnpricedCalls})
 		}
 	}
-	b.Models = sortBySpend(b.Models, func(m aiModelSpend) AISpend { return m.AISpend }, func(m aiModelSpend) string { return m.Provider + "/" + m.Model })
+	b.Models = topBySpend(b.Models, aiTopN, func(m aiModelSpend) AISpend { return m.AISpend }, func(m aiModelSpend) string { return m.Provider + "/" + m.Model })
 	sort.Slice(b.Unpriced, func(i, j int) bool {
 		if b.Unpriced[i].Calls != b.Unpriced[j].Calls {
 			return b.Unpriced[i].Calls > b.Unpriced[j].Calls
@@ -229,11 +229,11 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 	for _, e := range endpoints {
 		b.Endpoints = append(b.Endpoints, *e)
 	}
-	b.Endpoints = sortBySpend(b.Endpoints, func(e aiEndpointSpend) AISpend { return e.AISpend }, func(e aiEndpointSpend) string { return e.Path + " " + e.Method })
+	b.Endpoints = topBySpend(b.Endpoints, aiTopN, func(e aiEndpointSpend) AISpend { return e.AISpend }, func(e aiEndpointSpend) string { return e.Path + " " + e.Method })
 	for _, c := range consumers {
 		b.Consumers = append(b.Consumers, *c)
 	}
-	b.Consumers = sortBySpend(b.Consumers, func(c aiConsumerSpend) AISpend { return c.AISpend }, func(c aiConsumerSpend) string { return c.ConsumerID })
+	b.Consumers = topBySpend(b.Consumers, aiTopN, func(c aiConsumerSpend) AISpend { return c.AISpend }, func(c aiConsumerSpend) string { return c.ConsumerID })
 	if err := s.consumerNames(qctx, p.ProjectID, b.Consumers); err != nil {
 		return nil, internalError("ai overview consumer names", err)
 	}
@@ -269,22 +269,6 @@ func (s *Service) consumerNames(ctx context.Context, project uuid.UUID, cs []aiC
 		cs[i].ConsumerName = names[cs[i].ConsumerID]
 	}
 	return rows.Err()
-}
-
-// sortBySpend orders rows by cost, then calls, then name, and keeps the top aiTopN. A row whose
-// calls all lack a price has no known cost and so sorts after every priced one.
-func sortBySpend[T any](rows []T, spend func(T) AISpend, name func(T) string) []T {
-	sort.Slice(rows, func(i, j int) bool {
-		a, b := spend(rows[i]), spend(rows[j])
-		if a.CostNUSD != b.CostNUSD {
-			return a.CostNUSD > b.CostNUSD
-		}
-		if a.Calls != b.Calls {
-			return a.Calls > b.Calls
-		}
-		return name(rows[i]) < name(rows[j])
-	})
-	return rows[:min(len(rows), aiTopN)]
 }
 
 // quantileAt is q[i] in milliseconds, or nil when there is none: no samples merge to NaN, and,

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { aiHref, parseAiQuery, unpricedNote } from "./ai-view";
+import { aiHref, callsHref, filterChips, madeBy, parseAiQuery, unlinkedNote, unpricedNote } from "./ai-view";
 
 describe("parseAiQuery and aiHref", () => {
   it("reads range, window, env and app, and writes them back", () => {
     const app = "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
     const q = parseAiQuery({ range: "7d", env: "production", from: "2026-12-01T10:00:00Z", to: "2026-12-01T12:00:00Z", app, status: "5xx" });
-    expect(q).toEqual({ range: "7d", from: "2026-12-01T10:00:00Z", to: "2026-12-01T12:00:00Z", env: "production", app });
+    expect(q).toMatchObject({ range: "7d", from: "2026-12-01T10:00:00Z", to: "2026-12-01T12:00:00Z", env: "production", app, tab: "overview", status: "" });
     expect(aiHref("shop", q)).toBe(`/project/shop/ai?range=7d&from=2026-12-01T10%3A00%3A00Z&to=2026-12-01T12%3A00%3A00Z&env=production&app=${app}`);
   });
   it("writes no window without both ends", () => {
@@ -24,5 +24,39 @@ describe("unpricedNote", () => {
     // The API lists at most ten models; the count is every unpriced call.
     const many = Array.from({ length: 10 }, (_, i) => ({ provider: "x", model: `m${i}`, calls: 2 }));
     expect(unpricedNote(many, 31)).toBe("31 calls to models without a known price are not in any cost: m0 (2), m1 (2), m2 (2), m3 (2), m4 (2), and others.");
+  });
+});
+
+describe("the Calls tab's state", () => {
+  const base = parseAiQuery({ range: "24h" });
+  it("reads the tab, filters and open call, and writes them back", () => {
+    const q = parseAiQuery({ range: "1h", tab: "calls", model: "gpt-4o", status: "error", attribution: "job", estimated: "true", call: "abc", consumer: "acme" });
+    expect(q).toMatchObject({ tab: "calls", model: "gpt-4o", status: "error", attribution: "job", estimated: true, call: "abc", consumer: "acme" });
+    expect(aiHref("shop", q)).toBe("/project/shop/ai?range=1h&env=all&tab=calls&consumer=acme&model=gpt-4o&status=error&attribution=job&estimated=true&call=abc");
+  });
+  it("drops what it does not know", () => {
+    expect(parseAiQuery({ tab: "nope", status: "maybe", attribution: "x", estimated: "1" })).toMatchObject({ tab: "overview", status: "", attribution: "", estimated: false });
+  });
+  it("links to the calls of one model, endpoint or user under the page's scope", () => {
+    const q = { ...base, env: "production", status: "error" as const };
+    expect(callsHref("shop", q, { method: "POST", path: "/chat" })).toBe("/project/shop/ai?range=24h&env=production&tab=calls&method=POST&path=%2Fchat");
+  });
+  it("shows each filter as a chip that removes it", () => {
+    const q = { ...base, tab: "calls" as const, model: "gpt-4o", estimated: true, call: "abc" };
+    expect(filterChips("shop", q)).toEqual([
+      { key: "model", label: "Model gpt-4o", href: "/project/shop/ai?range=24h&env=all&tab=calls&estimated=true" },
+      { key: "estimated", label: "Estimated tokens", href: "/project/shop/ai?range=24h&env=all&tab=calls&model=gpt-4o" },
+    ]);
+  });
+});
+
+describe("madeBy and unlinkedNote", () => {
+  it("says what made a call, and why it has no request", () => {
+    expect(madeBy({ method: "post", path: "/chat", job_name: "", attribution: "request" })).toBe("POST /chat");
+    expect(madeBy({ method: "", path: "", job_name: "nightly", attribution: "job" })).toBe("job nightly");
+    expect(madeBy({ method: "", path: "", job_name: "", attribution: "propagated" })).toBe("handed-off work");
+    expect(unlinkedNote({ path: "/chat", attribution: "request", job_name: "" }, true)).toBe("");
+    expect(unlinkedNote({ path: "/chat", attribution: "request", job_name: "" }, false)).toMatch(/not kept/);
+    expect(unlinkedNote({ path: "", attribution: "job", job_name: "nightly" }, false)).toBe("Made by the background job nightly, not while serving a request.");
   });
 });

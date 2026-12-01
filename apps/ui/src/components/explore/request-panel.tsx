@@ -994,7 +994,7 @@ function stepName(s: ReturnType<typeof timelineSteps>[number]): string {
  * What an LLM call reported: model asked for and answering, tokens by bucket, cost and where the
  * price came from, time to first token, how it ended. Prompts and completions are never captured.
  */
-function LlmCallDetail({ call: c }: { call: LlmCall }) {
+export function LlmCallDetail({ call: c }: { call: LlmCall }) {
   const model = c.response_model && c.response_model !== c.request_model ? `${c.response_model} (asked for ${c.request_model || "—"})` : callModel(c);
   const tokens = tokenRows(c.usage);
   const items: [string, ReactNode][] = [

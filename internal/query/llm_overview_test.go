@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"math"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
-func TestSortBySpend(t *testing.T) {
+func TestTopBySpend(t *testing.T) {
 	type row struct {
 		name string
 		s    AISpend
@@ -20,7 +22,7 @@ func TestSortBySpend(t *testing.T) {
 	for i := range 10 {
 		rows = append(rows, row{fmt.Sprintf("cheap%02d", i), AISpend{Calls: 1, CostNUSD: uint64(10 + i)}})
 	}
-	got := sortBySpend(rows, func(r row) AISpend { return r.s }, func(r row) string { return r.name })
+	got := topBySpend(rows, aiTopN, func(r row) AISpend { return r.s }, func(r row) string { return r.name })
 	if len(got) != aiTopN {
 		t.Fatalf("kept %d rows, want %d", len(got), aiTopN)
 	}
@@ -47,6 +49,19 @@ func TestQuantileAt(t *testing.T) {
 	}{{0, false}, {2, true}, {3, true}} {
 		if v := quantileAt(q, tt.i, tt.zero); v != nil {
 			t.Fatalf("quantileAt(%d, zero=%v) = %v, want nil", tt.i, tt.zero, *v)
+		}
+	}
+}
+
+func TestAICallID(t *testing.T) {
+	id := aiCallID{app: uuid.MustParse("5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d"), ms: 1764583200123, responseID: "msg_01:x\ny", spanID: "a1b2", attempt: 2}
+	got, err := decodeAICallID(id.encode())
+	if err != nil || got != id {
+		t.Fatalf("round trip = %+v, %v; want %+v", got, err, id)
+	}
+	for _, bad := range []string{"", "%%%", "bm9uZQ"} {
+		if _, err := decodeAICallID(bad); err == nil {
+			t.Fatalf("decodeAICallID(%q) accepted", bad)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/llmprice"
@@ -108,11 +109,7 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llm
 	calls = []llmCallOut{}
 	end := sc.At.Add(time.Duration(sc.ResponseTimeMs*float64(time.Millisecond)) + llmClockSlack)
 	rows, err := s.ch.Query(ctx, `
-		SELECT timestamp, app_id, span_id, response_id, attribution, provider, request_model, response_model,
-		       operation, service_tier, pricing_tier, input_tokens, cache_read_tokens, cache_write_5m_tokens,
-		       cache_write_1h_tokens, output_tokens, reasoning_tokens, audio_in_tokens, audio_out_tokens,
-		       image_in_tokens, units, unit_kind, provider_cost_nusd, status, error_type, finish_reason, attempt,
-		       streaming, usage_estimated, after_response, duration_ms, ttft_ms, tool_calls, agent_name, conversation_id
+		SELECT `+llmCallColumns+`
 		FROM api_llm_calls
 		WHERE project_id = ? AND app_id = ? AND trace_id = ? AND attribution = 'request' AND method = ? AND path = ?
 		  AND timestamp >= ? AND (timestamp <= ? OR (after_response = 1 AND timestamp <= ?))
@@ -126,18 +123,8 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llm
 	cat := priceCatalog()
 	seen := map[string]bool{}
 	for rows.Next() {
-		var (
-			c                               llmCallOut
-			app                             uuid.UUID
-			streaming, estimated, afterResp uint8
-			providerCost                    *uint64
-		)
-		if err := rows.Scan(&c.Timestamp, &app, &c.SpanID, &c.ResponseID, &c.Attribution, &c.Provider, &c.RequestModel,
-			&c.ResponseModel, &c.Operation, &c.ServiceTier, &c.PricingTier, &c.Usage.Input, &c.Usage.CacheRead,
-			&c.Usage.CacheWrite5m, &c.Usage.CacheWrite1h, &c.Usage.Output, &c.Usage.Reasoning, &c.Usage.AudioIn,
-			&c.Usage.AudioOut, &c.Usage.ImageIn, &c.Units, &c.UnitKind, &providerCost, &c.Status, &c.ErrorType,
-			&c.FinishReason, &c.Attempt, &streaming, &estimated, &afterResp, &c.DurationMs, &c.TTFTMs, &c.ToolCalls,
-			&c.AgentName, &c.ConversationID); err != nil {
+		c, err := scanLlmCall(rows, cat)
+		if err != nil {
 			return nil, false, err
 		}
 		if c.ResponseID != "" {
@@ -146,13 +133,6 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llm
 			}
 			seen[c.ResponseID] = true
 		}
-		c.AppID = app.String()
-		c.Timestamp = c.Timestamp.In(time.UTC)
-		c.Streaming, c.UsageEstimated, c.AfterResponse = streaming != 0, estimated != 0, afterResp != 0
-		if c.ToolCalls == nil {
-			c.ToolCalls = []string{}
-		}
-		c.CostNUSD, c.CostSource = priceCall(cat, c, providerCost)
 		calls = append(calls, c)
 	}
 	if err := rows.Err(); err != nil {
@@ -162,6 +142,40 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llm
 		return calls[:maxRequestLlmCalls], true, nil
 	}
 	return calls, false, nil
+}
+
+// llmCallColumns are the columns scanLlmCall reads, in its order; a read
+// may select more after them and pass their destinations as extra.
+const llmCallColumns = `timestamp, app_id, span_id, response_id, attribution, provider, request_model, response_model,
+	operation, service_tier, pricing_tier, input_tokens, cache_read_tokens, cache_write_5m_tokens,
+	cache_write_1h_tokens, output_tokens, reasoning_tokens, audio_in_tokens, audio_out_tokens,
+	image_in_tokens, units, unit_kind, provider_cost_nusd, status, error_type, finish_reason, attempt,
+	streaming, usage_estimated, after_response, duration_ms, ttft_ms, tool_calls, agent_name, conversation_id`
+
+// scanLlmCall reads one row of llmCallColumns (then extra) and prices it.
+func scanLlmCall(rows driver.Rows, cat *llmprice.Catalog, extra ...any) (llmCallOut, error) {
+	var (
+		c                               llmCallOut
+		app                             uuid.UUID
+		streaming, estimated, afterResp uint8
+		providerCost                    *uint64
+	)
+	if err := rows.Scan(append([]any{&c.Timestamp, &app, &c.SpanID, &c.ResponseID, &c.Attribution, &c.Provider, &c.RequestModel,
+		&c.ResponseModel, &c.Operation, &c.ServiceTier, &c.PricingTier, &c.Usage.Input, &c.Usage.CacheRead,
+		&c.Usage.CacheWrite5m, &c.Usage.CacheWrite1h, &c.Usage.Output, &c.Usage.Reasoning, &c.Usage.AudioIn,
+		&c.Usage.AudioOut, &c.Usage.ImageIn, &c.Units, &c.UnitKind, &providerCost, &c.Status, &c.ErrorType,
+		&c.FinishReason, &c.Attempt, &streaming, &estimated, &afterResp, &c.DurationMs, &c.TTFTMs, &c.ToolCalls,
+		&c.AgentName, &c.ConversationID}, extra...)...); err != nil {
+		return c, err
+	}
+	c.AppID = app.String()
+	c.Timestamp = c.Timestamp.In(time.UTC)
+	c.Streaming, c.UsageEstimated, c.AfterResponse = streaming != 0, estimated != 0, afterResp != 0
+	if c.ToolCalls == nil {
+		c.ToolCalls = []string{}
+	}
+	c.CostNUSD, c.CostSource = priceCall(cat, c, providerCost)
+	return c, nil
 }
 
 var catalogOnce sync.Once

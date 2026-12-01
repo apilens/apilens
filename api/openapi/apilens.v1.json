@@ -398,6 +398,130 @@
         ],
         "type": "object"
       },
+      "AiCallOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/AiCallOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "call": {
+            "$ref": "#/components/schemas/AiCallRow",
+            "description": "The call."
+          },
+          "request_id": {
+            "description": "Id of the request whose serving made the call, for GET /api/v1/requests/{id}; empty when it was made outside a request or that request is not kept.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "call",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "AiCallRow": {
+        "additionalProperties": false,
+        "properties": {
+          "consumer_id": {
+            "description": "The consumer the request was for; empty when none was identified.",
+            "type": "string"
+          },
+          "consumer_name": {
+            "description": "Its display name when the SDK reported one.",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Environment of the app that made the call.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Opaque call id, for GET /api/v1/ai/calls/{id}.",
+            "type": "string"
+          },
+          "job_name": {
+            "description": "The background job that made the call (attribution job); empty otherwise.",
+            "type": "string"
+          },
+          "method": {
+            "description": "HTTP method of the endpoint whose request made the call; empty outside a request.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Route template of that endpoint; empty outside a request.",
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "Trace of the work that made the call; empty when none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "environment",
+          "trace_id",
+          "method",
+          "path",
+          "consumer_id",
+          "consumer_name",
+          "job_name"
+        ],
+        "type": "object"
+      },
+      "AiCallsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/AiCallsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "calls": {
+            "description": "One page of calls, latest first, priced as request detail prices them.",
+            "items": {
+              "$ref": "#/components/schemas/AiCallRow"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (custom for from/to).",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "description": "Calls matching the filters in the window, across all pages.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "total",
+          "calls"
+        ],
+        "type": "object"
+      },
       "AiConsumerSpend": {
         "additionalProperties": false,
         "properties": {
@@ -504,6 +628,159 @@
         ],
         "type": "object"
       },
+      "AiModelEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "LLM calls.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "method": {
+            "description": "HTTP method of the endpoint.",
+            "type": "string"
+          },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "Route template of the endpoint.",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "calls",
+          "cost_nusd",
+          "unpriced_calls",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "type": "object"
+      },
+      "AiModelRow": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "LLM calls.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "duration_p50_ms": {
+            "description": "Median call duration; null without calls.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "duration_p95_ms": {
+            "description": "95th percentile call duration; null without calls.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "endpoints": {
+            "description": "Endpoints whose requests called the model, by cost, then calls (at most 5).",
+            "items": {
+              "$ref": "#/components/schemas/AiModelEndpoint"
+            },
+            "type": "array"
+          },
+          "errors": {
+            "description": "Calls that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "model": {
+            "description": "Model as the provider answered (or as requested when it did not say).",
+            "type": "string"
+          },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "provider": {
+            "description": "Provider as captured.",
+            "type": "string"
+          },
+          "ttft_p95_ms": {
+            "description": "95th percentile time to first token of its streamed calls; null without any.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unlinked": {
+            "$ref": "#/components/schemas/AISpend",
+            "description": "Its calls made outside a request (background jobs, work handed off without its route)."
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "errors",
+          "duration_p50_ms",
+          "duration_p95_ms",
+          "ttft_p95_ms",
+          "endpoints",
+          "unlinked",
+          "calls",
+          "cost_nusd",
+          "unpriced_calls",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "type": "object"
+      },
       "AiModelSpend": {
         "additionalProperties": false,
         "properties": {
@@ -561,6 +838,48 @@
           "unpriced_calls",
           "input_tokens",
           "output_tokens"
+        ],
+        "type": "object"
+      },
+      "AiModelsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/AiModelsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "models": {
+            "description": "Every model called in the window (at most 100), by cost, then calls; a model with no known price sorts after every priced one.",
+            "items": {
+              "$ref": "#/components/schemas/AiModelRow"
+            },
+            "type": "array"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (custom for from/to).",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "models"
         ],
         "type": "object"
       },
@@ -15555,6 +15874,433 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/ai/calls": {
+      "get": {
+        "description": "The LLM calls of the window one by one, latest first (ADR 0011), narrowed by endpoint, consumer, provider, model, outcome, attribution or estimated usage, each priced as request detail prices it. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-ai-calls",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made while serving requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only calls made while serving requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made while serving requests to this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only calls made while serving requests to this route template.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made for this consumer id.",
+            "explode": false,
+            "in": "query",
+            "name": "consumer",
+            "schema": {
+              "description": "Only calls made for this consumer id.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls to this provider (openai, anthropic, ...).",
+            "explode": false,
+            "in": "query",
+            "name": "provider",
+            "schema": {
+              "description": "Only calls to this provider (openai, anthropic, ...).",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls answered by this model (as the overview and models list name it).",
+            "explode": false,
+            "in": "query",
+            "name": "model",
+            "schema": {
+              "description": "Only calls answered by this model (as the overview and models list name it).",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls that succeeded (ok) or failed (error); empty means both.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only calls that succeeded (ok) or failed (error); empty means both.",
+              "enum": [
+                "ok",
+                "error",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls with this attribution; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "attribution",
+            "schema": {
+              "description": "Only calls with this attribution; empty means all.",
+              "enum": [
+                "request",
+                "job",
+                "propagated",
+                "none",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls whose tokens were estimated (the provider reported no usage).",
+            "explode": false,
+            "in": "query",
+            "name": "estimated",
+            "schema": {
+              "description": "Only calls whose tokens were estimated (the provider reported no usage).",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Most calls to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Most calls to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Calls to skip, for paging.",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "description": "Calls to skip, for paging.",
+              "format": "int64",
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCallsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The project's LLM calls",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/ai/calls/{id}": {
+      "get": {
+        "description": "One LLM call by the id the calls list gives it, with the id of the request whose serving made it. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-ai-call",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Call id from the id field of a calls list row.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Call id from the id field of a calls list row.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCallOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "One LLM call",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/ai/models": {
+      "get": {
+        "description": "Each model called in the window with its cost, tokens, failures and latency, and the endpoints that call it most. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-ai-models",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiModelsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The models the project calls",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/ai/overview": {
       "get": {
         "description": "The LLM calls of the window (ADR 0011): their cost, tokens, errors and latency, and the models, endpoints and consumers that spent the most. Costs are priced at read time from the price catalog; a gateway's reported cost wins, and calls of a model the catalog cannot price are counted, listed in unpriced and left out of every cost. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",

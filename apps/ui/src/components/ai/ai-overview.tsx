@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { type AiQuery, aiHref, unpricedNote } from "@/lib/ai-view";
+import { type AiQuery, aiHref, callsHref, unpricedNote } from "@/lib/ai-view";
 import { consumerLabel, consumersHref, formatCount } from "@/lib/consumers";
 import { formatPercent, ratio } from "@/lib/format";
 import type { AiOverview, AiSpend } from "@/lib/identity";
@@ -8,9 +8,6 @@ import { formatTokens, spendCell } from "@/lib/llm-calls";
 import { endpointHref, formatLatency, scopeText } from "@/lib/traffic";
 import { ErrorState } from "../states";
 import { LiveNumber } from "../traffic/live";
-import "../explore/explore.css";
-import "../traffic/traffic.css";
-import "./ai.css";
 
 /**
  * The AI view's overview (ADR 0011, P5): what the range's LLM calls cost, their tokens, errors
@@ -19,27 +16,19 @@ import "./ai.css";
  */
 export function AiOverviewView({ project, query: q, overview }: { project: string; query: AiQuery; overview: AiOverview | null }) {
   const scope = scopeText(q);
-  if (overview === null) {
-    return (
-      <div className="page tr ai">
-        <ErrorState text="AI spend couldn’t be loaded just now." href={aiHref(project, q)} />
-      </div>
-    );
-  }
+  if (overview === null) return <ErrorState text="AI spend couldn’t be loaded just now." href={aiHref(project, q)} />;
   const t = overview.totals;
   if (t.calls === 0) {
     return (
-      <div className="page tr ai">
-        <p className="tr-empty" role="status">
-          No AI calls in {scope}.
-        </p>
-      </div>
+      <p className="tr-empty" role="status">
+        No AI calls in {scope}.
+      </p>
     );
   }
   const note = unpricedNote(overview.unpriced, t.unpriced_calls);
   const total = spendCell(t, t);
   return (
-    <div className="page tr ai">
+    <>
       <section className="tr-sec" aria-label="AI spend">
         <dl className="tr-strip">
           <Stat label="Spend" value={total.text} aside={total.unpriced || "priced calls"} />
@@ -55,7 +44,10 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
         {overview.models.map((m) => (
           <tr key={`${m.provider}/${m.model}`}>
             <td>
-              <code>{m.model}</code> <span className="tr-muted">{m.provider}</span>
+              <Link href={callsHref(project, q, { model: m.model, provider: m.provider })} scroll={false} prefetch={false} title="Its calls">
+                <code>{m.model}</code>
+              </Link>{" "}
+              <span className="tr-muted">{m.provider}</span>
             </td>
             <td className="tr-num">{formatCount(m.calls)}</td>
             <td className="tr-num">{formatTokens(m.input_tokens)}</td>
@@ -74,7 +66,11 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
                 <span className="tr-muted">{e.method.toUpperCase()}</span> <code>{e.path}</code>
               </a>
             </td>
-            <td className="tr-num">{formatCount(e.calls)}</td>
+            <td className="tr-num">
+              <Link href={callsHref(project, q, { method: e.method, path: e.path })} scroll={false} prefetch={false} title="Its calls">
+                {formatCount(e.calls)}
+              </Link>
+            </td>
             <Spend spend={e} total={t} />
           </tr>
         ))}
@@ -97,12 +93,16 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
                 <code>{consumerLabel(c)}</code>
               </Link>
             </td>
-            <td className="tr-num">{formatCount(c.calls)}</td>
+            <td className="tr-num">
+              <Link href={callsHref(project, q, { consumer: c.consumer_id })} scroll={false} prefetch={false} title="Their calls">
+                {formatCount(c.calls)}
+              </Link>
+            </td>
             <Spend spend={c} total={t} />
           </tr>
         ))}
       </Table>
-    </div>
+    </>
   );
 }
 
