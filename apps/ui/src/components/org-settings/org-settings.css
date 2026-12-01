@@ -16,7 +16,6 @@
 .os-card__foot .os-status.ok { color: var(--ok); }
 .os-card__foot .os-status.err { color: var(--error); }
 
-.os .ob-in { height: 40px; font-size: 14px; }
 .os .ob-in input:disabled { color: var(--ink-muted); cursor: not-allowed; }
 .os .ob-in.ro { background: var(--surface-2); }
 .os .ob-in .val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/1 var(--font-mono); }

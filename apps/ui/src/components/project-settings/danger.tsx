@@ -231,7 +231,6 @@ function DangerBody({ project, org, initial, renamedFrom }: { project: string; o
                   New slug
                 </label>
                 <div className={`ob-in${slugError || slugStatus.kind === "taken" ? " bad" : ""}${allowed ? "" : " ro"}`}>
-                  <ObIcon name="link" />
                   <input
                     id="pdz-slug"
                     value={slug}

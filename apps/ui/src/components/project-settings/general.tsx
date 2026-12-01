@@ -160,7 +160,6 @@ function DetailsCard({ project, current, edit, onSaved }: { project: string; cur
             Name
           </label>
           <div className={`ob-in${errors.name ? " bad" : ""}${edit ? "" : " ro"}`}>
-            <ObIcon name="folder" />
             <input
               id="pgen-name"
               name="name"

@@ -121,7 +121,6 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
             Name
           </label>
           <div className={`ob-in${invalid ? " bad" : ""}${manage ? "" : " ro"}`}>
-            <ObIcon name="building" />
             <input
               id="os-name"
               name="name"
@@ -148,7 +147,6 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
             Address<small>used in links and the CLI · can’t be changed yet</small>
           </span>
           <div className="ob-in ro" aria-labelledby="os-slug-l">
-            <ObIcon name="link" />
             <span className="val">{org.slug}</span>
             <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm os-copy" onClick={copy} aria-label={`Copy address ${org.slug}`}>
               {copied ? "Copied" : "Copy"}

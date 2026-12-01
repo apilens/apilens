@@ -3,7 +3,6 @@
 import { useEffect, useId, useMemo, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { saveTimeZone } from "@/app/settings/profile-actions";
 import { DEFAULT_TIME_ZONE, type TimeZoneOption, browserTimeZone, matchesZone, timeZoneOptions, zoneLabel, zoned } from "@/lib/time-zone";
-import { ObIcon } from "../onboarding/ob";
 
 type Status = { tone: "ok" | "err"; text: string } | null;
 
@@ -108,7 +107,6 @@ export function TimeZoneCard({ initial }: { initial: string }) {
             Time zone{saved === DEFAULT_TIME_ZONE ? <small>default</small> : null}
           </span>
           <div className="ob-in ro" aria-labelledby={`${id}-l`}>
-            <ObIcon name="clock" />
             <span className="val ac-val">{describe(saved)}</span>
             {now !== null ? <span className="ac-tz-now">{`${zoned("en-US", CLOCK, saved).format(now)} now`}</span> : null}
             {!open ? (
@@ -148,7 +146,6 @@ export function TimeZoneCard({ initial }: { initial: string }) {
               <label htmlFor={`${id}-q`}>Search by city, region or offset</label>
             </p>
             <div className="ob-in">
-              <ObIcon name="search" />
               <input
                 ref={field}
                 id={`${id}-q`}

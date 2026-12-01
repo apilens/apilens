@@ -51,7 +51,6 @@
 .tf-dialog .ob-code6 span { width: 52px; height: 60px; border-radius: 10px; font-size: 26px; }
 .tf-dialog .ob-code6.bad span { border-color: var(--error); }
 .tf-dialog .ob-f { margin-top: var(--space-4); }
-.tf-dialog .ob-in { height: 40px; font-size: 14px; }
 .tf-switch { margin-top: var(--space-4); padding: 0; border: 0; background: none; font: 500 13px/18px var(--font-sans); cursor: pointer; }
 
 .tf-once { display: flex; gap: 8px; align-items: flex-start; margin: var(--space-3) 0 0; font: 500 13px/20px var(--font-sans); color: var(--warn); }

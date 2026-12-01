@@ -79,7 +79,6 @@ export function NewOrg({ host = "", owned = [] }: { host?: string; owned?: strin
               Organization name
             </label>
             <div className="ob-in">
-              <ObIcon name="building" />
               <input
                 id="new-org-name"
                 autoFocus
@@ -96,7 +95,6 @@ export function NewOrg({ host = "", owned = [] }: { host?: string; owned?: strin
               Address
             </label>
             <div className={`ob-in${taken ? " bad" : ""}`}>
-              <ObIcon name="link" />
               <span className="pre">{host ? `${host}/org/` : "/org/"}</span>
               <input
                 id="new-org-slug"

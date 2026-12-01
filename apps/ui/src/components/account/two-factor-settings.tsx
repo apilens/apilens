@@ -518,7 +518,6 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: (s: T
                 Backup code
               </label>
               <div className={`ob-in${error ? " bad" : ""}`}>
-                <ObIcon name="lock" />
                 <input
                   ref={backupInput}
                   id="tf-disable-backup"

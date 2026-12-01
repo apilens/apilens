@@ -241,7 +241,6 @@ function ConnectionCard({ org, conn, onSaved }: { org: OrgRef; conn: SSOConnecti
             Redirect URI<small>register it with your identity provider</small>
           </span>
           <div className="ob-in ro" aria-labelledby="sso-redirect-l">
-            <ObIcon name="link" />
             {conn ? (
               <>
                 <span className="val">{conn.redirect_uri}</span>
@@ -261,7 +260,6 @@ function ConnectionCard({ org, conn, onSaved }: { org: OrgRef; conn: SSOConnecti
           </label>
           <div className="sso-row">
             <div className={`ob-in${issuerErr ? " bad" : ""}`}>
-              <ObIcon name="out" />
               <input
                 id="sso-issuer"
                 type="url"
@@ -308,7 +306,6 @@ function ConnectionCard({ org, conn, onSaved }: { org: OrgRef; conn: SSOConnecti
             Client ID
           </label>
           <div className={`ob-in${clientIdErr ? " bad" : ""}`}>
-            <ObIcon name="code" />
             <input
               id="sso-client-id"
               autoComplete="off"
@@ -336,7 +333,6 @@ function ConnectionCard({ org, conn, onSaved }: { org: OrgRef; conn: SSOConnecti
             Client secret<small>{conn ? "stored encrypted · leave empty to keep it" : "stored encrypted"}</small>
           </label>
           <div className={`ob-in${secretErr ? " bad" : ""}`}>
-            <ObIcon name="lock" />
             <input
               id="sso-secret"
               type="password"

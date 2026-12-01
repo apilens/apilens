@@ -106,7 +106,6 @@ function RepositoryCard({ project, initial, manage }: { project: string; initial
             Repository URL<small>github.com, gitlab.com or bitbucket.org</small>
           </label>
           <div className={`ob-in${fieldError ? " bad" : ""}${manage ? "" : " ro"}`}>
-            <ObIcon name="link" />
             <input
               id="int-repo-url"
               name="repository_url"

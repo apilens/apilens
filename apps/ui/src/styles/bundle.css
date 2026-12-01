@@ -729,7 +729,7 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 /* invite list */
 .ob-inv { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); }
 .ob-inv .add { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); }
-.ob-inv .add .ob-in { flex: 1; height: 40px; }
+.ob-inv .add .ob-in { flex: 1; }
 .ob-inv .row { display: grid; grid-template-columns: 28px 1fr auto 28px; gap: 12px; align-items: center; padding: 10px 12px 10px 14px; border-top: 1px solid var(--border); }
 .ob-inv .row:first-of-type { border-top: 0; }
 .ob-inv .row .cp-av { width: 28px; height: 28px; font-size: 10px; }
@@ -760,7 +760,7 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-bp-list dd { margin: 0; font: 400 14px/20px var(--font-sans); color: var(--ink-muted); }
 /* role dropdown */
 .ob-inv .row { grid-template-columns: 28px 1fr 132px 28px; }
-.ob-inv .add .ob-dd { width: 112px; height: 40px; }
+.ob-inv .add .ob-dd { width: 112px; }
 .dd-wrap { position: relative; display: block; }
 .ob-dd { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 34px; padding: 0 10px 0 12px; box-sizing: border-box;
   border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); font: 500 13px/1 var(--font-sans); color: var(--ink); cursor: pointer; }
@@ -793,8 +793,11 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-rc i { font-style: normal; font-weight: 500; color: var(--ink); }
 .ob-rc i.e { color: var(--error); }
 
-/* ── control scale v2: gentler buttons, matched fields ──
-   One height per row: 36px for buttons, 40px for full-width actions and the fields beside them. */
+/* ── control scale v3: one table, Supabase's ──
+   Heights come from packages/ui/src/lib/constants.ts SIZE.height: tiny 26, small 34, medium 38,
+   large 42. Button and Input read the same table, so a control's size is the table's number and
+   nothing else. Button's own default there is tiny and Input's is small, which is why a 26px
+   --sm button sitting beside a 34px field is right and not a mismatch to fix. */
 /* Supabase's ui Button (packages/ui/src/components/Button/Button.tsx) size table (#1061 B4):
    SIZE in packages/ui/src/lib/constants.ts:47-65, radius in packages/ui/src/lib/raised-control-surface.ts:2-5
    on Studio's rounded-md 8px (apps/studio/styles/globals.css:19), icon sizes Button.tsx:137-140,
@@ -807,14 +810,17 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ah-btn--sm .ob-ic, .ah-btn--sm svg { width: 14px; height: 14px; }
 .ah-btn--lg { height: 38px; padding: 8px 16px; font-size: 13px; line-height: calc(1.25 / 0.875); border-radius: calc(8px * (1 + (38 / 26 - 1) * 0.35)); }
 .ah-btn--lg .ob-ic, .ah-btn--lg svg { width: 20px; height: 20px; }
-.au-btn-full { height: 40px; font-size: 14px; }
+/* The one full-width primary action per auth form is a deliberate step up to the table's medium;
+   the size choice is ours, the 38px is the table's. */
+.au-btn-full { height: 38px; font-size: 13px; }
 .ob-ftop .ob-tr .ah-btn { width: 30px; }
-.ob-in { height: 40px; border-radius: 8px; font-size: 14px; }
-.au-input { height: 40px; border-radius: 8px; }
+/* Input: SIZE.height small, px-3, and a flat rounded-md at every size (shadcn/ui/input.tsx has no
+   size-scaled radius, unlike Button) — so 8px here, not the button's calc. */
+.ob-in { height: 34px; border-radius: 8px; font-size: 13px; padding: 0 12px; }
+.au-input { height: 34px; border-radius: 8px; font-size: 13px; }
 .ob-radio, .ob-tile.sm { height: 40px; border-radius: 8px; }
 .ob-row { border-radius: 10px; padding: 10px 14px; }
-.ob-dd { height: 32px; border-radius: 7px; }
-.ob-inv .add .ob-in, .ob-inv .add .ob-dd, .ob-inv .add .ah-btn { height: 36px; }
+.ob-dd { height: 34px; border-radius: 8px; }
 .ob-or { margin: 18px 0; }
 .ob-code .hd { height: 36px; }
 .ob-code6 { gap: 8px; }

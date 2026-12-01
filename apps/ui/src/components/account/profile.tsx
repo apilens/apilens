@@ -6,7 +6,6 @@ import type { User } from "@/lib/identity";
 import { CODE_LENGTH, MAX_NAME, checkName, checkNewEmail, cleanCode, isCode } from "@/lib/profile";
 import { readRememberedAccount, rememberAccount } from "@/lib/remembered-account";
 import { userLabel } from "@/lib/scope";
-import { ObIcon } from "../onboarding/ob";
 import { TimeZoneCard } from "./time-zone";
 import "../org-settings/org-settings.css";
 import "./account.css";
@@ -79,7 +78,6 @@ function NameCard({ initial, email }: { initial: string; email: string }) {
               Full name
             </label>
             <div className={`ob-in${invalid ? " bad" : ""}`}>
-              <ObIcon name="user" />
               <input
                 id="ac-name"
                 name="name"
@@ -197,7 +195,6 @@ function EmailCard({ email, onChanged }: { email: string; onChanged: (email: str
             Email<small>verified</small>
           </span>
           <div className="ob-in ro" aria-labelledby="ac-email-l">
-            <ObIcon name="mail" />
             <span className="val ac-val">{email}</span>
             {step.kind === "idle" ? (
               <button
@@ -221,7 +218,6 @@ function EmailCard({ email, onChanged }: { email: string; onChanged: (email: str
               <label htmlFor="ac-new-email">New email address</label>
             </p>
             <div className={`ob-in${error ? " bad" : ""}`}>
-              <ObIcon name="mail" />
               <input
                 ref={addressField}
                 id="ac-new-email"
@@ -271,7 +267,6 @@ function EmailCard({ email, onChanged }: { email: string; onChanged: (email: str
               </label>
             </p>
             <div className={`ob-in ac-code${error ? " bad" : ""}`}>
-              <ObIcon name="lock" />
               <input
                 ref={codeField}
                 id="ac-code"

@@ -117,7 +117,6 @@ export function NewProject({ org, orgs }: { org: string; orgs: readonly { slug: 
               Project name
             </label>
             <div className="ob-in">
-              <ObIcon name="folder" />
               <input
                 id="new-project-name"
                 autoFocus
@@ -134,7 +133,6 @@ export function NewProject({ org, orgs }: { org: string; orgs: readonly { slug: 
               Address
             </label>
             <div className={`ob-in${taken ? " bad" : ""}`}>
-              <ObIcon name="link" />
               <span className="pre">/project/</span>
               <input
                 id="new-project-slug"
@@ -196,7 +194,6 @@ export function NewProject({ org, orgs }: { org: string; orgs: readonly { slug: 
               ))}
             </ul>
             <div className="ob-in">
-              <ObIcon name="next" />
               <input
                 id="new-project-env"
                 value={envText}

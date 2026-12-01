@@ -105,10 +105,12 @@
 .ah-btn { font-family: var(--font-sans); }
 button.ah-btn { cursor: pointer; }
 
-/* ── Supabase's auth treatment: one narrow centred column, a centred heading with no icon over it,
-   and smaller controls on a 6px radius. The /design playground keeps bundle.css's larger mockups.
-   Every rule is scoped to .ob2: .ob-in, .ob-l and .ob-code6 are also worn by project settings,
-   access, apps, list search and account → two-factor, which keep the app's 40px control scale. ── */
+/* ── Supabase's auth treatment: one narrow centred column and a centred heading with no icon over
+   it. The controls are NOT restyled here any more: they come from bundle.css's one Supabase size
+   table, the same table the dashboard reads, so a field is 34px on both sides of the auth wall.
+   What stays scoped to .ob2 is layout and type — the column, the centring, the heading rhythm —
+   because .ob-l and .ob-code6 are also worn by project settings, access, apps, list search and
+   account → two-factor. Measured by control-scale.spec.ts. ── */
 .ob2 .ob-col { max-width: 320px; }
 /* A setup form (Welcome: a name, organization cards, the create fields) needs more room than a
    sign-in card, and reads better ranged left — Supabase's New project does the same. */
@@ -129,17 +131,16 @@ button.ah-btn { cursor: pointer; }
 .ob2 .ob-h + .ob-p + * { margin-top: 0; }
 .ob2 .ob-h + .ob-p + form > :first-child { margin-top: 0; }
 .ob2 .ob-l { font-weight: 400; font-size: 12px; color: var(--ink-soft); margin-bottom: 6px; }
-/* No leading icon in an auth field, as Supabase has none; 14px of inset was drawn around one. */
-.ob2 .ob-in { height: 36px; border-radius: 6px; font-size: 13px; padding: 0 10px; }
 .ob2 .ob-or { margin: 16px 0; font-size: 11px; }
 .ob2 .ob-note { margin-top: 10px; font-size: 12px; line-height: 18px; }
 .ob2 .ob-code6 { justify-content: center; gap: 6px; margin-top: 18px; }
-.ob2 .ob-code6 span { width: 40px; height: 44px; border-radius: 6px; font-size: 17px; }
+.ob2 .ob-code6 span { width: 40px; height: 44px; border-radius: 8px; font-size: 17px; }
 /* The trailing link under the actions ("Back to sign-in", "Use a passkey instead") is inline-flex,
    so it sat hard left under a space-between row. Centre it with the rest of the column. */
 .ob2 .au-pk { display: flex; justify-content: center; }
-/* The stacked full-width actions (primary, providers, SSO). Docs/Help keep their --sm height. */
-.ob2 .au-btn-full, .ob2 .ah-btn--primary, .ob2 .ah-btn--secondary { height: 36px; border-radius: 6px; font-size: 13px; }
+/* The stacked full-width actions (primary, providers, SSO) all take .au-btn-full's medium from
+   bundle.css, so they match each other without a height here. Docs/Help keep their --sm height. */
+.ob2 .au-btn-full, .ob2 .ah-btn--primary, .ob2 .ah-btn--secondary { font-size: 13px; }
 
 @media (max-width: 1100px) {
   .ob2 { grid-template-columns: 1fr; }

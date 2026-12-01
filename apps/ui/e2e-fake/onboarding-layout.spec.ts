@@ -111,14 +111,17 @@ test.describe("onboarding alignment", () => {
     }
   });
 
-  test("the Supabase control scale: 36px fields and actions, 40x44 code cells", async ({ page }) => {
+  // The numbers are Supabase's size table (constants.ts SIZE.height), not this screen's own:
+  // a field is small (34) and the full-width actions are medium (38). control-scale.spec.ts holds
+  // the table itself and checks the dashboard reads the same one.
+  test("the Supabase control scale: 34px fields, 38px actions, 40x44 code cells", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, "/sign-in", "Welcome back");
 
-    expect(Math.round((await box(page.locator(".ob-in"))).height), "email field").toBe(36);
+    expect(Math.round((await box(page.locator(".ob-in"))).height), "email field").toBe(34);
     const actions = page.locator(".ob-fbody .au-btn-full");
     for (let i = 0; i < (await actions.count()); i++) {
-      expect(Math.round((await box(actions.nth(i))).height), `action ${i}`).toBe(36);
+      expect(Math.round((await box(actions.nth(i))).height), `action ${i}`).toBe(38);
     }
 
     await open(page, `/verify?${new URLSearchParams({ email: EMAIL, flow: "signin" })}`, "Check your inbox");
