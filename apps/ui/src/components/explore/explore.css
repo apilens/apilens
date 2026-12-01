@@ -898,6 +898,45 @@ span.rd-j-tog { cursor: default; }
 .exd-step__svc { flex: none; font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
 .exd-tl__more { justify-self: stretch; justify-content: center; margin-top: 4px; }
 .exd-menu__n.is-zero { opacity: .6; }
+/* The Response tab's Exceptions count, when there are any. */
+.exd-menu__n--error { background: var(--error-soft); color: var(--error); }
+/* Several exceptions in the Exceptions tab, one after the other. */
+.rd-excs { display: grid; gap: var(--space-3); }
+/* One exception of the Exceptions tab: its head once, then its frames and folded causes. */
+.rd-xcard { min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.rd-xcard__h { display: flex; align-items: flex-start; gap: var(--space-2); padding: 10px 12px; background: var(--error-tint); border-bottom: 1px solid var(--border); }
+.rd-xcard__n { flex: none; padding: 0 6px; border-radius: var(--radius-pill); background: var(--error-soft); font: 500 11px/18px var(--font-mono); color: var(--error); }
+.rd-xcard__what { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.rd-xcard__type { font: 600 12px/18px var(--font-mono); color: var(--error); overflow-wrap: anywhere; }
+.rd-xcard__msg { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rd-xcard__h .rd-copybtn { flex: none; margin: -2px -4px 0 0; }
+.rd-xcard > .ex-notice { margin: 8px 12px 0; }
+.rd-xcard__frames { padding: 6px 0; max-height: 420px; }
+.rd-xcard__none { margin: 0; padding: 8px 12px; }
+.rd-xcard__raw { margin: 0; padding: 10px 12px; max-height: 420px; overflow: auto; font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rd-cframe { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 2px 12px; font: 400 12px/18px var(--font-mono); color: var(--ink-muted); }
+.rd-cframe__fn { min-width: 0; overflow-wrap: anywhere; }
+.rd-cframe__at { margin-left: auto; font-size: 11px; color: var(--ink-muted); white-space: nowrap; }
+.rd-cframe__code { flex-basis: 100%; padding-left: var(--space-4); white-space: pre-wrap; }
+.rd-cframe.is-app { color: var(--ink); background: var(--error-tint); box-shadow: inset 2px 0 0 var(--error); }
+.rd-cframe.is-app .rd-cframe__fn { font-weight: 600; }
+.rd-frame--fold { padding: 0 12px; }
+.rd-frame--fold button { padding: 1px 0; border: 0; background: none; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); cursor: pointer; }
+.rd-frame--fold button::before { content: "⋯ "; }
+.rd-frame--fold button:hover { color: var(--ink); text-decoration: underline; }
+.rd-xcause { border-top: 1px solid var(--border); }
+.rd-xcause > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); padding: 8px 12px; cursor: pointer; }
+.rd-xcause > summary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.rd-xcause[open] > summary { border-bottom: 1px solid var(--border); }
+.rd-xcause__label { font: 500 12px/18px var(--font-sans); color: var(--ink-muted); }
+.rd-xcause__msg { min-width: 0; font: 400 12px/18px var(--font-sans); overflow-wrap: anywhere; }
+/* A foldable block (Overview): its header is the toggle. */
+.rd-block--fold > summary { list-style: none; cursor: pointer; border-radius: 6px; }
+.rd-block--fold > summary::-webkit-details-marker { display: none; }
+.rd-block--fold > summary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.rd-block--fold:not([open]) > summary { margin-bottom: 0; }
+.rd-block__chev { width: 8px; height: 8px; margin: 0 2px; border-right: 1.5px solid var(--ink-muted); border-bottom: 1.5px solid var(--ink-muted); transform: rotate(-45deg); transition: transform .15s; }
+.rd-block--fold[open] > summary .rd-block__chev { transform: rotate(45deg); }
 
 /* The Consumer fact opens a card (ConsumerHover). */
 .exd-consumer-trigger { padding: 0; border: 0; border-bottom: 1px dashed var(--border-strong); background: none; color: var(--ink); font: inherit; cursor: pointer; }
@@ -946,3 +985,41 @@ span.rd-j-tog { cursor: default; }
 .sse-row--trailing { display: grid; gap: 6px; padding: 10px 12px; }
 .sse-note { margin: 0; font: 400 12px/16px var(--font-sans); color: var(--warn); }
 @media (prefers-reduced-motion: reduce) { .sse-chev { transition: none; } }
+
+/* The drawer's Services tab: the request's services as a tree, each under its caller. */
+.svc-tree { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.svc-tree--sub { position: relative; margin: 8px 0 0 14px; padding-left: 18px; }
+/* The trunk from a caller down to its last callee, and a branch into each callee's card. */
+.svc-tree--sub > .svc-branch { position: relative; }
+.svc-tree--sub > .svc-branch::before { content: ""; position: absolute; left: -18px; top: 0; height: 22px; width: 16px; border-left: 1.5px solid var(--border-strong); border-bottom: 1.5px solid var(--border-strong); border-bottom-left-radius: 8px; }
+.svc-tree--sub > .svc-branch:not(:last-child)::after { content: ""; position: absolute; left: -18px; top: 0; bottom: -8px; border-left: 1.5px solid var(--border-strong); }
+.svc-tree--sub > .svc-branch:has(> .svc-card.is-bad)::before { border-color: var(--error); }
+.svc-card { position: relative; min-width: 0; padding: 8px 12px 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); }
+.svc-card::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 2px 2px 0; background: var(--chart-muted); }
+.svc-card--service::before, .svc-dot--service { background: var(--accent); }
+.svc-card--database::before, .svc-dot--database { background: var(--info); }
+.svc-card--http::before, .svc-card--rpc::before, .svc-dot--http { background: var(--ok); }
+.svc-card--messaging::before { background: var(--warn); }
+.svc-card--client::before, .svc-dot--client { background: var(--ink-muted); }
+.svc-card.is-self { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.svc-card.is-bad { border-color: color-mix(in srgb, var(--error) 50%, var(--border)); background: var(--error-tint); }
+.svc-card.is-bad::before { background: var(--error); }
+.svc-card__h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.svc-card__kind { font: 500 10px/18px var(--font-sans); color: var(--ink-muted); text-transform: uppercase; letter-spacing: .05em; }
+.svc-card__name { min-width: 0; font: 600 13px/18px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.svc-card__detail { font: 400 11px/18px var(--font-mono); color: var(--ink-muted); }
+.svc-card__stats { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; font: 400 12px/18px var(--font-mono); color: var(--ink-muted); }
+.svc-card__also { margin: 4px 0 0; font: 400 11.5px/16px var(--font-sans); color: var(--ink-muted); }
+.svc-bad { color: var(--error); }
+.svc-ops { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+.svc-ops li { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; min-width: 0; padding: 0 8px; border-radius: var(--radius-pill); background: var(--surface-2); }
+.svc-ops code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11.5px/20px var(--font-mono); color: var(--ink-soft); }
+.svc-ops__n { font: 500 11px/20px var(--font-mono); color: var(--ink-muted); }
+.svc-ops .svc-ops__more { font: 400 11.5px/20px var(--font-sans); color: var(--ink-muted); background: none; }
+.svc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 12px 0 0; font: 400 11.5px/16px var(--font-sans); color: var(--ink-muted); }
+.svc-dot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 2px; }
+.svc-dot:first-child { margin-left: 0; }
+.svc-link { font: 500 12px/18px var(--font-sans); color: var(--accent-ink); text-decoration: none; white-space: nowrap; }
+.svc-link:hover { text-decoration: underline; }
+.svc-link:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 4px; }
+.svc-card__open { margin-left: auto; }

@@ -208,7 +208,7 @@ export function parseNode(text: string): ExceptionBlock[] {
 const JAVA_FRAME = /^\s+at (?:[\w.$-]+\/)*([\w$.<>]+)\.([\w$<>-]+)\((.*?)\)$/;
 const JAVA_CAUSE = /^\s*Caused by: (.*)$/;
 const JAVA_SUPPRESSED = /^\s*Suppressed: (.*)$/;
-const JAVA_LIBRARY = /^(java|javax|jakarta|jdk|sun|com\.sun|kotlin|kotlinx|scala|org\.springframework|org\.apache|org\.eclipse|org\.hibernate|io\.netty|reactor|io\.micrometer|com\.fasterxml|ai\.apilens)\./;
+const JAVA_LIBRARY = /^(java|javax|jakarta|jdk|sun|com\.sun|kotlin|kotlinx|scala|org\.springframework|org\.apache|org\.eclipse|org\.hibernate|io\.netty|io\.vertx|io\.opentelemetry|io\.undertow|io\.grpc|io\.micrometer|io\.reactivex|reactor|com\.fasterxml|com\.google|com\.zaxxer|net\.bytebuddy|org\.glassfish|org\.jboss|org\.slf4j|ch\.qos|okhttp3|ai\.apilens)\./;
 
 function javaFrame(line: string): StackFrame | null {
   const m = line.match(JAVA_FRAME);
@@ -285,6 +285,23 @@ export const EXCEPTION_LOGGER = "apilens.exception";
 export function exceptionLog<L extends { logger_name?: string; payload?: string }>(logs: readonly L[]): L | null {
   const all = logs.filter((l) => l.logger_name === EXCEPTION_LOGGER);
   return all.find((l) => l.payload) ?? all[0] ?? null;
+}
+
+/**
+ * Every exception of the trace, in the order they were raised; one reported twice (same message
+ * and stack) shows once. A request that logged an error and then failed with another has two.
+ */
+export function exceptionLogs<L extends { logger_name?: string; payload?: string; message?: string; timestamp?: string }>(logs: readonly L[]): L[] {
+  const seen = new Set<string>();
+  return logs
+    .filter((l) => l.logger_name === EXCEPTION_LOGGER)
+    .sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""))
+    .filter((l) => {
+      const key = `${l.message ?? ""}\u0000${l.payload ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 /** Where a frame is, as one line: `file:line in fn`. */
