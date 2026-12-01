@@ -303,14 +303,14 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 	}
 	b.Summary.Returning = b.Summary.Consumers - b.Summary.New
 
-	// AI spend (ADR 0011): the listed consumers' and every consumer's. A failure leaves the
-	// page whole and says so, as request detail does.
+	// AI spend (ADR 0011), when asked for: the listed consumers' and every consumer's. A
+	// failure leaves the page whole and says so, as request detail does.
+	if !in.AI {
+		return out, nil
+	}
 	listed := make([]string, len(b.Consumers))
 	for i, c := range b.Consumers {
 		listed[i] = c.ConsumerID
-	}
-	if !in.AI {
-		return out, nil
 	}
 	spend, total, spendErr := s.consumersAISpend(qctx, p.ProjectID, w, in, listed)
 	switch {
