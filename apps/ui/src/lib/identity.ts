@@ -309,8 +309,6 @@ function makeRequest(config: ClientConfig) {
 export interface AuthProviders {
   email: boolean;
   passkeys: boolean;
-  google: boolean;
-  github: boolean;
   sso: boolean;
 }
 
@@ -364,22 +362,6 @@ export interface User {
   amr?: AuthMethod[];
 }
 
-/** `GET /users/me/identities` (#260): a Google or GitHub account connected to the user. */
-export interface ConnectedAccount {
-  id: string;
-  provider: "google" | "github";
-  /** Address the provider reported, or null. */
-  email: string | null;
-  /** Display name at the provider, or empty. */
-  name: string;
-  /** Login at the provider (GitHub), or empty. */
-  username: string;
-  avatar_url: string;
-  /** When the account was connected. */
-  created_at: string;
-  last_login_at: string | null;
-}
-
 /** `PATCH /users/me` (#245): omitted fields are left unchanged. */
 export interface UpdateMeRequest {
   /** Trimmed by the server; at most 120 characters. */
@@ -410,12 +392,6 @@ export interface OnboardingState {
 export interface OnboardingAnswers {
   org_slug?: string;
   project_slug?: string;
-  language?: string;
-  runtime?: string;
-  method?: string;
-  invited?: number;
-  /** Id of the ingest key the install step created (#333); the raw key is never saved. */
-  api_key_id?: string;
 }
 
 /** `PATCH /users/me/onboarding` (#327): omitted fields stay unchanged; answers merge key by key. */
@@ -442,6 +418,8 @@ export interface SessionBundle {
   user: User;
   /** Post-sign-in destination stored with the email token / OAuth state, when any. */
   next?: string | null;
+  /** The remember choice, echoed by OAuth and SSO handoffs. */
+  remember?: boolean;
 }
 
 /** Second factor required (#251, #269): exchange `pre_auth_token` at `POST /auth/2fa/exchange`. */
@@ -449,6 +427,7 @@ export interface TwoFactorRequired {
   status: "2fa_required";
   pre_auth_token: string;
   next?: string | null;
+  remember?: boolean;
 }
 
 /** Result of a first-factor sign-in (email code, magic link, OAuth/SSO handoff). */
@@ -791,6 +770,17 @@ export interface JoinableOrg {
   project_count: number;
   /** Initials of up to three members, owners first. */
   member_initials: string[];
+}
+
+/** `GET /users/me/invitations` item: a pending invitation to the signed-in user's verified address. */
+export interface MyInvitation {
+  id: string;
+  org_slug: string;
+  org_name: string;
+  role: "admin" | "member" | "viewer";
+  /** Who sent it (name, or email when they have none); empty once their account is gone. */
+  invited_by_name: string;
+  expires_at: string;
 }
 
 export interface CreateOrgRequest {
@@ -1234,7 +1224,28 @@ export interface RequestConditions {
 }
 
 /** The fields `GET /requests/facets` counts (#1052). */
-export type RequestFacetField = "status" | "method" | "app" | "env" | "path" | "consumer" | "consumer_group";
+export type RequestFacetField =
+  | "status"
+  | "method"
+  | "app"
+  | "env"
+  | "path"
+  | "consumer"
+  | "consumer_group"
+  | "release"
+  | "commit"
+  // An extracted field: body.<path>, response.<path> or query.<name>.
+  | `${"body" | "response" | "query"}${"." | "[]"}${string}`;
+
+/** One field of `GET /requests/fields`: a searchable field seen in the project's requests (last 30 days). */
+export interface RequestField {
+  /** As a filter condition names it: `body.customer.id`, `response.items[].sku`, `query.page`. */
+  field: string;
+  /** `number` when every value seen was a number. */
+  type: "string" | "number";
+  seen: number;
+  last_seen: string;
+}
 
 /** `GET /requests/facets` (#1052): requests per value of one field, most first. */
 export interface RequestFacets {
@@ -1842,6 +1853,51 @@ export interface AppSdk {
 }
 
 
+/** One environment of an app in `GET /traffic/apps`. */
+export interface AppEnvironmentReporting {
+  environment: string;
+  status: Exclude<AppReporting, "never">;
+  last_seen_at: string;
+}
+
+/** Whether an app's SDKs are reporting, as `GET /traffic/apps` says it (get-app-status without the instances). */
+export interface AppTrafficReporting {
+  status: AppReporting;
+  last_seen_at: string | null;
+  environments: AppEnvironmentReporting[] | null;
+  sdks: AppSdk[] | null;
+}
+
+/** One app of `GET /traffic/apps` (the Apps overview): its totals, the window before, a sparkline and its reporting state. */
+export interface AppTraffic {
+  app_id: string;
+  slug: string;
+  name: string;
+  requests: number;
+  client_errors: number;
+  server_errors: number;
+  error_rate: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  requests_per_minute: number;
+  apdex: number | null;
+  /** Absent when the app had no requests in the window before. */
+  previous?: { requests: number; client_errors: number; server_errors: number; error_rate: number; p95_ms: number };
+  points: { ts: string; requests: number; client_errors: number; server_errors: number }[] | null;
+  /** Absent when heartbeats could not be read. */
+  reporting?: AppTrafficReporting;
+}
+
+/** `GET /traffic/apps`: every active app of the project at once. */
+export interface AppsTraffic {
+  range: QueryRange;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  apps: AppTraffic[] | null;
+}
+
 /** `GET|PUT /apps/{id}/capture-policy` (#566): the remote capture policy of an app. */
 export interface CapturePolicy {
   app_id: string;
@@ -2088,7 +2144,8 @@ export type RetentionSignalKey =
   | "resources"
   | "resources_1h"
   | "instance_rollups_1m"
-  | "deploys";
+  | "deploys"
+  | "bodies";
 
 /** How long one signal is kept (`RetentionSignal`, #753 D10); read-only in the UI. */
 export interface RetentionSignal {
@@ -2873,20 +2930,6 @@ export function createClient(config: ClientConfig) {
     revokeSession: (id: string, o: Authed) => request<void>("DELETE", `/users/me/sessions/${seg(id)}`, o),
     revokeOtherSessions: (o: Authed) =>
       request<{ revoked: number }>("POST", "/users/me/sessions/revoke-others", o),
-    // identity: connected accounts (#260) --------------------------------------------------
-    listIdentities: (o: Authed) =>
-      request<{ identities: ConnectedAccount[] }>("GET", "/users/me/identities", o),
-    deleteIdentity: (id: string, o: Authed) => request<void>("DELETE", `/users/me/identities/${seg(id)}`, o),
-    /**
-     * `GET /auth/oauth/{provider}/start?intent=link` as the signed-in user: answers the provider
-     * URL identity redirects to, for the browser to follow. `next` is where identity sends it back.
-     */
-    oauthLinkStart: (provider: "google" | "github", next: string, o: Authed) =>
-      request<string>("GET", `/auth/oauth/${seg(provider)}/start`, {
-        ...o,
-        query: { intent: "link", next },
-        location: true,
-      }),
     // identity: the signed-in user's passkeys (#265) --------------------------------------
     listMyPasskeys: (o: Authed) => request<{ passkeys: Passkey[] | null }>("GET", "/users/me/passkeys", o),
     renameMyPasskey: (id: string, body: { name: string }, o: Authed) =>
@@ -2912,6 +2955,10 @@ export function createClient(config: ClientConfig) {
     // Verified-domain join (#283): `forbidden` when the organization is missing or not joinable.
     listJoinableOrgs: (o: Authed) => request<JoinableOrg[] | null>("GET", "/users/me/joinable-orgs", o),
     joinOrg: (slug: string, o: Authed) => request<Org>("POST", `/orgs/${seg(slug)}/join`, o),
+    // Invitations to my address: `not_found` for someone else's, `invitation_not_pending` when already used.
+    listMyInvitations: (o: Authed) => request<MyInvitation[] | null>("GET", "/users/me/invitations", o),
+    acceptMyInvitation: (id: string, o: Authed) =>
+      request<Org>("POST", `/users/me/invitations/${seg(id)}/accept`, o),
 
     // api: organization SSO connection (#300) -----------------------------------------------
     getOrgSSO: (slug: string, o: Authed) => request<SSOConnection>("GET", `/orgs/${seg(slug)}/sso`, o),
@@ -2961,6 +3008,9 @@ export function createClient(config: ClientConfig) {
     /** `GET /requests/facets` (#1052): requests per value of `field` under the other conditions. */
     requestFacets: (projectSlug: string, q: { range?: QueryRange; field: RequestFacetField; search?: string; limit?: number; offset?: number } & RequestWindow & RequestConditions, o: Authed) =>
       request<RequestFacets>("GET", "/requests/facets", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /requests/fields`: the fields extracted from the project's requests, most seen first; method and path narrow to one endpoint. */
+    requestFields: (projectSlug: string, q: { method?: string; path?: string; namespace?: "query" | "body" | "response"; search?: string; limit?: number }, o: Authed) =>
+      request<{ fields: RequestField[] | null }>("GET", "/requests/fields", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /requests/slowest` (#1001): the range's requests with the longest response time, slowest first. */
     slowestRequests: (projectSlug: string, q: TrafficQuery & { limit?: number }, o: Authed) =>
       request<{ requests: RequestRow[] | null }>("GET", "/requests/slowest", {
@@ -2971,6 +3021,8 @@ export function createClient(config: ClientConfig) {
       request<RequestDetailRead>("GET", `/requests/${seg(id)}`, { ...o, query: { project: projectSlug } }),
     trafficSummary: (projectSlug: string, q: QueryRange | TrafficQuery, o: Authed) =>
       request<TrafficSummary>("GET", "/traffic/summary", { ...o, query: { project: projectSlug, ...trafficScope(q) } }),
+    appsTraffic: (projectSlug: string, q: Pick<TrafficQuery, "range" | "env" | "from" | "to">, o: Authed) =>
+      request<AppsTraffic>("GET", "/traffic/apps", { ...o, query: { project: projectSlug, ...trafficScope(q) } }),
     trafficTimeseries: (projectSlug: string, q: TrafficQuery, o: Authed) =>
       request<TrafficTimeseries>("GET", "/traffic/timeseries", { ...o, query: { project: projectSlug, ...trafficScope(q) } }),
     listEndpoints: (projectSlug: string, q: TrafficQuery & { limit?: number }, o: Authed) =>

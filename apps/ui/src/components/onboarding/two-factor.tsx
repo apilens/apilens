@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { clearPending, settlePending } from "@/lib/last-signin";
 import { RECOVERY_PATH } from "@/lib/recovery-client";
 import {
   MAX_TWO_FACTOR_ATTEMPTS,
@@ -16,7 +17,7 @@ import {
   twoFactorErrorMessage,
   wrongTwoFactorMessage,
 } from "@/lib/two-factor";
-import { BackNext, ObIcon, ObShell } from "./ob";
+import { ObIcon, ObShell } from "./ob";
 
 type Mode = "totp" | "backup";
 
@@ -54,12 +55,16 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     const res = await exchangeTwoFactor(body);
     switch (res.kind) {
       case "signed_in":
+        // A soft navigation does not reload the root layout's recorder, so settle here.
+        settlePending();
         router.replace(res.next);
         return; // keep the loading state until the next page replaces this one
       case "too_many_attempts":
+        clearPending();
         router.replace(startOverPath("2fa_locked", asked));
         return;
       case "expired":
+        clearPending();
         router.replace(startOverPath("2fa_expired", asked));
         return;
     }
@@ -118,7 +123,6 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           2fa · <b>totp</b> · 30 s window
         </>
       }
-      badge="lock"
       title="Two-factor authentication"
       lead={
         usingBackup ? (
@@ -127,7 +131,6 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           <>Enter the 6-digit code from your authenticator app.</>
         )
       }
-      footer={<BackNext back="/sign-in" nextLabel="Verify" disabled={!ready} loading={sending} onNext={() => submit()} />}
     >
       {usingBackup ? (
         <form
@@ -142,7 +145,6 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
             Backup code
           </label>
           <div className={`ob-in${problem?.kind === "invalid_code" ? " bad" : ""}`}>
-            <ObIcon name="lock" />
             <input
               ref={backupInput}
               id="tf-backup"
@@ -166,9 +168,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
         </form>
       ) : (
         <div className={`ob-code6${shake ? " is-shake" : ""}`} onClick={() => totpInput.current?.focus()} onAnimationEnd={() => setShake(false)}>
-          {[0, 1, 2].map(cell)}
-          <span className="gap" aria-hidden="true" />
-          {[3, 4, 5].map(cell)}
+          {[0, 1, 2, 3, 4, 5].map(cell)}
           <input
             ref={totpInput}
             value={code}
@@ -215,14 +215,28 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           </div>
         )}
       </div>
-      <div className="ob-actions">
-        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={toggle} disabled={sending}>
-          <ObIcon name={usingBackup ? "code" : "lock"} />
-          {usingBackup ? "Use your authenticator app" : "Use a backup code"}
+      <div className="au-go">
+        <button
+          type="button"
+          className={`ah-btn ah-btn--primary au-btn-full${!ready ? " is-disabled" : ""}${sending ? " is-loading" : ""}`}
+          onClick={() => submit()}
+          disabled={!ready}
+          aria-busy={sending || undefined}
+        >
+          Verify
         </button>
-        <Link className="ah-btn ah-btn--ghost ah-btn--sm" href={RECOVERY_PATH}>
-          <ObIcon name="help" />
-          Lost your device?
+        <div className="au-row">
+          <button type="button" className="cp-link" onClick={toggle} disabled={sending}>
+            {usingBackup ? "Use your authenticator app" : "Use a backup code"}
+          </button>
+          <Link className="cp-link" href={RECOVERY_PATH}>
+            Lost your device?
+          </Link>
+        </div>
+        {/* Abandoning the second factor has to stay possible. */}
+        <Link className="cp-link au-pk" href="/sign-in">
+          <ObIcon name="back" />
+          Back to sign-in
         </Link>
       </div>
     </ObShell>

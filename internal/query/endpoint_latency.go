@@ -83,8 +83,7 @@ func (s *Service) endpointLatency(ctx context.Context, in *endpointRequestsInput
 	}
 	method := strings.ToUpper(in.Method)
 	seconds := int(w.bucket.Seconds())
-	_, statusFiltered := statusClasses[in.Status]
-	raw := statusFiltered || in.Consumer != ""
+	raw := in.statusFiltered() || in.Consumer != ""
 	table, ts, agg := w.table, "bucket", rollLatency
 	if raw {
 		table, ts, agg = "api_requests", "timestamp", rawLatency

@@ -3,10 +3,9 @@
 import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import {
   type Cond,
+  EXTRACTED_LABEL,
   type ExploreQuery,
-  FACET_FIELDS,
   FIELDS,
-  type FacetField,
   type FieldKey,
   LEVELS,
   type Level,
@@ -18,10 +17,12 @@ import {
   condWords,
   dedupe,
   fieldDef,
+  isExtracted,
   levelCodes,
   makeCond,
   parseDuration,
   routeSearch,
+  suggestsValues,
   termLevel,
   tickedLevels,
   typedCond,
@@ -62,7 +63,48 @@ const OP_ALIASES: Record<Op, string[]> = {
   between: ["..", "-", "between", "range"],
 };
 
-const isFacet = (f: FieldKey): f is FacetField => (FACET_FIELDS as readonly string[]).includes(f);
+/** Text that starts a field path (`body.`, `response[]`, `query.p`): it picks a field, never searches endpoints. */
+const FIELD_PATH_START = /^(body|response|query)(\.|\[\])/;
+
+/** Catalog fields listed while nothing is typed; typing searches all of them. */
+const CATALOG_SHOWN = 8;
+
+type CatalogField = { field: string; type: "string" | "number"; seen: number };
+
+/**
+ * The searchable fields of the requests in scope (`GET /requests/fields`): the endpoint's when the
+ * filters pin one method and one route template, else the project's. Read once per scope; typing
+ * filters them in the browser.
+ */
+function useFieldCatalog(project: string, conds: readonly Cond[], enabled: boolean): CatalogField[] {
+  const one = (f: FieldKey) => {
+    const v = conds.filter((c) => c.field === f && c.op === "eq").map((c) => c.value);
+    return v.length === 1 ? v[0] : "";
+  };
+  const method = one("method");
+  const path = one("path");
+  const scoped = method && path.startsWith("/");
+  const key = `/api/projects/${encodeURIComponent(project)}/requests/fields?limit=200${scoped ? `&method=${encodeURIComponent(method)}&path=${encodeURIComponent(path)}` : ""}`;
+  const [read, setRead] = useState<{ key: string; fields: CatalogField[] } | null>(null);
+  useEffect(() => {
+    if (!enabled || read?.key === key) return;
+    let live = true;
+    fetch(key, { cache: "no-store", headers: { accept: "application/json" } })
+      .then(async (res) => {
+        const body = (await res.json().catch(() => null)) as { ok?: boolean; fields?: CatalogField[]; code?: string; next?: string } | null;
+        if (res.status === 401 && body?.code === "session_expired") return window.location.assign(body.next ?? "/sign-in");
+        if (live) setRead({ key, fields: body?.ok ? (body.fields ?? []) : [] });
+      })
+      .catch(() => live && setRead({ key, fields: [] }));
+    return () => {
+      live = false;
+    };
+  }, [enabled, key, read?.key]);
+  return read?.key === key ? read.fields : [];
+}
+
+/** A catalog field's namespace label: Request body, Response body, Query. */
+const namespaceOf = (f: string) => EXTRACTED_LABEL[(f.startsWith("response") ? "response" : f.startsWith("query") ? "query" : "body") as keyof typeof EXTRACTED_LABEL];
 
 /**
  * The values to suggest for `field` (Supabase's async property options): Level and Sampling are
@@ -72,7 +114,7 @@ const isFacet = (f: FieldKey): f is FacetField => (FACET_FIELDS as readonly stri
 function useValueOptions(project: string, q: ExploreQuery, field: FieldKey | null, search: string): { state: "idle" | "loading" | "error" | "ok"; values: Values } {
   const [read, setRead] = useState<{ key: string; state: "loading" | "error" | "ok"; values: Values } | null>(null);
   const key =
-    field && isFacet(field)
+    field && suggestsValues(field)
       ? `/api/projects/${encodeURIComponent(project)}/requests/facets${routeSearch(
           { ...q, conds: clearField(q.conds, field) },
           { field, limit: String(VALUE_LIMIT), ...(search ? { search } : {}) },
@@ -155,7 +197,8 @@ export function PillBar({
   const stage: "field" | "op" | "value" = draft === null ? "field" : draft.op === null ? "op" : "value";
   const t = text.trim();
   const valueField = stage === "value" && draft ? draft.field : null;
-  const remote = useValueOptions(project, query, valueField, valueField && isFacet(valueField) ? t : "");
+  const remote = useValueOptions(project, query, valueField, valueField && suggestsValues(valueField) ? t : "");
+  const catalog = useFieldCatalog(project, conds, menu && stage === "field");
 
   // Level and Status are one hierarchy (explore-query.ts): a ticked level's codes are shown in its
   // pill (`Level = Warning › 404, 429`), not as pills of their own, and its × takes them along.
@@ -219,7 +262,8 @@ export function PillBar({
   const options: Option[] = [];
   if (stage === "field") {
     const time = t ? typedTime(t) : null;
-    const typed = t && !time && !/^(time|date)\s*[:=]/i.test(t) ? typedCond(t) : null;
+    // A bare field path (`body.customer.id`) is a field to pick, not an Endpoint search.
+    const typed = t && !time && !FIELD_PATH_START.test(t) && !/^(time|date)\s*[:=]/i.test(t) ? typedCond(t) : null;
     if (time) {
       const d = parseDuration(t.replace(/^(time|date)\s*[:=]\s*/i, ""));
       options.push({ key: "time", text: `Time range: ${d?.words ?? t}`, run: () => (onRange(time), reset()) });
@@ -232,6 +276,15 @@ export function PillBar({
     for (const f of FIELDS) {
       if (t && !f.label.toLowerCase().includes(lower) && !f.key.includes(lower)) continue;
       options.push({ key: f.key, text: f.label, detail: f.ops.map((o) => OP_LABEL[o]).join(" "), run: () => pickField(f.key) });
+    }
+    // The fields the requests carry (body., response., query.), most seen first; typing searches them all.
+    const fieldHits = catalog.filter((c) => !t || c.field.toLowerCase().includes(lower)).slice(0, t ? 50 : CATALOG_SHOWN);
+    for (const c of fieldHits) {
+      options.push({ key: `f:${c.field}`, text: c.field, detail: `${namespaceOf(c.field)} · ${c.type === "number" ? "number" : "text"}`, mono: true, run: () => pickField(c.field as FieldKey) });
+    }
+    // A typed path no request has shown yet (a field of another endpoint, or one about to arrive).
+    if (t && isExtracted(t) && !catalog.some((c) => c.field === t)) {
+      options.push({ key: `f:${t}`, text: t, detail: `${namespaceOf(t)} field`, mono: true, run: () => pickField(t) });
     }
     // Fields whose name starts with the text go before an Endpoint search, so "sta" Enter picks Status;
     // a whole typed condition (`status:500`) stays first.

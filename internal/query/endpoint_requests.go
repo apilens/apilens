@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 )
 
@@ -33,7 +34,7 @@ type endpointRequestsInput struct {
 	Method   string `path:"method" pattern:"^[A-Za-z]{1,16}$" example:"GET" doc:"HTTP method, e.g. GET (case-insensitive)."`
 	Path     string `path:"path" minLength:"1" maxLength:"1024" example:"/orders/{id}" doc:"Route template, URL-encoded as one path segment, e.g. %2Forders%2F%7Bid%7D for /orders/{id}."`
 	App      string `query:"app" format:"uuid" doc:"App id; empty means the endpoint across every app of the project. An app of another project matches nothing."`
-	Status   string `query:"status" enum:"all,2xx,3xx,4xx,5xx" default:"all" doc:"Only requests with a status code in this class."`
+	Status   string `query:"status" maxLength:"256" pattern:"^$|^all$|^[1-5](xx|[0-9]{2})(,[1-5](xx|[0-9]{2}))*$" example:"4xx,500" doc:"Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests."`
 	Consumer string `query:"consumer" maxLength:"256" doc:"Only requests from this consumer id; empty means all."`
 }
 
@@ -76,6 +77,13 @@ type endpointRequestsOutput struct {
 	}
 }
 
+// statusFiltered is whether the read narrows by status, which only the raw
+// requests answer (the rollups keep counts per class, not requests).
+func (in *endpointRequestsInput) statusFiltered() bool {
+	s := strings.TrimSpace(in.Status)
+	return s != "" && !strings.EqualFold(s, "all")
+}
+
 // endpointFilter is the WHERE clause shared by the queries of the endpoint
 // detail. ts names the time column of the table read; raw adds the status
 // and consumer filters, which only raw rows can answer.
@@ -88,9 +96,17 @@ func endpointFilter(project uuid.UUID, in *endpointRequestsInput, method, ts str
 	clauses := []string{where, "method = ?", "path = ?", ts + " >= ?", ts + " < ?"}
 	args = append(args, method, in.Path, w.from, w.to)
 	if raw {
-		if r, ok := statusClasses[in.Status]; ok {
-			clauses = append(clauses, "status_code BETWEEN ? AND ?")
-			args = append(args, r[0], r[1])
+		ranges, err := parseStatusFilter(in.Status)
+		if err != nil {
+			return "", nil, huma.Error422UnprocessableEntity("invalid status filter: " + err.Error())
+		}
+		if len(ranges) > 0 {
+			or := make([]string, 0, len(ranges))
+			for _, r := range ranges {
+				or = append(or, "status_code BETWEEN ? AND ?")
+				args = append(args, r.lo, r.hi)
+			}
+			clauses = append(clauses, "("+strings.Join(or, " OR ")+")")
 		}
 		if in.Consumer != "" {
 			clauses = append(clauses, "consumer_id = ?")
@@ -119,8 +135,7 @@ func (s *Service) endpointRequests(ctx context.Context, in *endpointRequestsInpu
 	}
 	method := strings.ToUpper(in.Method)
 	seconds := int(w.bucket.Seconds())
-	_, statusFiltered := statusClasses[in.Status]
-	raw := statusFiltered || in.Consumer != ""
+	raw := in.statusFiltered() || in.Consumer != ""
 	table, ts, split := w.table, "bucket", rollSplit
 	if raw {
 		table, ts, split = "api_requests", "timestamp", rawSplit

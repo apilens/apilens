@@ -44,7 +44,7 @@ func TestMigrationsApplyAndAreIdempotent(t *testing.T) {
 		}
 		tables = append(tables, name)
 	}
-	for _, want := range []string{"api_keys", "apps", "audit_events", "auth_email_tokens", "backup_codes", "environments", "invitations", "memberships", "oauth_identities", "org_sso_connections", "organizations", "outbox", "passkey_credentials", "projects", "recovery_requests", "sessions", "signing_keys", "user_totp", "users", "river_job", "river_migration", "river_queue"} {
+	for _, want := range []string{"api_keys", "apps", "audit_events", "auth_email_tokens", "backup_codes", "environments", "invitations", "memberships", "org_sso_connections", "organizations", "outbox", "passkey_credentials", "projects", "recovery_requests", "sessions", "signing_keys", "user_totp", "users", "river_job", "river_migration", "river_queue"} {
 		if !slices.Contains(tables, want) {
 			t.Errorf("postgres table %q missing (have %v)", want, tables)
 		}
@@ -328,9 +328,15 @@ func TestPostgresEmailTokensMigrationRollsBack(t *testing.T) {
 	}
 }
 
-func TestPostgresOAuthIdentitiesMigrationRollsBack(t *testing.T) {
+// 00006 created oauth_identities and 00051 drops it: at head the table is gone, and 00051's
+// Down brings the table back (never its rows) so an operator can roll the release back.
+func TestPostgresOAuthIdentitiesDropped(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
+
+	if tableExists(t, pool, "oauth_identities") {
+		t.Fatal("oauth_identities should be gone at head: 00051 drops it")
+	}
 
 	db := stdlib.OpenDBFromPool(pool)
 	t.Cleanup(func() { _ = db.Close() })
@@ -338,69 +344,26 @@ func TestPostgresOAuthIdentitiesMigrationRollsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	var userID, otherID string
-	if err := pool.QueryRow(ctx, `INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'oauth@example.com') RETURNING id`).Scan(&userID); err != nil {
-		t.Fatal(err)
+	if _, err := provider.DownTo(ctx, 50); err != nil {
+		t.Fatalf("roll back to 00050: %v", err)
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'other@example.com') RETURNING id`).Scan(&otherID); err != nil {
-		t.Fatal(err)
+	if !tableExists(t, pool, "oauth_identities") {
+		t.Error("00051 Down must restore the table, so a rolled-back release can read it")
 	}
-	insert := `INSERT INTO oauth_identities (id, user_id, provider, subject, email) VALUES (gen_random_uuid(), $1, $2, $3, $4)`
-	if _, err := pool.Exec(ctx, insert, userID, "google", "g-1", "oauth@example.com"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, insert, userID, "github", "1234", nil); err != nil {
-		t.Fatalf("second provider for the same user, without an email: %v", err)
-	}
-	if _, err := pool.Exec(ctx, insert, otherID, "github", "g-1", nil); err != nil {
-		t.Fatalf("same subject under another provider: %v", err)
-	}
-	if _, err := pool.Exec(ctx, insert, otherID, "google", "g-1", nil); err == nil {
-		t.Fatal("a (provider, subject) linked to another user should violate the unique constraint")
-	}
-	if _, err := pool.Exec(ctx, insert, userID, "gitlab", "x", nil); err == nil {
-		t.Fatal("unknown provider should violate the check")
-	}
-	if _, err := pool.Exec(ctx, insert, userID, "google", "", nil); err == nil {
-		t.Fatal("empty subject should violate the check")
-	}
-	var profile string
-	var lastLogin *time.Time
-	if err := pool.QueryRow(ctx, `SELECT profile::text, last_login_at FROM oauth_identities WHERE provider = 'google' AND subject = 'g-1'`).Scan(&profile, &lastLogin); err != nil {
-		t.Fatal(err)
-	}
-	if profile != "{}" || lastLogin != nil {
-		t.Errorf("defaults = %q, %v; want {}, NULL", profile, lastLogin)
-	}
-	var usesIndex bool
-	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE tablename = 'oauth_identities' AND indexname = 'oauth_identities_user')`).Scan(&usesIndex); err != nil || !usesIndex {
-		t.Errorf("oauth_identities_user index missing: %v", err)
-	}
-	// Deleting a user cascades to their identities only.
-	if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID); err != nil {
-		t.Fatal(err)
-	}
+	// Restored empty: the drop destroyed the rows, which the migration says plainly.
 	var n int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM oauth_identities`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("identities after user delete = %d, %v; want 1", n, err)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM oauth_identities`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("rows after restore = %d, %v; want 0", n, err)
 	}
-
-	if _, err := provider.DownTo(ctx, 5); err != nil {
-		t.Fatalf("roll back to 00005: %v", err)
-	}
-	if tableExists(t, pool, "oauth_identities") {
-		t.Error("oauth_identities should be dropped after rollback")
-	}
-	if !tableExists(t, pool, "auth_email_tokens") || !tableExists(t, pool, "users") {
-		t.Error("rollback of 00006 must not touch earlier migrations")
+	if !tableExists(t, pool, "users") || !tableExists(t, pool, "org_sso_connections") {
+		t.Error("rolling back 00051 must not touch earlier migrations")
 	}
 
 	if err := migrations.UpPostgres(ctx, pool, testutil.Logger(t)); err != nil {
 		t.Fatalf("re-apply after rollback: %v", err)
 	}
-	if !tableExists(t, pool, "oauth_identities") {
-		t.Error("oauth_identities missing after re-apply")
+	if tableExists(t, pool, "oauth_identities") {
+		t.Error("oauth_identities should be dropped again after re-apply")
 	}
 }
 

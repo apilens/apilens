@@ -9,12 +9,13 @@ import { viewLabel } from "@/lib/nav-sections";
 import { resolveTimeZone } from "@/lib/time-zone";
 import { TimeZoneProvider } from "@/lib/time-zone-context";
 import { PausedBanner } from "./paused-banner";
+import { homeView } from "@/lib/landing";
 import { ScopeSwitcher } from "./scope-switcher";
 import { useOpenIncidents } from "./sidebar";
 import { Rail, useRailMode } from "./shell/rail";
 import { OpenIncidentsContext } from "./shell/shell-context";
 import { hadPanel, notePanel, panelWidth } from "./shell/side-panel";
-import { TopBar } from "./shell/top-bar";
+import { type Crumb, TopBar } from "./shell/top-bar";
 import "./shell/shell.css";
 
 /**
@@ -45,6 +46,7 @@ export function AppShell({
   account = false,
   view,
   menu,
+  trail,
   children,
 }: {
   context: UserContext;
@@ -53,6 +55,8 @@ export function AppShell({
   account?: boolean;
   view: string;
   menu?: ReactNode;
+  /** A detail page's breadcrumb after the project crumb (TopBar's `trail`). */
+  trail?: Crumb[];
   children?: ReactNode;
 }) {
   const found = projectSlug ? findProject(context, projectSlug) : undefined;
@@ -108,6 +112,7 @@ export function AppShell({
             openIncidents={openIncidents}
             onMenu={sideless ? undefined : () => setDrawer(true)}
             onSearch={() => setSwitcher(true)}
+            trail={trail}
           />
           <div className="shell-body">
             {sideless ? null : (
@@ -130,7 +135,7 @@ export function AppShell({
             </main>
           </div>
 
-          <ScopeSwitcher orgs={context.orgs} open={switcher} onClose={() => setSwitcher(false)} orgSlug={org.slug} projectSlug={capsProject?.slug} />
+          <ScopeSwitcher orgs={context.orgs} open={switcher} onClose={() => setSwitcher(false)} orgSlug={org.slug} projectSlug={capsProject?.slug} view={homeView(context)} />
         </div>
       </OpenIncidentsContext.Provider>
     </TimeZoneProvider>

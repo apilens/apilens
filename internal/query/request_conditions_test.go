@@ -129,3 +129,48 @@ func TestTimelineBucketWidths(t *testing.T) {
 		t.Fatal("a week of minutes fits")
 	}
 }
+
+func TestExtractedFieldConditions(t *testing.T) {
+	cases := map[string]condition{
+		"body.customer.id:eq:42":          {"body.customer.id", "eq", "42"},
+		"body.Customer.ID:EQ:42":          {"body.Customer.ID", "eq", "42"}, // JSON keys keep their case
+		"response.items[].sku:neq:A1":     {"response.items[].sku", "neq", "A1"},
+		"response[].id:eq:7":              {"response[].id", "eq", "7"},
+		"query.page:gt:2":                 {"query.page", "gt", "2"},
+		"body.total:between:-5..10":       {"body.total", "between", "-5..10"},
+		"release:eq:v2.3.1":               {"release", "eq", "v2.3.1"},
+		"COMMIT:contains:abc":             {"commit", "contains", "abc"},
+		"body.users.{id}.name:contains:a": {"body.users.{id}.name", "contains", "a"},
+	}
+	for in, want := range cases {
+		got, err := parseCondition(in)
+		if err != nil || got != want {
+			t.Errorf("%q = %+v, %v; want %+v", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"body:eq:1", "body.:eq:1", "headers.x:eq:1", "body.a b:eq:1", "release:gt:1"} {
+		if _, err := parseCondition(bad); err == nil {
+			t.Errorf("%q: expected an error", bad)
+		}
+	}
+
+	for in, want := range map[string]string{
+		"body.customer.id:eq:42":    "has(field_pairs, ?)",
+		"body.note:contains:declin": "has(field_keys, ?) AND arrayExists",
+		"body.total:gt:5":           "v >= ?, number_keys, number_values",
+		"body.total:between:-5..10": "v BETWEEN ? AND ?",
+		"body.customer.id:neq:42":   "NOT",
+	} {
+		clauses, _, err := conditionFilter([]string{in}, nil, nil)
+		if err != nil || len(clauses) != 1 || !strings.Contains(clauses[0], want) {
+			t.Errorf("%q: clauses %q, %v; want one containing %q", in, clauses, err, want)
+		}
+	}
+	if _, _, err := conditionFilter([]string{"body.total:gt:lots"}, nil, nil); err == nil {
+		t.Error("a non-numeric bound was taken")
+	}
+	_, args, _ := conditionFilter([]string{"body.customer.id:eq:42"}, nil, nil)
+	if !slices.Contains(args, any("body.customer.id=42")) {
+		t.Errorf("eq args %v: want the pair body.customer.id=42", args)
+	}
+}

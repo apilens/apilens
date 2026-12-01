@@ -10,7 +10,8 @@ describe("accountSection", () => {
   it("resolves every known section", () => {
     expect(accountSection(["security"])?.label).toBe("Security");
     expect(accountSection(["sessions"])?.label).toBe("Sessions");
-    expect(accountSection(["connected-accounts"])?.label).toBe("Connected accounts");
+    // Connected accounts is gone with Google and GitHub sign-in: the slug is now unknown.
+    expect(accountSection(["connected-accounts"])).toBeUndefined();
     expect(accountSection(["danger"])?.label).toBe("Danger zone");
   });
 
@@ -24,7 +25,7 @@ describe("accountSection", () => {
 
 describe("accountSectionHref", () => {
   it("links each section under /settings", () => {
-    expect(ACCOUNT_SECTIONS.map(accountSectionHref)).toEqual(["/settings", "/settings/security", "/settings/sessions", "/settings/connected-accounts", "/settings/preferences", "/settings/danger"]);
+    expect(ACCOUNT_SECTIONS.map(accountSectionHref)).toEqual(["/settings", "/settings/security", "/settings/sessions", "/settings/preferences", "/settings/danger"]);
   });
 
   it("round-trips through accountSection", () => {

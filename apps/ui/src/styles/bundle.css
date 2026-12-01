@@ -321,15 +321,6 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .ob-top { display: flex; align-items: center; gap: 24px; padding: 0 24px 0 28px; border-bottom: 1px solid var(--border); }
 .ob-brand { display: inline-flex; align-items: center; gap: 10px; font: 600 15px/1 var(--font-sans); color: var(--ink); width: 240px; }
-.ob-steps { display: flex; align-items: center; gap: 4px; margin: 0 auto; }
-.ob-st { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px; border-radius: 999px; font: 500 13px/1 var(--font-sans); color: var(--ink-muted); border: 1px solid transparent; }
-.ob-st .ob-ic { width: 15px; height: 15px; }
-.ob-st.done { color: var(--ink); } .ob-st.done .ob-ic { color: var(--accent-ink); }
-.ob-st.cur { color: var(--ink); background: var(--surface-1); border-color: var(--border-strong); }
-.ob-st.cur .ob-ic { color: var(--accent-ink); }
-.ob-st.todo { opacity: .75; }
-.ob-sep { width: 18px; height: 1px; background: var(--border-strong); }
-.ob-sep.done { background: var(--accent-ink); }
 .ob-tr { width: 240px; display: flex; justify-content: flex-end; gap: 4px; }
 .ob-main { display: grid; grid-template-columns: 1fr 600px; min-height: 0; }
 .ob-form { display: flex; flex-direction: column; padding: 48px 64px 0; min-height: 0; }
@@ -399,16 +390,25 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-code .hd .ah-btn { margin-left: auto; }
 .ob-code pre { margin: 0; padding: 12px 16px; font: 400 12.5px/21px var(--font-mono); color: var(--ink); white-space: pre; overflow: hidden; }
 .ob-code .p { color: var(--accent-ink); } .ob-code .m { color: var(--ink-muted); } .ob-code .o { color: var(--ok); } .ob-code .q { color: var(--info); }
+/* Every way in that is not the email code, as one stack of identical buttons: the column used to
+   carry a passkey button, a rule, the email block, then a second rule and a provider grid. */
+.au-provs { display: grid; gap: 8px; }
+.au-go { margin: 28px 0 8px; display: grid; gap: 16px; justify-items: start; }
+.au-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; font: 400 12px/18px var(--font-sans); }
+.au-ask { color: var(--ink-muted); }
+/* While it counts down it is still a button (so the control keeps its name), but it must not
+   look like something worth pressing. */
+.au-ask button.cp-link:disabled { color: var(--ink-muted); opacity: 1; }
+.au-pk { display: inline-flex; align-items: center; gap: 6px; }
+.au-pk .ob-ic { width: 14px; height: 14px; }
 .ob-or { display: flex; align-items: center; gap: 12px; margin: 22px 0; font: 400 12px/1 var(--font-sans); color: var(--ink-muted); }
 .ob-or::before, .ob-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-.ob-code6 { display: flex; gap: 10px; margin-top: 28px; }
-.ob-code6 span { width: 58px; height: 70px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface-1); display: grid; place-items: center; font: 500 30px/1 var(--font-mono); color: var(--ink); }
+/* Six equal cells at the approved size: 70px tall boxes with a 30px glyph read as a keypad, not
+   a field, and the 3+3 split made the code look like two numbers. */
+.ob-code6 { display: flex; gap: 8px; margin-top: 24px; }
+.ob-code6 span { width: 46px; height: 54px; border-radius: var(--radius-card); border: 1px solid var(--border-strong); background: var(--bg); display: grid; place-items: center; font: 500 20px/1 var(--font-mono); color: var(--ink); }
 .ob-code6 span.cur { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.ob-code6 span.cur::after { content: ""; width: 2px; height: 28px; background: var(--accent-ink); }
-.ob-code6 .gap { width: 6px; border: 0; background: none; }
-.ob-foot { margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 18px 0 26px; border-top: 1px solid var(--border); }
-.ob-foot .sp { flex: 1; }
-.ob-foot .k { display: inline-flex; gap: 6px; align-items: center; font: 400 12px/1 var(--font-sans); color: var(--ink-muted); }
+.ob-code6 span.cur::after { content: ""; width: 2px; height: 22px; background: var(--accent-ink); }
 .ob-check { display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: start; padding: 14px 16px; }
 .ob-check + .ob-check { border-top: 1px solid var(--border); }
 .ob-check .st { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; }
@@ -490,7 +490,6 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-opt.slim { grid-template-columns: 32px 1fr auto; padding: 10px 12px; }
 .ob-opt.slim .ti { width: 32px; height: 32px; }
 .ob-row.slim { padding: 10px 14px; } .ob-row.slim b { font-size: 13.5px; }
-.ob-foot { padding: 20px 0 28px; }
 .ob-pv { justify-content: center; align-items: center; padding: 32px 48px; }
 .ob-stage { width: 100%; max-width: 508px; display: flex; flex-direction: column; gap: 14px; }
 .ob-win { height: 500px; }
@@ -654,8 +653,6 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-badge.ok { background: var(--surface-1); border: 1px solid var(--border); color: var(--ink); }
 .ob-badge.bad { color: var(--error); }
 .ob-note .ob-ic, .ob-hint > .ob-ic, .ob-pv .note .ob-ic { color: var(--ink-muted); }
-.ob-st.done .ob-ic { color: var(--ink-muted); } .ob-st.cur .ob-ic { color: var(--ink); }
-.ob-sep.done { background: var(--border-strong); }
 .ob-opt.on .ti { color: var(--ink); }
 .ob-tile.on .mono, .ob-tile.on .al-brand, .ob-tile.on .ob-ic { color: var(--ink); }
 .ob-pill.on .ob-ic { color: var(--ink); }
@@ -725,14 +722,10 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-bp-foot a { color: var(--ink-muted); text-decoration: none; }
 .ob-fp { display: flex; flex-direction: column; min-width: 0; padding: 0 72px; }
 .ob-ftop { height: 72px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.ob-ftop .ob-steps { margin: 0; }
 .ob-ftop .ob-tr { width: auto; }
 .ob-fbody { flex: 1; min-height: 0; display: flex; align-items: center; }
 .ob-fbody .ob-col { margin: 0 auto; }
-.ob-fp .ob-foot { border-top: 1px solid var(--border); }
 .ob-fp > .ob-col { margin: 0 auto; }
-.ob-st { padding: 0 10px 0 8px; font-size: 12.5px; }
-.ob-sep { width: 12px; }
 /* invite list */
 .ob-inv { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); }
 .ob-inv .add { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); }
@@ -755,7 +748,6 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-live .facts { display: grid; grid-template-columns: repeat(3, 1fr); }
 .ob-live .facts div { padding: 16px 18px; } .ob-live .facts div + div { border-left: 1px solid var(--border); }
 .ob-live .facts b { display: block; font: 500 22px/28px var(--font-mono); color: var(--ink); } .ob-live .facts span { font: 400 12.5px/18px var(--font-sans); color: var(--ink-muted); }
-.ob-st { white-space: nowrap; }
 .ob-ftop .ob-tr .ah-btn { width: 32px; padding: 0; gap: 0; font-size: 0; }
 .ob-ftop .ob-tr .ah-btn .ob-ic { width: 16px; height: 16px; }
 /* brand panel v2: typographic, no icon tiles */
@@ -800,10 +792,6 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-rc b { font-weight: 500; color: var(--ink); }
 .ob-rc i { font-style: normal; font-weight: 500; color: var(--ink); }
 .ob-rc i.e { color: var(--error); }
-.ob-tl { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; font: 400 11px/1 var(--font-mono); color: var(--ink-muted); }
-.ob-tl .tr { position: relative; flex: 1; height: 1px; background: var(--border); }
-.ob-tl .fill { position: absolute; left: 0; top: 0; height: 1px; background: var(--border-strong); }
-.ob-tl .dot { position: absolute; top: -3px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--ink); }
 
 /* ── control scale v2: gentler buttons, matched fields ──
    One height per row: 36px for buttons, 40px for full-width actions and the fields beside them. */
@@ -827,12 +815,12 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-row { border-radius: 10px; padding: 10px 14px; }
 .ob-dd { height: 32px; border-radius: 7px; }
 .ob-inv .add .ob-in, .ob-inv .add .ob-dd, .ob-inv .add .ah-btn { height: 36px; }
-.ob-foot { padding: 18px 0 26px; }
 .ob-or { margin: 18px 0; }
 .ob-code .hd { height: 36px; }
 .ob-code6 { gap: 8px; }
-.ob-code6 span { width: 52px; height: 60px; border-radius: 10px; font-size: 26px; }
-.ob-code6 span.cur::after { height: 24px; }
+/* The approved size. This block is what wins over the base rule above it. */
+.ob-code6 span { width: 46px; height: 54px; border-radius: var(--radius-card); font-size: 20px; background: var(--bg); }
+.ob-code6 span.cur::after { height: 22px; }
 
 /* ── Flow03: one question, three quiet choices ── */
 .ob-picks { display: grid; gap: 8px; margin-top: 32px; }

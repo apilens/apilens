@@ -999,6 +999,35 @@
         ],
         "type": "object"
       },
+      "AppEnvironmentReporting": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "description": "Environment name the heartbeats reported.",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "description": "Time of the last heartbeat in the environment.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "reporting when a heartbeat arrived in the last 2 minutes, stale in the last hour, silent when older.",
+            "enum": [
+              "reporting",
+              "stale",
+              "silent"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "status",
+          "last_seen_at"
+        ],
+        "type": "object"
+      },
       "AppEnvironmentStatus": {
         "additionalProperties": false,
         "properties": {
@@ -1508,6 +1537,56 @@
         ],
         "type": "object"
       },
+      "AppReporting": {
+        "additionalProperties": false,
+        "properties": {
+          "environments": {
+            "description": "Reporting state per environment, by name.",
+            "items": {
+              "$ref": "#/components/schemas/AppEnvironmentReporting"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "last_seen_at": {
+            "description": "Time of the last heartbeat; null when none arrived.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sdks": {
+            "description": "SDKs the app's instances ran in the day before its last heartbeat, by name; outdated_instances counts those instances.",
+            "items": {
+              "$ref": "#/components/schemas/AppSDK"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "reporting when any instance sent a heartbeat in the last 2 minutes, stale in the last hour, silent when the last one is older, never when none arrived.",
+            "enum": [
+              "reporting",
+              "stale",
+              "silent",
+              "never"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "last_seen_at",
+          "environments",
+          "sdks"
+        ],
+        "type": "object"
+      },
       "AppReports": {
         "additionalProperties": false,
         "properties": {
@@ -1760,6 +1839,236 @@
         ],
         "type": "object"
       },
+      "AppTraffic": {
+        "additionalProperties": false,
+        "properties": {
+          "apdex": {
+            "description": "Apdex score from 0 to 1, as get-traffic-summary; null without requests.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "app_id": {
+            "description": "The app's id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "client_errors": {
+            "description": "4xx responses, expected status codes of each endpoint left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_rate": {
+            "description": "(client_errors + server_errors) / requests; 0 without requests.",
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "The app's display name.",
+            "type": "string"
+          },
+          "p50_ms": {
+            "description": "Median response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "description": "95th percentile response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "p99_ms": {
+            "description": "99th percentile response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "points": {
+            "description": "Requests and errors per bucket of the range (bucket_seconds wide), oldest first, zero-filled.",
+            "items": {
+              "$ref": "#/components/schemas/AppTrafficPoint"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "previous": {
+            "$ref": "#/components/schemas/AppTrafficTotals",
+            "description": "The same totals over the window of the same length just before the range; left out when the app had no requests then."
+          },
+          "reporting": {
+            "$ref": "#/components/schemas/AppReporting",
+            "description": "Whether the app's SDKs are reporting; left out when heartbeats cannot be read."
+          },
+          "requests": {
+            "description": "Requests in the range.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "requests_per_minute": {
+            "description": "requests / minutes of the active span, as get-traffic-summary.",
+            "format": "double",
+            "type": "number"
+          },
+          "server_errors": {
+            "description": "5xx responses, expected status codes of each endpoint left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slug": {
+            "description": "The app's slug, the name SDKs send.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "slug",
+          "name",
+          "requests",
+          "client_errors",
+          "server_errors",
+          "error_rate",
+          "p50_ms",
+          "p95_ms",
+          "p99_ms",
+          "requests_per_minute",
+          "apdex",
+          "points"
+        ],
+        "type": "object"
+      },
+      "AppTrafficOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/AppTrafficOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apps": {
+            "description": "Every active app of the project, by slug, apps without requests included with zeros.",
+            "items": {
+              "$ref": "#/components/schemas/AppTraffic"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bucket_seconds": {
+            "description": "Width of each point of the sparklines, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "description": "Start of the range (inclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d.",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the range (exclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "bucket_seconds",
+          "apps"
+        ],
+        "type": "object"
+      },
+      "AppTrafficPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "client_errors": {
+            "description": "4xx responses in the bucket, expected status codes left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "requests": {
+            "description": "Requests in the bucket.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_errors": {
+            "description": "5xx responses in the bucket, expected status codes left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ts": {
+            "description": "Start of the bucket.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "requests",
+          "client_errors",
+          "server_errors"
+        ],
+        "type": "object"
+      },
+      "AppTrafficTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "client_errors": {
+            "description": "4xx responses, expected status codes left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_rate": {
+            "description": "(client_errors + server_errors) / requests",
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "description": "95th percentile response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests in the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_errors": {
+            "description": "5xx responses, expected status codes left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "client_errors",
+          "server_errors",
+          "error_rate",
+          "p95_ms"
+        ],
+        "type": "object"
+      },
       "AppUsageTotals": {
         "additionalProperties": false,
         "properties": {
@@ -1970,14 +2279,6 @@
             "description": "Email code / magic link sign-in. Always enabled.",
             "type": "boolean"
           },
-          "github": {
-            "description": "Sign in with GitHub (identity.oauth.github is configured).",
-            "type": "boolean"
-          },
-          "google": {
-            "description": "Sign in with Google (identity.oauth.google is configured).",
-            "type": "boolean"
-          },
           "passkeys": {
             "description": "Passkey (WebAuthn) sign-in. Always enabled.",
             "type": "boolean"
@@ -1990,8 +2291,6 @@
         "required": [
           "email",
           "passkeys",
-          "google",
-          "github",
           "sso"
         ],
         "type": "object"
@@ -2227,65 +2526,6 @@
         },
         "required": [
           "channels"
-        ],
-        "type": "object"
-      },
-      "ConnectedAccount": {
-        "additionalProperties": false,
-        "properties": {
-          "avatar_url": {
-            "description": "Avatar at the provider, or empty.",
-            "type": "string"
-          },
-          "created_at": {
-            "description": "When the account was connected.",
-            "format": "date-time",
-            "type": "string"
-          },
-          "email": {
-            "description": "Address the provider reported, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "last_login_at": {
-            "description": "Last sign-in through this account, or null.",
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "Display name at the provider, or empty.",
-            "type": "string"
-          },
-          "provider": {
-            "enum": [
-              "google",
-              "github"
-            ],
-            "type": "string"
-          },
-          "username": {
-            "description": "Login at the provider (GitHub), or empty.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "provider",
-          "email",
-          "name",
-          "username",
-          "avatar_url",
-          "created_at",
-          "last_login_at"
         ],
         "type": "object"
       },
@@ -8391,34 +8631,6 @@
         ],
         "type": "object"
       },
-      "ListMyIdentitiesOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "https://example.com/api/v1/schemas/ListMyIdentitiesOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "identities": {
-            "description": "The user's connected provider accounts, oldest first.",
-            "items": {
-              "$ref": "#/components/schemas/ConnectedAccount"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "identities"
-        ],
-        "type": "object"
-      },
       "ListMyPasskeysOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -8923,6 +9135,47 @@
         ],
         "type": "object"
       },
+      "MyInvitation": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "invited_by_name": {
+            "description": "Who sent the invitation (their name, or email when they have none); empty once their account is gone.",
+            "type": "string"
+          },
+          "org_name": {
+            "type": "string"
+          },
+          "org_slug": {
+            "type": "string"
+          },
+          "role": {
+            "description": "The role the user joins with.",
+            "enum": [
+              "admin",
+              "member",
+              "viewer"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "org_slug",
+          "org_name",
+          "role",
+          "invited_by_name",
+          "expires_at"
+        ],
+        "type": "object"
+      },
       "Named": {
         "additionalProperties": false,
         "properties": {
@@ -9171,28 +9424,6 @@
       "OnboardingAnswers": {
         "additionalProperties": false,
         "properties": {
-          "api_key_id": {
-            "description": "Id of the ingest key the install step created; the raw key is never stored.",
-            "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$",
-            "type": "string"
-          },
-          "invited": {
-            "description": "Number of teammates invited.",
-            "format": "int64",
-            "maximum": 1000,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "language": {
-            "description": "Language chosen to instrument, e.g. python.",
-            "pattern": "^([a-z0-9][a-z0-9._+-]{0,31})?$",
-            "type": "string"
-          },
-          "method": {
-            "description": "Instrumentation method, e.g. sdk or otel.",
-            "pattern": "^([a-z0-9][a-z0-9._+-]{0,31})?$",
-            "type": "string"
-          },
           "org_slug": {
             "description": "Slug of the organization created or joined.",
             "pattern": "^([a-z0-9][a-z0-9-]{0,62})?$",
@@ -9201,11 +9432,6 @@
           "project_slug": {
             "description": "Slug of the first project.",
             "pattern": "^([a-z0-9][a-z0-9-]{0,62})?$",
-            "type": "string"
-          },
-          "runtime": {
-            "description": "Framework or runtime, e.g. fastapi.",
-            "pattern": "^([a-z0-9][a-z0-9._+-]{0,31})?$",
             "type": "string"
           }
         },
@@ -9232,7 +9458,7 @@
             "type": "boolean"
           },
           "step": {
-            "description": "The onboarding screen to resume at, e.g. project.",
+            "description": "The onboarding screen to resume at, e.g. welcome.",
             "pattern": "^[a-z][a-z0-9_-]{0,31}$",
             "type": "string"
           }
@@ -11522,6 +11748,69 @@
         ],
         "type": "object"
       },
+      "RequestField": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "description": "The field as a filter condition names it, e.g. body.customer.id.",
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "When a request last carried it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "seen": {
+            "description": "Requests that carried the field in the last 30 days.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "number when every value seen was a number, else string.",
+            "enum": [
+              "string",
+              "number"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "type",
+          "seen",
+          "last_seen"
+        ],
+        "type": "object"
+      },
+      "RequestFieldsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RequestFieldsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "fields": {
+            "description": "Most seen first, then by field.",
+            "items": {
+              "$ref": "#/components/schemas/RequestField"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
       "RequestRow": {
         "additionalProperties": false,
         "properties": {
@@ -13007,7 +13296,7 @@
             "type": "integer"
           },
           "next": {
-            "description": "Relative path to open after sign-in: as requested when the sign-in started, or /onboarding/about for a new user who requested none.",
+            "description": "Relative path to open after sign-in: as requested when the sign-in started, or /onboarding/welcome for a new user who requested none.",
             "type": "string"
           },
           "pre_auth_token": {
@@ -13017,6 +13306,10 @@
           "refresh_token": {
             "description": "Opaque refresh token. It is single-use: every refresh returns a new one, and presenting a used one again revokes the session.",
             "type": "string"
+          },
+          "remember": {
+            "description": "The remember choice of an OAuth or SSO sign-in, echoed in its handoff so the UI sets a matching cookie.",
+            "type": "boolean"
           },
           "status": {
             "description": "Present only as \"2fa_required\": exchange pre_auth_token with a TOTP or backup code at POST /api/v1/auth/2fa/exchange.",
@@ -13029,6 +13322,9 @@
             "$ref": "#/components/schemas/AuthUser"
           }
         },
+        "required": [
+          "remember"
+        ],
         "type": "object"
       },
       "SizeBucket": {
@@ -16341,7 +16637,7 @@
     },
     "/api/v1/auth/email/verify": {
       "post": {
-        "description": "Public. Checks the 6-digit code of the latest sign-in email sent to the address and consumes it. The user is found or, on first sign-in, created, and the address is marked verified. Answers the session bundle (`amr: [\"email\"]`; `remember` picks the session lifetime) or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. Either answer carries the `next` path the email was requested with; a new user who requested none gets `/onboarding/about`. A wrong code, an unknown address and an address with no outstanding email all answer `invalid_code`; the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. Rate-limited per email address (429 `rate_limited` with Retry-After).",
+        "description": "Public. Checks the 6-digit code of the latest sign-in email sent to the address and consumes it. The user is found or, on first sign-in, created, and the address is marked verified. Answers the session bundle (`amr: [\"email\"]`; `remember` picks the session lifetime) or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. Either answer carries the `next` path the email was requested with; a new user who requested none gets `/onboarding/welcome`. A wrong code, an unknown address and an address with no outstanding email all answer `invalid_code`; the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. Rate-limited per email address (429 `rate_limited` with Retry-After).",
         "operationId": "verify-email-code",
         "requestBody": {
           "content": {
@@ -16870,240 +17166,6 @@
           }
         ],
         "summary": "Sign out everywhere",
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
-    "/api/v1/auth/oauth/{provider}/callback": {
-      "get": {
-        "description": "Public browser navigation; the provider redirects here. Takes the sign-in state (single use), exchanges the code with the PKCE verifier and reads a verified email: Google from the `id_token` (signature, audience, nonce and `email_verified` checked), GitHub from the primary verified address of `/user/emails`. The user is matched by (provider, subject), then by verified email (the identity is linked), else created. The session bundle (`amr: [provider]`), or the `2fa_required` answer when the user has two-factor authentication, is kept for 60 seconds under a one-time code and the browser is redirected (302) to `{public_ui_url}/auth/callback?code=…`, whose server side redeems it; tokens never appear in a URL. Failures redirect to `{public_ui_url}/sign-in?error=\u003ccode\u003e`: `oauth_state_mismatch` (unknown, expired, used or foreign state; rejected code or PKCE verifier; wrong nonce), `oauth_email_unverified` (no verified email), `oauth_denied` (consent declined), `sso_required` (the email's organization enforces single sign-on), `account_deleting`, `invalid_request` or `internal_error`. A flow started with `intent=link` instead connects the provider account to the user who started it (audited as `oauth.linked`, security alert emailed) and redirects to `{public_ui_url}{next}` with `linked={provider}` added; a provider account already connected to another user fails with `oauth_identity_taken`. A provider that is not configured answers 404.",
-        "operationId": "oauth-callback",
-        "parameters": [
-          {
-            "description": "Social sign-in provider.",
-            "in": "path",
-            "name": "provider",
-            "required": true,
-            "schema": {
-              "description": "Social sign-in provider.",
-              "enum": [
-                "google",
-                "github"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Authorization code from the provider.",
-            "explode": false,
-            "in": "query",
-            "name": "code",
-            "schema": {
-              "description": "Authorization code from the provider.",
-              "maxLength": 2048,
-              "type": "string"
-            }
-          },
-          {
-            "description": "The state the sign-in was started with.",
-            "explode": false,
-            "in": "query",
-            "name": "state",
-            "schema": {
-              "description": "The state the sign-in was started with.",
-              "maxLength": 512,
-              "type": "string"
-            }
-          },
-          {
-            "description": "Set by the provider when the user declined consent or the request failed (RFC 6749 §4.1.2.1).",
-            "explode": false,
-            "in": "query",
-            "name": "error",
-            "schema": {
-              "description": "Set by the provider when the user declined consent or the request failed (RFC 6749 §4.1.2.1).",
-              "maxLength": 256,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Found",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Location": {
-                "schema": {
-                  "description": "{public_ui_url}/auth/callback?code=… on success, {public_ui_url}/sign-in?error=\u003ccode\u003e on failure.",
-                  "type": "string"
-                }
-              },
-              "Referrer-Policy": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Finish social sign-in",
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
-    "/api/v1/auth/oauth/{provider}/start": {
-      "get": {
-        "description": "Public browser navigation. Starts an authorization-code flow with PKCE (and an OIDC nonce for Google), keeps the attempt server-side for 10 minutes keyed by a random state, and redirects (302) to the provider. Rate-limited per client IP. A provider that is not configured answers 404. `intent=link` connects the provider account to the signed-in user instead of signing in: it needs the session (`Authorization: Bearer`), so the UI's server calls it and sends the browser to the returned `Location`; without one it answers 401 `unauthenticated`.",
-        "operationId": "start-oauth",
-        "parameters": [
-          {
-            "description": "Social sign-in provider.",
-            "in": "path",
-            "name": "provider",
-            "required": true,
-            "schema": {
-              "description": "Social sign-in provider.",
-              "enum": [
-                "google",
-                "github"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Relative path (starting with a single /) to open after sign-in. Defaults to /.",
-            "explode": false,
-            "in": "query",
-            "name": "next",
-            "schema": {
-              "description": "Relative path (starting with a single /) to open after sign-in. Defaults to /.",
-              "maxLength": 2048,
-              "type": "string"
-            }
-          },
-          {
-            "description": "login signs in or up; link attaches the provider to the signed-in user.",
-            "explode": false,
-            "in": "query",
-            "name": "intent",
-            "schema": {
-              "default": "login",
-              "description": "login signs in or up; link attaches the provider to the signed-in user.",
-              "enum": [
-                "login",
-                "link"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Keep the session for the long refresh-token lifetime.",
-            "explode": false,
-            "in": "query",
-            "name": "remember",
-            "schema": {
-              "description": "Keep the session for the long refresh-token lifetime.",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Found",
-            "headers": {
-              "Location": {
-                "schema": {
-                  "description": "The provider's authorization URL.",
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Bad Request. Codes: `invalid_request`.",
-            "x-apilens-codes": [
-              "invalid_request"
-            ]
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Unauthorized. Codes: `unauthenticated`.",
-            "x-apilens-codes": [
-              "unauthenticated"
-            ]
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Too Many Requests. Codes: `rate_limited`.",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
-                "schema": {
-                  "minimum": 1,
-                  "type": "integer"
-                }
-              }
-            },
-            "x-apilens-codes": [
-              "rate_limited"
-            ]
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Internal Server Error. Codes: `internal_error`.",
-            "x-apilens-codes": [
-              "internal_error"
-            ]
-          }
-        },
-        "security": [
-          {},
-          {
-            "session": []
-          }
-        ],
-        "summary": "Start social sign-in",
         "tags": [
           "Auth"
         ]
@@ -19669,20 +19731,17 @@
             }
           },
           {
-            "description": "Only requests with a status code in this class.",
+            "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "default": "all",
-              "description": "Only requests with a status code in this class.",
-              "enum": [
-                "all",
-                "2xx",
-                "3xx",
-                "4xx",
-                "5xx"
+              "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
+              "examples": [
+                "4xx,500"
               ],
+              "maxLength": 256,
+              "pattern": "^$|^all$|^[1-5](xx|[0-9]{2})(,[1-5](xx|[0-9]{2}))*$",
               "type": "string"
             }
           },
@@ -19822,20 +19881,17 @@
             }
           },
           {
-            "description": "Only requests with a status code in this class.",
+            "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "default": "all",
-              "description": "Only requests with a status code in this class.",
-              "enum": [
-                "all",
-                "2xx",
-                "3xx",
-                "4xx",
-                "5xx"
+              "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
+              "examples": [
+                "4xx,500"
               ],
+              "maxLength": 256,
+              "pattern": "^$|^all$|^[1-5](xx|[0-9]{2})(,[1-5](xx|[0-9]{2}))*$",
               "type": "string"
             }
           },
@@ -19975,20 +20031,17 @@
             }
           },
           {
-            "description": "Only requests with a status code in this class.",
+            "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "default": "all",
-              "description": "Only requests with a status code in this class.",
-              "enum": [
-                "all",
-                "2xx",
-                "3xx",
-                "4xx",
-                "5xx"
+              "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
+              "examples": [
+                "4xx,500"
               ],
+              "maxLength": 256,
+              "pattern": "^$|^all$|^[1-5](xx|[0-9]{2})(,[1-5](xx|[0-9]{2}))*$",
               "type": "string"
             }
           },
@@ -30994,7 +31047,7 @@
     },
     "/api/v1/requests": {
       "get": {
-        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent and trace_id take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-requests",
         "parameters": [
           {
@@ -31339,7 +31392,7 @@
     },
     "/api/v1/requests/facets": {
       "get": {
-        "description": "How many requests of the range carry each value of field (status code, method, app id, environment, route template, consumer id or consumer group), most first, at most limit values. Takes the filters of list-requests; the filter conditions on field itself are left out, so every value of the field is counted under the other filters. search narrows path, consumer and consumer_group to values containing it, ignoring case. offset skips that many values of the same order, so a long list pages; has_more says whether values follow this page. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "How many requests of the range carry each value of field (status code, method, app id, environment, route template, consumer id or consumer group, release, commit, or an extracted field such as body.customer.id), most first, at most limit values. Takes the filters of list-requests; the filter conditions on field itself are left out, so every value of the field is counted under the other filters. search narrows path, consumer and consumer_group to values containing it, ignoring case. offset skips that many values of the same order, so a long list pages; has_more says whether values follow this page. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-request-facets",
         "parameters": [
           {
@@ -31385,32 +31438,28 @@
             }
           },
           {
-            "description": "The field to count values of.",
+            "description": "The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, or an extracted field (body.\u003cpath\u003e, response.\u003cpath\u003e, query.\u003cname\u003e).",
             "explode": false,
             "in": "query",
             "name": "field",
             "required": true,
             "schema": {
-              "description": "The field to count values of.",
-              "enum": [
-                "status",
-                "method",
-                "app",
-                "env",
-                "path",
-                "consumer",
-                "consumer_group"
+              "description": "The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, or an extracted field (body.\u003cpath\u003e, response.\u003cpath\u003e, query.\u003cname\u003e).",
+              "examples": [
+                "body.customer.id"
               ],
+              "maxLength": 256,
+              "pattern": "^(status|method|app|env|path|consumer|consumer_group|release|commit|(body|response|query)(\\.|\\[\\]).*)$",
               "type": "string"
             }
           },
           {
-            "description": "Only values containing this text, ignoring case (path, consumer and consumer_group).",
+            "description": "Only values containing this text, ignoring case (path, consumer, consumer_group, release, commit and extracted fields).",
             "explode": false,
             "in": "query",
             "name": "search",
             "schema": {
-              "description": "Only values containing this text, ignoring case (path, consumer and consumer_group).",
+              "description": "Only values containing this text, ignoring case (path, consumer, consumer_group, release, commit and extracted fields).",
               "maxLength": 256,
               "type": "string"
             }
@@ -31514,6 +31563,130 @@
           }
         ],
         "summary": "Request facets: requests per value of one field of the filtered request log",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/requests/fields": {
+      "get": {
+        "description": "The fields extracted from the project's requests in the last 30 days, most seen first: query.\u003cname\u003e (URL query parameters), body.\u003cpath\u003e (request body) and response.\u003cpath\u003e (response body), as filter conditions name them. method and path narrow to one endpoint; search keeps fields containing it, ignoring case; namespace keeps one of query, body or response. type is number when every value seen was a number. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-request-fields",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the fields of this endpoint's method (with path).",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only the fields of this endpoint's method (with path).",
+              "examples": [
+                "POST"
+              ],
+              "pattern": "^$|^[A-Za-z]{1,16}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the fields of this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only the fields of this route template.",
+              "examples": [
+                "/orders"
+              ],
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only fields of this namespace.",
+            "explode": false,
+            "in": "query",
+            "name": "namespace",
+            "schema": {
+              "description": "Only fields of this namespace.",
+              "enum": [
+                "query",
+                "body",
+                "response"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only fields whose path contains this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Only fields whose path contains this text, ignoring case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most fields to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "description": "Most fields to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestFieldsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Request fields: the searchable fields seen in the project's requests",
         "tags": [
           "Dashboard"
         ]
@@ -31630,7 +31803,7 @@
     },
     "/api/v1/requests/timeline": {
       "get": {
-        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent and trace_id take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-request-timeline",
         "parameters": [
           {
@@ -32095,6 +32268,112 @@
           }
         ],
         "summary": "Spans and correlated logs of one trace",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traffic/apps": {
+      "get": {
+        "description": "The Apps overview in one read: per active app of the project, the range's requests, 4xx and 5xx (expected status codes left out), latency percentiles, requests per minute and Apdex, the same totals over the window before, a sparkline of requests and errors, and whether its SDKs are reporting (as get-app-status, without the instances). Endpoints excluded from metrics are left out; env narrows to one environment, from and to replace the range. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-app-traffic",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTrafficOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Every app's traffic, health and reporting state",
         "tags": [
           "Dashboard"
         ]
@@ -33242,16 +33521,22 @@
         ]
       }
     },
-    "/api/v1/users/me/identities": {
+    "/api/v1/users/me/invitations": {
       "get": {
-        "description": "Lists the Google and GitHub accounts connected to the signed-in user, oldest first. Connect one with `GET /api/v1/auth/oauth/{provider}/start?intent=link`.",
-        "operationId": "list-my-identities",
+        "description": "Lists the pending, unexpired invitations to the signed-in user's verified email address, newest first. An unverified email has none.",
+        "operationId": "list-my-invitations",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListMyIdentitiesOutputBody"
+                  "items": {
+                    "$ref": "#/components/schemas/MyInvitation"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 }
               }
             },
@@ -33290,32 +33575,52 @@
             "session": []
           }
         ],
-        "summary": "List my connected accounts",
+        "summary": "List my invitations",
         "tags": [
-          "Users"
+          "Organizations"
         ]
       }
     },
-    "/api/v1/users/me/identities/{id}": {
-      "delete": {
-        "description": "Disconnects one of the signed-in user's Google or GitHub accounts; it can no longer be used to sign in. Email always remains a sign-in method, so the last connected account can be disconnected too. Answers 410 `oauth_identity_gone` for an id that is not one of the user's connected accounts. Audited as `oauth.unlinked`; the user is emailed a security alert.",
-        "operationId": "delete-my-identity",
+    "/api/v1/users/me/invitations/{id}/accept": {
+      "post": {
+        "description": "Accepts the invitation like the emailed link does (membership, project roles and audit) and returns the organization with the user's role. An invitation to another address, or none, answers 404 `not_found`; one of the user's own that was already accepted, revoked or has expired answers 409 `invitation_not_pending`.",
+        "operationId": "accept-my-invitation",
         "parameters": [
           {
-            "description": "Connected account id.",
+            "description": "The invitation id.",
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "description": "Connected account id.",
+              "description": "The invitation id.",
               "format": "uuid",
               "type": "string"
             }
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Org"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
           },
           "401": {
             "content": {
@@ -33331,7 +33636,7 @@
               "unauthenticated"
             ]
           },
-          "410": {
+          "404": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -33339,9 +33644,22 @@
                 }
               }
             },
-            "description": "Gone. Codes: `oauth_identity_gone`.",
+            "description": "Not Found. Codes: `not_found`.",
             "x-apilens-codes": [
-              "oauth_identity_gone"
+              "not_found"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `invitation_not_pending`.",
+            "x-apilens-codes": [
+              "invitation_not_pending"
             ]
           },
           "500": {
@@ -33363,9 +33681,9 @@
             "session": []
           }
         ],
-        "summary": "Disconnect an account",
+        "summary": "Accept one of my invitations",
         "tags": [
-          "Users"
+          "Organizations"
         ]
       }
     },
@@ -33431,7 +33749,7 @@
     },
     "/api/v1/users/me/onboarding": {
       "patch": {
-        "description": "Saves where the user is in onboarding so a refresh resumes there: `step` replaces the stored step, `answers` is merged key by key into the stored answers (org_slug, project_slug, language, runtime, method, invited, api_key_id), and `completed` finishes or reopens onboarding. Returns the resulting state; `GET /api/v1/users/me/context` reports the same step and completion. Unknown fields fail validation (`422`).",
+        "description": "Saves where the user is in onboarding so a refresh resumes there: `step` replaces the stored step, `answers` is merged key by key into the stored answers (org_slug, project_slug), and `completed` finishes or reopens onboarding. Returns the resulting state; `GET /api/v1/users/me/context` reports the same step and completion. Unknown fields fail validation (`422`).",
         "operationId": "update-onboarding",
         "requestBody": {
           "content": {

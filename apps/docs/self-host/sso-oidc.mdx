@@ -36,7 +36,7 @@ Provider notes:
 
 - **Okta:** Applications → Create App Integration → OIDC → Web Application. Issuer: `https://<your-okta-domain>` (or your custom authorization server).
 - **Microsoft Entra ID:** App registrations → New registration → Web redirect URI. Issuer: `https://login.microsoftonline.com/<tenant-id>/v2.0`. Add the `email` optional claim, because Entra omits it by default.
-- **Google Workspace:** use a Google OAuth client as in [Google sign-in](/self-host/google-and-github), with audience *Internal*. Issuer: `https://accounts.google.com`.
+- **Google Workspace:** create an OAuth client in Google Cloud console → APIs & Services → Credentials, with audience *Internal*. Issuer: `https://accounts.google.com`.
 - **Keycloak:** Clients → Create client → OpenID Connect, client authentication on. Issuer: `https://<host>/realms/<realm>`.
 
 The provider must put a verified `email` in the `id_token` (or userinfo).
@@ -57,7 +57,7 @@ Select **Test connection** to check discovery before saving.
 
 ## Enforcing SSO
 
-With **Enforce SSO** on, email code, Google and GitHub sign-in for the connection's domains are refused with *sso_required*, and the sign-in page sends people to SSO instead.
+With **Enforce SSO** on, email-code sign-in for the connection's domains is refused with *sso_required*, and the sign-in page sends people to SSO instead.
 
 To avoid locking yourself out, APILens turns enforcement on only after you have signed in through SSO at least once with this connection. Keep a second owner, or an owner on a domain outside the connection, as a break-glass account.
 

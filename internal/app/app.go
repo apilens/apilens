@@ -614,7 +614,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	a.useSessionAuth()
 	identity.Register(a.server.API())
 	identity.RegisterJWKS(a.server.Mux(), signingKeys, a.logger)
-	identity.RegisterProviders(a.server.API(), a.cfg.Identity)
+	identity.RegisterProviders(a.server.API(), a.cfg.Identity, identitydb.New(a.pool))
 	limiter, err := a.rateLimiter()
 	if err != nil {
 		return nil, err
@@ -636,23 +636,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	identity.NewSessions(a.cfg.Identity, sessions, limiter, a.logger).Register(a.server.API())
 	handoff := identity.NewValkeyHandoffStore(a.valkey)
 	ssoEnforcement := identity.NewSSOEnforcement(identitydb.New(a.pool), a.cfg.Identity.Issuer)
-	identity.NewOAuth(a.cfg.Identity, identity.NewValkeyOAuthStateStore(a.valkey), limiter, a.logger).
-		WithSignIn(identity.OAuthSignInDeps{
-			Users:    identity.NewPGSignInUsers(a.pool),
-			Sessions: sessions,
-			PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
-			Handoff:  handoff,
-			Audit:    audit.New(a.pool),
-
-			Identities: identity.NewPGOAuthIdentities(a.pool),
-			Jobs:       a.jobs,
-			SSO:        ssoEnforcement,
-		}).Register(a.server.API())
 	identity.NewHandoff(a.cfg.Identity, handoff, limiter, a.logger).Register(a.server.API())
-	identity.NewConnectedAccounts(identity.ConnectedAccountsDeps{
-		Identities: identity.NewPGOAuthIdentities(a.pool),
-		Jobs:       a.jobs,
-	}, a.logger).Register(a.server.API())
 	identity.NewEmailStart(a.cfg.Identity, identity.EmailStartDeps{
 		Tokens: emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode}),
 		Users:  identitydb.New(a.pool),
@@ -672,9 +656,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
 		Audit:    audit.New(a.pool),
 	}, limiter, a.logger).Register(a.server.API())
-	// Until memberships exist (#276) no user owns an organization, so
-	// nothing blocks a deletion.
-	accounts := account.New(a.pool, account.NoMemberships{})
+	accounts := account.New(a.pool, orgs.NewOwnership(a.pool))
 	identity.NewAccount(accounts, a.logger).Register(a.server.API())
 	identity.NewOnboarding(accounts, a.logger).Register(a.server.API())
 	kek, err := a.cfg.Identity.KEK()

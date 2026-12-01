@@ -6,16 +6,13 @@ import { DeleteAccount } from "@/components/account/delete-account";
 import { PreferencesSettings } from "@/components/account/home-screen";
 import { ProfileSettings } from "@/components/account/profile";
 import { TwoFactorSettings } from "@/components/account/two-factor-settings";
-import { ConnectedAccounts } from "@/components/connected-accounts";
 import { PasskeysCard } from "@/components/security/passkeys";
 import { getContext, getSession } from "@/lib/auth/server";
 import { ACCOUNT_SETTINGS, type AccountSection, accountSection, accountSectionHref } from "@/lib/account-settings";
-import { connectedNotice, providerRows } from "@/lib/connected-accounts";
 import { parseHome } from "@/lib/onboarding-save";
-import { type ConnectedAccount, type Passkey, type SessionInfo, type TwoFactorStatus, type UserContext, identity, isApiError } from "@/lib/identity";
+import { type Passkey, type SessionInfo, type TwoFactorStatus, type UserContext, identity, isApiError } from "@/lib/identity";
 import { ownedOrgs } from "@/lib/profile";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
-import { signInMethods } from "@/lib/sign-in-providers";
 import { resolveTimeZone } from "@/lib/time-zone";
 
 type Params = { section?: string[] };
@@ -61,17 +58,6 @@ async function loadPasskeys(next: string): Promise<Passkey[] | null> {
   }
 }
 
-/** `GET /users/me/identities`: the Google and GitHub accounts connected to the user. */
-async function loadConnectedAccounts(next: string): Promise<ConnectedAccount[]> {
-  const session = await getSession();
-  try {
-    return (await session.call((o) => identity().listIdentities(o))).identities ?? [];
-  } catch (err) {
-    if (isSessionExpired(err)) redirectToRefresh(next);
-    throw err;
-  }
-}
-
 /** The section's own content under its title; null for sections still to come. */
 async function sectionContent(section: AccountSection, context: UserContext, search: Search) {
   const next = accountSectionHref(section);
@@ -93,10 +79,6 @@ async function sectionContent(section: AccountSection, context: UserContext, sea
         <PasskeysCard initial={passkeys} />
       </>
     );
-  }
-  if (section.slug === "connected-accounts") {
-    const [accounts, methods] = await Promise.all([loadConnectedAccounts(next), signInMethods()]);
-    return <ConnectedAccounts rows={providerRows(methods, accounts)} email={context.user.email} notice={connectedNotice(search)} />;
   }
   return null;
 }

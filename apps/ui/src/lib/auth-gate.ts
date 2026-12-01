@@ -2,14 +2,13 @@
 // can be unit tested. The proxy decrypts the session cookie (decrypt-verify, never presence:
 // a stale or tampered cookie must count as signed out, or `/` redirect-loops as it did in v1)
 // and hands the result here.
-import { CONNECTED_ACCOUNTS_PATH, LINK_ERROR_NOTICES } from "./connected-accounts";
 import { safeNext } from "./safe-next";
 import type { SessionPayload } from "./session-format";
 
 /** Where signed-out users are sent; `next` carries the page they asked for. */
 export const SIGN_IN_PATH = "/sign-in";
-/** First onboarding page, for a signed-in user without an organization (see `lib/landing.ts`). */
-export const ONBOARDING_PATH = "/onboarding/about";
+/** The one onboarding page, for a signed-in user without an organization (see `lib/landing.ts`). */
+export const ONBOARDING_PATH = "/onboarding/welcome";
 /** Where signed-out visitors to `/onboarding/*` are sent: sign up, then start onboarding. */
 export const ONBOARDING_SIGN_UP_PATH = `/sign-up?${new URLSearchParams({ next: ONBOARDING_PATH })}`;
 
@@ -67,12 +66,6 @@ export function decide(req: GateRequest): GateDecision {
   if (session) {
     if (GUEST_ONLY.has(pathname)) {
       const params = new URLSearchParams(search);
-      // A failed "Connect" in Settings → Connected accounts: identity reports it on the sign-in
-      // page, which a signed-in user never sees. Show it where the connection was started.
-      const error = params.get("error");
-      if (pathname === SIGN_IN_PATH && error && Object.hasOwn(LINK_ERROR_NOTICES, error)) {
-        return { action: "redirect", location: `${CONNECTED_ACCOUNTS_PATH}?${new URLSearchParams({ error })}` };
-      }
       return { action: "redirect", location: safeNext(params.get("next"), "/") };
     }
     // `/` itself (`app/page.tsx`) picks onboarding or the last project from the user's context.

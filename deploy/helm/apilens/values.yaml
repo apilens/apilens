@@ -60,7 +60,7 @@ roles:
     nodeSelector: {}
     tolerations: []
     affinity: {}
-  # Sign-in, sessions, tokens, OAuth and the email worker (/api/v1/auth/*).
+  # Sign-in, sessions, tokens, SSO and the email worker (/api/v1/auth/*).
   # Needs secrets key `identity-key-encryption-key`.
   identity:
     enabled: false
@@ -160,15 +160,15 @@ externalValkey:
   username: ""
 
 # Identity role settings (rendered as APILENS_IDENTITY__*). Secrets (key
-# encryption key, OAuth client secrets) come from the `secrets` block. Other
+# encryption key) come from the `secrets` block. Other
 # identity.* keys (token TTLs, rate limits) can be set through `config`.
 identity:
-  # Token issuer (`iss`) and base of the OAuth callback URLs: the public URL
+  # Token issuer (`iss`) and base of the SSO callback URLs: the public URL
   # browsers reach /api/v1/auth/* at. Empty = derived from
   # `ingress.ingestHost` (https when `ingress.tls` is set), else the binary
   # default (http://localhost:8080).
   issuer: ""
-  # Origin of the dashboard, used for email links and OAuth redirects.
+  # Origin of the dashboard, used for email links and SSO redirects.
   # Empty = `web.publicUrl` / `ingress.webHost`.
   publicUiUrl: ""
   # Session cookie domain; empty = host-only.
@@ -187,15 +187,6 @@ identity:
   # client IP used by the auth rate limits; empty = the TCP peer. Set it to
   # your ingress controller's pod CIDR.
   trustedProxies: []
-  # Social sign-in. A provider is enabled when its client ID is set; its
-  # secret is read from `oauth-google-client-secret` /
-  # `oauth-github-client-secret`. Redirect URI to register:
-  # <issuer>/api/v1/auth/oauth/{google|github}/callback
-  oauth:
-    google:
-      clientId: ""
-    github:
-      clientId: ""
 
 # Transactional email: sign-in codes, invitations, security alerts (rendered as
 # APILENS_EMAIL__*). `log` writes each message to the identity (or all) pod log
@@ -253,8 +244,7 @@ secrets:
   # Name of an existing Secret with keys: postgres-url, clickhouse-password,
   # valkey-password (optional), session-secret (required when web is enabled),
   # identity-key-encryption-key (required when the all or identity role runs),
-  # smtp-password (optional), oauth-google-client-secret and
-  # oauth-github-client-secret (required when that provider's clientId is set),
+  # smtp-password (optional),
   # spicedb-preshared-key (required when authz is enabled),
   # spicedb-datastore-uri (required when spicedb.enabled).
   existingSecret: ""
@@ -270,9 +260,6 @@ secrets:
   identityKeyEncryptionKey: ""
   # SMTP password (email.provider=smtp).
   smtpPassword: ""
-  # OAuth client secrets (identity.oauth.*.clientId set).
-  oauthGoogleClientSecret: ""
-  oauthGithubClientSecret: ""
   # SpiceDB preshared key (openssl rand -hex 32).
   spicedbPresharedKey: ""
   # Postgres URI of SpiceDB's own database (spicedb.enabled only).

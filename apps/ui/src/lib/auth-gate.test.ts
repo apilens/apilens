@@ -23,7 +23,7 @@ describe("isPublicPath", () => {
     (path) => expect(isPublicPath(path, false)).toBe(true),
   );
 
-  it.each(["/", "/acme/incidents", "/onboarding/about", "/sign-in/x", "/verify/x", "/authx", "/invites", "/api/v1"])(
+  it.each(["/", "/acme/incidents", "/onboarding/welcome", "/sign-in/x", "/verify/x", "/authx", "/invites", "/api/v1"])(
     "%s needs a session",
     (path) => expect(isPublicPath(path, false)).toBe(false),
   );
@@ -48,11 +48,11 @@ describe("decide: signed out", () => {
     });
   });
 
-  it("onboarding pages go to sign-up, then the first onboarding step", () => {
-    for (const p of ["/onboarding", "/onboarding/about", "/onboarding/create"]) {
+  it("onboarding pages go to sign-up, then Welcome", () => {
+    for (const p of ["/onboarding", "/onboarding/welcome", "/onboarding/other"]) {
       expect(decide(req(p, { search: "?x=1" }))).toEqual({
         action: "redirect",
-        location: `/sign-up?next=${encodeURIComponent("/onboarding/about")}`,
+        location: `/sign-up?next=${encodeURIComponent("/onboarding/welcome")}`,
       });
     }
     expect(decide(req("/onboardingx"))).toEqual({
@@ -105,18 +105,11 @@ describe("decide: signed in", () => {
     },
   );
 
-  it("a failed account connection on /sign-in goes back to Connected accounts", () => {
-    expect(decide(signedIn("/sign-in", { search: "?error=oauth_identity_taken" }))).toEqual({
-      action: "redirect",
-      location: "/settings/connected-accounts?error=oauth_identity_taken",
-    });
-    expect(decide(signedIn("/sign-in", { search: "?error=oauth_denied" }))).toEqual({
-      action: "redirect",
-      location: "/settings/connected-accounts?error=oauth_denied",
-    });
-    // Other codes, and /sign-up, keep the usual bounce.
-    expect(decide(signedIn("/sign-in", { search: "?error=sso_required" }))).toEqual({ action: "redirect", location: "/" });
-    expect(decide(signedIn("/sign-up", { search: "?error=oauth_identity_taken" }))).toEqual({ action: "redirect", location: "/" });
+  it("an ?error= on /sign-in keeps the usual bounce for a signed-in user", () => {
+    // Account linking is gone, so no error code sends a signed-in user anywhere but their app.
+    for (const error of ["oauth_identity_taken", "oauth_denied", "sso_required"]) {
+      expect(decide(signedIn("/sign-in", { search: `?${new URLSearchParams({ error })}` }))).toEqual({ action: "redirect", location: "/" });
+    }
   });
 
   it("protected pages pass; refresh only within two minutes of expiry", () => {

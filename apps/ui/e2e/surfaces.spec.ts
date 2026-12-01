@@ -227,7 +227,7 @@ test("Endpoint detail: every tab reads the endpoint's own data", async ({ page }
   const tabs = page.getByRole("navigation", { name: "Endpoint views" });
   const tiles = page.locator("dl.ep-tiles");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("POST /orders");
-  await expect(page.locator("dl.ep-locked dd")).toHaveText(["POST", "/orders", "Example Fastapi"]);
+  await expect(page.getByRole("navigation", { name: "Scope" }).locator('[aria-current="page"]')).toHaveText("POST /orders");
   await expect(tabs.getByRole("link")).toHaveText(["Requests", "Errors", "Response times", "Data transferred"]);
 
   // Requests.

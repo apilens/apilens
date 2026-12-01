@@ -49,8 +49,8 @@ export const VIEWS = [
   { slug: "deploys", label: "Deploys", section: "Catalog" },
   { slug: "access", label: "Access", section: "Configure" },
 ] as const;
-/** Where a project opens. */
-export const HOME_VIEW = "incidents";
+/** Where a project opens. Incidents and Errors are "Coming soon", so Traffic. */
+export const HOME_VIEW = "traffic";
 export const SECTIONS = ["Monitor", "Catalog", "Configure"] as const;
 export type Section = (typeof SECTIONS)[number];
 /** Primary rail areas (Sentry-style): icon + short label; each opens its first page. */
@@ -59,5 +59,5 @@ export const appsOf = (projectSlug: string) => SERVICES.filter((s) => s.project 
 export const PROJECT_SETTINGS = { slug: "settings", label: "Project settings", crumb: "Settings", lead: "Configure this project, its data and its alerts." } as const;
 
 /** Organization-level page (not a project view): linked from the sidebar, lives at /org/<org>/general. */
-export const ORG_SETTINGS = { label: "Organization settings", crumb: "Settings", lead: "Your organization’s name, sign-in rules and audit log." } as const;
+export const ORG_SETTINGS = { label: "Organization settings", crumb: "Settings" } as const;
 export type ViewSlug = (typeof VIEWS)[number]["slug"];

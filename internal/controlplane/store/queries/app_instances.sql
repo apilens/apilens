@@ -155,3 +155,13 @@ WHERE app_id = @app_id
   AND environment = @environment
   AND kind IN ('restart', 'oom', 'suspected_oom')
   AND at >= @since AND at < @until;
+
+-- name: ListProjectAppHeartbeats :many
+-- The last heartbeat of every app of a project per environment and SDK
+-- version, for the Apps overview: one read for all the apps.
+SELECT app_id, environment, sdk_name, sdk_version, max(last_seen_at)::timestamptz AS last_seen_at,
+       count(*)::int AS instances
+FROM app_instances
+WHERE project_id = @project_id
+GROUP BY app_id, environment, sdk_name, sdk_version
+ORDER BY app_id, environment, sdk_name, sdk_version;

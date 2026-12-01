@@ -25,7 +25,23 @@ export type FieldKey =
   | "request_size"
   | "response_size"
   | "payload"
-  | "sampled";
+  | "sampled"
+  | "release"
+  | "commit"
+  | ExtractedField;
+
+/**
+ * A field ingest extracts from each request (Go package fields): `body.<path>` (request body),
+ * `response.<path>` (response body) or `query.<name>` (URL query), e.g. `body.customer.id`,
+ * `response.items[].sku`, `query.page`. Paths keep their case (JSON keys are case-sensitive).
+ */
+export type ExtractedField = `${"body" | "response" | "query"}${"." | "[]"}${string}`;
+
+const EXTRACTED_RE = /^(body|response|query)(\.[^\s:]+|\[\][^\s:]*)$/;
+/** Whether `k` names an extracted field, as the API takes it (at most 256 bytes, no spaces or colons). */
+export const isExtracted = (k: string): k is ExtractedField => k.length <= 256 && EXTRACTED_RE.test(k);
+/** How an extracted field's namespace reads: Body, Response, Query. */
+export const EXTRACTED_LABEL: Record<"body" | "response" | "query", string> = { body: "Request body", response: "Response body", query: "Query" };
 
 export type Op = "eq" | "neq" | "contains" | "ncontains" | "gt" | "lt" | "between";
 
@@ -74,10 +90,25 @@ export const FIELDS: readonly FieldDef[] = [
     hint: "Searches request and response bodies, kept only for sampled requests with body capture on.",
   },
   { key: "sampled", label: "Sampling", ops: ["eq"], hint: "true: kept in full; false: sampled out to a base record." },
+  { key: "release", label: "Release", ops: TEXT_OPS, mono: true, placeholder: "v2.3.1" },
+  { key: "commit", label: "Commit", ops: TEXT_OPS, mono: true, placeholder: "abc1234" },
 ];
 
-export const fieldDef = (k: FieldKey): FieldDef => FIELDS.find((f) => f.key === k) ?? FIELDS[0];
-const isField = (k: string): k is FieldKey => FIELDS.some((f) => f.key === k);
+const EXTRACTED_OPS: readonly Op[] = ["eq", "neq", "contains", "ncontains", "gt", "lt", "between"];
+
+/** An extracted field's definition: its path as the label, every operator (numbers compare as numbers). */
+function extractedDef(k: ExtractedField): FieldDef {
+  return {
+    key: k,
+    label: k,
+    ops: EXTRACTED_OPS,
+    mono: true,
+    hint: "A value; ≥, ≤ and between compare numbers (a range is 10-50, or -5..10 with negatives).",
+  };
+}
+
+export const fieldDef = (k: FieldKey): FieldDef => FIELDS.find((f) => f.key === k) ?? (isExtracted(k) ? extractedDef(k) : FIELDS[0]);
+const isField = (k: string): k is FieldKey => FIELDS.some((f) => f.key === k) || isExtracted(k);
 
 /** How an operator reads in a pill. */
 export const OP_LABEL: Record<Op, string> = { eq: "=", neq: "≠", contains: "contains", ncontains: "does not contain", gt: "≥", lt: "≤", between: "between" };
@@ -89,6 +120,14 @@ export const MAX_CONDS = 50;
 const TEXT_MAX = 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const METHOD_RE = /^[A-Za-z]{1,16}$/;
+
+/** A signed number, for an extracted field's bounds. */
+function signed(s: string): number | null {
+  const t = s.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
 
 function num(s: string, whole: boolean): number | null {
   const t = s.trim();
@@ -105,6 +144,20 @@ function num(s: string, whole: boolean): number | null {
 export function normalizeValue(field: FieldKey, op: Op, raw: string): string | null {
   const v = raw.trim();
   if (v === "" || v.length > TEXT_MAX) return null;
+  if (isExtracted(field)) {
+    if (op === "gt" || op === "lt") {
+      const n = signed(v);
+      return n === null ? null : String(n);
+    }
+    if (op === "between") {
+      const t = v.replace(/\s+/g, "");
+      const m = t.match(/^(-?\d+(?:\.\d+)?)\.\.(-?\d+(?:\.\d+)?)$/) ?? t.match(/^(\d+(?:\.\d+)?)[-–](\d+(?:\.\d+)?)$/);
+      const a = m ? signed(m[1]) : null;
+      const b = m ? signed(m[2]) : null;
+      return a === null || b === null || b < a ? null : a < 0 || b < 0 ? `${a}..${b}` : `${a}-${b}`;
+    }
+    return v;
+  }
   switch (field) {
     case "status": {
       const s = normalizeStatus(v);
@@ -143,7 +196,9 @@ export function normalizeValue(field: FieldKey, op: Op, raw: string): string | n
 
 /** A condition if `field`, `op` and `raw` make one the API takes, else null. */
 export function makeCond(field: string, op: string, raw: string): Cond | null {
-  const f = field.trim().toLowerCase();
+  // Built-in fields read in any case; an extracted path keeps its own (JSON keys are case-sensitive).
+  const trimmed = field.trim();
+  const f = isField(trimmed.toLowerCase()) && !isExtracted(trimmed) ? trimmed.toLowerCase() : trimmed;
   if (!isField(f)) return null;
   const o = op.trim().toLowerCase() as Op;
   if (!fieldDef(f).ops.includes(o)) return null;
@@ -620,6 +675,9 @@ export function statusHit(code: number, conds: readonly Cond[]): boolean {
 /** The fields the facet sidebar lists, in its order. */
 export const FACET_FIELDS = ["status", "app", "env", "method", "path", "consumer", "consumer_group"] as const;
 export type FacetField = (typeof FACET_FIELDS)[number];
+/** Fields the filter bar suggests values for (from the facets API): the facets, release, commit and extracted fields. */
+export type SuggestField = FacetField | "release" | "commit" | ExtractedField;
+export const suggestsValues = (f: string): f is SuggestField => (FACET_FIELDS as readonly string[]).includes(f) || f === "release" || f === "commit" || isExtracted(f);
 /**
  * The facet sidebar, in its order: Level first, then Status, as Supabase Unified Logs lists them
  * (UnifiedLogs.fields.tsx: Level, Status, Method, Pathname). Level has no counts of its own in the

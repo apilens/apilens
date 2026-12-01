@@ -20,11 +20,13 @@ const sectionNav = (page: Page) => page.getByRole("navigation", { name: "Account
 
 test("opens Profile at /settings with the Account breadcrumb", async ({ page }) => {
   await signIn(page, "/settings");
-  await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+  // The page anatomy (#1051): the H1 names the settings area, the H2 the section.
+  await expect(page.getByRole("heading", { level: 1, name: "Account settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Profile" })).toBeVisible();
   const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
   await expect(crumbs.getByRole("link", { name: "Account" })).toHaveAttribute("href", "/settings");
   await expect(crumbs.getByText("Profile")).toHaveAttribute("aria-current", "page");
-  await expect(sectionNav(page).getByRole("link")).toHaveText(["Profile", "Security", "Sessions", "Connected accounts", "Preferences", "Danger zone"]);
+  await expect(sectionNav(page).getByRole("link")).toHaveText(["Profile", "Security", "Sessions", "Preferences", "Danger zone"]);
   await expect(sectionNav(page).getByRole("link", { name: "Profile" })).toHaveAttribute("aria-current", "page");
 });
 
@@ -50,8 +52,8 @@ test("moves through the sections with the keyboard", async ({ page }) => {
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await page.waitForURL((url) => url.pathname === "/settings/connected-accounts");
-  await expect(page.getByRole("heading", { level: 1, name: "Connected accounts" })).toBeVisible();
+  await page.waitForURL((url) => url.pathname === "/settings/preferences");
+  await expect(page.getByRole("heading", { level: 2, name: "Preferences" })).toBeVisible();
 });
 
 test("the account menu links to account settings", async ({ page }) => {
@@ -80,7 +82,7 @@ test("screenshots", async ({ page }) => {
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
       await page.reload();
-      await expect(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "Security" })).toBeVisible();
       await page.screenshot({ path: `${dir}/account-${theme}-${width}.png` });
     }
   }

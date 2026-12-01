@@ -652,8 +652,7 @@ func runOpenAPI(stdout io.Writer) error {
 	server.RegisterMeta(srv.API(), nil)
 	query.Register(srv.API(), nil, nil) // handlers are never invoked; only the schema is read
 	identity.Register(srv.API())
-	identity.RegisterProviders(srv.API(), config.IdentityConfig{})
-	identity.NewOAuth(config.IdentityConfig{}, identity.NewValkeyOAuthStateStore(nil), nil, nil).Register(srv.API())
+	identity.RegisterProviders(srv.API(), config.IdentityConfig{}, nil)
 	identity.NewHandoff(config.IdentityConfig{}, nil, nil, nil).Register(srv.API())
 	identity.NewSessions(config.IdentityConfig{}, nil, nil, nil).Register(srv.API())
 	identity.NewAccount(nil, nil).Register(srv.API())
@@ -667,7 +666,6 @@ func runOpenAPI(stdout io.Writer) error {
 	identity.NewEmailChange(nil, nil).Register(srv.API())
 	identity.NewEmailVerify(config.IdentityConfig{}, identity.EmailVerifyDeps{}, nil, nil).Register(srv.API())
 	identity.NewPasskeys(identity.PasskeysDeps{}, nil).Register(srv.API())
-	identity.NewConnectedAccounts(identity.ConnectedAccountsDeps{}, nil).Register(srv.API())
 	identity.NewPasskeyLogin(config.IdentityConfig{}, identity.PasskeyLoginDeps{}, nil, nil).Register(srv.API())
 	identity.NewReauth(config.IdentityConfig{}, identity.ReauthDeps{}, nil, nil).Register(srv.API())
 	identity.NewRestore(config.IdentityConfig{}, nil, nil, nil, nil).Register(srv.API())

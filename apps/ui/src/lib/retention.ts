@@ -14,6 +14,8 @@ export const RETENTION_LIMITS: Partial<Record<RetentionSignalKey, { default: num
   rollups_1h: { default: 400, min: 30, max: 3650 },
   resources: { default: 30, min: 7, max: 400 },
   resources_1h: { default: 400, min: 30, max: 3650 },
+  // Unset (0) keeps bodies as long as their requests, so its default is the Requests period.
+  bodies: { default: 90, min: 1, max: 3650 },
 };
 
 /** Why `days` is not a valid `retention.<key>`, or null. Deploys are not configurable. */
@@ -97,6 +99,8 @@ export function afterRetention(
       return "Deleted. The instances table shows no request metrics older.";
     case "deploys":
       return "Deleted. Charts no longer mark them.";
+    case "bodies":
+      return "Emptied. The request stays in the log without its bodies and headers, and can no longer be found by its body, response or query fields.";
     default:
       return "Deleted.";
   }

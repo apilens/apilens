@@ -112,7 +112,7 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
   return (
     <form className="os-card" onSubmit={submit} aria-labelledby="os-general">
       <div className="os-card__head">
-        <h2 id="os-general">General</h2>
+        <h2 id="os-general">Name and address</h2>
         <p>How the organization appears to its members and in links.</p>
       </div>
       <div className="os-card__body">
@@ -121,7 +121,6 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
             Name
           </label>
           <div className={`ob-in${invalid ? " bad" : ""}${manage ? "" : " ro"}`}>
-            <ObIcon name="building" />
             <input
               id="os-name"
               name="name"
@@ -148,7 +147,6 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
             Address<small>used in links and the CLI · can’t be changed yet</small>
           </span>
           <div className="ob-in ro" aria-labelledby="os-slug-l">
-            <ObIcon name="link" />
             <span className="val">{org.slug}</span>
             <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm os-copy" onClick={copy} aria-label={`Copy address ${org.slug}`}>
               {copied ? "Copied" : "Copy"}

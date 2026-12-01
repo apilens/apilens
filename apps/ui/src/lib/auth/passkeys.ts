@@ -162,8 +162,8 @@ const isAbort = (err: unknown, signal?: AbortSignal) =>
 
 /**
  * Runs one passkey sign-in. `email` (optional) narrows the browser's choice to that account's
- * passkeys; `next` is where to land; `remember` asks for the long session (as "Keep me signed in"
- * does). Never throws: a dismissed sheet or an aborted `signal` is
+ * passkeys; `next` is where to land; `remember` asks for a session length other than the
+ * default. Never throws: a dismissed sheet or an aborted `signal` is
  * `{ok: false, code: "cancelled"}`, transport failures are `network_error`.
  */
 export async function signInWithPasskey(

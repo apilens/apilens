@@ -20,4 +20,5 @@ var ClickHouseTables = []string{
 	"app_instance_resources",    // per-heartbeat CPU, memory and runtime
 	"app_instance_resources_1h", // their hourly rollup
 	"api_requests_instance_1m",  // per-instance request rollups
+	"api_request_fields",        // the field catalog (body., response., query. paths seen)
 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   EXPLORE_RANGES,
+  fieldDef,
+  isExtracted,
+  suggestsValues,
   apiConds,
   apiQuery,
   apiWindow,
@@ -406,5 +409,44 @@ describe("custom range", () => {
   it("makes a condition from parts", () => {
     expect(makeCond("STATUS", "neq", "5XX")).toEqual(c("status:neq:5xx"));
     expect(makeCond("status", "contains", "5")).toBeNull();
+  });
+});
+
+describe("extracted fields (body., response., query.)", () => {
+  it("takes paths as conditions, keeping their case", () => {
+    expect(parseCond("body.customer.id:eq:42")).toEqual({ field: "body.customer.id", op: "eq", value: "42" });
+    expect(parseCond("body.Customer.ID:contains:a")).toEqual({ field: "body.Customer.ID", op: "contains", value: "a" });
+    expect(parseCond("response.items[].sku:neq:A1")).toEqual({ field: "response.items[].sku", op: "neq", value: "A1" });
+    expect(parseCond("response[].id:eq:7")).toEqual({ field: "response[].id", op: "eq", value: "7" });
+    expect(parseCond("query.page:gt:2")).toEqual({ field: "query.page", op: "gt", value: "2" });
+  });
+
+  it("reads numbers for ≥, ≤ and between, negatives included", () => {
+    expect(parseCond("body.total:gt:-3.5")?.value).toBe("-3.5");
+    expect(parseCond("body.total:between:10-50")?.value).toBe("10-50");
+    expect(parseCond("body.total:between:-5..10")?.value).toBe("-5..10");
+    expect(parseCond("body.total:gt:lots")).toBeNull();
+    expect(parseCond("body.total:between:50-10")).toBeNull();
+  });
+
+  it("refuses what the API would", () => {
+    expect(parseCond("body:eq:1")).toBeNull();
+    expect(parseCond("body.a b:eq:1")).toBeNull();
+    expect(parseCond("headers.x:eq:1")).toBeNull();
+    expect(isExtracted("body.customer.id")).toBe(true);
+    expect(isExtracted("payload")).toBe(false);
+  });
+
+  it("names the field by its path and suggests its values", () => {
+    expect(fieldDef("body.customer.id").label).toBe("body.customer.id");
+    expect(suggestsValues("body.customer.id")).toBe(true);
+    expect(suggestsValues("release")).toBe(true);
+    expect(suggestsValues("latency")).toBe(false);
+  });
+
+  it("filters by release and commit", () => {
+    expect(parseCond("RELEASE:eq:v2.3.1")).toEqual({ field: "release", op: "eq", value: "v2.3.1" });
+    expect(parseCond("commit:contains:abc")).toEqual({ field: "commit", op: "contains", value: "abc" });
+    expect(parseCond("release:gt:1")).toBeNull();
   });
 });

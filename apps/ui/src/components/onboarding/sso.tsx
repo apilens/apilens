@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { markPending } from "@/lib/last-signin";
 import {
   SSO_LOOKUP_FAILED,
   SSO_NEEDS_EMAIL,
@@ -75,6 +76,7 @@ export function useSSOLookup(email: string | null, next?: string) {
       if (!addr) return SSO_NEEDS_EMAIL;
       const res = await resolve(addr);
       if (res.kind === "match") {
+        markPending("sso");
         window.location.assign(res.match.startUrl);
         return null;
       }
@@ -93,7 +95,7 @@ export function useSSOLookup(email: string | null, next?: string) {
  */
 export function SSOLink({ match, primary }: { match: SSOMatch; primary?: boolean }) {
   return (
-    <a className={`ah-btn ${primary ? "ah-btn--primary" : "ah-btn--secondary"} au-btn-full`} href={match.startUrl} data-sso={match.enforced ? "enforced" : "available"}>
+    <a className={`ah-btn ${primary ? "ah-btn--primary" : "ah-btn--secondary"} au-btn-full`} href={match.startUrl} data-sso={match.enforced ? "enforced" : "available"} onClick={() => markPending("sso")}>
       <ObIcon name="lock" />
       {ssoLabel(match.orgName)}
     </a>
@@ -103,9 +105,9 @@ export function SSOLink({ match, primary }: { match: SSOMatch; primary?: boolean
 /** The generic "SSO" provider button (`providers.sso`), used until the typed domain has a match. */
 export function SSOButton({ busy, onClick }: { busy: boolean; onClick: () => void }) {
   return (
-    <button type="button" className={`ah-btn ah-btn--secondary${busy ? " is-loading" : ""}`} onClick={onClick} disabled={busy} aria-busy={busy || undefined}>
+    <button type="button" className={`ah-btn ah-btn--secondary au-btn-full${busy ? " is-loading" : ""}`} onClick={onClick} disabled={busy} aria-busy={busy || undefined}>
       <ObIcon name="lock" />
-      SSO
+      Continue with SSO
     </button>
   );
 }

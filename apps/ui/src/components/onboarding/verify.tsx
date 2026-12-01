@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_RETRY_AFTER, NETWORK_MESSAGE, errorMessage, startEmail } from "@/lib/email-start";
@@ -7,21 +8,18 @@ import {
   EXPIRED_MESSAGE,
   LOCKED_MESSAGE,
   MAX_CODE_ATTEMPTS,
-  NEW_USER_PATH,
   VERIFY_NETWORK_MESSAGE,
   countdown,
   verifyEmailCode,
+  verifyNext,
   verifyErrorMessage,
   verifyRateLimitMessage,
   wrongCodeMessage,
 } from "@/lib/email-verify";
 import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
+import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
-import { KeepSignedIn } from "./keep-signed-in";
-import { BackNext, ObIcon, ObShell } from "./ob";
-
-/** "Keep me signed in" starts checked (30-day session); unchecked asks for 24 hours (#322). */
-const DEFAULT_REMEMBER = true;
+import { ObIcon, ObShell } from "./ob";
 
 type Problem =
   | { kind: "invalid_code"; left: number }
@@ -69,7 +67,6 @@ export function Verify() {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [sent, setSent] = useState(false);
   const [shake, setShake] = useState(false);
-  const [remember, setRemember] = useState(DEFAULT_REMEMBER);
   // The resend cooldown starts where `/api/auth/email/start` said (`retry_after`, #313).
   const [left, setLeft] = useCountdown(secondsParam(params.get("retry_after")));
   // A verify rate limit (429 `rate_limited`) blocks checking codes until it runs out.
@@ -102,11 +99,11 @@ export function Verify() {
     const res = await verifyEmailCode({
       email,
       code: value,
-      remember,
-      next: asked ?? (signin ? undefined : NEW_USER_PATH),
+      remember: true,
+      next: verifyNext(asked),
     });
     if (res.kind === "signed_in" || res.kind === "2fa_required") {
-      if (signin) rememberAccount(email, "email");
+      if (signin) recordEmailSignIn(res.kind, email);
       router.replace(res.next);
       return; // keep the loading state until the next page replaces this one
     }
@@ -165,9 +162,10 @@ export function Verify() {
     if (passkeyBusy || sending) return;
     setPasskeyBusy(true);
     setProblem(null);
-    const res = await signInWithPasskey({ mediation: "optional", email, next: asked, remember });
+    const res = await signInWithPasskey({ mediation: "optional", email, next: asked });
     if (res.ok) {
       rememberAccount(res.email ?? email, "passkey");
+      rememberSignIn("passkey", res.email ?? email);
       router.replace(res.next);
       return; // keep the loading state until the next page replaces this one
     }
@@ -200,7 +198,6 @@ export function Verify() {
   })();
   const offerResend = problem?.kind === "code_expired" || problem?.kind === "too_many_attempts";
 
-  const mail = (host: string) => `https://${host}`;
   const cell = (i: number) => (
     <span key={i} className={i === code.length && !locked ? "cur" : undefined} aria-hidden="true">
       {code[i] ?? ""}
@@ -217,25 +214,19 @@ export function Verify() {
           #incident · <b>47</b> messages · <b>0</b> answers
         </>
       }
-      progress={16.67}
-      step={signin ? undefined : 0}
-      badge="mail"
       title="Check your inbox"
       lead={
         <>
           Enter the 6-digit code we sent to <b>{email}</b>.
         </>
       }
-      footer={<BackNext back={signin ? "/sign-in" : "/sign-up"} nextLabel="Verify" disabled={!ready} loading={sending} onNext={() => verify()} />}
     >
       <div
         className={`ob-code6${shake ? " is-shake" : ""}${locked ? " is-locked" : ""}`}
         onClick={() => input.current?.focus()}
         onAnimationEnd={() => setShake(false)}
       >
-        {[0, 1, 2].map(cell)}
-        <span className="gap" aria-hidden="true" />
-        {[3, 4, 5].map(cell)}
+        {[0, 1, 2, 3, 4, 5].map(cell)}
         <input
           ref={input}
           value={code}
@@ -289,34 +280,41 @@ export function Verify() {
         ) : (
           <div className="ob-note">
             <ObIcon name="info" />
-            <span>Paste the whole code, or open the link in the email.</span>
+            <span>The code lasts 10 minutes. Paste it and it fills every box.</span>
           </div>
         )}
       </div>
-      <KeepSignedIn checked={remember} onChange={setRemember} disabled={sending} />
-      <div className="ob-actions">
-        <a className="ah-btn ah-btn--secondary ah-btn--sm" href={mail("mail.google.com")} target="_blank" rel="noreferrer">
-          <ObIcon name="out" />
-          Open Gmail
-        </a>
-        <a className="ah-btn ah-btn--secondary ah-btn--sm" href={mail("outlook.live.com")} target="_blank" rel="noreferrer">
-          <ObIcon name="out" />
-          Open Outlook
-        </a>
+      <div className="au-go">
         <button
           type="button"
-          className={`ah-btn ah-btn--ghost ah-btn--sm${left > 0 ? " is-disabled" : ""}${resending ? " is-loading" : ""}`}
-          onClick={resend}
-          disabled={left > 0 || resending}
-          aria-busy={resending || undefined}
+          className={`ah-btn ah-btn--primary au-btn-full${!ready ? " is-disabled" : ""}${sending ? " is-loading" : ""}`}
+          onClick={() => verify()}
+          disabled={!ready}
+          aria-busy={sending || undefined}
         >
-          <ObIcon name="redo" />
-          {left > 0 ? `Resend in ${countdown(left)}` : "Resend code"}
+          Continue
         </button>
+        <div className="au-row">
+          <span className="au-ask">
+            Didn&rsquo;t get it?{" "}
+            <button
+              type="button"
+              className="cp-link"
+              onClick={resend}
+              disabled={left > 0 || resending}
+              aria-busy={resending || undefined}
+            >
+              {left > 0 ? `Resend in ${countdown(left)}` : "Resend code"}
+            </button>
+          </span>
+          <Link className="cp-link" href={signin ? "/sign-in" : "/sign-up"}>
+            Use another email
+          </Link>
+        </div>
         {passkeys ? (
           <button
             type="button"
-            className={`ah-btn ah-btn--ghost ah-btn--sm${passkeyBusy ? " is-loading" : ""}`}
+            className={`cp-link au-pk${passkeyBusy ? " is-loading" : ""}`}
             onClick={passkey}
             disabled={passkeyBusy || sending}
             aria-busy={passkeyBusy || undefined}

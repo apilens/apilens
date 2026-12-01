@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { AppDetailView } from "@/components/apps/app-detail";
-import { APPS_RANGE, APP_DEPLOYS_RANGE, APP_RECENT_DEPLOYS, APP_TOP_ENDPOINTS, appHref } from "@/lib/apps";
+import { APPS_RANGE, APP_DEPLOYS_RANGE, APP_RECENT_DEPLOYS, APP_TOP_ENDPOINTS, appHref, appsHref } from "@/lib/apps";
 import { getContext, getSession } from "@/lib/auth/server";
 import {
   type AppStatus,
@@ -116,7 +116,7 @@ export default async function AppPage({
   }
 
   return (
-    <AppShell context={context} project={project} view="apps">
+    <AppShell context={context} project={project} view="apps" trail={[{ label: "Apps", href: appsHref(project) }, { label: app?.name ?? slug }]}>
       <AppDetailView
         project={project}
         projectName={found.project.name}

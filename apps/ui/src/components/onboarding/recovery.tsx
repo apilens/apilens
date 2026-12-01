@@ -139,7 +139,6 @@ export function RecoveryRequest({ email: initial }: { email?: string }) {
           Work email
         </label>
         <div className={`ob-in${bad ? " bad" : ""}`}>
-          <ObIcon name="mail" />
           <input
             id="rc-email"
             name="email"

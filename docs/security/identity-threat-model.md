@@ -66,12 +66,11 @@ scope; SAML gets its own section in this document when the `saml` role lands.
    one of them ends in a redirect to `public_ui_url`. None of them puts a
    token in the URL. They carry a one-time handoff code instead (#258, #259).
 4. **Identity and other roles.** Only `identity` decrypts signing keys or
-   reads credential tables (sessions, email tokens, TOTP, passkeys, OAuth
-   identities). `api`, `query` and `mcp` verify JWTs against JWKS and get
+   reads credential tables (sessions, email tokens, TOTP, passkeys). `api`, `query` and `mcp` verify JWTs against JWKS and get
    their permissions from SpiceDB (#236, ADR 0006).
-5. **Identity and third parties.** Google and GitHub, per-org OIDC IdPs and
-   the SMTP relay. What they return is untrusted input: verify signatures,
-   `aud`, `nonce` and `email_verified`.
+5. **Identity and third parties.** Per-org OIDC IdPs and the SMTP relay.
+   What they return is untrusted input: verify signatures, `aud`, `nonce`
+   and `email_verified`.
 6. **Operators.** Whoever holds the KEK, `SESSION_SECRET` or database access
    is trusted. Defending against a malicious operator is out of scope.
    Limiting what a leaked backup or a leaked log line exposes is in scope.
@@ -132,15 +131,13 @@ Tests: `internal/identity/http_test.go`.
 | Login CSRF: an attacker sends the victim the attacker's own link (A3) | The landing page names the email being signed in and asks for a click before exchanging the token, so a link the victim did not request does not silently switch accounts |
 | Open redirect via `next` | `safeNext()` accepts same-origin relative paths only (#311) |
 
-### 4.3 OAuth: Google and GitHub
+### 4.3 OAuth: Google and GitHub (removed)
 
-| Threat | Control |
-|---|---|
-| CSRF on the callback or code injection (A3) | Random `state` stored server-side in Valkey for 10 min, single use; PKCE S256; `nonce` for Google (#257) |
-| Account takeover through an unverified provider email (A6) | Google: `email_verified` must be true in the verified `id_token`. GitHub: only the primary, verified address from `/user/emails`. Otherwise `oauth_email_unverified` (#258) |
-| Tokens in URLs | The callback stores the bundle under a one-time handoff code (60 s) and redirects to `/auth/callback?code=`. The UI exchanges it with `GETDEL` (#259) |
-| Linking someone else's provider account | Link only through an authenticated `intent: link` flow; a `(provider, subject)` already linked elsewhere returns `oauth_identity_taken` (#260) |
-| Open redirect | `next` is stored in the Valkey state, never read back from the callback URL, and passed through `safeNext()` |
+Social sign-in is gone, so its threats are too. The controls that protected it and
+still protect organization SSO — single-use Valkey `state`, PKCE S256, `nonce`,
+`email_verified`, the one-time handoff code instead of tokens in URLs, and `safeNext()`
+— are in 4.9 (Per-org SSO). The `oauth_identities` table was dropped in migration
+`00047_drop_oauth_identities.sql`.
 
 ### 4.4 Passkeys (WebAuthn)
 

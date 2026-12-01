@@ -94,7 +94,6 @@ export function LinkProblem({ problem, email: initial, next }: { problem: "expir
           Work email
         </label>
         <div className={`ob-in${bad ? " bad" : ""}`}>
-          <ObIcon name="mail" />
           <input
             id="ml-email"
             name="email"

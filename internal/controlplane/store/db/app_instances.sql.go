@@ -270,6 +270,53 @@ func (q *Queries) ListAppInstanceEvents(ctx context.Context, arg ListAppInstance
 	return items, nil
 }
 
+const listProjectAppHeartbeats = `-- name: ListProjectAppHeartbeats :many
+SELECT app_id, environment, sdk_name, sdk_version, max(last_seen_at)::timestamptz AS last_seen_at,
+       count(*)::int AS instances
+FROM app_instances
+WHERE project_id = $1
+GROUP BY app_id, environment, sdk_name, sdk_version
+ORDER BY app_id, environment, sdk_name, sdk_version
+`
+
+type ListProjectAppHeartbeatsRow struct {
+	AppID       uuid.UUID
+	Environment string
+	SdkName     string
+	SdkVersion  string
+	LastSeenAt  time.Time
+	Instances   int32
+}
+
+// The last heartbeat of every app of a project per environment and SDK
+// version, for the Apps overview: one read for all the apps.
+func (q *Queries) ListProjectAppHeartbeats(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppHeartbeatsRow, error) {
+	rows, err := q.db.Query(ctx, listProjectAppHeartbeats, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectAppHeartbeatsRow{}
+	for rows.Next() {
+		var i ListProjectAppHeartbeatsRow
+		if err := rows.Scan(
+			&i.AppID,
+			&i.Environment,
+			&i.SdkName,
+			&i.SdkVersion,
+			&i.LastSeenAt,
+			&i.Instances,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecentAppInstances = `-- name: ListRecentAppInstances :many
 SELECT environment, instance_id, sdk_name, sdk_version, runtime, release, commit, pid,
        stats, first_seen_at, last_seen_at,

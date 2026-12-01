@@ -31,6 +31,12 @@ const (
 
 // normaliseSQL replaces the ids of a text: uuids, 0x and long hex runs, and
 // digit runs, so "order 123 not found" and "order 9 not found" read the same.
+//
+// Each pattern starts a line of its own: clickhouse-go treats any line
+// matching {.+:.+} as named {name:Type} parameters and then refuses the
+// query's positional ? arguments ("unsupported query parameter type"). The
+// uuid pattern's {8}…{12} next to a ':' elsewhere on its line (the frame
+// SQL's tail runs into exceptionKeySQL's 'frame:') tripped that check.
 func normaliseSQL(expr string) string {
 	for _, r := range [][2]string{
 		{`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`, `<uuid>`},
@@ -38,7 +44,7 @@ func normaliseSQL(expr string) string {
 		{`\\b[0-9a-fA-F]*([0-9][a-fA-F]|[a-fA-F][0-9])[0-9a-fA-F]*\\b`, `<hex>`},
 		{`[0-9]+`, `<n>`},
 	} {
-		expr = "replaceRegexpAll(" + expr + ", '" + r[0] + "', '" + r[1] + "')"
+		expr = "replaceRegexpAll(" + expr + ",\n'" + r[0] + "', '" + r[1] + "')"
 	}
 	return expr
 }

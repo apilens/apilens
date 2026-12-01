@@ -1,54 +1,59 @@
 import { keysPath } from "@/lib/api-keys";
 import { formatPercent, ratio } from "@/lib/format";
-import { APPS_PAGE, inactiveApps, lastDataText, newApps, originText, rejectionFixes, rejectionHeadline, rejectionLine, rejectionRows } from "@/lib/app-manage";
+import { APPS_PAGE, inactiveApps, newApps, originText, rejectionFixes, rejectionHeadline, rejectionLine, rejectionRows } from "@/lib/app-manage";
 import {
   APPS_LOAD_FAILED,
-  APPS_RANGE,
+  HEALTH_LABEL,
   REPORTING_HINT,
   REPORTING_LABEL,
-  STATUS_LOAD_FAILED,
-  TRAFFIC_LOAD_FAILED,
-  appHealth,
   appHref,
   appsHref,
   attentionText,
   formatLastSeen,
-  instanceCountText,
   reportingTone,
   sdkUpdate,
   sdkVersions,
-  sortBySeverity,
 } from "@/lib/apps";
+import {
+  type AppRow,
+  type AppsQuery,
+  type AppsSort,
+  type Change,
+  appsListHref,
+  attentionOf,
+  formatApdex,
+  pointChange,
+  relativeChange,
+  sortHref,
+} from "@/lib/apps-list";
 import { RANGE_LABEL, formatCount, formatPerMinute } from "@/lib/consumers";
-import type { AppRejections, AppStatus, ManagedApp, NamedApp, TrafficPoint, TrafficSummary } from "@/lib/identity";
-import { dropSummary } from "@/lib/ingest-health";
-import type { SearchParams } from "@/lib/pagination";
-import { formatLatency } from "@/lib/traffic";
+import type { AppRejections, ManagedApp } from "@/lib/identity";
+import { type SearchParams, parsePage } from "@/lib/pagination";
+import { TRAFFIC_RANGES, formatLatency } from "@/lib/traffic";
+import { ScopeSelect } from "../endpoint/filters";
 import { ObIcon } from "../onboarding/ob";
 import { PageHeader } from "../page-header";
+import { PageToolbar } from "../page-toolbar";
 import { Pagination } from "../pagination/pagination";
 import { Sparkline } from "../traffic/charts";
 import { AppHealthLine } from "./app-health";
 import { AppActionsMenu, AppManager, AppsReadOnly, ArchivedApps, NewAppsNotice } from "./app-manage";
+import { AppsSearch } from "./apps-search";
+import "../traffic/traffic.css";
 import "./apps.css";
-
-/** One app with its reads; each is null when the API could not answer it. */
-export interface AppCardData {
-  app: NamedApp;
-  /** Its origin and lifecycle from `GET /projects/{slug}/apps`; null when that list could not be read. */
-  managed: ManagedApp | null;
-  status: AppStatus | null;
-  summary: TrafficSummary | null;
-  points: TrafficPoint[] | null;
-}
 
 export interface AppsViewProps {
   project: string;
   projectName: string;
-  /** The cards of the page shown; null when the project's apps could not be read. */
-  apps: AppCardData[] | null;
-  /** Every active app (all pages). */
-  total: number;
+  query: AppsQuery;
+  /** The environments to pick from. */
+  environments: readonly string[];
+  /** Every app matching the search, sorted (all pages); null when the apps could not be read. */
+  rows: AppRow[] | null;
+  /** The rows of the page shown. */
+  shown: AppRow[];
+  /** Every active app before the search, for the header's attention sentence. */
+  all: AppRow[];
   /** The project's apps in every state, or null when that list could not be read. */
   managed: ManagedApp[] | null;
   /** Records the ingest edge rejected for app names, or null when they could not be read. */
@@ -60,21 +65,22 @@ export interface AppsViewProps {
 }
 
 /**
- * `/project/<project>/apps` (#591). One card per active app of the project, paged in the URL: requests per
- * minute, 5xx rate and p95 over the last 24 hours (cards sorted worst first) with a requests sparkline and a health line
- * (both hoverable for the exact numbers), whether its SDKs are reporting and their version, where
- * the app came from (apps come from the SDK: an unknown app name creates the app) and an actions
- * menu (rename, merge, archive) for readers with `capture.manage`. Above the cards: new apps an SDK
- * created, to keep or merge, and records rejected for app names with what to do. Below: archived,
- * merged and deleted apps, collapsed, with restore and delete.
+ * `/project/<project>/apps` (#591). Every active app of the project from one read, searched, sorted
+ * and paged across all of them (worst first by default: failing, degraded, not reporting, then the
+ * busiest), as a table or as cards. Per app: requests per minute with a sparkline, error rate (4xx
+ * and 5xx), p95 and Apdex over the range, each against the window before; whether its SDKs report,
+ * per environment; the SDK version; and the actions menu (rename, merge, archive) for readers with
+ * `capture.manage`. Above: new apps an SDK created and records rejected for app names. Below:
+ * archived, merged and deleted apps, collapsed.
  */
-export function AppsView({ project, projectName, apps: listed, total, managed, rejections, params, now, tz }: AppsViewProps) {
-  // Worst first on the page shown (failing, degraded, not reporting), and the header says how many and why.
-  const severity = (a: AppCardData) => ({ health: a.summary ? appHealth(a.summary) : null, reporting: a.status?.status ?? null });
-  const apps = listed === null ? null : sortBySeverity(listed, severity);
-  const attention = attentionText((apps ?? []).map(severity));
+export function AppsView({ project, projectName, query: q, environments, rows, shown, all, managed, rejections, params, now, tz }: AppsViewProps) {
+  const attention = attentionText(all.map(attentionOf));
   const fresh = newApps(managed ?? []);
   const archived = inactiveApps(managed ?? []);
+  const per = params.per ? parsePage(params, APPS_PAGE).per : undefined;
+  const byId = new Map((managed ?? []).map((m) => [m.id, m]));
+  const envs = q.env && !environments.includes(q.env) ? [...environments, q.env] : environments;
+  const range = RANGE_LABEL[q.range];
   return (
     <div className="page ap">
       <PageHeader
@@ -83,10 +89,44 @@ export function AppsView({ project, projectName, apps: listed, total, managed, r
         title="Apps"
         lead={
           <>
-            The services reporting to this project: traffic over the last 24 hours, health and SDK status. An app appears on its own the first time an SDK sends data
-            with its name.
+            The services reporting to this project: traffic, health and SDK status. An app appears on its own the first time an SDK sends data with its name.
             {attention ? ` ${attention}` : ""}
           </>
+        }
+      />
+
+      <PageToolbar
+        range={
+          <nav className="tr-seg" aria-label="Time range">
+            {TRAFFIC_RANGES.map((r) => (
+              <a key={r} href={appsListHref(project, q, { range: r }, per)} aria-current={q.range === r ? "page" : undefined} title={`Last ${RANGE_LABEL[r]}`}>
+                {r}
+              </a>
+            ))}
+          </nav>
+        }
+        scope={
+          envs.length > 0 ? (
+            <ScopeSelect
+              label="Environment"
+              value={q.env}
+              options={[
+                { value: "", label: "All environments", href: appsListHref(project, q, { env: "" }, per) },
+                ...envs.map((e) => ({ value: e, label: e, href: appsListHref(project, q, { env: e }, per) })),
+              ]}
+            />
+          ) : null
+        }
+        filters={<AppsSearch pathname={appsHref(project)} params={params} />}
+        secondary={
+          <nav className="tr-seg" aria-label="Layout">
+            <a href={appsListHref(project, q, { view: "table" }, per)} aria-current={q.view === "table" ? "page" : undefined}>
+              Table
+            </a>
+            <a href={appsListHref(project, q, { view: "cards" }, per)} aria-current={q.view === "cards" ? "page" : undefined}>
+              Cards
+            </a>
+          </nav>
         }
       />
 
@@ -95,17 +135,17 @@ export function AppsView({ project, projectName, apps: listed, total, managed, r
         {rejections ? <RejectionsNotice project={project} rejections={rejections} now={now} /> : null}
         <NewAppsNotice apps={fresh} now={now} />
 
-        {apps === null ? (
+        {rows === null ? (
           <div className="ap-notice ap-notice--error" role="alert">
             <ObIcon name="info" />
             <p>
               {APPS_LOAD_FAILED}{" "}
-              <a className="cp-link" href={appsHref(project)}>
+              <a className="cp-link" href={appsListHref(project, q, {}, per)}>
                 Try again
               </a>
             </p>
           </div>
-        ) : total === 0 ? (
+        ) : all.length === 0 ? (
           <div className="ap-notice ap-empty" role="status">
             <ObIcon name="info" />
             <div>
@@ -120,14 +160,29 @@ export function AppsView({ project, projectName, apps: listed, total, managed, r
               </p>
             </div>
           </div>
+        ) : rows.length === 0 ? (
+          <p className="ap-notice" role="status">
+            No apps match “{q.q}”.{" "}
+            <a className="cp-link" href={appsListHref(project, q, { q: "" }, per)}>
+              Clear the search
+            </a>
+          </p>
         ) : (
           <>
-            <ul className="ap-grid" aria-label="Apps">
-              {apps.map((a) => (
-                <AppCard key={a.app.id} project={project} data={a} now={now} tz={tz} />
-              ))}
-            </ul>
-            <Pagination pathname={appsHref(project)} params={params} total={total} {...APPS_PAGE} label="App pages" />
+            {q.view === "table" ? (
+              <AppsTable project={project} query={q} rows={shown} managed={byId} per={per} now={now} />
+            ) : (
+              <ul className="ap-grid" id="ap-list" aria-label="Apps">
+                {shown.map((r) => (
+                  <AppCard key={r.app.app_id} project={project} row={r} managed={byId.get(r.app.app_id) ?? null} query={q} now={now} tz={tz} />
+                ))}
+              </ul>
+            )}
+            <Pagination pathname={appsHref(project)} params={params} total={rows.length} {...APPS_PAGE} label="App pages" />
+            <p className="ap-muted ap-range">
+              Over the last {range}
+              {q.env ? ` in ${q.env}` : ""}; arrows compare with the {range} before.
+            </p>
           </>
         )}
 
@@ -137,23 +192,186 @@ export function AppsView({ project, projectName, apps: listed, total, managed, r
   );
 }
 
-function AppCard({ project, data: { app, managed, status, summary, points }, now, tz }: { project: string; data: AppCardData; now: number; tz: string }) {
-  const health = summary ? appHealth(summary) : null;
-  const sdks = status?.sdks ?? [];
-  const series = points ?? [];
+/** A change against the window before, with its direction in words for screen readers. */
+function Delta({ change, what }: { change: Change | null; what: string }) {
+  if (!change) return null;
   return (
-    <li className="ap-card" aria-labelledby={`ap-${app.id}`}>
+    <span className={`ap-delta${change.bad ? " is-bad" : ""}`} title={`${what} ${change.dir} ${change.text} on the window before`}>
+      <span aria-hidden="true">{change.dir === "up" ? "↑" : "↓"}</span>
+      <span className="tr-vh">{change.dir === "up" ? "up " : "down "}</span>
+      {change.text}
+    </span>
+  );
+}
+
+const COLUMNS: { sort: AppsSort | null; label: string; num?: boolean }[] = [
+  { sort: "name", label: "App" },
+  { sort: "seen", label: "SDK status" },
+  { sort: "requests", label: "Requests/min", num: true },
+  { sort: "errors", label: "Errors", num: true },
+  { sort: "p95", label: "p95", num: true },
+  { sort: "apdex", label: "Apdex", num: true },
+  { sort: null, label: "SDK" },
+];
+
+function AppsTable({ project, query: q, rows, managed, per, now }: { project: string; query: AppsQuery; rows: AppRow[]; managed: Map<string, ManagedApp>; per?: number; now: number }) {
+  return (
+    <div className="ap-tablewrap">
+      <table className="tr-table ap-table" id="ap-list" aria-label="Apps">
+        <thead>
+          <tr>
+            {COLUMNS.map((c) => {
+              const on = c.sort !== null && q.sort === c.sort;
+              return (
+                <th key={c.label} scope="col" className={c.num ? "tr-num" : undefined} aria-sort={on ? (q.dir === "asc" ? "ascending" : "descending") : undefined}>
+                  {c.sort ? (
+                    <a className={`ap-sort${on ? " is-on" : ""}`} href={sortHref(project, q, c.sort, per)}>
+                      {c.label}
+                      <span aria-hidden="true" className="ap-sort__arrow">
+                        {on ? (q.dir === "asc" ? "↑" : "↓") : "↕"}
+                      </span>
+                    </a>
+                  ) : (
+                    c.label
+                  )}
+                </th>
+              );
+            })}
+            <th scope="col">
+              <span className="tr-vh">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <AppTableRow key={r.app.app_id} project={project} row={r} managed={managed.get(r.app.app_id) ?? null} query={q} now={now} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function AppTableRow({ project, row: { app, health, reporting }, managed, query: q, now }: { project: string; row: AppRow; managed: ManagedApp | null; query: AppsQuery; now: number }) {
+  const prev = app.previous;
+  const points = app.points ?? [];
+  const envs = app.reporting?.environments ?? [];
+  const sdks = app.reporting?.sdks ?? [];
+  const idle = app.requests <= 0;
+  return (
+    <tr className="tr-row ap-row">
+      <td className="ap-row__app">
+        <a className="ap-row__link" href={appHref(project, app.slug)}>
+          {app.name}
+        </a>
+        <span className="ap-row__sub">
+          {app.slug !== app.name ? <code>{app.slug}</code> : null}
+          {managed?.is_default ? (
+            <span className="ap-tag" title="Receives data that names no app.">
+              Default
+            </span>
+          ) : null}
+          {managed?.new ? <span className="ap-tag ap-tag--new">New</span> : null}
+          <span className={`ap-health ap-health--${health}`}>
+            <span className="ap-dot" aria-hidden="true" />
+            {HEALTH_LABEL[health]}
+          </span>
+        </span>
+      </td>
+      <td className="ap-row__status" data-label="SDK status">
+        {reporting ? (
+          <span className={`ap-pill ap-pill--${reportingTone(reporting)}`} title={`${REPORTING_HINT[reporting]} ${formatLastSeen(app.reporting?.last_seen_at ?? null, now)}.`}>
+            <span className="ap-dot" aria-hidden="true" />
+            {REPORTING_LABEL[reporting]}
+          </span>
+        ) : (
+          <span className="ap-muted">Unknown</span>
+        )}
+        {envs.length > 0 ? (
+          <ul className="ap-envdots" aria-label="Environments">
+            {envs.map((e) => (
+              <li key={e.environment} className={`ap-pill--${reportingTone(e.status)}`} title={`${e.environment}: ${REPORTING_LABEL[e.status]}`}>
+                <span className="ap-dot" aria-hidden="true" />
+                {e.environment}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </td>
+      <td className="tr-num" data-label="Requests/min">
+        <span className="ap-row__traffic">
+          {!idle ? (
+            <Sparkline values={points.map((p) => p.requests)} hover={{ label: "Requests", range: q.range, points: points.map((p) => ({ ts: p.ts, text: formatCount(p.requests) })) }} />
+          ) : null}
+          <span className="ap-row__num">
+            {formatPerMinute(app.requests_per_minute)}
+            <Delta change={relativeChange(app.requests, prev?.requests, null)} what="Requests" />
+          </span>
+        </span>
+      </td>
+      <td className="tr-num" data-label="Errors">
+        {idle ? (
+          <span className="ap-muted">—</span>
+        ) : (
+          <>
+            <span className="ap-row__num">
+              {formatPercent(app.error_rate)}
+              <Delta change={pointChange(app.error_rate, prev?.error_rate)} what="Error rate" />
+            </span>
+            <span className="ap-row__sub ap-row__sub--num">
+              {formatCount(app.client_errors)} 4xx · {formatCount(app.server_errors)} 5xx
+            </span>
+          </>
+        )}
+      </td>
+      <td className="tr-num" data-label="p95">
+        {idle ? (
+          <span className="ap-muted">—</span>
+        ) : (
+          <span className="ap-row__num">
+            {formatLatency(app.p95_ms)}
+            <Delta change={relativeChange(app.p95_ms, prev?.p95_ms, true)} what="p95" />
+          </span>
+        )}
+      </td>
+      <td className="tr-num" data-label="Apdex">{formatApdex(app.apdex)}</td>
+      <td data-label="SDK">
+        {sdks.length === 0 ? <span className="ap-muted">—</span> : null}
+        {sdks.map((s) => {
+          const update = sdkUpdate(s);
+          return (
+            <span key={s.name} className="ap-sdk">
+              <code>{sdkVersions(s)}</code>
+              {update ? (
+                <span className="ap-update" title={update}>
+                  Update
+                </span>
+              ) : null}
+            </span>
+          );
+        })}
+      </td>
+      <td className="ap-row__tools">{managed ? <AppActionsMenu app={managed} /> : null}</td>
+    </tr>
+  );
+}
+
+function AppCard({ project, row: { app, health, reporting }, managed, query: q, now, tz }: { project: string; row: AppRow; managed: ManagedApp | null; query: AppsQuery; now: number; tz: string }) {
+  const sdks = app.reporting?.sdks ?? [];
+  const series = app.points ?? [];
+  return (
+    <li className="ap-card" aria-labelledby={`ap-${app.app_id}`}>
       <div className="ap-card__head">
-        <h2 id={`ap-${app.id}`}>
+        <h2 id={`ap-${app.app_id}`}>
           <a className="ap-card__link" href={appHref(project, app.slug)}>
             {app.name}
           </a>
         </h2>
         <div className="ap-card__tools">
-          {status ? (
-            <span className={`ap-pill ap-pill--${reportingTone(status.status)}`} title={REPORTING_HINT[status.status]}>
+          {reporting ? (
+            <span className={`ap-pill ap-pill--${reportingTone(reporting)}`} title={REPORTING_HINT[reporting]}>
               <span className="ap-dot" aria-hidden="true" />
-              {REPORTING_LABEL[status.status]}
+              {REPORTING_LABEL[reporting]}
             </span>
           ) : null}
           {managed ? <AppActionsMenu app={managed} /> : null}
@@ -172,56 +390,37 @@ function AppCard({ project, data: { app, managed, status, summary, points }, now
         </p>
       ) : null}
 
-      {summary === null ? (
-        <p className="ap-muted ap-card__traffic">{TRAFFIC_LOAD_FAILED}</p>
-      ) : (
-        <>
-          <dl className="ap-metrics">
-            <div>
-              <dt>Requests/min</dt>
-              <dd>{formatPerMinute(summary.requests_per_minute)}</dd>
-            </div>
-            <div>
-              <dt>5xx rate</dt>
-              <dd>{formatPercent(ratio(summary.server_errors, summary.requests))}</dd>
-            </div>
-            <div>
-              <dt>p95</dt>
-              <dd>{summary.requests > 0 ? formatLatency(summary.p95_ms) : "n/a"}</dd>
-            </div>
-          </dl>
-          {health !== "idle" ? (
-            <Sparkline
-              values={series.map((p) => p.requests)}
-              hover={{ label: "Requests", range: APPS_RANGE, points: series.map((p) => ({ ts: p.ts, text: formatCount(p.requests) })) }}
-            />
-          ) : null}
-          {health ? <AppHealthLine health={health} summary={summary} range={RANGE_LABEL[APPS_RANGE]} /> : null}
-        </>
-      )}
+      <dl className="ap-metrics">
+        <div>
+          <dt>Requests/min</dt>
+          <dd>{formatPerMinute(app.requests_per_minute)}</dd>
+        </div>
+        <div>
+          <dt>5xx rate</dt>
+          <dd>{formatPercent(ratio(app.server_errors, app.requests))}</dd>
+        </div>
+        <div>
+          <dt>p95</dt>
+          <dd>{app.requests > 0 ? formatLatency(app.p95_ms) : "n/a"}</dd>
+        </div>
+      </dl>
+      {health !== "idle" ? (
+        <Sparkline values={series.map((p) => p.requests)} hover={{ label: "Requests", range: q.range, points: series.map((p) => ({ ts: p.ts, text: formatCount(p.requests) })) }} />
+      ) : null}
+      <AppHealthLine health={health} summary={app} range={RANGE_LABEL[q.range]} />
 
       <div className="ap-card__foot">
-        {status === null ? (
-          <>
-            <p className="ap-muted">{STATUS_LOAD_FAILED}</p>
-            {managed ? <p className="ap-muted">{lastDataText(managed.last_seen_at, now)}</p> : null}
-          </>
-        ) : (
-          <>
-            {sdks.length === 0 ? <p className="ap-muted">No SDK reported yet</p> : null}
-            {sdks.map((s) => {
-              const update = sdkUpdate(s, status.instances, now);
-              return (
-                <p key={s.name} className="ap-sdk">
-                  <code>{sdkVersions(s)}</code>
-                  {update ? <span className="ap-update">{update}</span> : null}
-                </p>
-              );
-            })}
-            {status.sdk_stats && dropSummary(status.sdk_stats) ? <p className="ap-drops">{dropSummary(status.sdk_stats)}</p> : null}
-            <p className="ap-muted">{[formatLastSeen(status.last_seen_at, now), instanceCountText(status.instances, now)].filter(Boolean).join(" · ")}</p>
-          </>
-        )}
+        {sdks.length === 0 ? <p className="ap-muted">No SDK reported yet</p> : null}
+        {sdks.map((s) => {
+          const update = sdkUpdate(s);
+          return (
+            <p key={s.name} className="ap-sdk">
+              <code>{sdkVersions(s)}</code>
+              {update ? <span className="ap-update">{update}</span> : null}
+            </p>
+          );
+        })}
+        {app.reporting ? <p className="ap-muted">{formatLastSeen(app.reporting.last_seen_at, now)}</p> : null}
       </div>
     </li>
   );

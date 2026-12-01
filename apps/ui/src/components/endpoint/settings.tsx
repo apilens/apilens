@@ -105,7 +105,7 @@ export function SettingsMenu({
 
   return (
     <div className="ep-settings">
-      <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" aria-haspopup="dialog" onClick={openDialog}>
+      <button type="button" className="tr-btn" aria-haspopup="dialog" onClick={openDialog}>
         Endpoint settings
       </button>
       <p className="ep-saved" role="status">

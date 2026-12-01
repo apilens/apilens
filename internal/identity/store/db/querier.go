@@ -19,6 +19,9 @@ type Querier interface {
 	// (the name at the time) stays so org and project history stays readable.
 	// Run after DeletePersonalAuditEventsForUsers and before PurgeUsers.
 	AnonymizeAuditEventsForUsers(ctx context.Context, ids []uuid.UUID) (int64, error)
+	// Whether any active organization has an SSO connection, so the sign-in
+	// page shows its SSO button.
+	AnySSOConnection(ctx context.Context) (bool, error)
 	// The database's current time: an export ends there, on the clock that
 	// stamps created_at, so a skewed app clock cannot cut or extend it.
 	AuditClock(ctx context.Context) (time.Time, error)
@@ -53,8 +56,6 @@ type Querier interface {
 	CountAuditEventsForOrg(ctx context.Context, arg CountAuditEventsForOrgParams) (int64, error)
 	// Like CountAuditEventsForOrg, for ListAuditEventsForProject.
 	CountAuditEventsForProject(ctx context.Context, arg CountAuditEventsForProjectParams) (int64, error)
-	// Number of providers linked to a user.
-	CountOAuthIdentitiesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	// Number of passkeys registered to a user.
 	CountPasskeyCredentialsForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	// Number of backup codes a user can still spend (2FA status).
@@ -78,12 +79,6 @@ type Querier interface {
 	// Registers a client. secret_hash is the SHA-256 (hex) of the client secret,
 	// NULL for a public client (auth_method 'none').
 	CreateOAuthClient(ctx context.Context, arg CreateOAuthClientParams) (OauthClient, error)
-	// Links a provider account to a user. Only identity reads or writes
-	// oauth_identities (ADR 0005). provider is 'google' or 'github' (the table
-	// check rejects anything else); a (provider, subject) already linked to any
-	// user violates the unique constraint. Pass last_login_at when the link is
-	// made by a sign-in, NULL when it is made from settings.
-	CreateOAuthIdentity(ctx context.Context, arg CreateOAuthIdentityParams) (OauthIdentity, error)
 	CreateOAuthToken(ctx context.Context, arg CreateOAuthTokenParams) (OauthToken, error)
 	// Stores a credential after a verified registration ceremony. Only identity
 	// reads or writes passkey_credentials (ADR 0005). A credential_id already
@@ -110,10 +105,6 @@ type Querier interface {
 	// Removes all of a user's backup codes, used or not (regenerate, disable).
 	DeleteBackupCodesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	DeleteOAuthAuthRequest(ctx context.Context, id uuid.UUID) error
-	// Unlinks one identity of a user; scoped by user_id so a caller cannot unlink
-	// another user's identity. Returns 0 when nothing matched. Check
-	// CountOAuthIdentitiesForUser first so a user keeps a way to sign in.
-	DeleteOAuthIdentity(ctx context.Context, arg DeleteOAuthIdentityParams) (int64, error)
 	// Removes one passkey of a user; scoped by user_id so a caller cannot remove
 	// another user's passkey. Returns 0 when nothing matched.
 	DeletePasskeyCredential(ctx context.Context, arg DeletePasskeyCredentialParams) (int64, error)
@@ -146,9 +137,6 @@ type Querier interface {
 	GetOAuthAuthRequest(ctx context.Context, id uuid.UUID) (OauthAuthRequest, error)
 	// An active (not revoked) client. Returns pgx.ErrNoRows otherwise.
 	GetOAuthClient(ctx context.Context, id string) (OauthClient, error)
-	// Resolves a provider callback to the linked identity (and so its user).
-	// Returns pgx.ErrNoRows when the provider account is not linked.
-	GetOAuthIdentityByProviderSubject(ctx context.Context, arg GetOAuthIdentityByProviderSubjectParams) (OauthIdentity, error)
 	// The live row holding a refresh token. Returns pgx.ErrNoRows for an
 	// unknown, revoked (rotated) or expired refresh token.
 	GetOAuthTokenByRefreshHash(ctx context.Context, refreshTokenHash *string) (OauthToken, error)
@@ -229,8 +217,6 @@ type Querier interface {
 	// Newest first, keyset-paginated: pass the last row's (created_at, id) as the
 	// cursor for the next page, or NULLs for the first page.
 	ListAuditEventsForUser(ctx context.Context, arg ListAuditEventsForUserParams) ([]AuditEvent, error)
-	// A user's linked providers, oldest link first.
-	ListOAuthIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]OauthIdentity, error)
 	// A user's passkeys, oldest first. Also feeds the exclude list of a
 	// registration ceremony.
 	ListPasskeyCredentialsForUser(ctx context.Context, userID uuid.UUID) ([]PasskeyCredential, error)
@@ -315,6 +301,8 @@ type Querier interface {
 	// second callback for the same request matches no row. The code expires
 	// with the request, which is shortened to code_expires_at.
 	SaveOAuthAuthCode(ctx context.Context, arg SaveOAuthAuthCodeParams) (int64, error)
+	// Fills a missing name only; a name the user already has is never replaced.
+	SetUserNameIfEmpty(ctx context.Context, arg SetUserNameIfEmptyParams) (int64, error)
 	// Run before a sign-in creates its session. has_sessions is false for the
 	// user's very first sign-in (no session row at all). known_device is true
 	// when a live session, or one revoked since revoked_since (rotated rows
@@ -326,9 +314,6 @@ type Querier interface {
 	// row once delete_after has passed.
 	SoftDeleteUser(ctx context.Context, arg SoftDeleteUserParams) (User, error)
 	TouchLastLogin(ctx context.Context, id uuid.UUID) error
-	// Records a sign-in through an identity, refreshing what the provider reported
-	// this time (email may be NULL; profile replaces the stored one).
-	TouchOAuthIdentityLogin(ctx context.Context, arg TouchOAuthIdentityLoginParams) error
 	// Records a successful sign-in through an organization's connection.
 	TouchOrgSSOLastLogin(ctx context.Context, orgID uuid.UUID) error
 	// Records activity on a live session. A NULL ip keeps the stored one.
