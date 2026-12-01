@@ -1,0 +1,52 @@
+# Sandbox server (172.16.12.186)
+
+The sandbox runs `main-sandbox` and follows it by itself: push to `main-sandbox` and, about a build
+later, the server runs it.
+
+```
+push to main-sandbox
+  └─ GitHub Actions "Sandbox images" (.github/workflows/sandbox-images.yml)
+       builds apilens + web for linux/amd64, attaches them to the run
+  └─ the server's watcher (apilens-sandbox-deploy.sh, every 30 s)
+       sees the new commit, waits for its run, downloads the images,
+       checks the commit out, runs migrations, recreates apilens + web,
+       rolls back if they are not healthy within 3 minutes
+```
+
+The server builds nothing (it has little free memory and shared services) and needs no registry
+login: `gh run download` with the `motadata` user's existing gh login reads the artifact.
+
+## On the server
+
+| What | Where |
+|---|---|
+| Checkout (compose runs from here) | `~/apilens-sandbox`, detached at the deployed commit |
+| VM-only files, not in git | `~/apilens-sandbox/deploy/compose/{.env, compose.override.yaml, clickhouse-system-logs.xml}` |
+| Commit running | `/var/lib/apilens-sandbox/deployed` |
+| Commit skipped after a failure | `/var/lib/apilens-sandbox/failed` (cleared by the next good deploy) |
+| Log | `journalctl -u apilens-sandbox-deploy -f` |
+| Previous images | `ghcr.io/apilens/{apilens,web}:rollback` |
+
+Dashboard http://172.16.12.186:3300, API and ingest http://172.16.12.186:8090.
+
+## Install or update the watcher
+
+```sh
+sudo install -m 0755 ~/apilens-sandbox/deploy/sandbox/apilens-sandbox-deploy.sh /usr/local/bin/apilens-sandbox-deploy
+sudo install -m 0644 ~/apilens-sandbox/deploy/sandbox/apilens-sandbox-deploy.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now apilens-sandbox-deploy
+```
+
+The installed script is a copy: a change to it on `main-sandbox` takes effect after the two
+`install` lines and `sudo systemctl restart apilens-sandbox-deploy`.
+
+## Good to know
+
+- Only `apilens` and `web` are recreated. A change to the datastores' compose services (Postgres,
+  ClickHouse, SpiceDB, Valkey) is applied by hand: `cd ~/apilens-sandbox/deploy/compose && sudo docker compose up -d`.
+- Migrations only go forward. A rollback restores the previous images, not the schema, so a
+  migration must keep the previous release working (the repository's rule anyway).
+- A migration that shortens a retention period is refused without `-confirm-retention-change`;
+  that deploy fails and rolls back until it is run by hand.
+- Pause: `sudo systemctl stop apilens-sandbox-deploy`. Redeploy the same commit: remove
+  `/var/lib/apilens-sandbox/deployed` (or `failed`).

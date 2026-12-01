@@ -1,0 +1,17 @@
+# Keeps the sandbox server on the latest main-sandbox (apilens-sandbox-deploy.sh).
+# Install: deploy/sandbox/README.md.
+[Unit]
+Description=APILens sandbox: follow main-sandbox (poll every 30 s, deploy, roll back on failure)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/apilens-sandbox-deploy
+Restart=always
+RestartSec=15
+Environment=INTERVAL=30
+
+[Install]
+WantedBy=multi-user.target

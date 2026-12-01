@@ -1,0 +1,85 @@
+# Builds the main-sandbox images for the sandbox server (172.16.12.186) and
+# attaches them to the run as one artifact, so the server needs no registry
+# login: its watcher (deploy/sandbox/apilens-sandbox-deploy.sh) polls
+# main-sandbox every 30 s, waits for this run on the new commit, downloads the
+# artifact with `gh run download`, loads it and redeploys.
+#
+#   ghcr.io/apilens/apilens:sandbox-<sha7>  deploy/docker/Dockerfile (linux/amd64)
+#   ghcr.io/apilens/web:sandbox-<sha7>      apps/ui/Dockerfile       (linux/amd64)
+#
+# Not published or signed: release images stay with images.yml.
+name: Sandbox images
+
+on:
+  push:
+    branches: [main-sandbox]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-images
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build sandbox images (amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build metadata
+        id: meta
+        run: |
+          {
+            echo "short=${GITHUB_SHA::7}"
+            echo "date=$(git log -1 --format=%cI)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build apilens
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            VERSION=sandbox-${{ steps.meta.outputs.short }}
+            COMMIT=${{ github.sha }}
+            DATE=${{ steps.meta.outputs.date }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          tags: ghcr.io/apilens/apilens:sandbox-${{ steps.meta.outputs.short }}
+          outputs: type=docker,dest=${{ runner.temp }}/apilens.tar
+          cache-from: type=gha,scope=sandbox-apilens
+          cache-to: type=gha,scope=sandbox-apilens,mode=max
+          provenance: false
+          sbom: false
+      - name: Build web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/ui/Dockerfile
+          platforms: linux/amd64
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          tags: ghcr.io/apilens/web:sandbox-${{ steps.meta.outputs.short }}
+          outputs: type=docker,dest=${{ runner.temp }}/web.tar
+          cache-from: type=gha,scope=sandbox-web
+          cache-to: type=gha,scope=sandbox-web,mode=max
+          provenance: false
+          sbom: false
+      - name: Bundle
+        run: |
+          mkdir -p "${RUNNER_TEMP}/bundle"
+          gzip -1 -c "${RUNNER_TEMP}/apilens.tar" > "${RUNNER_TEMP}/bundle/apilens.tar.gz"
+          gzip -1 -c "${RUNNER_TEMP}/web.tar" > "${RUNNER_TEMP}/bundle/web.tar.gz"
+          echo "${GITHUB_SHA}" > "${RUNNER_TEMP}/bundle/COMMIT"
+          ls -la "${RUNNER_TEMP}/bundle"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sandbox-images
+          path: ${{ runner.temp }}/bundle/*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
