@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -73,6 +74,8 @@ type Edge struct {
 	keySeen       keyAppSeen          // throttles keyApps writes
 	appRejections AppRejectionStore   // nil: app rejections count in Prometheus only
 	envs          EnvironmentRegistry // nil: environments are not registered from ingest
+	llmSeen       llmDedupe           // LLM response ids stored recently (ADR 0011)
+	llmCatalogLog sync.Once           // logs an unparsable price catalog once
 
 	records   *prometheus.CounterVec
 	batches   *prometheus.CounterVec
@@ -82,8 +85,10 @@ type Edge struct {
 	// appRejected counts records refused because of their app, by reason.
 	appRejected *prometheus.CounterVec
 	appsCreated prometheus.Counter
-	quotaLog    atomic.Int64 // unix nanos of the last "quota unavailable" log line
-	statsLog    atomic.Int64 // unix nanos of the last "stats unavailable" log line
+	// llmDuplicates counts LLM calls dropped as already stored (same response id).
+	llmDuplicates prometheus.Counter
+	quotaLog      atomic.Int64 // unix nanos of the last "quota unavailable" log line
+	statsLog      atomic.Int64 // unix nanos of the last "stats unavailable" log line
 }
 
 // New builds the edge. reg may be nil.
@@ -111,6 +116,9 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		appsCreated: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_apps_created_total", Help: "Apps created by ingest from an app name it had not seen.",
 		}),
+		llmDuplicates: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "apilens_ingest_llm_duplicates_total", Help: "LLM calls not stored again because a call with the same provider response id was stored recently; counted as accepted.",
+		}),
 	}
 	for _, r := range catalog.Reasons {
 		e.appRejected.WithLabelValues(r)
@@ -124,7 +132,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		e.masked.WithLabelValues(s)
 	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.appRejected, e.appsCreated)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.appRejected, e.appsCreated, e.llmDuplicates)
 	}
 	return e
 }
@@ -144,6 +152,7 @@ func (e *Edge) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/logs", e.handleLogs)
 	mux.HandleFunc("POST /v1/traces", e.handleSpans)
 	mux.HandleFunc("POST /v1/deploys", e.handleDeploys)
+	mux.HandleFunc("POST /v1/llm-calls", e.handleLlmCalls)
 	mux.HandleFunc("POST /v1/metadata", e.handleMetadata)
 	mux.HandleFunc("POST /v1/heartbeat", e.handleHeartbeat)
 	mux.HandleFunc("POST /otlp/v1/traces", e.handleOTLPTraces)

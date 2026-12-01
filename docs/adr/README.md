@@ -16,3 +16,4 @@ decision, and what would make us revisit it. New ADRs are proposed in a PR
 | [0008](0008-background-jobs.md) | Background jobs with River (Go) and DBOS (Python) | Accepted (M2–M4) |
 | [0009](0009-project-access.md) | Project access: Admin/Editor/Viewer roles, per-project default access, highest grant wins | Accepted (M4) |
 | [0010](0010-runtime-resources.md) | Runtime resources: in-process sampling shipped in the heartbeat, container dedupe, edge-inferred restarts/OOMKills | Accepted (M7) |
+| [0011](0011-llm-call-observability.md) | LLM call observability: never-sampled call rows on /v1/llm-calls, non-overlapping token buckets, cost priced at query time from a vendored catalog | Accepted |

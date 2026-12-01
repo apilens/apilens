@@ -21,4 +21,9 @@ var ClickHouseTables = []string{
 	"app_instance_resources_1h", // their hourly rollup
 	"api_requests_instance_1m",  // per-instance request rollups
 	"api_request_fields",        // the field catalog (body., response., query. paths seen)
+	// LLM calls (ADR 0011)
+	"api_llm_calls",       // per-call rows
+	"api_llm_1m",          // per-minute rollups
+	"api_llm_1h",          // per-hour rollups
+	"api_llm_consumer_1h", // per-consumer hourly rollups
 }

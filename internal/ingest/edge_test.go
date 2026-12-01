@@ -79,6 +79,7 @@ type fakeSink struct {
 	spans     []pipeline.SpanRow
 	deploys   []pipeline.DeployRow
 	resources []pipeline.ResourceRow
+	llmCalls  []pipeline.LlmCallRow
 }
 
 func (s *fakeSink) SubmitRequests(_ context.Context, rows []pipeline.RequestRow) error {
@@ -128,6 +129,16 @@ func (s *fakeSink) SubmitResources(_ context.Context, rows []pipeline.ResourceRo
 		return s.err
 	}
 	s.resources = append(s.resources, rows...)
+	return nil
+}
+
+func (s *fakeSink) SubmitLlmCalls(_ context.Context, rows []pipeline.LlmCallRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return s.err
+	}
+	s.llmCalls = append(s.llmCalls, rows...)
 	return nil
 }
 
@@ -410,6 +421,7 @@ func TestEveryRouteGuards(t *testing.T) {
 		"/v1/logs":        {`{"logs":[{"app_id":"storefront","timestamp":"2026-10-22T11:00:00Z","message":"m"}]}`, true},
 		"/v1/traces":      {`{"spans":[{"app_id":"storefront","timestamp":"2026-10-22T11:00:00Z","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"}]}`, true},
 		"/v1/deploys":     {`{"deploys":[{"release":"v1"}]}`, true},
+		"/v1/llm-calls":   {validLlmCall, true},
 		"/v1/metadata":    {validMetadata, true},
 		"/v1/heartbeat":   {validHeartbeat, true},
 		"/otlp/v1/traces": {`{}`, false},

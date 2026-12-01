@@ -14,6 +14,10 @@ export const RETENTION_LIMITS: Partial<Record<RetentionSignalKey, { default: num
   rollups_1h: { default: 400, min: 30, max: 3650 },
   resources: { default: 30, min: 7, max: 400 },
   resources_1h: { default: 400, min: 30, max: 3650 },
+  llm_calls: { default: 90, min: 1, max: 3650 },
+  llm_rollups_1m: { default: 30, min: 1, max: 400 },
+  llm_rollups_1h: { default: 400, min: 30, max: 3650 },
+  llm_consumer_rollups_1h: { default: 400, min: 30, max: 3650 },
   // Unset (0) keeps bodies as long as their requests, so its default is the Requests period.
   bodies: { default: 90, min: 1, max: 3650 },
 };
@@ -95,6 +99,14 @@ export function afterRetention(
       return "Deleted. Resource charts over older ranges use the hourly resources.";
     case "resources_1h":
       return "Deleted. Resource charts show nothing older.";
+    case "llm_calls":
+      return "Deleted. Token and cost totals stay in the hourly AI metrics.";
+    case "llm_rollups_1m":
+      return "Deleted. AI charts over older ranges use the hourly AI metrics.";
+    case "llm_rollups_1h":
+      return "Deleted. AI charts show nothing older.";
+    case "llm_consumer_rollups_1h":
+      return "Deleted. AI spend by consumer shows nothing older.";
     case "instance_rollups_1m":
       return "Deleted. The instances table shows no request metrics older.";
     case "deploys":

@@ -4990,6 +4990,10 @@ function measuredRetention(): Record<string, unknown>[] {
     { key: "rollups_1h", label: "Hourly metrics", period_days: 400, configurable: true, covers: "Hourly traffic, error and latency aggregates behind long-range charts." },
     { key: "resources", label: "Runtime resources", period_days: 30, configurable: true, covers: "Per-minute CPU, memory and runtime health of each SDK process and its container." },
     { key: "resources_1h", label: "Hourly runtime resources", period_days: 400, configurable: true, covers: "Hourly CPU, memory and runtime aggregates behind long-range resource charts." },
+    { key: "llm_calls", label: "AI calls", period_days: 90, configurable: true, covers: "Individual LLM calls: tokens, model, latency and the request, endpoint and consumer that made them." },
+    { key: "llm_rollups_1m", label: "Per-minute AI metrics", period_days: 30, configurable: true, covers: "Per-minute AI tokens, cost and latency per endpoint and model behind short-range charts." },
+    { key: "llm_rollups_1h", label: "Hourly AI metrics", period_days: 400, configurable: true, covers: "Hourly AI tokens, cost and latency per endpoint and model behind long-range charts." },
+    { key: "llm_consumer_rollups_1h", label: "Hourly AI metrics by consumer", period_days: 400, configurable: true, covers: "Hourly AI tokens and cost per consumer behind AI spend by consumer." },
     { key: "instance_rollups_1m", label: "Per-instance request metrics", period_days: 30, configurable: false, covers: "Per-minute traffic, error and latency of each SDK process, next to its runtime resources." },
     { key: "deploys", label: "Deploys", period_days: 400, configurable: false, covers: "Deploy markers on charts and the deploy comparison." },
   ];

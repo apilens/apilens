@@ -36,6 +36,7 @@ func (discardSink) SubmitLogs(context.Context, []pipeline.LogRow) error         
 func (discardSink) SubmitSpans(context.Context, []pipeline.SpanRow) error         { return nil }
 func (discardSink) SubmitDeploys(context.Context, []pipeline.DeployRow) error     { return nil }
 func (discardSink) SubmitResources(context.Context, []pipeline.ResourceRow) error { return nil }
+func (discardSink) SubmitLlmCalls(context.Context, []pipeline.LlmCallRow) error   { return nil }
 
 // TestHeartbeatThenAppStatus runs the whole path against real Postgres and
 // Valkey: an SDK heartbeat is stored, rate-limited per instance, mirrored to

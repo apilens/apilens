@@ -15,6 +15,12 @@ type RetentionConfig struct {
 	// Runtime resources (M7): per-heartbeat rows and their hourly rollup.
 	Resources   int `koanf:"resources"`    // app_instance_resources
 	Resources1h int `koanf:"resources_1h"` // app_instance_resources_1h
+	// LLM calls (ADR 0011): per-call rows and their rollups.
+	LlmCalls     int `koanf:"llm_calls"`      // api_llm_calls
+	LlmRollups1m int `koanf:"llm_rollups_1m"` // api_llm_1m
+	LlmRollups1h int `koanf:"llm_rollups_1h"` // api_llm_1h
+	// LlmConsumerRollups1h is the per-consumer hourly rollup (api_llm_consumer_1h).
+	LlmConsumerRollups1h int `koanf:"llm_consumer_rollups_1h"`
 	// Bodies is how long api_requests keeps request and response bodies,
 	// headers and the fields searched in them (column TTLs); the request row
 	// itself stays for Requests. 0, the default, keeps them as long as the
@@ -40,6 +46,10 @@ var RetentionBounds = []RetentionBound{
 	{Key: "rollups_1h", Default: 400, Min: 30, Max: 3650},
 	{Key: "resources", Default: 30, Min: 7, Max: 400},
 	{Key: "resources_1h", Default: 400, Min: 30, Max: 3650},
+	{Key: "llm_calls", Default: 90, Min: 1, Max: 3650},
+	{Key: "llm_rollups_1m", Default: 30, Min: 1, Max: 400},
+	{Key: "llm_rollups_1h", Default: 400, Min: 30, Max: 3650},
+	{Key: "llm_consumer_rollups_1h", Default: 400, Min: 30, Max: 3650},
 	// 0 means "as long as requests" (Days resolves it), so upgrading never shortens a period.
 	{Key: "bodies", Default: 0, Min: 1, Max: 3650},
 }
@@ -62,6 +72,14 @@ func (r RetentionConfig) Days(key string) int {
 		return r.Resources
 	case "resources_1h":
 		return r.Resources1h
+	case "llm_calls":
+		return r.LlmCalls
+	case "llm_rollups_1m":
+		return r.LlmRollups1m
+	case "llm_rollups_1h":
+		return r.LlmRollups1h
+	case "llm_consumer_rollups_1h":
+		return r.LlmConsumerRollups1h
 	case "bodies":
 		if r.Bodies == 0 {
 			return r.Requests

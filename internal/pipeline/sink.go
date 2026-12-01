@@ -15,6 +15,7 @@ type Sink interface {
 	SubmitSpans(ctx context.Context, rows []SpanRow) error
 	SubmitDeploys(ctx context.Context, rows []DeployRow) error
 	SubmitResources(ctx context.Context, rows []ResourceRow) error
+	SubmitLlmCalls(ctx context.Context, rows []LlmCallRow) error
 }
 
 // Inserters bundles the per-table writers used by the direct sink.
@@ -24,6 +25,7 @@ type Inserters struct {
 	Spans     Inserter[SpanRow]
 	Deploys   Inserter[DeployRow]
 	Resources Inserter[ResourceRow]
+	LlmCalls  Inserter[LlmCallRow]
 }
 
 // DirectSink batches rows in-process and writes them straight to ClickHouse.
@@ -33,6 +35,7 @@ type DirectSink struct {
 	spans     *Batcher[SpanRow]
 	deploys   *Batcher[DeployRow]
 	resources *Batcher[ResourceRow]
+	llmCalls  *Batcher[LlmCallRow]
 }
 
 // NewDirectSink builds the sink; Run starts its batchers.
@@ -54,13 +57,14 @@ func NewDirectSink(cfg config.SinkConfig, ins Inserters, logger *slog.Logger, m 
 		spans:     NewBatcher("api_spans", ins.Spans, opts, logger, m),
 		deploys:   NewBatcher("api_deploys", ins.Deploys, small, logger, m),
 		resources: NewBatcher("app_instance_resources", ins.Resources, small, logger, m),
+		llmCalls:  NewBatcher("api_llm_calls", ins.LlmCalls, opts, logger, m),
 	}
 }
 
 // Run runs all batchers until ctx is cancelled and they have drained.
 func (s *DirectSink) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run} {
+	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run, s.llmCalls.Run} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -94,4 +98,9 @@ func (s *DirectSink) SubmitDeploys(ctx context.Context, rows []DeployRow) error 
 // SubmitResources implements Sink.
 func (s *DirectSink) SubmitResources(ctx context.Context, rows []ResourceRow) error {
 	return s.resources.Submit(ctx, rows)
+}
+
+// SubmitLlmCalls implements Sink.
+func (s *DirectSink) SubmitLlmCalls(ctx context.Context, rows []LlmCallRow) error {
+	return s.llmCalls.Submit(ctx, rows)
 }
