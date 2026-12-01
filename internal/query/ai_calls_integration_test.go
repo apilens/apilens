@@ -19,9 +19,10 @@ func TestAICallsAndModels(t *testing.T) {
 	ctx, conn, mine, theirs, get := endpointRequestsEnv(t)
 	ins := pipeline.ClickHouseInserters(conn)
 	now := time.Now().UTC()
-	at := now.Truncate(time.Hour).Add(time.Minute)
-	if now.Sub(at) > 50*time.Minute || now.Before(at) {
-		at = now.Add(-5 * time.Minute)
+	// Real calls start at any millisecond; whole seconds would hide a lookup that drops them.
+	at := now.Truncate(time.Hour).Add(time.Minute + 123*time.Millisecond)
+	if d := now.Sub(at); d < 10*time.Second || d > 50*time.Minute {
+		at = now.Add(-5 * time.Minute).Truncate(time.Second).Add(123 * time.Millisecond)
 	}
 	call := func(i int, consumer, method, path, provider, model string, in, out uint64) pipeline.LlmCallRow {
 		return pipeline.LlmCallRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(time.Duration(i) * time.Second),
@@ -47,6 +48,11 @@ func TestAICallsAndModels(t *testing.T) {
 	if err := ins.Requests(ctx, []pipeline.RequestRow{
 		{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at, Method: "POST", Path: "/summarize", RawPath: "/summarize",
 			StatusCode: 200, ConsumerID: "acme", TraceID: "trace-sum", SpanID: "req-span", ResponseTimeMs: 900, Sampled: true},
+		// Same trace, another route; and the same route earlier in the trace, long finished: neither made the calls.
+		{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(time.Second), Method: "POST", Path: "/other", RawPath: "/other",
+			StatusCode: 200, TraceID: "trace-sum", SpanID: "other-span", ResponseTimeMs: 9000, Sampled: true},
+		{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(-30 * time.Minute), Method: "POST", Path: "/summarize", RawPath: "/summarize",
+			StatusCode: 200, TraceID: "trace-sum", SpanID: "old-span", ResponseTimeMs: 100, Sampled: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,11 +113,20 @@ func TestAICallsAndModels(t *testing.T) {
 	}
 	var req struct {
 		Request struct {
-			Path string `json:"path"`
+			Path   string `json:"path"`
+			SpanID string `json:"span_id"`
 		} `json:"request"`
 	}
-	if code := get(mine.ReadKey, "/api/v1/requests/"+d.RequestID, &req); code != http.StatusOK || req.Request.Path != "/summarize" {
+	if code := get(mine.ReadKey, "/api/v1/requests/"+d.RequestID, &req); code != http.StatusOK || req.Request.Path != "/summarize" || req.Request.SpanID != "req-span" {
 		t.Fatalf("its request: %d %+v", code, req)
+	}
+	// A call whose request is not kept has none.
+	for _, c := range all.Calls {
+		if c.Status == "error" {
+			if code := get(mine.ReadKey, "/api/v1/ai/calls/"+c.ID, &d); code != http.StatusOK || d.Call.ID != c.ID || d.RequestID != "" {
+				t.Fatalf("failed /chat call: %d %+v", code, d)
+			}
+		}
 	}
 	// A job's call has no request; another project cannot read the call; a made-up id is not found.
 	if code := get(mine.ReadKey, "/api/v1/ai/calls/"+all.Calls[0].ID, &d); code != http.StatusOK || d.RequestID != "" {
@@ -150,4 +165,12 @@ func TestAICallsAndModels(t *testing.T) {
 			t.Fatalf("%s: models %+v", q, m)
 		}
 	}
+	// A call stored twice (two ingest replicas) is listed and counted once.
+	if err := ins.LlmCalls(ctx, []pipeline.LlmCallRow{call(1, "acme", "POST", "/summarize", "anthropic", "claude-sonnet-4-5", 1_000_000, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	if l := calls(""); l.Total != 4 || len(l.Calls) != 4 {
+		t.Fatalf("after a duplicate: total %d, %d rows", l.Total, len(l.Calls))
+	}
+
 }

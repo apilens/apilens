@@ -20,19 +20,31 @@ import (
 // with its spend, latency and the endpoints that use it.
 
 // aiCallID is the identity of one api_llm_calls row (it has no id column): the
-// app, the start in Unix milliseconds, the provider's response id, the span
-// and the attempt. Encoded as an opaque id, as request ids are.
+// app, the start in Unix milliseconds, the attempt, the trace and span, the
+// model asked for and the provider's response id. A failed call often has no
+// response id and an untraced app no span, so the model and trace keep two
+// calls of one millisecond apart. Opaque base64url, as request ids are, with
+// its own newline-joined layout (the response id last, so it may hold any text).
 type aiCallID struct {
-	app        uuid.UUID
-	ms         int64
-	responseID string
-	spanID     string
-	attempt    uint16
+	app          uuid.UUID
+	ms           int64
+	attempt      uint16
+	traceID      string
+	spanID       string
+	requestModel string
+	responseID   string
 }
+
+// aiCallKey is aiCallID's columns: rows with the same key are copies of one call
+// (a call reported twice is stored twice across ingest replicas).
+const aiCallKey = `app_id, timestamp, attempt, trace_id, span_id, request_model, response_id`
+
+// maxCallMs bounds a call id's start (year 2100): anything later, or before 1970, is no call.
+const maxCallMs = 4_102_444_800_000
 
 func (id aiCallID) encode() string {
 	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join([]string{
-		id.app.String(), strconv.FormatInt(id.ms, 10), strconv.FormatUint(uint64(id.attempt), 10), id.spanID, id.responseID,
+		id.app.String(), strconv.FormatInt(id.ms, 10), strconv.FormatUint(uint64(id.attempt), 10), id.traceID, id.spanID, id.requestModel, id.responseID,
 	}, "\n")))
 }
 
@@ -41,8 +53,8 @@ func decodeAICallID(s string) (aiCallID, error) {
 	if err != nil {
 		return aiCallID{}, err
 	}
-	parts := strings.SplitN(string(raw), "\n", 5)
-	if len(parts) != 5 {
+	parts := strings.SplitN(string(raw), "\n", 7)
+	if len(parts) != 7 {
 		return aiCallID{}, errors.New("malformed call id")
 	}
 	app, err := uuid.Parse(parts[0])
@@ -53,18 +65,21 @@ func decodeAICallID(s string) (aiCallID, error) {
 	if err != nil {
 		return aiCallID{}, err
 	}
+	if ms < 0 || ms > maxCallMs {
+		return aiCallID{}, errors.New("call id out of range")
+	}
 	attempt, err := strconv.ParseUint(parts[2], 10, 16)
 	if err != nil {
 		return aiCallID{}, err
 	}
-	return aiCallID{app: app, ms: ms, attempt: uint16(attempt), spanID: parts[3], responseID: parts[4]}, nil
+	return aiCallID{app: app, ms: ms, attempt: uint16(attempt), traceID: parts[3], spanID: parts[4], requestModel: parts[5], responseID: parts[6]}, nil
 }
 
 // aiCallRow is one call in the calls list: the call as request detail shows
 // it, what made it and who for.
 type aiCallRow struct {
 	ID string `json:"id" doc:"Opaque call id, for GET /api/v1/ai/calls/{id}."`
-	llmCallOut
+	LLMCallOut
 	Environment  string `json:"environment" doc:"Environment of the app that made the call."`
 	TraceID      string `json:"trace_id" doc:"Trace of the work that made the call; empty when none."`
 	Method       string `json:"method" doc:"HTTP method of the endpoint whose request made the call; empty outside a request."`
@@ -145,7 +160,8 @@ type aiModelsOutput struct {
 		Range  string       `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
 		From   time.Time    `json:"from" doc:"Start of the window (inclusive)."`
 		To     time.Time    `json:"to" doc:"End of the window (exclusive)."`
-		Models []aiModelRow `json:"models" nullable:"false" doc:"Every model called in the window (at most 100), by cost, then calls; a model with no known price sorts after every priced one."`
+		Models []aiModelRow `json:"models" nullable:"false" doc:"The models called in the window (at most 100), by cost, then calls; a model with no known price sorts after every priced one."`
+		More   int          `json:"more" doc:"Models called in the window beyond the 100 listed."`
 	}
 }
 
@@ -215,49 +231,48 @@ func (s *Service) aiCalls(ctx context.Context, in *aiCallsInput) (*aiCallsOutput
 	if in.Estimated {
 		where += " AND usage_estimated = 1"
 	}
-	limit := in.Limit
-	if limit <= 0 {
-		limit = 50
-	}
 	out := &aiCallsOutput{}
 	b := &out.Body
 	b.Range, b.From, b.To, b.Calls = w.name, w.from, w.to, []aiCallRow{}
 
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	if err := s.ch.QueryRow(qctx, `SELECT count() FROM api_llm_calls WHERE `+where, args...).Scan(&b.Total); err != nil {
-		return nil, internalError("ai calls total", err)
-	}
-	if b.Total == 0 {
-		return out, nil
-	}
-	rows, err := s.ch.Query(qctx, `SELECT `+llmCallColumns+`, `+aiCallRowColumns+` FROM api_llm_calls WHERE `+where+`
-		ORDER BY timestamp DESC, response_id, span_id, attempt LIMIT ? OFFSET ?`, append(args, limit, in.Offset)...)
-	if err != nil {
-		return nil, internalError("ai calls", err)
-	}
-	defer func() { _ = rows.Close() }()
-	cat := priceCatalog()
-	for rows.Next() {
-		var r aiCallRow
-		c, err := scanLlmCall(rows, cat, &r.Environment, &r.TraceID, &r.Method, &r.Path, &r.ConsumerID, &r.ConsumerName, &r.JobName)
+	g, gctx := errgroup.WithContext(qctx)
+	g.Go(func() error {
+		err := s.ch.QueryRow(gctx, `SELECT uniqExact(`+aiCallKey+`) FROM api_llm_calls WHERE `+where, args...).Scan(&b.Total)
+		return wrapErr("ai calls total", err)
+	})
+	g.Go(func() error {
+		// LIMIT 1 BY keeps one copy of a call stored twice.
+		rows, err := s.ch.Query(gctx, `SELECT `+llmCallColumns+`, `+aiCallRowColumns+` FROM api_llm_calls WHERE `+where+`
+			ORDER BY timestamp DESC, response_id, span_id, attempt LIMIT 1 BY `+aiCallKey+` LIMIT ? OFFSET ?`, append(args, in.Limit, in.Offset)...)
 		if err != nil {
-			return nil, internalError("ai calls scan", err)
+			return internalError("ai calls", err)
 		}
-		r.llmCallOut = c
-		r.ID = callIDOf(c)
-		b.Calls = append(b.Calls, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, internalError("ai calls rows", err)
+		defer func() { _ = rows.Close() }()
+		cat := priceCatalog()
+		for rows.Next() {
+			var r aiCallRow
+			c, err := scanLlmCall(rows, cat, &r.Environment, &r.TraceID, &r.Method, &r.Path, &r.ConsumerID, &r.ConsumerName, &r.JobName)
+			if err != nil {
+				return internalError("ai calls scan", err)
+			}
+			r.LLMCallOut, r.ID = c, callIDOf(c, r.TraceID)
+			b.Calls = append(b.Calls, r)
+		}
+		return wrapErr("ai calls rows", rows.Err())
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
-// callIDOf is the opaque id of a scanned call.
-func callIDOf(c llmCallOut) string {
+// callIDOf is the opaque id of a scanned call and its trace.
+func callIDOf(c LLMCallOut, traceID string) string {
 	app, _ := uuid.Parse(c.AppID)
-	return aiCallID{app: app, ms: c.Timestamp.UnixMilli(), responseID: c.ResponseID, spanID: c.SpanID, attempt: c.Attempt}.encode()
+	return aiCallID{app: app, ms: c.Timestamp.UnixMilli(), attempt: c.Attempt, traceID: traceID, spanID: c.SpanID,
+		requestModel: c.RequestModel, responseID: c.ResponseID}.encode()
 }
 
 func (s *Service) aiCall(ctx context.Context, in *aiCallInput) (*aiCallOutput, error) {
@@ -269,14 +284,15 @@ func (s *Service) aiCall(ctx context.Context, in *aiCallInput) (*aiCallOutput, e
 	if err != nil {
 		return nil, huma.Error404NotFound("call not found")
 	}
-	at := time.UnixMilli(id.ms).UTC()
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	// The app and the hour lead the sort key, so the read finds the row's granules directly.
+	// The app and the hour lead the sort key, so the read finds the row's granules directly. The
+	// start is bound as Unix milliseconds: a bound time.Time is sent in whole seconds.
 	rows, err := s.ch.Query(qctx, `SELECT `+llmCallColumns+`, `+aiCallRowColumns+` FROM api_llm_calls
-		WHERE project_id = ? AND app_id = ? AND toStartOfHour(timestamp) = toStartOfHour(?) AND timestamp = ?
-		  AND response_id = ? AND span_id = ? AND attempt = ? LIMIT 1`,
-		p.ProjectID, id.app, at, at, id.responseID, id.spanID, id.attempt)
+		WHERE project_id = ? AND app_id = ? AND toStartOfHour(timestamp) = toStartOfHour(fromUnixTimestamp64Milli(?, 'UTC'))
+		  AND timestamp = fromUnixTimestamp64Milli(?, 'UTC') AND attempt = ? AND trace_id = ? AND span_id = ?
+		  AND request_model = ? AND response_id = ? LIMIT 1`,
+		p.ProjectID, id.app, id.ms, id.ms, id.attempt, id.traceID, id.spanID, id.requestModel, id.responseID)
 	if err != nil {
 		return nil, internalError("ai call", err)
 	}
@@ -293,8 +309,9 @@ func (s *Service) aiCall(ctx context.Context, in *aiCallInput) (*aiCallOutput, e
 	if err != nil {
 		return nil, internalError("ai call scan", err)
 	}
-	r.llmCallOut, r.ID = c, in.ID
-	if r.TraceID != "" && r.Path != "" {
+	r.LLMCallOut, r.ID = c, in.ID
+	// Only a call attributed to its request has one (request detail lists exactly those).
+	if r.Attribution == "request" && r.TraceID != "" && r.Path != "" {
 		if out.Body.RequestID, err = s.callRequest(qctx, p.ProjectID, *r); err != nil {
 			return nil, internalError("ai call request", err)
 		}
@@ -303,8 +320,9 @@ func (s *Service) aiCall(ctx context.Context, in *aiCallInput) (*aiCallOutput, e
 }
 
 // callRequest is the id of the request whose serving made the call: same app,
-// trace, method and route, started before the call (at most an hour before,
-// for calls made after the response) and not after it. Empty when none is kept.
+// trace, method and route, started before the call and still running when it
+// started (or up to an hour before, for a call made after the response), the
+// latest such. Empty when none is kept (sampled out, past retention).
 func (s *Service) callRequest(ctx context.Context, project uuid.UUID, c aiCallRow) (string, error) {
 	app, err := uuid.Parse(c.AppID)
 	if err != nil {
@@ -314,10 +332,14 @@ func (s *Service) callRequest(ctx context.Context, project uuid.UUID, c aiCallRo
 		ts            time.Time
 		trace, spanID string
 	)
+	at, slack := c.Timestamp.UnixMilli(), llmClockSlack.Milliseconds()
 	err = s.ch.QueryRow(ctx, `SELECT timestamp, trace_id, span_id FROM api_requests
-		WHERE project_id = ? AND app_id = ? AND trace_id = ? AND method = ? AND path = ? AND timestamp >= ? AND timestamp <= ?
+		WHERE project_id = ? AND app_id = ? AND trace_id = ? AND method = ? AND path = ?
+		  AND timestamp >= fromUnixTimestamp64Milli(?, 'UTC') AND timestamp <= fromUnixTimestamp64Milli(?, 'UTC')
+		  AND (? OR toUnixTimestamp64Milli(timestamp) + toInt64(response_time_ms) + ? >= ?)
 		ORDER BY timestamp DESC LIMIT 1`,
-		project, app, c.TraceID, c.Method, c.Path, c.Timestamp.Add(-afterResponseWindow-llmClockSlack), c.Timestamp.Add(llmClockSlack)).Scan(&ts, &trace, &spanID)
+		project, app, c.TraceID, c.Method, c.Path, at-afterResponseWindow.Milliseconds()-slack, at+slack,
+		c.AfterResponse, slack, at).Scan(&ts, &trace, &spanID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -353,9 +375,9 @@ func (s *Service) aiModels(ctx context.Context, in *aiModelsInput) (*aiModelsOut
 	lat := map[string]latency{}
 	models := map[string]*aiModelRow{}
 	endpoints := map[string]map[string]*aiModelEndpoint{}
-	var g errgroup.Group
+	g, gctx := errgroup.WithContext(qctx)
 	g.Go(func() error {
-		rows, err := s.ch.Query(qctx, `SELECT provider, model, quantilesTDigestMerge(0.5, 0.95, 0.99)(duration),
+		rows, err := s.ch.Query(gctx, `SELECT provider, model, quantilesTDigestMerge(0.5, 0.95, 0.99)(duration),
 			quantilesTDigestIfMerge(0.5, 0.95, 0.99)(ttft) FROM `+rollup+` WHERE `+where+` GROUP BY provider, model`, args...)
 		if err != nil {
 			return internalError("ai models latency", err)
@@ -374,7 +396,7 @@ func (s *Service) aiModels(ctx context.Context, in *aiModelsInput) (*aiModelsOut
 		return wrapErr("ai models latency rows", rows.Err())
 	})
 	g.Go(func() error {
-		return wrapErr("ai models", s.llmSpendBy(qctx, rollup, false, []string{"provider", "model", "method", "path"}, where, args, func(d []string, sp AISpend, failed uint64) {
+		return wrapErr("ai models", s.llmSpendBy(gctx, rollup, false, []string{"provider", "model", "method", "path"}, where, args, func(d []string, sp AISpend, failed uint64) {
 			k := d[0] + "\x00" + d[1]
 			m := models[k]
 			if m == nil {
@@ -410,6 +432,7 @@ func (s *Service) aiModels(ctx context.Context, in *aiModelsInput) (*aiModelsOut
 		m.Endpoints = topBySpend(eps, aiModelEndpoints, func(e aiModelEndpoint) AISpend { return e.AISpend }, func(e aiModelEndpoint) string { return e.Path + " " + e.Method })
 		b.Models = append(b.Models, *m)
 	}
+	b.More = max(0, len(b.Models)-aiModelsMax)
 	b.Models = topBySpend(b.Models, aiModelsMax, func(m aiModelRow) AISpend { return m.AISpend }, func(m aiModelRow) string { return m.Provider + "/" + m.Model })
 	return out, nil
 }

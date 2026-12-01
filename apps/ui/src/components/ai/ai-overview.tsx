@@ -44,7 +44,7 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
         {overview.models.map((m) => (
           <tr key={`${m.provider}/${m.model}`}>
             <td>
-              <Link href={callsHref(project, q, { model: m.model, provider: m.provider })} scroll={false} prefetch={false} title="Its calls">
+              <Link href={callsHref(project, q, { model: m.model, provider: m.provider })} scroll={false} prefetch={false} aria-label={`${m.model}: its calls`}>
                 <code>{m.model}</code>
               </Link>{" "}
               <span className="tr-muted">{m.provider}</span>
@@ -67,7 +67,7 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
               </a>
             </td>
             <td className="tr-num">
-              <Link href={callsHref(project, q, { method: e.method, path: e.path })} scroll={false} prefetch={false} title="Its calls">
+              <Link href={callsHref(project, q, { method: e.method, path: e.path })} scroll={false} prefetch={false} aria-label={`${formatCount(e.calls)} calls from ${e.method.toUpperCase()} ${e.path}`}>
                 {formatCount(e.calls)}
               </Link>
             </td>
@@ -94,7 +94,7 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
               </Link>
             </td>
             <td className="tr-num">
-              <Link href={callsHref(project, q, { consumer: c.consumer_id })} scroll={false} prefetch={false} title="Their calls">
+              <Link href={callsHref(project, q, { consumer: c.consumer_id })} scroll={false} prefetch={false} aria-label={`${formatCount(c.calls)} calls for ${consumerLabel(c)}`}>
                 {formatCount(c.calls)}
               </Link>
             </td>

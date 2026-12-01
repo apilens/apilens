@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiHref, callsHref, filterChips, madeBy, parseAiQuery, unlinkedNote, unpricedNote } from "./ai-view";
+import { MAX_CALL_OFFSET, aiHref, callsHref, callsParams, drawerOf, filterChips, madeBy, pageableCalls, parseAiQuery, unlinkedNote, unpricedNote } from "./ai-view";
 
 describe("parseAiQuery and aiHref", () => {
   it("reads range, window, env and app, and writes them back", () => {
@@ -58,5 +58,40 @@ describe("madeBy and unlinkedNote", () => {
     expect(unlinkedNote({ path: "/chat", attribution: "request", job_name: "" }, true)).toBe("");
     expect(unlinkedNote({ path: "/chat", attribution: "request", job_name: "" }, false)).toMatch(/not kept/);
     expect(unlinkedNote({ path: "", attribution: "job", job_name: "nightly" }, false)).toBe("Made by the background job nightly, not while serving a request.");
+  });
+});
+
+describe("the Calls tab's reads", () => {
+  it("sends only the filters that are set", () => {
+    const q = parseAiQuery({ tab: "calls", model: "gpt-4o", estimated: "true", status: "" });
+    expect(callsParams(q)).toEqual({ model: "gpt-4o", estimated: true });
+  });
+  it("offers pages up to the one starting at the API's furthest offset", () => {
+    expect(pageableCalls(120, 50)).toBe(120);
+    expect(pageableCalls(40_000, 50)).toBe(MAX_CALL_OFFSET + 50);
+  });
+  it("opens the call's drawer from its read", () => {
+    const detail = { call: {} as never, request_id: "" };
+    expect(drawerOf("", detail)).toBeNull();
+    expect(drawerOf("abc", detail)).toEqual({ kind: "ok", detail });
+    expect(drawerOf("abc", 404)).toEqual({ kind: "missing" });
+    expect(drawerOf("abc", null)).toEqual({ kind: "error" });
+  });
+  it("labels the outcome and attribution chips, each removing only itself", () => {
+    const q = { ...parseAiQuery({ range: "24h" }), tab: "calls" as const, status: "error" as const, attribution: "propagated" as const };
+    expect(filterChips("shop", q)).toEqual([
+      { key: "status", label: "Failed", href: "/project/shop/ai?range=24h&env=all&tab=calls&attribution=propagated" },
+      { key: "attribution", label: "Handed-off work", href: "/project/shop/ai?range=24h&env=all&tab=calls&status=error" },
+    ]);
+  });
+});
+
+describe("madeBy and unlinkedNote, every attribution", () => {
+  it("names a job without a name, handed-off work and unlinked calls", () => {
+    expect(madeBy({ method: "", path: "", job_name: "", attribution: "job" })).toBe("a background job");
+    expect(madeBy({ method: "", path: "", job_name: "", attribution: "none" })).toBe("not linked to a request");
+    expect(unlinkedNote({ path: "", attribution: "job", job_name: "" }, false)).toBe("Made by a background job, not while serving a request.");
+    expect(unlinkedNote({ path: "", attribution: "propagated", job_name: "" }, false)).toMatch(/handed off from a request/);
+    expect(unlinkedNote({ path: "", attribution: "none", job_name: "" }, false)).toBe("Made outside any request the SDK could link it to.");
   });
 });

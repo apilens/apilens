@@ -428,6 +428,35 @@
       "AiCallRow": {
         "additionalProperties": false,
         "properties": {
+          "after_response": {
+            "description": "Made after the request's response was sent (a background task): in its cost, not its latency.",
+            "type": "boolean"
+          },
+          "agent_name": {
+            "description": "Agent that made the call; empty when not set.",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The app that made the call.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "attempt": {
+            "description": "Which HTTP attempt this was (1 for the first; retries count up).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "attribution": {
+            "description": "What the call is attributed to.",
+            "enum": [
+              "request",
+              "job",
+              "propagated",
+              "none"
+            ],
+            "type": "string"
+          },
           "consumer_id": {
             "description": "The consumer the request was for; empty when none was identified.",
             "type": "string"
@@ -436,8 +465,44 @@
             "description": "Its display name when the SDK reported one.",
             "type": "string"
           },
+          "conversation_id": {
+            "description": "Conversation the call belongs to; empty when not set.",
+            "type": "string"
+          },
+          "cost_nusd": {
+            "description": "Cost in nano-USD (1e-9 USD); null when the price is unknown.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cost_source": {
+            "description": "provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; unpriced: no price known.",
+            "enum": [
+              "provider",
+              "catalog",
+              "approximate",
+              "unpriced"
+            ],
+            "type": "string"
+          },
+          "duration_ms": {
+            "description": "Call duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
           "environment": {
             "description": "Environment of the app that made the call.",
+            "type": "string"
+          },
+          "error_type": {
+            "description": "The provider's error code (rate_limit_error, ...); empty on success.",
+            "type": "string"
+          },
+          "finish_reason": {
+            "description": "Why generation stopped (stop, end_turn, tool_calls, aborted, not_consumed, overflow, ...).",
             "type": "string"
           },
           "id": {
@@ -452,13 +517,94 @@
             "description": "HTTP method of the endpoint whose request made the call; empty outside a request.",
             "type": "string"
           },
+          "operation": {
+            "description": "chat, responses, embeddings, image_generation, ...",
+            "type": "string"
+          },
           "path": {
             "description": "Route template of that endpoint; empty outside a request.",
             "type": "string"
           },
+          "pricing_tier": {
+            "description": "Context-length price tier, e.g. above_200k; empty for the base price.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Provider the call went to: openai, anthropic, gemini, bedrock, azure, ...",
+            "type": "string"
+          },
+          "request_model": {
+            "description": "Model the call asked for (an Azure deployment name for Azure).",
+            "type": "string"
+          },
+          "response_id": {
+            "description": "The provider's response id (chatcmpl-..., msg_...); empty when none.",
+            "type": "string"
+          },
+          "response_model": {
+            "description": "Model that answered, as the provider reported it; empty when it did not.",
+            "type": "string"
+          },
+          "service_tier": {
+            "description": "batch, flex or priority; empty for the standard tier.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "The outbound HTTP span of the call in the trace; empty when none was recorded.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Whether the call failed.",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "type": "string"
+          },
+          "streaming": {
+            "description": "The response was streamed.",
+            "type": "boolean"
+          },
+          "timestamp": {
+            "description": "When the call started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "tool_calls": {
+            "description": "Names of the tools the model called.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "trace_id": {
             "description": "Trace of the work that made the call; empty when none.",
             "type": "string"
+          },
+          "ttft_ms": {
+            "description": "Time to first token of a streamed call, in milliseconds; null when not streamed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unit_kind": {
+            "description": "What units count: image, web_search_call, second, ...; empty when units is 0.",
+            "type": "string"
+          },
+          "units": {
+            "description": "Non-token billing units (images, searches, seconds); 0 when none.",
+            "format": "double",
+            "type": "number"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/LlmUsage",
+            "description": "Tokens by bucket; the buckets never overlap."
+          },
+          "usage_estimated": {
+            "description": "The provider reported no usage; the tokens are estimated from the text.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -469,7 +615,35 @@
           "path",
           "consumer_id",
           "consumer_name",
-          "job_name"
+          "job_name",
+          "timestamp",
+          "app_id",
+          "span_id",
+          "response_id",
+          "attribution",
+          "provider",
+          "request_model",
+          "response_model",
+          "operation",
+          "service_tier",
+          "pricing_tier",
+          "usage",
+          "units",
+          "unit_kind",
+          "cost_nusd",
+          "cost_source",
+          "status",
+          "error_type",
+          "finish_reason",
+          "attempt",
+          "streaming",
+          "usage_estimated",
+          "after_response",
+          "duration_ms",
+          "ttft_ms",
+          "tool_calls",
+          "agent_name",
+          "conversation_id"
         ],
         "type": "object"
       },
@@ -859,11 +1033,16 @@
             "type": "string"
           },
           "models": {
-            "description": "Every model called in the window (at most 100), by cost, then calls; a model with no known price sorts after every priced one.",
+            "description": "The models called in the window (at most 100), by cost, then calls; a model with no known price sorts after every priced one.",
             "items": {
               "$ref": "#/components/schemas/AiModelRow"
             },
             "type": "array"
+          },
+          "more": {
+            "description": "Models called in the window beyond the 100 listed.",
+            "format": "int64",
+            "type": "integer"
           },
           "range": {
             "description": "Time range of the response: 1h, 6h, 24h or 7d (custom for from/to).",
@@ -879,7 +1058,8 @@
           "range",
           "from",
           "to",
-          "models"
+          "models",
+          "more"
         ],
         "type": "object"
       },
@@ -9113,6 +9293,188 @@
         ],
         "type": "object"
       },
+      "LLMCallOut": {
+        "additionalProperties": false,
+        "properties": {
+          "after_response": {
+            "description": "Made after the request's response was sent (a background task): in its cost, not its latency.",
+            "type": "boolean"
+          },
+          "agent_name": {
+            "description": "Agent that made the call; empty when not set.",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The app that made the call.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "attempt": {
+            "description": "Which HTTP attempt this was (1 for the first; retries count up).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "attribution": {
+            "description": "What the call is attributed to.",
+            "enum": [
+              "request",
+              "job",
+              "propagated",
+              "none"
+            ],
+            "type": "string"
+          },
+          "conversation_id": {
+            "description": "Conversation the call belongs to; empty when not set.",
+            "type": "string"
+          },
+          "cost_nusd": {
+            "description": "Cost in nano-USD (1e-9 USD); null when the price is unknown.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cost_source": {
+            "description": "provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; unpriced: no price known.",
+            "enum": [
+              "provider",
+              "catalog",
+              "approximate",
+              "unpriced"
+            ],
+            "type": "string"
+          },
+          "duration_ms": {
+            "description": "Call duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "error_type": {
+            "description": "The provider's error code (rate_limit_error, ...); empty on success.",
+            "type": "string"
+          },
+          "finish_reason": {
+            "description": "Why generation stopped (stop, end_turn, tool_calls, aborted, not_consumed, overflow, ...).",
+            "type": "string"
+          },
+          "operation": {
+            "description": "chat, responses, embeddings, image_generation, ...",
+            "type": "string"
+          },
+          "pricing_tier": {
+            "description": "Context-length price tier, e.g. above_200k; empty for the base price.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Provider the call went to: openai, anthropic, gemini, bedrock, azure, ...",
+            "type": "string"
+          },
+          "request_model": {
+            "description": "Model the call asked for (an Azure deployment name for Azure).",
+            "type": "string"
+          },
+          "response_id": {
+            "description": "The provider's response id (chatcmpl-..., msg_...); empty when none.",
+            "type": "string"
+          },
+          "response_model": {
+            "description": "Model that answered, as the provider reported it; empty when it did not.",
+            "type": "string"
+          },
+          "service_tier": {
+            "description": "batch, flex or priority; empty for the standard tier.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "The outbound HTTP span of the call in the trace; empty when none was recorded.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Whether the call failed.",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "type": "string"
+          },
+          "streaming": {
+            "description": "The response was streamed.",
+            "type": "boolean"
+          },
+          "timestamp": {
+            "description": "When the call started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "tool_calls": {
+            "description": "Names of the tools the model called.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ttft_ms": {
+            "description": "Time to first token of a streamed call, in milliseconds; null when not streamed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unit_kind": {
+            "description": "What units count: image, web_search_call, second, ...; empty when units is 0.",
+            "type": "string"
+          },
+          "units": {
+            "description": "Non-token billing units (images, searches, seconds); 0 when none.",
+            "format": "double",
+            "type": "number"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/LlmUsage",
+            "description": "Tokens by bucket; the buckets never overlap."
+          },
+          "usage_estimated": {
+            "description": "The provider reported no usage; the tokens are estimated from the text.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "timestamp",
+          "app_id",
+          "span_id",
+          "response_id",
+          "attribution",
+          "provider",
+          "request_model",
+          "response_model",
+          "operation",
+          "service_tier",
+          "pricing_tier",
+          "usage",
+          "units",
+          "unit_kind",
+          "cost_nusd",
+          "cost_source",
+          "status",
+          "error_type",
+          "finish_reason",
+          "attempt",
+          "streaming",
+          "usage_estimated",
+          "after_response",
+          "duration_ms",
+          "ttft_ms",
+          "tool_calls",
+          "agent_name",
+          "conversation_id"
+        ],
+        "type": "object"
+      },
       "LatencyBucket": {
         "additionalProperties": false,
         "properties": {
@@ -9436,188 +9798,6 @@
           "default_access",
           "members",
           "next_cursor"
-        ],
-        "type": "object"
-      },
-      "LlmCallOut": {
-        "additionalProperties": false,
-        "properties": {
-          "after_response": {
-            "description": "Made after the request's response was sent (a background task): in its cost, not its latency.",
-            "type": "boolean"
-          },
-          "agent_name": {
-            "description": "Agent that made the call; empty when not set.",
-            "type": "string"
-          },
-          "app_id": {
-            "description": "The app that made the call.",
-            "format": "uuid",
-            "type": "string"
-          },
-          "attempt": {
-            "description": "Which HTTP attempt this was (1 for the first; retries count up).",
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "attribution": {
-            "description": "What the call is attributed to.",
-            "enum": [
-              "request",
-              "job",
-              "propagated",
-              "none"
-            ],
-            "type": "string"
-          },
-          "conversation_id": {
-            "description": "Conversation the call belongs to; empty when not set.",
-            "type": "string"
-          },
-          "cost_nusd": {
-            "description": "Cost in nano-USD (1e-9 USD); null when the price is unknown.",
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "cost_source": {
-            "description": "provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; unpriced: no price known.",
-            "enum": [
-              "provider",
-              "catalog",
-              "approximate",
-              "unpriced"
-            ],
-            "type": "string"
-          },
-          "duration_ms": {
-            "description": "Call duration, in milliseconds.",
-            "format": "double",
-            "type": "number"
-          },
-          "error_type": {
-            "description": "The provider's error code (rate_limit_error, ...); empty on success.",
-            "type": "string"
-          },
-          "finish_reason": {
-            "description": "Why generation stopped (stop, end_turn, tool_calls, aborted, not_consumed, overflow, ...).",
-            "type": "string"
-          },
-          "operation": {
-            "description": "chat, responses, embeddings, image_generation, ...",
-            "type": "string"
-          },
-          "pricing_tier": {
-            "description": "Context-length price tier, e.g. above_200k; empty for the base price.",
-            "type": "string"
-          },
-          "provider": {
-            "description": "Provider the call went to: openai, anthropic, gemini, bedrock, azure, ...",
-            "type": "string"
-          },
-          "request_model": {
-            "description": "Model the call asked for (an Azure deployment name for Azure).",
-            "type": "string"
-          },
-          "response_id": {
-            "description": "The provider's response id (chatcmpl-..., msg_...); empty when none.",
-            "type": "string"
-          },
-          "response_model": {
-            "description": "Model that answered, as the provider reported it; empty when it did not.",
-            "type": "string"
-          },
-          "service_tier": {
-            "description": "batch, flex or priority; empty for the standard tier.",
-            "type": "string"
-          },
-          "span_id": {
-            "description": "The outbound HTTP span of the call in the trace; empty when none was recorded.",
-            "type": "string"
-          },
-          "status": {
-            "description": "Whether the call failed.",
-            "enum": [
-              "ok",
-              "error"
-            ],
-            "type": "string"
-          },
-          "streaming": {
-            "description": "The response was streamed.",
-            "type": "boolean"
-          },
-          "timestamp": {
-            "description": "When the call started.",
-            "format": "date-time",
-            "type": "string"
-          },
-          "tool_calls": {
-            "description": "Names of the tools the model called.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "ttft_ms": {
-            "description": "Time to first token of a streamed call, in milliseconds; null when not streamed.",
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "unit_kind": {
-            "description": "What units count: image, web_search_call, second, ...; empty when units is 0.",
-            "type": "string"
-          },
-          "units": {
-            "description": "Non-token billing units (images, searches, seconds); 0 when none.",
-            "format": "double",
-            "type": "number"
-          },
-          "usage": {
-            "$ref": "#/components/schemas/LlmUsage",
-            "description": "Tokens by bucket; the buckets never overlap."
-          },
-          "usage_estimated": {
-            "description": "The provider reported no usage; the tokens are estimated from the text.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "timestamp",
-          "app_id",
-          "span_id",
-          "response_id",
-          "attribution",
-          "provider",
-          "request_model",
-          "response_model",
-          "operation",
-          "service_tier",
-          "pricing_tier",
-          "usage",
-          "units",
-          "unit_kind",
-          "cost_nusd",
-          "cost_source",
-          "status",
-          "error_type",
-          "finish_reason",
-          "attempt",
-          "streaming",
-          "usage_estimated",
-          "after_response",
-          "duration_ms",
-          "ttft_ms",
-          "tool_calls",
-          "agent_name",
-          "conversation_id"
         ],
         "type": "object"
       },
@@ -12559,7 +12739,7 @@
           "llm_calls": {
             "description": "LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id.",
             "items": {
-              "$ref": "#/components/schemas/LlmCallOut"
+              "$ref": "#/components/schemas/LLMCallOut"
             },
             "type": "array"
           },

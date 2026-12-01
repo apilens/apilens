@@ -54,12 +54,13 @@ func TestQuantileAt(t *testing.T) {
 }
 
 func TestAICallID(t *testing.T) {
-	id := aiCallID{app: uuid.MustParse("5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d"), ms: 1764583200123, responseID: "msg_01:x\ny", spanID: "a1b2", attempt: 2}
+	id := aiCallID{app: uuid.MustParse("5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d"), ms: 1764583200123, responseID: "msg_01:x\ny", spanID: "a1b2", attempt: 2, traceID: "t1", requestModel: "gpt-4o"}
 	got, err := decodeAICallID(id.encode())
 	if err != nil || got != id {
 		t.Fatalf("round trip = %+v, %v; want %+v", got, err, id)
 	}
-	for _, bad := range []string{"", "%%%", "bm9uZQ"} {
+	far := aiCallID{app: id.app, ms: maxCallMs + 1}.encode()
+	for _, bad := range []string{"", "%%%", "bm9uZQ", far} {
 		if _, err := decodeAICallID(bad); err == nil {
 			t.Fatalf("decodeAICallID(%q) accepted", bad)
 		}

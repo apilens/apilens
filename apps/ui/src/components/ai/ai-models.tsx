@@ -95,7 +95,7 @@ export function AiModelsView({ project, query: q, models }: { project: string; q
                           ) : null}
                           <li>
                             <Link href={callsHref(project, q, { model: m.model, provider: m.provider })} scroll={false} prefetch={false}>
-                              Its calls
+                              All {m.model} calls
                             </Link>
                           </li>
                         </ul>
@@ -120,6 +120,11 @@ export function AiModelsView({ project, query: q, models }: { project: string; q
           </table>
         </div>
       </div>
+      {models.more ? (
+        <p className="tr-fnote ai-more">
+          {formatCount(models.more)} more {models.more === 1 ? "model" : "models"} with less spend are not listed.
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -53,3 +53,4 @@
 .ai .ai-calls td, .ai .ai-calls th { white-space: nowrap; }
 .ai .ai-calls td:first-child a { text-decoration: none; }
 .ai .ai-calls td:first-child a:hover { text-decoration: underline; }
+.ai-more { margin: 8px 16px; }

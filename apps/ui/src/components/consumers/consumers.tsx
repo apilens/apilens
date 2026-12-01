@@ -315,7 +315,8 @@ function Drawer({ project, q, detail, now }: { project: string; q: ConsumersQuer
   );
 }
 
-function DrawerHead({ close, children }: { close: string; children: ReactNode }) {
+/** A drawer's head (Consumers', and the AI view's call): its title, then the close link. */
+export function DrawerHead({ close, children }: { close: string; children: ReactNode }) {
   return (
     <div className="cs-drawer__head">
       {children}

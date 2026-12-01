@@ -51,7 +51,7 @@ func (g llmPriceGroup) spend(cat *llmprice.Catalog) AISpend {
 		out.CostNUSD = g.ProviderCostNUSD
 		return out
 	}
-	cost, _ := priceCall(cat, llmCallOut{Provider: g.Provider, ResponseModel: g.Model, Operation: g.Operation,
+	cost, _ := priceCall(cat, LLMCallOut{Provider: g.Provider, ResponseModel: g.Model, Operation: g.Operation,
 		PricingTier: g.PricingTier, ServiceTier: g.ServiceTier, Usage: g.Usage, Units: g.Units, UnitKind: g.UnitKind}, nil)
 	if cost == nil {
 		out.UnpricedCalls = g.Calls

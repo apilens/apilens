@@ -105,7 +105,7 @@ type requestDetailOutput struct {
 		TraceTruncated bool `json:"trace_truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
 		// LLM calls are never sampled (ADR 0011): they are here even when
 		// the request's spans were sampled out.
-		LlmCalls     []llmCallOut    `json:"llm_calls" nullable:"false" doc:"LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id."`
+		LlmCalls     []LLMCallOut    `json:"llm_calls" nullable:"false" doc:"LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id."`
 		LlmSummary   llmCallsSummary `json:"llm_summary" doc:"What the request's LLM calls add up to: tokens, cost and time."`
 		LlmTruncated bool            `json:"llm_truncated" doc:"True when the request made more than 600 LLM calls and the rest were left out (of llm_summary too)."`
 		LlmFailed    bool            `json:"llm_unavailable" doc:"True when the LLM calls could not be read; the rest of the detail is still complete."`
@@ -156,12 +156,12 @@ func (s *Service) requestDetail(ctx context.Context, in *requestDetailInput) (*r
 	}
 	r.ValidationErrors = parseRequestValidationErrors(validation)
 
-	out.Body.Spans, out.Body.Logs, out.Body.LlmCalls = []spanOut{}, []traceLog{}, []llmCallOut{}
+	out.Body.Spans, out.Body.Logs, out.Body.LlmCalls = []spanOut{}, []traceLog{}, []LLMCallOut{}
 	if r.TraceID != "" {
 		// Spans and LLM calls are independent reads: run them together.
 		var (
 			wg       sync.WaitGroup
-			calls    []llmCallOut
+			calls    []LLMCallOut
 			callsCut bool
 			callsErr error
 		)

@@ -1,20 +1,18 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { type AiQuery, aiHref, callsHref, filterChips, madeBy, unlinkedNote } from "@/lib/ai-view";
+import { type AiQuery, type CallDrawer, MAX_CALL_OFFSET, aiHref, callsHref, filterChips, madeBy, pageableCalls, unlinkedNote } from "@/lib/ai-view";
 import { consumerLabel, consumersHref, formatCount } from "@/lib/consumers";
 import { exploreHrefFor } from "@/lib/explore";
-import type { AiCall, AiCalls } from "@/lib/identity";
-import { callModel, costText, formatCost, formatTokens } from "@/lib/llm-calls";
+import type { AiCalls } from "@/lib/identity";
+import { callModel, costText, formatCost, formatTokens, inputTokens, outputTokens } from "@/lib/llm-calls";
 import { projectHref } from "@/lib/routes";
-import type { SearchParams } from "@/lib/pagination";
+import { type SearchParams, parsePage } from "@/lib/pagination";
 import { formatLatency, scopeText } from "@/lib/traffic";
+import { DrawerHead } from "../consumers/consumers";
 import { LlmCallDetail } from "../explore/request-panel";
 import { Pagination } from "../pagination/pagination";
 import { ErrorState } from "../states";
 import { CallTime } from "./when";
 import "../consumers/consumers.css";
-
-export type CallDrawer = { kind: "ok"; detail: AiCall } | { kind: "missing" } | { kind: "error" };
 
 /**
  * The Calls tab (ADR 0011, P5.3-P5.4): the window's LLM calls, latest first, narrowed by the
@@ -91,7 +89,7 @@ export function AiCallsView({
                   {calls.calls.map((c) => (
                     <tr key={c.id} className={`tr-row${q.call === c.id ? " is-open" : ""}`}>
                       <td>
-                        <Link href={aiHref(project, { ...q, call: c.id })} scroll={false} prefetch={false} aria-current={q.call === c.id ? "true" : undefined}>
+                        <Link className="tr-ep__link" href={aiHref(project, { ...q, call: c.id })} scroll={false} prefetch={false} aria-current={q.call === c.id ? "true" : undefined}>
                           <CallTime at={c.timestamp} />
                         </Link>
                       </td>
@@ -103,11 +101,11 @@ export function AiCallsView({
                       <td className={c.consumer_id ? undefined : "tr-muted"}>{c.consumer_id ? consumerLabel(c) : "–"}</td>
                       <td className="tr-num">
                         {c.usage_estimated ? "~" : ""}
-                        {formatTokens(c.usage.input + c.usage.cache_read + c.usage.cache_write_5m + c.usage.cache_write_1h + c.usage.audio_in + c.usage.image_in)}
+                        {formatTokens(inputTokens(c.usage))}
                       </td>
                       <td className="tr-num">
                         {c.usage_estimated ? "~" : ""}
-                        {formatTokens(c.usage.output + c.usage.reasoning + c.usage.audio_out)}
+                        {formatTokens(outputTokens(c.usage))}
                       </td>
                       <td className="tr-num">{formatLatency(c.duration_ms)}</td>
                       <td className={`tr-num${c.cost_nusd === null ? " tr-muted" : ""}`} title={costText(c)}>
@@ -119,7 +117,12 @@ export function AiCallsView({
               </table>
             </div>
           </div>
-          <Pagination pathname={projectHref(project, "ai")} params={params} total={calls.total} label="Calls pages" always className="tr-pg" />
+          {calls.total > pageableCalls(calls.total, parsePage(params).per) ? (
+            <p className="tr-fnote ai-more">
+              The pages reach the latest {formatCount(MAX_CALL_OFFSET + parsePage(params).per)} calls; narrow the time range or the filters for older ones.
+            </p>
+          ) : null}
+          <Pagination pathname={projectHref(project, "ai")} params={params} total={pageableCalls(calls.total, parsePage(params).per)} label="Calls pages" always className="tr-pg" />
         </section>
       )}
       {drawer ? <CallDrawerView project={project} q={q} drawer={drawer} /> : null}
@@ -133,9 +136,9 @@ function CallDrawerView({ project, q, drawer }: { project: string; q: AiQuery; d
   if (drawer.kind !== "ok") {
     return (
       <aside className="cs-drawer" aria-label="AI call">
-        <Head close={close}>
+        <DrawerHead close={close}>
           <span className="cs-drawer__title">AI call</span>
-        </Head>
+        </DrawerHead>
         <div className="cs-drawer__body">
           {drawer.kind === "missing" ? <p className="tr-fnote">This call is no longer kept.</p> : <ErrorState text="The call couldn’t be loaded just now." href={aiHref(project, q)} />}
         </div>
@@ -148,7 +151,7 @@ function CallDrawerView({ project, q, drawer }: { project: string; q: AiQuery; d
   const request = requestId ? `${exploreHrefFor(project, { ...scope, method: c.method, path: c.path })}&request=${encodeURIComponent(requestId)}` : "";
   return (
     <aside className="cs-drawer" aria-label="AI call">
-      <Head close={close}>
+      <DrawerHead close={close}>
         <span className="cs-drawer__who">
           <span className="cs-drawer__title">
             <code>{callModel(c)}</code>
@@ -157,7 +160,7 @@ function CallDrawerView({ project, q, drawer }: { project: string; q: AiQuery; d
             {c.provider} · <CallTime at={c.timestamp} />
           </span>
         </span>
-      </Head>
+      </DrawerHead>
       <div className="cs-drawer__body">
         <dl className="ai-made">
           <div>
@@ -196,18 +199,5 @@ function CallDrawerView({ project, q, drawer }: { project: string; q: AiQuery; d
         <LlmCallDetail call={c} />
       </div>
     </aside>
-  );
-}
-
-function Head({ close, children }: { close: string; children: ReactNode }) {
-  return (
-    <div className="cs-drawer__head">
-      {children}
-      <Link className="cs-drawer__close" href={close} scroll={false} prefetch={false} aria-label="Close">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-        </svg>
-      </Link>
-    </div>
   );
 }

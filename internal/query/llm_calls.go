@@ -22,7 +22,7 @@ import (
 // keep at most 500 per request, plus one overflow row per model).
 const maxRequestLlmCalls = 600
 
-type llmCallOut struct {
+type LLMCallOut struct {
 	Timestamp      time.Time `json:"timestamp" doc:"When the call started."`
 	AppID          string    `json:"app_id" format:"uuid" doc:"The app that made the call."`
 	SpanID         string    `json:"span_id" doc:"The outbound HTTP span of the call in the trace; empty when none was recorded."`
@@ -105,8 +105,8 @@ const afterResponseWindow = time.Hour
 // requestLlmCalls reads the LLM calls a request made, priced, oldest first,
 // each provider response once (a call reported twice is stored twice across
 // ingest replicas). truncated is true when there were more than the limit.
-func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llmScope) (calls []llmCallOut, truncated bool, err error) {
-	calls = []llmCallOut{}
+func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llmScope) (calls []LLMCallOut, truncated bool, err error) {
+	calls = []LLMCallOut{}
 	end := sc.At.Add(time.Duration(sc.ResponseTimeMs*float64(time.Millisecond)) + llmClockSlack)
 	rows, err := s.ch.Query(ctx, `
 		SELECT `+llmCallColumns+`
@@ -153,9 +153,9 @@ const llmCallColumns = `timestamp, app_id, span_id, response_id, attribution, pr
 	streaming, usage_estimated, after_response, duration_ms, ttft_ms, tool_calls, agent_name, conversation_id`
 
 // scanLlmCall reads one row of llmCallColumns (then extra) and prices it.
-func scanLlmCall(rows driver.Rows, cat *llmprice.Catalog, extra ...any) (llmCallOut, error) {
+func scanLlmCall(rows driver.Rows, cat *llmprice.Catalog, extra ...any) (LLMCallOut, error) {
 	var (
-		c                               llmCallOut
+		c                               LLMCallOut
 		app                             uuid.UUID
 		streaming, estimated, afterResp uint8
 		providerCost                    *uint64
@@ -195,7 +195,7 @@ func priceCatalog() *llmprice.Catalog {
 
 // priceCall is a call's cost: what a gateway reported, else the catalog's
 // price for its model, else unknown (nil, never 0).
-func priceCall(cat *llmprice.Catalog, c llmCallOut, providerCost *uint64) (*uint64, string) {
+func priceCall(cat *llmprice.Catalog, c LLMCallOut, providerCost *uint64) (*uint64, string) {
 	if providerCost != nil {
 		v := *providerCost
 		return &v, "provider"
@@ -236,7 +236,7 @@ func priceCall(cat *llmprice.Catalog, c llmCallOut, providerCost *uint64) (*uint
 // intervals clipped to the request's own [at, at+responseTimeMs]: parallel
 // calls count once, after-response calls and overflow rows (sums of many
 // calls, not one interval) not at all.
-func summarizeLlmCalls(calls []llmCallOut, at time.Time, responseTimeMs float64) llmCallsSummary {
+func summarizeLlmCalls(calls []LLMCallOut, at time.Time, responseTimeMs float64) llmCallsSummary {
 	sum := llmCallsSummary{Calls: len(calls)}
 	reqFrom := float64(at.UnixNano()) / 1e6
 	reqTo := reqFrom + responseTimeMs

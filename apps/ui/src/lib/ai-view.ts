@@ -2,7 +2,7 @@
 // and users that spent it (Overview), the calls one by one (Calls) and each model (Models). Pure
 // helpers (URL state, copy), unit-tested in ai-view.test.ts.
 import { parseConsumersQuery } from "./consumers";
-import type { AiCallRow, AiOverview, QueryRange } from "./identity";
+import type { AiCall, AiCallRow, AiOverview, QueryRange } from "./identity";
 import { projectHref } from "./routes";
 import { envParam } from "./scope-defaults";
 
@@ -66,6 +66,30 @@ export function parseAiQuery(params: SearchParams): AiQuery {
   };
 }
 
+/** The furthest offset `GET /ai/calls` pages to: older calls are reached by narrowing the filters. */
+export const MAX_CALL_OFFSET = 10_000;
+
+/** The Calls tab's filters as `GET /ai/calls` takes them (empty ones left out). */
+export function callsParams(q: AiQuery): Record<string, string | boolean> {
+  const out: Record<string, string | boolean> = {};
+  for (const k of CALL_FILTERS) {
+    const v = q[k];
+    if (v === true || (typeof v === "string" && v)) out[k] = v;
+  }
+  return out;
+}
+
+/** How many calls the pager offers: all of them, up to the page that starts at MAX_CALL_OFFSET. */
+export const pageableCalls = (total: number, per: number) => Math.min(total, MAX_CALL_OFFSET + per);
+
+/** The open call's drawer from its read: the call, gone (404) or unreadable (null); none when no call is open. */
+export type CallDrawer = { kind: "ok"; detail: AiCall } | { kind: "missing" } | { kind: "error" };
+export function drawerOf(open: string, read: AiCall | null | 404): CallDrawer | null {
+  if (!open) return null;
+  if (read === 404) return { kind: "missing" };
+  return read === null ? { kind: "error" } : { kind: "ok", detail: read };
+}
+
 /** The Calls tab's filters: what `GET /ai/calls` narrows by. */
 export const CALL_FILTERS = ["method", "path", "consumer", "provider", "model", "status", "attribution", "estimated"] as const;
 
@@ -109,9 +133,12 @@ export function filterChips(project: string, q: AiQuery): { key: string; label: 
   if (q.model) out.push(chip("model", `Model ${q.model}`));
   if (q.status) out.push(chip("status", q.status === "error" ? "Failed" : "Succeeded"));
   if (q.attribution) out.push(chip("attribution", ATTRIBUTION_LABEL[q.attribution]));
-  if (q.estimated) out.push(chip("estimated", "Estimated tokens"));
+  if (q.estimated) out.push(chip("estimated", ESTIMATED_LABEL));
   return out;
 }
+
+/** The estimated-usage filter, the same in the sidebar and on its chip. */
+export const ESTIMATED_LABEL = "Estimated tokens";
 
 export const ATTRIBUTION_LABEL: Record<Exclude<AiAttribution, "">, string> = {
   request: "In a request",

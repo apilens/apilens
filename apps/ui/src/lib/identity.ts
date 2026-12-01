@@ -1815,6 +1815,8 @@ export interface AiModels {
   from: string;
   to: string;
   models: AiModelRow[];
+  /** Models beyond the 100 listed. */
+  more: number;
 }
 
 /** `GET /ai/overview`: what the window's LLM calls cost, and the models, endpoints and consumers that spent it (ADR 0011). */

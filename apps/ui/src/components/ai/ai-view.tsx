@@ -1,7 +1,8 @@
 import type { AiQuery } from "@/lib/ai-view";
 import type { AiCalls, AiModels, AiOverview } from "@/lib/identity";
 import type { SearchParams } from "@/lib/pagination";
-import { type CallDrawer, AiCallsView } from "./ai-calls";
+import type { CallDrawer } from "@/lib/ai-view";
+import { AiCallsView } from "./ai-calls";
 import { AiModelsView } from "./ai-models";
 import { AiOverviewView } from "./ai-overview";
 import { AiTabs } from "./tabs";

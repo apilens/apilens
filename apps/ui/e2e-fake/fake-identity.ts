@@ -3672,7 +3672,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
     if (queryDown.has(slug)) return problem(res, 503, "unavailable");
     const window = { range: url.searchParams.get("range") ?? "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z" };
-    if (path === "/api/v1/ai/models") return send(res, 200, { ...window, models: aiModelsSeed.get(slug) ?? [] });
+    if (path === "/api/v1/ai/models") return send(res, 200, { ...window, models: aiModelsSeed.get(slug) ?? [], more: 0 });
     const rows = aiCallsSeed.get(slug) ?? [];
     if (path !== "/api/v1/ai/calls") {
       const id = decodeURIComponent(path.slice("/api/v1/ai/calls/".length));
@@ -3684,7 +3684,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const f = (k: string) => url.searchParams.get(k) ?? "";
     const matched = rows.filter(
       (r) =>
-        (!f("model") || r.response_model === f("model") || r.request_model === f("model")) &&
+        (!f("model") || (r.response_model || r.request_model) === f("model")) &&
         (!f("status") || r.status === f("status")) &&
         (!f("consumer") || r.consumer_id === f("consumer")) &&
         (!f("path") || r.path === f("path")) &&

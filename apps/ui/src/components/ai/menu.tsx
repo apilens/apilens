@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ATTRIBUTION_LABEL, type AiQuery, aiHref } from "@/lib/ai-view";
+import { ATTRIBUTION_LABEL, type AiQuery, CALL_FILTERS, ESTIMATED_LABEL, aiHref } from "@/lib/ai-view";
 import { Icon } from "../icons";
 import { SidePanel } from "../shell/side-panel";
 import { Item } from "../traffic/facet-item";
@@ -16,14 +16,15 @@ import "../traffic/traffic.css";
 export function AiMenu({ project, query: q, environments }: { project: string; query: AiQuery; environments: readonly string[] }) {
   const href = (patch: Partial<AiQuery>) => aiHref(project, { ...q, call: "", ...patch });
   const calls = q.tab === "calls";
-  const any = Boolean(q.env || (calls && (q.status || q.attribution || q.estimated)));
+  const any = Boolean(q.env || (calls && CALL_FILTERS.some((k) => q[k])));
+  const cleared = { env: "", method: "", path: "", consumer: "", provider: "", model: "", status: "", attribution: "", estimated: false } as const;
   const envs = q.env && !environments.includes(q.env) ? [...environments, q.env] : environments;
   return (
     <SidePanel
       title="AI"
       actions={
         any ? (
-          <Link className="exf-reset" href={href({ env: "", status: "", attribution: "", estimated: false })} scroll={false} prefetch={false}>
+          <Link className="exf-reset" href={href(cleared)} scroll={false} prefetch={false}>
             Reset
           </Link>
         ) : null
@@ -58,7 +59,7 @@ export function AiMenu({ project, query: q, environments }: { project: string; q
               </Section>
               <Section title="Tokens">
                 <ul className="exf-list tr-flist">
-                  <Item on={q.estimated} href={href({ estimated: !q.estimated })} only={href({ estimated: true })} label="Estimated only" />
+                  <Item on={q.estimated} href={href({ estimated: !q.estimated })} only={href({ estimated: true })} label={ESTIMATED_LABEL} />
                 </ul>
               </Section>
             </>

@@ -1,31 +1,18 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import type { CallDrawer } from "@/components/ai/ai-calls";
 import { type AiData, AiView } from "@/components/ai/ai-view";
 import { AiMenu } from "@/components/ai/menu";
 import { AppShell } from "@/components/app-shell";
-import { type AiQuery, aiHref, parseAiQuery } from "@/lib/ai-view";
-import { getContext, getSession } from "@/lib/auth/server";
+import { type AiQuery, MAX_CALL_OFFSET, aiHref, callsParams, drawerOf, parseAiQuery } from "@/lib/ai-view";
+import { getContext } from "@/lib/auth/server";
 import { CONSUMER_RANGES, DEFAULT_RANGE } from "@/lib/consumers";
-import { type CallOptions, identity, isApiError } from "@/lib/identity";
-import { type SearchParams, pageOffset, parsePage } from "@/lib/pagination";
+import { identity } from "@/lib/identity";
+import { type SearchParams, parsePage } from "@/lib/pagination";
 import { findProject } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
-import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
+import { read, readPage } from "@/lib/server-read";
 
 export const metadata: Metadata = { title: "AI" };
-
-/** One read as the signed-in user: the answer, `null` when the API could not answer, `404` when it says not found. */
-async function read<T>(next: string, fn: (o: CallOptions & { accessToken: string }) => Promise<T>): Promise<T | null | 404> {
-  const session = await getSession();
-  try {
-    return await session.call(fn);
-  } catch (err) {
-    if (isSessionExpired(err)) redirectToRefresh(next);
-    if (isApiError(err)) return err.code === "not_found" ? 404 : null;
-    throw err;
-  }
-}
 
 const answer = <T,>(v: T | null | 404): T | null => (v === null || v === 404 ? null : v);
 
@@ -36,22 +23,16 @@ async function load(project: string, q: AiQuery, params: SearchParams, next: str
   if (q.tab === "models") return { tab: "models", models: answer(await read(next, (o) => api.aiModels(project, scope, o))) };
   if (q.tab === "overview") return { tab: "overview", overview: answer(await read(next, (o) => api.aiOverview(project, scope, o))) };
   const page = parsePage(params);
-  const filters = {
-    ...(q.method ? { method: q.method } : {}),
-    ...(q.path ? { path: q.path } : {}),
-    ...(q.consumer ? { consumer: q.consumer } : {}),
-    ...(q.provider ? { provider: q.provider } : {}),
-    ...(q.model ? { model: q.model } : {}),
-    ...(q.status ? { status: q.status } : {}),
-    ...(q.attribution ? { attribution: q.attribution } : {}),
-    ...(q.estimated ? { estimated: true } : {}),
-  };
   const [calls, call] = await Promise.all([
-    read(next, (o) => api.aiCalls(project, { ...scope, ...filters, limit: page.per, offset: Math.min(pageOffset(page), 10_000) }, o)),
+    readPage(
+      page,
+      MAX_CALL_OFFSET,
+      (offset) => read(next, (o) => api.aiCalls(project, { ...scope, ...callsParams(q), limit: page.per, offset }, o)),
+      (l) => ({ rows: l.calls.length, total: l.total }),
+    ),
     q.call ? read(next, (o) => api.aiCall(project, q.call, o)) : Promise.resolve(null),
   ]);
-  const drawer: CallDrawer | null = !q.call ? null : call === 404 ? { kind: "missing" } : call === null ? { kind: "error" } : { kind: "ok", detail: call };
-  return { tab: "calls", calls: answer(calls), drawer };
+  return { tab: "calls", calls: answer(calls), drawer: drawerOf(q.call, call) };
 }
 
 // The AI view (ADR 0011, P5): what the project's LLM calls cost (Overview), the calls one by one

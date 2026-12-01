@@ -154,20 +154,18 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 		consumerWhere, consumerTable, aiConsumerCandidates)
 	consumerArgs := append(append([]any{}, windowArgs...), windowArgs...)
 
-	var (
-		dur, ttft []float64
-		g         errgroup.Group
-	)
+	var dur, ttft []float64
+	g, gctx := errgroup.WithContext(qctx)
 	models := map[string]*aiModelSpend{}
 	endpoints := map[string]*aiEndpointSpend{}
 	consumers := map[string]*aiConsumerSpend{}
 	g.Go(func() error {
-		err := s.ch.QueryRow(qctx, `SELECT sum(errors), quantilesTDigestMerge(0.5, 0.95, 0.99)(duration),
+		err := s.ch.QueryRow(gctx, `SELECT sum(errors), quantilesTDigestMerge(0.5, 0.95, 0.99)(duration),
 			quantilesTDigestIfMerge(0.5, 0.95, 0.99)(ttft) FROM `+rollup+` WHERE `+inWindow, windowArgs...).Scan(&b.Errors, &dur, &ttft)
 		return wrapErr("ai overview latency", err)
 	})
 	g.Go(func() error {
-		return wrapErr("ai overview models", s.llmSpendBy(qctx, rollup, false, []string{"provider", "model"}, inWindow, windowArgs, func(d []string, sp AISpend, failed uint64) {
+		return wrapErr("ai overview models", s.llmSpendBy(gctx, rollup, false, []string{"provider", "model"}, inWindow, windowArgs, func(d []string, sp AISpend, failed uint64) {
 			b.Totals.add(sp)
 			k := d[0] + "\x00" + d[1]
 			m := models[k]
@@ -180,7 +178,7 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 		}))
 	})
 	g.Go(func() error {
-		return wrapErr("ai overview endpoints", s.llmSpendBy(qctx, rollup, false, []string{"method", "path"}, inWindow, windowArgs, func(d []string, sp AISpend, _ uint64) {
+		return wrapErr("ai overview endpoints", s.llmSpendBy(gctx, rollup, false, []string{"method", "path"}, inWindow, windowArgs, func(d []string, sp AISpend, _ uint64) {
 			if d[1] == "" {
 				b.Unlinked.add(sp)
 				return
@@ -195,7 +193,7 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 		}))
 	})
 	g.Go(func() error {
-		return wrapErr("ai overview consumers", s.llmSpendBy(qctx, consumerTable, raw, []string{"consumer_id"}, consumerWhere, consumerArgs, func(d []string, sp AISpend, _ uint64) {
+		return wrapErr("ai overview consumers", s.llmSpendBy(gctx, consumerTable, raw, []string{"consumer_id"}, consumerWhere, consumerArgs, func(d []string, sp AISpend, _ uint64) {
 			c := consumers[d[0]]
 			if c == nil {
 				c = &aiConsumerSpend{ConsumerID: d[0]}
