@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  asExploreQuery,
+  pickedScope,
   EXPLORE_RANGES,
   fieldDef,
   isExtracted,
@@ -448,5 +450,23 @@ describe("extracted fields (body., response., query.)", () => {
     expect(parseCond("RELEASE:eq:v2.3.1")).toEqual({ field: "release", op: "eq", value: "v2.3.1" });
     expect(parseCond("commit:contains:abc")).toEqual({ field: "commit", op: "contains", value: "abc" });
     expect(parseCond("release:gt:1")).toBeNull();
+  });
+});
+
+describe("pickedScope", () => {
+  const presets = ["1h", "6h", "24h", "7d"];
+  const now = Date.parse("2026-12-01T12:00:00.750Z");
+  it("keeps a preset as a range", () => {
+    expect(pickedScope({ range: "7d" }, presets, now)).toEqual({ range: "7d" });
+  });
+  it("makes any other pick a window ending now, or at its end, in whole seconds", () => {
+    expect(pickedScope({ range: "10m" }, presets, now)).toEqual({ from: "2026-12-01T11:50:00Z", to: "2026-12-01T12:00:00Z" });
+    expect(pickedScope({ range: "24h", from: "2026-11-30T08:00:00Z", to: "2026-11-30T09:30:00Z" }, presets, now)).toEqual({
+      from: "2026-11-30T08:00:00Z",
+      to: "2026-11-30T09:30:00Z",
+    });
+  });
+  it("reads a page's range or window as Explore's query", () => {
+    expect(asExploreQuery({ range: "6h", from: "", to: "" })).toEqual({ range: "6h", from: undefined, to: undefined, conds: [] });
   });
 });

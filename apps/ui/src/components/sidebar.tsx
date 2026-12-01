@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { badgeText } from "@/lib/alerts";
 import { PROJECT_SETTINGS, type Section, VIEWS } from "@/lib/data";
 import type { User } from "@/lib/identity";
@@ -126,4 +126,47 @@ export function useOpenIncidents(project: string | undefined, view: string): num
     return () => ctrl.abort();
   }, [project, view]);
   return open;
+}
+
+const AI_KEY = "apilens.ai.present.";
+/** How long a remembered yes stands before the sidebar asks again. */
+const AI_RECHECK_MS = 5 * 60_000;
+
+/**
+ * Whether the project has an LLM call (ADR 0011), which offers the sidebar's AI view; read from
+ * `GET /api/projects/{slug}/ai-presence`. A yes is remembered for the tab (sessionStorage, with
+ * when it was heard) and shown before paint on later pages, so the item doesn't pop in on each
+ * one, and not asked again for five minutes. A no or a refusal forgets it; a network failure
+ * keeps what was known. False until it answers.
+ */
+export function useAiPresence(project: string | undefined): boolean {
+  const [present, setPresent] = useState(false);
+  useLayoutEffect(() => {
+    if (!project) return setPresent(false);
+    try {
+      setPresent(Number(sessionStorage.getItem(AI_KEY + project)) > 0);
+    } catch {
+      setPresent(false);
+    }
+  }, [project]);
+  useEffect(() => {
+    if (!project) return;
+    try {
+      if (Date.now() - Number(sessionStorage.getItem(AI_KEY + project) ?? 0) < AI_RECHECK_MS) return;
+    } catch {}
+    const ctrl = new AbortController();
+    fetch(`/api/projects/${encodeURIComponent(project)}/ai-presence`, { signal: ctrl.signal, cache: "no-store" })
+      .then((r) => r.json())
+      .then((b: { ok?: boolean; has_calls?: boolean }) => {
+        const yes = b?.ok === true && b.has_calls === true;
+        setPresent(yes);
+        try {
+          if (yes) sessionStorage.setItem(AI_KEY + project, String(Date.now()));
+          else sessionStorage.removeItem(AI_KEY + project);
+        } catch {}
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [project]);
+  return present;
 }

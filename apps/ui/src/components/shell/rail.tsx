@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { INCIDENTS_OPEN, badgeText } from "@/lib/alerts";
 import { PROJECT_SETTINGS, VIEWS } from "@/lib/data";
 import { sidebarHref } from "@/lib/nav-scope";
+import { type ViewData, viewOffered } from "@/lib/nav-sections";
 import { ORG_NAV, type OrgNavItem, orgHref, orgNavActive } from "@/lib/routes";
 import type { ContextOrg, ContextProject } from "@/lib/scope";
 import { Icon } from "../icons";
@@ -59,6 +60,7 @@ export function Rail({
   view,
   orgSection = null,
   openIncidents,
+  data,
   mode,
   onMode,
   drawer,
@@ -68,6 +70,8 @@ export function Rail({
   view: string;
   orgSection?: string | null;
   openIncidents: number;
+  /** What the project has, for the views offered only once their data exists (viewOffered). */
+  data: ViewData;
   mode: RailMode;
   onMode: (m: RailMode) => void;
   drawer: boolean;
@@ -100,7 +104,7 @@ export function Rail({
 
   const group = (section: string) =>
     project
-      ? VIEWS.filter((v) => v.section === section).map((v) => item(project, v.slug, v.label, v.slug as RailIconName, v.slug === "incidents" && open ? open : undefined))
+      ? VIEWS.filter((v) => v.section === section && viewOffered(v.slug, data, view)).map((v) => item(project, v.slug, v.label, v.slug as RailIconName, v.slug === "incidents" && open ? open : undefined))
       : null;
 
   const orgOn = orgSection === null ? null : orgNavActive(orgSection);

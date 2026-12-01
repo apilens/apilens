@@ -45,6 +45,8 @@ export const VIEWS = [
   { slug: "errors", label: "Errors", section: "Monitor" },
   { slug: "performance", label: "Performance", section: "Monitor" },
   { slug: "consumers", label: "Consumers", section: "Monitor" },
+  // Offered once the project has an LLM call (useAiPresence); ADR 0011.
+  { slug: "ai", label: "AI", section: "Monitor" },
   { slug: "apps", label: "Apps", section: "Catalog" },
   { slug: "deploys", label: "Deploys", section: "Catalog" },
   { slug: "access", label: "Access", section: "Configure" },

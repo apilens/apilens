@@ -1,0 +1,24 @@
+/* The AI view (ADR 0011): Traffic's strip and edge-to-edge tables, but several tables stacked, so
+   the page scrolls as a whole (Traffic's single table fills the window and scrolls on its own). */
+.page.tr.ai { overflow-y: auto; }
+.page.tr.ai > :first-child { margin-top: 16px; }
+.ai > .tr-sec--table { flex: none; margin-bottom: 24px; }
+.ai .tr-sec--table .tr-sec__head { margin: 0; padding: 12px 16px; }
+.ai .tr-sec--table .tr-empty { padding: 0 16px 16px; }
+.ai .tr-strip { margin-bottom: var(--space-3); }
+.ai-note { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.ai-share { color: var(--ink-muted); }
+.ai-aside { margin-left: 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ai-unpriced { display: block; font-size: 11px; line-height: 14px; color: var(--ink-muted); }
+/* On a phone the tables stay tables (Traffic's turn rows into label-less stacks) and scroll
+   sideways inside their own box, so the page itself never scrolls sideways. */
+@media (max-width: 767px) {
+  .ai .tr-scroll { overflow-x: auto; }
+  .ai .ai-table { display: table; width: max-content; min-width: 100%; }
+  .ai .ai-table thead { display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  .ai .ai-table tbody { display: table-row-group; }
+  .ai .ai-table tr { display: table-row; }
+  .ai .ai-table th, .ai .ai-table td, .ai .ai-table td.tr-num { display: table-cell; height: 30px; padding: 0 8px; white-space: nowrap; }
+  .ai .ai-table td.tr-num, .ai .ai-table th.tr-num { text-align: right; }
+  .ai .ai-table th:first-child, .ai .ai-table td:first-child { padding-left: 16px; }
+}

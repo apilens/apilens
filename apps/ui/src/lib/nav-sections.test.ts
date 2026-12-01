@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { VIEWS } from "./data";
-import { navGroups, viewLabel } from "./nav-sections";
+import { navGroups, viewLabel, viewOffered } from "./nav-sections";
 
 describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
-      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Consumers"]],
+      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Consumers", "AI"]],
       ["Catalog", ["Apps", "Deploys"]],
       ["Configure", ["Access"]],
     ]);
@@ -31,5 +31,14 @@ describe("viewLabel", () => {
 
   it("is empty for an unknown page", () => {
     expect(viewLabel("nope", project)).toBe("");
+  });
+});
+
+describe("viewOffered", () => {
+  it("offers AI only once the project has an LLM call, or while it is open", () => {
+    expect(viewOffered("ai", { ai: false }, "traffic")).toBe(false);
+    expect(viewOffered("ai", { ai: true }, "traffic")).toBe(true);
+    expect(viewOffered("ai", { ai: false }, "ai")).toBe(true);
+    expect(viewOffered("traffic", { ai: false }, "consumers")).toBe(true);
   });
 });
