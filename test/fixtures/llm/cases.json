@@ -1,0 +1,243 @@
+{
+  "about": "Golden LLM-call normalisation cases shared by every SDK (ADR 0011). Each case is one provider request and response, built from the providers' documented shapes, and the record the SDK must produce. Token buckets never overlap: input excludes cache reads and writes, output excludes reasoning. 'expect' lists only the fields a case pins; usage buckets not listed must be 0.",
+  "cases": [
+    {
+      "name": "openai chat, cached prompt and reasoning",
+      "host": "api.openai.com",
+      "path": "/v1/chat/completions",
+      "request": {"model": "o4-mini", "messages": [{"role": "user", "content": "hi"}]},
+      "status": 200,
+      "content_type": "application/json",
+      "body": {
+        "id": "chatcmpl-AbC1", "object": "chat.completion", "model": "o4-mini-2025-04-16", "service_tier": "default",
+        "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {"role": "assistant", "content": null,
+          "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "lookup_order", "arguments": "{}"}}]}}],
+        "usage": {"prompt_tokens": 1200, "completion_tokens": 300, "total_tokens": 1500,
+          "prompt_tokens_details": {"cached_tokens": 1000, "audio_tokens": 0},
+          "completion_tokens_details": {"reasoning_tokens": 100, "audio_tokens": 0}}
+      },
+      "expect": {
+        "provider": "openai", "operation": "chat", "request_model": "o4-mini", "response_model": "o4-mini-2025-04-16",
+        "response_id": "chatcmpl-AbC1", "finish_reason": "tool_calls", "tool_calls": ["lookup_order"], "service_tier": "default",
+        "usage": {"input": 200, "cache_read": 1000, "output": 200, "reasoning": 100},
+        "streaming": false, "usage_estimated": false, "status": "ok"
+      }
+    },
+    {
+      "name": "openai chat stream with include_usage",
+      "host": "api.openai.com",
+      "path": "/v1/chat/completions",
+      "request": {"model": "gpt-4o", "stream": true, "stream_options": {"include_usage": true}, "messages": []},
+      "status": 200,
+      "content_type": "text/event-stream",
+      "sse": [
+        "data: {\"id\":\"chatcmpl-S1\",\"model\":\"gpt-4o-2024-08-06\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}",
+        "data: {\"id\":\"chatcmpl-S1\",\"model\":\"gpt-4o-2024-08-06\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"}}]}",
+        "data: {\"id\":\"chatcmpl-S1\",\"model\":\"gpt-4o-2024-08-06\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}",
+        "data: {\"id\":\"chatcmpl-S1\",\"model\":\"gpt-4o-2024-08-06\",\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":5,\"total_tokens\":25,\"prompt_tokens_details\":{\"cached_tokens\":0}}}",
+        "data: [DONE]"
+      ],
+      "expect": {
+        "provider": "openai", "response_model": "gpt-4o-2024-08-06", "response_id": "chatcmpl-S1", "finish_reason": "stop",
+        "usage": {"input": 20, "output": 5}, "streaming": true, "usage_estimated": false, "has_ttft": true
+      }
+    },
+    {
+      "name": "openai chat stream without usage is estimated",
+      "host": "api.openai.com",
+      "path": "/v1/chat/completions",
+      "request": {"model": "gpt-4o", "stream": true, "messages": [{"role": "user", "content": "0123456789012345678901234567890123456789"}]},
+      "status": 200,
+      "content_type": "text/event-stream",
+      "sse": [
+        "data: {\"id\":\"chatcmpl-S2\",\"model\":\"gpt-4o-2024-08-06\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"abcdefghijklmnop\"}}]}",
+        "data: {\"id\":\"chatcmpl-S2\",\"model\":\"gpt-4o-2024-08-06\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}",
+        "data: [DONE]"
+      ],
+      "expect": {
+        "response_id": "chatcmpl-S2", "finish_reason": "stop", "streaming": true, "usage_estimated": true,
+        "usage_min": {"input": 1, "output": 4}
+      }
+    },
+    {
+      "name": "openai responses with web search and a function call",
+      "host": "api.openai.com",
+      "path": "/v1/responses",
+      "request": {"model": "gpt-4.1", "input": "find it"},
+      "status": 200,
+      "content_type": "application/json",
+      "body": {
+        "id": "resp_123", "object": "response", "status": "completed", "model": "gpt-4.1-2025-04-14",
+        "output": [{"type": "web_search_call", "id": "ws_1", "status": "completed"}, {"type": "web_search_call", "id": "ws_2", "status": "completed"},
+          {"type": "function_call", "name": "get_weather", "arguments": "{}", "call_id": "c1"}],
+        "usage": {"input_tokens": 500, "input_tokens_details": {"cached_tokens": 100}, "output_tokens": 50,
+          "output_tokens_details": {"reasoning_tokens": 20}, "total_tokens": 550}
+      },
+      "expect": {
+        "operation": "responses", "response_id": "resp_123", "response_model": "gpt-4.1-2025-04-14", "finish_reason": "completed",
+        "tool_calls": ["get_weather"], "units": 2, "unit_kind": "web_search_call",
+        "usage": {"input": 400, "cache_read": 100, "output": 30, "reasoning": 20}
+      }
+    },
+    {
+      "name": "openai responses stream",
+      "host": "api.openai.com",
+      "path": "/v1/responses",
+      "request": {"model": "gpt-4.1", "stream": true, "input": "x"},
+      "status": 200,
+      "content_type": "text/event-stream",
+      "sse": [
+        "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_S\",\"model\":\"gpt-4.1-2025-04-14\",\"status\":\"in_progress\"}}",
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}",
+        "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_S\",\"model\":\"gpt-4.1-2025-04-14\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":12,\"output_tokens\":3,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}}}}"
+      ],
+      "expect": {"response_id": "resp_S", "finish_reason": "completed", "usage": {"input": 12, "output": 3}, "streaming": true, "has_ttft": true}
+    },
+    {
+      "name": "openai embeddings",
+      "host": "api.openai.com",
+      "path": "/v1/embeddings",
+      "request": {"model": "text-embedding-3-small", "input": ["a", "b"]},
+      "status": 200,
+      "content_type": "application/json",
+      "body": {"object": "list", "model": "text-embedding-3-small", "data": [], "usage": {"prompt_tokens": 8, "total_tokens": 8}},
+      "expect": {"operation": "embeddings", "response_model": "text-embedding-3-small", "usage": {"input": 8}}
+    },
+    {
+      "name": "anthropic message with cache writes, web search and a tool",
+      "host": "api.anthropic.com",
+      "path": "/v1/messages",
+      "request": {"model": "claude-sonnet-4-5", "max_tokens": 1024, "messages": []},
+      "status": 200,
+      "content_type": "application/json",
+      "body": {
+        "id": "msg_01XF", "type": "message", "role": "assistant", "model": "claude-sonnet-4-5-20250929", "stop_reason": "tool_use",
+        "content": [{"type": "text", "text": "Checking"}, {"type": "tool_use", "id": "toolu_1", "name": "get_stock", "input": {}}],
+        "usage": {"input_tokens": 50, "cache_creation_input_tokens": 400, "cache_read_input_tokens": 2000,
+          "cache_creation": {"ephemeral_5m_input_tokens": 100, "ephemeral_1h_input_tokens": 300},
+          "output_tokens": 400, "server_tool_use": {"web_search_requests": 1}, "service_tier": "standard"}
+      },
+      "expect": {
+        "provider": "anthropic", "response_model": "claude-sonnet-4-5-20250929", "response_id": "msg_01XF", "finish_reason": "tool_use",
+        "tool_calls": ["get_stock"], "units": 1, "unit_kind": "web_search_call", "service_tier": "standard",
+        "usage": {"input": 50, "cache_read": 2000, "cache_write_5m": 100, "cache_write_1h": 300, "output": 400}
+      }
+    },
+    {
+      "name": "anthropic stream",
+      "host": "api.anthropic.com",
+      "path": "/v1/messages",
+      "request": {"model": "claude-haiku-4-5", "stream": true, "max_tokens": 10, "messages": []},
+      "status": 200,
+      "content_type": "text/event-stream",
+      "sse": [
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_S\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-4-5-20251001\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":25,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":10,\"output_tokens\":1}}}",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}",
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":15}}",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}"
+      ],
+      "expect": {
+        "response_id": "msg_S", "response_model": "claude-haiku-4-5-20251001", "finish_reason": "end_turn",
+        "usage": {"input": 25, "cache_read": 10, "output": 15}, "streaming": true, "usage_estimated": false, "has_ttft": true
+      }
+    },
+    {
+      "name": "gemini generateContent with cache and thinking",
+      "host": "generativelanguage.googleapis.com",
+      "path": "/v1beta/models/gemini-2.5-pro:generateContent",
+      "request": {"contents": [{"role": "user", "parts": [{"text": "hi"}]}]},
+      "status": 200,
+      "content_type": "application/json",
+      "body": {
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "Hello"}, {"functionCall": {"name": "search_docs", "args": {}}}]}, "finishReason": "STOP"}],
+        "usageMetadata": {"promptTokenCount": 1000, "cachedContentTokenCount": 400, "candidatesTokenCount": 200, "thoughtsTokenCount": 50, "totalTokenCount": 1250},
+        "modelVersion": "gemini-2.5-pro", "responseId": "gem-1"
+      },
+      "expect": {
+        "provider": "gemini", "operation": "generate_content", "request_model": "gemini-2.5-pro", "response_id": "gem-1",
+        "finish_reason": "STOP", "tool_calls": ["search_docs"], "usage": {"input": 600, "cache_read": 400, "output": 200, "reasoning": 50}
+      }
+    },
+    {
+      "name": "gemini streamGenerateContent sse",
+      "host": "generativelanguage.googleapis.com",
+      "path": "/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+      "request": {"contents": []},
+      "status": 200,
+      "content_type": "text/event-stream",
+      "sse": [
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hel\"}],\"role\":\"model\"}}],\"usageMetadata\":{\"promptTokenCount\":9,\"candidatesTokenCount\":1},\"modelVersion\":\"gemini-2.5-flash\",\"responseId\":\"gem-S\"}",
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"lo\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":9,\"candidatesTokenCount\":2,\"totalTokenCount\":11},\"modelVersion\":\"gemini-2.5-flash\",\"responseId\":\"gem-S\"}"
+      ],
+      "expect": {"request_model": "gemini-2.5-flash", "response_id": "gem-S", "finish_reason": "STOP", "usage": {"input": 9, "output": 2}, "streaming": true, "has_ttft": true}
+    },
+    {
+      "name": "openrouter reports its cost",
+      "host": "openrouter.ai",
+      "path": "/api/v1/chat/completions",
+      "request": {"model": "anthropic/claude-sonnet-4.5", "messages": []},
+      "status": 200,
+      "content_type": "application/json",
+      "body": {"id": "gen-1", "model": "anthropic/claude-sonnet-4.5", "choices": [{"finish_reason": "stop", "message": {"content": "ok"}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12, "cost": 0.000123}},
+      "expect": {"provider": "openrouter", "response_model": "anthropic/claude-sonnet-4.5", "provider_cost_usd": 0.000123, "usage": {"input": 10, "output": 2}}
+    },
+    {
+      "name": "azure deployment names the model",
+      "host": "acme.openai.azure.com",
+      "path": "/openai/deployments/prod-gpt4o/chat/completions",
+      "request": {"messages": []},
+      "status": 200,
+      "content_type": "application/json",
+      "body": {"id": "chatcmpl-Z", "model": "gpt-4o-2024-11-20", "choices": [{"finish_reason": "stop", "message": {"content": "ok"}}],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 1, "total_tokens": 8}},
+      "expect": {"provider": "azure", "request_model": "prod-gpt4o", "response_model": "gpt-4o-2024-11-20", "usage": {"input": 7, "output": 1}}
+    },
+    {
+      "name": "ollama chat ndjson stream",
+      "host": "localhost:11434",
+      "path": "/api/chat",
+      "request": {"model": "llama3.2", "messages": []},
+      "status": 200,
+      "content_type": "application/x-ndjson",
+      "ndjson": [
+        "{\"model\":\"llama3.2\",\"message\":{\"role\":\"assistant\",\"content\":\"Hi\"},\"done\":false}",
+        "{\"model\":\"llama3.2\",\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":26,\"eval_count\":12}"
+      ],
+      "expect": {"provider": "ollama", "response_model": "llama3.2", "finish_reason": "stop", "usage": {"input": 26, "output": 12}, "streaming": true, "has_ttft": true}
+    },
+    {
+      "name": "cohere v2 chat",
+      "host": "api.cohere.com",
+      "path": "/v2/chat",
+      "request": {"model": "command-r-plus", "messages": []},
+      "status": 200,
+      "content_type": "application/json",
+      "body": {"id": "co-1", "finish_reason": "COMPLETE", "message": {"role": "assistant", "content": []},
+        "usage": {"billed_units": {"input_tokens": 30, "output_tokens": 9}, "tokens": {"input_tokens": 100, "output_tokens": 9}}},
+      "expect": {"provider": "cohere", "response_id": "co-1", "finish_reason": "COMPLETE", "usage": {"input": 30, "output": 9}}
+    },
+    {
+      "name": "rate limited",
+      "host": "api.openai.com",
+      "path": "/v1/chat/completions",
+      "request": {"model": "gpt-4o", "messages": []},
+      "status": 429,
+      "content_type": "application/json",
+      "body": {"error": {"message": "Rate limit reached", "type": "requests", "code": "rate_limit_exceeded"}},
+      "expect": {"status": "error", "error_type": "requests", "usage": {}}
+    },
+    {
+      "name": "anthropic overloaded",
+      "host": "api.anthropic.com",
+      "path": "/v1/messages",
+      "request": {"model": "claude-sonnet-4-5", "messages": []},
+      "status": 529,
+      "content_type": "application/json",
+      "body": {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}},
+      "expect": {"status": "error", "error_type": "overloaded_error", "usage": {}}
+    }
+  ]
+}

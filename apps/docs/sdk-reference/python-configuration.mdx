@@ -51,10 +51,13 @@ client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
 | `capture_resources` | `True` | Sample runtime resources (process CPU and memory, container cgroup CPU/memory/limits, GC, DB pools, the container's top processes) on a daemon thread and send them in each heartbeat's `resources` block. Env `APILENS_CAPTURE_RESOURCES`. The remote policy can only narrow it. See [Runtime resources](#runtime-resources). |
 | `resources_interval` | `15.0` | Seconds between resource samples (minimum 15). A remote `min_interval_s` can lengthen it, never shorten it. Env `APILENS_RESOURCES_INTERVAL`. |
 | `capture_process_list` | `True` | Include the top 20 processes of the SDK's own container by RSS (`pid`, `ppid`, `comm`, CPU, RSS; never command lines or environments), every 60 s, Linux only. Env `APILENS_CAPTURE_PROCESS_LIST`. |
+| `capture_llm_calls` | `True` | Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) with their tokens, model, latency and the endpoint and consumer that made them. Never sampled; prompts and completions are never read. Env `APILENS_CAPTURE_LLM_CALLS`. |
+| `llm_hosts` | `None` | Extra hosts to read as LLM calls, e.g. `{"llm-gateway.internal:4000": "litellm"}` for a gateway or a self-hosted model server. |
+| `inject_stream_usage` | `False` | Ask OpenAI-compatible streamed chat calls for their usage chunk (`stream_options.include_usage`) so their tokens are exact, not estimated. Off by default: the extra final chunk has no `choices`. Env `APILENS_INJECT_STREAM_USAGE`. |
 | `release` / `commit` | `""` | Deploy correlation stamped on every record. Empty auto-detects from `APILENS_RELEASE` / `APILENS_COMMIT` (also `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`). |
 | `on_stats` | `None` | `(ClientStats) -> None`, called on the flush thread every `flush_interval` with a stats snapshot (e.g. to export to Prometheus). Exceptions are ignored. |
 | `user_agent` | `"apilenss/<version>"` | `User-Agent` header the SDK sends to ingest. |
-| `ingest_path` / `spans_path` / `logs_path` | `"/requests"` / `"/traces"` / `"/logs"` | Endpoint paths, relative to `base_url`. |
+| `ingest_path` / `spans_path` / `logs_path` / `llm_calls_path` | `"/requests"` / `"/traces"` / `"/logs"` / `"/llm-calls"` | Endpoint paths, relative to `base_url`. |
 | `metadata_path` / `heartbeat_path` | `"/metadata"` / `"/heartbeat"` | Metadata and heartbeat endpoint paths, relative to `base_url`. |
 
 ## Middleware options (capture)
@@ -144,6 +147,8 @@ parsed values as a dict.
 | `APILENS_CAPTURE_RESOURCES` | `capture_resources` | bool | `true` |
 | `APILENS_RESOURCES_INTERVAL` | `resources_interval` | float (seconds, minimum 15) | `15.0` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `capture_process_list` | bool | `true` |
+| `APILENS_CAPTURE_LLM_CALLS` | `capture_llm_calls` | bool | `true` |
+| `APILENS_INJECT_STREAM_USAGE` | `inject_stream_usage` | bool | `false` |
 
 `APILENS_EXCLUDE_PATHS` / `APILENS_EXCLUDE_USER_AGENTS` add to the patterns
 passed in code. `APILENS_CAPTURE_SPANS=false`, `APILENS_CAPTURE_IP=false` and

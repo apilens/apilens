@@ -1984,7 +1984,7 @@ export interface IngestDay extends IngestCounts {
 
 /** Records of one signal the app's SDKs dropped for one reason, as their heartbeats reported them (#927). */
 export interface SdkDroppedRecords {
-  signal: "requests" | "spans" | "logs";
+  signal: "requests" | "spans" | "logs" | "llm_calls";
   /** As the SDKs name it: `queue_full`, `retries_exhausted`, ... */
   reason: string;
   records: number;

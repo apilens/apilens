@@ -67,7 +67,8 @@
               "sdk-reference/delivery",
               "sdk-reference/tracing",
               "sdk-reference/exceptions",
-              "sdk-reference/runtime-resources"
+              "sdk-reference/runtime-resources",
+              "sdk-reference/llm-calls"
             ]
           },
           {

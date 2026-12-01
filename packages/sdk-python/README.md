@@ -32,6 +32,7 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 - [Consumer attribution](#consumer-attribution)
 - [Request attributes](#request-attributes)
 - [Distributed tracing](#distributed-tracing)
+- [AI calls](#ai-calls)
 - [Configuration reference](#configuration-reference)
 - [Manual capture](#manual-capture)
 - [Reliability & performance](#reliability--performance)
@@ -506,6 +507,35 @@ export APILENS_CAPTURE_SPANS=false
 
 ---
 
+## AI calls
+
+Calls your app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini,
+Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) are captured with their
+model, tokens, latency and the **endpoint and consumer of the request that made
+them**. They are read on the HTTP client (`httpx`, `httpx2`, `requests`) and on
+`boto3` for Bedrock, so the OpenAI and Anthropic SDKs, LiteLLM, LangChain,
+LlamaIndex and other frameworks built on them are covered with no code.
+Prompts and completions are never read, and calls are never sampled.
+
+The framework integrations turn it on. Outside a web request:
+
+```python
+import apilens
+
+apilens.instrument_llm_calls(client, app_id="worker")
+
+with apilens.job("nightly_digest"):      # attribute the calls to a background job
+    summarise_everything()
+
+apilens.set_conversation("chat-123")     # group a chat session or agent run
+```
+
+A consumer set after the call still counts; calls in a request's thread pool
+or background tasks stay with the request, and Celery tasks carry the
+consumer of the request that enqueued them. Turn it off with
+`capture_llm_calls=False` (env `APILENS_CAPTURE_LLM_CALLS=false`). Details:
+[AI calls](https://apilens.ai/docs/sdk-reference/llm-calls).
+
 ## Configuration reference
 
 ### `ApiLensConfig`
@@ -540,12 +570,15 @@ Passed to `ApiLensClient(ApiLensConfig(...))`, or expressed as keyword arguments
 | `capture_resources` | `True` | Sample runtime resources (process CPU and memory, container cgroup CPU/memory/limits, GC, DB pools, the container's top processes) on a daemon thread and send them in each heartbeat's `resources` block. Env `APILENS_CAPTURE_RESOURCES`. The remote policy can only narrow it. See [Runtime resources](#runtime-resources). |
 | `resources_interval` | `15.0` | Seconds between resource samples (minimum 15). A remote `min_interval_s` can lengthen it, never shorten it. Env `APILENS_RESOURCES_INTERVAL`. |
 | `capture_process_list` | `True` | Include the top 20 processes of the SDK's own container by RSS (`pid`, `ppid`, `comm`, CPU, RSS; never command lines or environments), every 60 s, Linux only. Env `APILENS_CAPTURE_PROCESS_LIST`. |
+| `capture_llm_calls` | `True` | Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) with their tokens, model, latency and the endpoint and consumer that made them. Never sampled; prompts and completions are never read. Env `APILENS_CAPTURE_LLM_CALLS`. |
+| `llm_hosts` | `None` | Extra hosts to read as LLM calls, e.g. `{"llm-gateway.internal:4000": "litellm"}` for a gateway or a self-hosted model server. |
+| `inject_stream_usage` | `False` | Ask OpenAI-compatible streamed chat calls for their usage chunk (`stream_options.include_usage`) so their tokens are exact, not estimated. Off by default: the extra final chunk has no `choices`. Env `APILENS_INJECT_STREAM_USAGE`. |
 | `on_stats` | `None` | `(ClientStats) -> None`, called on the flush thread every `flush_interval` with a stats snapshot, e.g. to export to Prometheus or StatsD. Exceptions are logged at DEBUG and ignored. See [SDK health & stats](#sdk-health--stats). |
 | `retry_backoff_base` / `retry_backoff_max` | `0.25` / `5.0` | Base and ceiling, in seconds, of the exponential retry backoff. |
 | `mask_log_record` | `None` | `(LogRecord) -> LogRecord \| None` applied to every log record (auto error-trace logs) before it is queued: edit and return it, or return `None` to drop it. Built-in `key=value` masking runs afterwards; a callback that raises drops the record. |
 | `release` / `commit` | `""` | Deploy correlation stamped on every record. Empty auto-detects from `APILENS_RELEASE` / `APILENS_COMMIT` (also `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`). |
 | `user_agent` | `"apilenss/<version>"` | `User-Agent` header the SDK sends to ingest. |
-| `ingest_path` / `spans_path` / `logs_path` | `"/requests"` / `"/traces"` / `"/logs"` | Endpoint paths, relative to `base_url`. |
+| `ingest_path` / `spans_path` / `logs_path` / `llm_calls_path` | `"/requests"` / `"/traces"` / `"/logs"` / `"/llm-calls"` | Endpoint paths, relative to `base_url`. |
 | `metadata_path` / `heartbeat_path` | `"/metadata"` / `"/heartbeat"` | Metadata and heartbeat endpoint paths, relative to `base_url`. |
 
 ### Capture profiles
@@ -795,6 +828,8 @@ parsed values as a dict.
 | `APILENS_CAPTURE_RESOURCES` | `capture_resources` | bool | `true` |
 | `APILENS_RESOURCES_INTERVAL` | `resources_interval` | float (seconds, minimum 15) | `15.0` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `capture_process_list` | bool | `true` |
+| `APILENS_CAPTURE_LLM_CALLS` | `capture_llm_calls` | bool | `true` |
+| `APILENS_INJECT_STREAM_USAGE` | `inject_stream_usage` | bool | `false` |
 
 `APILENS_EXCLUDE_PATHS` / `APILENS_EXCLUDE_USER_AGENTS` add to the patterns
 passed in code. `APILENS_CAPTURE_SPANS=false`, `APILENS_CAPTURE_IP=false` and

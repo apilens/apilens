@@ -61,6 +61,8 @@ from ._validation import (
     parse_validation_errors,
 )
 from .client import ApiLensClient
+from .llm import instrument_llm_calls
+from .llm import stamp_request as stamp_llm_calls
 from .spans import (
     configure_spans,
     env_spans_enabled,
@@ -71,6 +73,7 @@ from .spans import (
     release_child_spans,
 )
 from .trace import (
+    mark_response_sent,
     begin_request_trace,
     end_request_trace,
     reset_detail_sampled,
@@ -641,6 +644,9 @@ class ApiLensASGIMiddleware:
                 service_name=service_name or app_id,
                 instrument_db=self.capture_db_spans,
             )
+        # Calls to LLM providers are captured with their tokens and cost
+        # (``capture_llm_calls`` on the client config, default on).
+        instrument_llm_calls(client, app_id=app_id, environment=environment)
         # ERROR records the app logs (``logger.exception``) become logs on the
         # current trace via a root-logger handler; "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
@@ -857,6 +863,8 @@ class ApiLensASGIMiddleware:
                     response_payload_chunks.append(part)
                     response_payload_len += len(part)
             await send(message)
+            if msg_type == "http.response.body" and not message.get("more_body", False):
+                mark_response_sent()
 
         captured_exc: BaseException | None = None
         handled_exc, handled_token = _begin_handled_exceptions()
@@ -1121,6 +1129,9 @@ class ApiLensWSGIMiddleware:
                 service_name=service_name or app_id,
                 instrument_db=self.capture_db_spans,
             )
+        # Calls to LLM providers are captured with their tokens and cost
+        # (``capture_llm_calls`` on the client config, default on).
+        instrument_llm_calls(client, app_id=app_id, environment=environment)
         # ERROR records the app logs (``logger.exception``) become logs on the
         # current trace via a root-logger handler; "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
@@ -1306,6 +1317,18 @@ class ApiLensWSGIMiddleware:
                 if resolved is not None:
                     consumer = normalize_consumer(resolved)
             _apply_consumer(ctx, consumer)
+            # Endpoint and consumer are final here, and the trace ends before
+            # the request is captured below: send its LLM calls now.
+            stamp_llm_calls(
+                self.client,
+                method=ctx.method,
+                path=ctx.path,
+                app_id=ctx.app_id,
+                environment=self.environment,
+                consumer_id=ctx.consumer_id,
+                consumer_name=ctx.consumer_name,
+                consumer_group=ctx.consumer_group,
+            )
             attributes = current_request_attributes()
             ctx.attributes = attributes
             request_info = RequestInfo(

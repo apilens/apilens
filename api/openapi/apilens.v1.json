@@ -12759,7 +12759,8 @@
             "enum": [
               "requests",
               "spans",
-              "logs"
+              "logs",
+              "llm_calls"
             ],
             "type": "string"
           }
