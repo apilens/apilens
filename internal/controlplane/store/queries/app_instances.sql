@@ -45,3 +45,13 @@ FROM app_instances
 WHERE app_id = @app_id
 ORDER BY last_seen_at DESC, environment, instance_id
 LIMIT @max_rows;
+
+-- name: ListProjectAppHeartbeats :many
+-- The last heartbeat of every app of a project per environment and SDK
+-- version, for the Apps overview: one read for all the apps.
+SELECT app_id, environment, sdk_name, sdk_version, max(last_seen_at)::timestamptz AS last_seen_at,
+       count(*)::int AS instances
+FROM app_instances
+WHERE project_id = @project_id
+GROUP BY app_id, environment, sdk_name, sdk_version
+ORDER BY app_id, environment, sdk_name, sdk_version;

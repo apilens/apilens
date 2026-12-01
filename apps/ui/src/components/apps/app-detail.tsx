@@ -14,7 +14,6 @@ import {
   appHealth,
   appHref,
   appIsEmpty,
-  appsHref,
   formatLastSeen,
   instanceRelease,
   instanceSdk,
@@ -62,11 +61,6 @@ export function AppDetailView({ project, projectName, slug, app, status, summary
   return (
     <div className="page ap ap-detail">
       <header className="pagehead">
-        <p className="cp-h">
-          <a className="cp-link" href={appsHref(project)}>
-            Apps
-          </a>
-        </p>
         <h1 className="cp-lede">{title}</h1>
         {app && app.slug !== app.name ? <code className="ap-slug">{app.slug}</code> : null}
         {app ? <AppFacts status={status} summary={summary} now={now} /> : null}

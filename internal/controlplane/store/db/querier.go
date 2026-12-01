@@ -324,6 +324,9 @@ type Querier interface {
 	// unless set to false.
 	ListProjectAdminRecipients(ctx context.Context, projectID uuid.UUID) ([]ListProjectAdminRecipientsRow, error)
 	ListProjectAppAliases(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppAliasesRow, error)
+	// The last heartbeat of every app of a project per environment and SDK
+	// version, for the Apps overview: one read for all the apps.
+	ListProjectAppHeartbeats(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppHeartbeatsRow, error)
 	// The active apps of a project with an app-wide Apdex threshold.
 	ListProjectAppLatencyThresholds(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppLatencyThresholdsRow, error)
 	ListProjectApps(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppsRow, error)

@@ -15,7 +15,7 @@ import { useOpenIncidents } from "./sidebar";
 import { Rail, useRailMode } from "./shell/rail";
 import { OpenIncidentsContext } from "./shell/shell-context";
 import { hadPanel, notePanel, panelWidth } from "./shell/side-panel";
-import { TopBar } from "./shell/top-bar";
+import { type Crumb, TopBar } from "./shell/top-bar";
 import "./shell/shell.css";
 
 /**
@@ -46,6 +46,7 @@ export function AppShell({
   account = false,
   view,
   menu,
+  trail,
   children,
 }: {
   context: UserContext;
@@ -54,6 +55,8 @@ export function AppShell({
   account?: boolean;
   view: string;
   menu?: ReactNode;
+  /** A detail page's breadcrumb after the project crumb (TopBar's `trail`). */
+  trail?: Crumb[];
   children?: ReactNode;
 }) {
   const found = projectSlug ? findProject(context, projectSlug) : undefined;
@@ -109,6 +112,7 @@ export function AppShell({
             openIncidents={openIncidents}
             onMenu={sideless ? undefined : () => setDrawer(true)}
             onSearch={() => setSwitcher(true)}
+            trail={trail}
           />
           <div className="shell-body">
             {sideless ? null : (

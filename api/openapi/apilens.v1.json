@@ -968,6 +968,35 @@
         ],
         "type": "object"
       },
+      "AppEnvironmentReporting": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "description": "Environment name the heartbeats reported.",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "description": "Time of the last heartbeat in the environment.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "reporting when a heartbeat arrived in the last 2 minutes, stale in the last hour, silent when older.",
+            "enum": [
+              "reporting",
+              "stale",
+              "silent"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "status",
+          "last_seen_at"
+        ],
+        "type": "object"
+      },
       "AppEnvironmentStatus": {
         "additionalProperties": false,
         "properties": {
@@ -1374,6 +1403,56 @@
         ],
         "type": "object"
       },
+      "AppReporting": {
+        "additionalProperties": false,
+        "properties": {
+          "environments": {
+            "description": "Reporting state per environment, by name.",
+            "items": {
+              "$ref": "#/components/schemas/AppEnvironmentReporting"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "last_seen_at": {
+            "description": "Time of the last heartbeat; null when none arrived.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sdks": {
+            "description": "SDKs the app's instances ran in the day before its last heartbeat, by name; outdated_instances counts those instances.",
+            "items": {
+              "$ref": "#/components/schemas/AppSDK"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "reporting when any instance sent a heartbeat in the last 2 minutes, stale in the last hour, silent when the last one is older, never when none arrived.",
+            "enum": [
+              "reporting",
+              "stale",
+              "silent",
+              "never"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "last_seen_at",
+          "environments",
+          "sdks"
+        ],
+        "type": "object"
+      },
       "AppReports": {
         "additionalProperties": false,
         "properties": {
@@ -1615,6 +1694,236 @@
           "instances",
           "sdks",
           "sdk_stats"
+        ],
+        "type": "object"
+      },
+      "AppTraffic": {
+        "additionalProperties": false,
+        "properties": {
+          "apdex": {
+            "description": "Apdex score from 0 to 1, as get-traffic-summary; null without requests.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "app_id": {
+            "description": "The app's id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "client_errors": {
+            "description": "4xx responses, expected status codes of each endpoint left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_rate": {
+            "description": "(client_errors + server_errors) / requests; 0 without requests.",
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "The app's display name.",
+            "type": "string"
+          },
+          "p50_ms": {
+            "description": "Median response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "description": "95th percentile response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "p99_ms": {
+            "description": "99th percentile response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "points": {
+            "description": "Requests and errors per bucket of the range (bucket_seconds wide), oldest first, zero-filled.",
+            "items": {
+              "$ref": "#/components/schemas/AppTrafficPoint"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "previous": {
+            "$ref": "#/components/schemas/AppTrafficTotals",
+            "description": "The same totals over the window of the same length just before the range; left out when the app had no requests then."
+          },
+          "reporting": {
+            "$ref": "#/components/schemas/AppReporting",
+            "description": "Whether the app's SDKs are reporting; left out when heartbeats cannot be read."
+          },
+          "requests": {
+            "description": "Requests in the range.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "requests_per_minute": {
+            "description": "requests / minutes of the active span, as get-traffic-summary.",
+            "format": "double",
+            "type": "number"
+          },
+          "server_errors": {
+            "description": "5xx responses, expected status codes of each endpoint left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slug": {
+            "description": "The app's slug, the name SDKs send.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "slug",
+          "name",
+          "requests",
+          "client_errors",
+          "server_errors",
+          "error_rate",
+          "p50_ms",
+          "p95_ms",
+          "p99_ms",
+          "requests_per_minute",
+          "apdex",
+          "points"
+        ],
+        "type": "object"
+      },
+      "AppTrafficOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/AppTrafficOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apps": {
+            "description": "Every active app of the project, by slug, apps without requests included with zeros.",
+            "items": {
+              "$ref": "#/components/schemas/AppTraffic"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bucket_seconds": {
+            "description": "Width of each point of the sparklines, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "description": "Start of the range (inclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d.",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the range (exclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "bucket_seconds",
+          "apps"
+        ],
+        "type": "object"
+      },
+      "AppTrafficPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "client_errors": {
+            "description": "4xx responses in the bucket, expected status codes left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "requests": {
+            "description": "Requests in the bucket.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_errors": {
+            "description": "5xx responses in the bucket, expected status codes left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ts": {
+            "description": "Start of the bucket.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "requests",
+          "client_errors",
+          "server_errors"
+        ],
+        "type": "object"
+      },
+      "AppTrafficTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "client_errors": {
+            "description": "4xx responses, expected status codes left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_rate": {
+            "description": "(client_errors + server_errors) / requests",
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "description": "95th percentile response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests in the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_errors": {
+            "description": "5xx responses, expected status codes left out.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "client_errors",
+          "server_errors",
+          "error_rate",
+          "p95_ms"
         ],
         "type": "object"
       },
@@ -17613,20 +17922,17 @@
             }
           },
           {
-            "description": "Only requests with a status code in this class.",
+            "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "default": "all",
-              "description": "Only requests with a status code in this class.",
-              "enum": [
-                "all",
-                "2xx",
-                "3xx",
-                "4xx",
-                "5xx"
+              "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
+              "examples": [
+                "4xx,500"
               ],
+              "maxLength": 256,
+              "pattern": "^$|^all$|^[1-5](xx|[0-9]{2})(,[1-5](xx|[0-9]{2}))*$",
               "type": "string"
             }
           },
@@ -17766,20 +18072,17 @@
             }
           },
           {
-            "description": "Only requests with a status code in this class.",
+            "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "default": "all",
-              "description": "Only requests with a status code in this class.",
-              "enum": [
-                "all",
-                "2xx",
-                "3xx",
-                "4xx",
-                "5xx"
+              "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
+              "examples": [
+                "4xx,500"
               ],
+              "maxLength": 256,
+              "pattern": "^$|^all$|^[1-5](xx|[0-9]{2})(,[1-5](xx|[0-9]{2}))*$",
               "type": "string"
             }
           },
@@ -17919,20 +18222,17 @@
             }
           },
           {
-            "description": "Only requests with a status code in this class.",
+            "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "default": "all",
-              "description": "Only requests with a status code in this class.",
-              "enum": [
-                "all",
-                "2xx",
-                "3xx",
-                "4xx",
-                "5xx"
+              "description": "Only requests with these status codes: classes (2xx, 4xx) and codes (404), comma-separated, as Traffic's filter; empty or all means every status. Read from the raw requests.",
+              "examples": [
+                "4xx,500"
               ],
+              "maxLength": 256,
+              "pattern": "^$|^all$|^[1-5](xx|[0-9]{2})(,[1-5](xx|[0-9]{2}))*$",
               "type": "string"
             }
           },
@@ -30039,6 +30339,112 @@
           }
         ],
         "summary": "Spans and correlated logs of one trace",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traffic/apps": {
+      "get": {
+        "description": "The Apps overview in one read: per active app of the project, the range's requests, 4xx and 5xx (expected status codes left out), latency percentiles, requests per minute and Apdex, the same totals over the window before, a sparkline of requests and errors, and whether its SDKs are reporting (as get-app-status, without the instances). Endpoints excluded from metrics are left out; env narrows to one environment, from and to replace the range. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-app-traffic",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTrafficOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Every app's traffic, health and reporting state",
         "tags": [
           "Dashboard"
         ]

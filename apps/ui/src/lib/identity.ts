@@ -1825,6 +1825,51 @@ export interface AppSdk {
 }
 
 
+/** One environment of an app in `GET /traffic/apps`. */
+export interface AppEnvironmentReporting {
+  environment: string;
+  status: Exclude<AppReporting, "never">;
+  last_seen_at: string;
+}
+
+/** Whether an app's SDKs are reporting, as `GET /traffic/apps` says it (get-app-status without the instances). */
+export interface AppTrafficReporting {
+  status: AppReporting;
+  last_seen_at: string | null;
+  environments: AppEnvironmentReporting[] | null;
+  sdks: AppSdk[] | null;
+}
+
+/** One app of `GET /traffic/apps` (the Apps overview): its totals, the window before, a sparkline and its reporting state. */
+export interface AppTraffic {
+  app_id: string;
+  slug: string;
+  name: string;
+  requests: number;
+  client_errors: number;
+  server_errors: number;
+  error_rate: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  requests_per_minute: number;
+  apdex: number | null;
+  /** Absent when the app had no requests in the window before. */
+  previous?: { requests: number; client_errors: number; server_errors: number; error_rate: number; p95_ms: number };
+  points: { ts: string; requests: number; client_errors: number; server_errors: number }[] | null;
+  /** Absent when heartbeats could not be read. */
+  reporting?: AppTrafficReporting;
+}
+
+/** `GET /traffic/apps`: every active app of the project at once. */
+export interface AppsTraffic {
+  range: QueryRange;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  apps: AppTraffic[] | null;
+}
+
 /** `GET|PUT /apps/{id}/capture-policy` (#566): the remote capture policy of an app. */
 export interface CapturePolicy {
   app_id: string;
@@ -2735,6 +2780,8 @@ export function createClient(config: ClientConfig) {
       request<RequestDetailRead>("GET", `/requests/${seg(id)}`, { ...o, query: { project: projectSlug } }),
     trafficSummary: (projectSlug: string, q: QueryRange | TrafficQuery, o: Authed) =>
       request<TrafficSummary>("GET", "/traffic/summary", { ...o, query: { project: projectSlug, ...trafficScope(q) } }),
+    appsTraffic: (projectSlug: string, q: Pick<TrafficQuery, "range" | "env" | "from" | "to">, o: Authed) =>
+      request<AppsTraffic>("GET", "/traffic/apps", { ...o, query: { project: projectSlug, ...trafficScope(q) } }),
     trafficTimeseries: (projectSlug: string, q: TrafficQuery, o: Authed) =>
       request<TrafficTimeseries>("GET", "/traffic/timeseries", { ...o, query: { project: projectSlug, ...trafficScope(q) } }),
     listEndpoints: (projectSlug: string, q: TrafficQuery & { limit?: number }, o: Authed) =>

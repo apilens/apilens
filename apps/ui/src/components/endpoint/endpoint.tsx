@@ -20,7 +20,7 @@ import { bucketHrefs, exploreHrefFor } from "@/lib/explore";
 import type { EndpointErrors, EndpointLatency, EndpointRequests, EndpointSettings, EndpointTransfer, NamedApp } from "@/lib/identity";
 import { type PageKeys, type SearchParams, parsePage, slicePage } from "@/lib/pagination";
 import { formatExact } from "@/lib/passkey-settings";
-import { TRAFFIC_RANGES, apdexRating, appName, appOptions, formatApdex, formatLatency, trafficHref } from "@/lib/traffic";
+import { TRAFFIC_RANGES, apdexRating, appName, appOptions, formatApdex, formatLatency } from "@/lib/traffic";
 import { ObIcon } from "../onboarding/ob";
 import { Pagination } from "../pagination/pagination";
 import { StatusChart } from "../traffic/charts";
@@ -96,27 +96,10 @@ export function EndpointView({
   return (
     <div className="page tr ep">
       <header className="pagehead ep-head">
-        <p className="cp-h">
-          <a className="cp-link" href={trafficHref(project, { range: q.range, env: q.env, app: q.app })}>
-            Traffic
-          </a>
-        </p>
         <h1 className="cp-lede ep-title">
           <span className="ep-method">{ep.method}</span> <code>{ep.path}</code>
         </h1>
         <div className="ep-scope">
-          <dl className="ep-locked" aria-label="Endpoint">
-            <div>
-              <dt>Method</dt>
-              <dd>{ep.method}</dd>
-            </div>
-            <div>
-              <dt>Path</dt>
-              <dd>
-                <code>{ep.path}</code>
-              </dd>
-            </div>
-          </dl>
           {saved?.excluded ? <span className="ah-badge ep-badge">Excluded from dashboards</span> : null}
           {apps && app && settings.settings ? <SettingsMenu key={app.id} project={project} endpoint={ep} apps={apps} app={app} settings={settings.settings} /> : null}
           <a className="tr-btn ep-explore" href={exploreHrefFor(project, explore)}>

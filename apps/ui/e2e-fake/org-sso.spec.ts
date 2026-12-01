@@ -15,10 +15,9 @@ async function signIn(page: Page, role: "owner" | "admin" | "member" | "viewer",
   await page.goto(`/auth/callback?code=${code}`);
   await page.waitForURL((url) => url.pathname === PAGE);
   await expect(page.getByRole("navigation", { name: "Organization settings" }).getByRole("link", { name: "SSO" })).toHaveAttribute("aria-current", "page");
-  // The page anatomy (#1051, components/org-settings/nav.tsx): the H1 names the settings area and
-  // the H2 names the section, matching the menu item and the browser title.
-  await expect(page.getByRole("heading", { level: 1, name: "Organization settings" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "SSO", exact: true })).toBeVisible();
+  // The page anatomy (#1051, components/org-settings/nav.tsx): the H1 names the section, matching
+  // the menu item and the browser title; the section menu's header names the settings area.
+  await expect(page.getByRole("heading", { level: 1, name: "SSO", exact: true })).toBeVisible();
 }
 
 const enforce = (page: Page) => page.getByRole("switch", { name: /Require SSO/ });

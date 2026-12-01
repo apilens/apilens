@@ -198,6 +198,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerDeployDetail(api, s)
 	registerIngestStatus(api, s, guard)
 	registerAppStatus(api, s)
+	registerAppTraffic(api, s)
 	registerEndpointSettings(api, s, guard)
 	registerAppSettings(api, s, guard)
 	registerAppIngestStats(api, s)

@@ -10,7 +10,7 @@ import { findProject } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 import { resolveTimeZone } from "@/lib/time-zone";
-import { DEFAULT_RANGE, TRAFFIC_RANGES } from "@/lib/traffic";
+import { DEFAULT_RANGE, TRAFFIC_RANGES, trafficHref } from "@/lib/traffic";
 
 type Params = { project: string; method: string; path: string };
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -92,7 +92,12 @@ export default async function EndpointPage({ params, searchParams }: { params: P
   const [tab, settings] = await Promise.all([readTab(project, ep, q, next), readSettings(project, ep, q, next)]);
 
   return (
-    <AppShell context={context} project={project} view="traffic">
+    <AppShell
+      context={context}
+      project={project}
+      view="traffic"
+      trail={[{ label: "Traffic", href: trafficHref(project, { range: q.range, env: q.env, app: q.app }) }, { label: `${ep.method} ${ep.path}`, mono: true }]}
+    >
       <EnvMemory project={project} env={q.env} explicit={envExplicit} environments={found.project.environments ?? []} />
       <EndpointView
         project={project}

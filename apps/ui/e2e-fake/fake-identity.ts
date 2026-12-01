@@ -2456,6 +2456,37 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
     return send(res, 204);
   }
+  // Every app's traffic at once for the Apps overview (`GET /traffic/apps`): each app's
+  // `/__fake/apps` traffic seed (summary, points) and status, zeros and "never" without them.
+  if (req.method === "GET" && path === "/api/v1/traffic/apps") {
+    if (!signedInUser(req)) return problem(res, 401, "unauthenticated");
+    if (url.searchParams.get("project") !== PROJECT) return problem(res, 404, "not_found");
+    if (queryDown.has(PROJECT)) return problem(res, 503, "unavailable");
+    const range = url.searchParams.get("range") ?? "24h";
+    const none = { requests: 0, client_errors: 0, server_errors: 0, error_rate: 0, p50_ms: 0, p95_ms: 0, p99_ms: 0, requests_per_minute: 0, apdex: null };
+    const apps = shopApps.map((app) => {
+      const seed = appTraffic.get(app.id);
+      const st = appStatuses.get(app.id) as Record<string, unknown> | undefined;
+      const live = appSdkStats.has(app.id);
+      const { range: _r, from: _f, to: _t, current_per_minute: _c, ...summary } = (seed?.summary ?? {}) as Record<string, unknown>;
+      return {
+        app_id: app.id,
+        slug: app.slug,
+        name: app.name,
+        ...none,
+        ...summary,
+        points: seed?.points ?? [],
+        reporting: {
+          status: live ? "reporting" : "never",
+          last_seen_at: live ? new Date().toISOString() : null,
+          environments: [],
+          sdks: [],
+          ...(st ? { status: st.status, last_seen_at: st.last_seen_at ?? null, environments: st.environments ?? [], sdks: st.sdks ?? [] } : {}),
+        },
+      };
+    });
+    return send(res, 200, { range, from: "", to: "", bucket_seconds: 1800, apps });
+  }
   // One app's traffic for the Apps overview (#591) and the app's page (#995); same access rules as below.
   const appParam = url.searchParams.get("app") ?? "";
   const appEndpoints = path === "/api/v1/traffic/endpoints" && Array.isArray(appTraffic.get(appParam)?.endpoints);

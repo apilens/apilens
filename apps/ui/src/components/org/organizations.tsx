@@ -17,7 +17,8 @@ export function matchOrgs(orgs: readonly ContextOrg[], q: string): ContextOrg[] 
 
 /**
  * `/organizations`, Supabase's (`routes/_app/organizations.tsx`): no rail, a centred page at most
- * 1200px wide, "Your organizations", a search box, then one card per organization in a grid
+ * 1200px wide, "Your organizations", a toolbar (search on the left, "New organization" on the right),
+ * then one card per organization in a grid
  * (one, two or three columns) with your role and how many of its projects you can see; each opens
  * the organization's projects (`/org/<org>`). A search that matches nothing says so.
  */
@@ -27,21 +28,16 @@ export function Organizations({ orgs }: { orgs: ContextOrg[] }) {
   const shown = matchOrgs(orgs, q);
   return (
     <div className="page os org-page org-page--all">
-      <PageHeader
-        title="Your organizations"
-        lead={`${plural(orgs.length, "organization")} you belong to, with your role in each.`}
-        actions={
-          <Link className="ah-btn ah-btn--primary ah-btn--sm" href={newOrgHref()}>
-            New organization
-          </Link>
-        }
-      />
+      <PageHeader title="Your organizations" />
 
       <div className="org-tools">
         <label className="org-search" htmlFor={searchId}>
           <span className="org-sr">Search for an organization</span>
           <input id={searchId} type="search" placeholder="Search for an organization" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
         </label>
+        <Link className="ah-btn ah-btn--primary ah-btn--sm" href={newOrgHref()}>
+          New organization
+        </Link>
       </div>
 
       {shown.length === 0 ? (

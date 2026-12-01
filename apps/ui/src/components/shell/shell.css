@@ -22,6 +22,12 @@
 .tb-crumb { display: flex; align-items: center; min-width: 0; }
 /* The page crumb and the open-incident count belong to the phone bar (#998); the rail has them on desktop. */
 .tb-crumb--view, .tb-incidents { display: none; }
+/* A detail page's trail (Traffic / GET /orders): parents muted links, the page itself in ink. */
+.tb-trail { overflow: hidden; max-width: 320px; padding: 0 4px; border-radius: var(--radius-control); color: var(--ink-muted); font: 400 14px/20px var(--font-sans); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+a.tb-trail:hover { color: var(--ink); }
+a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.tb-trail.tb-here { color: var(--ink); }
+.tb-trail--mono { font: 400 13px/20px var(--font-mono); }
 .tb-incidents { flex: none; align-items: center; height: 22px; padding: 0 8px; margin-left: 4px; border-radius: 11px; background: var(--warn-soft); color: var(--warn); font: 500 12px/1 var(--font-mono); text-decoration: none; }
 .tb-incidents:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-ink); }
 /* LayoutHeaderDivider.tsx:5-18: pr-2, a 16px svg, stroke 1, text-border-stronger. */
@@ -45,7 +51,7 @@
 .tb-crumb--project .tb-name { max-width: 256px; }
 @media (max-width: 1023px) { .tb-name { max-width: 128px; } .tb-crumb--project .tb-name { max-width: 128px; } }
 /* Badge variant default (packages/ui/src/components/shadcn/ui/badge.tsx:7,11). */
-.tb-badge { flex: none; display: inline-flex; align-items: center; padding: 3px 5.5px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface-1); color: var(--ink-muted); font: 500 9px/1 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+.tb-badge { flex: none; display: inline-flex; align-items: center; padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: var(--surface-1); color: var(--ink-muted); font: 500 11px/14px var(--font-sans); white-space: nowrap; }
 /* The header title: a plain text-foreground span (LayoutHeader.tsx:184). */
 .tb-here { padding: 0; color: var(--ink); white-space: nowrap; }
 /* Right side: gap-x-2 outside, gap-2 inside (LayoutHeader.tsx:209,215). */
@@ -199,6 +205,7 @@
   .tb-menu { display: grid; border-color: transparent; border-radius: var(--radius-control); }
   .tb-crumbs { padding-left: 4px; }
   .tb-crumb--view, .tb-incidents { display: flex; }
+  .tb-crumb--trail { display: none; }
   /* Room for project / page: the project crumb stands for its organization, as v2's mobile bar did. */
   .tb-crumbs:has(.tb-crumb--project) .tb-crumb--org, .tb-crumb--project > .tb-slash { display: none; }
   .tb-crumb--view .tb-here { padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }

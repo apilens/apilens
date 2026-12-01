@@ -12,6 +12,9 @@ import { Logo } from "../logo";
 import { UserMenu } from "../user-menu";
 import { OrgSelector, ProjectSelector } from "./scope-selectors";
 
+/** One crumb of a detail page's trail: a parent page (`href`) or the page itself; `mono` for code. */
+export type Crumb = { label: string; href?: string; mono?: boolean };
+
 /** Supabase's breadcrumb divider (LayoutHeaderDivider.tsx): a 16px slash, stroke 1, before each crumb. */
 function Slash() {
   return (
@@ -29,6 +32,9 @@ function Slash() {
  * in organization scope there is no project crumb and no page title. Below 860px (#998) the bar
  * also names the page (`label`, the nav label) and, when any are open, links the open incident
  * count to Incidents keeping the current scope.
+ *
+ * `trail` is a detail page's way back (#998 keeps phones to project / page): after the project
+ * crumb on desktop, each parent a link and the last item the page itself, e.g. Traffic / GET /orders.
  */
 export function TopBar({
   user,
@@ -43,6 +49,7 @@ export function TopBar({
   openIncidents,
   onMenu,
   onSearch,
+  trail,
 }: {
   user: User;
   orgs: ContextOrg[];
@@ -57,6 +64,7 @@ export function TopBar({
   /** Opens the phone drawer; without it (a page with no rail or menu) there is no menu button. */
   onMenu?: () => void;
   onSearch: () => void;
+  trail?: Crumb[];
 }) {
   const search = useSearchParams();
   // Incidents is coming soon: no open-incidents badge until it opens.
@@ -90,6 +98,22 @@ export function TopBar({
             <ProjectSelector org={org} project={project} view={view} />
           </span>
         ) : null}
+        {scoped
+          ? trail?.map((c, i) => (
+              <span key={`${i}-${c.label}`} className="tb-crumb tb-crumb--trail">
+                <Slash />
+                {c.href ? (
+                  <Link className={`tb-trail${c.mono ? " tb-trail--mono" : ""}`} href={c.href}>
+                    {c.label}
+                  </Link>
+                ) : (
+                  <span className={`tb-here tb-trail${c.mono ? " tb-trail--mono" : ""}`} aria-current="page" title={c.label}>
+                    {c.label}
+                  </span>
+                )}
+              </span>
+            ))
+          : null}
         {label && !account ? (
           <span className="tb-crumb tb-crumb--view">
             <Slash />

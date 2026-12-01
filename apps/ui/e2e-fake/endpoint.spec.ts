@@ -163,12 +163,12 @@ test("Requests tab: locked scope, tiles, status chart and top consumers, reading
   await seed();
   await signIn(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("GET /orders/{id}");
-  const scope = page.getByRole("definition");
-  await expect(page.locator("dl.ep-locked dt")).toHaveText(["Method", "Path"]);
-  await expect(page.locator("dl.ep-locked dd")).toHaveText(["GET", "/orders/{id}"]);
+  // The top bar's trail leads back to Traffic and names the endpoint.
+  const crumbs = page.getByRole("navigation", { name: "Scope" });
+  await expect(crumbs.getByRole("link", { name: "Traffic" })).toBeVisible();
+  await expect(crumbs.locator('[aria-current="page"]')).toHaveText("GET /orders/{id}");
   // With one app there is nothing to pick between.
   await expect(page.getByRole("combobox", { name: "App" })).toHaveCount(0);
-  await expect(scope.first()).toBeVisible();
   await expect(tabs(page).getByRole("link")).toHaveText(["Requests", "Errors", "Response times", "Data transferred"]);
   await expect(tabs(page).getByRole("link", { name: "Requests" })).toHaveAttribute("aria-current", "page");
 

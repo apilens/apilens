@@ -1,18 +1,21 @@
 /* Endpoint detail (#593), on top of traffic.css. Tokens from tokens.css only. Chart color carries
    meaning: 4xx --warn and 5xx --error as on Traffic; latency percentiles step from muted ink (p50)
    to the accent (p95); bytes in are muted ink and bytes out the accent. Every chart has a legend. */
-.ep-head { margin-bottom: var(--stack-gap); }
+/* The endpoint page wears .tr for Traffic's cards, tiles and tables, but not Traffic's fill-the-pane
+   frame (traffic.css, min-width 768px): that frame never scrolls and shrinks its rows to fit, which
+   crushed the view tabs to 1px and cut off everything under the first chart. This page is an
+   ordinary scrolling page, on the page frame's own gutter (page.css). */
+.page.tr.ep { --page-gutter: inherit; display: block; height: auto; overflow: visible; padding: var(--page-gutter) var(--page-gutter) var(--space-12); }
+.shell .app-main:has(> .page.tr.ep) { overflow-y: auto; }
+.ep .tr-tiles { margin-bottom: var(--card-gap); }
+/* Title left, the endpoint's actions (settings, View requests) right on the same row; a note wraps under both. */
+.ep-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); margin-bottom: var(--stack-gap); }
+.ep-head > .ep-note { flex-basis: 100%; }
 .ep-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); overflow-wrap: anywhere; }
 .ep-title code { font: 500 1em/1.25 var(--font-mono); }
 .ep-method { font: 600 0.7em/1 var(--font-mono); color: var(--ink-muted); }
 
-.ep-scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); margin-top: var(--space-4); }
-.ep-locked { display: flex; flex-wrap: wrap; margin: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
-.ep-locked > div { display: flex; align-items: baseline; gap: var(--space-2); padding: 6px var(--space-3); min-width: 0; }
-.ep-locked > div + div { border-left: 1px solid var(--border); }
-.ep-locked dt { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-.ep-locked dd { margin: 0; font: 500 13px/20px var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
-.ep-locked code { font: 400 13px/20px var(--font-mono); }
+.ep-scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ep-badge { white-space: nowrap; }
 .ep-note { margin: var(--space-3) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .ep-settings { display: inline-flex; align-items: center; gap: var(--space-3); margin-left: auto; }
@@ -127,8 +130,6 @@
 
 @media (max-width: 760px) {
   .ep-settings, .ep-explore { margin-left: 0; }
-  .ep-locked { flex-direction: column; width: 100%; }
-  .ep-locked > div + div { border-left: 0; border-top: 1px solid var(--border); }
   .ep-tabs { margin-left: calc(-1 * var(--page-gutter)); margin-right: calc(-1 * var(--page-gutter)); padding: 0 var(--page-gutter); }
   .tr-table td.ep-rowmenu__cell { position: absolute; top: var(--space-2); right: var(--space-2); width: auto; padding: 0; }
   .tr-table tr.tr-row:has(.ep-rowmenu__cell) td.tr-ep { padding-right: 40px; }

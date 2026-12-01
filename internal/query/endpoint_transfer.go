@@ -74,8 +74,7 @@ func (s *Service) endpointTransfer(ctx context.Context, in *endpointRequestsInpu
 	}
 	method := strings.ToUpper(in.Method)
 	seconds := int(w.bucket.Seconds())
-	_, statusFiltered := statusClasses[in.Status]
-	raw := statusFiltered || in.Consumer != ""
+	raw := in.statusFiltered() || in.Consumer != ""
 	table, ts, agg := w.table, "bucket", rollTransfer
 	if raw {
 		table, ts, agg = "api_requests", "timestamp", rawTransfer
