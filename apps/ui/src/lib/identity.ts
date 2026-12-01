@@ -3172,6 +3172,8 @@ export function createClient(config: ClientConfig) {
         offset?: number;
         from?: string;
         to?: string;
+        /** Also read AI spend (`ai`, `ai_totals`); a status filter does not apply to it. */
+        ai?: boolean;
       },
       o: Authed,
     ) => request<ConsumersList>("GET", "/consumers", { ...o, query: { project: projectSlug, ...q } }),

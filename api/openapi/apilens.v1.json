@@ -2898,7 +2898,7 @@
         "properties": {
           "ai": {
             "$ref": "#/components/schemas/AiSpend",
-            "description": "What the consumer's LLM calls cost in the range (ADR 0011); absent when it made none."
+            "description": "What the consumer's LLM calls cost in the range (ADR 0011), with ai=true; absent when it made none. Follows the filters ai describes."
           },
           "client_errors": {
             "description": "Requests with a 4xx status code.",
@@ -3034,7 +3034,7 @@
           },
           "ai_totals": {
             "$ref": "#/components/schemas/AiSpend",
-            "description": "What every identified consumer's LLM calls cost in the range; absent when there were none. The share of a consumer is its ai.cost_nusd over this."
+            "description": "With ai=true, what every identified consumer's LLM calls cost under the filters ai describes, on every page; absent when there were none. It includes consumers with no listed requests (their requests sampled out, or only background calls). A consumer's share is its ai.cost_nusd over this."
           },
           "ai_unavailable": {
             "description": "True when the AI spend could not be read; the rest of the page is complete.",
@@ -19358,6 +19358,16 @@
               "maximum": 500,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Also read each listed consumer's AI spend (ai) and every consumer's (ai_totals). It follows range, env, app, the route filters (method, path, path_contains: calls made on those routes) and the group filters (group, group_contains: consumers their requests put in the group); status and search do not apply to it.",
+            "explode": false,
+            "in": "query",
+            "name": "ai",
+            "schema": {
+              "description": "Also read each listed consumer's AI spend (ai) and every consumer's (ai_totals). It follows range, env, app, the route filters (method, path, path_contains: calls made on those routes) and the group filters (group, group_contains: consumers their requests put in the group); status and search do not apply to it.",
+              "type": "boolean"
             }
           },
           {

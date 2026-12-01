@@ -1,5 +1,5 @@
-// LLM calls in the request drawer (ADR 0011): how a call's model, tokens and cost read on the
-// Timeline chip and in its detail. Pure helpers, unit-tested in llm-calls.test.ts.
+// LLM calls (ADR 0011): how a call's model, tokens and cost read on the request drawer's
+// Timeline chip and in its detail, and a user's AI spend in the Consumers table. Pure helpers, unit-tested in llm-calls.test.ts.
 import type { AiSpend, LlmCall, LlmCallsSummary, LlmUsage } from "./identity";
 
 /** Nano-USD as dollars: `$0.0111`, `$0.123`, `$1.24`, `<$0.0001` for a non-zero cost too small to show, `—` when unknown. */
@@ -107,15 +107,22 @@ export function tokenRows(u: LlmUsage): [string, number][] {
 }
 
 /**
- * A consumer’s AI spend in the Consumers table: its cost and its share of every consumer’s
- * (`$1.24 (38%)` in the table), `—` when it made no AI calls. Unpriced calls are said in the title, not hidden.
+ * A consumer’s AI spend in the Consumers table: its cost in cents so the column lines up
+ * (`$1.24`, `<$0.01`), its share of every consumer’s (`38%`), how many calls had no known price
+ * (`+2 unpriced`, shown, since the cost leaves them out), and `—` when it made no AI calls.
  */
-export function spendCell(spend: AiSpend | undefined, total: AiSpend | undefined): { text: string; share: string; title: string } {
-  if (!spend || spend.calls === 0) return { text: "—", share: "", title: "No AI calls in this range" };
+export function spendCell(
+  spend: AiSpend | undefined,
+  total: AiSpend | undefined,
+): { text: string; share: string; unpriced: string; title: string } {
+  if (!spend || spend.calls === 0) return { text: "—", share: "", unpriced: "", title: "No AI calls in this range" };
   const priced = spend.calls - spend.unpriced_calls;
-  const text = priced === 0 ? "price unknown" : formatCost(spend.cost_nusd);
-  const pct = total && total.cost_nusd > 0 ? (spend.cost_nusd / total.cost_nusd) * 100 : 0;
+  const usd = spend.cost_nusd / 1e9;
+  const text =
+    priced === 0 ? "unpriced" : usd === 0 ? "$0.00" : usd < 0.01 ? "<$0.01" : `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const pct = total && total.cost_nusd > 0 ? Math.min((spend.cost_nusd / total.cost_nusd) * 100, 100) : 0;
   const share = priced === 0 || !total?.cost_nusd ? "" : pct < 1 ? "<1%" : `${Math.round(pct)}%`;
+  const unpriced = priced > 0 && spend.unpriced_calls > 0 ? `+${spend.unpriced_calls} unpriced` : "";
   const calls = `${spend.calls} AI ${spend.calls === 1 ? "call" : "calls"}, ${formatTokens(spend.input_tokens)} tokens in, ${formatTokens(spend.output_tokens)} out`;
-  return { text, share, title: spend.unpriced_calls ? `${calls}; ${spend.unpriced_calls} unpriced, not in the cost` : calls };
+  return { text, share, unpriced, title: spend.unpriced_calls ? `${calls}; ${spend.unpriced_calls} unpriced, not in the cost` : calls };
 }

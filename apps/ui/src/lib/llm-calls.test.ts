@@ -113,20 +113,31 @@ describe("costNote and tokenRows", () => {
 
 describe("spendCell", () => {
   const total = { calls: 10, cost_nusd: 4_000_000_000, unpriced_calls: 1, input_tokens: 0, output_tokens: 0 };
-  it("is the cost and its share of every consumer's", () => {
-    expect(spendCell({ calls: 4, cost_nusd: 1_520_000_000, unpriced_calls: 0, input_tokens: 32_000, output_tokens: 4_100 }, total)).toEqual({
-      text: "$1.52",
-      share: "38%",
-      title: "4 AI calls, 32k tokens in, 4.1k out",
-    });
+  const spend = (over: Partial<typeof total>) => ({ ...total, calls: 4, cost_nusd: 1_520_000_000, unpriced_calls: 0, input_tokens: 32_000, output_tokens: 4_100, ...over });
+  it("is the cost in cents and its share of every consumer's", () => {
+    expect(spendCell(spend({}), total)).toEqual({ text: "$1.52", share: "38%", unpriced: "", title: "4 AI calls, 32k tokens in, 4.1k out" });
+    expect(spendCell(spend({ cost_nusd: 1_234_567_000_000 }), { ...total, cost_nusd: 2_000_000_000_000 }).text).toBe("$1,234.57");
   });
-  it("says unpriced calls, a tiny share and no calls", () => {
-    expect(spendCell({ calls: 2, cost_nusd: 100, unpriced_calls: 1, input_tokens: 5, output_tokens: 1 }, total)).toEqual({
-      text: "<$0.0001",
+  it("shows unpriced calls beside the cost, and a tiny share", () => {
+    expect(spendCell(spend({ calls: 2, cost_nusd: 100, unpriced_calls: 1, input_tokens: 5, output_tokens: 1 }), total)).toEqual({
+      text: "<$0.01",
       share: "<1%",
+      unpriced: "+1 unpriced",
       title: "2 AI calls, 5 tokens in, 1 out; 1 unpriced, not in the cost",
     });
-    expect(spendCell({ calls: 1, cost_nusd: 0, unpriced_calls: 1, input_tokens: 5, output_tokens: 1 }, total).text).toBe("price unknown");
-    expect(spendCell(undefined, total)).toEqual({ text: "—", share: "", title: "No AI calls in this range" });
+  });
+  it("reads unpriced, with no share, when no call had a price", () => {
+    const all = spendCell(spend({ calls: 1, cost_nusd: 0, unpriced_calls: 1 }), total);
+    expect([all.text, all.share, all.unpriced, all.title.startsWith("1 AI call,")]).toEqual(["unpriced", "", "", true]);
+  });
+  it("has no share without a priced total, and never over 100%", () => {
+    expect(spendCell(spend({}), undefined).share).toBe("");
+    expect(spendCell(spend({}), { ...total, cost_nusd: 0 }).share).toBe("");
+    // The total read a moment before a new call landed.
+    expect(spendCell(spend({ cost_nusd: 4_100_000_000 }), total).share).toBe("100%");
+  });
+  it("is a dash with no calls", () => {
+    expect(spendCell(undefined, total)).toEqual({ text: "—", share: "", unpriced: "", title: "No AI calls in this range" });
+    expect(spendCell(spend({ calls: 0 }), total).text).toBe("—");
   });
 });

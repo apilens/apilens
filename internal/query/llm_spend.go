@@ -14,8 +14,8 @@ import (
 // AI spend of consumers (ADR 0011): what each consumer's LLM calls cost in a
 // window, priced per model at read time as request detail is.
 
-// aiSpend is what a set of LLM calls cost. Exported fields only through the
-// JSON names; Huma documents them on the types that embed it.
+// aiSpend is what a set of LLM calls cost; consumerRow.AI and
+// consumersOutput.AITotals carry it.
 type aiSpend struct {
 	Calls         uint64 `json:"calls" doc:"LLM calls."`
 	CostNUSD      uint64 `json:"cost_nusd" doc:"Cost of the priced calls, in nano-USD (1e-9 USD)."`
@@ -81,10 +81,13 @@ func priceGroupDest(g *llmPriceGroup) []any {
 }
 
 // consumersAISpend is the AI spend of the listed consumers and of every
-// consumer in the window. It reads the hourly consumer rollup when the
-// window is hour-aligned and only range, environment and app narrow it;
-// otherwise (a sub-hour bucket, or a route or group filter the rollup does
-// not carry) the raw calls. A request status filter does not apply to calls.
+// consumer in the window, from one read so the two always agree. It reads the
+// hourly consumer rollup when the window is hour-aligned and only range,
+// environment and app narrow it; otherwise (a sub-hour bucket, or a route or
+// group filter the rollup does not carry) the raw calls. A route filter keeps
+// the calls made on that route; a group filter keeps the consumers its
+// requests put in that group (a background task's calls carry the consumer
+// but not its group). A request status filter does not apply to calls.
 func (s *Service) consumersAISpend(ctx context.Context, project uuid.UUID, w window, in *consumersInput, ids []string) (map[string]aiSpend, aiSpend, error) {
 	byConsumer := map[string]aiSpend{}
 	var total aiSpend
@@ -95,52 +98,47 @@ func (s *Service) consumersAISpend(ctx context.Context, project uuid.UUID, w win
 	}
 	raw := w.bucket < time.Hour || in.Method != "" || in.Path != "" || in.Group != "" || in.GroupContains != "" || in.PathContains != ""
 	table, ts, sums, source := "api_llm_consumer_1h", "bucket", llmRollSums, "cost_source"
-	clauses := []string{where, "consumer_id != ''"}
+	clauses := []string{where, "consumer_id != ''", ts + " >= ?", ts + " < ?"}
+	args = append(args, w.from, w.to)
 	if raw {
 		table, ts, sums, source = "api_llm_calls", "timestamp", llmRawSums, llmRawCostSource
+		clauses[2], clauses[3] = "timestamp >= ?", "timestamp < ?"
 		if in.Method != "" {
 			clauses, args = append(clauses, "method = ?"), append(args, strings.ToUpper(in.Method))
 		}
 		if in.Path != "" {
 			clauses, args = append(clauses, "path = ?"), append(args, in.Path)
 		}
-		if in.Group != "" {
-			clauses, args = append(clauses, "consumer_group = ?"), append(args, in.Group)
-		}
-		if in.GroupContains != "" {
-			clauses, args = append(clauses, "positionCaseInsensitiveUTF8(consumer_group, ?) > 0"), append(args, in.GroupContains)
-		}
 		if in.PathContains != "" {
 			clauses, args = append(clauses, "positionCaseInsensitiveUTF8(path, ?) > 0"), append(args, in.PathContains)
 		}
+		if in.Group != "" || in.GroupContains != "" {
+			// The group is read from the consumers' requests in the window, not from the calls.
+			reqWhere, reqArgs := tenantFilter(project, in.Env)
+			reqWhere, reqArgs, _ = withApp(reqWhere, reqArgs, in.App)
+			group := []string{reqWhere, "timestamp >= ?", "timestamp < ?"}
+			reqArgs = append(reqArgs, w.from, w.to)
+			if in.Group != "" {
+				group, reqArgs = append(group, "consumer_group = ?"), append(reqArgs, in.Group)
+			}
+			if in.GroupContains != "" {
+				group, reqArgs = append(group, "positionCaseInsensitiveUTF8(consumer_group, ?) > 0"), append(reqArgs, in.GroupContains)
+			}
+			clauses = append(clauses, "consumer_id IN (SELECT DISTINCT consumer_id FROM api_requests WHERE "+strings.Join(group, " AND ")+")")
+			args = append(args, reqArgs...)
+		}
 	}
-	clauses = append(clauses, ts+" >= ?", ts+" < ?")
-	args = append(args, w.from, w.to)
-	filter := strings.Join(clauses, " AND ")
 	cat := priceCatalog()
 	key := strings.Replace(llmGroupKey, "cost_source", source, 1)
-
+	// One pass: listed consumers by id, everyone else under "" (still in the total).
 	// table, ts, sums and key are fixed strings, never input.
-	rows, err := s.ch.Query(ctx, fmt.Sprintf(`SELECT %s, %s FROM %s WHERE %s GROUP BY %s`,
-		key, sums, table, filter, llmGroupKey), args...)
-	if err != nil {
-		return nil, total, err
+	listed := "''"
+	if len(ids) > 0 {
+		listed, args = "if(consumer_id IN ?, consumer_id, '')", append([]any{ids}, args...)
 	}
-	for rows.Next() {
-		var g llmPriceGroup
-		if err := rows.Scan(priceGroupDest(&g)...); err != nil {
-			_ = rows.Close()
-			return nil, total, err
-		}
-		total.add(g.spend(cat))
-	}
-	_ = rows.Close()
-	if err := rows.Err(); err != nil || len(ids) == 0 || total.Calls == 0 {
-		return byConsumer, total, err
-	}
-
-	rows, err = s.ch.Query(ctx, fmt.Sprintf(`SELECT consumer_id, %s, %s FROM %s WHERE %s AND consumer_id IN ? GROUP BY consumer_id, %s`,
-		key, sums, table, filter, llmGroupKey), append(args, ids)...)
+	rows, err := s.ch.Query(ctx, fmt.Sprintf(`
+		SELECT %s AS listed, %s, %s FROM %s WHERE %s GROUP BY listed, %s`,
+		listed, key, sums, table, strings.Join(clauses, " AND "), llmGroupKey), args...)
 	if err != nil {
 		return nil, total, err
 	}
@@ -153,9 +151,13 @@ func (s *Service) consumersAISpend(ctx context.Context, project uuid.UUID, w win
 		if err := rows.Scan(append([]any{&id}, priceGroupDest(&g)...)...); err != nil {
 			return nil, total, err
 		}
-		cur := byConsumer[id]
-		cur.add(g.spend(cat))
-		byConsumer[id] = cur
+		sp := g.spend(cat)
+		total.add(sp)
+		if id != "" {
+			cur := byConsumer[id]
+			cur.add(sp)
+			byConsumer[id] = cur
+		}
 	}
 	return byConsumer, total, rows.Err()
 }

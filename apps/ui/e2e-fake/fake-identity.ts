@@ -183,6 +183,7 @@
 //   GET  /api/v1/anonymous-callers?project=&limit= requests without a consumer and their top callers (#989), as
 //                                                  seeded by /__fake/consumers {anonymous}; zero when not seeded
 //   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?, ai_totals?}
+//     (ai_totals: the AI spend column, seeded by hand for screenshots of the Consumers page)
 //                                                  test hook: what those answer
 //   POST /__fake/requests {project, rows}          test hook: `GET /api/v1/requests` answers `rows` for
 //                                                  `project` (narrowed by method, path, consumer_id,

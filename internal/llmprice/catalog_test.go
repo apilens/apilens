@@ -96,6 +96,10 @@ func TestLookup(t *testing.T) {
 		{"openai", "ft:gpt-test-mini:acme:support:abc123", "chat", "ft:gpt-test-mini", true, true},
 		// A Bedrock cross-region profile prices as its model.
 		{"bedrock", "us.anthropic.claude-test", "chat", "anthropic.claude-test", true, true},
+		// A dated snapshot the catalog lacks prices as its alias, approximately.
+		{"openai", "gpt-test-20991231", "chat", "gpt-test", false, true},
+		{"openai", "gpt-test-2099-12-31", "chat", "gpt-test", false, true},
+		{"openai", "gpt-test-2099", "chat", "", false, false},
 		// Embedding prices are not chat prices.
 		{"openai", "gpt-test", "embeddings", "", false, false},
 		{"openai", "", "chat", "", false, false},

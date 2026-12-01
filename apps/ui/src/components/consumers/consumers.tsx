@@ -210,6 +210,11 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
   }
   return (
     <div className="tr-tablewrap">
+      {list.ai_unavailable ? (
+        <p className="cs-ai-note" role="status">
+          AI spend couldn’t be loaded just now. Reload to try again.
+        </p>
+      ) : null}
       <div className="tr-scroll">
         <table className="tr-table cs-table" aria-label="Consumers">
           <thead>
@@ -236,7 +241,6 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
           </tbody>
         </table>
       </div>
-      {list.ai_unavailable ? <p className="cs-ai-note">AI spend couldn’t be loaded just now. Reload to try again.</p> : null}
       <Pagination pathname={consumersHref(project, {})} params={params} total={list.total} label="Consumers pages" always className="tr-pg" />
     </div>
   );
@@ -274,13 +278,14 @@ function UserRow({ project, q, c, now, ai }: { project: string; q: ConsumersQuer
   );
 }
 
-/** A user's AI spend: the cost, its share of every user's, and the calls and tokens on hover. */
+/** A user's AI spend: the cost, its share of every user's, any calls left out of the cost, and the calls and tokens on hover. */
 function SpendCell({ spend, total }: { spend?: AiSpend; total: AiSpend }) {
   const cell = spendCell(spend, total);
   return (
     <td className={`tr-num${spend ? "" : " tr-muted"}`} title={cell.title}>
       {cell.text}
       {cell.share ? <span className="cs-ai-share"> ({cell.share})</span> : null}
+      {cell.unpriced ? <span className="cs-ai-unpriced">{cell.unpriced}</span> : null}
     </td>
   );
 }
