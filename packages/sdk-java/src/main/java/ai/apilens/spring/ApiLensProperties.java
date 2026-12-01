@@ -3,7 +3,9 @@ package ai.apilens.spring;
 import ai.apilens.ApiLensConfig;
 import ai.apilens.CaptureProfile;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Spring Boot properties for API Lens. */
@@ -26,6 +28,8 @@ public class ApiLensProperties {
   private String spansPath = "traces";
   /** Log batch path, relative to the base URL. */
   private String logsPath = "logs";
+  /** LLM call batch path, relative to the base URL. */
+  private String llmCallsPath = "llm-calls";
   /** Environment label, e.g. production or staging (lower-cased). */
   private String environment = "production";
   /** Release label; falls back to APILENS_RELEASE. */
@@ -76,6 +80,21 @@ public class ApiLensProperties {
   private Duration resourcesInterval = Duration.ofSeconds(15);
   /** Whether the top processes of the SDK's container are sent with the resources (Linux; never argv). */
   private boolean captureProcessList = true;
+  /**
+   * Whether calls to LLM providers (OpenAI, Anthropic, Gemini, Bedrock, ...) are captured with
+   * their tokens, model and latency; never sampled, never prompts or completions.
+   */
+  private boolean captureLlmCalls = true;
+  /**
+   * Extra hosts read as LLM calls, host (with :port when not the default) to provider name, e.g.
+   * apilens.llm-hosts[llm-gateway.internal:4000]=litellm.
+   */
+  private Map<String, String> llmHosts = new LinkedHashMap<>();
+  /**
+   * Whether tasks run by the application's task executors (and @Async) keep the LLM call
+   * attribution of the request that submitted them.
+   */
+  private boolean propagateThreadContext = true;
   /** Whether request headers and bodies are captured at all. */
   private boolean enableRequestLogging = true;
   /**
@@ -130,6 +149,7 @@ public class ApiLensProperties {
         .ingestPath(ingestPath)
         .spansPath(spansPath)
         .logsPath(logsPath)
+        .llmCallsPath(llmCallsPath)
         .environment(environment)
         .release(release)
         .commit(commit)
@@ -157,6 +177,8 @@ public class ApiLensProperties {
         .captureResources(captureResources)
         .resourcesInterval(resourcesInterval)
         .captureProcessList(captureProcessList)
+        .captureLlmCalls(captureLlmCalls)
+        .llmHosts(llmHosts)
         .build();
   }
 
@@ -610,6 +632,40 @@ public class ApiLensProperties {
 
   public void setSampleRate(double sampleRate) {
     this.sampleRate = sampleRate;
+  }
+
+  public String getLlmCallsPath() {
+    return llmCallsPath;
+  }
+
+  public void setLlmCallsPath(String llmCallsPath) {
+    this.llmCallsPath = llmCallsPath;
+  }
+
+  /** {@code apilens.capture-llm-calls}: capture calls to LLM providers (default true). */
+  public boolean isCaptureLlmCalls() {
+    return captureLlmCalls;
+  }
+
+  public void setCaptureLlmCalls(boolean captureLlmCalls) {
+    this.captureLlmCalls = captureLlmCalls;
+  }
+
+  public Map<String, String> getLlmHosts() {
+    return llmHosts;
+  }
+
+  public void setLlmHosts(Map<String, String> llmHosts) {
+    this.llmHosts = llmHosts == null ? new LinkedHashMap<>() : llmHosts;
+  }
+
+  /** {@code apilens.propagate-thread-context}: carry LLM attribution into task executors (default true). */
+  public boolean isPropagateThreadContext() {
+    return propagateThreadContext;
+  }
+
+  public void setPropagateThreadContext(boolean propagateThreadContext) {
+    this.propagateThreadContext = propagateThreadContext;
   }
 
   public int getFilterOrder() {

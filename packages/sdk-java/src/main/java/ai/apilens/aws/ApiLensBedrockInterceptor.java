@@ -1,0 +1,177 @@
+package ai.apilens.aws;
+
+import ai.apilens.llm.LlmCall;
+import ai.apilens.llm.LlmHttp;
+import ai.apilens.llm.LlmProviders;
+import java.io.InputStream;
+import java.net.URI;
+import java.nio.ByteBuffer;
+import java.util.Optional;
+import java.util.function.Function;
+import org.reactivestreams.Publisher;
+import org.reactivestreams.Subscriber;
+import org.reactivestreams.Subscription;
+import software.amazon.awssdk.core.interceptor.Context;
+import software.amazon.awssdk.core.interceptor.ExecutionAttribute;
+import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
+import software.amazon.awssdk.http.SdkHttpRequest;
+import software.amazon.awssdk.http.SdkHttpResponse;
+
+/**
+ * LLM capture for Amazon Bedrock on the AWS SDK for Java 2.x ({@code bedrock-runtime}): {@code
+ * Converse}, {@code ConverseStream}, {@code InvokeModel} and {@code InvokeModelWithResponseStream}
+ * (spec A20). The AWS SDK sends through its own HTTP clients (Apache, Netty, CRT), so the call is
+ * read at the SDK's interceptor layer: the model from the URL, usage from the Converse body, the
+ * {@code x-amzn-bedrock-*-token-count} headers (InvokeModel, any model family) or the event
+ * stream's last messages.
+ *
+ * <p>Registered for every AWS client by the SDK itself ({@code
+ * software/amazon/awssdk/global/handlers/execution.interceptors} in this jar); a call to any other
+ * AWS service costs one host check. Nothing is recorded until LLM capture is on ({@code
+ * ApiLensLlm.instrument}, or the Spring Boot auto-configuration). Every hook swallows its own
+ * errors.
+ */
+public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
+  private static final ExecutionAttribute<LlmCall> CALL = new ExecutionAttribute<>("ApiLensLlmCall");
+
+  @Override
+  public void beforeTransmission(Context.BeforeTransmission context, ExecutionAttributes attributes) {
+    try {
+      LlmCall previous = attributes.getAttribute(CALL);
+      if (previous != null) {
+        // A retry: the previous attempt's response was already read.
+        previous.complete();
+      }
+      SdkHttpRequest request = context.httpRequest();
+      LlmProviders.Target target = LlmHttp.target(uri(request));
+      if (target == null || !"bedrock".equals(target.provider())) {
+        return;
+      }
+      // The model is in the URL; the body (often an async publisher) is not read.
+      LlmCall call = LlmHttp.begin(target, name -> request.firstMatchingHeader(name).orElse(null), null, null, "", "");
+      if (call != null) {
+        attributes.putAttribute(CALL, call);
+      }
+    } catch (RuntimeException ex) {
+      // telemetry must never break the call
+    }
+  }
+
+  private static URI uri(SdkHttpRequest request) {
+    return URI.create(request.protocol() + "://" + request.host()
+        + (request.port() > 0 ? ":" + request.port() : "") + request.encodedPath());
+  }
+
+  @Override
+  public Optional<InputStream> modifyHttpResponseContent(Context.ModifyHttpResponse context,
+      ExecutionAttributes attributes) {
+    Optional<InputStream> body = context.responseBody();
+    LlmCall call = attributes.getAttribute(CALL);
+    if (call == null) {
+      return body;
+    }
+    try {
+      call.onResponse(context.httpResponse().statusCode(), headers(context.httpResponse()));
+      if (body.isEmpty()) {
+        call.complete();
+        return body;
+      }
+      return Optional.of(LlmHttp.tee(body.get(), call, null));
+    } catch (RuntimeException ex) {
+      return body;
+    }
+  }
+
+  @Override
+  public Optional<Publisher<ByteBuffer>> modifyAsyncHttpResponseContent(Context.ModifyHttpResponse context,
+      ExecutionAttributes attributes) {
+    Optional<Publisher<ByteBuffer>> body = context.responsePublisher();
+    LlmCall call = attributes.getAttribute(CALL);
+    if (call == null) {
+      return body;
+    }
+    try {
+      call.onResponse(context.httpResponse().statusCode(), headers(context.httpResponse()));
+      if (body.isEmpty()) {
+        call.complete();
+        return body;
+      }
+      return Optional.of(new ObservedPublisher(body.get(), call));
+    } catch (RuntimeException ex) {
+      return body;
+    }
+  }
+
+  @Override
+  public void afterExecution(Context.AfterExecution context, ExecutionAttributes attributes) {
+    LlmCall call = attributes.getAttribute(CALL);
+    // A JSON body the unmarshaller did not read to its end; a stream finishes with its publisher.
+    if (call != null && !call.streaming()) {
+      call.complete();
+    }
+  }
+
+  @Override
+  public void onExecutionFailure(Context.FailedExecution context, ExecutionAttributes attributes) {
+    LlmCall call = attributes.getAttribute(CALL);
+    if (call == null) {
+      return;
+    }
+    // An error response is recorded as the provider's error (x-amzn-ErrorType, the body's
+    // __type), not as the SDK exception wrapping it.
+    boolean answered = context.httpResponse().map(SdkHttpResponse::statusCode).filter(status -> status >= 400)
+        .isPresent();
+    if (answered) {
+      call.complete();
+    } else {
+      call.fail(context.exception());
+    }
+  }
+
+  private static Function<String, String> headers(SdkHttpResponse response) {
+    return name -> response.firstMatchingHeader(name).orElse(null);
+  }
+
+  /** The response publisher, each buffer fed to the call (a read-only copy) as the SDK consumes it. */
+  private record ObservedPublisher(Publisher<ByteBuffer> delegate, LlmCall call) implements Publisher<ByteBuffer> {
+    @Override
+    public void subscribe(Subscriber<? super ByteBuffer> subscriber) {
+      delegate.subscribe(new Subscriber<ByteBuffer>() {
+        @Override
+        public void onSubscribe(Subscription subscription) {
+          subscriber.onSubscribe(new Subscription() {
+            @Override
+            public void request(long n) {
+              subscription.request(n);
+            }
+
+            @Override
+            public void cancel() {
+              call.abort();
+              subscription.cancel();
+            }
+          });
+        }
+
+        @Override
+        public void onNext(ByteBuffer buffer) {
+          call.feed(buffer);
+          subscriber.onNext(buffer);
+        }
+
+        @Override
+        public void onError(Throwable error) {
+          call.fail(error);
+          subscriber.onError(error);
+        }
+
+        @Override
+        public void onComplete() {
+          call.complete();
+          subscriber.onComplete();
+        }
+      });
+    }
+  }
+}

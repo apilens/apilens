@@ -17,6 +17,7 @@ import ai.apilens.SpanRecord;
 import ai.apilens.TraceContext;
 import ai.apilens.internal.ExceptionInfo;
 import ai.apilens.internal.Strings;
+import ai.apilens.llm.LlmContext;
 import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -224,6 +225,9 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     long startedNanos = System.nanoTime();
     TraceContext trace = TraceContext.begin(request.getHeaders().getFirst("traceparent"));
     exchange.getAttributes().put(TRACE_CONTEXT_ATTRIBUTE, trace);
+    // LLM calls made during the request are held until it is captured, then stamped with its
+    // endpoint and consumer.
+    LlmContext.beginRequest(trace);
 
     ServerWebExchange decorated = exchange.mutate()
         .request(new RecordingRequest(request, requestBody))
@@ -245,6 +249,9 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
                 trace, signal, failure.get());
           } catch (Exception ex) {
             LOGGER.log(Level.WARNING, "Error while logging request in API Lens WebFlux filter", ex);
+          } finally {
+            // Calls of a request that was not captured (capture failed) go out unattributed.
+            LlmContext.endRequest(trace);
           }
         })
         .contextWrite(context -> context.put(TraceContext.class, trace));
@@ -289,6 +296,9 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     int finalStatusCode = statusCode;
     double elapsedMs = Math.max((System.nanoTime() - startedNanos) / 1_000_000.0, 0.0);
     ApiLensConsumer consumer = resolveConsumer(exchange);
+    // LLM calls are never sampled: they carry the endpoint and consumer whatever the verdict.
+    LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
+        consumer);
     boolean isError = error != null || finalStatusCode >= 500;
     // An exception the application handled and recorded counts as thrown: the request is always
     // kept, like one whose exception reached the filter.

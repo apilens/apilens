@@ -4,6 +4,7 @@ import ai.apilens.internal.ApiLensHttpException;
 import ai.apilens.internal.Delivery;
 import ai.apilens.internal.HttpClients;
 import ai.apilens.internal.Strings;
+import ai.apilens.llm.LlmCallRecord;
 import ai.apilens.resources.DataSourcePools;
 import ai.apilens.resources.DefaultCollectors;
 import ai.apilens.resources.Fs;
@@ -54,7 +55,7 @@ import java.util.logging.Logger;
 /**
  * Asynchronous API Lens ingest client.
  *
- * <p>Capture only enqueues. The request, span and log queues are bounded by record count
+ * <p>Capture only enqueues. The request, span, log and LLM call queues are bounded by record count
  * ({@code maxQueueSize}, per queue) and by estimated bytes ({@code maxQueueBytes}, shared);
  * either limit drops the oldest records first. A background thread cuts batches at {@code
  * batchSize} records or {@code maxBatchBytes}, gzips them, and retries 408/429/5xx/network
@@ -137,6 +138,12 @@ public class ApiLensClient implements AutoCloseable {
   private final RecordQueue<RequestRecord> requestQueue;
   private final RecordQueue<SpanRecord> spanQueue;
   private final RecordQueue<LogRecord> logQueue;
+  private final RecordQueue<LlmCallRecord> llmQueue;
+  /**
+   * Set when ingest answers {@code /llm-calls} with 404 (a server older than ADR 0011): LLM calls
+   * stop being queued instead of failing every batch.
+   */
+  private volatile boolean llmUnsupported;
   private final List<RecordQueue<?>> queues;
   private long queuedBytes;
   private final Map<String, AtomicLong> drops = new LinkedHashMap<>();
@@ -220,7 +227,9 @@ public class ApiLensClient implements AutoCloseable {
         "spans", config::spansPath, record -> record.toWire(config), SpanRecord::estimatedBytes);
     logQueue = new RecordQueue<>(
         "logs", config::logsPath, record -> record.toWire(config), LogRecord::estimatedBytes);
-    queues = List.of(requestQueue, spanQueue, logQueue);
+    llmQueue = new RecordQueue<>(
+        "llm_calls", config::llmCallsPath, record -> record.toWire(config), LlmCallRecord::estimatedBytes);
+    queues = List.of(requestQueue, spanQueue, logQueue, llmQueue);
     primaryApp = appKey(config.appId(), config.environment());
     registerApp(config.appId(), config.environment());
 
@@ -268,7 +277,7 @@ public class ApiLensClient implements AutoCloseable {
     }
   }
 
-  /** Estimated bytes held by the three queues (bounded by {@code maxQueueBytes}). */
+  /** Estimated bytes held by the queues (bounded by {@code maxQueueBytes}). */
   public long queuedBytes() {
     synchronized (queueLock) {
       return queuedBytes;
@@ -280,7 +289,7 @@ public class ApiLensClient implements AutoCloseable {
     int records;
     long bytes;
     synchronized (queueLock) {
-      records = requestQueue.size() + spanQueue.size() + logQueue.size();
+      records = requestQueue.size() + spanQueue.size() + logQueue.size() + llmQueue.size();
       bytes = queuedBytes;
     }
     return new ClientStats(
@@ -521,6 +530,30 @@ public class ApiLensClient implements AutoCloseable {
       return;
     }
     capture(logQueue, record);
+  }
+
+  /**
+   * Enqueues one LLM call (ADR 0011). Never sampled: every call is sent whatever the sample rate,
+   * so tokens and cost per endpoint stay exact. Does nothing while capture is off (locally or by
+   * the remote policy) or after ingest answered {@code /llm-calls} with 404.
+   */
+  public void captureLlmCall(LlmCallRecord record) {
+    if (!config.enabled() || record == null || llmUnsupported || !remotePolicy.enabled()) {
+      return;
+    }
+    capture(llmQueue, record);
+  }
+
+  /** LLM calls waiting to be sent. */
+  public int queuedLlmCallCount() {
+    synchronized (queueLock) {
+      return llmQueue.size();
+    }
+  }
+
+  /** False once ingest answered {@code /llm-calls} with 404: LLM calls are no longer queued. */
+  public boolean llmCallsSupported() {
+    return !llmUnsupported;
   }
 
   // ---- heartbeat --------------------------------------------------------
@@ -1028,10 +1061,12 @@ public class ApiLensClient implements AutoCloseable {
   }
 
   private RecordQueue<?> largestQueue() {
-    return queues.stream()
-        .filter(q -> q.size() > 0)
+    // LLM calls are small and carry cost: under memory pressure the other queues give way first.
+    RecordQueue<?> largest = queues.stream()
+        .filter(q -> q != llmQueue && q.size() > 0)
         .max(Comparator.comparingLong(q -> q.bytes))
         .orElse(null);
+    return largest != null ? largest : (llmQueue.size() > 0 ? llmQueue : null);
   }
 
   private void drop(String signal, String reason, long count) {
@@ -1240,7 +1275,11 @@ public class ApiLensClient implements AutoCloseable {
         lastFailure = ex;
         if (!ex.retryable()) {
           reason = DROP_NON_RETRYABLE;
-          logNonRetryable(ex, batch.count);
+          if (queue == llmQueue && ex.status() == 404) {
+            disableLlmCalls();
+          } else {
+            logNonRetryable(ex, batch.count);
+          }
           break;
         }
         retryAfter = ex.retryAfter();
@@ -1291,6 +1330,27 @@ public class ApiLensClient implements AutoCloseable {
     // Logged at WARNING by logDrops (rate-limited), not once per batch.
     LOGGER.fine("API Lens ingest failed (" + reason + "); dropped batch of " + batch.count + " " + queue.key);
     return false;
+  }
+
+  /**
+   * Ingest has no {@code /llm-calls} (an older self-hosted server): stop capturing LLM calls
+   * quietly rather than failing a batch every flush. The calls still queued are dropped.
+   */
+  private void disableLlmCalls() {
+    if (llmUnsupported) {
+      return;
+    }
+    llmUnsupported = true;
+    synchronized (queueLock) {
+      if (llmQueue.size() > 0) {
+        drop(llmQueue.key, DROP_NON_RETRYABLE, llmQueue.size());
+        llmQueue.items.clear();
+        queuedBytes -= llmQueue.bytes;
+        llmQueue.bytes = 0;
+      }
+    }
+    LOGGER.info("API Lens: this ingest server does not accept LLM calls (POST " + config.llmCallsPath()
+        + " returned 404); LLM call capture is off until the server is upgraded");
   }
 
   /**
@@ -1468,7 +1528,7 @@ public class ApiLensClient implements AutoCloseable {
 
   private record PreparedBatch(int count, byte[] body) {}
 
-  /** One of the request/span/log queues. Mutated only under {@code queueLock}. */
+  /** One of the request/span/log/LLM call queues. Mutated only under {@code queueLock}. */
   private static final class RecordQueue<T> {
     final String key;
     final Supplier<String> path;
