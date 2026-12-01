@@ -3645,7 +3645,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 200, {
       range: url.searchParams.get("range") ?? "24h",
       from: "2026-11-05T10:00:00Z",
-      to: "",
+      to: "2026-11-06T10:00:00Z",
       totals: none,
       errors: 0,
       duration_p50_ms: null,

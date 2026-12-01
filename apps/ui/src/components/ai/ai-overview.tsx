@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { type AiQuery, aiHref, formatMs, unpricedNote } from "@/lib/ai-view";
+import { type AiQuery, aiHref, unpricedNote } from "@/lib/ai-view";
 import { consumerLabel, consumersHref, formatCount } from "@/lib/consumers";
 import { formatPercent, ratio } from "@/lib/format";
 import type { AiOverview, AiSpend } from "@/lib/identity";
 import { formatTokens, spendCell } from "@/lib/llm-calls";
-import { endpointHref, scopeText } from "@/lib/traffic";
+import { endpointHref, formatLatency, scopeText } from "@/lib/traffic";
 import { ErrorState } from "../states";
 import { LiveNumber } from "../traffic/live";
 import "../explore/explore.css";
@@ -36,7 +36,7 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
       </div>
     );
   }
-  const note = unpricedNote(overview.unpriced);
+  const note = unpricedNote(overview.unpriced, t.unpriced_calls);
   const total = spendCell(t, t);
   return (
     <div className="page tr ai">
@@ -45,8 +45,8 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
           <Stat label="Spend" value={total.text} aside={total.unpriced || "priced calls"} />
           <Stat label="Calls" value={formatCount(t.calls)} aside={overview.errors ? `${formatCount(overview.errors)} failed (${formatPercent(ratio(overview.errors, t.calls))})` : "none failed"} />
           <Stat label="Tokens" value={formatTokens(t.input_tokens + t.output_tokens)} aside={`${formatTokens(t.input_tokens)} in, ${formatTokens(t.output_tokens)} out`} />
-          <Stat label="Latency p95" value={formatMs(overview.duration_p95_ms)} aside={`p50 ${formatMs(overview.duration_p50_ms)}`} />
-          <Stat label="First token p95" value={formatMs(overview.ttft_p95_ms)} aside={overview.ttft_p95_ms === null ? "no streamed calls" : "streamed calls"} />
+          <Stat label="Latency p95" value={latency(overview.duration_p95_ms)} aside={`p50 ${latency(overview.duration_p50_ms)}`} />
+          <Stat label="First token p95" value={latency(overview.ttft_p95_ms)} aside={overview.ttft_p95_ms === null ? "no streamed calls" : "streamed calls"} />
         </dl>
         {note ? <p className="ai-note">{note}</p> : null}
       </section>
@@ -80,8 +80,8 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
         ))}
         {overview.unlinked.calls > 0 ? (
           <tr>
-            <td className="tr-muted" title="Background jobs, and work handed off without its route">
-              Outside a request
+            <td className="tr-muted">
+              Outside a request <span className="ai-aside">background jobs, and work handed off without its route</span>
             </td>
             <td className="tr-num">{formatCount(overview.unlinked.calls)}</td>
             <Spend spend={overview.unlinked} total={t} />
@@ -93,7 +93,7 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
         {overview.consumers.map((c) => (
           <tr key={c.consumer_id}>
             <td>
-              <Link href={consumersHref(project, { range: q.range, env: q.env, from: q.from, to: q.to, consumer: c.consumer_id })} prefetch={false}>
+              <Link href={consumersHref(project, { range: q.range, env: q.env, app: q.app, from: q.from, to: q.to, consumer: c.consumer_id })} prefetch={false}>
                 <code>{consumerLabel(c)}</code>
               </Link>
             </td>
@@ -105,6 +105,9 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
     </div>
   );
 }
+
+/** A latency as Traffic writes it, `–` when there is none. */
+const latency = (ms: number | null) => (ms === null ? "–" : formatLatency(ms));
 
 function Stat({ label, value, aside }: { label: string; value: string; aside: string }) {
   return (

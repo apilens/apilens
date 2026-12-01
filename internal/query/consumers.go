@@ -73,7 +73,7 @@ type consumerRow struct {
 	New           bool      `json:"new" doc:"Whether first_seen falls within the range."`
 	StatusSplit
 	Sparkline []uint64 `json:"sparkline" doc:"Requests per bucket of the range (bucket_seconds wide), oldest first, zero-filled."`
-	AI        *aiSpend `json:"ai,omitempty" doc:"What the consumer's LLM calls cost in the range (ADR 0011), with ai=true; absent when it made none. Follows the filters ai describes."`
+	AI        *AISpend `json:"ai,omitempty" doc:"What the consumer's LLM calls cost in the range (ADR 0011), with ai=true; absent when it made none. Follows the filters ai describes."`
 }
 
 // ConsumerCounts counts unique consumers, split by whether they were first
@@ -101,7 +101,7 @@ type consumersOutput struct {
 		Points        []consumersPoint `json:"points" doc:"Unique consumers per bucket, zero-filled; new means first seen within that bucket."`
 		Total         uint64           `json:"total" doc:"Consumers matching group and search in the range, across all pages."`
 		Consumers     []consumerRow    `json:"consumers" doc:"One page of consumers (limit, offset), in sort order."`
-		AITotals      *aiSpend         `json:"ai_totals,omitempty" doc:"With ai=true, what every identified consumer's LLM calls cost under the filters ai describes, on every page; absent when there were none. It includes consumers with no listed requests (their requests sampled out, or only background calls). A consumer's share is its ai.cost_nusd over this."`
+		AITotals      *AISpend         `json:"ai_totals,omitempty" doc:"With ai=true, what every identified consumer's LLM calls cost under the filters ai describes, on every page; absent when there were none. It includes consumers with no listed requests (their requests sampled out, or only background calls). A consumer's share is its ai.cost_nusd over this."`
 		AIUnavailable bool             `json:"ai_unavailable,omitempty" doc:"True when the AI spend could not be read; the rest of the page is complete."`
 	}
 }

@@ -29,21 +29,16 @@ export function aiHref(project: string, q: Partial<AiQuery>): string {
   return `${projectHref(project, "ai")}${s ? `?${s}` : ""}`;
 }
 
-/** A latency: `420 ms`, `1.2 s`, `–` when there is none. */
-export function formatMs(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "–";
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
-}
-
 /**
  * What the cost leaves out, in a sentence: `4 calls to models without a known price are not in
- * any cost: acme-llm (3), nobody-model (1).` Empty when every call was priced.
+ * any cost: acme-llm (3), nobody-model (1).` `calls` is every unpriced call (totals.unpriced_calls);
+ * the list names at most five models, and "and others" when more calls than those listed. Empty
+ * when every call was priced.
  */
-export function unpricedNote(unpriced: AiOverview["unpriced"]): string {
-  const calls = unpriced.reduce((n, u) => n + u.calls, 0);
+export function unpricedNote(unpriced: AiOverview["unpriced"], calls: number): string {
   if (calls === 0) return "";
-  const listed = unpriced.slice(0, 5).map((u) => `${u.model} (${u.calls})`);
-  const more = unpriced.length > 5 ? `, and ${unpriced.length - 5} more` : "";
-  return `${calls} ${calls === 1 ? "call" : "calls"} to models without a known price ${calls === 1 ? "is" : "are"} not in any cost: ${listed.join(", ")}${more}.`;
+  const shown = unpriced.slice(0, 5);
+  const listed = shown.map((u) => `${u.model} (${u.calls})`);
+  const more = shown.reduce((n, u) => n + u.calls, 0) < calls ? (listed.length ? ", and others" : "") : "";
+  return `${calls} ${calls === 1 ? "call" : "calls"} to models without a known price ${calls === 1 ? "is" : "are"} not in any cost: ${listed.join(", ") || "models not listed"}${more}.`;
 }

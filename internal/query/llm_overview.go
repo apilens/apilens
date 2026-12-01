@@ -10,14 +10,18 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 )
 
 // The AI view (ADR 0011): whether a project has LLM calls at all, and what
 // they cost in a window, by model, endpoint and consumer. Costs are priced at
 // read time per price group, as request detail and the Consumers page are.
 
-// aiTopN is how many models, endpoints and consumers the overview lists.
+// aiTopN is how many models, endpoints, consumers and unpriced models the overview lists.
 const aiTopN = 10
+
+// aiConsumerCandidates is how many consumers, the most tokens first, the overview prices.
+const aiConsumerCandidates = 500
 
 type aiPresenceOutput struct {
 	Body struct {
@@ -28,20 +32,20 @@ type aiPresenceOutput struct {
 type aiModelSpend struct {
 	Provider string `json:"provider" doc:"Provider as captured (openai, anthropic, bedrock...)."`
 	Model    string `json:"model" doc:"Model as the provider answered (or as requested when it did not say)."`
-	aiSpend
+	AISpend
 	Errors uint64 `json:"errors" doc:"Calls that failed."`
 }
 
 type aiEndpointSpend struct {
 	Method string `json:"method" doc:"HTTP method of the endpoint that made the calls."`
 	Path   string `json:"path" doc:"Route template of the endpoint that made the calls."`
-	aiSpend
+	AISpend
 }
 
 type aiConsumerSpend struct {
 	ConsumerID   string `json:"consumer_id" doc:"The consumer the SDK identified."`
 	ConsumerName string `json:"consumer_name" doc:"Its latest display name; empty when the SDK reported none."`
-	aiSpend
+	AISpend
 }
 
 type aiUnpricedModel struct {
@@ -61,16 +65,16 @@ type aiOverviewOutput struct {
 		Range         string            `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
 		From          time.Time         `json:"from" doc:"Start of the window (inclusive)."`
 		To            time.Time         `json:"to" doc:"End of the window (exclusive)."`
-		Totals        aiSpend           `json:"totals" doc:"Every LLM call in the window."`
+		Totals        AISpend           `json:"totals" doc:"Every LLM call in the window."`
 		Errors        uint64            `json:"errors" doc:"Calls that failed."`
 		DurationP50Ms *float64          `json:"duration_p50_ms" doc:"Median call duration; null without calls."`
 		DurationP95Ms *float64          `json:"duration_p95_ms" doc:"95th percentile call duration; null without calls."`
 		TTFTP95Ms     *float64          `json:"ttft_p95_ms" doc:"95th percentile time to first token of streamed calls; null without any."`
-		Models        []aiModelSpend    `json:"models" doc:"Models by cost, then calls (at most 10)."`
-		Endpoints     []aiEndpointSpend `json:"endpoints" doc:"Endpoints whose requests made calls, by cost, then calls (at most 10)."`
-		Unlinked      aiSpend           `json:"unlinked" doc:"Calls not made while serving an endpoint: background jobs, and work handed off without its route."`
-		Consumers     []aiConsumerSpend `json:"consumers" doc:"Identified consumers by cost, then calls (at most 10)."`
-		Unpriced      []aiUnpricedModel `json:"unpriced" doc:"Models with calls the price catalog cannot price, most calls first; their calls are in no cost."`
+		Models        []aiModelSpend    `json:"models" doc:"Models by cost, then calls (at most 10); a model with no known price sorts after every priced one."`
+		Endpoints     []aiEndpointSpend `json:"endpoints" doc:"Endpoints whose requests made calls, by cost, then calls (at most 10); calls with no known price add nothing to the cost."`
+		Unlinked      AISpend           `json:"unlinked" doc:"Calls not made while serving an endpoint: background jobs, and work handed off without its route."`
+		Consumers     []aiConsumerSpend `json:"consumers" doc:"Identified consumers by cost, then calls (at most 10), among the 500 with the most tokens."`
+		Unpriced      []aiUnpricedModel `json:"unpriced" doc:"Models with calls the price catalog cannot price, most calls first (at most 10; totals.unpriced_calls counts them all); their calls are in no cost."`
 	}
 }
 
@@ -138,125 +142,102 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 	rollup := strings.Replace(w.table, "api_requests", "api_llm", 1)
 	inWindow := where + " AND bucket >= ? AND bucket < ?"
 	windowArgs := append(append([]any{}, args...), w.from, w.to)
-
-	var dur, ttft []float64
-	if err := s.ch.QueryRow(qctx, `SELECT sum(errors), quantilesTDigestMerge(0.5, 0.95, 0.99)(duration),
-		quantilesTDigestIfMerge(0.5, 0.95, 0.99)(ttft) FROM `+rollup+` WHERE `+inWindow, windowArgs...).Scan(&b.Errors, &dur, &ttft); err != nil {
-		return nil, internalError("ai overview latency", err)
+	consumerTable, consumerWhere, raw := "api_llm_consumer_1h", inWindow, false
+	if w.bucket < time.Hour {
+		consumerTable, consumerWhere, raw = "api_llm_calls", where+" AND timestamp >= ? AND timestamp < ?", true
 	}
+	// Only the consumers with the most tokens are priced (aiConsumerCandidates), so a project
+	// that names every end user a consumer costs one bounded read; the top by cost is among them
+	// unless a light user spends more than the heaviest hundreds.
+	consumerWhere = fmt.Sprintf("%[1]s AND consumer_id != '' AND consumer_id IN (SELECT consumer_id FROM %[2]s WHERE %[1]s "+
+		"AND consumer_id != '' GROUP BY consumer_id ORDER BY sum(input_tokens) + sum(output_tokens) DESC LIMIT %[3]d)",
+		consumerWhere, consumerTable, aiConsumerCandidates)
+	consumerArgs := append(append([]any{}, windowArgs...), windowArgs...)
 
+	var (
+		dur, ttft []float64
+		g         errgroup.Group
+	)
 	models := map[string]*aiModelSpend{}
-	if err := s.llmSpendBy(qctx, rollup, false, []string{"provider", "model"}, inWindow, windowArgs, func(d []string, sp aiSpend, errs uint64) {
-		b.Totals.add(sp)
-		k := d[0] + "\x00" + d[1]
-		m := models[k]
-		if m == nil {
-			m = &aiModelSpend{Provider: d[0], Model: d[1]}
-			models[k] = m
-		}
-		m.add(sp)
-		m.Errors += errs
-	}); err != nil {
-		return nil, internalError("ai overview models", err)
+	endpoints := map[string]*aiEndpointSpend{}
+	consumers := map[string]*aiConsumerSpend{}
+	g.Go(func() error {
+		err := s.ch.QueryRow(qctx, `SELECT sum(errors), quantilesTDigestMerge(0.5, 0.95, 0.99)(duration),
+			quantilesTDigestIfMerge(0.5, 0.95, 0.99)(ttft) FROM `+rollup+` WHERE `+inWindow, windowArgs...).Scan(&b.Errors, &dur, &ttft)
+		return wrapErr("ai overview latency", err)
+	})
+	g.Go(func() error {
+		return wrapErr("ai overview models", s.llmSpendBy(qctx, rollup, false, []string{"provider", "model"}, inWindow, windowArgs, func(d []string, sp AISpend, failed uint64) {
+			b.Totals.add(sp)
+			k := d[0] + "\x00" + d[1]
+			m := models[k]
+			if m == nil {
+				m = &aiModelSpend{Provider: d[0], Model: d[1]}
+				models[k] = m
+			}
+			m.add(sp)
+			m.Errors += failed
+		}))
+	})
+	g.Go(func() error {
+		return wrapErr("ai overview endpoints", s.llmSpendBy(qctx, rollup, false, []string{"method", "path"}, inWindow, windowArgs, func(d []string, sp AISpend, _ uint64) {
+			if d[1] == "" {
+				b.Unlinked.add(sp)
+				return
+			}
+			k := d[0] + " " + d[1]
+			e := endpoints[k]
+			if e == nil {
+				e = &aiEndpointSpend{Method: d[0], Path: d[1]}
+				endpoints[k] = e
+			}
+			e.add(sp)
+		}))
+	})
+	g.Go(func() error {
+		return wrapErr("ai overview consumers", s.llmSpendBy(qctx, consumerTable, raw, []string{"consumer_id"}, consumerWhere, consumerArgs, func(d []string, sp AISpend, _ uint64) {
+			c := consumers[d[0]]
+			if c == nil {
+				c = &aiConsumerSpend{ConsumerID: d[0]}
+				consumers[d[0]] = c
+			}
+			c.add(sp)
+		}))
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	if b.Totals.Calls == 0 {
 		return out, nil
 	}
-	b.DurationP50Ms, b.DurationP95Ms, b.TTFTP95Ms = quantileAt(dur, 0), quantileAt(dur, 1), quantileAt(ttft, 1)
+	// A real 0 ms duration is kept; a TTFT of 0 is the empty If-state of no streamed call.
+	b.DurationP50Ms, b.DurationP95Ms, b.TTFTP95Ms = quantileAt(dur, 0, true), quantileAt(dur, 1, true), quantileAt(ttft, 1, false)
 	for _, m := range models {
 		b.Models = append(b.Models, *m)
 		if m.UnpricedCalls > 0 {
 			b.Unpriced = append(b.Unpriced, aiUnpricedModel{Provider: m.Provider, Model: m.Model, Calls: m.UnpricedCalls})
 		}
 	}
-	b.Models = sortBySpend(b.Models, func(m aiModelSpend) aiSpend { return m.aiSpend }, func(m aiModelSpend) string { return m.Provider + "/" + m.Model })
+	b.Models = sortBySpend(b.Models, func(m aiModelSpend) AISpend { return m.AISpend }, func(m aiModelSpend) string { return m.Provider + "/" + m.Model })
 	sort.Slice(b.Unpriced, func(i, j int) bool {
 		if b.Unpriced[i].Calls != b.Unpriced[j].Calls {
 			return b.Unpriced[i].Calls > b.Unpriced[j].Calls
 		}
 		return b.Unpriced[i].Model < b.Unpriced[j].Model
 	})
-
-	endpoints := map[string]*aiEndpointSpend{}
-	if err := s.llmSpendBy(qctx, rollup, false, []string{"method", "path"}, inWindow, windowArgs, func(d []string, sp aiSpend, _ uint64) {
-		if d[1] == "" {
-			b.Unlinked.add(sp)
-			return
-		}
-		k := d[0] + " " + d[1]
-		e := endpoints[k]
-		if e == nil {
-			e = &aiEndpointSpend{Method: d[0], Path: d[1]}
-			endpoints[k] = e
-		}
-		e.add(sp)
-	}); err != nil {
-		return nil, internalError("ai overview endpoints", err)
-	}
+	b.Unpriced = b.Unpriced[:min(len(b.Unpriced), aiTopN)]
 	for _, e := range endpoints {
 		b.Endpoints = append(b.Endpoints, *e)
 	}
-	b.Endpoints = sortBySpend(b.Endpoints, func(e aiEndpointSpend) aiSpend { return e.aiSpend }, func(e aiEndpointSpend) string { return e.Path + " " + e.Method })
-
-	consumerTable, consumerWhere, raw := "api_llm_consumer_1h", inWindow, false
-	if w.bucket < time.Hour {
-		consumerTable, consumerWhere, raw = "api_llm_calls", where+" AND timestamp >= ? AND timestamp < ?", true
-	}
-	consumers := map[string]*aiConsumerSpend{}
-	if err := s.llmSpendBy(qctx, consumerTable, raw, []string{"consumer_id"}, consumerWhere+" AND consumer_id != ''", windowArgs, func(d []string, sp aiSpend, _ uint64) {
-		c := consumers[d[0]]
-		if c == nil {
-			c = &aiConsumerSpend{ConsumerID: d[0]}
-			consumers[d[0]] = c
-		}
-		c.add(sp)
-	}); err != nil {
-		return nil, internalError("ai overview consumers", err)
-	}
+	b.Endpoints = sortBySpend(b.Endpoints, func(e aiEndpointSpend) AISpend { return e.AISpend }, func(e aiEndpointSpend) string { return e.Path + " " + e.Method })
 	for _, c := range consumers {
 		b.Consumers = append(b.Consumers, *c)
 	}
-	b.Consumers = sortBySpend(b.Consumers, func(c aiConsumerSpend) aiSpend { return c.aiSpend }, func(c aiConsumerSpend) string { return c.ConsumerID })
+	b.Consumers = sortBySpend(b.Consumers, func(c aiConsumerSpend) AISpend { return c.AISpend }, func(c aiConsumerSpend) string { return c.ConsumerID })
 	if err := s.consumerNames(qctx, p.ProjectID, b.Consumers); err != nil {
 		return nil, internalError("ai overview consumer names", err)
 	}
 	return out, nil
-}
-
-// llmSpendBy sums the calls of table matching where by the dims columns and
-// their price group, prices each group and hands it to fn with its dims and
-// errors. raw reads api_llm_calls; otherwise a rollup. dims and table are
-// fixed column and table names, never input.
-func (s *Service) llmSpendBy(ctx context.Context, table string, raw bool, dims []string, where string, args []any, fn func(dims []string, sp aiSpend, errors uint64)) error {
-	sums, key, errs := llmRollSums, llmGroupKey, "sum(errors)"
-	if raw {
-		sums, key, errs = llmRawSums, strings.Replace(llmGroupKey, "cost_source", llmRawCostSource, 1), "countIf(status = 'error')"
-	}
-	cols := strings.Join(dims, ", ")
-	rows, err := s.ch.Query(ctx, fmt.Sprintf(`SELECT %s, %s, %s, %s FROM %s WHERE %s GROUP BY %s, %s`,
-		cols, key, sums, errs, table, where, cols, llmGroupKey), args...)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	cat := priceCatalog()
-	vals := make([]string, len(dims))
-	for rows.Next() {
-		var (
-			g llmPriceGroup
-			e uint64
-		)
-		dest := make([]any, 0, len(dims)+20)
-		for i := range vals {
-			dest = append(dest, &vals[i])
-		}
-		dest = append(append(dest, priceGroupDest(&g)...), &e)
-		if err := rows.Scan(dest...); err != nil {
-			return err
-		}
-		fn(append([]string(nil), vals...), g.spend(cat), e)
-	}
-	return rows.Err()
 }
 
 // consumerNames fills in the listed consumers' latest display names.
@@ -290,8 +271,9 @@ func (s *Service) consumerNames(ctx context.Context, project uuid.UUID, cs []aiC
 	return rows.Err()
 }
 
-// sortBySpend orders rows by cost, then calls, then name, and keeps the top aiTopN.
-func sortBySpend[T any](rows []T, spend func(T) aiSpend, name func(T) string) []T {
+// sortBySpend orders rows by cost, then calls, then name, and keeps the top aiTopN. A row whose
+// calls all lack a price has no known cost and so sorts after every priced one.
+func sortBySpend[T any](rows []T, spend func(T) AISpend, name func(T) string) []T {
 	sort.Slice(rows, func(i, j int) bool {
 		a, b := spend(rows[i]), spend(rows[j])
 		if a.CostNUSD != b.CostNUSD {
@@ -305,11 +287,20 @@ func sortBySpend[T any](rows []T, spend func(T) aiSpend, name func(T) string) []
 	return rows[:min(len(rows), aiTopN)]
 }
 
-// quantileAt is q[i] in milliseconds, or nil when there is none (no samples merge to NaN or 0).
-func quantileAt(q []float64, i int) *float64 {
-	if i >= len(q) || math.IsNaN(q[i]) || q[i] <= 0 {
+// quantileAt is q[i] in milliseconds, or nil when there is none: no samples merge to NaN, and,
+// unless zero is a real value, to 0.
+func quantileAt(q []float64, i int, zero bool) *float64 {
+	if i >= len(q) || math.IsNaN(q[i]) || q[i] < 0 || (q[i] == 0 && !zero) {
 		return nil
 	}
 	v := math.Round(q[i]*10) / 10
 	return &v
+}
+
+// wrapErr is internalError for a failed read, nil for none.
+func wrapErr(what string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return internalError(what, err)
 }

@@ -334,6 +334,27 @@ export function rangeMs(r: string): number {
 }
 
 /**
+ * A date-picker pick on the analytics pages (Traffic, Consumers, AI): one of the page's `presets`
+ * stays a range; any other pick (a typed duration, days on the calendar) becomes a window ending
+ * at its end, or `now`, in whole seconds.
+ */
+export function pickedScope(r: { range: string; from?: string; to?: string }, presets: readonly string[], now = Date.now()): { range: string } | { from: string; to: string } {
+  if (!r.from && presets.includes(r.range)) return { range: r.range };
+  const end = r.to ? Date.parse(r.to) : now;
+  const start = r.from ? Date.parse(r.from) : end - rangeMs(r.range);
+  const iso = (t: number) => new Date(Math.floor(t / 1000) * 1000).toISOString().replace(".000Z", "Z");
+  return { from: iso(start), to: iso(end) };
+}
+
+/** An analytics page's range or window as Explore's query, for Explore's time range controls. */
+export const asExploreQuery = (q: { range: string; from?: string; to?: string }): ExploreQuery => ({
+  range: q.range as ExploreRange,
+  from: q.from || undefined,
+  to: q.to || undefined,
+  conds: [],
+});
+
+/**
  * The token of a length in ms, whole minutes: in days from 2 days on when whole, else in hours
  * when whole, else minutes (`1h`, `24h`, `2d`, `90m`). Clamped to 1 minute to 7 days.
  */

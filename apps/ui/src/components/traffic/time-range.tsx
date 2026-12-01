@@ -2,12 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { type ExploreQuery, type ExploreRange, rangeMs } from "@/lib/explore-query";
+import { asExploreQuery, pickedScope } from "@/lib/explore-query";
 import { TRAFFIC_RANGES, type TrafficState, trafficHref } from "@/lib/traffic";
 import { type RangePick, TimeRangeFacet, TimeRangePill } from "../explore/time-range";
-
-/** Traffic's range as Explore's query, for Explore's time range controls. */
-const asExplore = (q: TrafficState): ExploreQuery => ({ range: q.range as ExploreRange, from: q.from || undefined, to: q.to || undefined, conds: [] });
 
 /**
  * Applies a pick from Explore's date picker to Traffic. Traffic reads its four presets as ranges;
@@ -17,13 +14,8 @@ const asExplore = (q: TrafficState): ExploreQuery => ({ range: q.range as Explor
 function useTrafficRange(project: string, q: TrafficState): (r: RangePick) => void {
   const router = useRouter();
   return (r) => {
-    if (!r.from && (TRAFFIC_RANGES as readonly string[]).includes(r.range)) {
-      return router.push(trafficHref(project, { ...q, range: r.range as TrafficState["range"], from: "", to: "" }));
-    }
-    const end = r.to ? Date.parse(r.to) : Date.now();
-    const start = r.from ? Date.parse(r.from) : end - rangeMs(r.range);
-    const iso = (t: number) => new Date(Math.floor(t / 1000) * 1000).toISOString().replace(".000Z", "Z");
-    router.push(trafficHref(project, { ...q, from: iso(start), to: iso(end) }));
+    const s = pickedScope(r, TRAFFIC_RANGES);
+    router.push(trafficHref(project, "range" in s ? { ...q, range: s.range as TrafficState["range"], from: "", to: "" } : { ...q, ...s }));
   };
 }
 
@@ -31,7 +23,7 @@ function useTrafficRange(project: string, q: TrafficState): (r: RangePick) => vo
 export function TrafficTimeRange({ project, query: q }: { project: string; query: TrafficState }) {
   const onRange = useTrafficRange(project, q);
   const [open, setOpen] = useState(true);
-  return <TimeRangeFacet query={asExplore(q)} onRange={onRange} open={open} onToggle={() => setOpen((o) => !o)} />;
+  return <TimeRangeFacet query={asExploreQuery(q)} onRange={onRange} open={open} onToggle={() => setOpen((o) => !o)} />;
 }
 
 /**
@@ -40,5 +32,5 @@ export function TrafficTimeRange({ project, query: q }: { project: string; query
  */
 export function TrafficTimePill({ project, query: q }: { project: string; query: TrafficState }) {
   const onRange = useTrafficRange(project, q);
-  return <TimeRangePill query={asExplore(q)} onRange={onRange} />;
+  return <TimeRangePill query={asExploreQuery(q)} onRange={onRange} />;
 }

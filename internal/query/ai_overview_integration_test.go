@@ -43,12 +43,18 @@ func TestAIOverview(t *testing.T) {
 	job.Attribution, job.JobName = "job", "nightly"
 	other := call("acme", "POST", "/summarize", "openai", "gpt-4o", 1000, 0)
 	other.ProjectID, other.AppID = theirs.ProjectID, theirs.AppID
+	// Another project's call does not offer AI to this one.
+	if err := ins.LlmCalls(ctx, []pipeline.LlmCallRow{other}); err != nil {
+		t.Fatal(err)
+	}
+	if code := get(mine.ReadKey, "/api/v1/ai/presence", &pr); code != http.StatusOK || pr.HasCalls {
+		t.Fatalf("only theirs has calls: %d %+v", code, pr)
+	}
 	if err := ins.LlmCalls(ctx, []pipeline.LlmCallRow{
 		streamed, // $3
 		call("acme", "POST", "/chat", "anthropic", "claude-sonnet-4-5", 0, 100_000), // $1.50
 		failed, // unpriced
 		job,    // $1.50, no endpoint, no consumer
-		other,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +97,8 @@ func TestAIOverview(t *testing.T) {
 			Calls uint64 `json:"calls"`
 		} `json:"unpriced"`
 	}
-	for _, q := range []string{"range=1h", "range=7d"} {
+	window := "from=" + at.Add(-30*time.Minute).Truncate(time.Minute).Format(time.RFC3339) + "&to=" + at.Add(30*time.Minute).Truncate(time.Minute).Format(time.RFC3339)
+	for _, q := range []string{"range=1h", "range=7d", window, "range=1h&app=" + mine.AppID.String()} {
 		var o overview
 		if code := get(mine.ReadKey, "/api/v1/ai/overview?"+q, &o); code != http.StatusOK {
 			t.Fatalf("%s: status %d", q, code)
@@ -118,8 +125,14 @@ func TestAIOverview(t *testing.T) {
 			t.Fatalf("%s: consumers %+v", q, o.Consumers)
 		}
 	}
-	// Another environment has none; another project sees only its own.
+	// Another environment, and another project's app, have none; a malformed app is refused.
 	var o overview
+	if code := get(mine.ReadKey, "/api/v1/ai/overview?range=1h&app="+theirs.AppID.String(), &o); code != http.StatusOK || o.Totals.Calls != 0 {
+		t.Fatalf("their app: %d %+v", code, o.Totals)
+	}
+	if code := get(mine.ReadKey, "/api/v1/ai/overview?range=1h&app=nope", &o); code != http.StatusUnprocessableEntity {
+		t.Fatalf("malformed app: %d", code)
+	}
 	if code := get(mine.ReadKey, "/api/v1/ai/overview?range=1h&env=staging", &o); code != http.StatusOK || o.Totals.Calls != 0 || o.DurationP95Ms != nil {
 		t.Fatalf("staging: %d %+v", code, o.Totals)
 	}

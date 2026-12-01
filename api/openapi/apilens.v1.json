@@ -1,6 +1,49 @@
 {
   "components": {
     "schemas": {
+      "AISpend": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "LLM calls.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "cost_nusd",
+          "unpriced_calls",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "type": "object"
+      },
       "APIKey": {
         "additionalProperties": false,
         "properties": {
@@ -358,6 +401,12 @@
       "AiConsumerSpend": {
         "additionalProperties": false,
         "properties": {
+          "calls": {
+            "description": "LLM calls.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "consumer_id": {
             "description": "The consumer the SDK identified.",
             "type": "string"
@@ -365,37 +414,119 @@
           "consumer_name": {
             "description": "Its latest display name; empty when the SDK reported none.",
             "type": "string"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
           "consumer_id",
-          "consumer_name"
+          "consumer_name",
+          "calls",
+          "cost_nusd",
+          "unpriced_calls",
+          "input_tokens",
+          "output_tokens"
         ],
         "type": "object"
       },
       "AiEndpointSpend": {
         "additionalProperties": false,
         "properties": {
+          "calls": {
+            "description": "LLM calls.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "method": {
             "description": "HTTP method of the endpoint that made the calls.",
             "type": "string"
           },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "path": {
             "description": "Route template of the endpoint that made the calls.",
             "type": "string"
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
           "method",
-          "path"
+          "path",
+          "calls",
+          "cost_nusd",
+          "unpriced_calls",
+          "input_tokens",
+          "output_tokens"
         ],
         "type": "object"
       },
       "AiModelSpend": {
         "additionalProperties": false,
         "properties": {
+          "calls": {
+            "description": "LLM calls.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "errors": {
             "description": "Calls that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -404,15 +535,32 @@
             "description": "Model as the provider answered (or as requested when it did not say).",
             "type": "string"
           },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "provider": {
             "description": "Provider as captured (openai, anthropic, bedrock...).",
             "type": "string"
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
           "provider",
           "model",
-          "errors"
+          "errors",
+          "calls",
+          "cost_nusd",
+          "unpriced_calls",
+          "input_tokens",
+          "output_tokens"
         ],
         "type": "object"
       },
@@ -429,7 +577,7 @@
             "type": "string"
           },
           "consumers": {
-            "description": "Identified consumers by cost, then calls (at most 10).",
+            "description": "Identified consumers by cost, then calls (at most 10), among the 500 with the most tokens.",
             "items": {
               "$ref": "#/components/schemas/AiConsumerSpend"
             },
@@ -455,7 +603,7 @@
             ]
           },
           "endpoints": {
-            "description": "Endpoints whose requests made calls, by cost, then calls (at most 10).",
+            "description": "Endpoints whose requests made calls, by cost, then calls (at most 10); calls with no known price add nothing to the cost.",
             "items": {
               "$ref": "#/components/schemas/AiEndpointSpend"
             },
@@ -476,7 +624,7 @@
             "type": "string"
           },
           "models": {
-            "description": "Models by cost, then calls (at most 10).",
+            "description": "Models by cost, then calls (at most 10); a model with no known price sorts after every priced one.",
             "items": {
               "$ref": "#/components/schemas/AiModelSpend"
             },
@@ -495,7 +643,7 @@
             "type": "string"
           },
           "totals": {
-            "$ref": "#/components/schemas/AiSpend",
+            "$ref": "#/components/schemas/AISpend",
             "description": "Every LLM call in the window."
           },
           "ttft_p95_ms": {
@@ -507,11 +655,11 @@
             ]
           },
           "unlinked": {
-            "$ref": "#/components/schemas/AiSpend",
+            "$ref": "#/components/schemas/AISpend",
             "description": "Calls not made while serving an endpoint: background jobs, and work handed off without its route."
           },
           "unpriced": {
-            "description": "Models with calls the price catalog cannot price, most calls first; their calls are in no cost.",
+            "description": "Models with calls the price catalog cannot price, most calls first (at most 10; totals.unpriced_calls counts them all); their calls are in no cost.",
             "items": {
               "$ref": "#/components/schemas/AiUnpricedModel"
             },
@@ -557,49 +705,6 @@
         },
         "required": [
           "has_calls"
-        ],
-        "type": "object"
-      },
-      "AiSpend": {
-        "additionalProperties": false,
-        "properties": {
-          "calls": {
-            "description": "LLM calls.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "cost_nusd": {
-            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "input_tokens": {
-            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "output_tokens": {
-            "description": "Output tokens of every bucket (output, reasoning, audio).",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "unpriced_calls": {
-            "description": "Calls whose price is unknown (not in cost_nusd).",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "calls",
-          "cost_nusd",
-          "unpriced_calls",
-          "input_tokens",
-          "output_tokens"
         ],
         "type": "object"
       },
@@ -3127,7 +3232,7 @@
         "additionalProperties": false,
         "properties": {
           "ai": {
-            "$ref": "#/components/schemas/AiSpend",
+            "$ref": "#/components/schemas/AISpend",
             "description": "What the consumer's LLM calls cost in the range (ADR 0011), with ai=true; absent when it made none. Follows the filters ai describes."
           },
           "client_errors": {
@@ -3263,7 +3368,7 @@
             "type": "string"
           },
           "ai_totals": {
-            "$ref": "#/components/schemas/AiSpend",
+            "$ref": "#/components/schemas/AISpend",
             "description": "With ai=true, what every identified consumer's LLM calls cost under the filters ai describes, on every page; absent when there were none. It includes consumers with no listed requests (their requests sampled out, or only background calls). A consumer's share is its ai.cost_nusd over this."
           },
           "ai_unavailable": {
