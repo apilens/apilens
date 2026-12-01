@@ -1,11 +1,23 @@
 package ai.apilens.http;
 
 import ai.apilens.TraceContext;
+import ai.apilens.llm.LlmCall;
+import ai.apilens.llm.LlmHttp;
+import ai.apilens.llm.LlmProviders;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.reactivestreams.Publisher;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.http.client.reactive.ClientHttpRequest;
+import org.springframework.http.client.reactive.ClientHttpRequestDecorator;
+import org.springframework.web.reactive.function.BodyInserter;
 import org.springframework.web.reactive.function.client.ClientRequest;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import org.springframework.web.reactive.function.client.ExchangeFunction;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
@@ -13,6 +25,10 @@ import reactor.core.publisher.Mono;
  * read from the Reactor context the API Lens WebFilter writes, or from the calling thread when the
  * call is subscribed inside a servlet request. Spring Boot adds it to the auto-configured {@code
  * WebClient.Builder}.
+ *
+ * <p>A call to an LLM provider is also recorded as an LLM call (see {@link LlmHttp}): the request
+ * body is copied as it is written and the response body as the app consumes it, without changing
+ * either.
  */
 public final class ApiLensExchangeFilterFunction implements ExchangeFilterFunction {
   private final ApiLensHttpTracing tracing;
@@ -27,17 +43,88 @@ public final class ApiLensExchangeFilterFunction implements ExchangeFilterFuncti
       TraceContext trace = context.<TraceContext>getOrEmpty(TraceContext.class)
           .orElseGet(TraceContext::current);
       ApiLensHttpTracing.OutboundSpan span = tracing.start(trace, request.method().name(), request.url());
-      if (span == null) {
+      LlmProviders.Target target = LlmHttp.target(request.url());
+      if (span == null && target == null) {
         return next.exchange(request);
       }
-      ClientRequest traced = request.headers().containsKey("traceparent")
-          ? request
-          : ClientRequest.from(request).header("traceparent", span.traceparent()).build();
-      return next.exchange(traced)
-          .doOnNext(response -> span.end(response.statusCode().value(), null))
-          .doOnError(error -> span.end(0, error))
-          // Cancelled before a response (e.g. a timeout upstream): record it as failed.
-          .doOnCancel(() -> span.end(0, new CancellationException()));
+      ClientRequest.Builder builder = ClientRequest.from(request);
+      if (span != null && !request.headers().containsKey("traceparent")) {
+        builder.header("traceparent", span.traceparent());
+      }
+      LlmCall llm = LlmHttp.begin(target, request.headers()::getFirst, null, trace,
+          span == null ? "" : span.traceId(), span == null ? "" : span.spanId());
+      if (llm != null) {
+        builder.body(copyingBody(request.body(), llm));
+      }
+      Mono<ClientResponse> exchange = next.exchange(builder.build());
+      if (span != null) {
+        exchange = exchange
+            .doOnNext(response -> span.end(response.statusCode().value(), null))
+            .doOnError(error -> span.end(0, error))
+            // Cancelled before a response (e.g. a timeout upstream): record it as failed.
+            .doOnCancel(() -> span.end(0, new CancellationException()));
+      }
+      if (llm != null) {
+        AtomicBoolean responded = new AtomicBoolean();
+        exchange = exchange
+            .map(response -> {
+              responded.set(true);
+              return observe(response, llm);
+            })
+            .doOnError(llm::fail)
+            // Cancelled before a response; after one, the body stream decides.
+            .doOnCancel(() -> {
+              if (!responded.get()) {
+                llm.abort();
+              }
+            });
+      }
+      return exchange;
     });
+  }
+
+  /** The request's body inserter, copying what it writes (up to the cap) for the model and stream flag. */
+  private static BodyInserter<?, ? super ClientHttpRequest> copyingBody(
+      BodyInserter<?, ? super ClientHttpRequest> inserter, LlmCall llm) {
+    return (outputMessage, context) -> inserter.insert(new ClientHttpRequestDecorator(outputMessage) {
+      @Override
+      public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
+        ByteArrayOutputStream copy = new ByteArrayOutputStream();
+        return super.writeWith(Flux.from(body)
+            .doOnNext(buffer -> {
+              int n = buffer.readableByteCount();
+              if (copy.size() + n <= LlmHttp.MAX_REQUEST_BYTES) {
+                byte[] bytes = new byte[n];
+                buffer.toByteBuffer(buffer.readPosition(), ByteBuffer.wrap(bytes), 0, n);
+                copy.write(bytes, 0, n);
+              }
+            })
+            .doOnComplete(() -> LlmHttp.requestBody(llm, copy.toByteArray())));
+      }
+    }, context);
+  }
+
+  /** The response, its body fed to the call as the app consumes it. */
+  private static ClientResponse observe(ClientResponse response, LlmCall llm) {
+    try {
+      llm.onResponse(response.statusCode().value(), response.headers().asHttpHeaders()::getFirst);
+      return response.mutate()
+          .body(body -> body
+              .doOnNext(buffer -> {
+                int n = buffer.readableByteCount();
+                if (n > 0) {
+                  byte[] bytes = new byte[n];
+                  buffer.toByteBuffer(buffer.readPosition(), ByteBuffer.wrap(bytes), 0, n);
+                  llm.feed(bytes, 0, n);
+                }
+              })
+              .doOnComplete(llm::complete)
+              .doOnError(llm::fail)
+              .doOnCancel(llm::abort))
+          .build();
+    } catch (RuntimeException ex) {
+      llm.complete();
+      return response;
+    }
   }
 }

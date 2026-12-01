@@ -1,0 +1,188 @@
+package ai.apilens.http;
+
+import ai.apilens.llm.LlmCall;
+import ai.apilens.llm.LlmHttp;
+import ai.apilens.llm.LlmProviders;
+import java.io.IOException;
+import okhttp3.Interceptor;
+import okhttp3.MediaType;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import okio.Buffer;
+import okio.BufferedSource;
+import okio.ForwardingSource;
+import okio.Okio;
+
+/**
+ * OkHttp application interceptor: child {@code http} spans and {@code traceparent} propagation
+ * (with an {@link ApiLensHttpTracing}), and LLM call capture for calls to LLM providers. Covers
+ * the OpenAI Java SDK, which sends through OkHttp:
+ *
+ * <pre>{@code
+ * OpenAIClient openai = OpenAIOkHttpClient.builder()
+ *     .fromEnv()
+ *     .addInterceptor(new ApiLensOkHttpInterceptor(tracing))
+ *     .build();
+ * }</pre>
+ *
+ * <p>Spring Boot adds it to {@code OkHttpClient} beans. A call to a host that is not an LLM
+ * provider is passed through untouched (and, without a current request, not even wrapped). The
+ * request body of an LLM call is read for its model only when OkHttp allows reading it twice (not
+ * one-shot, not duplex). Interceptors of an {@code enqueue}d call run on OkHttp's dispatcher
+ * thread, where the request's context is not current: such calls are recorded but attributed only
+ * when the app carried the context there itself.
+ */
+public final class ApiLensOkHttpInterceptor implements Interceptor {
+  private final ApiLensHttpTracing tracing;
+
+  /** LLM call capture only, no spans. */
+  public ApiLensOkHttpInterceptor() {
+    this(null);
+  }
+
+  /** Spans through {@code tracing} (may be null) and LLM call capture. */
+  public ApiLensOkHttpInterceptor(ApiLensHttpTracing tracing) {
+    this.tracing = tracing;
+  }
+
+  @Override
+  public Response intercept(Chain chain) throws IOException {
+    Request request = chain.request();
+    java.net.URI uri = request.url().uri();
+    ApiLensHttpTracing.OutboundSpan span = tracing == null ? null : tracing.start(request.method(), uri);
+    LlmProviders.Target target = LlmHttp.target(uri);
+    if (span == null && target == null) {
+      return chain.proceed(request);
+    }
+    if (span != null && request.header("traceparent") == null) {
+      request = request.newBuilder().header("traceparent", span.traceparent()).build();
+    }
+    Request sent = request;
+    LlmCall llm = target == null ? null : LlmHttp.begin(target, sent::header, requestBody(sent.body()), null,
+        span == null ? "" : span.traceId(), span == null ? "" : span.spanId());
+    Response response;
+    try {
+      if (llm == null) {
+        response = chain.proceed(sent);
+      } else {
+        try (LlmHttp.Capturing ignored = LlmHttp.capturing()) {
+          response = chain.proceed(sent);
+        }
+      }
+    } catch (IOException | RuntimeException | Error ex) {
+      if (span != null) {
+        span.end(0, ex);
+      }
+      if (llm != null) {
+        llm.fail(ex);
+      }
+      throw ex;
+    }
+    if (span != null) {
+      span.end(response.code(), null);
+    }
+    if (llm == null) {
+      return response;
+    }
+    try {
+      llm.onResponse(response.code(), response::header);
+      ResponseBody body = response.body();
+      if (body == null) {
+        llm.complete();
+        return response;
+      }
+      return response.newBuilder().body(new ObservedBody(body, llm)).build();
+    } catch (RuntimeException ex) {
+      llm.complete();
+      return response;
+    }
+  }
+
+  /** The request body's bytes when OkHttp allows reading it again; else null. */
+  private static byte[] requestBody(RequestBody body) {
+    try {
+      if (body == null || body.isOneShot() || body.isDuplex()
+          || body.contentLength() > LlmHttp.MAX_REQUEST_BYTES) {
+        return null;
+      }
+      Buffer buffer = new Buffer();
+      body.writeTo(buffer);
+      return buffer.size() > LlmHttp.MAX_REQUEST_BYTES ? null : buffer.readByteArray();
+    } catch (IOException | RuntimeException ex) {
+      return null;
+    }
+  }
+
+  /** A response body whose bytes are fed to the call as the app reads them. */
+  private static final class ObservedBody extends ResponseBody {
+    private final ResponseBody delegate;
+    private final LlmCall llm;
+    private BufferedSource source;
+
+    ObservedBody(ResponseBody delegate, LlmCall llm) {
+      this.delegate = delegate;
+      this.llm = llm;
+      LlmHttp.finishWhenUnreachable(this, llm);
+    }
+
+    @Override
+    public MediaType contentType() {
+      return delegate.contentType();
+    }
+
+    @Override
+    public long contentLength() {
+      return delegate.contentLength();
+    }
+
+    @Override
+    public synchronized BufferedSource source() {
+      if (source == null) {
+        source = Okio.buffer(new Observed(delegate.source()));
+      }
+      return source;
+    }
+
+    /** Inner (not static): holds the body reachable while the app reads its source. */
+    private final class Observed extends ForwardingSource {
+      Observed(okio.Source delegate) {
+        super(delegate);
+      }
+
+      @Override
+      public long read(Buffer sink, long byteCount) throws IOException {
+        long n;
+        try {
+          n = super.read(sink, byteCount);
+        } catch (IOException | RuntimeException ex) {
+          llm.fail(ex);
+          throw ex;
+        }
+        if (n < 0) {
+          llm.complete();
+        } else if (n > 0) {
+          try {
+            Buffer copy = new Buffer();
+            sink.copyTo(copy, sink.size() - n, n);
+            byte[] bytes = copy.readByteArray();
+            llm.feed(bytes, 0, bytes.length);
+          } catch (RuntimeException ex) {
+            // the bytes stay the app's; only the record loses them
+          }
+        }
+        return n;
+      }
+
+      @Override
+      public void close() throws IOException {
+        try {
+          super.close();
+        } finally {
+          llm.abort();
+        }
+      }
+    }
+  }
+}

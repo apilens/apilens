@@ -34,6 +34,8 @@ public final class TraceContext {
   private boolean childrenReleased;
   private int childSpanCount;
   private long cappedChildSpans;
+  // LLM calls of this request, held until the request is captured (ai.apilens.llm).
+  private volatile Object llmState;
 
   private TraceContext(String traceId, String spanId, String parentSpanId) {
     this.traceId = traceId;
@@ -156,6 +158,16 @@ public final class TraceContext {
     if (keep && capDrops != null && capped > 0) {
       capDrops.accept(capped);
     }
+  }
+
+  /** Internal to {@code ai.apilens.llm}: this request's LLM call state, or {@code null}. */
+  public Object llmState() {
+    return llmState;
+  }
+
+  /** Internal to {@code ai.apilens.llm}: sets this request's LLM call state. */
+  public void llmState(Object state) {
+    this.llmState = state;
   }
 
   public static String currentTraceId() {
