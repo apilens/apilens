@@ -8730,6 +8730,324 @@
         ],
         "type": "object"
       },
+      "LlmCallOut": {
+        "additionalProperties": false,
+        "properties": {
+          "after_response": {
+            "description": "Made after the request's response was sent (a background task): in its cost, not its latency.",
+            "type": "boolean"
+          },
+          "agent_name": {
+            "description": "Agent that made the call; empty when not set.",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The app that made the call.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "attempt": {
+            "description": "Which HTTP attempt this was (1 for the first; retries count up).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "attribution": {
+            "description": "What the call is attributed to.",
+            "enum": [
+              "request",
+              "job",
+              "propagated",
+              "none"
+            ],
+            "type": "string"
+          },
+          "conversation_id": {
+            "description": "Conversation the call belongs to; empty when not set.",
+            "type": "string"
+          },
+          "cost_nusd": {
+            "description": "Cost in nano-USD (1e-9 USD); null when the price is unknown.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cost_source": {
+            "description": "provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; unpriced: no price known.",
+            "enum": [
+              "provider",
+              "catalog",
+              "approximate",
+              "unpriced"
+            ],
+            "type": "string"
+          },
+          "duration_ms": {
+            "description": "Call duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "error_type": {
+            "description": "The provider's error code (rate_limit_error, ...); empty on success.",
+            "type": "string"
+          },
+          "finish_reason": {
+            "description": "Why generation stopped (stop, end_turn, tool_calls, aborted, not_consumed, overflow, ...).",
+            "type": "string"
+          },
+          "operation": {
+            "description": "chat, responses, embeddings, image_generation, ...",
+            "type": "string"
+          },
+          "pricing_tier": {
+            "description": "Context-length price tier, e.g. above_200k; empty for the base price.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Provider the call went to: openai, anthropic, gemini, bedrock, azure, ...",
+            "type": "string"
+          },
+          "request_model": {
+            "description": "Model the call asked for (an Azure deployment name for Azure).",
+            "type": "string"
+          },
+          "response_id": {
+            "description": "The provider's response id (chatcmpl-..., msg_...); empty when none.",
+            "type": "string"
+          },
+          "response_model": {
+            "description": "Model that answered, as the provider reported it; empty when it did not.",
+            "type": "string"
+          },
+          "service_tier": {
+            "description": "batch, flex or priority; empty for the standard tier.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "The outbound HTTP span of the call in the trace; empty when none was recorded.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Whether the call failed.",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "type": "string"
+          },
+          "streaming": {
+            "description": "The response was streamed.",
+            "type": "boolean"
+          },
+          "timestamp": {
+            "description": "When the call started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "tool_calls": {
+            "description": "Names of the tools the model called.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ttft_ms": {
+            "description": "Time to first token of a streamed call, in milliseconds; null when not streamed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unit_kind": {
+            "description": "What units count: image, web_search_call, second, ...; empty when units is 0.",
+            "type": "string"
+          },
+          "units": {
+            "description": "Non-token billing units (images, searches, seconds); 0 when none.",
+            "format": "double",
+            "type": "number"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/LlmUsage",
+            "description": "Tokens by bucket; the buckets never overlap."
+          },
+          "usage_estimated": {
+            "description": "The provider reported no usage; the tokens are estimated from the text.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "timestamp",
+          "app_id",
+          "span_id",
+          "response_id",
+          "attribution",
+          "provider",
+          "request_model",
+          "response_model",
+          "operation",
+          "service_tier",
+          "pricing_tier",
+          "usage",
+          "units",
+          "unit_kind",
+          "cost_nusd",
+          "cost_source",
+          "status",
+          "error_type",
+          "finish_reason",
+          "attempt",
+          "streaming",
+          "usage_estimated",
+          "after_response",
+          "duration_ms",
+          "ttft_ms",
+          "tool_calls",
+          "agent_name",
+          "conversation_id"
+        ],
+        "type": "object"
+      },
+      "LlmCallsSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_share": {
+            "description": "ai_time_ms as a share of the request's response time, from 0 to 1.",
+            "format": "double",
+            "type": "number"
+          },
+          "ai_time_ms": {
+            "description": "Time the request spent in LLM calls: the union of their intervals (parallel calls count once), without calls made after the response.",
+            "format": "double",
+            "type": "number"
+          },
+          "calls": {
+            "description": "LLM calls the request made (its own: same app and endpoint, during it or after its response).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "errors": {
+            "description": "Calls that failed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "estimated_calls": {
+            "description": "Calls whose tokens are estimated.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_nusd",
+          "unpriced_calls",
+          "estimated_calls",
+          "ai_time_ms",
+          "ai_share"
+        ],
+        "type": "object"
+      },
+      "LlmUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "audio_in": {
+            "description": "Audio input tokens.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "audio_out": {
+            "description": "Audio output tokens.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cache_read": {
+            "description": "Input tokens read from the prompt cache.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cache_write_1h": {
+            "description": "Input tokens written to a 1-hour cache.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cache_write_5m": {
+            "description": "Input tokens written to a 5-minute cache.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "image_in": {
+            "description": "Image input tokens.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "input": {
+            "description": "Uncached input tokens.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output": {
+            "description": "Output tokens, excluding reasoning.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reasoning": {
+            "description": "Reasoning (thinking) tokens.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input",
+          "cache_read",
+          "cache_write_5m",
+          "cache_write_1h",
+          "output",
+          "reasoning",
+          "audio_in",
+          "audio_out",
+          "image_in"
+        ],
+        "type": "object"
+      },
       "ManagedApp": {
         "additionalProperties": false,
         "properties": {
@@ -11529,6 +11847,25 @@
             "readOnly": true,
             "type": "string"
           },
+          "llm_calls": {
+            "description": "LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id.",
+            "items": {
+              "$ref": "#/components/schemas/LlmCallOut"
+            },
+            "type": "array"
+          },
+          "llm_summary": {
+            "$ref": "#/components/schemas/LlmCallsSummary",
+            "description": "What the request's LLM calls add up to: tokens, cost and time."
+          },
+          "llm_truncated": {
+            "description": "True when the request made more than 600 LLM calls and the rest were left out (of llm_summary too).",
+            "type": "boolean"
+          },
+          "llm_unavailable": {
+            "description": "True when the LLM calls could not be read; the rest of the detail is still complete.",
+            "type": "boolean"
+          },
           "logs": {
             "description": "Logs of the request's trace, oldest first (at most 2000); empty without a trace id.",
             "items": {
@@ -11562,7 +11899,11 @@
           "request",
           "spans",
           "logs",
-          "trace_truncated"
+          "trace_truncated",
+          "llm_calls",
+          "llm_summary",
+          "llm_truncated",
+          "llm_unavailable"
         ],
         "type": "object"
       },
@@ -32143,7 +32484,7 @@
     },
     "/api/v1/requests/{id}": {
       "get": {
-        "description": "One request of the log by its id, with what was captured of it (headers, bodies, attributes, validation errors) and the spans and logs of its trace in the project. An unknown id or another project's answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "One request of the log by its id, with what was captured of it (headers, bodies, attributes, validation errors), the spans and logs of its trace in the project, and the trace's LLM calls with their tokens, cost and time (never sampled, so present even when the spans were sampled out). An unknown id or another project's answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-request",
         "parameters": [
           {
@@ -32202,7 +32543,7 @@
             "readKey": []
           }
         ],
-        "summary": "Request detail: headers, bodies, validation errors, and the spans and logs of its trace",
+        "summary": "Request detail: headers, bodies, validation errors, and the spans, logs and LLM calls of its trace",
         "tags": [
           "Dashboard"
         ]

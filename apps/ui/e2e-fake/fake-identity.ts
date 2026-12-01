@@ -190,7 +190,7 @@
 //                                                  edge stored (#585); rows null forgets it;
 //                                                  `environments` sets shop's in the context (#975)
 //   GET  /api/v1/requests/{id}?project=            one request (#588): the seeded row with that `id`, merged with
-//                                                  its `detail` ({request?, spans?, logs?}); 404 for any other id
+//                                                  its `detail` ({request?, spans?, logs?, llm_calls?, llm_summary?}); 404 for any other id
 //   POST /__fake/query-down {project, down}        test hook: those reads answer 503 for `project`
 //   GET  /api/v1/requests/timeline?project=        the Explore timeline (#587): the seeded request rows in the
 //                                                  window counted per bucket by status class; the log's seed
@@ -3320,7 +3320,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const id = decodeURIComponent(requestDetail[1]);
     const found = (requestsSeed.get(slug) ?? []).find((r) => r.id === id);
     if (!found) return problem(res, 404, "not_found");
-    const { detail, ...row } = found as Record<string, unknown> & { detail?: { request?: Record<string, unknown>; spans?: unknown[]; logs?: unknown[] } };
+    const { detail, ...row } = found as Record<string, unknown> & {
+      detail?: { request?: Record<string, unknown>; spans?: unknown[]; logs?: unknown[]; llm_calls?: unknown[]; llm_summary?: unknown };
+    };
     const request = {
       span_id: "",
       user_agent: "",
@@ -3336,7 +3338,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       ...row,
       ...detail?.request,
     };
-    return send(res, 200, { request, spans: detail?.spans ?? [], logs: detail?.logs ?? [] });
+    return send(res, 200, {
+      request,
+      spans: detail?.spans ?? [],
+      logs: detail?.logs ?? [],
+      llm_calls: detail?.llm_calls ?? [],
+      ...(detail?.llm_summary ? { llm_summary: detail.llm_summary } : {}),
+    });
   }
   // The errors dashboard (#594) over the seeded rows; same access rules as the traffic reads.
   // Expected status codes of an endpoint are left out, as internal/query/error_status.go does.

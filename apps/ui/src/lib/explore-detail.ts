@@ -4,7 +4,7 @@
 // Pure helpers, unit-tested in explore-detail.test.ts.
 import { isoSecond } from "./explore-timeline";
 import { reasonPhrase, statusText } from "./http-status";
-import type { RequestDetail, RequestRow, TraceLog, TraceSpan } from "./identity";
+import type { LlmCall, RequestDetail, RequestRow, TraceLog, TraceSpan } from "./identity";
 
 /** The Overview section a request opens on: the failure first (#988), else the summary. */
 export type LeadSection = "validation" | "exception" | "response" | "summary";
@@ -46,18 +46,25 @@ export function queryPairs(rawPath: string): [string, string][] {
   return [...new URLSearchParams(rawPath.slice(i + 1)).entries()];
 }
 
-/** One step of the Timeline rail: a span or a log of the request's trace. */
+/**
+ * One step of the Timeline rail: a span or a log of the request's trace, or an LLM call whose
+ * span was not recorded (spans sampled out; LLM calls never are). A span that was an LLM call
+ * carries the call (`llm`).
+ */
 export type Step =
-  | { kind: "span"; at: string; offset: number; depth: number; span: TraceSpan; failed: boolean }
-  | { kind: "log"; at: string; offset: number; depth: number; log: TraceLog; level: "error" | "warn" | "plain" };
+  | { kind: "span"; at: string; offset: number; depth: number; span: TraceSpan; failed: boolean; llm?: LlmCall }
+  | { kind: "log"; at: string; offset: number; depth: number; log: TraceLog; level: "error" | "warn" | "plain" }
+  | { kind: "llm"; at: string; offset: number; depth: number; llm: LlmCall; failed: boolean };
 
 /**
- * The spans and logs of a request on one rail as a tree: each span under its parent and each log
- * under the span it was written in (`depth` says how deep), siblings by time, a span before a log
- * at the same time. Spans whose parent is not in the trace, and logs outside any span, are roots.
- * Every step has its offset (ms) from the request.
+ * The spans, logs and LLM calls of a request on one rail as a tree: each span under its parent and
+ * each log under the span it was written in (`depth` says how deep), siblings by time, a span
+ * before an LLM call before a log at the same time. Spans whose parent is not in the trace, and
+ * logs outside any span, are roots. An LLM call rides on its HTTP span (`llm`); a call whose span
+ * was not recorded (spans sampled out) is a root step of its own. Every step has its offset (ms)
+ * from the request.
  */
-export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceLog[], requestAt: string): Step[] {
+export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceLog[], requestAt: string, llmCalls: readonly LlmCall[] = []): Step[] {
   const t0 = Date.parse(requestAt);
   const off = (at: string) => (Number.isNaN(t0) ? 0 : Date.parse(at) - t0);
   const level = (l: string): "error" | "warn" | "plain" => {
@@ -68,11 +75,24 @@ export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceL
   };
   type Node = Omit<Step, "depth"> & { key: string; parent: string };
   const ids = new Set(spans.map((s) => s.span_id).filter(Boolean));
+  // A span carries the first call made on it; any other call on the same span (a retry over one
+  // connection, a duplicate report) shows on its own rather than disappearing.
+  const callBySpan = new Map<string, LlmCall>();
+  const onTheirOwn: LlmCall[] = [];
+  for (const c of llmCalls) {
+    if (c.span_id && ids.has(c.span_id) && !callBySpan.has(c.span_id)) callBySpan.set(c.span_id, c);
+    else onTheirOwn.push(c);
+  }
   const nodes: Node[] = [
-    ...spans.map((s) => ({ kind: "span" as const, at: s.start, offset: off(s.start), span: s, failed: s.status.toLowerCase() === "error" || s.status_code >= 500, key: s.span_id, parent: ids.has(s.parent_span_id) && s.parent_span_id !== s.span_id ? s.parent_span_id : "" })),
+    ...spans.map((s) => {
+      const llm = callBySpan.get(s.span_id);
+      return { kind: "span" as const, at: s.start, offset: off(s.start), span: s, failed: s.status.toLowerCase() === "error" || s.status_code >= 500 || llm?.status === "error", key: s.span_id, parent: ids.has(s.parent_span_id) && s.parent_span_id !== s.span_id ? s.parent_span_id : "", ...(llm ? { llm } : {}) };
+    }),
     ...logs.map((l) => ({ kind: "log" as const, at: l.timestamp, offset: off(l.timestamp), log: l, level: level(l.level), key: "", parent: ids.has(l.span_id) ? l.span_id : "" })),
+    ...onTheirOwn.map((c) => ({ kind: "llm" as const, at: c.timestamp, offset: off(c.timestamp), llm: c, failed: c.status === "error", key: "", parent: "" })),
   ];
-  const byTime = (a: Node, b: Node) => a.offset - b.offset || (a.kind === b.kind ? 0 : a.kind === "span" ? -1 : 1);
+  const rank = { span: 0, llm: 1, log: 2 } as const;
+  const byTime = (a: Node, b: Node) => a.offset - b.offset || rank[a.kind] - rank[b.kind];
   const children = new Map<string, Node[]>();
   for (const n of nodes) children.set(n.parent, [...(children.get(n.parent) ?? []), n]);
   const out: Step[] = [];

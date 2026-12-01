@@ -156,7 +156,8 @@ var dashboardDescriptions = map[string]string{
 	"get-request-timeline": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. " +
 		"Every bucket of the window is listed, empty ones with zeros. filter: " + filterDoc,
 	"get-request": "One request of the log by its id, with what was captured of it (headers, bodies, attributes, validation " +
-		"errors) and the spans and logs of its trace in the project. An unknown id or another project's answers 404.",
+		"errors), the spans and logs of its trace in the project, and the trace's LLM calls with their tokens, cost and time " +
+		"(never sampled, so present even when the spans were sampled out). An unknown id or another project's answers 404.",
 	"list-errors": "Requests answered with 400 or above, grouped by endpoint and status code, most frequent first, with distinct " +
 		"consumers and the last occurrence. Expected status codes and excluded endpoints are left out.",
 	"get-trace": "The spans and correlated log records of one trace, restricted to the caller's project even when another project " +
@@ -186,7 +187,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	huma.Register(api, op("get-consumer", http.MethodGet, "/api/v1/consumers/{consumer_id}", "Consumer detail: first/last seen, requests and errors over time, recent requests and errors"), s.consumer)
 	huma.Register(api, op("list-requests", http.MethodGet, "/api/v1/requests", "Request log: filtered requests, newest first, with cursor pagination"), s.requests)
 	huma.Register(api, op("get-request-timeline", http.MethodGet, "/api/v1/requests/timeline", "Request timeline: the filtered request log counted per time bucket by status class"), s.requestTimeline)
-	huma.Register(api, op("get-request", http.MethodGet, "/api/v1/requests/{id}", "Request detail: headers, bodies, validation errors, and the spans and logs of its trace"), s.requestDetail)
+	huma.Register(api, op("get-request", http.MethodGet, "/api/v1/requests/{id}", "Request detail: headers, bodies, validation errors, and the spans, logs and LLM calls of its trace"), s.requestDetail)
 	huma.Register(api, op("list-errors", http.MethodGet, "/api/v1/errors", "Failed requests grouped by endpoint and status"), s.errors)
 	huma.Register(api, op("get-trace", http.MethodGet, "/api/v1/traces/{trace_id}", "Spans and correlated logs of one trace"), s.trace)
 	huma.Register(api, op("list-deploys", http.MethodGet, "/api/v1/deploys", "Deploy markers in a time range"), s.deploys)
