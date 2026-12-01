@@ -147,6 +147,7 @@ func registerAppStatus(api huma.API, s *Service) {
 		Path:        AppStatusPath,
 		Summary:     "Whether an app's SDKs are reporting",
 		Description: "Reporting state of the app from SDK heartbeats (POST /v1/heartbeat): overall, per environment and per instance, " +
+			"where OpenTelemetry exporters and SDKs older than heartbeats are recorded as instances by the data they send; " +
 			"the SDK versions in use against the latest releases, summed SDK delivery counters (drops) and today's ingest counters. " +
 			"An app is reporting while a heartbeat arrived in the last 2 minutes, stale up to an hour, then silent. " +
 			"An app that is not in the project answers 404.",

@@ -69,6 +69,7 @@ type Edge struct {
 
 	heartbeats     HeartbeatStore // nil: /v1/heartbeat answers 503
 	heartbeatCache HeartbeatCache // nil: no heartbeat rate limit or last-seen key
+	liveness       livenessGate   // throttles instances recorded from data (liveness.go)
 
 	keyApps       KeyAppStore         // nil: which apps a key sends for is not recorded
 	keySeen       keyAppSeen          // throttles keyApps writes

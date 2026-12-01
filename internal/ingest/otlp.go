@@ -139,6 +139,12 @@ func (e *Edge) otlpRequest(w http.ResponseWriter, r *http.Request, signal string
 type resourceInfo struct {
 	app, environment, service, release, commit string
 	records                                    int // spans or log records under the resource
+
+	// The sending process, for its liveness (liveness.go).
+	instanceID, host, pid, containerID                 string
+	podName, podUID, namespace, nodeName, region       string
+	sdkLanguage, sdkVersion, distroName, distroVersion string
+	runtimeName, runtimeVersion                        string
 }
 
 // resourceEnvs lists the normalised environment of every record of an
@@ -184,6 +190,36 @@ func readResource(attrs []*commonpb.KeyValue) resourceInfo {
 			ri.release = v
 		case "vcs.ref.head.revision", "apilens.commit":
 			ri.commit = v
+		case "service.instance.id":
+			ri.instanceID = v
+		case "host.name":
+			ri.host = v
+		case "process.pid":
+			ri.pid = v
+		case "container.id":
+			ri.containerID = v
+		case "k8s.pod.name":
+			ri.podName = v
+		case "k8s.pod.uid":
+			ri.podUID = v
+		case "k8s.namespace.name":
+			ri.namespace = v
+		case "k8s.node.name":
+			ri.nodeName = v
+		case "cloud.region":
+			ri.region = v
+		case "telemetry.sdk.language":
+			ri.sdkLanguage = v
+		case "telemetry.sdk.version":
+			ri.sdkVersion = v
+		case "telemetry.distro.name":
+			ri.distroName = v
+		case "telemetry.distro.version":
+			ri.distroVersion = v
+		case "process.runtime.name":
+			ri.runtimeName = v
+		case "process.runtime.version":
+			ri.runtimeVersion = v
 		}
 	}
 	if ri.app == "" {
@@ -329,6 +365,14 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
+	}
+	// OpenTelemetry sends no heartbeats: an accepted export keeps its process reporting.
+	if len(rows) > 0 {
+		for _, ri := range resources {
+			if appID, ok := apps[ri.app]; ok && p.AllowsEnvironment(environment(ri.environment)) {
+				e.touchLiveness(r.Context(), p.ProjectID, appID, environment(ri.environment), otlpInstance(ri))
+			}
+		}
 	}
 	e.records.WithLabelValues(signal, "accepted").Add(float64(len(rows)))
 	e.records.WithLabelValues(signal, "rejected").Add(float64(rejected - counted)) // app rejections are counted by resolveBatch

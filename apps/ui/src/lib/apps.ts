@@ -27,10 +27,10 @@ export const REPORTING_LABEL: Record<AppReporting, string> = {
 
 /** Why each state is shown, for the pill's title. */
 export const REPORTING_HINT: Record<AppReporting, string> = {
-  reporting: "A heartbeat arrived in the last 2 minutes.",
-  stale: "No heartbeat in the last 2 minutes.",
-  silent: "No heartbeat in the last hour.",
-  never: "The SDK has not sent a heartbeat yet.",
+  reporting: "A heartbeat or data arrived in the last 2 minutes.",
+  stale: "No heartbeat or data in the last 2 minutes.",
+  silent: "No heartbeat or data in the last hour.",
+  never: "No heartbeat or data has arrived yet.",
 };
 
 /** The pill tone of a state: reporting is fine, stale a warning, silent an error, never neutral. */

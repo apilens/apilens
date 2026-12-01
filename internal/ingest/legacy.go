@@ -228,6 +228,18 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}
+	// An SDK that predates heartbeats: its batches keep its process reporting.
+	seen := map[[2]string]bool{}
+	for _, row := range rows {
+		k := [2]string{row.AppID.String(), row.Environment}
+		if row.InstanceID != "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		if li, ok := legacyInstance(r, row.AppID, row.Environment); ok {
+			e.touchLiveness(r.Context(), p.ProjectID, row.AppID, row.Environment, li)
+		}
+	}
 	e.answer(w, signal, len(rows), batch, inv)
 }
 
