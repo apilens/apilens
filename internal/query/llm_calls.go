@@ -1,8 +1,11 @@
 package query
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"log/slog"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,7 +13,7 @@ import (
 	"github.com/apilens/apilens/internal/llmprice"
 )
 
-// LLM calls of a request (ADR 0011): the calls its trace made, each priced
+// LLM calls of a request (ADR 0011): the calls it made, each priced
 // from the embedded catalog, and what they add up to. Cost is computed here,
 // at read time, so a price added or corrected later reprices history.
 
@@ -67,7 +70,7 @@ func (u llmUsage) in() uint64 {
 func (u llmUsage) out() uint64 { return u.Output + u.Reasoning + u.AudioOut }
 
 type llmCallsSummary struct {
-	Calls         int     `json:"calls" doc:"LLM calls in the request's trace."`
+	Calls         int     `json:"calls" doc:"LLM calls the request made (its own: same app and endpoint, during it or after its response)."`
 	Errors        int     `json:"errors" doc:"Calls that failed."`
 	InputTokens   uint64  `json:"input_tokens" doc:"Input tokens of every bucket (uncached, cache reads and writes, audio, image)."`
 	OutputTokens  uint64  `json:"output_tokens" doc:"Output tokens of every bucket (output, reasoning, audio)."`
@@ -78,9 +81,32 @@ type llmCallsSummary struct {
 	AIShare       float64 `json:"ai_share" doc:"ai_time_ms as a share of the request's response time, from 0 to 1."`
 }
 
-// requestLlmCalls reads the LLM calls of a trace around a request, priced.
-func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, traceID string, at time.Time) ([]llmCallOut, error) {
-	calls := []llmCallOut{}
+// llmScope is the request whose LLM calls are read: a trace may hold calls
+// of other services, of retries that reused the traceparent, or of queued
+// tasks that carried the trace on purpose; only the calls this request made
+// count toward its cost and its time.
+type llmScope struct {
+	TraceID        string
+	AppID          uuid.UUID
+	Method, Path   string
+	At             time.Time
+	ResponseTimeMs float64
+}
+
+// llmClockSlack absorbs the skew between the request's timestamp and its
+// calls' (both from the SDK's clock, rounded differently).
+const llmClockSlack = 2 * time.Second
+
+// afterResponseWindow bounds how long after a request a call it made after
+// the response (a background task) is still looked for.
+const afterResponseWindow = time.Hour
+
+// requestLlmCalls reads the LLM calls a request made, priced, oldest first,
+// each provider response once (a call reported twice is stored twice across
+// ingest replicas). truncated is true when there were more than the limit.
+func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llmScope) (calls []llmCallOut, truncated bool, err error) {
+	calls = []llmCallOut{}
+	end := sc.At.Add(time.Duration(sc.ResponseTimeMs*float64(time.Millisecond)) + llmClockSlack)
 	rows, err := s.ch.Query(ctx, `
 		SELECT timestamp, app_id, span_id, response_id, attribution, provider, request_model, response_model,
 		       operation, service_tier, pricing_tier, input_tokens, cache_read_tokens, cache_write_5m_tokens,
@@ -88,14 +114,17 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, traceI
 		       image_in_tokens, units, unit_kind, provider_cost_nusd, status, error_type, finish_reason, attempt,
 		       streaming, usage_estimated, after_response, duration_ms, ttft_ms, tool_calls, agent_name, conversation_id
 		FROM api_llm_calls
-		WHERE project_id = ? AND trace_id = ?
-		  AND timestamp BETWEEN ? - INTERVAL 1 DAY AND ? + INTERVAL 1 DAY
-		ORDER BY timestamp LIMIT ?`, project, traceID, at, at, maxRequestLlmCalls)
+		WHERE project_id = ? AND app_id = ? AND trace_id = ? AND attribution = 'request' AND method = ? AND path = ?
+		  AND timestamp >= ? AND (timestamp <= ? OR (after_response = 1 AND timestamp <= ?))
+		ORDER BY timestamp LIMIT ?`,
+		project, sc.AppID, sc.TraceID, sc.Method, sc.Path, sc.At.Add(-llmClockSlack), end, end.Add(afterResponseWindow),
+		maxRequestLlmCalls+1)
 	if err != nil {
-		return nil, internalError("llm calls", err)
+		return nil, false, err
 	}
 	defer func() { _ = rows.Close() }()
-	cat, _ := llmprice.Default()
+	cat := priceCatalog()
+	seen := map[string]bool{}
 	for rows.Next() {
 		var (
 			c                               llmCallOut
@@ -109,7 +138,13 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, traceI
 			&c.Usage.AudioOut, &c.Usage.ImageIn, &c.Units, &c.UnitKind, &providerCost, &c.Status, &c.ErrorType,
 			&c.FinishReason, &c.Attempt, &streaming, &estimated, &afterResp, &c.DurationMs, &c.TTFTMs, &c.ToolCalls,
 			&c.AgentName, &c.ConversationID); err != nil {
-			return nil, internalError("llm calls", err)
+			return nil, false, err
+		}
+		if c.ResponseID != "" {
+			if seen[c.ResponseID] {
+				continue
+			}
+			seen[c.ResponseID] = true
 		}
 		c.AppID = app.String()
 		c.Timestamp = c.Timestamp.In(time.UTC)
@@ -121,9 +156,27 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, traceI
 		calls = append(calls, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, internalError("llm calls", err)
+		return nil, false, err
 	}
-	return calls, nil
+	if len(calls) > maxRequestLlmCalls {
+		return calls[:maxRequestLlmCalls], true, nil
+	}
+	return calls, false, nil
+}
+
+var catalogOnce sync.Once
+
+// priceCatalog is the embedded price catalog, or nil (logged once) when it
+// does not parse; every call then reads as unpriced.
+func priceCatalog() *llmprice.Catalog {
+	cat, err := llmprice.Default()
+	if err != nil {
+		catalogOnce.Do(func() {
+			slog.Error("llm price catalog unavailable; LLM calls read as unpriced", "error", err)
+		})
+		return nil
+	}
+	return cat
 }
 
 // priceCall is a call's cost: what a gateway reported, else the catalog's
@@ -163,12 +216,15 @@ func priceCall(cat *llmprice.Catalog, c llmCallOut, providerCost *uint64) (*uint
 	return &nusd, "catalog"
 }
 
-// summarizeLlmCalls adds the calls up; responseTimeMs is the request's
-// latency, the denominator of the AI share.
-func summarizeLlmCalls(calls []llmCallOut, responseTimeMs float64) llmCallsSummary {
+// summarizeLlmCalls adds the calls up. AI time is the union of the calls'
+// intervals clipped to the request's own [at, at+responseTimeMs]: parallel
+// calls count once, after-response calls and overflow rows (sums of many
+// calls, not one interval) not at all.
+func summarizeLlmCalls(calls []llmCallOut, at time.Time, responseTimeMs float64) llmCallsSummary {
 	sum := llmCallsSummary{Calls: len(calls)}
-	type span struct{ from, to float64 }
-	var spans []span
+	reqFrom := float64(at.UnixNano()) / 1e6
+	reqTo := reqFrom + responseTimeMs
+	var spans [][2]float64
 	for _, c := range calls {
 		if c.Status == "error" {
 			sum.Errors++
@@ -183,12 +239,12 @@ func summarizeLlmCalls(calls []llmCallOut, responseTimeMs float64) llmCallsSumma
 		} else {
 			sum.CostNUSD += *c.CostNUSD
 		}
-		if !c.AfterResponse && c.DurationMs > 0 {
+		if !c.AfterResponse && c.FinishReason != "overflow" && c.DurationMs > 0 {
 			from := float64(c.Timestamp.UnixNano()) / 1e6
-			spans = append(spans, span{from, from + c.DurationMs})
+			spans = append(spans, [2]float64{max(from, reqFrom), min(from+c.DurationMs, reqTo)})
 		}
 	}
-	sum.AITimeMs = unionMs(spans, func(s span) (float64, float64) { return s.from, s.to })
+	sum.AITimeMs = unionMs(spans)
 	if responseTimeMs > 0 {
 		sum.AIShare = min(sum.AITimeMs/responseTimeMs, 1)
 	}
@@ -196,26 +252,19 @@ func summarizeLlmCalls(calls []llmCallOut, responseTimeMs float64) llmCallsSumma
 }
 
 // unionMs is the length covered by intervals, overlaps counted once.
-func unionMs[T any](items []T, bounds func(T) (float64, float64)) float64 {
-	type iv struct{ from, to float64 }
-	ivs := make([]iv, 0, len(items))
-	for _, it := range items {
-		f, t := bounds(it)
-		if t > f {
-			ivs = append(ivs, iv{f, t})
-		}
-	}
-	sort.Slice(ivs, func(i, j int) bool { return ivs[i].from < ivs[j].from })
+func unionMs(ivs [][2]float64) float64 {
+	ivs = slices.DeleteFunc(slices.Clone(ivs), func(v [2]float64) bool { return v[1] <= v[0] })
+	slices.SortFunc(ivs, func(a, b [2]float64) int { return cmp.Compare(a[0], b[0]) })
 	total, curFrom, curTo := 0.0, 0.0, 0.0
 	for i, v := range ivs {
 		switch {
 		case i == 0:
-			curFrom, curTo = v.from, v.to
-		case v.from <= curTo:
-			curTo = max(curTo, v.to)
+			curFrom, curTo = v[0], v[1]
+		case v[0] <= curTo:
+			curTo = max(curTo, v[1])
 		default:
 			total += curTo - curFrom
-			curFrom, curTo = v.from, v.to
+			curFrom, curTo = v[0], v[1]
 		}
 	}
 	if len(ivs) > 0 {

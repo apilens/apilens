@@ -8,7 +8,7 @@ import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, query
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
 import type { LlmCall, LlmCallsSummary, RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
-import { callModel, chipText, costNote, formatCost, summaryText, tokenRows } from "@/lib/llm-calls";
+import { ESTIMATED_NOTE, callModel, chipLabel, chipText, costText, summaryText, tokenRows } from "@/lib/llm-calls";
 import {
   type Body,
   type BodyCut,
@@ -279,6 +279,7 @@ export function RequestPanel({
               traced={Boolean(load.data.request.trace_id)}
               llmCalls={load.data.llm_calls ?? []}
               llmSummary={load.data.llm_summary}
+              llmNote={load.data.llm_unavailable ? "unavailable" : load.data.llm_truncated ? "truncated" : null}
               sampled={load.data.request.sampled !== false}
             />
           ) : tab === "services" ? (
@@ -868,6 +869,10 @@ function ErrorBody({ text, start, more }: { text: string; start: string; more: b
  * siblings by time. A row is its marker (a span's bar, a log's dot), its name, its place on the
  * waterfall, its duration and its start from the request. The first TIMELINE_FIRST show, then
  * "Show N more" under them. A row opens what it reported (attributes, events, payload).
+ *
+ * LLM calls (ADR 0011): a call's span reads by its model with a chip of its cost (or error) and
+ * opens to the call's detail; a call whose span was not recorded is a row of its own, with a note
+ * when the request's spans were sampled out. The head adds up the request's calls.
  */
 function Timeline({
   spans,
@@ -876,6 +881,7 @@ function Timeline({
   traced,
   llmCalls,
   llmSummary,
+  llmNote,
   sampled,
 }: {
   spans: TraceSpan[];
@@ -884,6 +890,7 @@ function Timeline({
   traced: boolean;
   llmCalls: LlmCall[];
   llmSummary?: LlmCallsSummary;
+  llmNote: "unavailable" | "truncated" | null;
   sampled: boolean;
 }) {
   const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls), [spans, logs, at, llmCalls]);
@@ -917,6 +924,8 @@ function Timeline({
         <span>{formatLatency(range)}</span>
       </p>
       {llmSummary && llmSummary.calls ? <p className="exd-tl__ai">{summaryText(llmSummary)}</p> : null}
+      {llmNote === "unavailable" ? <p className="exd-tl__note">This request’s AI calls couldn’t be loaded just now. Reopen it to try again.</p> : null}
+      {llmNote === "truncated" ? <p className="exd-tl__note">This request made more than 600 AI calls; the first 600 show and are summed here.</p> : null}
       {!sampled && llmCalls.length ? <p className="exd-tl__note">This request’s spans were sampled out. Its AI calls are always kept, so they show here on their own.</p> : null}
       <ol className="exd-rail">
         {shown.map((s, i) => {
@@ -924,7 +933,7 @@ function Timeline({
           const isOpen = open.has(i);
           const llm = s.kind === "log" ? undefined : s.llm;
           // An AI call reads by its model; the span's name (its URL) stays in the title.
-          const name = s.kind === "log" ? s.log.message : s.kind === "llm" ? callModel(s.llm) : s.llm ? callModel(s.llm) : s.span.name || s.span.span_id;
+          const name = stepName(s);
           const title = llm ? `${name} · ${llm.provider}${s.kind === "span" ? ` · ${s.span.name}` : ""}` : name;
           return (
             <li key={`${s.kind}${s.at}#${i}`} className={`exd-step exd-step--${s.kind} exd-step--${tone}${llm ? " exd-step--ai" : ""}${isOpen ? " is-open" : ""}`}>
@@ -935,8 +944,9 @@ function Timeline({
                   <span className="exd-step__text">{s.kind === "log" ? <Marked text={name} /> : name}</span>
                   {!llm && s.kind === "span" && s.span.service_name ? <span className="exd-step__svc">{s.span.service_name}</span> : null}
                   {llm ? (
-                    <span className="exd-ai-chip" title={llm.usage_estimated ? "Tokens estimated: the provider reported no usage for this stream" : undefined}>
-                      {chipText(llm)}
+                    <span className="exd-ai-chip" title={chipLabel(llm)}>
+                      <span aria-hidden="true">{chipText(llm)}</span>
+                      <span className="sr-only">{chipLabel(llm)}</span>
                     </span>
                   ) : null}
                 </span>
@@ -968,6 +978,18 @@ function Timeline({
   );
 }
 
+/** A Timeline row's name: a log's message, an LLM call's model, else the span's name. */
+function stepName(s: ReturnType<typeof timelineSteps>[number]): string {
+  switch (s.kind) {
+    case "log":
+      return s.log.message;
+    case "llm":
+      return callModel(s.llm);
+    default:
+      return s.llm ? callModel(s.llm) : s.span.name || s.span.span_id;
+  }
+}
+
 /**
  * What an LLM call reported: model asked for and answering, tokens by bucket, cost and where the
  * price came from, time to first token, how it ended. Prompts and completions are never captured.
@@ -979,7 +1001,7 @@ function LlmCallDetail({ call: c }: { call: LlmCall }) {
     ["Provider", c.provider],
     ["Model", model],
     ["Operation", c.operation],
-    ["Cost", `${formatCost(c.cost_nusd)} · ${costNote(c)}`],
+    ["Cost", costText(c)],
     ["Duration", formatLatency(c.duration_ms)],
     ["Time to first token", c.ttft_ms !== null ? formatLatency(c.ttft_ms) : null],
     ["Finished", c.finish_reason || null],
@@ -1018,7 +1040,7 @@ function LlmCallDetail({ call: c }: { call: LlmCall }) {
         </>
       ) : null}
       {c.after_response ? <p className="exd-ai__note">Made after the response was sent: counted in this request’s cost, not its latency.</p> : null}
-      {c.usage_estimated ? <p className="exd-ai__note">The provider reported no usage for this stream, so the tokens are estimated from its text.</p> : null}
+      {c.usage_estimated ? <p className="exd-ai__note">{`${ESTIMATED_NOTE.charAt(0).toUpperCase()}${ESTIMATED_NOTE.slice(1)}.`}</p> : null}
     </section>
   );
 }

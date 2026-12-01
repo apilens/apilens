@@ -22,7 +22,8 @@ const (
 	maxLlmToolCalls  = 32
 	maxLlmAttempt    = 100
 	maxLlmUnits      = 1e9
-	llmMaxAge        = 7 * 24 * time.Hour // late rows would land in old partitions and rollups
+	maxLlmDurationMs = 24 * 60 * 60 * 1000 // one bad clock must not stretch every chart
+	llmMaxAge        = 7 * 24 * time.Hour  // late rows would land in old partitions and rollups
 	llmDedupeWindow  = 10 * time.Minute
 	llmDedupeEntries = 500_000 // per generation, all projects
 	llmDedupeProject = 100_000 // per generation and project, so one project cannot flush the others
@@ -271,7 +272,7 @@ func llmCallRow(rec llmCallRecord) pipeline.LlmCallRow {
 		Streaming:       rec.Streaming,
 		UsageEstimated:  rec.UsageEstimated,
 		AfterResponse:   rec.AfterResponse,
-		DurationMs:      nonNegative(rec.DurationMs),
+		DurationMs:      min(nonNegative(rec.DurationMs), maxLlmDurationMs),
 		AgentName:       llmLabel(rec.AgentName),
 		ConversationID:  short(rec.ConversationID),
 		CaptureLayer:    llmCaptureLayer(rec.CaptureLayer),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LlmCall, LlmCallsSummary } from "./identity";
-import { chipText, costNote, formatCost, formatTokens, summaryText, tokenRows } from "./llm-calls";
+import { chipLabel, chipText, costNote, costText, formatCost, formatTokens, summaryText, tokenRows } from "./llm-calls";
 
 const usage = { input: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, output: 0, reasoning: 0, audio_in: 0, audio_out: 0, image_in: 0 };
 
@@ -57,19 +57,27 @@ describe("formatTokens", () => {
     expect(formatTokens(3200)).toBe("3.2k");
     expect(formatTokens(48_000)).toBe("48k");
     expect(formatTokens(1_250_000)).toBe("1.25M");
+    // The unit follows the rounded value.
+    expect(formatTokens(9_999)).toBe("10k");
+    expect(formatTokens(999_999)).toBe("1M");
+    expect(formatTokens(9_999_999)).toBe("10M");
+    expect(formatTokens(1_000)).toBe("1k");
     expect(formatTokens(Number.NaN)).toBe("0");
   });
 });
 
 describe("chipText", () => {
-  it("is in→out tokens · cost, with every input and output bucket counted", () => {
-    expect(chipText(llmCall())).toBe("3.2k→410 · $0.0111");
+  it("is the cost, short enough never to be cut", () => {
+    expect(chipText(llmCall())).toBe("$0.0111");
+    expect(chipText(llmCall({ usage_estimated: true, cost_nusd: null }))).toBe("~—");
   });
   it("reads a call that failed before using tokens by its error", () => {
     expect(chipText(llmCall({ status: "error", error_type: "rate_limit_error", usage: { ...usage }, cost_nusd: null }))).toBe("rate_limit_error");
   });
-  it("marks estimated tokens and unknown prices", () => {
-    expect(chipText(llmCall({ usage_estimated: true, cost_nusd: null }))).toBe("~3.2k→~410 · —");
+  it("says the tokens and cost in words, with every input and output bucket counted", () => {
+    expect(chipLabel(llmCall())).toBe("3.2k tokens in, 410 out, $0.0111");
+    expect(chipLabel(llmCall({ cost_nusd: null, usage_estimated: true }))).toMatch(/^3.2k tokens in, 410 out, price unknown, tokens estimated/);
+    expect(chipLabel(llmCall({ status: "error", error_type: "overloaded_error" }))).toMatch(/^failed: overloaded_error, /);
   });
 });
 
@@ -81,6 +89,8 @@ describe("summaryText", () => {
   it("says unpriced calls rather than hiding them", () => {
     expect(summaryText({ ...s, unpriced_calls: 1 })).toBe("2 AI calls · $0.0123 + 1 unpriced · 41% of time");
     expect(summaryText({ ...s, calls: 1, unpriced_calls: 1, cost_nusd: 0, ai_share: 0 })).toBe("1 AI call · price unknown");
+    // A tiny share is not shown as none.
+    expect(summaryText({ ...s, ai_share: 0.002 })).toBe("2 AI calls · $0.0123 · <1% of time");
   });
 });
 
@@ -88,6 +98,8 @@ describe("costNote and tokenRows", () => {
   it("says where the price came from", () => {
     expect(costNote({ cost_source: "provider" })).toBe("as the gateway reported it");
     expect(costNote({ cost_source: "unpriced" })).toBe("this model’s price is unknown");
+    expect(costText({ cost_nusd: null, cost_source: "unpriced" })).toBe("Unknown: no price for this model");
+    expect(costText({ cost_nusd: 10_330_000, cost_source: "catalog" })).toBe("$0.0103 · list price");
   });
   it("lists the buckets used", () => {
     expect(tokenRows(llmCall().usage)).toEqual([

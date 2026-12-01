@@ -8926,7 +8926,7 @@
             "type": "number"
           },
           "calls": {
-            "description": "LLM calls in the request's trace.",
+            "description": "LLM calls the request made (its own: same app and endpoint, during it or after its response).",
             "format": "int64",
             "type": "integer"
           },
@@ -11848,7 +11848,7 @@
             "type": "string"
           },
           "llm_calls": {
-            "description": "LLM calls the request's trace made, oldest first, each priced; empty without a trace id.",
+            "description": "LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id.",
             "items": {
               "$ref": "#/components/schemas/LlmCallOut"
             },
@@ -11856,7 +11856,15 @@
           },
           "llm_summary": {
             "$ref": "#/components/schemas/LlmCallsSummary",
-            "description": "What the LLM calls add up to: tokens, cost and time."
+            "description": "What the request's LLM calls add up to: tokens, cost and time."
+          },
+          "llm_truncated": {
+            "description": "True when the request made more than 600 LLM calls and the rest were left out (of llm_summary too).",
+            "type": "boolean"
+          },
+          "llm_unavailable": {
+            "description": "True when the LLM calls could not be read; the rest of the detail is still complete.",
+            "type": "boolean"
           },
           "logs": {
             "description": "Logs of the request's trace, oldest first (at most 2000); empty without a trace id.",
@@ -11893,7 +11901,9 @@
           "logs",
           "trace_truncated",
           "llm_calls",
-          "llm_summary"
+          "llm_summary",
+          "llm_truncated",
+          "llm_unavailable"
         ],
         "type": "object"
       },

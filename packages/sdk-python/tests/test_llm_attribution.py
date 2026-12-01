@@ -395,3 +395,19 @@ def test_overflow_rows_keep_their_unit_kind():
         _add_overflow(buf, record, Origin())
     rows = [entry[0] for entry in buf.overflow.values()]
     assert all((r.units > 0) == bool(r.unit_kind) for r in rows) and len(rows) == 2
+
+
+def test_overflow_row_drops_a_partial_gateway_cost():
+    from datetime import datetime, timezone
+
+    from apilens.client.llm._context import Origin, _add_overflow, _Buffer
+    from apilens.client.models import LlmCallRecord
+
+    buf = _Buffer()
+    now = datetime.now(tz=timezone.utc)
+    mk = lambda cost: LlmCallRecord(timestamp=now, environment="", provider="openrouter", request_model="m",
+                                    input_tokens=5, provider_cost_usd=cost)
+    for cost in (0.01, None, 0.02):
+        _add_overflow(buf, mk(cost), Origin())
+    [(row, _origin)] = buf.overflow.values()
+    assert row.provider_cost_usd is None and row.input_tokens == 15

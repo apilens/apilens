@@ -1239,6 +1239,10 @@ export interface RequestDetailRead {
   /** Never sampled: present even when the spans were sampled out. Absent from older servers. */
   llm_calls?: LlmCall[] | null;
   llm_summary?: LlmCallsSummary;
+  /** More than 600 calls: the rest (and their share of llm_summary) were left out. */
+  llm_truncated?: boolean;
+  /** The calls could not be read; the rest of the detail is complete. */
+  llm_unavailable?: boolean;
 }
 
 /** `GET /traces/{trace_id}`: the spans (at most 10,000) and logs (at most 2,000) of one trace. */

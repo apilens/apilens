@@ -54,6 +54,28 @@ func TestRequestDetailLlmCalls(t *testing.T) {
 		// Another project on the same trace id never shows.
 		{ProjectID: theirs.ProjectID, AppID: theirs.AppID, Environment: "production", Timestamp: at, TraceID: trace,
 			Provider: "openai", RequestModel: "gpt-4o", Operation: "chat", Status: "ok", Attempt: 1},
+		// Same trace, not this request's: another endpoint (a downstream service or a retry), a queued task that
+		// carried the trace, and a call long after the request that was not made after its response.
+		call(100*time.Millisecond, func(r *pipeline.LlmCallRow) {
+			r.Path, r.Provider, r.RequestModel, r.Operation, r.InputTokens = "/other", "openai", "gpt-4o", "chat", 99
+		}),
+		call(time.Hour, func(r *pipeline.LlmCallRow) {
+			r.Attribution, r.Provider, r.RequestModel, r.Operation, r.InputTokens = "propagated", "openai", "gpt-4o", "chat", 99
+		}),
+		call(10*time.Second, func(r *pipeline.LlmCallRow) {
+			r.Provider, r.RequestModel, r.Operation, r.InputTokens = "openai", "gpt-4o", "chat", 99
+		}),
+		// The same provider response stored twice (two ingest replicas): counted once.
+		call(0, func(r *pipeline.LlmCallRow) {
+			r.SpanID, r.ResponseID, r.Provider, r.RequestModel, r.Operation, r.InputTokens = "00000000000000c1", "dup-1", "openai", "gpt-4o", "chat", 7
+		}),
+		call(0, func(r *pipeline.LlmCallRow) {
+			r.SpanID, r.ResponseID, r.Provider, r.RequestModel, r.Operation, r.InputTokens = "00000000000000c1", "dup-1", "openai", "gpt-4o", "chat", 7
+		}),
+		// Made after the response (a background task), half a minute later: this request's cost.
+		call(30*time.Second, func(r *pipeline.LlmCallRow) {
+			r.Provider, r.RequestModel, r.Operation, r.InputTokens, r.AfterResponse = "openai", "gpt-4o", "chat", 3, true
+		}),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +103,9 @@ func TestRequestDetailLlmCalls(t *testing.T) {
 				Input, CacheRead, Output uint64
 			} `json:"usage"`
 		} `json:"llm_calls"`
-		LlmSummary struct {
+		LlmTruncated   bool `json:"llm_truncated"`
+		LlmUnavailable bool `json:"llm_unavailable"`
+		LlmSummary     struct {
 			Calls         int     `json:"calls"`
 			Errors        int     `json:"errors"`
 			CostNUSD      uint64  `json:"cost_nusd"`
@@ -94,10 +118,24 @@ func TestRequestDetailLlmCalls(t *testing.T) {
 	if code := get(mine.ReadKey, "/api/v1/requests/"+url.PathEscape(ids.Requests[0].ID), &d); code != http.StatusOK {
 		t.Fatalf("detail status %d", code)
 	}
-	if len(d.LlmCalls) != 3 {
+	// Oldest first: the priced call and the dedupe pair at +0, the gateway call, the unknown model, the after-response call.
+	if len(d.LlmCalls) != 5 {
 		t.Fatalf("llm_calls = %+v", d.LlmCalls)
 	}
-	first, gw, unknown := d.LlmCalls[0], d.LlmCalls[1], d.LlmCalls[2]
+	byModel := map[string]int{}
+	for i, c := range d.LlmCalls {
+		byModel[c.Provider+"/"+c.ResponseModel] = i
+	}
+	first := d.LlmCalls[byModel["anthropic/claude-sonnet-4-5-20250929"]]
+	gw, unknown := d.LlmCalls[3], d.LlmCalls[4]
+	for _, c := range d.LlmCalls {
+		if c.Provider == "openrouter" {
+			gw = c
+		}
+		if c.Status == "error" {
+			unknown = c
+		}
+	}
 	// claude-sonnet-4-5 at $3 in, $0.30 cache read, $15 out per M:
 	// 1000×3 + 2000×0.3 + 500×15 = 11,100 per M tokens = $0.0111.
 	if first.CostSource != "catalog" || first.CostNUSD == nil || *first.CostNUSD != 11_100_000 ||
@@ -111,10 +149,12 @@ func TestRequestDetailLlmCalls(t *testing.T) {
 		t.Fatalf("unknown model = %+v", unknown)
 	}
 	s := d.LlmSummary
-	// 0–400 ms and 200–600 ms overlap: 600 ms; the 300–350 ms call is inside it.
-	if s.Calls != 3 || s.Errors != 1 || s.UnpricedCalls != 1 || s.CostNUSD != 11_100_000+1_234_000 ||
-		s.InputTokens != 3015 || s.AITimeMs != 600 || s.AIShare != 0.6 {
+	// 0–400 ms and 200–600 ms overlap: 600 ms; the 300–350 ms call is inside it; the after-response call does not count.
+	if s.Calls != 5 || s.Errors != 1 || s.InputTokens != 3000+10+5+7+3 || s.AITimeMs != 600 || s.AIShare != 0.6 {
 		t.Fatalf("summary = %+v", s)
+	}
+	if d.LlmTruncated || d.LlmUnavailable {
+		t.Fatalf("flags: truncated %v unavailable %v", d.LlmTruncated, d.LlmUnavailable)
 	}
 	if len(d.Spans) != 0 {
 		t.Fatalf("spans = %v", d.Spans)

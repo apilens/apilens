@@ -143,6 +143,11 @@ describe("timelineSteps with LLM calls", () => {
     expect(http.kind === "span" && http.failed).toBe(true);
   });
 
+  it("keeps a second call on the same span as a step of its own", () => {
+    const steps = timelineSteps([sp("root", "", 0), sp("http", "root", 10)], [], at, [call("http", 10), call("http", 12)]);
+    expect(steps.map((s) => s.kind)).toEqual(["span", "span", "llm"]);
+  });
+
   it("without spans (sampled out) shows only the calls", () => {
     const steps = timelineSteps([], [], at, [call("a", 5), call("b", 1)]);
     expect(steps.map((s) => s.kind === "llm" && s.llm.request_model)).toEqual(["call-b", "call-a"]);

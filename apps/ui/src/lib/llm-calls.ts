@@ -13,11 +13,17 @@ export function formatCost(nusd: number | null | undefined): string {
   return `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/** A token count: `410`, `3.2k`, `1.25M`. */
+/** A token count: `410`, `3.2k`, `48k`, `1.25M`. The unit is chosen after rounding, so 9,999 reads `10k`, not `10.0k`. */
 export function formatTokens(n: number): string {
-  if (!Number.isFinite(n) || n < 1000) return String(Math.max(0, Math.round(n || 0)));
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
-  return `${(n / 1_000_000).toFixed(n < 10_000_000 ? 2 : 1)}M`;
+  const v = Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  if (v < 1000) return String(v);
+  const k1 = Number((v / 1000).toFixed(1));
+  if (k1 < 10) return `${k1}k`;
+  const k0 = Math.round(v / 1000);
+  if (k0 < 1000) return `${k0}k`;
+  const m2 = Number((v / 1_000_000).toFixed(2));
+  if (m2 < 10) return `${m2}M`;
+  return `${Number((v / 1_000_000).toFixed(1))}M`;
 }
 
 /** Input tokens of every bucket: uncached, cache reads and writes, audio, image. */
@@ -35,20 +41,39 @@ export function callModel(c: Pick<LlmCall, "response_model" | "request_model">):
   return c.response_model || c.request_model;
 }
 
-/** The Timeline chip next to the call's model: `3.2k→410 · $0.0111` (`~` marks estimated tokens), or the error of a call that used none. */
+/**
+ * The Timeline chip next to the call's model, kept short so it is never cut: the cost (`~` when
+ * the tokens are estimated), or the error of a call that failed before using any tokens. The
+ * tokens are in the chip's title and the call's detail.
+ */
 export function chipText(c: LlmCall): string {
-  // A call that failed before using any tokens reads by its error.
   if (c.status === "error" && !inputTokens(c.usage) && !outputTokens(c.usage)) return c.error_type || "failed";
-  const est = c.usage_estimated ? "~" : "";
-  return `${est}${formatTokens(inputTokens(c.usage))}→${est}${formatTokens(outputTokens(c.usage))} · ${formatCost(c.cost_nusd)}`;
+  return `${c.usage_estimated ? "~" : ""}${formatCost(c.cost_nusd)}`;
 }
+
+/** The chip in words, for its title and for screen readers: `3.2k tokens in, 410 out, $0.0111`. */
+export function chipLabel(c: LlmCall): string {
+  const tokens = `${formatTokens(inputTokens(c.usage))} tokens in, ${formatTokens(outputTokens(c.usage))} out`;
+  const cost = c.cost_nusd === null ? "price unknown" : formatCost(c.cost_nusd);
+  const parts = [c.status === "error" ? `failed: ${c.error_type || "error"}` : "", tokens, cost, c.usage_estimated ? ESTIMATED_NOTE : ""];
+  return parts.filter(Boolean).join(", ");
+}
+
+/** Why a call's tokens are estimated (chip title and detail). */
+export const ESTIMATED_NOTE = "tokens estimated from the text: the provider reported no usage for this stream";
 
 /** The Timeline head: `2 AI calls · $0.0123 · 41% of time`, with unpriced calls said, not hidden. */
 export function summaryText(s: LlmCallsSummary): string {
   const calls = `${s.calls} AI ${s.calls === 1 ? "call" : "calls"}`;
   const cost = s.unpriced_calls === s.calls ? "price unknown" : formatCost(s.cost_nusd) + (s.unpriced_calls ? ` + ${s.unpriced_calls} unpriced` : "");
-  const share = s.ai_share > 0 ? ` · ${Math.round(s.ai_share * 100)}% of time` : "";
+  const pct = Math.round(s.ai_share * 100);
+  const share = s.ai_share > 0 ? ` · ${pct < 1 ? "<1" : pct}% of time` : "";
   return `${calls} · ${cost}${share}`;
+}
+
+/** The detail's Cost row: `$0.0103 · list price`, or that the price is unknown. */
+export function costText(c: Pick<LlmCall, "cost_nusd" | "cost_source">): string {
+  return c.cost_nusd === null ? "Unknown: no price for this model" : `${formatCost(c.cost_nusd)} · ${costNote(c)}`;
 }
 
 /** Why a cost reads as it does, for the detail's Cost row. */

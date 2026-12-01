@@ -194,6 +194,8 @@ class _Buffer:
     count: int = 0
     # price key -> (summed overflow record, origin of its first call).
     overflow: dict[tuple, tuple[LlmCallRecord, Origin]] = field(default_factory=dict)
+    # Overflow keys whose folded calls mixed a gateway cost with none.
+    cost_mixed: set = field(default_factory=set)
     # Set once the request is captured: what later calls are stamped with.
     stamp: dict[str, Any] | None = None
 
@@ -330,7 +332,13 @@ def _add_overflow(buf: _Buffer, record: LlmCallRecord, origin: Origin) -> None:
     for name in _TOKEN_FIELDS:
         setattr(agg, name, getattr(agg, name) + getattr(record, name))
     agg.units += record.units
-    if record.provider_cost_usd is not None:
+    # A gateway cost holds only while every folded call reported one: a row
+    # mixing priced and unreported calls would otherwise claim the partial
+    # sum as the whole cost. Unknown, it is priced from the tokens instead.
+    if key in buf.cost_mixed or (agg.provider_cost_usd is None) != (record.provider_cost_usd is None):
+        buf.cost_mixed.add(key)
+        agg.provider_cost_usd = None
+    elif record.provider_cost_usd is not None:
         agg.provider_cost_usd = (agg.provider_cost_usd or 0.0) + record.provider_cost_usd
     agg.duration_ms += record.duration_ms
     agg.usage_estimated = agg.usage_estimated or record.usage_estimated

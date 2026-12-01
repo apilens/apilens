@@ -6,8 +6,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -103,8 +105,10 @@ type requestDetailOutput struct {
 		TraceTruncated bool `json:"trace_truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
 		// LLM calls are never sampled (ADR 0011): they are here even when
 		// the request's spans were sampled out.
-		LlmCalls   []llmCallOut    `json:"llm_calls" nullable:"false" doc:"LLM calls the request's trace made, oldest first, each priced; empty without a trace id."`
-		LlmSummary llmCallsSummary `json:"llm_summary" doc:"What the LLM calls add up to: tokens, cost and time."`
+		LlmCalls     []llmCallOut    `json:"llm_calls" nullable:"false" doc:"LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id."`
+		LlmSummary   llmCallsSummary `json:"llm_summary" doc:"What the request's LLM calls add up to: tokens, cost and time."`
+		LlmTruncated bool            `json:"llm_truncated" doc:"True when the request made more than 600 LLM calls and the rest were left out (of llm_summary too)."`
+		LlmFailed    bool            `json:"llm_unavailable" doc:"True when the LLM calls could not be read; the rest of the detail is still complete."`
 	}
 }
 
@@ -154,15 +158,33 @@ func (s *Service) requestDetail(ctx context.Context, in *requestDetailInput) (*r
 
 	out.Body.Spans, out.Body.Logs, out.Body.LlmCalls = []spanOut{}, []traceLog{}, []llmCallOut{}
 	if r.TraceID != "" {
+		// Spans and LLM calls are independent reads: run them together.
+		var (
+			wg       sync.WaitGroup
+			calls    []llmCallOut
+			callsCut bool
+			callsErr error
+		)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			calls, callsCut, callsErr = s.requestLlmCalls(qctx, p.ProjectID, llmScope{TraceID: r.TraceID, AppID: app,
+				Method: r.Method, Path: r.Path, At: r.Timestamp, ResponseTimeMs: r.ResponseTimeMs})
+		}()
 		out.Body.Spans, out.Body.Logs, out.Body.TraceTruncated, err = s.traceSpansAndLogs(qctx, p.ProjectID, r.TraceID)
+		wg.Wait()
 		if err != nil {
 			return nil, err
 		}
-		if out.Body.LlmCalls, err = s.requestLlmCalls(qctx, p.ProjectID, r.TraceID, r.Timestamp); err != nil {
-			return nil, err
+		if callsErr != nil {
+			// The drawer stays whole (e.g. a query role ahead of its migration); the AI section says so.
+			slog.Warn("llm calls of request unavailable", "error", callsErr)
+			out.Body.LlmFailed = true
+		} else {
+			out.Body.LlmCalls, out.Body.LlmTruncated = calls, callsCut
 		}
 	}
-	out.Body.LlmSummary = summarizeLlmCalls(out.Body.LlmCalls, r.ResponseTimeMs)
+	out.Body.LlmSummary = summarizeLlmCalls(out.Body.LlmCalls, r.Timestamp, r.ResponseTimeMs)
 	return out, nil
 }
 
