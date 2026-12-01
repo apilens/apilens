@@ -75,6 +75,13 @@ export {
   parseTraceparent,
 } from "./trace.js";
 export { Sampler, validateSampleRate } from "./sampling.js";
+export {
+  MAX_LLM_CALLS_PER_REQUEST,
+  instrumentLlmCalls,
+  job,
+  setAgent,
+  setConversation,
+} from "./llm/index.js";
 export type {
   SampleDecision,
   SampleOnRequest,
@@ -120,6 +127,8 @@ export type {
   ApiLensDropReason,
   ApiLensExpressConfig,
   ApiLensFlushMode,
+  ApiLensLlmCallRecord,
+  ApiLensLlmUsage,
   ApiLensLogRecord,
   ApiLensRecord,
   ApiLensSignal,

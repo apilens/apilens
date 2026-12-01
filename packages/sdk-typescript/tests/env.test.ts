@@ -69,6 +69,8 @@ describe("loadEnvConfig", () => {
       "APILENS_CAPTURE_RESOURCES",
       "APILENS_RESOURCES_INTERVAL",
       "APILENS_CAPTURE_PROCESS_LIST",
+      "APILENS_CAPTURE_LLM_CALLS",
+      "APILENS_INJECT_STREAM_USAGE",
     ]);
   });
 
