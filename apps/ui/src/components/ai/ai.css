@@ -22,3 +22,35 @@
   .ai .ai-table td.tr-num, .ai .ai-table th.tr-num { text-align: right; }
   .ai .ai-table th:first-child, .ai .ai-table td:first-child { padding-left: 16px; }
 }
+
+/* The tabs: links under the page's scope, the open one underlined. */
+.ai-tabs { display: flex; gap: 4px; margin: 0 calc(-1 * var(--page-gutter)) 16px; padding: 0 var(--page-gutter); border-bottom: 1px solid var(--border); }
+.ai-tabs__tab { padding: 10px 8px; margin-bottom: -1px; border-bottom: 2px solid transparent; font: 500 13px/20px var(--font-sans); color: var(--ink-muted); text-decoration: none; }
+.ai-tabs__tab:hover { color: var(--ink); }
+.ai-tabs__tab[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
+.page.tr.ai > .ai-tabs:first-child { margin-top: 0; }
+
+/* The Calls tab's filters, each removable. */
+.ai-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+.ai-chips li { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); font: 400 12px/16px var(--font-sans); color: var(--ink); }
+.ai-chips a { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; color: var(--ink-muted); text-decoration: none; }
+.ai-chips a:hover { background: var(--surface-2); color: var(--ink); }
+.ai-failed { color: var(--error); font-family: var(--font-sans); }
+
+/* A call's drawer: what made it, then the request to open. */
+.ai-made { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font: 400 13px/20px var(--font-sans); }
+.ai-made > div { display: contents; }
+.ai-made dt { color: var(--ink-muted); }
+.ai-made dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.ai-open { align-self: flex-start; font: 500 13px/20px var(--font-sans); color: var(--ink); }
+
+/* A model opens to the endpoints that call it. */
+.ai-model summary { cursor: pointer; }
+.ai-model__eps { display: grid; gap: 4px; margin: 8px 0 4px 16px; padding: 0; list-style: none; font: 400 12px/16px var(--font-sans); }
+.ai-model__eps li { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ai .ai-models td { vertical-align: top; padding-top: 7px; padding-bottom: 7px; height: auto; }
+/* A call is one line: the table scrolls sideways before a cell wraps. */
+.ai .ai-calls td, .ai .ai-calls th { white-space: nowrap; }
+.ai .ai-calls td:first-child a { text-decoration: none; }
+.ai .ai-calls td:first-child a:hover { text-decoration: underline; }
+.ai-more { margin: 8px 16px; }

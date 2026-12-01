@@ -184,7 +184,10 @@
 //                                                  seeded by /__fake/consumers {anonymous}; zero when not seeded
 //   GET  /api/v1/ai/presence?project=              whether /__fake/ai seeded the project (ADR 0011)
 //   GET  /api/v1/ai/overview?project=              the overview /__fake/ai seeded, else one without calls
-//   POST /__fake/ai {project, overview}            test hook: what those answer, seeded by hand for screenshots
+//   GET  /api/v1/ai/calls?project=&...            the seeded calls, narrowed by model, status, consumer and path, paged
+//   GET  /api/v1/ai/calls/{id}?project=            one seeded call, with its seeded request id ("" when none)
+//   GET  /api/v1/ai/models?project=                the seeded models
+//   POST /__fake/ai {project, overview, calls?, models?}  test hook: what those answer, seeded by hand for screenshots
 //   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?, ai_totals?}
 //     (ai_totals: the AI spend column, seeded by hand for screenshots of the Consumers page)
 //                                                  test hook: what those answer
@@ -954,6 +957,9 @@ const consumersSeed = new Map<
 >();
 /** Project slug → `GET /ai/overview`'s answer (ADR 0011), as seeded by `/__fake/ai`. */
 const aiSeed = new Map<string, Record<string, unknown>>();
+/** Project slug → `GET /ai/calls` rows (each may carry `request_id` for its detail) and `GET /ai/models` rows. */
+const aiCallsSeed = new Map<string, Record<string, unknown>[]>();
+const aiModelsSeed = new Map<string, unknown[]>();
 /** shop's apps (#598), their saved capture policies and what their SDKs reported, by app id. */
 const DEFAULT_APP: FakeApp = { id: "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d", slug: PROJECT, name: "Shop" };
 /** An app of shop; the lifecycle fields (`GET /projects/shop/apps`) default to an active app a person added. */
@@ -3659,8 +3665,39 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       ...seeded,
     });
   }
+  if (req.method === "GET" && (path === "/api/v1/ai/calls" || path.startsWith("/api/v1/ai/calls/") || path === "/api/v1/ai/models")) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const slug = url.searchParams.get("project") ?? "";
+    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
+    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
+    const window = { range: url.searchParams.get("range") ?? "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z" };
+    if (path === "/api/v1/ai/models") return send(res, 200, { ...window, models: aiModelsSeed.get(slug) ?? [], more: 0 });
+    const rows = aiCallsSeed.get(slug) ?? [];
+    if (path !== "/api/v1/ai/calls") {
+      const id = decodeURIComponent(path.slice("/api/v1/ai/calls/".length));
+      const found = rows.find((r) => r.id === id);
+      if (!found) return problem(res, 404, "not_found");
+      const { request_id, ...call } = found;
+      return send(res, 200, { call, request_id: typeof request_id === "string" ? request_id : "" });
+    }
+    const f = (k: string) => url.searchParams.get(k) ?? "";
+    const matched = rows.filter(
+      (r) =>
+        (!f("model") || (r.response_model || r.request_model) === f("model")) &&
+        (!f("status") || r.status === f("status")) &&
+        (!f("consumer") || r.consumer_id === f("consumer")) &&
+        (!f("path") || r.path === f("path")) &&
+        (!f("attribution") || r.attribution === f("attribution")),
+    );
+    const offset = Number(f("offset") || 0);
+    const limit = Number(f("limit") || 50);
+    return send(res, 200, { ...window, total: matched.length, calls: matched.slice(offset, offset + limit).map(({ request_id: _, ...r }) => r) });
+  }
   if (req.method === "POST" && path === "/__fake/ai") {
     const b = await readBody(req);
+    aiCallsSeed.set(String(b.project), Array.isArray(b.calls) ? (b.calls as Record<string, unknown>[]) : []);
+    aiModelsSeed.set(String(b.project), Array.isArray(b.models) ? b.models : []);
     if (typeof b.overview === "object" && b.overview !== null) aiSeed.set(String(b.project), b.overview as Record<string, unknown>);
     else aiSeed.delete(String(b.project));
     return send(res, 204);

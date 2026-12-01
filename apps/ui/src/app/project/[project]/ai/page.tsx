@@ -1,39 +1,43 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { AiOverviewView } from "@/components/ai/ai-overview";
+import { type AiData, AiView } from "@/components/ai/ai-view";
 import { AiMenu } from "@/components/ai/menu";
 import { AppShell } from "@/components/app-shell";
-import { aiHref, parseAiQuery } from "@/lib/ai-view";
-import { getContext, getSession } from "@/lib/auth/server";
+import { type AiQuery, MAX_CALL_OFFSET, aiHref, callsParams, drawerOf, parseAiQuery } from "@/lib/ai-view";
+import { getContext } from "@/lib/auth/server";
 import { CONSUMER_RANGES, DEFAULT_RANGE } from "@/lib/consumers";
-import { type AiOverview, identity, isApiError } from "@/lib/identity";
-import type { SearchParams } from "@/lib/pagination";
+import { identity } from "@/lib/identity";
+import { type SearchParams, parsePage } from "@/lib/pagination";
 import { findProject } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
-import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
+import { read, readPage } from "@/lib/server-read";
 
 export const metadata: Metadata = { title: "AI" };
 
-/** The overview as the signed-in user, or null when the API could not answer. */
-async function loadOverview(project: string, q: ReturnType<typeof parseAiQuery>, next: string): Promise<AiOverview | null> {
-  const session = await getSession();
-  try {
-    return await session.call((o) =>
-      identity().aiOverview(
-        project,
-        { range: q.range, ...(q.env ? { env: q.env } : {}), ...(q.app ? { app: q.app } : {}), ...(q.from && q.to ? { from: q.from, to: q.to } : {}) },
-        o,
-      ),
-    );
-  } catch (err) {
-    if (isSessionExpired(err)) redirectToRefresh(next);
-    if (isApiError(err)) return null;
-    throw err;
-  }
+const answer = <T,>(v: T | null | 404): T | null => (v === null || v === 404 ? null : v);
+
+/** The open tab's reads: the overview, a page of calls (and the open call), or the models. */
+async function load(project: string, q: AiQuery, params: SearchParams, next: string): Promise<AiData> {
+  const api = identity();
+  const scope = { range: q.range, ...(q.env ? { env: q.env } : {}), ...(q.app ? { app: q.app } : {}), ...(q.from && q.to ? { from: q.from, to: q.to } : {}) };
+  if (q.tab === "models") return { tab: "models", models: answer(await read(next, (o) => api.aiModels(project, scope, o))) };
+  if (q.tab === "overview") return { tab: "overview", overview: answer(await read(next, (o) => api.aiOverview(project, scope, o))) };
+  const page = parsePage(params);
+  const [calls, call] = await Promise.all([
+    readPage(
+      page,
+      MAX_CALL_OFFSET,
+      (offset) => read(next, (o) => api.aiCalls(project, { ...scope, ...callsParams(q), limit: page.per, offset }, o)),
+      (l) => ({ rows: l.calls.length, total: l.total }),
+    ),
+    q.call ? read(next, (o) => api.aiCall(project, q.call, o)) : Promise.resolve(null),
+  ]);
+  return { tab: "calls", calls: answer(calls), drawer: drawerOf(q.call, call) };
 }
 
-// The AI view (ADR 0011, P5): what the project's LLM calls cost, and the models, endpoints and
-// users that spent it. The sidebar offers it once the project has a call (useAiPresence).
+// The AI view (ADR 0011, P5): what the project's LLM calls cost (Overview), the calls one by one
+// with each call's drawer (Calls) and each model (Models). The sidebar offers it once the project
+// has a call (useAiPresence).
 export default async function AiPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<SearchParams> }) {
   const { project } = await params;
   const raw = await searchParams;
@@ -44,23 +48,17 @@ export default async function AiPage({ params, searchParams }: { params: Promise
   const { params: sp } = await withScopeDefaults(raw, {
     environments: found.project.environments ?? [],
     firstAt: async () => {
-      try {
-        const s = await (await getSession()).call((o) => identity().ingestStatus(project, o));
-        return s?.first_at ?? null;
-      } catch (err) {
-        if (isSessionExpired(err)) redirectToRefresh(next);
-        if (isApiError(err)) return null;
-        throw err;
-      }
+      const s = await read(next, (o) => identity().ingestStatus(project, o));
+      return s === null || s === 404 ? null : s.first_at;
     },
     ranges: CONSUMER_RANGES,
     fallbackRange: DEFAULT_RANGE,
   });
   const q = parseAiQuery(sp);
-  const overview = await loadOverview(project, q, next);
+  const data = await load(project, q, sp, next);
   return (
     <AppShell context={context} project={project} view="ai" menu={<AiMenu project={project} query={q} environments={found.project.environments ?? []} />}>
-      <AiOverviewView project={project} query={q} overview={overview} />
+      <AiView project={project} query={q} params={sp} data={data} />
     </AppShell>
   );
 }

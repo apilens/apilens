@@ -32,7 +32,7 @@ func TestUnionMs(t *testing.T) {
 func TestSummarizeLlmCalls(t *testing.T) {
 	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	cost := func(n uint64) *uint64 { return &n }
-	calls := []llmCallOut{
+	calls := []LLMCallOut{
 		{Timestamp: t0, DurationMs: 400, Usage: llmUsage{Input: 100, CacheRead: 900, Output: 50, Reasoning: 10}, CostNUSD: cost(3000), Status: "ok"},
 		{Timestamp: t0.Add(200 * time.Millisecond), DurationMs: 400, Usage: llmUsage{Input: 10}, Status: "error", UsageEstimated: true},
 		// After the response: in the cost, not in the time.
@@ -49,7 +49,7 @@ func TestSummarizeLlmCalls(t *testing.T) {
 	// Intervals are clipped to the request's own window: a call starting
 	// before it or running past it counts only inside it, so the share is
 	// measured, never capped.
-	clipped := summarizeLlmCalls([]llmCallOut{{Timestamp: t0.Add(-time.Second), DurationMs: 1500}}, t0, 1000)
+	clipped := summarizeLlmCalls([]LLMCallOut{{Timestamp: t0.Add(-time.Second), DurationMs: 1500}}, t0, 1000)
 	if clipped.AITimeMs != 500 || clipped.AIShare != 0.5 {
 		t.Fatalf("clipped = %+v", clipped)
 	}
@@ -69,22 +69,22 @@ func TestPriceCall(t *testing.T) {
 	gw := uint64(42)
 	tests := []struct {
 		name   string
-		c      llmCallOut
+		c      LLMCallOut
 		gw     *uint64
 		want   *uint64
 		source string
 	}{
-		{"catalog", llmCallOut{Provider: "anthropic", ResponseModel: "claude-x", Operation: "chat",
+		{"catalog", LLMCallOut{Provider: "anthropic", ResponseModel: "claude-x", Operation: "chat",
 			Usage: llmUsage{Input: 1_000_000, CacheRead: 1_000_000, Output: 1_000_000}}, nil, nusdPtr((18_300_000_000)), "catalog"},
-		{"context tier", llmCallOut{Provider: "anthropic", ResponseModel: "claude-x", Operation: "chat", PricingTier: "above_200k",
+		{"context tier", LLMCallOut{Provider: "anthropic", ResponseModel: "claude-x", Operation: "chat", PricingTier: "above_200k",
 			Usage: llmUsage{Input: 1_000_000}}, nil, nusdPtr((6_000_000_000)), "catalog"},
 		// A dated snapshot the catalog lacks falls back to the model asked for.
-		{"alias", llmCallOut{Provider: "anthropic", RequestModel: "claude-x", ResponseModel: "claude-x-20991231", Operation: "chat",
+		{"alias", LLMCallOut{Provider: "anthropic", RequestModel: "claude-x", ResponseModel: "claude-x-20991231", Operation: "chat",
 			Usage: llmUsage{Output: 1_000_000}}, nil, nusdPtr((15_000_000_000)), "catalog"},
-		{"gateway cost wins", llmCallOut{Provider: "openrouter", RequestModel: "whatever", Usage: llmUsage{Input: 5}}, &gw, nusdPtr((42)), "provider"},
-		{"approximate", llmCallOut{Provider: "azure", ResponseModel: "gpt-x", Operation: "chat", Usage: llmUsage{Input: 1_000_000}}, nil, nusdPtr((2_000_000_000)), "approximate"},
-		{"unknown model", llmCallOut{Provider: "openai", RequestModel: "nope", Operation: "chat", Usage: llmUsage{Input: 1}}, nil, nil, "unpriced"},
-		{"unpriced unit", llmCallOut{Provider: "openai", RequestModel: "gpt-x", Operation: "chat", Units: 1, UnitKind: "image"}, nil, nil, "unpriced"},
+		{"gateway cost wins", LLMCallOut{Provider: "openrouter", RequestModel: "whatever", Usage: llmUsage{Input: 5}}, &gw, nusdPtr((42)), "provider"},
+		{"approximate", LLMCallOut{Provider: "azure", ResponseModel: "gpt-x", Operation: "chat", Usage: llmUsage{Input: 1_000_000}}, nil, nusdPtr((2_000_000_000)), "approximate"},
+		{"unknown model", LLMCallOut{Provider: "openai", RequestModel: "nope", Operation: "chat", Usage: llmUsage{Input: 1}}, nil, nil, "unpriced"},
+		{"unpriced unit", LLMCallOut{Provider: "openai", RequestModel: "gpt-x", Operation: "chat", Units: 1, UnitKind: "image"}, nil, nil, "unpriced"},
 	}
 	for _, tt := range tests {
 		got, source := priceCall(cat, tt.c, tt.gw)
@@ -92,7 +92,7 @@ func TestPriceCall(t *testing.T) {
 			t.Errorf("%s: cost = %v %q, want %v %q", tt.name, deref(got), source, deref(tt.want), tt.source)
 		}
 	}
-	if got, source := priceCall(nil, llmCallOut{Provider: "openai", RequestModel: "gpt-x"}, nil); got != nil || source != "unpriced" {
+	if got, source := priceCall(nil, LLMCallOut{Provider: "openai", RequestModel: "gpt-x"}, nil); got != nil || source != "unpriced" {
 		t.Errorf("no catalog: %v %q", got, source)
 	}
 }
