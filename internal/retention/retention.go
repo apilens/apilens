@@ -30,6 +30,10 @@ type Signal struct {
 	Configurable bool
 	// FixedDays is the period of a signal that is not configurable.
 	FixedDays int
+	// Columns, when set, makes the period a column TTL on those columns of
+	// Table instead of the table TTL: the rows stay for the table's period,
+	// the values in these columns go back to empty after this one.
+	Columns []string
 }
 
 // Signals lists every signal in display order.
@@ -46,6 +50,14 @@ var Signals = []Signal{
 		Label: "Hourly metrics", Covers: "Hourly traffic, error and latency aggregates behind long-range charts."},
 	{Key: "deploys", Table: "api_deploys", TimeExpr: "toDateTime(deployed_at)", FixedDays: 400,
 		Label: "Deploys", Covers: "Deploy markers on charts and the deploy comparison."},
+	{Key: "bodies", Table: "api_requests", TimeExpr: "toDateTime(timestamp)", Configurable: true, Columns: BodyColumns,
+		Label: "Bodies and headers", Covers: "Request and response bodies and headers, and the body, response and query fields searched in them; the request itself stays for the Requests period."},
+}
+
+// BodyColumns are the api_requests columns the bodies period applies to.
+var BodyColumns = []string{
+	"request_payload", "response_payload", "request_headers", "response_headers",
+	"field_keys", "field_values", "field_pairs", "number_keys", "number_values",
 }
 
 // Days returns the period the config asks for: retention.<Key> for a
@@ -57,9 +69,44 @@ func (s Signal) Days(cfg config.RetentionConfig) int {
 	return s.FixedDays
 }
 
-// ModifyTTL is the DDL that sets the signal's period to days.
+// ModifyTTL is the DDL that sets the signal's period to days: the table TTL,
+// or one column TTL per column of a column signal.
 func (s Signal) ModifyTTL(days int) string {
-	return fmt.Sprintf("ALTER TABLE %s MODIFY TTL %s + INTERVAL %d DAY", s.Table, s.TimeExpr, days)
+	if len(s.Columns) == 0 {
+		return fmt.Sprintf("ALTER TABLE %s MODIFY TTL %s + INTERVAL %d DAY", s.Table, s.TimeExpr, days)
+	}
+	parts := make([]string, len(s.Columns))
+	for i, c := range s.Columns {
+		parts[i] = fmt.Sprintf("MODIFY COLUMN %s TTL %s + INTERVAL %d DAY", c, s.TimeExpr, days)
+	}
+	return "ALTER TABLE " + s.Table + " " + strings.Join(parts, ", ")
+}
+
+// DaysIn reads the signal's period from its table's CREATE statement: the
+// table TTL, or for a column signal its first column's TTL, which is the
+// table TTL while no column TTL is set (the values go with the row).
+func (s Signal) DaysIn(createTable string) (int, bool) {
+	if len(s.Columns) > 0 {
+		re := regexp.MustCompile("`" + regexp.QuoteMeta(s.Columns[0]) + "` [^`]*?\\bTTL\\s+[^`]*?\\+\\s*(?:toIntervalDay\\((\\d+)\\)|INTERVAL\\s+(\\d+)\\s+DAY)")
+		if m := re.FindStringSubmatch(tableColumns(createTable)); m != nil {
+			v := m[1]
+			if v == "" {
+				v = m[2]
+			}
+			if n, err := strconv.Atoi(v); err == nil {
+				return n, true
+			}
+		}
+	}
+	return ParseDays(createTable)
+}
+
+// tableColumns is the column list of a CREATE statement (before ENGINE).
+func tableColumns(createTable string) string {
+	if i := strings.Index(createTable, ") ENGINE"); i >= 0 {
+		return createTable[:i]
+	}
+	return createTable
 }
 
 // TablesQuery reads the CREATE statements of every signal table in the
@@ -78,8 +125,12 @@ var TablesQuery = func() string {
 // normalizes `INTERVAL n DAY` to toIntervalDay(n).
 var ttlRE = regexp.MustCompile(`\bTTL\s+.*?\+\s*(?:toIntervalDay\((\d+)\)|INTERVAL\s+(\d+)\s+DAY)`)
 
-// ParseDays extracts the table TTL in days from a CREATE TABLE statement.
+// ParseDays extracts the table TTL in days from a CREATE TABLE statement,
+// read after ENGINE so a column TTL is never taken for it.
 func ParseDays(createTable string) (int, bool) {
+	if i := strings.Index(createTable, "ENGINE"); i >= 0 {
+		createTable = createTable[i:]
+	}
 	m := ttlRE.FindStringSubmatch(createTable)
 	if m == nil {
 		return 0, false

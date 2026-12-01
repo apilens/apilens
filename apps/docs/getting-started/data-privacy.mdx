@@ -429,6 +429,7 @@ Telemetry is stored in ClickHouse and deleted automatically by table TTL. Retent
 | **Spans** (`api_spans`): the trace waterfall in request detail | `retention.spans` | **90 days** | 1 to 3650 |
 | **Per-minute metrics** (`api_requests_1m`): short-range charts | `retention.rollups_1m` | 30 days | 1 to 400 |
 | **Hourly metrics** (`api_requests_1h`): long-range charts; counts and latencies only, no payloads | `retention.rollups_1h` | 400 days | 30 to 3650 |
+| **Bodies and headers** (columns of `api_requests`): request and response bodies and headers, and the `body.`, `response.` and `query.` fields searched in them. The request itself stays for `retention.requests` | `retention.bodies` | As long as requests | 1 to 3650 |
 | **Deploys** (`api_deploys`): deploy markers on charts and the deploy comparison | fixed | 400 days | |
 | Consumer list (`api_consumers`): the ids and names your code passed to `set_consumer`, with first/last seen | fixed | No TTL | |
 

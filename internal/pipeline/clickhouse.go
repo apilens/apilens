@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+
+	"github.com/apilens/apilens/internal/fields"
 )
 
 // ClickHouseInserters returns native-protocol, column-oriented batch
@@ -15,11 +17,14 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 	return Inserters{
 		Requests: func(ctx context.Context, rows []RequestRow) error {
 			return insertBatch(ctx, conn, insertRequests, rows, func(b driver.Batch, r RequestRow) error {
+				// The searchable fields (query., body., response.), from the stored (redacted) values.
+				f := fields.Request(r.RawPath, r.RequestPayload, r.RequestHeaders, r.ResponsePayload, r.ResponseHeaders)
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.Method, r.Path, r.RawPath,
 					r.StatusCode, r.ResponseTimeMs, r.RequestSize, r.ResponseSize, r.IPAddress, r.UserAgent,
 					r.ConsumerID, r.ConsumerName, r.ConsumerGroup, r.RequestPayload, r.ResponsePayload,
 					r.RequestHeaders, r.ResponseHeaders, r.BaseURL, r.TraceID, r.SpanID, r.Release, r.Commit,
-					boolUInt8(r.Sampled), nonNilMap(r.Attributes), validationErrorsJSON(r.ValidationErrors))
+					boolUInt8(r.Sampled), nonNilMap(r.Attributes), validationErrorsJSON(r.ValidationErrors),
+					nonNil(f.Keys), nonNil(f.Values), nonNil(f.Pairs), nonNil(f.NumberKeys), nonNil(f.NumberValues))
 			})
 		},
 		Logs: func(ctx context.Context, rows []LogRow) error {
@@ -49,7 +54,8 @@ const (
 	insertRequests = `INSERT INTO api_requests (project_id, app_id, environment, timestamp, method, path, raw_path,
 		status_code, response_time_ms, request_size, response_size, ip_address, user_agent, consumer_id,
 		consumer_name, consumer_group, request_payload, response_payload, request_headers, response_headers,
-		base_url, trace_id, span_id, release, commit, sampled, attributes, validation_errors)`
+		base_url, trace_id, span_id, release, commit, sampled, attributes, validation_errors,
+		field_keys, field_values, field_pairs, number_keys, number_values)`
 	insertLogs = `INSERT INTO api_logs (project_id, app_id, environment, timestamp, level, message, logger_name,
 		endpoint_method, endpoint_path, status_code, consumer_id, consumer_name, consumer_group, trace_id, span_id,
 		payload, attributes, release, commit)`
@@ -74,6 +80,13 @@ func insertBatch[T any](ctx context.Context, conn driver.Conn, query string, row
 		return fmt.Errorf("send: %w", err)
 	}
 	return nil
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
 }
 
 func nonNilMap(m map[string]string) map[string]string {

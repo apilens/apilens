@@ -1224,7 +1224,28 @@ export interface RequestConditions {
 }
 
 /** The fields `GET /requests/facets` counts (#1052). */
-export type RequestFacetField = "status" | "method" | "app" | "env" | "path" | "consumer" | "consumer_group";
+export type RequestFacetField =
+  | "status"
+  | "method"
+  | "app"
+  | "env"
+  | "path"
+  | "consumer"
+  | "consumer_group"
+  | "release"
+  | "commit"
+  // An extracted field: body.<path>, response.<path> or query.<name>.
+  | `${"body" | "response" | "query"}${"." | "[]"}${string}`;
+
+/** One field of `GET /requests/fields`: a searchable field seen in the project's requests (last 30 days). */
+export interface RequestField {
+  /** As a filter condition names it: `body.customer.id`, `response.items[].sku`, `query.page`. */
+  field: string;
+  /** `number` when every value seen was a number. */
+  type: "string" | "number";
+  seen: number;
+  last_seen: string;
+}
 
 /** `GET /requests/facets` (#1052): requests per value of one field, most first. */
 export interface RequestFacets {
@@ -2087,7 +2108,7 @@ export interface UpdateEnvironmentRequest {
 }
 
 /** A telemetry signal with its own retention (`RetentionSignal.key`). */
-export type RetentionSignalKey = "requests" | "logs" | "spans" | "rollups_1m" | "rollups_1h" | "deploys";
+export type RetentionSignalKey = "requests" | "logs" | "spans" | "rollups_1m" | "rollups_1h" | "deploys" | "bodies";
 
 /** How long one signal is kept (`RetentionSignal`, #753 D10); read-only in the UI. */
 export interface RetentionSignal {
@@ -2770,6 +2791,9 @@ export function createClient(config: ClientConfig) {
     /** `GET /requests/facets` (#1052): requests per value of `field` under the other conditions. */
     requestFacets: (projectSlug: string, q: { range?: QueryRange; field: RequestFacetField; search?: string; limit?: number; offset?: number } & RequestWindow & RequestConditions, o: Authed) =>
       request<RequestFacets>("GET", "/requests/facets", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /requests/fields`: the fields extracted from the project's requests, most seen first; method and path narrow to one endpoint. */
+    requestFields: (projectSlug: string, q: { method?: string; path?: string; namespace?: "query" | "body" | "response"; search?: string; limit?: number }, o: Authed) =>
+      request<{ fields: RequestField[] | null }>("GET", "/requests/fields", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /requests/slowest` (#1001): the range's requests with the longest response time, slowest first. */
     slowestRequests: (projectSlug: string, q: TrafficQuery & { limit?: number }, o: Authed) =>
       request<{ requests: RequestRow[] | null }>("GET", "/requests/slowest", {

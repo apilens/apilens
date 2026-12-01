@@ -68,14 +68,19 @@ func (s *Service) retention(ctx context.Context, _ *retentionInput) (*retentionO
 		return nil, internalError("retention", err)
 	}
 	defer func() { _ = rows.Close() }()
-	days := map[string]int{}
+	days := map[string]int{} // by signal key: two signals can share a table
 	for rows.Next() {
 		var name, stmt string
 		if err := rows.Scan(&name, &stmt); err != nil {
 			return nil, internalError("retention", err)
 		}
-		if d, ok := retention.ParseDays(stmt); ok {
-			days[name] = d
+		for _, sig := range retention.Signals {
+			if sig.Table != name {
+				continue
+			}
+			if d, ok := sig.DaysIn(stmt); ok {
+				days[sig.Key] = d
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -83,7 +88,7 @@ func (s *Service) retention(ctx context.Context, _ *retentionInput) (*retentionO
 	}
 	out := &retentionOutput{Body: Retention{Signals: make([]RetentionSignal, 0, len(retention.Signals))}}
 	for _, sig := range retention.Signals {
-		d, ok := days[sig.Table]
+		d, ok := days[sig.Key]
 		if !ok {
 			return nil, internalError("retention", fmt.Errorf("table %s has no TTL", sig.Table))
 		}

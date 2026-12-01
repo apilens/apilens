@@ -8,6 +8,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+
+	"github.com/apilens/apilens/internal/fields"
 )
 
 // Request log conditions (#1052): the repeatable `filter=field:op:value`
@@ -15,7 +17,7 @@ import (
 // the same scheme the Explore URL carries. Each condition names a field of
 // api_requests, an operator and a value:
 //
-//	path, url, consumer, consumer_group, ip, user_agent, trace_id
+//	path, url, consumer, consumer_group, ip, user_agent, trace_id, release, commit
 //	                         eq, neq, contains, ncontains
 //	method, app, env         eq, neq
 //	status                   eq, neq (a code 404, a class 4xx or a range 500-503)
@@ -23,6 +25,12 @@ import (
 //	                         gt (at least), lt (at most), between (a-b, inclusive)
 //	payload                  contains
 //	sampled                  eq (true or false)
+//	body.<path>, response.<path>, query.<name>
+//	                         eq, neq, contains, ncontains, gt, lt, between
+//
+// The last are the fields ingest extracts from each request (package
+// fields): body.customer.id, response.items[].sku, query.page. eq and neq
+// read the indexed field_pairs; gt, lt and between the numeric ones.
 //
 // Conditions of one field and operator combine the way a facet reads: the
 // values of eq (and contains) are alternatives, any one matches; the values
@@ -49,6 +57,8 @@ var conditionOps = map[string][]string{
 	"ip":             {"eq", "neq", "contains", "ncontains"},
 	"user_agent":     {"eq", "neq", "contains", "ncontains"},
 	"trace_id":       {"eq", "neq", "contains", "ncontains"},
+	"release":        {"eq", "neq", "contains", "ncontains"},
+	"commit":         {"eq", "neq", "contains", "ncontains"},
 	"method":         {"eq", "neq"},
 	"app":            {"eq", "neq"},
 	"env":            {"eq", "neq"},
@@ -63,6 +73,65 @@ var conditionOps = map[string][]string{
 // textColumns are the columns of the plain text fields.
 var textColumns = map[string]string{
 	"url": "raw_path", "consumer_group": "consumer_group", "ip": "ip_address", "user_agent": "user_agent", "trace_id": "trace_id",
+	"release": "release", "commit": "commit",
+}
+
+// fieldOps are the operators of an extracted field (body.<path>,
+// response.<path>, query.<name>).
+var fieldOps = []string{"eq", "neq", "contains", "ncontains", "gt", "lt", "between"}
+
+// extractedField reports whether field names an extracted field: a
+// namespace (body, response, query), then its path (`.customer.id`, or
+// `[].id` for a top-level array), at most fields.MaxKey bytes, no spaces.
+func extractedField(field string) bool {
+	if len(field) > fields.MaxKey || strings.ContainsAny(field, " \t\r\n") {
+		return false
+	}
+	for _, ns := range []string{fields.Body, fields.Response, fields.Query} {
+		for _, sep := range []string{".", "[]"} {
+			if rest, ok := strings.CutPrefix(field, ns+sep); ok && (rest != "" || sep == "[]") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// extractedClause is the SQL of a condition on an extracted field (positive,
+// as conditionClause's): eq reads the indexed pairs; contains the key's text
+// values; gt, lt and between its numeric ones. Each checks the key against
+// its indexed array first, so granules without the field are skipped.
+func extractedClause(c condition, positive string) (string, []any, error) {
+	switch positive {
+	case "eq":
+		return "has(field_pairs, ?)", []any{c.field + "=" + c.value}, nil
+	case "contains":
+		return "(has(field_keys, ?) AND arrayExists((k, v) -> k = ? AND positionCaseInsensitive(v, ?) > 0, field_keys, field_values))",
+			[]any{c.field, c.field, c.value}, nil
+	case "gt", "lt":
+		n, err := strconv.ParseFloat(strings.TrimSpace(c.value), 64)
+		if err != nil {
+			return "", nil, fmt.Errorf("filter %s:%s takes a number, not %q", c.field, c.op, c.value)
+		}
+		cmp := ">="
+		if positive == "lt" {
+			cmp = "<="
+		}
+		return "(has(number_keys, ?) AND arrayExists((k, v) -> k = ? AND v " + cmp + " ?, number_keys, number_values))",
+			[]any{c.field, c.field, n}, nil
+	default: // between
+		loS, hiS, ok := strings.Cut(c.value, "..")
+		if !ok {
+			loS, hiS, ok = strings.Cut(c.value, "-")
+		}
+		lo, err1 := strconv.ParseFloat(strings.TrimSpace(loS), 64)
+		hi, err2 := strconv.ParseFloat(strings.TrimSpace(hiS), 64)
+		if !ok || err1 != nil || err2 != nil || hi < lo {
+			return "", nil, fmt.Errorf("filter %s:between takes a-b (or a..b for negatives), not %q", c.field, c.value)
+		}
+		return "(has(number_keys, ?) AND arrayExists((k, v) -> k = ? AND v BETWEEN ? AND ?, number_keys, number_values))",
+			[]any{c.field, c.field, lo, hi}, nil
+	}
 }
 
 // numberColumns are the columns of the numeric fields.
@@ -72,9 +141,11 @@ var numberColumns = map[string]string{
 
 // filterDoc documents the filter parameter on every operation that takes it.
 const filterDoc = "Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, " +
-	"consumer_group, ip, user_agent and trace_id take eq, neq, contains and ncontains; method, app, env and status take eq and " +
+	"consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and " +
 	"neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take " +
-	"gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. The values of one " +
+	"gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. Extracted fields " +
+	"body.<path> (request body), response.<path> (response body) and query.<name> (URL query) take eq, neq, contains, ncontains, " +
+	"gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one " +
 	"field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed."
 
 // parseCondition reads one `field:op:value`; the value may itself hold colons.
@@ -87,8 +158,14 @@ func parseCondition(s string) (condition, error) {
 	if !ok {
 		return condition{}, fmt.Errorf("%q is not field:op:value", s)
 	}
-	field, op = strings.ToLower(strings.TrimSpace(field)), strings.ToLower(strings.TrimSpace(op))
-	ops, known := conditionOps[field]
+	field, op = strings.TrimSpace(field), strings.ToLower(strings.TrimSpace(op))
+	ops, known := conditionOps[strings.ToLower(field)]
+	if known {
+		field = strings.ToLower(field)
+	} else if extractedField(field) {
+		// Extracted paths keep their case: JSON keys are case-sensitive.
+		ops, known = fieldOps, true
+	}
 	if !known {
 		return condition{}, fmt.Errorf("unknown filter field %q", field)
 	}
@@ -154,6 +231,9 @@ func conditionClause(c condition) (string, []any, error) {
 		positive = "eq"
 	case "ncontains":
 		positive = "contains"
+	}
+	if extractedField(c.field) {
+		return extractedClause(c, positive)
 	}
 	switch c.field {
 	case "path":

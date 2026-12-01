@@ -39,7 +39,7 @@ func ApplyRetention(ctx context.Context, cfg config.ClickHouseConfig, r config.R
 		if !s.Configurable {
 			continue
 		}
-		from, ok := current[s.Table]
+		from, ok := current[s.Key]
 		if !ok {
 			return fmt.Errorf("retention: table %s has no TTL to change", s.Table)
 		}
@@ -70,7 +70,8 @@ func ApplyRetention(ctx context.Context, cfg config.ClickHouseConfig, r config.R
 	return nil
 }
 
-// currentRetention reads each signal table's TTL in days from ClickHouse.
+// currentRetention reads each signal's period in days from ClickHouse, by
+// signal key (two signals can share a table: a table TTL and column TTLs).
 func currentRetention(ctx context.Context, db *sql.DB) (map[string]int, error) {
 	rows, err := db.QueryContext(ctx, retention.TablesQuery)
 	if err != nil {
@@ -83,8 +84,13 @@ func currentRetention(ctx context.Context, db *sql.DB) (map[string]int, error) {
 		if err := rows.Scan(&name, &stmt); err != nil {
 			return nil, fmt.Errorf("retention: read table TTLs: %w", err)
 		}
-		if days, ok := retention.ParseDays(stmt); ok {
-			out[name] = days
+		for _, s := range retention.Signals {
+			if s.Table != name {
+				continue
+			}
+			if days, ok := s.DaysIn(stmt); ok {
+				out[s.Key] = days
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {

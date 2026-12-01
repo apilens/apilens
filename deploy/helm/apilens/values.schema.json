@@ -72,7 +72,8 @@
         "APILENS_RETENTION__LOGS": { "type": "integer", "minimum": 1, "maximum": 3650, "description": "retention.logs: days logs are kept." },
         "APILENS_RETENTION__SPANS": { "type": "integer", "minimum": 1, "maximum": 3650, "description": "retention.spans: days spans are kept." },
         "APILENS_RETENTION__ROLLUPS_1M": { "type": "integer", "minimum": 1, "maximum": 400, "description": "retention.rollups_1m: days per-minute rollups are kept." },
-        "APILENS_RETENTION__ROLLUPS_1H": { "type": "integer", "minimum": 30, "maximum": 3650, "description": "retention.rollups_1h: days per-hour rollups are kept." }
+        "APILENS_RETENTION__ROLLUPS_1H": { "type": "integer", "minimum": 30, "maximum": 3650, "description": "retention.rollups_1h: days per-hour rollups are kept." },
+        "APILENS_RETENTION__BODIES": { "type": "integer", "minimum": 0, "maximum": 3650, "description": "retention.bodies: days bodies, headers and their searchable fields are kept; 0 keeps them as long as the request." }
       },
       "additionalProperties": { "type": ["string", "number", "boolean"] }
     },

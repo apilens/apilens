@@ -32,6 +32,8 @@ var facetColumns = map[string]struct{ value, label, nonEmpty, search string }{
 	"path":           {value: "path", search: "path ILIKE ?"},
 	"consumer":       {value: "consumer_id", label: "any(consumer_name)", nonEmpty: "consumer_id != ''", search: "(consumer_id ILIKE ? OR consumer_name ILIKE ?)"},
 	"consumer_group": {value: "consumer_group", nonEmpty: "consumer_group != ''", search: "consumer_group ILIKE ?"},
+	"release":        {value: "release", nonEmpty: "release != ''", search: "release ILIKE ?"},
+	"commit":         {value: "commit", nonEmpty: "commit != ''", search: "commit ILIKE ?"},
 }
 
 func registerRequestFacets(api huma.API, s *Service) {
@@ -39,7 +41,8 @@ func registerRequestFacets(api huma.API, s *Service) {
 		OperationID: "list-request-facets", Method: http.MethodGet, Path: "/api/v1/requests/facets",
 		Summary: "Request facets: requests per value of one field of the filtered request log",
 		Description: "How many requests of the range carry each value of field (status code, method, app id, environment, route " +
-			"template, consumer id or consumer group), most first, at most limit values. Takes the filters of list-requests; " +
+			"template, consumer id or consumer group, release, commit, or an extracted field such as body.customer.id), most first, " +
+			"at most limit values. Takes the filters of list-requests; " +
 			"the filter conditions on field itself are left out, so every value of the field is counted under the other filters. " +
 			"search narrows path, consumer and consumer_group to values containing it, ignoring case. offset skips that many " +
 			"values of the same order, so a long list pages; has_more says whether values follow this page." + readAccess,
@@ -49,8 +52,8 @@ func registerRequestFacets(api huma.API, s *Service) {
 
 type requestFacetsInput struct {
 	RangeInput
-	Field  string    `query:"field" required:"true" enum:"status,method,app,env,path,consumer,consumer_group" doc:"The field to count values of."`
-	Search string    `query:"search" maxLength:"256" doc:"Only values containing this text, ignoring case (path, consumer and consumer_group)."`
+	Field  string    `query:"field" required:"true" maxLength:"256" pattern:"^(status|method|app|env|path|consumer|consumer_group|release|commit|(body|response|query)(\\.|\\[\\]).*)$" example:"body.customer.id" doc:"The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, or an extracted field (body.<path>, response.<path>, query.<name>)."`
+	Search string    `query:"search" maxLength:"256" doc:"Only values containing this text, ignoring case (path, consumer, consumer_group, release, commit and extracted fields)."`
 	Limit  int       `query:"limit" minimum:"1" maximum:"50" default:"50" doc:"Most values to list."`
 	Offset int       `query:"offset" minimum:"0" maximum:"1000" default:"0" doc:"Values to skip, in the same order (most requests first, then by value), to page a long list."`
 	From   time.Time `query:"from" doc:"Start of the window (RFC 3339, inclusive); clamped to the range."`
@@ -75,6 +78,21 @@ type requestFacetsOutput struct {
 // facetQuery is the SQL counting values of field under clauses, and its
 // args. It reads one value past limit, so the caller can tell has_more.
 func facetQuery(field, search string, limit, offset int, clauses []string, args []any) (string, []any, error) {
+	limit = min(max(limit, 1), maxFacetValues)
+	offset = min(max(offset, 0), maxFacetOffset)
+	if extractedField(field) {
+		// The values of one extracted field: its pairs, one row per value; has()
+		// skips the granules without it.
+		clauses = append(clauses, "has(field_keys, ?)", "fk = ?")
+		args = append(args, field, field)
+		if search = strings.TrimSpace(search); search != "" {
+			clauses = append(clauses, "positionCaseInsensitive(fv, ?) > 0")
+			args = append(args, search)
+		}
+		q := `SELECT fv AS v, '' AS l, count() AS n FROM api_requests ARRAY JOIN field_keys AS fk, field_values AS fv WHERE ` +
+			strings.Join(clauses, " AND ") + ` GROUP BY v ORDER BY n DESC, v LIMIT ? OFFSET ?`
+		return q, append(args, limit+1, offset), nil
+	}
 	col, ok := facetColumns[field]
 	if !ok {
 		return "", nil, huma.Error422UnprocessableEntity(fmt.Sprintf("unknown facet field %q", field))
@@ -93,8 +111,6 @@ func facetQuery(field, search string, limit, offset int, clauses []string, args 
 	if col.label != "" {
 		label = col.label
 	}
-	limit = min(max(limit, 1), maxFacetValues)
-	offset = min(max(offset, 0), maxFacetOffset)
 	// col comes from facetColumns, never from input.
 	q := fmt.Sprintf(`SELECT %s AS v, %s AS l, count() AS n FROM api_requests WHERE %s GROUP BY v ORDER BY n DESC, v LIMIT ? OFFSET ?`,
 		col.value, label, strings.Join(clauses, " AND "))

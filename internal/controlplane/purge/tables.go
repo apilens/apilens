@@ -9,11 +9,12 @@ package purge
 // with a project_id column must be added here: TestClickHouseTablesCoverEveryProjectTable
 // fails until it is.
 var ClickHouseTables = []string{
-	"api_requests",    // requests
-	"api_logs",        // logs
-	"api_spans",       // spans
-	"api_deploys",     // deploy markers
-	"api_requests_1m", // per-minute rollups
-	"api_requests_1h", // per-hour rollups
-	"api_consumers",   // consumers seen
+	"api_requests",       // requests
+	"api_logs",           // logs
+	"api_spans",          // spans
+	"api_deploys",        // deploy markers
+	"api_requests_1m",    // per-minute rollups
+	"api_requests_1h",    // per-hour rollups
+	"api_consumers",      // consumers seen
+	"api_request_fields", // the field catalog (body., response., query. paths seen)
 }

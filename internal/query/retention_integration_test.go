@@ -124,7 +124,7 @@ func TestRetention(t *testing.T) {
 	}
 
 	// Defaults: the periods the schema was created with.
-	want := map[string]int{"requests": 90, "logs": 90, "spans": 90, "rollups_1m": 30, "rollups_1h": 400, "deploys": 400}
+	want := map[string]int{"requests": 90, "logs": 90, "spans": 90, "rollups_1m": 30, "rollups_1h": 400, "deploys": 400, "bodies": 90}
 	if got := periods(); !maps.Equal(got, want) {
 		t.Fatalf("default retention = %v, want %v", got, want)
 	}
@@ -133,14 +133,15 @@ func TestRetention(t *testing.T) {
 	if code, out := migrate([]string{"APILENS_RETENTION__REQUESTS=120", "APILENS_RETENTION__ROLLUPS_1H=730"}); code != 0 {
 		t.Fatalf("lengthen: exit %d: %s", code, out)
 	}
-	want["requests"], want["rollups_1h"] = 120, 730
+	// Bodies are unset (0): they follow requests.
+	want["requests"], want["rollups_1h"], want["bodies"] = 120, 730, 120
 	if got := periods(); !maps.Equal(got, want) {
 		t.Fatalf("after lengthening = %v, want %v", got, want)
 	}
 
 	// Shortening without the flag fails, names the table and the flag, and
 	// changes nothing (not even the lengthening in the same run).
-	shorten := []string{"APILENS_RETENTION__REQUESTS=120", "APILENS_RETENTION__ROLLUPS_1H=730", "APILENS_RETENTION__LOGS=7", "APILENS_RETENTION__SPANS=60"}
+	shorten := []string{"APILENS_RETENTION__REQUESTS=120", "APILENS_RETENTION__ROLLUPS_1H=730", "APILENS_RETENTION__LOGS=7", "APILENS_RETENTION__SPANS=60", "APILENS_RETENTION__BODIES=14"}
 	code, out := migrate(shorten)
 	if code == 0 || !strings.Contains(out, "retention.logs 90 -> 7 days (table api_logs)") || !strings.Contains(out, "-confirm-retention-change") {
 		t.Fatalf("shorten without flag: exit %d: %s", code, out)
@@ -154,7 +155,8 @@ func TestRetention(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "level=WARN") || !strings.Contains(out, "table=api_logs") {
 		t.Fatalf("shorten with flag: exit %d: %s", code, out)
 	}
-	want["logs"], want["spans"] = 7, 60
+	// Bodies get a column TTL of their own; the requests keep theirs.
+	want["logs"], want["spans"], want["bodies"] = 7, 60, 14
 	if got := periods(); !maps.Equal(got, want) {
 		t.Fatalf("after shortening = %v, want %v", got, want)
 	}

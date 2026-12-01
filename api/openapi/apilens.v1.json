@@ -10669,6 +10669,69 @@
         ],
         "type": "object"
       },
+      "RequestField": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "description": "The field as a filter condition names it, e.g. body.customer.id.",
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "When a request last carried it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "seen": {
+            "description": "Requests that carried the field in the last 30 days.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "number when every value seen was a number, else string.",
+            "enum": [
+              "string",
+              "number"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "type",
+          "seen",
+          "last_seen"
+        ],
+        "type": "object"
+      },
+      "RequestFieldsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RequestFieldsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "fields": {
+            "description": "Most seen first, then by field.",
+            "items": {
+              "$ref": "#/components/schemas/RequestField"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
       "RequestRow": {
         "additionalProperties": false,
         "properties": {
@@ -29238,7 +29301,7 @@
     },
     "/api/v1/requests": {
       "get": {
-        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent and trace_id take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-requests",
         "parameters": [
           {
@@ -29583,7 +29646,7 @@
     },
     "/api/v1/requests/facets": {
       "get": {
-        "description": "How many requests of the range carry each value of field (status code, method, app id, environment, route template, consumer id or consumer group), most first, at most limit values. Takes the filters of list-requests; the filter conditions on field itself are left out, so every value of the field is counted under the other filters. search narrows path, consumer and consumer_group to values containing it, ignoring case. offset skips that many values of the same order, so a long list pages; has_more says whether values follow this page. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "How many requests of the range carry each value of field (status code, method, app id, environment, route template, consumer id or consumer group, release, commit, or an extracted field such as body.customer.id), most first, at most limit values. Takes the filters of list-requests; the filter conditions on field itself are left out, so every value of the field is counted under the other filters. search narrows path, consumer and consumer_group to values containing it, ignoring case. offset skips that many values of the same order, so a long list pages; has_more says whether values follow this page. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-request-facets",
         "parameters": [
           {
@@ -29629,32 +29692,28 @@
             }
           },
           {
-            "description": "The field to count values of.",
+            "description": "The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, or an extracted field (body.\u003cpath\u003e, response.\u003cpath\u003e, query.\u003cname\u003e).",
             "explode": false,
             "in": "query",
             "name": "field",
             "required": true,
             "schema": {
-              "description": "The field to count values of.",
-              "enum": [
-                "status",
-                "method",
-                "app",
-                "env",
-                "path",
-                "consumer",
-                "consumer_group"
+              "description": "The field to count values of: status, method, app, env, path, consumer, consumer_group, release, commit, or an extracted field (body.\u003cpath\u003e, response.\u003cpath\u003e, query.\u003cname\u003e).",
+              "examples": [
+                "body.customer.id"
               ],
+              "maxLength": 256,
+              "pattern": "^(status|method|app|env|path|consumer|consumer_group|release|commit|(body|response|query)(\\.|\\[\\]).*)$",
               "type": "string"
             }
           },
           {
-            "description": "Only values containing this text, ignoring case (path, consumer and consumer_group).",
+            "description": "Only values containing this text, ignoring case (path, consumer, consumer_group, release, commit and extracted fields).",
             "explode": false,
             "in": "query",
             "name": "search",
             "schema": {
-              "description": "Only values containing this text, ignoring case (path, consumer and consumer_group).",
+              "description": "Only values containing this text, ignoring case (path, consumer, consumer_group, release, commit and extracted fields).",
               "maxLength": 256,
               "type": "string"
             }
@@ -29758,6 +29817,130 @@
           }
         ],
         "summary": "Request facets: requests per value of one field of the filtered request log",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/requests/fields": {
+      "get": {
+        "description": "The fields extracted from the project's requests in the last 30 days, most seen first: query.\u003cname\u003e (URL query parameters), body.\u003cpath\u003e (request body) and response.\u003cpath\u003e (response body), as filter conditions name them. method and path narrow to one endpoint; search keeps fields containing it, ignoring case; namespace keeps one of query, body or response. type is number when every value seen was a number. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-request-fields",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the fields of this endpoint's method (with path).",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only the fields of this endpoint's method (with path).",
+              "examples": [
+                "POST"
+              ],
+              "pattern": "^$|^[A-Za-z]{1,16}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the fields of this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only the fields of this route template.",
+              "examples": [
+                "/orders"
+              ],
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only fields of this namespace.",
+            "explode": false,
+            "in": "query",
+            "name": "namespace",
+            "schema": {
+              "description": "Only fields of this namespace.",
+              "enum": [
+                "query",
+                "body",
+                "response"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only fields whose path contains this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Only fields whose path contains this text, ignoring case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most fields to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "description": "Most fields to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestFieldsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Request fields: the searchable fields seen in the project's requests",
         "tags": [
           "Dashboard"
         ]
@@ -29874,7 +30057,7 @@
     },
     "/api/v1/requests/timeline": {
       "get": {
-        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent and trace_id take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-request-timeline",
         "parameters": [
           {

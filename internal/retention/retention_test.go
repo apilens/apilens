@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/apilens/apilens/internal/platform/config"
@@ -27,6 +28,32 @@ func TestParseDays(t *testing.T) {
 		if got != tc.want || ok != tc.ok {
 			t.Errorf("ParseDays(%q) = %d, %v; want %d, %v", tc.stmt, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestColumnSignal(t *testing.T) {
+	var bodies Signal
+	for _, s := range Signals {
+		if s.Key == "bodies" {
+			bodies = s
+		}
+	}
+	got := bodies.ModifyTTL(14)
+	if !strings.HasPrefix(got, "ALTER TABLE api_requests MODIFY COLUMN request_payload TTL toDateTime(timestamp) + INTERVAL 14 DAY, ") {
+		t.Errorf("ModifyTTL = %q", got)
+	}
+	// No column TTL yet: the table's period.
+	plain := "CREATE TABLE apilens.api_requests (`timestamp` DateTime64(3), `request_payload` String CODEC(ZSTD(3))) ENGINE = MergeTree ORDER BY timestamp TTL toDateTime(timestamp) + toIntervalDay(90) SETTINGS index_granularity = 8192"
+	if d, ok := bodies.DaysIn(plain); d != 90 || !ok {
+		t.Errorf("DaysIn(no column TTL) = %d, %v; want 90", d, ok)
+	}
+	// A column TTL: its period, and the table's still read as the table's.
+	withTTL := "CREATE TABLE apilens.api_requests (`timestamp` DateTime64(3), `request_payload` String TTL toDateTime(timestamp) + toIntervalDay(14) CODEC(ZSTD(3))) ENGINE = MergeTree ORDER BY timestamp TTL toDateTime(timestamp) + toIntervalDay(90) SETTINGS index_granularity = 8192"
+	if d, ok := bodies.DaysIn(withTTL); d != 14 || !ok {
+		t.Errorf("DaysIn(column TTL) = %d, %v; want 14", d, ok)
+	}
+	if d, ok := Signals[0].DaysIn(withTTL); d != 90 || !ok {
+		t.Errorf("requests DaysIn(with a column TTL) = %d, %v; want 90", d, ok)
 	}
 }
 
@@ -64,6 +91,15 @@ func TestSignalsMatchSchema(t *testing.T) {
 	}
 	configurable := 0
 	for _, s := range Signals {
+		if len(s.Columns) > 0 {
+			// A column signal has no TTL in the schema: its values go with the
+			// row until retention.<key> sets one (default 0, as long as the row).
+			configurable++
+			if d, ok := defaults[s.Key]; !ok || d != 0 {
+				t.Errorf("%s: a column signal defaults to 0 (as long as its table), got %d", s.Key, d)
+			}
+			continue
+		}
 		re := regexp.MustCompile(`(?s)CREATE TABLE IF NOT EXISTS ` + s.Table + `\s*\(.*?TTL ` + regexp.QuoteMeta(s.TimeExpr) + ` \+ INTERVAL (\d+) DAY`)
 		m := re.FindSubmatch(raw)
 		if m == nil {
