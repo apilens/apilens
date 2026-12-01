@@ -38,7 +38,7 @@ import {
 } from "@/lib/request-detail";
 import { EXCEPTION_LOGGER, type ExceptionBlock, type StackFrame, exceptionLog, exceptionLogs, frameLocation, parseException } from "@/lib/stack-trace";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { endpointHref, formatLatency } from "@/lib/traffic";
+import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
 import { projectHref } from "@/lib/routes";
 import { ObIcon } from "../onboarding/ob";
@@ -559,7 +559,7 @@ function RequestTab({ data, project, api }: { data: RequestDetailRead; project: 
     <div className="rd-blocks">
       <Block title="Overview" collapsible>
         <dl className="exd-dl">
-          <Field label="Route" copy={r.path} actions={[...fa("path", r.path), { label: "Open endpoint", href: endpointHref(project, { method: r.method, path: r.path }, { range: "24h" }) }]}>
+          <Field label="Route" copy={r.path} actions={fa("path", r.path)}>
             <code>
               {r.method.toUpperCase()} {r.path}
             </code>

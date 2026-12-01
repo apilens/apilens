@@ -18,3 +18,18 @@ export function formatPercent(value: number, { digits = 1 }: { digits?: number }
   if (pct < smallest) return `<${smallest.toFixed(digits)}%`;
   return `${pct.toFixed(digits)}%`;
 }
+
+/** A byte count: `0 B`, `512 B`, `1.5 KB`, `12 MB` (1 KB = 1024 B). */
+export function formatBytes(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = n;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u++;
+  }
+  if (u === 0) return `${Math.round(v)} B`;
+  const text = v < 10 ? v.toFixed(1) : String(Math.round(v));
+  return `${text.replace(/\.0$/, "")} ${units[u]}`;
+}

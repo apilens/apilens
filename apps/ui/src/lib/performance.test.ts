@@ -9,7 +9,6 @@ import {
   byTimeSpent,
   checkThreshold,
   checkThresholdDraft,
-  endpointLatencyHref,
   formatTimeSpent,
   parsePerformanceQuery,
   perfScopeText,
@@ -34,15 +33,6 @@ describe("performance URL state", () => {
     expect(performanceHref("shop", { range: "7d", env: "prod eu", app: BILLING })).toBe(`/project/shop/performance?range=7d&env=prod+eu&app=${BILLING}`);
   });
 
-  it("opens an endpoint's Response times tab keeping the scope", () => {
-    const q = { range: "24h" as const, env: "", app: "" };
-    expect(endpointLatencyHref("shop", { method: "post", path: "/charge" }, q)).toBe("/project/shop/endpoints/POST/%2Fcharge?range=24h&env=all&tab=latency");
-    expect(endpointLatencyHref("shop", { method: "GET", path: "/orders/{id}" }, { ...q, range: "1h", env: "production" })).toBe(
-      "/project/shop/endpoints/GET/%2Forders%2F%7Bid%7D?range=1h&env=production&tab=latency",
-    );
-    // A row is one app's endpoint (#976): its link opens scoped to that app.
-    expect(endpointLatencyHref("shop", { app_id: BILLING, method: "GET", path: "/charge" }, q)).toBe(`/project/shop/endpoints/GET/%2Fcharge?range=24h&env=all&app=${BILLING}&tab=latency`);
-  });
 
   it("puts the scope in words", () => {
     expect(perfScopeText({ range: "6h", env: "", app: "" })).toBe("the last 6 hours");

@@ -1,8 +1,7 @@
 // Runtime resources on an app's page (M7, #1080 D15): the Overview | Resources tabs, the Resources
 // tab's scope in the URL, the CPU, memory and runtime charts, the instances table (columns,
 // badges, sorting) and the Overview's resource tiles. Pure helpers, unit-tested in resources.test.ts.
-import { formatBytes } from "./endpoint-detail";
-import { formatPercent } from "./format";
+import { formatBytes, formatPercent } from "./format";
 import type {
   AppInstance,
   AppStatus,

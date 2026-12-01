@@ -7,7 +7,7 @@ import { exploreHref } from "./explore";
 import { NO_FILTERS } from "./explore-filters";
 import type { AppSettings, EndpointTraffic, QueryRange, RequestRow } from "./identity";
 import { envParam } from "./scope-defaults";
-import { DEFAULT_RANGE, TRAFFIC_RANGES, endpointHref, formatLatency, parseAppParam } from "./traffic";
+import { DEFAULT_RANGE, TRAFFIC_RANGES, formatLatency, parseAppParam } from "./traffic";
 import { projectHref } from "./routes";
 
 /** The Apdex threshold T when neither the endpoint nor its app sets one, in ms. */
@@ -55,12 +55,6 @@ export function performanceHref(project: string, q: Partial<PerformanceState>): 
   if (q.app) p.set("app", q.app);
   const s = p.toString();
   return `${projectHref(project, "performance")}${s ? `?${s}` : ""}`;
-}
-
-/** An endpoint's Response times tab, keeping the range and environment, scoped to the row's app (#976). */
-export function endpointLatencyHref(project: string, ep: Pick<EndpointTraffic, "method" | "path"> & { app_id?: string }, q: PerformanceState): string {
-  const href = endpointHref(project, ep, { range: q.range, env: q.env, app: ep.app_id || q.app });
-  return `${href}${href.includes("?") ? "&" : "?"}tab=latency`;
 }
 
 /** The scope in words: `the last 24 hours in production`, then `for Billing` with one app in scope. */

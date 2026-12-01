@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { exploreHrefFor } from "./explore";
 import {
   windowRange,
   apdexRating,
@@ -69,7 +70,8 @@ describe("parseTrafficQuery", () => {
     const href = trafficHref("shop", { range: "24h", env: "", app: "", method: "POST", path: "/orders/{id}" });
     expect(new URL(href, "http://x").searchParams.get("method")).toBe("POST");
     expect(new URL(href, "http://x").searchParams.get("path")).toBe("/orders/{id}");
-    expect(endpointHref("shop", { method: "POST", path: "/charge" }, { range: "24h", method: "POST", path: "/charge" })).not.toContain("method=");
+    // An endpoint link carries its own method and route, not the page's.
+    expect(endpointHref("shop", { method: "GET", path: "/charge" }, { range: "24h", method: "POST", path: "/orders" })).toBe(exploreHrefFor("shop", { range: "24h", method: "GET", path: "/charge" }));
   });
 });
 
@@ -81,9 +83,10 @@ describe("trafficHref and endpointHref", () => {
     expect(trafficHref("shop", { range: "1h", env: "production" })).toBe("/project/shop/traffic?range=1h&env=production");
   });
 
-  it("links an endpoint's detail with the path as one segment, keeping the scope", () => {
-    expect(endpointHref("shop", { method: "get", path: "/orders/{id}" }, { range: "24h", env: "" })).toBe("/project/shop/endpoints/GET/%2Forders%2F%7Bid%7D?range=24h&env=all");
-    expect(endpointHref("shop", { method: "POST", path: "/charge" }, { range: "7d", env: "staging" })).toBe("/project/shop/endpoints/POST/%2Fcharge?range=7d&env=staging");
+  it("opens an endpoint's requests in Explore, keeping the scope", () => {
+    expect(endpointHref("shop", { method: "get", path: "/orders/{id}" }, { range: "24h", env: "" })).toBe(exploreHrefFor("shop", { range: "24h", env: "", method: "GET", path: "/orders/{id}" }));
+    expect(endpointHref("shop", { method: "POST", path: "/charge" }, { range: "7d", env: "staging" })).toBe(exploreHrefFor("shop", { range: "7d", env: "staging", method: "POST", path: "/charge" }));
+    expect(endpointHref("shop", { method: "GET", path: "/charge" }, {})).toMatch(/^\/project\/shop\/explore\?/);
   });
 
   it("says the scope in words", () => {
@@ -94,7 +97,7 @@ describe("trafficHref and endpointHref", () => {
 
   it("keeps the app in the URL and opens a row's endpoint scoped to its app (#976)", () => {
     expect(trafficHref("shop", { range: "24h", env: "", app: BILLING })).toBe(`/project/shop/traffic?range=24h&env=all&app=${BILLING}`);
-    expect(endpointHref("shop", { method: "GET", path: "/charge" }, { range: "1h", env: "", app: BILLING })).toBe(`/project/shop/endpoints/GET/%2Fcharge?range=1h&env=all&app=${BILLING}`);
+    expect(endpointHref("shop", { method: "GET", path: "/charge" }, { range: "1h", env: "", app: BILLING })).toBe(exploreHrefFor("shop", { range: "1h", env: "", app: BILLING, method: "GET", path: "/charge" }));
   });
 });
 

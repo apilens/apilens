@@ -30,7 +30,7 @@ import { RANGE_LABEL, formatCount, formatPerMinute } from "@/lib/consumers";
 import type { AppRejections, ManagedApp } from "@/lib/identity";
 import { type SearchParams, parsePage } from "@/lib/pagination";
 import { TRAFFIC_RANGES, formatLatency } from "@/lib/traffic";
-import { ScopeSelect } from "../endpoint/filters";
+import { ScopeSelect } from "./scope-select";
 import { ObIcon } from "../onboarding/ob";
 import { PageHeader } from "../page-header";
 import { PageToolbar } from "../page-toolbar";

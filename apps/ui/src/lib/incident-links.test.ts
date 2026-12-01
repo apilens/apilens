@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseExploreQuery } from "./explore";
+import { exploreHrefFor, parseExploreQuery } from "./explore";
 import { incidentLinks, metricStatus, parseEndpoint } from "./incident-links";
 
 const APP = "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
@@ -56,7 +56,7 @@ describe("incidentLinks", () => {
 
   it("links the endpoint only when the rule names a method and route", () => {
     const withEp = incidentLinks("shop", rule({ filters: { endpoint: "GET /orders/{id}" } }), APPS, "2026-11-16T11:30:00Z", NOW);
-    expect(withEp.endpoint?.href).toBe(`/project/shop/endpoints/GET/${encodeURIComponent("/orders/{id}")}?range=1h&env=production&app=${APP}`);
+    expect(withEp.endpoint?.href).toBe(exploreHrefFor("shop", { range: "1h", env: "production", app: APP, method: "GET", path: "/orders/{id}" }));
     expect(incidentLinks("shop", rule({ filters: { endpoint: "/orders" } }), APPS, undefined, NOW).endpoint).toBeNull();
     expect(incidentLinks("shop", rule(), APPS, undefined, NOW).endpoint).toBeNull();
   });

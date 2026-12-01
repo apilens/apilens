@@ -22,11 +22,10 @@ import {
   sdkVersions,
 } from "@/lib/apps";
 import { RANGE_LABEL, formatCount } from "@/lib/consumers";
-import { endpointPageHref } from "@/lib/endpoint-detail";
 import { formatPercent, ratio } from "@/lib/format";
 import type { AppStatus, DeployChange, EndpointTraffic, InstanceEvent, NamedApp, TrafficSummary } from "@/lib/identity";
 import { projectSectionHref } from "@/lib/project-settings";
-import { formatLatency } from "@/lib/traffic";
+import { endpointHref, formatLatency } from "@/lib/traffic";
 import { APP_TABPANEL_ID, type AppTab, appTabId } from "@/lib/resources";
 import { ObIcon } from "../onboarding/ob";
 import { InstancesTable } from "../resources/instances-table";
@@ -280,7 +279,7 @@ function EndpointsTable({ project, app, endpoints }: { project: string; app: Nam
         {endpoints.map((ep) => (
           <tr key={`${ep.method} ${ep.path}`} className="tr-row">
             <td className="tr-ep" data-label="Endpoint">
-              <a className="tr-ep__link" href={endpointPageHref(project, { method: ep.method.toUpperCase(), path: ep.path }, { app: app.id })}>
+              <a className="tr-ep__link" href={endpointHref(project, ep, { app: app.id })}>
                 <b>{ep.method.toUpperCase()}</b> <code>{ep.path}</code>
               </a>
             </td>

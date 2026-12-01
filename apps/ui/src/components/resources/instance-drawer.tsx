@@ -5,7 +5,7 @@ import { useTimeZone } from "@/lib/time-zone-context";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { formatLastSeen, instanceRelease, instanceSdk } from "@/lib/apps";
 import { formatBucket } from "@/lib/consumers";
-import { formatBytes } from "@/lib/endpoint-detail";
+import { formatBytes } from "@/lib/format";
 import type { AppInstance, InstanceEvent, InstanceProcess } from "@/lib/identity";
 import {
   EVENT_LABEL,

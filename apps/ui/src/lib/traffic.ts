@@ -3,6 +3,7 @@
 // formatting, chart geometry), unit-tested in traffic.test.ts.
 import { isAppId } from "./capture-policy";
 import { RANGE_LABEL, niceMax } from "./consumers";
+import { exploreHrefFor } from "./explore";
 import type { EndpointTraffic, NamedApp, QueryRange, TrafficPoint } from "./identity";
 import { envParam } from "./scope-defaults";
 import { projectHref } from "./routes";
@@ -137,11 +138,11 @@ export function trafficHref(project: string, q: Partial<TrafficState>): string {
 }
 
 /**
- * An endpoint's detail page (`/project/<project>/endpoints/<method>/<path>`, #593), keeping the scope; with
- * `app` it opens scoped to that app (a Traffic row is one app's endpoint, #976).
+ * An endpoint's requests in Explore, keeping the range, window and environment; with `app` it is
+ * that app's endpoint (a Traffic row is one app's endpoint, #976).
  */
 export function endpointHref(project: string, ep: Pick<EndpointTraffic, "method" | "path">, q: Partial<TrafficState>): string {
-  return `${projectHref(project, "endpoints", encodeURIComponent(ep.method.toUpperCase()))}/${encodeURIComponent(ep.path)}${scopeParams(q)}`;
+  return exploreHrefFor(project, { range: q.range ?? DEFAULT_RANGE, env: q.env, app: q.app, method: ep.method, path: ep.path, from: q.from, to: q.to });
 }
 
 /**

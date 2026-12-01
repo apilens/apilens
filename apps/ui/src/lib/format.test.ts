@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatPercent, ratio } from "./format";
+import { formatBytes, formatPercent, ratio } from "./format";
 
 describe("formatPercent", () => {
   it("renders one decimal by default", () => {
@@ -34,5 +34,11 @@ describe("ratio", () => {
   it("divides, and is 0 without a denominator", () => {
     expect(ratio(12, 500)).toBe(0.024);
     expect(ratio(3, 0)).toBe(0);
+  });
+});
+
+describe("formatBytes", () => {
+  it("formats bytes in binary units", () => {
+    expect([0, -1, 512, 1024, 1536, 10 * 1024, 5 * 1024 * 1024 + 1].map(formatBytes)).toEqual(["0 B", "0 B", "512 B", "1 KB", "1.5 KB", "10 KB", "5 MB"]);
   });
 });

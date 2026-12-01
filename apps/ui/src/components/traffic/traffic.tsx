@@ -30,12 +30,10 @@ import {
   TRAFFIC_HIDDEN_COLUMNS,
 } from "@/lib/traffic";
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
-import { EndpointRowMenu, EndpointRowMenus } from "../endpoint/row-menu";
 import { ObIcon } from "../onboarding/ob";
 import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
 import { meetsMetrics, metricText } from "@/lib/traffic-metrics";
-import { FieldMenu } from "../explore/field-menu";
 import { LiveNumber } from "./live";
 import { TrafficToolbar } from "./toolbar";
 import "./traffic.css";
@@ -80,7 +78,7 @@ export function TrafficView({
   summary: TrafficSummary | null;
   points: TrafficPoint[] | null;
   endpoints: EndpointTraffic[] | null;
-  /** The project's apps, whose endpoint settings each row's menu edits (#600); null hides the menus. */
+  /** The project's apps, for the App column and filter; null when unread. */
   apps?: NamedApp[] | null;
   /** The busiest consumers and the status codes under the page's scope (request facets). */
   consumers?: FacetValue[] | null;
@@ -161,10 +159,6 @@ export function TrafficView({
                   <p className="tr-empty" role="status">
                     {metrics.length ? <>No endpoints in {scope} where {metrics.map(metricText).join(" and ")}.</> : <>No endpoints with requests in {scope}.</>}
                   </p>
-                ) : apps && apps.length > 0 ? (
-                  <EndpointRowMenus project={project} apps={apps}>
-                    <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} menus />
-                  </EndpointRowMenus>
                 ) : (
                   <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} />
                 )}
@@ -289,7 +283,6 @@ function EndpointsTable({
   q,
   endpoints,
   apps = null,
-  menus = false,
   sort,
   sortHref,
   total,
@@ -301,7 +294,6 @@ function EndpointsTable({
   total: number;
   /** The project's apps when the table shows the App column; null leaves it out. */
   apps?: NamedApp[] | null;
-  menus?: boolean;
   /** The table's order (#1001) and the link each header sorts by. */
   sort: EndpointSort;
   sortHref: (key: EndpointSortKey) => string;
@@ -326,11 +318,6 @@ function EndpointsTable({
           <th scope="col" className="tr-num" data-col="spent">
             Time spent
           </th>
-          {menus ? (
-            <th scope="col">
-              <span className="ep-vh">Settings</span>
-            </th>
-          ) : null}
         </tr>
       </thead>
       <tbody>
@@ -342,18 +329,9 @@ function EndpointsTable({
             <tr key={`${ep.app_id} ${ep.method} ${ep.path}`} className="tr-row">
               <td className="tr-ep" data-label="Endpoint">
                 <span className="tr-cell">
-                  <a className="tr-ep__link" href={endpointHref(project, ep, { ...q, app: ep.app_id || q.app })}>
+                  <a className="tr-ep__link" href={drill({})} title="Open its requests in Explore">
                     <b>{ep.method.toUpperCase()}</b> <code>{ep.path}</code>
                   </a>
-                  <FieldMenu
-                    label="Endpoint"
-                    actions={[
-                      { label: "Show only this endpoint", href: trafficHref(project, { ...q, method: ep.method.toUpperCase(), path: ep.path }) },
-                      { label: `Show only ${ep.method.toUpperCase()}`, href: trafficHref(project, { ...q, method: ep.method.toUpperCase() }) },
-                      { label: "Open its requests in Explore", href: drill({}) },
-                      { label: "Open endpoint details", href: endpointHref(project, ep, { ...q, app: ep.app_id || q.app }) },
-                    ]}
-                  />
                 </span>
               </td>
               {apps ? (
@@ -393,11 +371,6 @@ function EndpointsTable({
               <td className="tr-num" data-label="Time spent" data-col="spent" title="Requests × average response time: where the API spends its time">
                 {ep.total_time_ms !== undefined ? spentText(ep.total_time_ms) : <span className="tr-muted">–</span>}
               </td>
-              {menus ? (
-                <td className="ep-rowmenu__cell">
-                  <EndpointRowMenu method={ep.method} path={ep.path} appId={ep.app_id} />
-                </td>
-              ) : null}
             </tr>
           );
         })}
