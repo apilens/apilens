@@ -281,14 +281,23 @@ describe("detailRead", () => {
   it("reads the detail, defaulting missing spans and logs", () => {
     expect(detailRead(200, { ok: true, detail: { request, spans: null } })).toEqual({
       kind: "detail",
-      data: { request, spans: [], logs: [], trace_truncated: false },
+      data: { request, spans: [], logs: [], trace_truncated: false, llm_calls: [] },
+    });
+  });
+
+  it("keeps the LLM calls and their summary (never dropped by the reader)", () => {
+    const calls = [{ provider: "anthropic" }];
+    const summary = { calls: 1 };
+    expect(detailRead(200, { ok: true, detail: { request, llm_calls: calls, llm_summary: summary } })).toEqual({
+      kind: "detail",
+      data: { request, spans: [], logs: [], trace_truncated: false, llm_calls: calls, llm_summary: summary },
     });
   });
 
   it("keeps the trace truncated flag", () => {
     expect(detailRead(200, { ok: true, detail: { request, spans: [], logs: [], trace_truncated: true } })).toEqual({
       kind: "detail",
-      data: { request, spans: [], logs: [], trace_truncated: true },
+      data: { request, spans: [], logs: [], trace_truncated: true, llm_calls: [] },
     });
   });
 

@@ -101,6 +101,10 @@ type requestDetailOutput struct {
 		Logs    []traceLog    `json:"logs" doc:"Logs of the request's trace, oldest first (at most 2000); empty without a trace id."`
 		// TraceTruncated mirrors GET /traces/{trace_id}'s truncated flag.
 		TraceTruncated bool `json:"trace_truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
+		// LLM calls are never sampled (ADR 0011): they are here even when
+		// the request's spans were sampled out.
+		LlmCalls   []llmCallOut    `json:"llm_calls" nullable:"false" doc:"LLM calls the request's trace made, oldest first, each priced; empty without a trace id."`
+		LlmSummary llmCallsSummary `json:"llm_summary" doc:"What the LLM calls add up to: tokens, cost and time."`
 	}
 }
 
@@ -148,13 +152,17 @@ func (s *Service) requestDetail(ctx context.Context, in *requestDetailInput) (*r
 	}
 	r.ValidationErrors = parseRequestValidationErrors(validation)
 
-	out.Body.Spans, out.Body.Logs = []spanOut{}, []traceLog{}
+	out.Body.Spans, out.Body.Logs, out.Body.LlmCalls = []spanOut{}, []traceLog{}, []llmCallOut{}
 	if r.TraceID != "" {
 		out.Body.Spans, out.Body.Logs, out.Body.TraceTruncated, err = s.traceSpansAndLogs(qctx, p.ProjectID, r.TraceID)
 		if err != nil {
 			return nil, err
 		}
+		if out.Body.LlmCalls, err = s.requestLlmCalls(qctx, p.ProjectID, r.TraceID, r.Timestamp); err != nil {
+			return nil, err
+		}
 	}
+	out.Body.LlmSummary = summarizeLlmCalls(out.Body.LlmCalls, r.ResponseTimeMs)
 	return out, nil
 }
 

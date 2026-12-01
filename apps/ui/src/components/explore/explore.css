@@ -897,6 +897,20 @@ span.rd-j-tog { cursor: default; }
 .exd-step--error .exd-step__lvl { color: var(--error); }
 .exd-step__svc { flex: none; font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
 .exd-tl__more { justify-self: stretch; justify-content: center; margin-top: 4px; }
+/* AI calls on the Timeline (ADR 0011): a compact chip on the call's span, its detail, the head's sum. */
+.exd-ai-chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
+.exd-step--error .exd-ai-chip { border-color: var(--error); color: var(--error); }
+/* The model stays readable; the chip gives way first. */
+.exd-step--ai .exd-step__text { flex: 0 1 auto; min-width: 9ch; }
+.exd-step--llm .exd-step__mark { border-radius: 2px; background: var(--ink-muted); }
+.exd-step--llm.exd-step--error .exd-step__mark { background: var(--error); }
+.exd-tl__ai { margin: -4px 0 2px; padding: 0 4px; font: 400 11px/16px var(--font-mono); color: var(--ink); }
+.exd-tl__note { margin: 0; padding: 0 4px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.exd-ai { margin-bottom: 8px; }
+/* A long model name or id wraps inside the drawer instead of widening the rail. */
+.exd-tl, .exd-rail, .exd-step, .exd-step__detail { min-width: 0; }
+.exd-ai dd, .exd-ai code { overflow-wrap: anywhere; }
+.exd-ai__note { margin: 6px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .exd-menu__n.is-zero { opacity: .6; }
 /* The Response tab's Exceptions count, when there are any. */
 .exd-menu__n--error { background: var(--error-soft); color: var(--error); }

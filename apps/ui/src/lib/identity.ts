@@ -1167,13 +1167,78 @@ export interface TraceLog {
   attributes: Record<string, string> | null;
 }
 
-/** `GET /requests/{id}`: the request with the spans and logs of its trace, oldest first. */
+/** Tokens of one LLM call by bucket; the buckets never overlap (ADR 0011). */
+export interface LlmUsage {
+  input: number;
+  cache_read: number;
+  cache_write_5m: number;
+  cache_write_1h: number;
+  output: number;
+  reasoning: number;
+  audio_in: number;
+  audio_out: number;
+  image_in: number;
+}
+
+/** One call the request's trace made to an LLM provider, priced (`LlmCallOut`). */
+export interface LlmCall {
+  timestamp: string;
+  app_id: string;
+  /** The call's outbound HTTP span in the trace; empty when none was recorded. */
+  span_id: string;
+  response_id: string;
+  attribution: "request" | "job" | "propagated" | "none";
+  provider: string;
+  request_model: string;
+  response_model: string;
+  operation: string;
+  service_tier: string;
+  pricing_tier: string;
+  usage: LlmUsage;
+  units: number;
+  unit_kind: string;
+  /** Nano-USD (1e-9 USD); null when the price is unknown, never 0 for unknown. */
+  cost_nusd: number | null;
+  cost_source: "provider" | "catalog" | "approximate" | "unpriced";
+  status: "ok" | "error";
+  error_type: string;
+  finish_reason: string;
+  attempt: number;
+  streaming: boolean;
+  usage_estimated: boolean;
+  after_response: boolean;
+  duration_ms: number;
+  ttft_ms: number | null;
+  tool_calls: string[];
+  agent_name: string;
+  conversation_id: string;
+}
+
+/** What a request's LLM calls add up to (`llmCallsSummary`). */
+export interface LlmCallsSummary {
+  calls: number;
+  errors: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_nusd: number;
+  unpriced_calls: number;
+  estimated_calls: number;
+  /** Union of the calls' intervals (parallel calls count once), without after-response calls. */
+  ai_time_ms: number;
+  /** ai_time_ms over the request's response time, 0 to 1. */
+  ai_share: number;
+}
+
+/** `GET /requests/{id}`: the request with the spans, logs and LLM calls of its trace, oldest first. */
 export interface RequestDetailRead {
   request: RequestDetail;
   spans: TraceSpan[] | null;
   logs: TraceLog[] | null;
   /** True when the trace had more than 10,000 spans or 2,000 logs and the rest were left out. */
   trace_truncated: boolean;
+  /** Never sampled: present even when the spans were sampled out. Absent from older servers. */
+  llm_calls?: LlmCall[] | null;
+  llm_summary?: LlmCallsSummary;
 }
 
 /** `GET /traces/{trace_id}`: the spans (at most 10,000) and logs (at most 2,000) of one trace. */
