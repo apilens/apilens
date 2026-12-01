@@ -53,6 +53,8 @@ from .client.spans import (
     record_span,
     release_child_spans,
 )
+from .client.llm import instrument_llm_calls
+from .client.llm import stamp_request as stamp_llm_calls
 from .client.trace import (
     begin_request_trace,
     end_request_trace,
@@ -336,6 +338,9 @@ class ApiLensDjangoMiddleware:
                 service_name=getattr(settings, "APILENS_SERVICE_NAME", "") or self.app_id,
                 instrument_db=self.capture_db_spans,
             )
+        # Calls to LLM providers are captured with their tokens and cost
+        # (``capture_llm_calls`` on the client config, default on).
+        instrument_llm_calls(self.client, app_id=self.app_id, environment=self.environment)
         # APILENS_CAPTURE_LOGS ("errors" default, "off"): ERROR records the app
         # logs (``logger.exception``) become logs on the current trace.
         self.capture_logs = normalize_capture_logs(
@@ -596,6 +601,18 @@ class ApiLensDjangoMiddleware:
                 )
             except Exception:
                 ctx.request_payload = ""
+            # Endpoint and consumer are final here, and the trace ends before
+            # the request is captured below: send its LLM calls now.
+            stamp_llm_calls(
+                self.client,
+                method=ctx.method,
+                path=ctx.path,
+                app_id=ctx.app_id,
+                environment=self.environment,
+                consumer_id=ctx.consumer_id,
+                consumer_name=ctx.consumer_name,
+                consumer_group=ctx.consumer_group,
+            )
             _consumer_ctx.reset(consumer_token)
             end_request_attributes(attributes_token)
             reset_detail_sampled(sampled_token)

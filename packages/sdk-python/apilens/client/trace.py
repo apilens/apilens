@@ -48,13 +48,19 @@ class _RequestTrace:
     request. Marking the shared object ended hides it from those copies too.
     """
 
-    __slots__ = ("trace_id", "span_id", "budget", "ended")
+    __slots__ = ("trace_id", "span_id", "budget", "ended", "response_sent", "llm")
 
     def __init__(self, trace_id: str, span_id: str) -> None:
         self.trace_id = trace_id
         self.span_id = span_id
         self.budget = SpanBudget()
         self.ended = False
+        # The last response byte went out; work after it (background tasks)
+        # is not part of the request's latency.
+        self.response_sent = False
+        # LLM calls of this request, held until its endpoint and consumer are
+        # known (``llm._context``); created on the first call.
+        self.llm = None
 
 
 _trace_ctx: contextvars.ContextVar[_RequestTrace | None] = contextvars.ContextVar(
@@ -120,11 +126,39 @@ def begin_request_trace(traceparent: str | None) -> tuple[str, str, str, context
     return trace_id, span_id, parent_span_id, token
 
 
+# Called with the request's trace when it ends (the LLM capture sends calls
+# still held for a request that was never captured, e.g. an excluded path).
+_end_hooks: list = []
+
+
+def on_request_end(hook) -> None:
+    """Register ``hook(trace)`` to run when a request's trace ends."""
+    if hook not in _end_hooks:
+        _end_hooks.append(hook)
+
+
 def end_request_trace(token: contextvars.Token) -> None:
     trace = _trace_ctx.get()
     if trace is not None:
         trace.ended = True
+        for hook in _end_hooks:
+            try:
+                hook(trace)
+            except Exception:  # pragma: no cover - a hook must never break a request
+                pass
     _trace_ctx.reset(token)
+
+
+def current_request_trace() -> _RequestTrace | None:
+    """The request trace in this context, ended or not (None outside one)."""
+    return _trace_ctx.get()
+
+
+def mark_response_sent() -> None:
+    """Record that the current request's response has been sent."""
+    trace = _trace_ctx.get()
+    if trace is not None:
+        trace.response_sent = True
 
 
 def set_detail_sampled(sampled: bool) -> contextvars.Token:

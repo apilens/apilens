@@ -140,6 +140,11 @@ func candidates(model string) []string {
 	if i := strings.LastIndex(m, "/"); i >= 0 {
 		out = append(out, m[i+1:])
 	}
+	// A Bedrock cross-region inference profile ("us.anthropic.claude-...")
+	// prices as its model when the catalog has no entry for the profile.
+	if i := strings.Index(m, "."); i > 0 && bedrockRegions[m[:i]] {
+		out = append(out, m[i+1:])
+	}
 	if strings.HasPrefix(m, "ft:") {
 		// ft:gpt-4o-mini-2024-07-18:org:name:id prices as ft:gpt-4o-mini-2024-07-18.
 		parts := strings.SplitN(m, ":", 3)
@@ -151,6 +156,8 @@ func candidates(model string) []string {
 }
 
 func normalizeModel(m string) string { return strings.ToLower(strings.TrimSpace(m)) }
+
+var bedrockRegions = map[string]bool{"us": true, "eu": true, "apac": true, "au": true, "jp": true, "ca": true, "global": true, "us-gov": true}
 
 // priceOperation folds the operations that share a chat price.
 func priceOperation(op string) string {

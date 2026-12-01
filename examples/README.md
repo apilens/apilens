@@ -26,6 +26,7 @@ Every app serves the same endpoints:
 | `GET /outbound` | outbound HTTP call (FastAPI → Express → Spring → FastAPI `/orders/7`) |
 | `GET /leak?mb=N` | keeps N MiB (default 16, 1–64 per call, else 422) allocated in the process for good: memory charts, OOM kills |
 | `GET /burn?ms=N` | spins one core for N ms (default 200, 1–5000, else 422): CPU and throttling |
+| `POST /summarize` | FastAPI only: an LLM call (OpenAI chat completions) answered by an in-process fake provider, so AI tokens and cost show per endpoint and consumer without a provider key |
 
 ## Run
 

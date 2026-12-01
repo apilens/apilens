@@ -236,3 +236,124 @@ class LogRecord:
             "release": self.release or "",
             "commit": self.commit or "",
         }
+
+
+@dataclass(slots=True)
+class LlmCallRecord:
+    """One call the app made to an LLM provider (``POST /v1/llm-calls``).
+
+    Token buckets never overlap: ``input_tokens`` excludes cache reads and
+    writes, ``output_tokens`` excludes reasoning (ADR 0011). Never sampled:
+    the SDK sends every call so tokens and cost per endpoint stay exact.
+    """
+
+    timestamp: datetime
+    environment: str
+    provider: str
+    request_model: str = ""
+    response_model: str = ""
+    operation: str = "chat"
+    project_slug: str = ""
+    app_id: str = ""
+    trace_id: str = ""
+    span_id: str = ""
+    response_id: str = ""
+    attribution: str = ""
+    method: str = ""
+    path: str = ""
+    consumer_id: str = ""
+    consumer_name: str = ""
+    consumer_group: str = ""
+    job_name: str = ""
+    service_tier: str = ""
+    input_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_5m_tokens: int = 0
+    cache_write_1h_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    audio_in_tokens: int = 0
+    audio_out_tokens: int = 0
+    image_in_tokens: int = 0
+    units: float = 0.0
+    unit_kind: str = ""
+    provider_cost_usd: float | None = None
+    status: str = "ok"
+    error_type: str = ""
+    finish_reason: str = ""
+    attempt: int = 1
+    streaming: bool = False
+    usage_estimated: bool = False
+    after_response: bool = False
+    duration_ms: float = 0.0
+    ttft_ms: float | None = None
+    agent_name: str = ""
+    conversation_id: str = ""
+    tool_calls: list[str] | None = None
+    capture_layer: str = "http"
+    release: str = ""
+    # Unused on the wire; the client stamps release/commit on every record.
+    commit: str = ""
+
+    def to_wire(self) -> dict[str, object]:
+        ts = self.timestamp
+        ts = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+        wire: dict[str, object] = {
+            "project_slug": self.project_slug or "",
+            "app_id": self.app_id or "",
+            "timestamp": ts.isoformat().replace("+00:00", "Z"),
+            "environment": self.environment,
+            "provider": self.provider,
+            "request_model": self.request_model,
+            "response_model": self.response_model,
+            "operation": self.operation,
+            "usage": {
+                "input": int(self.input_tokens),
+                "cache_read": int(self.cache_read_tokens),
+                "cache_write_5m": int(self.cache_write_5m_tokens),
+                "cache_write_1h": int(self.cache_write_1h_tokens),
+                "output": int(self.output_tokens),
+                "reasoning": int(self.reasoning_tokens),
+                "audio_in": int(self.audio_in_tokens),
+                "audio_out": int(self.audio_out_tokens),
+                "image_in": int(self.image_in_tokens),
+            },
+            "status": self.status,
+            "attempt": int(self.attempt or 1),
+            "streaming": bool(self.streaming),
+            "usage_estimated": bool(self.usage_estimated),
+            "after_response": bool(self.after_response),
+            "duration_ms": max(float(self.duration_ms), 0.0),
+            "capture_layer": self.capture_layer,
+        }
+        optional = {
+            "trace_id": self.trace_id,
+            "span_id": self.span_id,
+            "response_id": self.response_id,
+            "attribution": self.attribution,
+            "method": self.method,
+            "path": self.path,
+            "consumer_id": self.consumer_id,
+            "consumer_name": self.consumer_name,
+            "consumer_group": self.consumer_group,
+            "job_name": self.job_name,
+            "service_tier": self.service_tier,
+            "error_type": self.error_type,
+            "finish_reason": self.finish_reason,
+            "agent_name": self.agent_name,
+            "conversation_id": self.conversation_id,
+            "release": self.release,
+        }
+        for key, value in optional.items():
+            if value:
+                wire[key] = value
+        if self.units:
+            wire["units"] = float(self.units)
+            wire["unit_kind"] = self.unit_kind
+        if self.provider_cost_usd is not None:
+            wire["provider_cost_usd"] = float(self.provider_cost_usd)
+        if self.ttft_ms is not None:
+            wire["ttft_ms"] = max(float(self.ttft_ms), 0.0)
+        if self.tool_calls:
+            wire["tool_calls"] = list(self.tool_calls)[:32]
+        return wire

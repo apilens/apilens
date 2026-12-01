@@ -351,7 +351,7 @@ def _strip_url(url: str) -> str:
 
 
 def instrument_outbound_http() -> None:
-    """Patch ``requests`` and ``httpx`` (when installed) so outbound calls
+    """Patch ``requests``, ``httpx`` and ``httpx2`` (when installed) so outbound calls
     made during a request become child ``http`` spans and carry a
     ``traceparent`` header downstream. Idempotent; never raises."""
     global _http_instrumented
@@ -364,15 +364,19 @@ def instrument_outbound_http() -> None:
         _patch_requests()
     except Exception:
         pass
-    try:
-        _patch_httpx()
-    except Exception:
-        pass
+    _patch_httpx()
 
 
 def _skips_own_ingest(url: str) -> bool:
     # Never trace the SDK's own telemetry uploads.
-    return url.endswith("/requests") or url.endswith("/traces") or url.endswith("/logs")
+    return url.endswith(("/requests", "/traces", "/logs", "/llm-calls"))
+
+
+def _outbound_ids(url: str) -> tuple[str, str, str, bool]:
+    """``(trace_id, parent span, new span id, record a span)`` for one send."""
+    trace_id = current_trace_id()
+    traced = bool(trace_id) and _recorder is not None and not _skips_own_ingest(url)
+    return trace_id, current_span_id(), generate_span_id(), traced
 
 
 def _patch_requests() -> None:
@@ -381,67 +385,93 @@ def _patch_requests() -> None:
     except ImportError:
         return
 
+    from .llm import _http as llm_http
+
     original = Session.send
 
     def send(self, request, **kwargs):
-        trace_id = current_trace_id()
         url = _strip_url(request.url or "")
-        if not trace_id or _recorder is None or _skips_own_ingest(url):
+        trace_id, parent, span_id, traced = _outbound_ids(url)
+        call = llm_http.requests_begin(request, trace_id, span_id if traced else "") if llm_http.enabled() else None
+        if not traced and call is None:
             return original(self, request, **kwargs)
-
-        parent = current_span_id()
-        span_id = generate_span_id()
-        request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
+        if traced:
+            request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
         method = request.method or "GET"
         started = time.perf_counter()
         try:
             response = original(self, request, **kwargs)
-        except BaseException:
+        except BaseException as exc:
+            if traced:
+                _finish_http_span(
+                    method=method, url=url, trace_id=trace_id, span_id=span_id,
+                    parent=parent, started=started, status_code=0, error=True,
+                )
+            if call is not None:
+                call.finish(error=exc)
+            raise
+        if traced:
             _finish_http_span(
                 method=method, url=url, trace_id=trace_id, span_id=span_id,
-                parent=parent, started=started, status_code=0, error=True,
+                parent=parent, started=started, status_code=int(response.status_code or 0), error=False,
             )
-            raise
-        _finish_http_span(
-            method=method, url=url, trace_id=trace_id, span_id=span_id,
-            parent=parent, started=started, status_code=int(response.status_code or 0), error=False,
-        )
+        if call is not None:
+            llm_http.requests_after(call, response, stream=bool(kwargs.get("stream")))
         return response
 
     Session.send = send
 
 
 def _patch_httpx() -> None:
-    try:
-        import httpx
-    except ImportError:
-        return
+    # httpx and its successor httpx2 (current OpenAI and Anthropic SDKs).
+    import importlib
+
+    for name in ("httpx", "httpx2"):
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        try:
+            _patch_httpx_module(module)
+        except Exception:
+            pass
+
+
+def _patch_httpx_module(httpx) -> None:
+    from .llm import _http as llm_http
 
     original_sync = httpx.Client.send
 
     def send(self, request, **kwargs):
-        trace_id = current_trace_id()
         url = _strip_url(str(request.url))
-        if not trace_id or _recorder is None or _skips_own_ingest(url):
+        trace_id, parent, span_id, traced = _outbound_ids(url)
+        call = None
+        if llm_http.enabled():
+            call, request = llm_http.httpx_begin(request, trace_id, span_id if traced else "")
+        if not traced and call is None:
             return original_sync(self, request, **kwargs)
-
-        parent = current_span_id()
-        span_id = generate_span_id()
-        request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
+        if traced:
+            request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
         method = request.method or "GET"
         started = time.perf_counter()
         try:
             response = original_sync(self, request, **kwargs)
-        except BaseException:
+        except BaseException as exc:
+            if traced:
+                _finish_http_span(
+                    method=method, url=url, trace_id=trace_id, span_id=span_id,
+                    parent=parent, started=started, status_code=0, error=True,
+                )
+            if call is not None:
+                call.finish(error=exc)
+            raise
+        if traced:
             _finish_http_span(
                 method=method, url=url, trace_id=trace_id, span_id=span_id,
-                parent=parent, started=started, status_code=0, error=True,
+                parent=parent, started=started, status_code=int(response.status_code or 0), error=False,
             )
-            raise
-        _finish_http_span(
-            method=method, url=url, trace_id=trace_id, span_id=span_id,
-            parent=parent, started=started, status_code=int(response.status_code or 0), error=False,
-        )
+        if call is not None:
+            llm_http.httpx_after(call, response, stream=bool(kwargs.get("stream")))
         return response
 
     httpx.Client.send = send
@@ -449,28 +479,35 @@ def _patch_httpx() -> None:
     original_async = httpx.AsyncClient.send
 
     async def send_async(self, request, **kwargs):
-        trace_id = current_trace_id()
         url = _strip_url(str(request.url))
-        if not trace_id or _recorder is None or _skips_own_ingest(url):
+        trace_id, parent, span_id, traced = _outbound_ids(url)
+        call = None
+        if llm_http.enabled():
+            call, request = llm_http.httpx_begin(request, trace_id, span_id if traced else "")
+        if not traced and call is None:
             return await original_async(self, request, **kwargs)
-
-        parent = current_span_id()
-        span_id = generate_span_id()
-        request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
+        if traced:
+            request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
         method = request.method or "GET"
         started = time.perf_counter()
         try:
             response = await original_async(self, request, **kwargs)
-        except BaseException:
+        except BaseException as exc:
+            if traced:
+                _finish_http_span(
+                    method=method, url=url, trace_id=trace_id, span_id=span_id,
+                    parent=parent, started=started, status_code=0, error=True,
+                )
+            if call is not None:
+                call.finish(error=exc)
+            raise
+        if traced:
             _finish_http_span(
                 method=method, url=url, trace_id=trace_id, span_id=span_id,
-                parent=parent, started=started, status_code=0, error=True,
+                parent=parent, started=started, status_code=int(response.status_code or 0), error=False,
             )
-            raise
-        _finish_http_span(
-            method=method, url=url, trace_id=trace_id, span_id=span_id,
-            parent=parent, started=started, status_code=int(response.status_code or 0), error=False,
-        )
+        if call is not None:
+            llm_http.httpx_after(call, response, stream=bool(kwargs.get("stream")), is_async=True)
         return response
 
     httpx.AsyncClient.send = send_async

@@ -10,6 +10,7 @@ const testCatalog = `{"source":"test","generated":"2026-12-01","models":[
   "rates":{"":{"input":1.25,"output":10}},
   "tiers":[{"name":"above_200k","min_input_tokens":200000,"rates":{"":{"input":2.5,"output":15}}}]},
  {"provider":"openai","model":"gpt-test","operation":"chat","rates":{"":{"input":2.5,"cache_read":1.25,"output":10}}},
+ {"provider":"bedrock","model":"anthropic.claude-test","operation":"chat","rates":{"":{"input":3,"output":15}}},
  {"provider":"openai","model":"ft:gpt-test-mini","operation":"chat","rates":{"":{"input":0.3,"output":1.2}}},
  {"provider":"openai","model":"embed-test","operation":"embeddings","rates":{"":{"input":0.02}}},
  {"provider":"openai","model":"image-test","operation":"image_generation","rates":{"":{"units":{"image":0.04}}}}
@@ -93,6 +94,8 @@ func TestLookup(t *testing.T) {
 		{"azure", "gpt-test", "chat", "gpt-test", false, true},
 		// A fine-tune prices as its base fine-tune entry.
 		{"openai", "ft:gpt-test-mini:acme:support:abc123", "chat", "ft:gpt-test-mini", true, true},
+		// A Bedrock cross-region profile prices as its model.
+		{"bedrock", "us.anthropic.claude-test", "chat", "anthropic.claude-test", true, true},
 		// Embedding prices are not chat prices.
 		{"openai", "gpt-test", "embeddings", "", false, false},
 		{"openai", "", "chat", "", false, false},

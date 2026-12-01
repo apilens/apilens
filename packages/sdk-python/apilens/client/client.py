@@ -26,7 +26,7 @@ from ._policy import ALLOW_ALL, DISABLED, Policy, ResourcesPolicy, parse_policy
 from ._routes import cap_routes
 from ._sanitize import mask_log_attributes, mask_log_text
 from ._stats import ClientStats
-from .models import LogRecord, RequestRecord, SpanRecord
+from .models import LlmCallRecord, LogRecord, RequestRecord, SpanRecord
 
 logger = logging.getLogger("apilens")
 
@@ -58,6 +58,7 @@ _UNREPORTED_REASONS = frozenset({DROP_TRUNCATED, DROP_INVALID})
 SIGNAL_REQUESTS = "requests"
 SIGNAL_SPANS = "spans"
 SIGNAL_LOGS = "logs"
+SIGNAL_LLM_CALLS = "llm_calls"
 
 # Floor for ``max_batch_bytes``: room for one record with its variable-length
 # fields truncated (ids, scalars and field names stay intact).
@@ -289,7 +290,7 @@ def _attrs_size(attributes: dict[str, str] | None) -> int:
     return sum(len(str(k)) + len(str(v)) for k, v in attributes.items())
 
 
-def estimate_record_bytes(record: RequestRecord | SpanRecord | LogRecord) -> int:
+def estimate_record_bytes(record: RequestRecord | SpanRecord | LogRecord | LlmCallRecord) -> int:
     """Serialised-size estimate of a queued record: its variable-length string
     fields plus a fixed ``RECORD_OVERHEAD_BYTES``. Cheap (no JSON encoding)."""
     if isinstance(record, RequestRecord):
@@ -306,6 +307,12 @@ def estimate_record_bytes(record: RequestRecord | SpanRecord | LogRecord) -> int
         variable = len(record.name) + _attrs_size(record.attributes)
     elif isinstance(record, LogRecord):
         variable = len(record.message) + len(record.payload) + _attrs_size(record.attributes)
+    elif isinstance(record, LlmCallRecord):
+        variable = (
+            len(record.path) + len(record.request_model) + len(record.response_model) + len(record.response_id)
+            + len(record.consumer_id) + len(record.consumer_name) + len(record.conversation_id)
+            + sum(len(t) for t in record.tool_calls or ())
+        )
     else:  # pragma: no cover - defensive
         variable = 0
     return RECORD_OVERHEAD_BYTES + variable
@@ -408,6 +415,7 @@ class ApiLensConfig:
     ingest_path: str = "/requests"
     spans_path: str = "/traces"
     logs_path: str = "/logs"
+    llm_calls_path: str = "/llm-calls"
     metadata_path: str = "/metadata"
     # Report framework, versions, route templates and the effective capture
     # config once per process start (``POST /v1/metadata``). Env
@@ -456,8 +464,8 @@ class ApiLensConfig:
     # ``NO_PROXY`` variables that urllib honours.
     proxy_url: str = ""
 
-    # Queue bounds, applied to the request, span and log queues. The record cap
-    # is per queue; the byte cap is shared by all three (estimated size of the
+    # Queue bounds, applied to the request, span, log and LLM call queues. The record cap
+    # is per queue; the byte cap is shared by all of them (estimated size of the
     # queued records). Either limit drops the oldest records first.
     max_queue_size: int = 10_000
     max_queue_bytes: int = 64 * 1024 * 1024
@@ -505,6 +513,21 @@ class ApiLensConfig:
     # The process list (top 20 by RSS in the SDK's own container: pid, ppid,
     # comm, CPU, RSS; never command lines or environments).
     capture_process_list: bool = True
+    # LLM calls (ADR 0011): calls to OpenAI, Anthropic, Gemini, Bedrock and
+    # other providers, read on the outbound HTTP client and sent with their
+    # tokens, model and latency, attributed to the request's endpoint and
+    # consumer. Never sampled; prompts and completions are never read. Env
+    # APILENS_CAPTURE_LLM_CALLS=false turns it off.
+    capture_llm_calls: bool = True
+    # Extra hosts to read as LLM calls: ``{"llm-gateway.internal:4000":
+    # "litellm"}`` (a gateway, a self-hosted model server). The path picks
+    # the API shape (``/chat/completions``, ``/messages``, ...).
+    llm_hosts: dict[str, str] | None = None
+    # Add ``stream_options.include_usage`` to OpenAI-compatible streamed chat
+    # requests that do not ask for it, so their usage is exact rather than
+    # estimated. Off by default: the extra final chunk has no ``choices``,
+    # which breaks code that indexes ``chunk.choices[0]`` unguarded.
+    inject_stream_usage: bool = False
     user_agent: str = f"apilenss/{__version__}"
 
     def __post_init__(self) -> None:
@@ -569,10 +592,11 @@ class ApiLensClient:
         self._queue: deque[RequestRecord] = deque()
         self._span_queue: deque[SpanRecord] = deque()
         self._log_queue: deque[LogRecord] = deque()
+        self._llm_queue: deque[LlmCallRecord] = deque()
         # Estimated size of each queued record, kept in a parallel deque per
         # queue (keyed by id(queue)) so a pop releases exactly what was charged.
         self._sizes: dict[int, deque[int]] = {
-            id(q): deque() for q in (self._queue, self._span_queue, self._log_queue)
+            id(q): deque() for q in (self._queue, self._span_queue, self._log_queue, self._llm_queue)
         }
         self._bytes_by_queue: dict[int, int] = dict.fromkeys(self._sizes, 0)
         self._queued_bytes = 0
@@ -580,6 +604,7 @@ class ApiLensClient:
             id(self._queue): SIGNAL_REQUESTS,
             id(self._span_queue): SIGNAL_SPANS,
             id(self._log_queue): SIGNAL_LOGS,
+            id(self._llm_queue): SIGNAL_LLM_CALLS,
         }
         # Retry state. id(record) -> monotonic time of its first failed
         # attempt, for records put back after a failure; per queue: when it
@@ -1090,7 +1115,7 @@ class ApiLensClient:
         capture path already takes per record."""
         with self._lock:
             return ClientStats(
-                queued_records=len(self._queue) + len(self._span_queue) + len(self._log_queue),
+                queued_records=sum(len(q) for q in self._queues()),
                 queued_bytes=self._queued_bytes,
                 sent_batches=self._sent_batches,
                 sent_records=self._sent_records,
@@ -1137,7 +1162,7 @@ class ApiLensClient:
 
     @property
     def queued_bytes(self) -> int:
-        """Estimated size of everything currently queued (all three queues)."""
+        """Estimated size of everything currently queued (every queue)."""
         with self._lock:
             return self._queued_bytes
 
@@ -1240,6 +1265,13 @@ class ApiLensClient:
         self._stamp_release(masked)
         self._enqueue(self._log_queue, masked)
 
+    def capture_llm_call(self, record: LlmCallRecord) -> None:
+        """Queue one LLM call. Never sampled (ADR 0011)."""
+        if not self._capture_allowed(record):
+            return
+        self._stamp_release(record)
+        self._enqueue(self._llm_queue, record)
+
     def _mask_log(self, record: LogRecord) -> LogRecord | None:
         """Run ``mask_log_record`` then the built-in masking on one log record.
 
@@ -1326,16 +1358,20 @@ class ApiLensClient:
         self._failed_at.pop(id(record), None)
         return record
 
-    def _queues(self) -> tuple[deque, deque, deque]:
-        return (self._queue, self._span_queue, self._log_queue)
+    def _queues(self) -> tuple[deque, deque, deque, deque]:
+        return (self._queue, self._span_queue, self._log_queue, self._llm_queue)
 
     def _largest_queue(self) -> deque | None:
+        # LLM calls are small and carry cost: under memory pressure the other
+        # queues give way first.
         best: deque | None = None
         best_bytes = -1
         for q in self._queues():
+            if q is self._llm_queue:
+                continue
             if q and self._bytes_by_queue[id(q)] > best_bytes:
                 best, best_bytes = q, self._bytes_by_queue[id(q)]
-        return best
+        return best if best is not None else (self._llm_queue if self._llm_queue else None)
 
     def retry_window(self) -> float:
         """Seconds a failed record keeps being retried after its first failed
@@ -1352,7 +1388,7 @@ class ApiLensClient:
         )
 
     def flush_once(self) -> int:
-        """One pass over the request, span and log queues: send one batch of
+        """One pass over the request, span, log and LLM call queues: send one batch of
         each queue that is not waiting out a retry backoff. Returns the
         number of records delivered."""
         return sum(
@@ -1361,6 +1397,7 @@ class ApiLensClient:
                 (self._queue, "requests", self._send_batch),
                 (self._span_queue, "spans", self._send_span_batch),
                 (self._log_queue, "logs", self._send_log_batch),
+                (self._llm_queue, "llm_calls", self._send_llm_batch),
             )
         )
 
@@ -1688,6 +1725,9 @@ class ApiLensClient:
 
     def _send_log_batch(self, batch: list[LogRecord] | list[bytes]) -> bytes:
         return self._post_body(self.config.logs_path, _envelope("logs", batch), read_response=True)
+
+    def _send_llm_batch(self, batch: list[LlmCallRecord] | list[bytes]) -> bytes:
+        return self._post_body(self.config.llm_calls_path, _envelope("llm_calls", batch), read_response=True)
 
     def _post_body(self, path: str, body: bytes, *, read_response: bool = False) -> bytes:
         """POST ``body`` to ``path``; returns the response body when

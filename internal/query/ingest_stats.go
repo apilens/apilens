@@ -57,7 +57,7 @@ type IngestDay struct {
 // SDKDroppedRecords is how many records of one signal the app's SDKs dropped
 // for one reason.
 type SDKDroppedRecords struct {
-	Signal  string `json:"signal" enum:"requests,spans,logs" doc:"The signal of the dropped records."`
+	Signal  string `json:"signal" enum:"requests,spans,logs,llm_calls" doc:"The signal of the dropped records."`
 	Reason  string `json:"reason" doc:"The drop reason as the SDKs name it: queue_full, queue_bytes, non_retryable, retries_exhausted, ..."`
 	Records int64  `json:"records" doc:"Records dropped."`
 }
