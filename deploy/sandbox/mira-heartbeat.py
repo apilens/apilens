@@ -205,7 +205,8 @@ def main() -> int:
             window_s, last_beat = time.monotonic() - last_beat, time.monotonic()
             st = stat(pid)
             started = btime + st[1] if st else None
-            commit = (read(COMMIT_FILE) or "").strip()[:64]
+            # MIRA_DEPLOYED_COMMIT starts with the commit, then a note: keep the commit.
+            commit = ((read(COMMIT_FILE) or "").split() or [""])[0][:40]
             body = {
                 "app_id": cfg["app"],
                 "environment": cfg["env"],
