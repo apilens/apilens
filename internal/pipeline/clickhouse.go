@@ -55,6 +55,18 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					nonNilStrings(r.Flags), r.Processes, r.Pools)
 			})
 		},
+		LlmCalls: func(ctx context.Context, rows []LlmCallRow) error {
+			return insertBatch(ctx, conn, insertLlmCalls, rows, func(b driver.Batch, r LlmCallRow) error {
+				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.TraceID, r.SpanID, r.ResponseID,
+					r.Attribution, r.Method, r.Path, r.ConsumerID, r.ConsumerName, r.ConsumerGroup, r.JobName,
+					r.Provider, r.RequestModel, r.ResponseModel, r.Operation, r.PricingTier, r.ServiceTier,
+					r.InputTokens, r.CacheRead, r.CacheWrite5m, r.CacheWrite1h, r.OutputTokens, r.ReasoningTokens,
+					r.AudioIn, r.AudioOut, r.ImageIn, r.Units, r.UnitKind, r.ProviderCostNUSD, r.Status, r.ErrorType,
+					r.FinishReason, r.Attempt, boolUInt8(r.Streaming), boolUInt8(r.UsageEstimated),
+					boolUInt8(r.AfterResponse), r.DurationMs, r.TTFTMs, r.AgentName, r.ConversationID,
+					nonNilStrings(r.ToolCalls), r.CaptureLayer, r.SDKName, r.Release)
+			})
+		},
 	}
 }
 
@@ -74,6 +86,13 @@ const (
 	insertResources = `INSERT INTO app_instance_resources (project_id, app_id, environment, instance_id, ts, window_s,
 		samples, container_id, hostname, pod_name, namespace, node_name, platform, limit_source, sdk_name, runtime,
 		release, metrics, capabilities, flags, processes, pools)`
+	insertLlmCalls = `INSERT INTO api_llm_calls (project_id, app_id, environment, timestamp, trace_id, span_id,
+		response_id, attribution, method, path, consumer_id, consumer_name, consumer_group, job_name, provider,
+		request_model, response_model, operation, pricing_tier, service_tier, input_tokens, cache_read_tokens,
+		cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, audio_in_tokens,
+		audio_out_tokens, image_in_tokens, units, unit_kind, provider_cost_nusd, status, error_type,
+		finish_reason, attempt, streaming, usage_estimated, after_response, duration_ms, ttft_ms, agent_name,
+		conversation_id, tool_calls, capture_layer, sdk_name, release)`
 )
 
 func insertBatch[T any](ctx context.Context, conn driver.Conn, query string, rows []T, appendRow func(driver.Batch, T) error) error {

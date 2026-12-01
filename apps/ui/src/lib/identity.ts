@@ -2143,6 +2143,10 @@ export type RetentionSignalKey =
   | "rollups_1h"
   | "resources"
   | "resources_1h"
+  | "llm_calls"
+  | "llm_rollups_1m"
+  | "llm_rollups_1h"
+  | "llm_consumer_rollups_1h"
   | "instance_rollups_1m"
   | "deploys"
   | "bodies";

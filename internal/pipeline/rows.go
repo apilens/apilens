@@ -157,3 +157,60 @@ type DeployRow struct {
 	URL         string
 	DeployedAt  time.Time
 }
+
+// LlmCallRow is one call an app made to an LLM provider (table
+// api_llm_calls, ADR 0011). Token buckets never overlap: Input excludes the
+// cached and cache-written tokens, Output excludes Reasoning. Cost is not
+// stored; the query layer prices the buckets. ProviderCostNUSD is the cost a
+// gateway reported (OpenRouter, LiteLLM), in nano-USD, or nil.
+type LlmCallRow struct {
+	ProjectID   uuid.UUID
+	AppID       uuid.UUID
+	Environment string
+	Timestamp   time.Time
+	TraceID     string
+	SpanID      string
+	ResponseID  string
+	// Attribution is "request", "job", "propagated" or "none" (D4, B1).
+	Attribution      string
+	Method           string
+	Path             string
+	ConsumerID       string
+	ConsumerName     string
+	ConsumerGroup    string
+	JobName          string
+	Provider         string
+	RequestModel     string
+	ResponseModel    string
+	Operation        string
+	PricingTier      string
+	ServiceTier      string
+	InputTokens      uint64
+	CacheRead        uint64
+	CacheWrite5m     uint64
+	CacheWrite1h     uint64
+	OutputTokens     uint64
+	ReasoningTokens  uint64
+	AudioIn          uint64
+	AudioOut         uint64
+	ImageIn          uint64
+	Units            float64
+	UnitKind         string
+	ProviderCostNUSD *uint64
+	Status           string
+	ErrorType        string
+	FinishReason     string
+	Attempt          uint16
+	Streaming        bool
+	UsageEstimated   bool
+	AfterResponse    bool
+	DurationMs       float64
+	// TTFTMs is the time to first token of a streamed call; nil otherwise.
+	TTFTMs         *float64
+	AgentName      string
+	ConversationID string
+	ToolCalls      []string
+	CaptureLayer   string
+	SDKName        string
+	Release        string
+}

@@ -18,6 +18,7 @@ Every request needs your project-level API key in the `X-API-Key` header. Create
 | `POST /v1/requests` | Request telemetry (metrics + request logs) | `{"requests": [RequestRecord, ...]}` |
 | `POST /v1/traces` | Trace spans | `{"spans": [SpanRecord, ...]}` |
 | `POST /v1/logs` | Error/trace log messages | `{"logs": [LogRecord, ...]}` |
+| `POST /v1/llm-calls` | Calls your app made to an LLM provider: tokens, model, latency ([below](#llm-calls)) | `{"llm_calls": [LlmCallRecord, ...]}` |
 | `POST /v1/heartbeat` | SDK instance liveness; answers the remote capture policy ([Heartbeat](/ingest/heartbeat)) | `Heartbeat` |
 | `GET /v1/health` | Service health | — |
 
@@ -52,6 +53,45 @@ curl -X POST "https://ingest.apilens.ai/v1/requests" \
 ```
 
 The endpoint `GET /v1/orders/{order_id}` is auto-created on first sight — nothing to pre-register. Send `path` as the route template and the exact URL as `raw_path`; if you send raw URLs as `path`, each unique URL becomes its own endpoint (see [Path templating](/sdk-reference/path-templating) for what the SDKs do here).
+
+## LLM calls
+
+One record per call your app made to an LLM provider (OpenAI, Anthropic, Gemini, Bedrock, a gateway). Send them all: unlike spans, LLM calls are never sampled, so tokens and cost per endpoint and consumer stay exact.
+
+```json
+{
+  "llm_calls": [
+    {
+      "app_id": "orders-api",
+      "timestamp": "2026-12-01T12:00:00Z",
+      "trace_id": "b4b36981da73c31404a510f0d5a6d746",
+      "span_id": "00f067aa0ba902b7",
+      "response_id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+      "method": "POST",
+      "path": "/v1/summarize",
+      "consumer_id": "acme-corp",
+      "provider": "anthropic",
+      "request_model": "claude-sonnet-4-5",
+      "response_model": "claude-sonnet-4-5-20250929",
+      "operation": "chat",
+      "usage": { "input": 1200, "cache_read": 3000, "cache_write_5m": 0, "output": 410, "reasoning": 0 },
+      "status": "ok",
+      "finish_reason": "end_turn",
+      "streaming": true,
+      "ttft_ms": 312,
+      "duration_ms": 2100
+    }
+  ]
+}
+```
+
+- **`provider`** and one of **`request_model`** / **`response_model`** are required. Prices are looked up by the response model when there is one.
+- **`usage` buckets must not overlap.** `input` is the uncached input only: subtract cache reads and cache writes (OpenAI's `prompt_tokens` includes cached tokens; Anthropic's `input_tokens` already excludes them). `output` excludes `reasoning`. Other buckets: `cache_write_1h`, `audio_in`, `audio_out`, `image_in`.
+- **Non-token billing**: `units` with `unit_kind` (`image`, `second`, `character`, `query`, `web_search_call`).
+- **`provider_cost_usd`**: the cost a gateway reported (OpenRouter, LiteLLM proxy). It is used as is instead of the catalog price.
+- **Attribution**: `method` + `path` (+ `consumer_*`) tie the call to the request that made it; `job_name` names a background job instead. `attribution` (`request`, `job`, `propagated`, `none`) is derived when omitted.
+- **`response_id`** is the provider's id (`chatcmpl-…`, `msg_…`). A call reported twice with the same id within 10 minutes is stored once.
+- Optional: `service_tier` (`batch`, `flex`, `priority`), `error_type`, `attempt`, `usage_estimated`, `after_response`, `agent_name`, `conversation_id`, `tool_calls` (names), `capture_layer`, `sdk`, `release`.
 
 ## Responses and errors
 

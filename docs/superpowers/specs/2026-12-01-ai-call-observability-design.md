@@ -51,7 +51,8 @@ Buckets: `input` (uncached), `cache_read`, `cache_write_5m`, `cache_write_1h`, `
 reports thinking tokens separately. The SDK normalises to the buckets.
 
 The rollups store token sums per `(model, pricing_tier, service_tier)`, and cost =
-Σ bucket × price from a ClickHouse dictionary of prices effective at call time. Two things come
+Σ bucket × price, computed in the query layer from the embedded catalog (ADR 0011). Effective-dated
+prices arrive with the org overrides in P9. Two things come
 from this. A missing price added later fixes history, and a negotiated discount can be applied
 back to a date. A provider-reported cost (OpenRouter `usage.cost`, LiteLLM proxy
 `x-litellm-response-cost`) is stored on the row and wins over the computed one.
