@@ -1762,6 +1762,32 @@ export interface AiSpend {
   output_tokens: number;
 }
 
+/** `GET /ai/presence`: whether the project has any LLM call, which offers the AI view. */
+export interface AiPresence {
+  has_calls: boolean;
+}
+
+/** `GET /ai/overview`: what the window's LLM calls cost, and the models, endpoints and consumers that spent it (ADR 0011). */
+export interface AiOverview {
+  range: string;
+  from: string;
+  to: string;
+  totals: AiSpend;
+  errors: number;
+  /** Milliseconds; null without calls (TTFT: without streamed calls). */
+  duration_p50_ms: number | null;
+  duration_p95_ms: number | null;
+  ttft_p95_ms: number | null;
+  /** By cost, then calls; at most 10 each. */
+  models: (AiSpend & { provider: string; model: string; errors: number })[];
+  endpoints: (AiSpend & { method: string; path: string })[];
+  /** Calls not made while serving an endpoint (background jobs, work handed off without its route). */
+  unlinked: AiSpend;
+  consumers: (AiSpend & { consumer_id: string; consumer_name: string })[];
+  /** Models the price catalog cannot price, most calls first; their calls are in no cost. */
+  unpriced: { provider: string; model: string; calls: number }[];
+}
+
 export type ConsumerSortKey = "requests" | "errors" | "last_seen";
 
 /** `GET /consumers`: one page of consumers, plus the range's unique consumers. */
@@ -3154,6 +3180,9 @@ export function createClient(config: ClientConfig) {
       request<{ events: AlertEvent[] | null; next_cursor: string }>("GET", `/projects/${seg(projectSlug)}/alerts/events`, { ...o, query: q }),
     incidents: (projectSlug: string, q: { range?: IncidentsRange; limit?: number }, o: Authed) =>
       request<Incidents>("GET", `/projects/${seg(projectSlug)}/incidents`, { ...o, query: q }),
+    aiPresence: (projectSlug: string, o: Authed) => request<AiPresence>("GET", "/ai/presence", { ...o, query: { project: projectSlug } }),
+    aiOverview: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
+      request<AiOverview>("GET", "/ai/overview", { ...o, query: { project: projectSlug, ...q } }),
     listConsumers: (
       projectSlug: string,
       q: {

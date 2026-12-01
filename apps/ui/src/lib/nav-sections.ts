@@ -8,6 +8,20 @@ export function navGroups(): { section: Section; views: View[] }[] {
   return SECTIONS.map((section) => ({ section, views: VIEWS.filter((v) => v.section === section) }));
 }
 
+/** What the project has, for the views offered only once their data exists. */
+export interface ViewData {
+  /** Any LLM call (ADR 0011): offers AI. */
+  ai: boolean;
+}
+
+/**
+ * Whether the sidebar offers a view (the data gate): AI waits for the project's first LLM call;
+ * every other view is always offered, and so is the page that is open (a link may lead there first).
+ */
+export function viewOffered(slug: string, data: ViewData, current: string): boolean {
+  return slug === current || slug !== "ai" || data.ai;
+}
+
 /**
  * The page name the mobile bar shows (D7: the nav label): a project view's label, Project settings,
  * Account settings in account scope; empty in organization scope (Supabase's: the org crumb is the

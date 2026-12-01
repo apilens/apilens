@@ -182,6 +182,9 @@
 //   GET  /api/v1/consumer-groups?project=          the seeded consumers rolled up by consumer_group
 //   GET  /api/v1/anonymous-callers?project=&limit= requests without a consumer and their top callers (#989), as
 //                                                  seeded by /__fake/consumers {anonymous}; zero when not seeded
+//   GET  /api/v1/ai/presence?project=              whether /__fake/ai seeded the project (ADR 0011)
+//   GET  /api/v1/ai/overview?project=              the overview /__fake/ai seeded, else one without calls
+//   POST /__fake/ai {project, overview}            test hook: what those answer, seeded by hand for screenshots
 //   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?, ai_totals?}
 //     (ai_totals: the AI spend column, seeded by hand for screenshots of the Consumers page)
 //                                                  test hook: what those answer
@@ -949,6 +952,8 @@ const consumersSeed = new Map<
     ai_totals?: unknown;
   }
 >();
+/** Project slug → `GET /ai/overview`'s answer (ADR 0011), as seeded by `/__fake/ai`. */
+const aiSeed = new Map<string, Record<string, unknown>>();
 /** shop's apps (#598), their saved capture policies and what their SDKs reported, by app id. */
 const DEFAULT_APP: FakeApp = { id: "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d", slug: PROJECT, name: "Shop" };
 /** An app of shop; the lifecycle fields (`GET /projects/shop/apps`) default to an active app a person added. */
@@ -3628,6 +3633,38 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 200, { window_minutes: 60, total: all.length, deploys: all.slice(offset, offset + limit) });
   }
   // Requests without a consumer and their top callers (#989), as seeded; same access rules as above.
+  if (req.method === "GET" && (path === "/api/v1/ai/presence" || path === "/api/v1/ai/overview")) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const slug = url.searchParams.get("project") ?? "";
+    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
+    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
+    const seeded = aiSeed.get(slug);
+    if (path === "/api/v1/ai/presence") return send(res, 200, { has_calls: Boolean(seeded) });
+    const none = { calls: 0, cost_nusd: 0, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 };
+    return send(res, 200, {
+      range: url.searchParams.get("range") ?? "24h",
+      from: "2026-11-05T10:00:00Z",
+      to: "",
+      totals: none,
+      errors: 0,
+      duration_p50_ms: null,
+      duration_p95_ms: null,
+      ttft_p95_ms: null,
+      models: [],
+      endpoints: [],
+      unlinked: none,
+      consumers: [],
+      unpriced: [],
+      ...seeded,
+    });
+  }
+  if (req.method === "POST" && path === "/__fake/ai") {
+    const b = await readBody(req);
+    if (typeof b.overview === "object" && b.overview !== null) aiSeed.set(String(b.project), b.overview as Record<string, unknown>);
+    else aiSeed.delete(String(b.project));
+    return send(res, 204);
+  }
   if (req.method === "GET" && path === "/api/v1/anonymous-callers") {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
