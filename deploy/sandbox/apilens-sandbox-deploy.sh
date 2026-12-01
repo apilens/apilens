@@ -13,7 +13,8 @@
 # A commit whose build or deploy failed is skipped until a newer one arrives.
 #
 # Runs as root under systemd (apilens-sandbox-deploy.service); git and gh run
-# as DEPLOY_USER, whose gh login (repo scope) reads the run artifacts.
+# as DEPLOY_USER, whose gh login (repo scope) reads the run artifacts. A
+# deploy that changes this script installs it and restarts the service.
 #   journalctl -u apilens-sandbox-deploy -f      # what it does
 #   cat /var/lib/apilens-sandbox/deployed        # the commit running
 set -uo pipefail
@@ -42,7 +43,11 @@ note() {
     echo "$*" > "$STATE/last"
   fi
 }
-as_user() { runuser -u "$DEPLOY_USER" -- env HOME="/home/$DEPLOY_USER" "$@"; }
+# As DEPLOY_USER without a PAM session (runuser logs two journal lines per call).
+as_user() {
+  setpriv --reuid="$(id -u "$DEPLOY_USER")" --regid="$(id -g "$DEPLOY_USER")" --init-groups \
+    env HOME="/home/$DEPLOY_USER" USER="$DEPLOY_USER" "$@"
+}
 compose() { (cd "$COMPOSE_DIR" && docker compose "$@"); }
 deployed() { cat "$STATE/deployed" 2>/dev/null; }
 failed() { cat "$STATE/failed" 2>/dev/null; }
@@ -143,10 +148,23 @@ deploy() {
   rm -f "$STATE/failed"
   prune
   note "deployed $short: healthy"
+  self_update "$short"
+}
+
+# A deploy that changes this script installs the new one and has the main
+# loop exit, so systemd (Restart=always) starts the new version.
+self_update() {
+  local new="$CHECKOUT/deploy/sandbox/apilens-sandbox-deploy.sh" self
+  self=$(readlink -f "$0")
+  if [ -f "$new" ] && ! cmp -s "$new" "$self"; then
+    install -m 0755 "$new" "$self" && touch "$STATE/restart" && log "watcher updated by $1; restarting"
+  fi
 }
 
 note "watching $REPO $BRANCH every ${INTERVAL}s (running $(deployed | cut -c1-7))"
+rm -f "$STATE/restart"
 while true; do
+  [ -f "$STATE/restart" ] && exit 0
   sha=$(remote_sha)
   if [ -z "$sha" ]; then
     note "could not read the head of $BRANCH"

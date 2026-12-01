@@ -37,8 +37,8 @@ sudo install -m 0644 ~/apilens-sandbox/deploy/sandbox/apilens-sandbox-deploy.ser
 sudo systemctl daemon-reload && sudo systemctl enable --now apilens-sandbox-deploy
 ```
 
-The installed script is a copy: a change to it on `main-sandbox` takes effect after the two
-`install` lines and `sudo systemctl restart apilens-sandbox-deploy`.
+The watcher updates itself: when a deploy brings a new `apilens-sandbox-deploy.sh`, it installs
+it and restarts. Only a change to the `.service` unit needs the `install` lines above again.
 
 ## Good to know
 
