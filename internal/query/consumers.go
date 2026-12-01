@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -59,6 +60,7 @@ type consumersInput struct {
 	Search        string `query:"search" maxLength:"256" doc:"Only consumers whose id or name contains this text, ignoring case. Narrows consumers and total, not summary, totals or points."`
 	Sort          string `query:"sort" enum:"requests,errors,last_seen" default:"requests" doc:"Order of consumers, largest or latest first: requests, errors (4xx and 5xx) or last_seen (last request in the range)."`
 	Limit         int    `query:"limit" minimum:"1" maximum:"500" default:"100" doc:"Most consumers to list."`
+	AI            bool   `query:"ai" doc:"Also read each listed consumer's AI spend (ai) and every consumer's (ai_totals). It follows range, env, app, the route filters (method, path, path_contains: calls made on those routes) and the group filters (group, group_contains: consumers their requests put in the group); status and search do not apply to it."`
 	Offset        int    `query:"offset" minimum:"0" maximum:"100000" default:"0" doc:"Consumers to skip, for paging. Past the end answers an empty page with the real total."`
 }
 
@@ -71,6 +73,7 @@ type consumerRow struct {
 	New           bool      `json:"new" doc:"Whether first_seen falls within the range."`
 	StatusSplit
 	Sparkline []uint64 `json:"sparkline" doc:"Requests per bucket of the range (bucket_seconds wide), oldest first, zero-filled."`
+	AI        *aiSpend `json:"ai,omitempty" doc:"What the consumer's LLM calls cost in the range (ADR 0011), with ai=true; absent when it made none. Follows the filters ai describes."`
 }
 
 // ConsumerCounts counts unique consumers, split by whether they were first
@@ -98,6 +101,8 @@ type consumersOutput struct {
 		Points        []consumersPoint `json:"points" doc:"Unique consumers per bucket, zero-filled; new means first seen within that bucket."`
 		Total         uint64           `json:"total" doc:"Consumers matching group and search in the range, across all pages."`
 		Consumers     []consumerRow    `json:"consumers" doc:"One page of consumers (limit, offset), in sort order."`
+		AITotals      *aiSpend         `json:"ai_totals,omitempty" doc:"With ai=true, what every identified consumer's LLM calls cost under the filters ai describes, on every page; absent when there were none. It includes consumers with no listed requests (their requests sampled out, or only background calls). A consumer's share is its ai.cost_nusd over this."`
+		AIUnavailable bool             `json:"ai_unavailable,omitempty" doc:"True when the AI spend could not be read; the rest of the page is complete."`
 	}
 }
 
@@ -297,6 +302,29 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 		return nil, internalError("consumers summary", err)
 	}
 	b.Summary.Returning = b.Summary.Consumers - b.Summary.New
+
+	// AI spend (ADR 0011), when asked for: the listed consumers' and every consumer's. A
+	// failure leaves the page whole and says so, as request detail does.
+	if !in.AI {
+		return out, nil
+	}
+	listed := make([]string, len(b.Consumers))
+	for i, c := range b.Consumers {
+		listed[i] = c.ConsumerID
+	}
+	spend, total, spendErr := s.consumersAISpend(qctx, p.ProjectID, w, in, listed)
+	switch {
+	case spendErr != nil:
+		slog.Warn("consumers AI spend unavailable", "project_id", p.ProjectID, "range", w.name, "error", spendErr)
+		b.AIUnavailable = true
+	case total.Calls > 0:
+		b.AITotals = &total
+		for i := range b.Consumers {
+			if sp, ok := spend[b.Consumers[i].ConsumerID]; ok {
+				b.Consumers[i].AI = &sp
+			}
+		}
+	}
 	return out, nil
 }
 

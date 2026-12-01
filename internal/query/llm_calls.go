@@ -194,9 +194,11 @@ func priceCall(cat *llmprice.Catalog, c llmCallOut, providerCost *uint64) (*uint
 		model = c.RequestModel
 	}
 	match, ok := cat.Lookup(c.Provider, model, c.Operation)
-	if !ok && c.ResponseModel != "" && c.RequestModel != "" {
-		// A dated snapshot the catalog lacks may still be priced by its alias.
-		match, ok = cat.Lookup(c.Provider, c.RequestModel, c.Operation)
+	if (!ok || !match.Exact) && c.ResponseModel != "" && c.RequestModel != "" {
+		// A dated snapshot the catalog lacks is priced by the alias the app asked for when that is exact.
+		if alias, aliasOK := cat.Lookup(c.Provider, c.RequestModel, c.Operation); aliasOK && (!ok || alias.Exact) {
+			match, ok = alias, true
+		}
 	}
 	if !ok {
 		return nil, "unpriced"

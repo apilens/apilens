@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -129,7 +130,24 @@ func (c *Catalog) Lookup(provider, model, operation string) (Match, bool) {
 			}
 		}
 	}
+	// A dated snapshot the catalog lacks ("claude-sonnet-4-5-20250929",
+	// "gpt-4o-2024-11-20") prices as its alias, flagged not exact.
+	if base := undated(normalizeModel(model)); base != "" {
+		if m, ok := c.Lookup(provider, base, operation); ok {
+			return Match{Model: m.Model}, true
+		}
+	}
 	return Match{}, false
+}
+
+var datedSuffix = regexp.MustCompile(`-(\d{8}|\d{4}-\d{2}-\d{2})$`)
+
+// undated is the model without a trailing release date, or "" when it has none.
+func undated(model string) string {
+	if loc := datedSuffix.FindStringIndex(model); loc != nil && loc[0] > 0 {
+		return model[:loc[0]]
+	}
+	return ""
 }
 
 // candidates are the spellings a model name may be catalogued under: as

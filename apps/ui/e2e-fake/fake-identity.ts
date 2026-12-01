@@ -182,7 +182,8 @@
 //   GET  /api/v1/consumer-groups?project=          the seeded consumers rolled up by consumer_group
 //   GET  /api/v1/anonymous-callers?project=&limit= requests without a consumer and their top callers (#989), as
 //                                                  seeded by /__fake/consumers {anonymous}; zero when not seeded
-//   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?}
+//   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?, ai_totals?}
+//     (ai_totals: the AI spend column, seeded by hand for screenshots of the Consumers page)
 //                                                  test hook: what those answer
 //   POST /__fake/requests {project, rows}          test hook: `GET /api/v1/requests` answers `rows` for
 //                                                  `project` (narrowed by method, path, consumer_id,
@@ -944,6 +945,8 @@ const consumersSeed = new Map<
     details: Record<string, Record<string, unknown>>;
     /** `GET /anonymous-callers` (#989): {totals, callers}. */
     anonymous?: { totals: Record<string, number>; callers: unknown[] };
+    /** The list's AI spend total (ADR 0011); rows carry their own `ai`. */
+    ai_totals?: unknown;
   }
 >();
 /** shop's apps (#598), their saved capture policies and what their SDKs reported, by app id. */
@@ -3752,7 +3755,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     for (const c of inGroup) for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += n(c, k);
     const summary = group || method || route || routeLike || groupLike || status || windowed ? { consumers: inGroup.length, new: inGroup.filter((c) => c.new).length, returning: inGroup.filter((c) => !c.new).length } : seed.summary;
     const points = (seed.points as Record<string, unknown>[]).filter((_, k) => inWindow[k]);
-    return send(res, 200, { range, from: String(points[0]?.ts ?? "2026-11-05T10:00:00Z"), to: "", bucket_seconds: 900, summary, totals, points, total: matched.length, consumers: page(matched) });
+    return send(res, 200, {
+      range,
+      from: String(points[0]?.ts ?? "2026-11-05T10:00:00Z"),
+      to: "",
+      bucket_seconds: 900,
+      summary,
+      totals,
+      points,
+      total: matched.length,
+      consumers: page(matched),
+      ...(seed.ai_totals ? { ai_totals: seed.ai_totals } : {}),
+    });
   }
   if (req.method === "POST" && path === "/__fake/consumers") {
     // Test hook: replaces what the consumers reads answer for `project`.
@@ -3763,6 +3777,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       consumers: Array.isArray(b.consumers) ? (b.consumers as Record<string, unknown>[]) : [],
       details: (b.details as Record<string, Record<string, unknown>>) ?? {},
       anonymous: typeof b.anonymous === "object" && b.anonymous !== null ? (b.anonymous as { totals: Record<string, number>; callers: unknown[] }) : undefined,
+      ai_totals: typeof b.ai_totals === "object" && b.ai_totals !== null ? b.ai_totals : undefined,
     });
     return send(res, 204);
   }

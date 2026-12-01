@@ -1748,6 +1748,18 @@ export interface ConsumerRow extends StatusSplit {
   new: boolean;
   /** Requests per bucket of the range, oldest first. */
   sparkline: number[] | null;
+  /** What the consumer's LLM calls cost in the range; absent when it made none (or from older servers). */
+  ai?: AiSpend;
+}
+
+/** What a set of LLM calls cost (ADR 0011): priced calls in `cost_nusd`, the rest counted as unpriced. */
+export interface AiSpend {
+  calls: number;
+  /** Nano-USD (1e-9 USD) of the priced calls. */
+  cost_nusd: number;
+  unpriced_calls: number;
+  input_tokens: number;
+  output_tokens: number;
 }
 
 export type ConsumerSortKey = "requests" | "errors" | "last_seen";
@@ -1766,6 +1778,10 @@ export interface ConsumersList {
   /** Consumers matching group and search, across all pages. */
   total: number;
   consumers: ConsumerRow[] | null;
+  /** Every identified consumer's AI spend in the range; absent when there was none. */
+  ai_totals?: AiSpend;
+  /** The AI spend could not be read; the rest of the page is complete. */
+  ai_unavailable?: boolean;
 }
 
 /** One of the endpoints a consumer called most. */
@@ -3156,6 +3172,8 @@ export function createClient(config: ClientConfig) {
         offset?: number;
         from?: string;
         to?: string;
+        /** Also read AI spend (`ai`, `ai_totals`); a status filter does not apply to it. */
+        ai?: boolean;
       },
       o: Authed,
     ) => request<ConsumersList>("GET", "/consumers", { ...o, query: { project: projectSlug, ...q } }),
