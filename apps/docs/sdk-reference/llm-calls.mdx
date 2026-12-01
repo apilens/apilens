@@ -59,13 +59,13 @@ Cost is not computed by the SDK: APILens prices the tokens with its model catalo
 | In a request handler | the request's endpoint and consumer, even when `set_consumer()` runs after the call |
 | In a background task after the response (FastAPI `BackgroundTasks`) | the request, flagged *after response*: counted in its cost, not its latency |
 | In a `ThreadPoolExecutor` started by the request | the request (the SDK carries its context into the pool) |
-| In a Celery task enqueued by a request | the task name, plus the consumer and trace of the request that enqueued it |
+| In a Celery task enqueued by a request | the task name, plus the consumer id and trace of the request that enqueued it (only ids travel in the task headers) |
 | In `with apilens.job("nightly_digest"):` or under `@apilens.job(...)` | the job, shown as *Background · nightly_digest* |
 | Anywhere else | nothing (*unattributed*) |
 
 `apilens.set_conversation("chat-123")` groups the calls of a chat session or an agent run across requests; `apilens.set_agent("support-bot")` names the agent.
 
-A request records at most 500 calls; the rest of a runaway loop are summed into one row per model, so no tokens are lost.
+A request records at most 500 calls; the rest of a runaway loop are summed into one row per model (counted as one call), so no tokens are lost.
 
 ## Streaming
 
@@ -75,4 +75,4 @@ A stream your code stops reading is recorded as `aborted` with the tokens seen s
 
 ## Safety
 
-The capture never changes a request (except with `inject_stream_usage`) and never raises into your code: a response it cannot parse costs a record, not your call. Your own telemetry uploads are never captured.
+The capture never changes a request (except with `inject_stream_usage`) and never raises into your code: a response it cannot parse costs a record, not your call. Error messages are never sent, only error codes. Your own telemetry uploads are never captured. A self-hosted server older than AI-call support answers `404`; the SDK then stops sending AI calls instead of failing every batch.

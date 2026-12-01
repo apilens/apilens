@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import io
 import json
 from datetime import timezone
 from pathlib import Path
@@ -179,7 +180,25 @@ def test_unread_stream_finishes_when_collected(stub):
     response = http.send(http.build_request("POST", f"http://{case['host']}{case['path']}", json=case["request"]), stream=True)
     del response
     gc.collect()
+    # The GC finalizer only queues the call (it may run under any lock);
+    # the flush thread finishes it.
+    assert stub.llm_calls == []
+    _context.drain_abandoned()
     assert stub.llm_calls and stub.llm_calls[0].finish_reason in ("not_consumed", "aborted")
+    http.close()
+
+
+def test_collected_stream_never_takes_a_client_lock(stub):
+    """Regression: a stream collected while another thread holds the
+    client's lock must not run the capture path from inside the GC."""
+    case = next(c for c in CASES if c["name"] == "anthropic stream")
+    calls: list[str] = []
+    stub.capture_llm_call = lambda record: calls.append("captured")
+    http = httpx.Client(transport=_transport(case))
+    response = http.send(http.build_request("POST", f"http://{case['host']}{case['path']}", json=case["request"]), stream=True)
+    del response
+    gc.collect()
+    assert calls == []
     http.close()
 
 
@@ -327,7 +346,7 @@ def test_memory_pressure_drops_other_queues_first():
 
 
 def _now():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     return datetime.now(tz=timezone.utc)
 
@@ -341,3 +360,130 @@ def test_wire_omits_empty_optionals():
 def test_dispatch_without_recorder_is_a_no_op(monkeypatch):
     monkeypatch.setattr(_context, "_recorder", None)
     _context.dispatch(LlmCallRecord(timestamp=_now(), environment="", provider="openai"))
+
+
+# ── requests ────────────────────────────────────────────────────────────
+
+
+def _requests_session(case: dict, *, redirect_from: str = ""):
+    requests = pytest.importorskip("requests")
+    from requests.adapters import BaseAdapter
+    from urllib3.response import HTTPResponse
+
+    body = _body(case)
+
+    class Adapter(BaseAdapter):
+        def send(self, request, stream=False, **kwargs):
+            response = requests.Response()
+            response.request = request
+            response.url = request.url
+            if redirect_from and request.url.endswith(redirect_from):
+                response.status_code = 307
+                response.headers["location"] = request.url.replace(redirect_from, case["path"])
+                response.raw = HTTPResponse(body=io.BytesIO(b""), preload_content=False)
+                return response
+            response.status_code = case["status"]
+            response.headers["content-type"] = case["content_type"]
+            response.raw = HTTPResponse(body=io.BytesIO(body), preload_content=False)
+            return response
+
+        def close(self) -> None:
+            pass
+
+    session = requests.Session()
+    session.mount("http://", Adapter())
+    return session
+
+
+def test_requests_library(stub):
+    case = CASES[0]
+    _requests_session(case).post(f"http://{case['host']}{case['path']}", json=case["request"])
+    _check(stub.llm_calls[0], case["expect"])
+
+
+def test_requests_stream_and_abort(stub):
+    case = next(c for c in CASES if c["name"] == "anthropic stream")
+    session = _requests_session(case)
+    url = f"http://{case['host']}{case['path']}"
+    with session.post(url, json=case["request"], stream=True) as r:
+        for _ in r.iter_lines():
+            pass
+    _check(stub.llm_calls[0], case["expect"])
+    with session.post(url, json=case["request"], stream=True) as r:
+        for _ in r.iter_content(64):
+            break
+    assert stub.llm_calls[1].finish_reason == "aborted"
+
+
+def test_requests_session_level_stream_is_not_read_eagerly(stub):
+    case = next(c for c in CASES if c["name"] == "anthropic stream")
+    session = _requests_session(case)
+    session.stream = True
+    request = session.prepare_request(__import__("requests").Request("POST", f"http://{case['host']}{case['path']}", json=case["request"]))
+    response = session.send(request)
+    assert stub.llm_calls == []  # still streaming: nothing read on the app's behalf
+    b"".join(response.iter_content(32))
+    assert stub.llm_calls[0].streaming
+
+
+def test_requests_redirect_is_one_call(stub):
+    case = CASES[0]
+    _requests_session(case, redirect_from="/v1/old").post(f"http://{case['host']}/v1/old", json=case["request"])
+    assert len(stub.llm_calls) == 1
+
+
+# ── Review regressions ──────────────────────────────────────────────────
+
+
+def test_free_form_error_messages_are_never_sent():
+    body = json.dumps({"error": "model 'x' not found for prompt 'secret plan'"}).encode()
+    assert _providers.error_type(404, body) == "http_404"
+    body = json.dumps({"error": {"type": "invalid request: the prompt was 'secret plan'"}}).encode()
+    assert _providers.error_type(400, body) == "http_400"
+    assert _providers.error_type(429, json.dumps({"error": {"type": "rate_limit_error"}}).encode()) == "rate_limit_error"
+
+
+def test_missing_model_gets_a_placeholder(stub):
+    case = {"status": 200, "content_type": "application/json", "body": {"data": [{"url": "x"}]}}
+    with httpx.Client(transport=_transport(case)) as http:
+        http.post("http://api.openai.com/v1/images/generations", json={"prompt": "a cat"})
+        http.post("http://api.openai.com/v1/chat/completions", content=b"not json")
+    images, other = stub.llm_calls
+    assert images.request_model == "dall-e-2" and images.units == 1 and images.unit_kind == "image"
+    assert other.request_model == "unknown"
+
+
+def test_large_body_reads_model_from_its_head(stub):
+    big = {"model": "gpt-4o", "stream": False, "messages": [{"role": "user", "content": "x" * (2 * 1024 * 1024)}]}
+    with httpx.Client(transport=_transport(CASES[0])) as http:
+        http.post("http://api.openai.com/v1/chat/completions", json=big)
+    assert stub.llm_calls[0].request_model == "gpt-4o"
+
+
+def test_llm_only_queue_respects_the_byte_cap():
+    from apilens.client.client import ApiLensClient, ApiLensConfig
+
+    client = ApiLensClient(ApiLensConfig(api_key="k", max_queue_bytes=4096), start_worker=False)
+    for i in range(200):
+        client.capture_llm_call(LlmCallRecord(timestamp=_now(), environment="p", provider="openai",
+                                              request_model="m", conversation_id=f"c{i}" * 10))
+    assert client.queued_bytes <= 4096
+    assert client.drop_counts()["queue_bytes"] > 0
+
+
+def test_old_server_without_llm_calls_turns_capture_off(monkeypatch):
+    from apilens.client.client import ApiLensClient, ApiLensConfig, _NonRetryableIngestError
+
+    client = ApiLensClient(ApiLensConfig(api_key="k"), start_worker=False)
+
+    def post(path, body, read_response=False):
+        if path == "/llm-calls":
+            raise _NonRetryableIngestError("not found", status=404, body="")
+        return b"{}"
+
+    monkeypatch.setattr(client, "_post_body", post)
+    record = LlmCallRecord(timestamp=_now(), environment="p", provider="openai", request_model="m")
+    client.capture_llm_call(record)
+    client.flush()
+    client.capture_llm_call(record)
+    assert client._llm_unsupported and len(client._llm_queue) == 0

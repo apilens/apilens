@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..models import MAX_TOOL_CALLS
+
 # Host -> provider. A host not listed is not an LLM call unless the app adds
 # it with ``llm_hosts`` (a gateway, a self-hosted model server).
 _HOSTS: dict[str, str] = {
@@ -68,6 +70,11 @@ _OPERATIONS = {
     COHERE_CHAT: "chat",
 }
 
+_FULL_PARSE_BYTES = 1024 * 1024
+_MODEL_RE = re.compile(r'"model"\s*:\s*"([^"]{1,200})"')
+_STREAM_RE = re.compile(r'"stream"\s*:\s*true')
+# What an error type may look like (a code, not a message that could quote the request).
+_ERROR_CODE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 _GEMINI_MODEL_RE = re.compile(r"/models/([^/:]+):(\w+)")
 _AZURE_DEPLOYMENT_RE = re.compile(r"/deployments/([^/]+)/")
 
@@ -154,14 +161,25 @@ class RequestInfo:
     stream: bool = False
     service_tier: str = ""
     include_usage: bool = False
-    # Rough input size for estimating usage when a stream reports none.
+    # The request body's size, standing in for the prompt's when a stream
+    # reports no usage (re-encoding a multi-MB prompt to count it is not worth it).
     prompt_chars: int = 0
 
 
 def parse_request(target: Target, body: bytes | None) -> RequestInfo:
     """What the request body says: model, stream, service tier."""
     info = RequestInfo(model=target.url_model, stream=target.streaming_url)
-    if not body or len(body) > 4 * 1024 * 1024:
+    if not body:
+        return info
+    info.prompt_chars = len(body)
+    if len(body) > _FULL_PARSE_BYTES:
+        # A large (multimodal) body is not parsed: model and stream flag are
+        # read from its head, where SDKs put them, without decoding the rest.
+        head = body[:8192].decode("utf-8", "replace")
+        m = _MODEL_RE.search(head)
+        if m and not info.model:
+            info.model = m.group(1)
+        info.stream = info.stream or bool(_STREAM_RE.search(head))
         return info
     try:
         data = json.loads(body)
@@ -180,10 +198,6 @@ def parse_request(target: Target, body: bytes | None) -> RequestInfo:
     opts = data.get("stream_options")
     if isinstance(opts, dict) and opts.get("include_usage") is True:
         info.include_usage = True
-    for key in ("messages", "input", "prompt", "contents", "system"):
-        value = data.get(key)
-        if value is not None:
-            info.prompt_chars += len(json.dumps(value, ensure_ascii=False)) if not isinstance(value, str) else len(value)
     return info
 
 
@@ -237,7 +251,7 @@ def _list(value: Any) -> list:
 
 
 def _add_tool(u: Usage, name: Any) -> None:
-    if isinstance(name, str) and name and name not in u.tool_calls and len(u.tool_calls) < 32:
+    if isinstance(name, str) and name and name not in u.tool_calls and len(u.tool_calls) < MAX_TOOL_CALLS:
         u.tool_calls.append(name)
 
 
@@ -546,10 +560,9 @@ def error_type(status: int, body: bytes | None) -> str:
         err = _dict(data).get("error") if isinstance(data, dict) else None
         if isinstance(err, dict):
             name = _str(err.get("type")) or _str(err.get("code")) or _str(err.get("status"))
-            if name:
-                return name[:128]
-        elif isinstance(err, str) and err:
-            return err[:128]
+            if _ERROR_CODE_RE.match(name):
+                return name
+        # A free-form error message may quote the request: never sent.
     if status == 429:
         return "rate_limit_error"
     if status >= 500:

@@ -3,6 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from .._version import __version__
+
+# Tool names kept per LLM call (the ingest edge keeps as many).
+MAX_TOOL_CALLS = 32
+
 
 @dataclass(slots=True)
 class RequestRecord:
@@ -325,6 +330,7 @@ class LlmCallRecord:
             "after_response": bool(self.after_response),
             "duration_ms": max(float(self.duration_ms), 0.0),
             "capture_layer": self.capture_layer,
+            "sdk": f"apilenss/{__version__}",
         }
         optional = {
             "trace_id": self.trace_id,
@@ -355,5 +361,5 @@ class LlmCallRecord:
         if self.ttft_ms is not None:
             wire["ttft_ms"] = max(float(self.ttft_ms), 0.0)
         if self.tool_calls:
-            wire["tool_calls"] = list(self.tool_calls)[:32]
+            wire["tool_calls"] = list(self.tool_calls)[:MAX_TOOL_CALLS]
         return wire

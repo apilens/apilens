@@ -15,9 +15,11 @@ summed into one overflow row per model so no tokens are lost (spec D1).
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import contextvars
 import functools
+import inspect
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -106,7 +108,7 @@ class job:
     def __call__(self, fn: Callable) -> Callable:
         name = self.name
 
-        if _is_coroutine(fn):
+        if inspect.iscoroutinefunction(fn):
 
             @functools.wraps(fn)
             async def run_async(*args: Any, **kwargs: Any) -> Any:
@@ -121,12 +123,6 @@ class job:
                 return fn(*args, **kwargs)
 
         return run
-
-
-def _is_coroutine(fn: Callable) -> bool:
-    import inspect
-
-    return inspect.iscoroutinefunction(fn)
 
 
 def set_conversation(conversation_id: str) -> None:
@@ -159,15 +155,32 @@ def propagation_snapshot() -> dict[str, str]:
     trace = current_request_trace()
     if trace is not None and not trace.ended:
         out["trace_id"] = trace.trace_id
+    # Ids only: names and groups (often an email, a company) stay out of the
+    # broker's message headers.
     consumer = _consumer_ctx.get() or {}
-    for key in ("consumer_id", "consumer_name", "consumer_group"):
-        if consumer.get(key):
-            out[key] = str(consumer[key])
+    if consumer.get("consumer_id"):
+        out["consumer_id"] = str(consumer["consumer_id"])
     prev = _propagated_ctx.get() or {}
     for key, value in prev.items():
         out.setdefault(key, value)
     if _conversation_ctx.get():
         out["conversation_id"] = _conversation_ctx.get()
+    return clean_propagated(out)
+
+
+PROPAGATED_KEYS = ("trace_id", "consumer_id", "conversation_id")
+
+
+def clean_propagated(raw: Any) -> dict[str, str]:
+    """Only the known keys, as short strings (a header from the broker is
+    not trusted)."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key in PROPAGATED_KEYS:
+        value = raw.get(key)
+        if isinstance(value, str) and value.strip():
+            out[key] = value.strip()[:256]
     return out
 
 
@@ -177,10 +190,10 @@ def propagation_snapshot() -> dict[str, str]:
 @dataclass(slots=True)
 class _Buffer:
     lock: threading.Lock = field(default_factory=threading.Lock)
-    held: list[LlmCallRecord] = field(default_factory=list)
+    held: list[tuple[LlmCallRecord, Origin]] = field(default_factory=list)
     count: int = 0
-    # (provider, model, operation, service_tier) -> summed overflow record.
-    overflow: dict[tuple[str, str, str, str], LlmCallRecord] = field(default_factory=dict)
+    # price key -> (summed overflow record, origin of its first call).
+    overflow: dict[tuple, tuple[LlmCallRecord, Origin]] = field(default_factory=dict)
     # Set once the request is captured: what later calls are stamped with.
     stamp: dict[str, Any] | None = None
 
@@ -197,14 +210,69 @@ def _buffer(trace) -> _Buffer:
     return buf
 
 
-def dispatch(record: LlmCallRecord) -> None:
+@dataclass(slots=True)
+class Origin:
+    """Where a call started: its request trace and attribution context,
+    captured when the call begins so a call finished elsewhere (a stream
+    read later, or collected unread) is still attributed to what made it."""
+
+    trace: Any = None
+    job: str = ""
+    conversation: str = ""
+    agent: str = ""
+    propagated: dict[str, str] | None = None
+
+
+# The request trace carried into a thread pool for LLM attribution only
+# (``_propagation``): unlike the request trace itself it does not turn the
+# pool's outbound HTTP calls into spans or add ``traceparent`` to them.
+_llm_trace_ctx: contextvars.ContextVar[Any] = contextvars.ContextVar("apilens_llm_trace", default=None)
+
+
+def capture_origin() -> Origin:
+    return Origin(
+        trace=current_request_trace() or _llm_trace_ctx.get(),
+        job=_job_ctx.get(),
+        conversation=_conversation_ctx.get(),
+        agent=_agent_ctx.get(),
+        propagated=_propagated_ctx.get(),
+    )
+
+
+# Calls whose stream the app dropped unread, finished later by the flush
+# thread: a garbage-collector finalizer may run on any thread, holding any
+# lock, so it only appends here (deque.append is atomic) and never takes an
+# SDK lock itself.
+_abandoned: collections.deque = collections.deque()
+
+
+def abandon(call: Any) -> None:
+    """GC finalizer target: queue an unread call for :func:`drain_abandoned`."""
+    _abandoned.append(call)
+
+
+def drain_abandoned() -> None:
+    """Finish the calls whose streams were collected unread (flush thread)."""
+    while True:
+        try:
+            call = _abandoned.popleft()
+        except IndexError:
+            return
+        try:
+            call.finish(reason="not_consumed")
+        except Exception:  # pragma: no cover - telemetry must never break the app
+            pass
+
+
+def dispatch(record: LlmCallRecord, origin: Origin | None = None) -> None:
     """Route one finished call: hold it for its request, or send it."""
     rec = _recorder
     if rec is None:
         return
-    record.conversation_id = record.conversation_id or _conversation_ctx.get()
-    record.agent_name = record.agent_name or _agent_ctx.get()
-    trace = current_request_trace()
+    origin = origin or capture_origin()
+    record.conversation_id = record.conversation_id or origin.conversation
+    record.agent_name = record.agent_name or origin.agent
+    trace = origin.trace
     if trace is not None:
         record.trace_id = record.trace_id or trace.trace_id
         # Finished after the response went out (a background task): not part
@@ -216,53 +284,49 @@ def dispatch(record: LlmCallRecord) -> None:
             if stamp is None and not trace.ended:
                 buf.count += 1
                 if buf.count > MAX_LLM_CALLS_PER_REQUEST:
-                    _add_overflow(buf, record)
+                    _add_overflow(buf, record, origin)
                 else:
-                    buf.held.append(record)
+                    buf.held.append((record, origin))
                 return
-        if stamp is not None:
+        if stamp is not None and stamp["attribution"] == "request":
             _apply_stamp(record, stamp)
             record.after_response = record.after_response or trace.response_sent or trace.ended
             _send(rec.client, record)
             return
-        # The request ended without being captured (an excluded path).
-        _attribute_outside(record)
-        _send(rec.client, record, app_id=rec.app_id, environment=rec.environment)
-        return
-    _attribute_outside(record)
+    # Outside a request, or its request was never captured (an excluded path).
+    _attribute_outside(record, origin)
     _send(rec.client, record, app_id=rec.app_id, environment=rec.environment)
 
 
-def _attribute_outside(record: LlmCallRecord) -> None:
-    name = _job_ctx.get()
-    carried = _propagated_ctx.get()
+def _attribute_outside(record: LlmCallRecord, origin: Origin) -> None:
+    carried = origin.propagated
     if carried:
         record.attribution = "propagated"
         record.trace_id = record.trace_id or carried.get("trace_id", "")
         record.consumer_id = carried.get("consumer_id", "")
-        record.consumer_name = carried.get("consumer_name", "")
-        record.consumer_group = carried.get("consumer_group", "")
-        record.method = carried.get("method", "")
-        record.path = carried.get("path", "")
         record.conversation_id = record.conversation_id or carried.get("conversation_id", "")
-        record.job_name = name
-    elif name:
+        record.job_name = origin.job
+    elif origin.job:
         record.attribution = "job"
-        record.job_name = name
+        record.job_name = origin.job
     else:
         record.attribution = "none"
 
 
-def _add_overflow(buf: _Buffer, record: LlmCallRecord) -> None:
-    key = (record.provider, record.response_model or record.request_model, record.operation, record.service_tier)
-    agg = buf.overflow.get(key)
-    if agg is None:
-        buf.overflow[key] = record
+def _add_overflow(buf: _Buffer, record: LlmCallRecord, origin: Origin) -> None:
+    # Keyed by everything a row's price depends on, unit kind included, so a
+    # summed row never carries units of two kinds (or units without a kind).
+    key = (record.provider, record.response_model or record.request_model, record.operation,
+           record.service_tier, record.unit_kind)
+    entry = buf.overflow.get(key)
+    if entry is None:
+        buf.overflow[key] = (record, origin)
         record.response_id = ""
         record.finish_reason = "overflow"
         record.tool_calls = None
         record.ttft_ms = None
         return
+    agg = entry[0]
     for name in _TOKEN_FIELDS:
         setattr(agg, name, getattr(agg, name) + getattr(record, name))
     agg.units += record.units
@@ -286,7 +350,12 @@ def stamp_request(
     consumer_group: str = "",
 ) -> None:
     """The request was captured: send its held calls with its endpoint and
-    consumer, and stamp the calls still to come."""
+    consumer, and stamp the calls still to come.
+
+    The ASGI middleware reaches this from ``capture_response`` while the
+    trace is open; the WSGI and Django middlewares end the trace before they
+    capture the request, so they call it themselves just before that (and
+    the later call from ``capture_response`` finds no trace and does nothing)."""
     trace = current_request_trace()
     if trace is None:
         return
@@ -299,14 +368,13 @@ def stamp_request(
         "consumer_id": consumer_id or "",
         "consumer_name": consumer_name or "",
         "consumer_group": consumer_group or "",
-        "client": client,
     }
     buf = _buffer(trace)
     with buf.lock:
         buf.stamp = stamp
         held, buf.held = buf.held, []
         overflow, buf.overflow = list(buf.overflow.values()), {}
-    for record in (*held, *overflow):
+    for record, _origin in (*held, *overflow):
         _apply_stamp(record, stamp)
         _send(client, record)
 
@@ -330,13 +398,10 @@ def _flush_unstamped(trace) -> None:
             return
         held, buf.held = buf.held, []
         overflow, buf.overflow = list(buf.overflow.values()), {}
-        buf.stamp = {
-            "attribution": "none", "method": "", "path": "", "app_id": rec.app_id,
-            "environment": rec.environment, "consumer_id": "", "consumer_name": "", "consumer_group": "",
-            "client": rec.client,
-        }
-    for record in (*held, *overflow):
-        record.attribution = "none"
+        # Later calls of this request go out as if made outside one.
+        buf.stamp = {"attribution": "none"}
+    for record, origin in (*held, *overflow):
+        _attribute_outside(record, origin)
         _send(rec.client, record, app_id=rec.app_id, environment=rec.environment)
 
 

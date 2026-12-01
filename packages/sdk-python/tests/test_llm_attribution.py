@@ -278,3 +278,120 @@ def test_django_request_attribution(monkeypatch):
     [record] = client.llm_calls
     assert record.attribution == "request" and record.method == "POST"
     assert record.path == "/orders/{id}/summary" and record.consumer_id == "initech"
+
+
+# ── Review regressions ──────────────────────────────────────────────────
+
+
+def test_stream_read_after_its_request_ended_keeps_the_request():
+    """A stream begun in a request and read after it ended (a Django
+    StreamingHttpResponse) is attributed to that request, not to nothing or
+    to whatever runs on the reading thread."""
+    from apilens.client.llm import instrument_llm_calls
+    from apilens.client.trace import begin_request_trace, end_request_trace
+
+    client = Client()
+    instrument_llm_calls(client, app_id="svc")
+    body = ("\n\n".join([
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"m","model":"claude-x","usage":{"input_tokens":9}}}',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}',
+    ]) + "\n\n").encode()
+    http = httpx.Client(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, headers={"content-type": "text/event-stream"}, content=iter([body]))))
+    _trace_id, _span, _parent, token = begin_request_trace(None)
+    response = http.send(http.build_request("POST", "https://api.anthropic.com/v1/messages", json={"model": "claude-x"}), stream=True)
+    _context.stamp_request(client, method="POST", path="/chat/stream", app_id="svc", environment="test", consumer_id="acme")
+    end_request_trace(token)
+    for _ in response.iter_bytes():
+        pass
+    [record] = client.llm_calls
+    assert (record.attribution, record.path, record.consumer_id) == ("request", "/chat/stream", "acme")
+    assert record.after_response and record.output_tokens == 4
+
+
+def test_thread_pool_does_not_trace_the_pools_other_calls():
+    seen: list[httpx.Headers] = []
+
+    def handler(request):
+        seen.append(request.headers)
+        return httpx.Response(200, json={"ok": True})
+
+    def other_call():
+        httpx.Client(transport=httpx.MockTransport(handler)).get("https://partner.example.com/x")
+
+    fastapi = pytest.importorskip("fastapi")
+    from starlette.testclient import TestClient
+
+    from apilens.fastapi import instrument_fastapi
+
+    client = Client()
+    app = fastapi.FastAPI()
+
+    @app.post("/mixed")
+    def mixed():
+        with concurrent.futures.ThreadPoolExecutor(1) as ex:
+            ex.submit(other_call).result()
+            ex.submit(_call_llm).result()
+        return {"ok": True}
+
+    instrument_fastapi(app, client, app_id="shop", flush_on_shutdown=False)
+    with TestClient(app) as tc:
+        tc.post("/mixed")
+    assert "traceparent" not in seen[0]
+    assert [r.path for r in client.llm_calls] == ["/mixed"]
+
+
+def test_celery_header_carries_ids_only_and_is_cleaned():
+    from apilens.client.llm import instrument_llm_calls
+
+    client = Client()
+    instrument_llm_calls(client, app_id="worker")
+    from apilens.client.middleware import _consumer_ctx
+
+    token = _consumer_ctx.set({"consumer_id": "u1", "consumer_name": "ada@example.com", "consumer_group": "Acme"})
+    headers: dict = {}
+    try:
+        _propagation._on_publish(headers=headers)
+    finally:
+        _consumer_ctx.reset(token)
+    assert json.loads(headers["apilens_attribution"]) == {"consumer_id": "u1"}
+
+    class Task:
+        name = "t"
+
+        class request:
+            apilens_attribution = json.dumps({"consumer_id": "u2", "method": "DELETE", "path": "/admin", "x": 1})
+
+    _propagation._on_prerun(task_id="t2", task=Task)
+    try:
+        _call_llm()
+    finally:
+        _propagation._on_postrun(task_id="t2")
+    record = client.llm_calls[-1]
+    assert (record.attribution, record.consumer_id, record.method, record.path) == ("propagated", "u2", "", "")
+
+
+def test_celery_header_not_written_while_capture_is_off():
+    from apilens.client.llm import instrument_llm_calls
+
+    instrument_llm_calls(Client(enabled=False), app_id="worker")
+    headers: dict = {}
+    with _context.propagated({"consumer_id": "u1"}):
+        _propagation._on_publish(headers=headers)
+    assert headers == {}
+
+
+def test_overflow_rows_keep_their_unit_kind():
+    from apilens.client.llm._context import Origin, _Buffer, _add_overflow
+    from apilens.client.models import LlmCallRecord
+    from datetime import datetime, timezone
+
+    buf = _Buffer()
+    now = datetime.now(tz=timezone.utc)
+    chat = LlmCallRecord(timestamp=now, environment="", provider="anthropic", request_model="m", input_tokens=5)
+    search = LlmCallRecord(timestamp=now, environment="", provider="anthropic", request_model="m", input_tokens=5,
+                           units=2, unit_kind="web_search_call")
+    for record in (chat, search):
+        _add_overflow(buf, record, Origin())
+    rows = [entry[0] for entry in buf.overflow.values()]
+    assert all((r.units > 0) == bool(r.unit_kind) for r in rows) and len(rows) == 2

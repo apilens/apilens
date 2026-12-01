@@ -18,7 +18,7 @@ import json
 import weakref
 from typing import Any
 
-from . import _providers
+from . import _context, _providers
 from ._call import LlmCall
 
 _settings: dict[str, Any] = {"enabled": False, "hosts": {}, "inject_stream_usage": False}
@@ -75,19 +75,19 @@ def _inject_usage(call: LlmCall, request: Any, body: bytes | None) -> Any:
     the extra chunk has no ``choices``, which breaks code indexing ``choices[0]``)."""
     if call.target.api != _providers.OPENAI_CHAT or not call.request.stream or call.request.include_usage or not body:
         return request
-    import httpx
-
     data = json.loads(body)
     opts = data.get("stream_options") if isinstance(data.get("stream_options"), dict) else {}
     data["stream_options"] = {**opts, "include_usage": True}
     headers = [(k, v) for k, v in request.headers.multi_items() if k.lower() != "content-length"]
-    new = httpx.Request(request.method, request.url, headers=headers, content=json.dumps(data).encode("utf-8"),
+    # The client's own Request class (httpx or httpx2), never another library's.
+    new = type(request)(request.method, request.url, headers=headers,
+                        content=json.dumps(data, separators=(",", ":")).encode("utf-8"),
                         extensions=request.extensions)
     call.request.include_usage = True
     return new
 
 
-def httpx_after(call: LlmCall, response: Any, *, stream: bool, is_async: bool = False) -> None:
+def httpx_after(call: LlmCall, response: Any, *, stream: bool, is_async: bool = False, module: str = "httpx") -> None:
     """The response arrived: read its body now, or wrap its stream."""
     try:
         call.on_response(response.status_code, response.headers)
@@ -97,18 +97,27 @@ def httpx_after(call: LlmCall, response: Any, *, stream: bool, is_async: bool = 
             call.feed(response.content)
             call.finish()
             return
-        _wrap_httpx_stream(call, response, is_async)
+        _wrap_httpx_stream(call, response, is_async, module)
     except Exception:
         call.finish()
 
 
-def _wrap_httpx_stream(call: LlmCall, response: Any, is_async: bool) -> None:
-    # By the client, not the stream type: httpx's in-memory ByteStream is both.
-    sync_cls, async_cls = _stream_classes(type(response).__module__.split(".", 1)[0])
+def _wrap_httpx_stream(call: LlmCall, response: Any, is_async: bool, module: str) -> None:
+    # By the client, not the stream type: httpx's in-memory ByteStream is both;
+    # by the patched package, not the response's class, which may be the app's.
+    sync_cls, async_cls = _stream_classes(module)
     inner = response.stream
     wrapper: Any = async_cls(inner, call) if is_async else sync_cls(inner, call)
     response.stream = wrapper
-    weakref.finalize(wrapper, call.finish, reason="not_consumed").atexit = False
+    _finalize_unread(wrapper, call)
+
+
+def _finalize_unread(owner: Any, call: LlmCall) -> None:
+    """Finish ``call`` as ``not_consumed`` once ``owner`` is collected unread.
+    The finalizer runs inside the garbage collector, on any thread and under
+    any lock, so it only queues the call (``_context.abandon``); the flush
+    thread finishes it."""
+    weakref.finalize(owner, _context.abandon, call).atexit = False
 
 
 _STREAM_CLASSES: dict[str, tuple[type, type]] = {}
@@ -211,12 +220,18 @@ def requests_after(call: LlmCall, response: Any, *, stream: bool) -> None:
             call.feed(response.content)
             call.finish()
             return
-        original = response.iter_content
+        # Through a weak reference: a closure holding the bound method would
+        # keep the response (and its buffered body) alive until a GC pass.
+        ref = weakref.ref(response)
+        cls_iter = type(response).iter_content
 
         def iter_content(*args: Any, **kwargs: Any):
             completed = False
+            resp = ref()
+            if resp is None:
+                return
             try:
-                for chunk in original(*args, **kwargs):
+                for chunk in cls_iter(resp, *args, **kwargs):
                     call.feed(chunk)
                     yield chunk
                 completed = True
@@ -224,6 +239,6 @@ def requests_after(call: LlmCall, response: Any, *, stream: bool) -> None:
                 call.finish(reason="" if completed else "aborted")
 
         response.iter_content = iter_content
-        weakref.finalize(response, call.finish, reason="not_consumed").atexit = False
+        _finalize_unread(response, call)
     except Exception:
         call.finish()

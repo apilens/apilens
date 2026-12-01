@@ -15,9 +15,9 @@ import weakref
 from typing import Any
 
 from ..trace import current_trace_id, generate_span_id
-from . import _http
+from . import _context, _http
 from ._call import LlmCall
-from ._providers import RequestInfo, Target, Usage
+from ._providers import RequestInfo, Target, Usage, _add_tool
 
 _OPERATIONS = {
     "Converse": "chat",
@@ -110,9 +110,7 @@ def _after(call: LlmCall, operation: str, response: Any) -> None:
             converse_usage(call.usage, response.get("usage"))
             call.usage.finish_reason = str(response.get("stopReason") or "")
             for block in ((response.get("output") or {}).get("message") or {}).get("content") or []:
-                name = ((block or {}).get("toolUse") or {}).get("name")
-                if name and name not in call.usage.tool_calls:
-                    call.usage.tool_calls.append(name)
+                _add_tool(call.usage, ((block or {}).get("toolUse") or {}).get("name"))
             call.finish()
         elif operation == "InvokeModel":
             headers = meta.get("HTTPHeaders") or {}
@@ -135,9 +133,7 @@ def _feed_converse(call: LlmCall, event: Any) -> None:
     if "contentBlockDelta" in event:
         call._mark_output()
     start = (event.get("contentBlockStart") or {}).get("start") or {}
-    name = (start.get("toolUse") or {}).get("name")
-    if name and name not in call.usage.tool_calls:
-        call.usage.tool_calls.append(name)
+    _add_tool(call.usage, (start.get("toolUse") or {}).get("name"))
     if "messageStop" in event:
         call.usage.finish_reason = str(event["messageStop"].get("stopReason") or "")
     if "metadata" in event:
@@ -171,7 +167,7 @@ class _Stream:
         self._inner = inner
         self._call = call
         self._feed = feed
-        weakref.finalize(self, call.finish, reason="not_consumed").atexit = False
+        weakref.finalize(self, _context.abandon, call).atexit = False  # never locks in GC
 
     def __iter__(self):
         completed = False

@@ -2,10 +2,12 @@
 
 * Thread pools (spec B3): ``ThreadPoolExecutor.submit`` does not copy
   context variables, so a call made in a pool worker would lose its request.
-  The patch carries only APILens's own context (the request trace, its sample
-  decision, job, conversation, agent and inherited attribution) into the
-  task and restores the worker afterwards; the app's own context variables
-  are left alone. Opt out with ``APILENS_PROPAGATE_THREAD_CONTEXT=false``.
+  The patch carries only what attributes LLM calls (the request, job,
+  conversation, agent and inherited attribution) into the task and restores
+  the worker afterwards. It does not carry the request trace itself, so the
+  pool's other HTTP calls are not traced or given headers, and the app's own
+  context variables are left alone. Opt out with
+  ``APILENS_PROPAGATE_THREAD_CONTEXT=false``.
 * Celery (spec B1, B4): a task enqueued during a request carries the
   consumer, trace and conversation in its headers; in the worker its LLM
   calls are attributed to the task (``job_name``) and to what it carried
@@ -21,7 +23,7 @@ import os
 import threading
 from typing import Any
 
-from ..trace import _detail_sampled_ctx, _trace_ctx
+from ..trace import _trace_ctx
 from . import _context
 
 _HEADER = "apilens_attribution"
@@ -32,9 +34,10 @@ _lock = threading.Lock()
 
 
 def _carried_vars() -> tuple[contextvars.ContextVar, ...]:
+    # Not the request trace itself: carrying it would turn the pool's own
+    # outbound HTTP calls into spans and add traceparent headers to them.
     return (
-        _trace_ctx,
-        _detail_sampled_ctx,
+        _context._llm_trace_ctx,
         _context._job_ctx,
         _context._conversation_ctx,
         _context._agent_ctx,
@@ -43,7 +46,11 @@ def _carried_vars() -> tuple[contextvars.ContextVar, ...]:
 
 
 def _snapshot() -> list[tuple[contextvars.ContextVar, Any]]:
-    return [(var, var.get()) for var in _carried_vars()]
+    snap = [(var, var.get()) for var in _carried_vars()]
+    trace = _trace_ctx.get()
+    if trace is not None:
+        snap[0] = (_context._llm_trace_ctx, trace)
+    return snap
 
 
 def _run_with(snapshot: list[tuple[contextvars.ContextVar, Any]], fn, args, kwargs):
@@ -75,9 +82,8 @@ def instrument_threads() -> None:
     @functools.wraps(original)
     def submit(self, fn, /, *args, **kwargs):
         snapshot = _snapshot()
-        trace = snapshot[0][1]
         # Nothing to carry outside a request, job or task: submit untouched.
-        if trace is None and not any(value for _var, value in snapshot[2:]):
+        if not any(value for _var, value in snapshot):
             return original(self, fn, *args, **kwargs)
         return original(self, _run_with, snapshot, fn, args, kwargs)
 
@@ -102,6 +108,11 @@ def instrument_celery() -> None:
 
 def _on_publish(sender: Any = None, headers: dict | None = None, **_: Any) -> None:
     try:
+        rec = _context.recorder()
+        config = getattr(rec.client, "config", None) if rec is not None else None
+        # Nothing goes into the broker while capture is off.
+        if config is None or not getattr(config, "enabled", True):
+            return
         snap = _context.propagation_snapshot()
         if snap and isinstance(headers, dict):
             headers[_HEADER] = json.dumps(snap)
@@ -120,7 +131,7 @@ def _on_prerun(task_id: str = "", task: Any = None, **_: Any) -> None:
         if raw is None:
             raw = (getattr(request, "headers", None) or {}).get(_HEADER)
         if raw:
-            carried = json.loads(raw) if isinstance(raw, str) else dict(raw)
+            carried = _context.clean_propagated(json.loads(raw) if isinstance(raw, str) else raw) or None
         name = getattr(task, "name", "") or ""
         tokens = [
             (_context._job_ctx, _context._job_ctx.set(name)),

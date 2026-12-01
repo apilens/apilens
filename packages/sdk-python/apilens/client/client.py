@@ -593,6 +593,9 @@ class ApiLensClient:
         self._span_queue: deque[SpanRecord] = deque()
         self._log_queue: deque[LogRecord] = deque()
         self._llm_queue: deque[LlmCallRecord] = deque()
+        # Set when ingest answers /llm-calls with 404 (a server older than
+        # ADR 0011): LLM calls stop being queued instead of failing every batch.
+        self._llm_unsupported = False
         # Estimated size of each queued record, kept in a parallel deque per
         # queue (keyed by id(queue)) so a pop releases exactly what was charged.
         self._sizes: dict[int, deque[int]] = {
@@ -1267,7 +1270,7 @@ class ApiLensClient:
 
     def capture_llm_call(self, record: LlmCallRecord) -> None:
         """Queue one LLM call. Never sampled (ADR 0011)."""
-        if not self._capture_allowed(record):
+        if self._llm_unsupported or not self._capture_allowed(record):
             return
         self._stamp_release(record)
         self._enqueue(self._llm_queue, record)
@@ -1391,6 +1394,7 @@ class ApiLensClient:
         """One pass over the request, span, log and LLM call queues: send one batch of
         each queue that is not waiting out a retry backoff. Returns the
         number of records delivered."""
+        self._finish_abandoned_llm_calls()
         return sum(
             self._flush_queue(queue, key, send)
             for queue, key, send in (
@@ -1400,6 +1404,16 @@ class ApiLensClient:
                 (self._llm_queue, "llm_calls", self._send_llm_batch),
             )
         )
+
+    def _finish_abandoned_llm_calls(self) -> None:
+        # Streams the app dropped unread are finished here, on the flush path,
+        # never inside the garbage collector (llm._context.abandon).
+        try:
+            from .llm._context import drain_abandoned
+
+            drain_abandoned()
+        except Exception:  # pragma: no cover - telemetry must never break the app
+            logger.debug("API Lens: finishing abandoned LLM calls failed", exc_info=True)
 
     def _flush_queue(self, queue: deque, key: str, send) -> int:
         """Send one batch of ``queue``; return the records delivered.
@@ -1422,6 +1436,9 @@ class ApiLensClient:
             try:
                 raw = send(encoded)
             except _NonRetryableIngestError as exc:
+                if queue is self._llm_queue and exc.status == 404:
+                    self._disable_llm_calls(entries)
+                    return delivered
                 with self._lock:
                     self._count_drops_locked(DROP_NON_RETRYABLE, queue, [e[0] for e in entries])
                     self._failed_batches += 1
@@ -1440,6 +1457,19 @@ class ApiLensClient:
                 self._drops[DROP_INVALID] += invalid
             delivered += len(entries)
         return delivered
+
+    def _disable_llm_calls(self, entries: list) -> None:
+        """Ingest has no /llm-calls (an older self-hosted server): stop
+        capturing LLM calls quietly rather than failing a batch every flush."""
+        with self._lock:
+            self._llm_unsupported = True
+            left = [self._popleft_locked(self._llm_queue) for _ in range(len(self._llm_queue))]
+            self._drops[DROP_NON_RETRYABLE] += len(entries) + len(left)
+        logger.info(
+            "API Lens: this ingest server does not accept LLM calls (POST %s returned 404); "
+            "LLM call capture is off until the server is upgraded",
+            self.config.llm_calls_path,
+        )
 
     def _retry_later(self, queue: deque, entries: list, exc: Exception) -> None:
         """Put the ``entries`` still inside the retry window back at the front

@@ -37,6 +37,7 @@ class LlmCall:
         "_buf",
         "_done",
         "_line",
+        "_line_size",
         "_lock",
         "_mode",
         "_saw_end",
@@ -46,6 +47,7 @@ class LlmCall:
         "_too_big",
         "attempt",
         "cost_header",
+        "origin",
         "request",
         "span_id",
         "started",
@@ -77,12 +79,18 @@ class LlmCall:
         self._lock = threading.Lock()
         self._sse_event = ""
         self._sse_data: list[str] = []
-        self._line = b""
+        # The partial line so far, as pieces: joined once its newline arrives,
+        # so a long line split over many chunks is not re-copied per chunk.
+        self._line: list[bytes] = []
+        self._line_size = 0
         self._too_big = False
         self.cost_header: float | None = None
         # The stream said it was done ([DONE], a finish reason): a close
         # after that is the SDK finishing up, not an abort.
         self._saw_end = False
+        # What made the call, captured now: the call may finish on another
+        # thread or after its request (a stream read later, or collected unread).
+        self.origin = _context.capture_origin()
 
     # ── response headers ──────────────────────────────────────────────
 
@@ -125,25 +133,31 @@ class LlmCall:
             logger.debug("apilens: LLM response parse failed", exc_info=True)
 
     def _feed_lines(self, chunk: bytes) -> None:
-        data = self._line + chunk
-        lines = data.split(b"\n")
-        self._line = lines.pop()
-        if len(self._line) > MAX_BODY_BYTES:
-            self._line = b""
-        for raw in lines:
-            line = raw.rstrip(b"\r").decode("utf-8", "replace")
-            if self._mode == "ndjson":
-                if line.strip():
-                    self._event("", line)
-                continue
-            if not line:
-                if self._sse_data:
-                    self._event(self._sse_event, "\n".join(self._sse_data))
-                self._sse_event, self._sse_data = "", []
-            elif line.startswith("data:"):
-                self._sse_data.append(line[5:].lstrip(" "))
-            elif line.startswith("event:"):
-                self._sse_event = line[6:].strip()
+        while chunk:
+            nl = chunk.find(b"\n")
+            if nl == -1:
+                if self._line_size + len(chunk) <= MAX_BODY_BYTES:
+                    self._line.append(chunk)
+                    self._line_size += len(chunk)
+                return
+            raw = b"".join(self._line) + chunk[:nl] if self._line else chunk[:nl]
+            self._line, self._line_size = [], 0
+            chunk = chunk[nl + 1 :]
+            self._line_done(raw.rstrip(b"\r").decode("utf-8", "replace"))
+
+    def _line_done(self, line: str) -> None:
+        if self._mode == "ndjson":
+            if line.strip():
+                self._event("", line)
+            return
+        if not line:
+            if self._sse_data:
+                self._event(self._sse_event, "\n".join(self._sse_data))
+            self._sse_event, self._sse_data = "", []
+        elif line.startswith("data:"):
+            self._sse_data.append(line[5:].lstrip(" "))
+        elif line.startswith("event:"):
+            self._sse_event = line[6:].strip()
 
     def _event(self, name: str, text: str) -> None:
         if text.strip() == "[DONE]":
@@ -175,12 +189,12 @@ class LlmCall:
         except Exception:
             logger.debug("apilens: LLM call record failed", exc_info=True)
             return
-        _context.dispatch(record)
+        _context.dispatch(record, self.origin)
 
     def _record(self, error: BaseException | None, reason: str) -> LlmCallRecord:
         u = self.usage
         body = b"".join(self._buf) if self._buf else b""
-        if self._mode != "json" and self._line.strip():
+        if self._mode != "json" and (self._line or self._sse_data):
             # A last NDJSON line or SSE event without its trailing newline.
             self._feed_lines(b"\n\n")
         if self.status_code >= 400:
@@ -195,7 +209,7 @@ class LlmCall:
             timestamp=self.started_wall,
             environment="",
             provider=self.target.provider,
-            request_model=self.request.model,
+            request_model=self.request.model or _default_model(self.target, u),
             response_model=u.response_model,
             operation=self.target.operation,
             trace_id=self.trace_id,
@@ -245,3 +259,13 @@ def _header(headers: Any, name: str) -> str:
     except Exception:
         return ""
 
+
+def _default_model(target: Target, usage: Usage) -> str:
+    """A model for a call that named none (ingest needs one): OpenAI's images
+    API defaults to dall-e-2; anything else, whose response named no model
+    either, is recorded as unknown (and stays unpriced)."""
+    if usage.response_model:
+        return ""
+    if target.api == _providers.OPENAI_IMAGES:
+        return "dall-e-2"
+    return "unknown"
