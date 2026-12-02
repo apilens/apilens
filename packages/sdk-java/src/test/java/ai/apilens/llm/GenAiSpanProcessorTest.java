@@ -14,9 +14,17 @@ import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Scope;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.sdk.trace.ReadableSpan;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -237,5 +245,195 @@ class GenAiSpanProcessorTest {
     ApiLensLlm.uninstrument();
     springAiChat("chatcmpl-off");
     assertTrue(client.wires().isEmpty());
+  }
+
+  private static LlmCallRecord httpCall(String traceId, String model, Instant start) {
+    LlmCallRecord r = new LlmCallRecord();
+    r.captureLayer = "http";
+    r.provider = "openai";
+    r.requestModel = model;
+    r.timestamp = start;
+    r.traceId = traceId;
+    return r;
+  }
+
+  private static Map<String, Object> embedSpan(String model) {
+    Map<String, Object> attrs = new HashMap<>();
+    attrs.put("gen_ai.operation.name", "embeddings");
+    attrs.put("gen_ai.system", "openai");
+    attrs.put("gen_ai.request.model", model);
+    attrs.put("gen_ai.usage.input_tokens", 8L);
+    return attrs;
+  }
+
+  /**
+   * Two requests at once, same model, same start millisecond, no response ids: request A's HTTP
+   * call skips only A's framework twin. Request B made no HTTP call, so its framework call is
+   * recorded (a JVM-wide memory of recent calls would wrongly drop it).
+   */
+  @Test
+  void concurrentRequestsOnlyDedupeTheirOwnCalls() throws Exception {
+    Instant start = Instant.parse("2026-12-02T10:00:00.123Z");
+    TraceContext a = TraceContext.begin("");
+    TraceContext b = TraceContext.begin("");
+    LlmContext.beginRequest(a);
+    LlmContext.beginRequest(b);
+    CountDownLatch httpDone = new CountDownLatch(1);
+    AtomicInteger recordedB = new AtomicInteger(-1);
+    AtomicInteger recordedA = new AtomicInteger(-1);
+    Thread ta = new Thread(() -> {
+      try (TraceContext.Scope ignored = a.makeCurrent()) {
+        LlmContext.dispatch(httpCall(a.traceId(), "text-embedding-3-small", start), null);
+        httpDone.countDown();
+        recordedA.set(GenAiCalls.record(embedSpan("text-embedding-3-small"), "embeddings", a.traceId(),
+            "00000000000000a1", start, 5, false, "") ? 1 : 0);
+      }
+    });
+    Thread tb = new Thread(() -> {
+      try (TraceContext.Scope ignored = b.makeCurrent()) {
+        httpDone.await(5, TimeUnit.SECONDS);
+        recordedB.set(GenAiCalls.record(embedSpan("text-embedding-3-small"), "embeddings", b.traceId(),
+            "00000000000000b1", start, 5, false, "") ? 1 : 0);
+      } catch (InterruptedException ex) {
+        Thread.currentThread().interrupt();
+      }
+    });
+    ta.start();
+    tb.start();
+    ta.join(5000);
+    tb.join(5000);
+    assertEquals(0, recordedA.get(), "request A's framework twin of its HTTP call is skipped");
+    assertEquals(1, recordedB.get(), "request B's own framework call is recorded");
+  }
+
+  /** A streamed call whose framework span ends after the response was sent is still a twin. */
+  @Test
+  void aTwinEndingAfterTheResponseIsStillSkipped() {
+    Instant start = Instant.parse("2026-12-02T10:00:01Z");
+    TraceContext trace = TraceContext.begin("");
+    LlmContext.beginRequest(trace);
+    try (TraceContext.Scope ignored = trace.makeCurrent()) {
+      LlmContext.dispatch(httpCall(trace.traceId(), "gpt-4o", start), null);
+    }
+    LlmContext.stampRequest(client, trace, "POST", "/chat", "orders-api", "staging", ApiLensConsumer.empty());
+    Map<String, Object> attrs = embedSpan("gpt-4o");
+    attrs.put("gen_ai.operation.name", "chat");
+    assertTrue(!GenAiCalls.record(attrs, "chat gpt-4o", trace.traceId(), "00000000000000c1", start.plusMillis(3), 900,
+        false, ""), "the span ending after the response is the HTTP call's twin");
+    // OTel never dedupes against OTel: parallel framework calls alike in another trace all count.
+    String other = "0af7651916cd43dd8448eb211c80319c";
+    for (int i = 0; i < 3; i++) {
+      assertTrue(GenAiCalls.record(attrs, "chat gpt-4o", other, "00000000000000d" + i, start.plusMillis(i), 900,
+          false, ""), "parallel framework call " + i);
+    }
+  }
+
+  /** A plain HTTP span is dropped without the processor reading its data or attributes. */
+  @Test
+  void aNonGenAiSpanIsSkippedWithoutReadingItsData() {
+    AtomicInteger reads = new AtomicInteger();
+    ReadableSpan span = (ReadableSpan) Proxy.newProxyInstance(getClass().getClassLoader(),
+        new Class<?>[] {ReadableSpan.class}, (proxy, method, args) -> {
+          switch (method.getName()) {
+            case "toSpanData":
+            case "getAttributes":
+              reads.incrementAndGet();
+              throw new IllegalStateException("must not be read");
+            case "getName":
+              return "GET /health";
+            case "getSpanContext":
+            case "getParentSpanContext":
+              return SpanContext.getInvalid();
+            case "getAttribute":
+              return null;
+            case "hashCode":
+              return 1;
+            case "equals":
+              return proxy == args[0];
+            default:
+              return null;
+          }
+        });
+    ApiLensGenAiSpanProcessor processor = new ApiLensGenAiSpanProcessor();
+    processor.onEnd(span);
+    assertEquals(0, reads.get());
+    assertTrue(client.wires().isEmpty());
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> usageOf(LlmCallRecord r, RecordingClient c) {
+    return (Map<String, Object>) r.toWire(c.config()).get("usage");
+  }
+
+  /**
+   * Legacy completion keys from Gemini are candidatesTokenCount, which excludes thoughts, so
+   * reasoning is not taken out of output again; current semconv totals include it and are.
+   */
+  @Test
+  void geminiLegacyOutputAlreadyExcludesReasoning() {
+    Map<String, Object> attrs = new HashMap<>();
+    attrs.put("llm.request.type", "chat");
+    attrs.put("gen_ai.system", "gcp.gemini");
+    attrs.put("gen_ai.request.model", "gemini-2.5-pro");
+    attrs.put("gen_ai.usage.prompt_tokens", 800L);
+    attrs.put("gen_ai.usage.completion_tokens", 500L);
+    attrs.put("gen_ai.usage.reasoning_tokens", 700L);
+    Map<String, Object> usage = usageOf(GenAiCalls.toRecord(attrs, "t", "s", Instant.now(), 1, false, ""), client);
+    assertEquals(500L, usage.get("output"));
+    assertEquals(700L, usage.get("reasoning"));
+    attrs.clear();
+    attrs.put("gen_ai.operation.name", "generate_content");
+    attrs.put("gen_ai.provider.name", "gcp.gemini");
+    attrs.put("gen_ai.request.model", "gemini-2.5-pro");
+    attrs.put("gen_ai.usage.output_tokens", 1200L);
+    attrs.put("gen_ai.usage.reasoning.output_tokens", 700L);
+    usage = usageOf(GenAiCalls.toRecord(attrs, "t", "s", Instant.now(), 1, false, ""), client);
+    assertEquals(500L, usage.get("output"), "semconv totals include reasoning for every provider");
+  }
+
+  /** AI SDK v5 google: inputTokens includes cached content, outputTokens excludes thoughts. */
+  @Test
+  void vercelGoogleSubtractsCacheButNotReasoning() {
+    Map<String, Object> attrs = new HashMap<>();
+    attrs.put("ai.operationId", "ai.generateText.doGenerate");
+    attrs.put("ai.model.provider", "google.generative-ai");
+    attrs.put("ai.model.id", "gemini-2.5-flash");
+    attrs.put("gen_ai.usage.input_tokens", 1000L);
+    attrs.put("ai.usage.cachedInputTokens", 600L);
+    attrs.put("gen_ai.usage.output_tokens", 90L);
+    attrs.put("ai.usage.reasoningTokens", 40L);
+    Map<String, Object> usage = usageOf(GenAiCalls.toRecord(attrs, "t", "s", Instant.now(), 1, false, ""), client);
+    assertEquals(400L, usage.get("input"));
+    assertEquals(90L, usage.get("output"));
+    assertEquals(40L, usage.get("reasoning"));
+  }
+
+  /** AI SDK v5's Anthropic inputTokens excludes cache reads and writes already. */
+  @Test
+  void vercelAnthropicInputAlreadyExcludesCache() {
+    Map<String, Object> attrs = new HashMap<>();
+    attrs.put("ai.operationId", "ai.generateText.doGenerate");
+    attrs.put("ai.model.provider", "anthropic.messages");
+    attrs.put("ai.model.id", "claude-sonnet-4-5");
+    attrs.put("gen_ai.usage.input_tokens", 300L); // mirrors ai.usage.inputTokens
+    attrs.put("ai.usage.inputTokens", 300L);
+    attrs.put("ai.usage.cachedInputTokens", 2000L);
+    attrs.put("ai.usage.outputTokens", 90L);
+    Map<String, Object> usage = usageOf(GenAiCalls.toRecord(attrs, "t", "s", Instant.now(), 1, false, ""), client);
+    assertEquals(300L, usage.get("input"));
+    assertEquals(2000L, usage.get("cache_read"));
+  }
+
+  /** Vercel embed spans report their tokens as ai.usage.tokens. */
+  @Test
+  void vercelEmbedReadsUsageTokens() {
+    Map<String, Object> attrs = new HashMap<>();
+    attrs.put("ai.operationId", "ai.embedMany.doEmbed");
+    attrs.put("ai.model.provider", "openai.embedding");
+    attrs.put("ai.model.id", "text-embedding-3-large");
+    attrs.put("ai.usage.tokens", 64L);
+    LlmCallRecord r = GenAiCalls.toRecord(attrs, "t", "s", Instant.now(), 1, false, "");
+    assertEquals("embeddings", r.operation);
+    assertEquals(64L, usageOf(r, client).get("input"));
   }
 }

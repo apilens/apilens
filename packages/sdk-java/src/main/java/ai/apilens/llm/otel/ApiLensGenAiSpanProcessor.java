@@ -12,8 +12,9 @@ import io.opentelemetry.sdk.trace.SpanProcessor;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -51,28 +52,54 @@ public final class ApiLensGenAiSpanProcessor implements SpanProcessor {
 
   private record Open(String parentId, String agent) {}
 
-  // spanId -> parent and agent name (agent spans only) of spans still open.
-  private final Map<String, Open> open = new LinkedHashMap<>(256, 0.75f, false) {
-    @Override
-    protected boolean removeEldestEntry(Map.Entry<String, Open> eldest) {
-      return size() > MAX_OPEN_SPANS;
-    }
-  };
+  /**
+   * The keys that mark a span of one of the GenAI conventions. A span with none of them is not a
+   * call, an agent or a tool, so it is left alone without copying its data.
+   */
+  private static final List<AttributeKey<String>> MARKERS = List.of(
+      AttributeKey.stringKey("gen_ai.operation.name"), AttributeKey.stringKey("gen_ai.system"),
+      AttributeKey.stringKey("gen_ai.provider.name"), AttributeKey.stringKey("openinference.span.kind"),
+      AttributeKey.stringKey("ai.operationId"), AttributeKey.stringKey("llm.request.type"),
+      AttributeKey.stringKey("traceloop.span.kind"), AttributeKey.stringKey("spring.ai.kind"),
+      AttributeKey.stringKey("gen_ai.agent.name"));
+
+  // spanId -> parent and agent name (agent spans only) of spans still open. Every open span is
+  // kept (cheaply: two ids) so the agent lookup climbs through plain spans in between.
+  private final ConcurrentHashMap<String, Open> open = new ConcurrentHashMap<>();
 
   @Override
   public void onStart(Context parentContext, ReadWriteSpan span) {
     try {
-      Map<String, Object> attrs = attributes(span.toSpanData());
-      String agent = GenAiCalls.role(attrs, span.getName()) == GenAiCalls.Role.AGENT
-          ? GenAiCalls.agentName(attrs, span.getName()) : "";
       SpanContext parent = span.getParentSpanContext();
       String parentId = parent != null && parent.isValid() ? parent.getSpanId() : "";
-      synchronized (open) {
-        open.put(span.getSpanContext().getSpanId(), new Open(parentId, agent));
+      String agent = "";
+      Map<String, Object> markers = markers(span);
+      if (markers != null && GenAiCalls.role(markers, span.getName()) == GenAiCalls.Role.AGENT) {
+        agent = GenAiCalls.agentName(markers, span.getName());
       }
+      if (open.size() >= MAX_OPEN_SPANS) {
+        // Spans that never end (leaked) must not grow it: start over, losing only agent names.
+        open.clear();
+      }
+      open.put(span.getSpanContext().getSpanId(), new Open(parentId, agent));
     } catch (RuntimeException ex) {
       LOGGER.log(Level.FINE, "apilens: GenAI span start skipped", ex);
     }
+  }
+
+  /** The marker attributes a span has, or null when it has none (not a GenAI span). */
+  private static Map<String, Object> markers(ReadableSpan span) {
+    Map<String, Object> out = null;
+    for (AttributeKey<String> key : MARKERS) {
+      String value = span.getAttribute(key);
+      if (value != null) {
+        if (out == null) {
+          out = new HashMap<>();
+        }
+        out.put(key.getKey(), value);
+      }
+    }
+    return out;
   }
 
   @Override
@@ -83,13 +110,15 @@ public final class ApiLensGenAiSpanProcessor implements SpanProcessor {
   @Override
   public void onEnd(ReadableSpan span) {
     try {
-      SpanData data = span.toSpanData();
-      String spanId = data.getSpanId();
-      String ancestor;
-      synchronized (open) {
-        ancestor = ancestorAgent(data.getParentSpanId());
+      SpanContext ctx = span.getSpanContext();
+      String spanId = ctx == null ? "" : ctx.getSpanId();
+      if (markers(span) == null) {
         open.remove(spanId);
+        return;
       }
+      SpanData data = span.toSpanData();
+      String ancestor = ancestorAgent(data.getParentSpanId());
+      open.remove(spanId);
       Map<String, Object> attrs = attributes(data);
       long start = data.getStartEpochNanos();
       long end = data.getEndEpochNanos();
@@ -108,13 +137,11 @@ public final class ApiLensGenAiSpanProcessor implements SpanProcessor {
 
   @Override
   public CompletableResultCode shutdown() {
-    synchronized (open) {
-      open.clear();
-    }
+    open.clear();
     return CompletableResultCode.ofSuccess();
   }
 
-  /** The nearest open agent span at or above {@code spanId}; caller holds {@code open}. */
+  /** The nearest open agent span at or above {@code spanId}. */
   private String ancestorAgent(String spanId) {
     String id = spanId;
     for (int depth = 0; depth < MAX_DEPTH && id != null && !id.isEmpty(); depth++) {

@@ -134,8 +134,9 @@ describe("ApiLensGenAiSpanProcessor", () => {
       tool_calls: ["weather"],
       streaming: false,
     });
+    // The AI SDK's anthropic inputTokens already excludes cache reads.
     expect(calls[0].usage).toMatchObject({
-      input: 500,
+      input: 900,
       cache_read: 400,
       output: 380,
       reasoning: 120,
@@ -333,5 +334,228 @@ describe("ApiLensGenAiSpanProcessor", () => {
     expect(() => processor.onEnd(hostile)).not.toThrow();
     expect(() => processor.onEnd(undefined as unknown as GenAiReadableSpan)).not.toThrow();
     expect(calls).toHaveLength(0);
+  });
+
+  // Review item 7: the cross-layer dedupe outlives the request stamp, works
+  // outside a request and in both orders, and never merges OTel with OTel.
+  function clientCall(
+    trace: string,
+    responseId: string,
+    model: string,
+    startMs = 1_764_000_000_000,
+  ): ApiLensLlmCallRecord {
+    return {
+      timestamp: new Date(startMs).toISOString(),
+      environment: "",
+      project_slug: "",
+      app_id: "",
+      trace_id: trace,
+      span_id: "",
+      response_id: responseId,
+      attribution: "",
+      method: "",
+      path: "",
+      consumer_id: "",
+      consumer_name: "",
+      consumer_group: "",
+      job_name: "",
+      provider: "anthropic",
+      request_model: model,
+      response_model: model,
+      operation: "chat",
+      service_tier: "",
+      usage: {
+        input: 10,
+        cache_read: 0,
+        cache_write_5m: 0,
+        cache_write_1h: 0,
+        output: 5,
+        reasoning: 0,
+        audio_in: 0,
+        audio_out: 0,
+        image_in: 0,
+      },
+      units: 0,
+      unit_kind: "",
+      provider_cost_usd: null,
+      status: "ok",
+      error_type: "",
+      finish_reason: "stop",
+      attempt: 1,
+      streaming: true,
+      usage_estimated: false,
+      after_response: false,
+      duration_ms: 900,
+      ttft_ms: null,
+      agent_name: "",
+      conversation_id: "",
+      tool_calls: [],
+      capture_layer: "client",
+      sdk: "",
+      release: "",
+      commit: "",
+    };
+  }
+
+  function tracedSpan(
+    trace: string,
+    spanId: string,
+    attributes: GenAiReadableSpan["attributes"],
+    startTime: [number, number] = START,
+  ): GenAiReadableSpan {
+    return span(spanId, attributes, { startTime, spanContext: () => ({ traceId: trace, spanId }) });
+  }
+
+  const doStream = (responseId: string): GenAiReadableSpan["attributes"] => ({
+    "ai.operationId": "ai.streamText.doStream",
+    "ai.model.provider": "anthropic.messages",
+    "ai.model.id": "claude-sonnet-4-5",
+    ...(responseId ? { "ai.response.id": responseId } : {}),
+    "ai.usage.inputTokens": 10,
+    "ai.usage.outputTokens": 5,
+  });
+
+  it("dedupes a streamText span that ends after the response was stamped", () => {
+    const trace = "a0000000000000000000000000000001";
+    const scope = beginRequestScope(trace, currentRecorder());
+    runWithScope(scope, () =>
+      dispatch(clientCall(trace, "msg-late", "claude-sonnet-4-5"), captureOrigin()),
+    );
+    stamp(scope);
+    // The stream is read to its end after the handler returned: its span ends now.
+    runWithScope(scope, () => {
+      processor.onEnd(tracedSpan(trace, "00f067aa0ba90301", doStream("msg-late")));
+      // And a no-id twin of the same call, 10 ms apart.
+      processor.onEnd(
+        tracedSpan(trace, "00f067aa0ba90302", doStream(""), [1_764_000_000, 10_000_000]),
+      );
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].capture_layer).toBe("client");
+  });
+
+  it("dedupes when the span ends before the client records the call", () => {
+    const trace = "a0000000000000000000000000000002";
+    const scope = beginRequestScope(trace, currentRecorder());
+    runWithScope(scope, () => {
+      processor.onEnd(tracedSpan(trace, "00f067aa0ba90303", doStream("msg-first")));
+      dispatch(clientCall(trace, "msg-first", "claude-sonnet-4-5"), captureOrigin());
+    });
+    stamp(scope);
+    expect(calls).toHaveLength(1);
+    // The client's own record (provider usage, in-process timing) is the one kept.
+    expect(calls[0].capture_layer).toBe("client");
+  });
+
+  it("dedupes outside any request, in both orders", () => {
+    const trace = "a0000000000000000000000000000003";
+    dispatch(clientCall(trace, "msg-out", "claude-sonnet-4-5"), captureOrigin());
+    processor.onEnd(tracedSpan(trace, "00f067aa0ba90304", doStream("msg-out")));
+    const trace2 = "a0000000000000000000000000000004";
+    processor.onEnd(tracedSpan(trace2, "00f067aa0ba90305", doStream("")));
+    dispatch(clientCall(trace2, "", "claude-sonnet-4-5"), captureOrigin());
+    expect(calls).toHaveLength(2);
+    expect(calls.map((c) => c.attribution)).toEqual(["none", "none"]);
+  });
+
+  it("keeps parallel OTel calls of one model apart (no OTel-to-OTel fallback)", () => {
+    const trace = "a0000000000000000000000000000005";
+    const scope = beginRequestScope(trace, currentRecorder());
+    runWithScope(scope, () => {
+      for (let i = 0; i < 3; i++) {
+        processor.onEnd(
+          tracedSpan(
+            trace,
+            `00f067aa0ba9031${i}`,
+            {
+              "ai.operationId": "ai.embed.doEmbed",
+              "ai.model.provider": "openai.embedding",
+              "ai.model.id": "text-embedding-3-small",
+              "ai.usage.tokens": 8,
+            },
+            [1_764_000_000, i * 5_000_000],
+          ),
+        );
+      }
+    });
+    stamp(scope);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("does not take thoughts out of Gemini legacy completion tokens (candidates only)", () => {
+    processor.onEnd(
+      span("00f067aa0ba90320", {
+        "llm.request.type": "chat",
+        "gen_ai.system": "gcp.gemini",
+        "gen_ai.request.model": "gemini-2.5-pro",
+        "gen_ai.usage.prompt_tokens": 800,
+        "gen_ai.usage.completion_tokens": 500,
+        "gen_ai.usage.reasoning_tokens": 700,
+      }),
+    );
+    expect(calls[0].usage).toMatchObject({ input: 800, output: 500, reasoning: 700 });
+  });
+
+  it("takes reasoning out of Gemini semconv output (semconv totals include it)", () => {
+    processor.onEnd(
+      span("00f067aa0ba90323", {
+        "gen_ai.operation.name": "generate_content",
+        "gen_ai.provider.name": "gcp.gemini",
+        "gen_ai.request.model": "gemini-2.5-pro",
+        "gen_ai.usage.input_tokens": 800,
+        "gen_ai.usage.output_tokens": 1200,
+        "gen_ai.usage.reasoning.output_tokens": 700,
+      }),
+    );
+    expect(calls[0].usage).toMatchObject({ input: 800, output: 500, reasoning: 700 });
+  });
+
+  it("applies the AI SDK google provider rules: cache in input, thoughts not in output", () => {
+    processor.onEnd(
+      span("00f067aa0ba90324", {
+        "ai.operationId": "ai.generateText.doGenerate",
+        "ai.model.provider": "google.generative-ai",
+        "ai.model.id": "gemini-2.5-flash",
+        "gen_ai.system": "google.generative-ai",
+        "ai.usage.inputTokens": 1500,
+        "ai.usage.cachedInputTokens": 1000,
+        "ai.usage.outputTokens": 200,
+        "ai.usage.reasoningTokens": 300,
+      }),
+    );
+    expect(calls[0]).toMatchObject({ provider: "gemini" });
+    expect(calls[0].usage).toMatchObject({
+      input: 500,
+      cache_read: 1000,
+      output: 200,
+      reasoning: 300,
+    });
+  });
+
+  it("does not take cache out of Anthropic input on Vercel spans (inputTokens excludes it)", () => {
+    processor.onEnd(
+      span("00f067aa0ba90321", {
+        "ai.operationId": "ai.generateText.doGenerate",
+        "ai.model.provider": "anthropic.messages",
+        "ai.model.id": "claude-sonnet-4-5",
+        "ai.usage.inputTokens": 300,
+        "ai.usage.cachedInputTokens": 2000,
+        "ai.usage.outputTokens": 40,
+      }),
+    );
+    expect(calls[0].usage).toMatchObject({ input: 300, cache_read: 2000, output: 40 });
+  });
+
+  it("reads Vercel embedding usage from ai.usage.tokens", () => {
+    processor.onEnd(
+      span("00f067aa0ba90322", {
+        "ai.operationId": "ai.embedMany.doEmbed",
+        "ai.model.provider": "openai.embedding",
+        "ai.model.id": "text-embedding-3-large",
+        "ai.usage.tokens": 64,
+      }),
+    );
+    expect(calls[0]).toMatchObject({ operation: "embeddings" });
+    expect(calls[0].usage.input).toBe(64);
   });
 });

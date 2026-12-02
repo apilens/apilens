@@ -18,7 +18,7 @@ import {
   hasAsyncContext,
   SyncContextStore,
 } from "../runtime.js";
-import type { LlmScope } from "./context.js";
+import type { LlmScope, RecentCalls } from "./context.js";
 
 /** Where finished calls go, and the per-client options that shape a call. */
 export type Recorder = {
@@ -49,6 +49,8 @@ export type LlmRegistry = {
   /** False while `store` is the synchronous fallback (no `AsyncLocalStorage` reachable yet). */
   storeAsync: boolean;
   httpInstalled: boolean;
+  /** Trace id -> calls dispatched lately, for the cross-layer dedupe (see `context.ts`). */
+  recent?: Map<string, RecentCalls>;
   /** Set on a copy's private registry when the shared one has another version. */
   incompatible?: boolean;
 };

@@ -288,6 +288,8 @@ public final class LlmContext {
     Stamp stamp;
     String conversation = "";
     String agent = "";
+    // Calls the client or HTTP layer captured in this request, for the OTel bridge's dedupe.
+    final List<Seen> seen = new ArrayList<>();
     // When the request was captured or ended (0: still open).
     volatile long endedNanos;
 
@@ -383,43 +385,119 @@ public final class LlmContext {
 
   // ---- cross-layer dedupe (spec A16) ------------------------------------------
 
-  /** A call captured by the client or HTTP layer, remembered so the OTel bridge skips its framework span. */
-  record Recent(String responseId, String requestModel, String responseModel, long startMillis) {}
+  /** A call the client or HTTP layer captured, remembered so the OTel bridge skips its framework span. */
+  record Seen(String responseId, String requestModel, String responseModel, long startMillis) {}
 
-  /** Calls remembered for {@link #seenRecently}; the OTel span of a call ends right after it. */
-  static final int RECENT_MAX = 512;
   /** Start times closer than this, with the same model and no response id to tell them apart, are one call. */
   static final long SAME_CALL_MILLIS = 50;
-  private static final java.util.ArrayDeque<Recent> RECENT = new java.util.ArrayDeque<>();
+  /** How long a captured call is remembered after its request: a streamed span can end after the response. */
+  static final long SEEN_TTL_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(2);
+  /** Bounds of the memory outside requests: traces, calls per trace, response ids. */
+  static final int SEEN_MAX_TRACES = 10_000;
+  static final int SEEN_MAX_PER_TRACE = 1_000;
+  static final int SEEN_MAX_IDS = 50_000;
 
-  private static void remember(LlmCallRecord record) {
-    Recent recent = new Recent(record.responseId, record.requestModel, record.responseModel,
+  /** One trace's captured calls; guarded by its own monitor. */
+  static final class TraceSeen {
+    final List<Seen> calls = new ArrayList<>();
+    volatile long touchedNanos = System.nanoTime();
+  }
+
+  // trace id -> calls the client or HTTP layer captured in it; outlives the request's stamping.
+  private static final java.util.concurrent.ConcurrentHashMap<String, TraceSeen> SEEN_BY_TRACE =
+      new java.util.concurrent.ConcurrentHashMap<>();
+  // provider response id -> when it was captured: ids are unique, so they dedupe across traces.
+  private static final java.util.concurrent.ConcurrentHashMap<String, Long> SEEN_IDS =
+      new java.util.concurrent.ConcurrentHashMap<>();
+
+  private static void remember(LlmCallRecord record, TraceContext requestTrace) {
+    Seen seen = new Seen(record.responseId, record.requestModel, record.responseModel,
         record.timestamp.toEpochMilli());
-    synchronized (RECENT) {
-      if (RECENT.size() >= RECENT_MAX) {
-        RECENT.removeFirst();
+    long now = System.nanoTime();
+    if (!seen.responseId().isEmpty()) {
+      if (SEEN_IDS.size() >= SEEN_MAX_IDS) {
+        SEEN_IDS.values().removeIf(at -> now - at > SEEN_TTL_NANOS);
+        if (SEEN_IDS.size() >= SEEN_MAX_IDS) {
+          SEEN_IDS.clear();
+        }
       }
-      RECENT.addLast(recent);
+      SEEN_IDS.put(seen.responseId(), now);
+    }
+    // Held by the request while it lives (never evicted under a long span), and per trace for a
+    // span ending after the request was stamped.
+    if (requestTrace != null && requestTrace.llmState() instanceof State state) {
+      synchronized (state) {
+        if (state.seen.size() < SEEN_MAX_PER_TRACE) {
+          state.seen.add(seen);
+        }
+      }
+    }
+    for (String traceId : new String[] {record.traceId, requestTrace == null ? "" : requestTrace.traceId()}) {
+      if (traceId == null || traceId.isEmpty()) {
+        continue;
+      }
+      if (SEEN_BY_TRACE.size() >= SEEN_MAX_TRACES && !SEEN_BY_TRACE.containsKey(traceId)) {
+        SEEN_BY_TRACE.values().removeIf(t -> now - t.touchedNanos > SEEN_TTL_NANOS);
+        if (SEEN_BY_TRACE.size() >= SEEN_MAX_TRACES) {
+          continue; // full of live traces: the ingest dedupe is the backstop
+        }
+      }
+      TraceSeen t = SEEN_BY_TRACE.computeIfAbsent(traceId, k -> new TraceSeen());
+      synchronized (t) {
+        if (t.calls.size() < SEEN_MAX_PER_TRACE) {
+          t.calls.add(seen);
+        }
+        t.touchedNanos = now;
+      }
+      if (traceId.equals(record.traceId)) {
+        break; // the same trace twice
+      }
     }
   }
 
   /**
-   * True when the client or HTTP layer already captured this call: the same response id, or (when
-   * either has none) the same model started within {@link #SAME_CALL_MILLIS}.
+   * True when the client or HTTP layer already captured the call a framework span describes: the
+   * same response id, or (when either has none) the same model started within {@link
+   * #SAME_CALL_MILLIS} in the same request or trace. Framework calls are never remembered, so two
+   * framework calls never dedupe each other.
    */
-  static boolean seenRecently(String responseId, String requestModel, String responseModel, long startMillis) {
-    synchronized (RECENT) {
-      for (Recent r : RECENT) {
-        if (!responseId.isEmpty() && !r.responseId().isEmpty()) {
-          if (responseId.equals(r.responseId())) {
-            return true;
-          }
-          continue;
-        }
-        if (Math.abs(r.startMillis() - startMillis) <= SAME_CALL_MILLIS
-            && sameModel(requestModel, responseModel, r.requestModel(), r.responseModel())) {
+  static boolean capturedElsewhere(LlmCallRecord record) {
+    long now = System.nanoTime();
+    if (!record.responseId.isEmpty()) {
+      Long at = SEEN_IDS.get(record.responseId);
+      if (at != null && now - at <= SEEN_TTL_NANOS) {
+        return true;
+      }
+    }
+    TraceContext requestTrace = requestTrace(null);
+    if (requestTrace != null && requestTrace.llmState() instanceof State state) {
+      synchronized (state) {
+        if (matches(state.seen, record)) {
           return true;
         }
+      }
+    }
+    TraceSeen t = record.traceId.isEmpty() ? null : SEEN_BY_TRACE.get(record.traceId);
+    if (t != null && now - t.touchedNanos <= SEEN_TTL_NANOS) {
+      synchronized (t) {
+        return matches(t.calls, record);
+      }
+    }
+    return false;
+  }
+
+  private static boolean matches(List<Seen> seen, LlmCallRecord record) {
+    long start = record.timestamp.toEpochMilli();
+    for (Seen s : seen) {
+      if (!record.responseId.isEmpty() && !s.responseId().isEmpty()) {
+        if (record.responseId.equals(s.responseId())) {
+          return true;
+        }
+        continue;
+      }
+      if (Math.abs(s.startMillis() - start) <= SAME_CALL_MILLIS
+          && sameModel(record.requestModel, record.responseModel, s.requestModel(), s.responseModel())) {
+        return true;
       }
     }
     return false;
@@ -427,9 +505,8 @@ public final class LlmContext {
 
   /** Forgets the remembered calls (tests). */
   static void clearRecent() {
-    synchronized (RECENT) {
-      RECENT.clear();
-    }
+    SEEN_BY_TRACE.clear();
+    SEEN_IDS.clear();
   }
 
   private static boolean sameModel(String req, String resp, String otherReq, String otherResp) {
@@ -447,10 +524,10 @@ public final class LlmContext {
     if (rec == null) {
       return;
     }
-    if (!"otel".equals(record.captureLayer)) {
-      remember(record);
-    }
     Origin o = origin == null ? captureOrigin(null) : origin;
+    if (!"otel".equals(record.captureLayer)) {
+      remember(record, o.trace());
+    }
     if (record.conversationId.isEmpty()) {
       record.conversationId = o.conversation();
     }

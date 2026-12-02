@@ -18,8 +18,8 @@
  * Agent, chain, workflow and tool spans are structure, not calls: only leaf
  * generation spans carry tokens, so usage rolled up onto an agent span is
  * never counted twice. Agent names are kept on the calls under them. A call
- * the `fetch` hook already captured (same response id, or the same model
- * started within 50 ms) is skipped. The mapping is the one ingest applies to
+ * the client patch or `fetch` hook also captured is sent once, in either
+ * order and even after the request was recorded (see `dispatch`). The mapping is the one ingest applies to
  * OTLP spans (`internal/ingest/genai.go`).
  *
  * `@opentelemetry/*` is not a dependency: the processor is typed
@@ -55,7 +55,6 @@ export type GenAiReadableSpan = {
 const STATUS_ERROR = 2;
 /** Agent span ids remembered for their children (bounded). */
 const MAX_AGENT_SPANS = 1000;
-const DEDUPE_WINDOW_MS = 50;
 
 const GENERATION_OPS: Record<string, string> = {
   chat: "chat",
@@ -260,9 +259,13 @@ export function genAiProvider(a: Attrs): string {
     "llm.system",
   ]).toLowerCase();
   if (!p) {
-    const vercel = text(a["ai.model.provider"]).toLowerCase();
-    p = PROVIDERS[vercel] ?? vercel.split(".")[0] ?? "";
+    p = text(a["ai.model.provider"]).toLowerCase();
   }
+  if (PROVIDERS[p]) {
+    return PROVIDERS[p];
+  }
+  // Vercel names the provider API: "openai.chat", "anthropic.messages".
+  p = p.split(".")[0] ?? "";
   return PROVIDERS[p] ?? (p || "unknown");
 }
 
@@ -327,6 +330,38 @@ function hrMs(t: HrTime | undefined): number {
   return (Number(t[0]) || 0) * 1000 + (Number(t[1]) || 0) / 1e6;
 }
 
+const LEGACY_OUTPUT_KEYS = new Set([
+  "gen_ai.usage.completion_tokens",
+  "llm.usage.completion_tokens",
+]);
+
+/**
+ * Whether a span's input total includes its cache reads and writes and its
+ * output total its reasoning tokens, so the buckets are taken apart without
+ * overlap (the same rules as ingest, `internal/ingest/genai.go`):
+ * - Vercel AI SDK spans (`ai.operationId`; their gen_ai.usage.* mirror
+ *   ai.usage.*): the anthropic provider's inputTokens is Anthropic's
+ *   input_tokens, which excludes cache reads and writes; the google provider's
+ *   inputTokens is promptTokenCount (includes cachedContentTokenCount) and its
+ *   outputTokens is candidatesTokenCount (excludes thoughtsTokenCount). Others
+ *   (OpenAI) include both.
+ * - OTel GenAI semconv totals include their details, for every provider.
+ * - Legacy completion keys (gen_ai.usage.completion_tokens, llm.usage.*) of
+ *   gemini/vertex_ai are candidates only, without thoughts.
+ */
+function totalsInclude(
+  a: Attrs,
+  provider: string,
+  vercelOp: string,
+): { cacheInInput: boolean; reasoningInOutput: boolean } {
+  const gemini = provider === "gemini" || provider === "vertex_ai";
+  if (vercelOp) {
+    return { cacheInInput: provider !== "anthropic", reasoningInOutput: !gemini };
+  }
+  const outKey = TOKENS.out.find((k) => count(a, [k]) !== undefined) ?? "";
+  return { cacheInInput: true, reasoningInOutput: !(gemini && LEGACY_OUTPUT_KEYS.has(outKey)) };
+}
+
 /**
  * The LLM call a generation span describes, before attribution; undefined
  * for any other span.
@@ -337,16 +372,26 @@ export function genAiCallRecord(span: GenAiReadableSpan): ApiLensLlmCallRecord |
   if (role !== "generation") {
     return undefined;
   }
-  const inTotal = count(a, TOKENS.in) ?? 0;
+  const vercelOp = text(a["ai.operationId"]);
+  const provider = genAiProvider(a);
+  let inTotal = count(a, TOKENS.in) ?? 0;
+  if (
+    operation === "embeddings" &&
+    VERCEL_GENERATIONS[vercelOp] &&
+    count(a, TOKENS.in) === undefined
+  ) {
+    // Vercel embed/embedMany report their usage as ai.usage.tokens.
+    inTotal = count(a, ["ai.usage.tokens"]) ?? 0;
+  }
   const outTotal = count(a, TOKENS.out) ?? 0;
   const cacheRead = count(a, TOKENS.cacheRead) ?? 0;
   const cacheWrite = count(a, TOKENS.cacheWrite) ?? 0;
   const reasoning = count(a, TOKENS.reasoning) ?? 0;
   const audioIn = count(a, TOKENS.audioIn) ?? 0;
   const audioOut = count(a, TOKENS.audioOut) ?? 0;
+  const { cacheInInput, reasoningInOutput } = totalsInclude(a, provider, vercelOp);
   const ctx = span.spanContext?.() ?? {};
   const failed = span.status?.code === STATUS_ERROR;
-  const vercelOp = text(a["ai.operationId"]);
   const ttft = Number(a["ai.response.msToFirstChunk"]);
   const streaming =
     vercelOp.endsWith("doStream") ||
@@ -367,7 +412,7 @@ export function genAiCallRecord(span: GenAiReadableSpan): ApiLensLlmCallRecord |
     consumer_name: "",
     consumer_group: "",
     job_name: "",
-    provider: genAiProvider(a),
+    provider,
     request_model: first(a, [
       "gen_ai.request.model",
       "llm.request.model",
@@ -383,11 +428,11 @@ export function genAiCallRecord(span: GenAiReadableSpan): ApiLensLlmCallRecord |
     operation,
     service_tier: "",
     usage: {
-      input: Math.max(inTotal - cacheRead - cacheWrite - audioIn, 0),
+      input: Math.max(inTotal - (cacheInInput ? cacheRead + cacheWrite : 0) - audioIn, 0),
       cache_read: cacheRead,
       cache_write_5m: cacheWrite,
       cache_write_1h: 0,
-      output: Math.max(outTotal - reasoning - audioOut, 0),
+      output: Math.max(outTotal - (reasoningInOutput ? reasoning : 0) - audioOut, 0),
       reasoning,
       audio_in: audioIn,
       audio_out: audioOut,
@@ -413,19 +458,6 @@ export function genAiCallRecord(span: GenAiReadableSpan): ApiLensLlmCallRecord |
     release: "",
     commit: "",
   };
-}
-
-/** Same call already held for the request (the `fetch` hook read it first). */
-function alreadyHeld(held: ApiLensLlmCallRecord[], rec: ApiLensLlmCallRecord): boolean {
-  const start = Date.parse(rec.timestamp);
-  const models = new Set([rec.request_model, rec.response_model].filter(Boolean));
-  return held.some((h) => {
-    if (rec.response_id && h.response_id) {
-      return rec.response_id === h.response_id;
-    }
-    const near = Math.abs(Date.parse(h.timestamp) - start) <= DEDUPE_WINDOW_MS;
-    return near && (models.has(h.request_model) || models.has(h.response_model));
-  });
 }
 
 /**
@@ -493,19 +525,8 @@ export class ApiLensGenAiSpanProcessor {
     if (!record.agent_name) {
       record.agent_name = this.nearestAgent(parent);
     }
-    const origin = captureOrigin();
-    const request = origin.request;
-    if (
-      request &&
-      !request.stamp &&
-      alreadyHeld(
-        request.held.map(([r]) => r),
-        record,
-      )
-    ) {
-      return;
-    }
-    dispatch(record, origin);
+    // `dispatch` drops it when the client patch or `fetch` hook saw the same call.
+    dispatch(record, captureOrigin());
   }
 
   /** Children end before their parents, so an agent ancestor is usually not seen yet. */

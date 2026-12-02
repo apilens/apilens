@@ -43,6 +43,11 @@ public final class GenAiCalls {
   private static final Pattern OPENINFERENCE_TOOL_CALL =
       Pattern.compile("^llm\\.output_messages\\.(\\d+)\\.message\\.tool_calls\\.(\\d+)\\.tool_call\\.function\\.name$");
   private static final int MAX_LABEL = 128;
+  private static final String[] OUTPUT_KEYS = {"gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens",
+      "llm.usage.completion_tokens", "llm.token_count.completion", "ai.usage.outputTokens",
+      "ai.usage.completionTokens"};
+  private static final Set<String> LEGACY_OUTPUT_KEYS =
+      Set.of("gen_ai.usage.completion_tokens", "llm.usage.completion_tokens");
 
   /** The role of a span with {@code attrs} (values as OTel gives them: strings, numbers, lists) and {@code name}. */
   public static Role role(Map<String, ?> attrs, String name) {
@@ -99,8 +104,7 @@ public final class GenAiCalls {
       return false;
     }
     LlmCallRecord record = toRecord(attrs, traceId, spanId, start, durationMs, error, ancestorAgent);
-    if (LlmContext.seenRecently(record.responseId, record.requestModel, record.responseModel,
-        record.timestamp.toEpochMilli())) {
+    if (LlmContext.capturedElsewhere(record)) {
       return false;
     }
     LlmContext.dispatch(record, null);
@@ -142,9 +146,11 @@ public final class GenAiCalls {
     }
     long in = tokens(attrs, "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens", "llm.usage.prompt_tokens",
         "llm.token_count.prompt", "ai.usage.inputTokens", "ai.usage.promptTokens");
-    long out = tokens(attrs, "gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens",
-        "llm.usage.completion_tokens", "llm.token_count.completion", "ai.usage.outputTokens",
-        "ai.usage.completionTokens");
+    String outKey = firstKey(attrs, OUTPUT_KEYS);
+    long out = tokens(attrs, OUTPUT_KEYS);
+    if (in == 0 && VERCEL_EMBED_OPS.contains(vercel)) {
+      in = tokens(attrs, "ai.usage.tokens"); // Vercel embed spans report one count
+    }
     long cacheRead = tokens(attrs, "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_read_input_tokens",
         "llm.token_count.prompt_details.cache_read", "ai.usage.cachedInputTokens");
     long cacheWrite = tokens(attrs, "gen_ai.usage.cache_creation.input_tokens",
@@ -158,8 +164,19 @@ public final class GenAiCalls {
     r.reasoning = reasoning;
     r.audioIn = audioIn;
     r.audioOut = audioOut;
-    r.input = Math.max(0, in - cacheRead - cacheWrite - audioIn);
-    r.output = Math.max(0, out - reasoning - audioOut);
+    // Which totals include their details depends on who reported them (spec D5):
+    // - OTel gen_ai semconv: input and output include cache and reasoning, for every provider.
+    // - Vercel AI SDK spans (whichever key: its gen_ai.usage.* mirror ai.usage.*): the AI SDK v5
+    //   anthropic provider's inputTokens is usage.input_tokens, which excludes cache reads and
+    //   writes; the google provider's outputTokens is candidatesTokenCount, which excludes thoughts
+    //   (its inputTokens, promptTokenCount, includes cached content).
+    // - Legacy completion keys from Gemini are candidatesTokenCount too.
+    boolean isVercel = !vercel.isEmpty();
+    boolean gemini = r.provider.equals("gemini") || r.provider.equals("vertex_ai");
+    boolean cacheInInput = !(isVercel && r.provider.equals("anthropic"));
+    boolean reasoningInOutput = isVercel ? !gemini : !(gemini && LEGACY_OUTPUT_KEYS.contains(outKey));
+    r.input = Math.max(0, in - (cacheInInput ? cacheRead + cacheWrite : 0) - audioIn);
+    r.output = Math.max(0, out - (reasoningInOutput ? reasoning : 0) - audioOut);
     r.toolCalls = toolCalls(attrs);
     return r;
   }
@@ -308,6 +325,15 @@ public final class GenAiCalls {
       }
     }
     return 0;
+  }
+
+  private static String firstKey(Map<String, ?> attrs, String... keys) {
+    for (String key : keys) {
+      if (number(attrs, key) != null) {
+        return key;
+      }
+    }
+    return "";
   }
 
   private static Double number(Map<String, ?> attrs, String key) {

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
 
 import type { ApiLensClient } from "../src/client.js";
-import { clearRecorder, setRecorder } from "../src/llm/context.js";
+import { clearRecentLlmCalls, clearRecorder, setRecorder } from "../src/llm/context.js";
 import { configureLlm, resetLlmSettings } from "../src/llm/settings.js";
 import type { ApiLensLlmCallRecord } from "../src/types.js";
 
@@ -161,6 +161,7 @@ export function useStub(
 ): ApiLensLlmCallRecord[] {
   const { client, calls } = stubClient();
   resetLlmSettings();
+  clearRecentLlmCalls();
   setRecorder(client, "svc", "test", injectStreamUsage);
   configureLlm({ enabled: true, hosts });
   return calls;
@@ -168,6 +169,7 @@ export function useStub(
 
 export function resetLlm(): void {
   resetLlmSettings();
+  clearRecentLlmCalls();
   clearRecorder();
 }
 
