@@ -199,6 +199,7 @@ describe("retention and usage", () => {
       ["llm_rollups_1m", 30, true],
       ["llm_rollups_1h", 400, true],
       ["llm_consumer_rollups_1h", 400, true],
+      ["llm_calls_pending", 7, false],
       ["instance_rollups_1m", 30, false],
       ["deploys", 400, false],
     ]);

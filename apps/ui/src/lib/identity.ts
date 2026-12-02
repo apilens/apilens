@@ -1889,6 +1889,40 @@ export interface AiModels {
   more: number;
 }
 
+/** An agent of `GET /ai/tools-agents`: its runs, the model calls made in them (as AiSpend: `calls` is model calls) and the tools they ran. */
+export type AiAgentRow = AiSpend & {
+  name: string;
+  /** Agent spans, or traces with its model calls when the framework sent no agent span. */
+  runs: number;
+  /** Agent spans that ended in error. */
+  failed_runs: number;
+  /** Tool spans under the agent. */
+  tool_calls: number;
+  /** Its model calls that failed. */
+  failed_calls: number;
+};
+
+/** A tool of `GET /ai/tools-agents`, from the tool spans frameworks send. */
+export interface AiToolRow {
+  name: string;
+  calls: number;
+  failures: number;
+  /** Milliseconds; null without durations. */
+  p50_ms: number | null;
+  p95_ms: number | null;
+  /** Up to five agents that ran it. */
+  agents: string[];
+}
+
+/** `GET /ai/tools-agents`: the agents and tools in the window (at most 200 each), by spend and calls. */
+export interface AiToolsAgents {
+  range: string;
+  from: string;
+  to: string;
+  agents: AiAgentRow[];
+  tools: AiToolRow[];
+}
+
 /** `GET /ai/overview`: what the window's LLM calls cost, and the models, endpoints and consumers that spent it (ADR 0011). */
 export interface AiOverview {
   range: string;
@@ -1908,6 +1942,8 @@ export interface AiOverview {
   consumers: (AiSpend & { consumer_id: string; consumer_name: string })[];
   /** Models the price catalog cannot price, most calls first; their calls are in no cost. */
   unpriced: { provider: string; model: string; calls: number }[];
+  /** Calls frameworks reported as spans that are still being linked to their request; in no total yet. */
+  pending: number;
 }
 
 export type ConsumerSortKey = "requests" | "errors" | "last_seen";
@@ -2380,6 +2416,7 @@ export type RetentionSignalKey =
   | "llm_rollups_1m"
   | "llm_rollups_1h"
   | "llm_consumer_rollups_1h"
+  | "llm_calls_pending"
   | "instance_rollups_1m"
   | "deploys"
   | "bodies";
@@ -3334,6 +3371,8 @@ export function createClient(config: ClientConfig) {
       request<AiSession>("GET", `/ai/sessions/${seg(key)}`, { ...o, query: { project: projectSlug, ...q } }),
     aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
+    aiToolsAgents: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
+      request<AiToolsAgents>("GET", "/ai/tools-agents", { ...o, query: { project: projectSlug, ...q } }),
     aiOverview: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiOverview>("GET", "/ai/overview", { ...o, query: { project: projectSlug, ...q } }),
     listConsumers: (

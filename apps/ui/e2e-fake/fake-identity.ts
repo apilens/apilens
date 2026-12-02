@@ -189,7 +189,8 @@
 //   GET  /api/v1/ai/models?project=                the seeded models
 //   GET  /api/v1/ai/sessions?project=             the seeded sessions, narrowed by agent and tool, paged
 //   GET  /api/v1/ai/sessions/{key}?project=       one seeded session thread (404 when not seeded)
-//   POST /__fake/ai {project, overview, calls?, models?, sessions?, threads?}  test hook: what those answer, seeded by hand for screenshots
+//   GET  /api/v1/ai/tools-agents?project=         the seeded agents and tools (P7.7)
+//   POST /__fake/ai {project, overview, calls?, models?, sessions?, threads?, agents?, tools?}  test hook: what those answer, seeded by hand for screenshots
 //   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?, ai_totals?}
 //     (ai_totals: the AI spend column, seeded by hand for screenshots of the Consumers page)
 //                                                  test hook: what those answer
@@ -962,6 +963,8 @@ const aiSeed = new Map<string, Record<string, unknown>>();
 /** Project slug → `GET /ai/calls` rows (each may carry `request_id` for its detail) and `GET /ai/models` rows. */
 const aiCallsSeed = new Map<string, Record<string, unknown>[]>();
 const aiModelsSeed = new Map<string, unknown[]>();
+/** Project slug → `GET /ai/tools-agents`'s agents and tools. */
+const aiToolsAgentsSeed = new Map<string, { agents: unknown[]; tools: unknown[] }>();
 /** Project slug → `GET /ai/sessions` rows, and `GET /ai/sessions/{key}` threads by key. */
 const aiSessionsSeed = new Map<string, Record<string, unknown>[]>();
 const aiThreadsSeed = new Map<string, Record<string, unknown>>();
@@ -3667,6 +3670,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       unlinked: none,
       consumers: [],
       unpriced: [],
+      pending: 0,
       ...seeded,
     });
   }
@@ -3699,6 +3703,15 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const limit = Number(f("limit") || 50);
     return send(res, 200, { ...window, total: matched.length, calls: matched.slice(offset, offset + limit).map(({ request_id: _, ...r }) => r) });
   }
+  if (req.method === "GET" && path === "/api/v1/ai/tools-agents") {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const slug = url.searchParams.get("project") ?? "";
+    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
+    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
+    const seeded = aiToolsAgentsSeed.get(slug) ?? { agents: [], tools: [] };
+    return send(res, 200, { range: url.searchParams.get("range") ?? "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z", ...seeded });
+  }
   if (req.method === "GET" && (path === "/api/v1/ai/sessions" || path.startsWith("/api/v1/ai/sessions/"))) {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
@@ -3723,6 +3736,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     for (const [key, thread] of Object.entries((b.threads as Record<string, Record<string, unknown>>) ?? {})) aiThreadsSeed.set(`${String(b.project)}\n${key}`, thread);
     aiCallsSeed.set(String(b.project), Array.isArray(b.calls) ? (b.calls as Record<string, unknown>[]) : []);
     aiModelsSeed.set(String(b.project), Array.isArray(b.models) ? b.models : []);
+    aiToolsAgentsSeed.set(String(b.project), { agents: Array.isArray(b.agents) ? b.agents : [], tools: Array.isArray(b.tools) ? b.tools : [] });
     if (typeof b.overview === "object" && b.overview !== null) aiSeed.set(String(b.project), b.overview as Record<string, unknown>);
     else aiSeed.delete(String(b.project));
     return send(res, 204);
@@ -5116,6 +5130,7 @@ function measuredRetention(): Record<string, unknown>[] {
     { key: "llm_rollups_1m", label: "Per-minute AI metrics", period_days: 30, configurable: true, covers: "Per-minute AI tokens, cost and latency per endpoint and model behind short-range charts." },
     { key: "llm_rollups_1h", label: "Hourly AI metrics", period_days: 400, configurable: true, covers: "Hourly AI tokens, cost and latency per endpoint and model behind long-range charts." },
     { key: "llm_consumer_rollups_1h", label: "Hourly AI metrics by consumer", period_days: 400, configurable: true, covers: "Hourly AI tokens and cost per consumer behind AI spend by consumer." },
+    { key: "llm_calls_pending", label: "AI calls being linked", period_days: 7, configurable: false, covers: "AI calls reported by framework spans, held until they are linked to their request (normally within minutes)." },
     { key: "instance_rollups_1m", label: "Per-instance request metrics", period_days: 30, configurable: false, covers: "Per-minute traffic, error and latency of each SDK process, next to its runtime resources." },
     { key: "deploys", label: "Deploys", period_days: 400, configurable: false, covers: "Deploy markers on charts and the deploy comparison." },
   ];
