@@ -274,13 +274,6 @@ type Querier interface {
 	// The grants of the invitations with their active projects, by project
 	// name; grants on deleted projects are left out.
 	ListInvitationProjectGrants(ctx context.Context, invitationIds []uuid.UUID) ([]ListInvitationProjectGrantsRow, error)
-	// Active organizations with domain join on for the (lower-case) email
-	// domain that the user is not already a member of.
-	ListJoinableOrganizations(ctx context.Context, arg ListJoinableOrganizationsParams) ([]ListJoinableOrganizationsRow, error)
-	// ListJoinableOrganizations with the number of active projects and
-	// (non-deleted) members of each, and the display names (name, or email when
-	// the name is blank) of up to three members, owners first then oldest.
-	ListJoinableOrganizationsWithCounts(ctx context.Context, arg ListJoinableOrganizationsWithCountsParams) ([]ListJoinableOrganizationsWithCountsRow, error)
 	// The Apps page: active, archived and recently deleted apps with their
 	// origin.
 	ListManagedApps(ctx context.Context, arg ListManagedAppsParams) ([]ListManagedAppsRow, error)

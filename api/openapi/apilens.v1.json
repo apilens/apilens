@@ -7098,53 +7098,6 @@
         ],
         "type": "object"
       },
-      "JoinableOrg": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "member_count": {
-            "description": "Members of the organization.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "member_initials": {
-            "description": "Initials of up to three members, owners first.",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 3,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "name": {
-            "type": "string"
-          },
-          "project_count": {
-            "description": "Active projects in the organization.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "slug": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "slug",
-          "name",
-          "member_count",
-          "project_count",
-          "member_initials"
-        ],
-        "type": "object"
-      },
       "KeyApp": {
         "additionalProperties": false,
         "properties": {
@@ -8307,7 +8260,7 @@
             "type": "string"
           },
           "allowed_domains": {
-            "description": "Email domains (lower-case hostnames) whose users may join when domain_join is on.",
+            "description": "Email domains (lower-case hostnames) the organization has claimed, used by SSO. They do not let anyone join on their own.",
             "items": {
               "type": "string"
             },
@@ -8319,10 +8272,6 @@
           "created_at": {
             "format": "date-time",
             "type": "string"
-          },
-          "domain_join": {
-            "description": "Whether users with a verified email at one of allowed_domains may join without an invitation.",
-            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -8347,7 +8296,6 @@
         },
         "required": [
           "allowed_domains",
-          "domain_join",
           "id",
           "slug",
           "name",
@@ -12706,16 +12654,12 @@
             "type": "string"
           },
           "allowed_domains": {
-            "description": "Replaces the allowed email domains: lower-case hostnames, not public email providers (domain_not_allowed). Duplicates are dropped.",
+            "description": "Replaces the claimed email domains, used by SSO: lower-case hostnames, not public email providers (domain_not_allowed). Duplicates are dropped.",
             "items": {
               "type": "string"
             },
             "maxItems": 50,
             "type": "array"
-          },
-          "domain_join": {
-            "description": "Whether users with a verified email at an allowed domain may join without an invitation.",
-            "type": "boolean"
           },
           "name": {
             "description": "Display name; surrounding spaces are trimmed.",
@@ -18876,7 +18820,7 @@
         ]
       },
       "patch": {
-        "description": "Changes the name, allowed email domains or domain join of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). A public email domain answers `domain_not_allowed`; a slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
+        "description": "Changes the name or claimed email domains of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). A public email domain answers `domain_not_allowed`; a slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
         "operationId": "update-org",
         "parameters": [
           {
@@ -19983,86 +19927,6 @@
           }
         ],
         "summary": "Resend an invitation",
-        "tags": [
-          "Organizations"
-        ]
-      }
-    },
-    "/api/v1/orgs/{slug}/join": {
-      "post": {
-        "description": "Makes the signed-in user a `member` of the organization when it has domain join on and lists the domain of the user's verified email among its allowed domains, and returns the organization with the user's role. Answers `forbidden` (403) otherwise, and for an organization that does not exist. Idempotent: a user who already belongs to it gets it back with their current role and nothing changes. Audited as `member.joined`.",
-        "operationId": "join-org",
-        "parameters": [
-          {
-            "description": "The organization's slug.",
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "description": "The organization's slug.",
-              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Org"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Unauthorized. Codes: `session_expired`, `unauthenticated`.",
-            "x-apilens-codes": [
-              "session_expired",
-              "unauthenticated"
-            ]
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Forbidden. Codes: `forbidden`.",
-            "x-apilens-codes": [
-              "forbidden"
-            ]
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Internal Server Error. Codes: `internal_error`.",
-            "x-apilens-codes": [
-              "internal_error"
-            ]
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Join an organization by verified email domain",
         "tags": [
           "Organizations"
         ]
@@ -31347,66 +31211,6 @@
           }
         ],
         "summary": "Accept one of my invitations",
-        "tags": [
-          "Organizations"
-        ]
-      }
-    },
-    "/api/v1/users/me/joinable-orgs": {
-      "get": {
-        "description": "Lists the active organizations the signed-in user is not a member of that have domain join on and list the domain of the user's verified email among their allowed domains, ordered by name. An unverified email or one at a public email provider (gmail.com, outlook.com…) matches none.",
-        "operationId": "list-joinable-orgs",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/JoinableOrg"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Unauthorized. Codes: `session_expired`, `unauthenticated`.",
-            "x-apilens-codes": [
-              "session_expired",
-              "unauthenticated"
-            ]
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Internal Server Error. Codes: `internal_error`.",
-            "x-apilens-codes": [
-              "internal_error"
-            ]
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "List organizations I can join",
         "tags": [
           "Organizations"
         ]
