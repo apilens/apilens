@@ -124,6 +124,79 @@ export type ApiLensLogRecord = {
   commit: string;
 };
 
+/**
+ * Token buckets of one LLM call. They never overlap: `input` excludes cache
+ * reads and writes, `output` excludes reasoning (ADR 0011).
+ */
+export type ApiLensLlmUsage = {
+  input: number;
+  cache_read: number;
+  cache_write_5m: number;
+  cache_write_1h: number;
+  output: number;
+  reasoning: number;
+  audio_in: number;
+  audio_out: number;
+  image_in: number;
+};
+
+/**
+ * One call the app made to an LLM provider, as sent to `POST /v1/llm-calls`
+ * (`{"llm_calls": [...]}`). Never sampled: every call is sent so tokens and
+ * cost per endpoint stay exact. Prompts and completions are never read.
+ */
+export type ApiLensLlmCallRecord = {
+  /** Start of the call (ISO 8601). */
+  timestamp: string;
+  environment: string;
+  project_slug: string;
+  app_id: string;
+  trace_id: string;
+  /** The outbound HTTP span of the call, when one was recorded. */
+  span_id: string;
+  /** The provider's id of the response (`chatcmpl-…`, `msg_…`), the dedupe key. */
+  response_id: string;
+  /** `request`, `job`, `propagated` or `none`. */
+  attribution: string;
+  method: string;
+  /** The endpoint (route template) of the request that made the call. */
+  path: string;
+  consumer_id: string;
+  consumer_name: string;
+  consumer_group: string;
+  job_name: string;
+  provider: string;
+  request_model: string;
+  response_model: string;
+  operation: string;
+  service_tier: string;
+  usage: ApiLensLlmUsage;
+  /** Non-token billing (images, web searches), with its `unit_kind`. */
+  units: number;
+  unit_kind: string;
+  /** The cost a gateway reported (OpenRouter, LiteLLM proxy), USD. */
+  provider_cost_usd: number | null;
+  status: "ok" | "error";
+  error_type: string;
+  finish_reason: string;
+  attempt: number;
+  streaming: boolean;
+  /** Tokens counted from the text because the stream reported none. */
+  usage_estimated: boolean;
+  /** Finished after the response was sent: in the request's cost, not its latency. */
+  after_response: boolean;
+  duration_ms: number;
+  ttft_ms: number | null;
+  agent_name: string;
+  conversation_id: string;
+  tool_calls: string[];
+  /** `http` for calls read on `fetch` / `http`. */
+  capture_layer: string;
+  sdk: string;
+  release: string;
+  commit: string;
+};
+
 /** Options for `captureException`. */
 export type CaptureExceptionOptions = {
   /** ERROR (default) or WARN, for an error the app caught and handled. */
@@ -261,6 +334,33 @@ export type ApiLensClientConfig = {
    * only, off by itself on a host PID namespace (default true).
    */
   captureProcessList?: boolean;
+  /**
+   * Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI,
+   * Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama,
+   * ...) with their tokens, model, latency and the endpoint and consumer that
+   * made them (default true). Read on `fetch` and `http`/`https`; never
+   * sampled; prompts and completions are never read.
+   * `APILENS_CAPTURE_LLM_CALLS=false` also turns it off.
+   */
+  captureLlmCalls?: boolean;
+  /**
+   * Extra hosts to read as LLM calls, e.g. `{ "llm-gateway.internal:4000":
+   * "litellm" }` (a gateway, a self-hosted model server). The path picks the
+   * API shape (`/chat/completions`, `/messages`, ...). Process-wide: the
+   * hosts of every client add up.
+   */
+  llmHosts?: Record<string, string>;
+  /**
+   * Add `stream_options.include_usage` to OpenAI-compatible streamed chat
+   * requests sent with `fetch` that do not ask for it, so their usage is
+   * exact rather than estimated (default false: the extra final chunk has no
+   * `choices`, which breaks code that indexes `chunk.choices[0]`). Per
+   * client: a request uses the setting of the middleware that captured it.
+   * `APILENS_INJECT_STREAM_USAGE`.
+   */
+  injectStreamUsage?: boolean;
+  /** Path of the LLM calls endpoint, relative to `baseUrl` (default `llm-calls`). */
+  llmCallsPath?: string;
 };
 
 export type ApiLensDropReason =
@@ -274,7 +374,7 @@ export type ApiLensDropReason =
   | "truncated";
 
 /** The signals the client queues and reports drops for. */
-export type ApiLensSignal = "requests" | "spans" | "logs";
+export type ApiLensSignal = "requests" | "spans" | "logs" | "llm_calls";
 
 export type ApiLensClientStats = {
   queuedRecords: number;

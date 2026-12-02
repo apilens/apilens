@@ -244,11 +244,21 @@ export class SyncContextStore<T> implements ContextStore<T> {
 
 type AlsConstructor = new <T>() => ContextStore<T>;
 
+function asyncLocalStorage(): AlsConstructor | undefined {
+  return (
+    builtin<{ AsyncLocalStorage?: AlsConstructor }>("async_hooks")?.AsyncLocalStorage ??
+    (globalThis as { AsyncLocalStorage?: AlsConstructor }).AsyncLocalStorage
+  );
+}
+
+/** Whether an `AsyncLocalStorage` is reachable here. */
+export function hasAsyncContext(): boolean {
+  return typeof asyncLocalStorage() === "function";
+}
+
 /** An `AsyncLocalStorage` when the runtime has one, else a synchronous store. */
 export function createContextStore<T>(): ContextStore<T> {
-  const Als =
-    builtin<{ AsyncLocalStorage?: AlsConstructor }>("async_hooks")?.AsyncLocalStorage ??
-    (globalThis as { AsyncLocalStorage?: AlsConstructor }).AsyncLocalStorage;
+  const Als = asyncLocalStorage();
   if (typeof Als === "function") {
     try {
       return new Als<T>();

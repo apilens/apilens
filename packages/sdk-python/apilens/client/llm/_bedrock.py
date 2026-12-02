@@ -15,7 +15,7 @@ import weakref
 from typing import Any
 
 from ..trace import current_trace_id, generate_span_id
-from . import _context, _http
+from . import _context, _http, _providers
 from ._call import LlmCall
 from ._providers import RequestInfo, Target, Usage, _add_tool
 
@@ -71,23 +71,47 @@ def _begin(operation: str, params: Any) -> LlmCall | None:
         streaming = operation.endswith("Stream")
         target = Target(provider="bedrock", api="bedrock", operation=_OPERATIONS[operation])
         trace_id = current_trace_id()
-        return LlmCall(target, RequestInfo(model=model, stream=streaming),
+        return LlmCall(target, RequestInfo(model=model, stream=streaming, prompt_chars=_text_chars(params)),
                        trace_id=trace_id, span_id=generate_span_id() if trace_id else "")
     except Exception:
         return None
 
 
+def _text_chars(params: Any) -> int:
+    """The characters of the prompt's text parts, for estimating input tokens when a stream
+    reports none. Images and documents are not text: counting their bytes would estimate
+    millions of tokens. Never raises; a shape it cannot walk counts 0."""
+    try:
+        total = 0
+        for block in (params or {}).get("system") or []:
+            if isinstance(block, dict) and isinstance(block.get("text"), str):
+                total += len(block["text"])
+        for message in (params or {}).get("messages") or []:
+            for block in (message.get("content") if isinstance(message, dict) else None) or []:
+                if isinstance(block, dict) and isinstance(block.get("text"), str):
+                    total += len(block["text"])
+        return total
+    except Exception:
+        return 0
+
+
 def _fail(call: LlmCall, exc: BaseException) -> None:
     try:
-        code = getattr(exc, "response", {}).get("Error", {}).get("Code", "")
+        code = _error_code(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
         if code:
-            call.usage.error_type = str(code)[:128]
+            call.usage.error_type = code
             call.status_code = int(getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode") or 400)
             call.finish()
             return
     except Exception:
         pass
     call.finish(error=exc)
+
+
+def _error_code(raw: Any) -> str:
+    """AWS's error code (``ns#ThrottlingException:http://...`` cut to its name), or "" when it is not code-like."""
+    name = str(raw or "").split("#")[-1].split(":")[0]
+    return name if _providers.ERROR_CODE_RE.match(name) else ""
 
 
 def converse_usage(u: Usage, usage: dict) -> None:
@@ -132,6 +156,10 @@ def _feed_converse(call: LlmCall, event: Any) -> None:
         return
     if "contentBlockDelta" in event:
         call._mark_output()
+        # Counted so a stream cut off before its metadata event still gets estimated tokens.
+        text = (((event["contentBlockDelta"] or {}).get("delta") or {}).get("text")) or ""
+        if isinstance(text, str):
+            call.usage.output_chars += len(text)
     start = (event.get("contentBlockStart") or {}).get("start") or {}
     _add_tool(call.usage, (start.get("toolUse") or {}).get("name"))
     if "messageStop" in event:

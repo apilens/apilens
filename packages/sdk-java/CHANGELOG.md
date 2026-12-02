@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- AI calls (ADR 0011): calls to LLM providers (OpenAI, Azure OpenAI,
+  Anthropic, Gemini, Vertex AI, Bedrock, OpenAI-compatible APIs, Cohere,
+  Ollama, gateways) are recorded on `POST /v1/llm-calls` with model, tokens in
+  non-overlapping buckets, latency, time to first token, finish reason, tool
+  names and the endpoint and consumer of the request that made them. Never
+  sampled; prompts and completions are never read. Captured on the
+  RestClient/RestTemplate interceptor, the WebClient filter, the wrapped
+  `java.net.http.HttpClient`, a new OkHttp interceptor
+  (`ApiLensOkHttpInterceptor`, also for the OpenAI Java SDK), an interceptor for
+  the Anthropic Java SDK (`ApiLensAnthropicInterceptor`) and an AWS SDK
+  execution interceptor for Bedrock (registered automatically). Streams (SSE,
+  NDJSON, AWS event stream) are observed without changing the bytes the app
+  reads. Calls in a request are held until the request is captured, so a
+  consumer set after the call still counts; at most 500 per request, the rest
+  folded into overflow rows. `ApiLens.job(...)`, `ApiLens.setConversation`,
+  `ApiLens.setAgent`; `ApiLensExecutors.wrap(...)` and a task decorator composed into Spring's executors
+  carry the attribution to worker threads. `apilens.capture-llm-calls`,
+  `apilens.llm-hosts`, `apilens.propagate-thread-context`, env
+  `APILENS_CAPTURE_LLM_CALLS`. Ingest answering 404 pauses AI calls for 10 minutes, then probes again.
 - Delivery without silent loss: a batch that fails with 408/429/5xx or a
   network error is retried with backoff for up to `maxRetryDuration`
   (default 300 s, `APILENS_MAX_RETRY_SECONDS`, `apilens.max-retry-duration`)

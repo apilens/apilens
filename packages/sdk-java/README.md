@@ -33,6 +33,7 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 - [App metadata](#app-metadata)
 - [Heartbeat](#heartbeat)
 - [Runtime resources](#runtime-resources)
+- [AI calls](#ai-calls)
 - [Security & privacy](#security--privacy)
 - [Troubleshooting](#troubleshooting)
 - [Publishing](#publishing)
@@ -399,12 +400,15 @@ auto-configuration.
 | `captureResources` | `true` | Sample CPU, memory, the container's cgroup and JVM internals and send them with every heartbeat (`resources`, `identity`). Env `APILENS_CAPTURE_RESOURCES=false` also turns it off. See [Runtime resources](#runtime-resources). |
 | `resourcesInterval` | `Duration.ofSeconds(15)` | Time between resource samples. Minimum 15 s (shorter values are raised to 15 s); the remote policy can only lengthen it. |
 | `captureProcessList` | `true` | Send the top 20 processes of the SDK's own container by RSS (pid, ppid, name, CPU, RSS; never command lines or environments). Linux only. Env `APILENS_CAPTURE_PROCESS_LIST=false` also turns it off. |
+| `captureLlmCalls` | `true` | Record calls to LLM providers (tokens, model, latency, endpoint and consumer; never prompts). Env `APILENS_CAPTURE_LLM_CALLS=false` also turns it off. See [AI calls](#ai-calls). |
+| `llmHosts` | empty | Extra hosts read as LLM calls, `"llm-gateway.internal:4000" -> "litellm"` (a gateway, a self-hosted model server). |
 | `appId` | `APILENS_APP_ID` → `OTEL_SERVICE_NAME` → `""` | App the records and heartbeats belong to (free-form name). Empty: everything (records, heartbeats, metadata) goes to the project's default app with `app_id: ""`. |
 | `onStats` | **not available** | Python only. Read `client.stats()` yourself, or let the [Micrometer binder](#sdk-health--stats) export it. |
 | `release` / `commit` | detected | Release and commit sent with the heartbeat. Fall back to `APILENS_RELEASE` / `APILENS_COMMIT`, `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`. |
 | `retryBackoffBase` / `retryBackoffMax` | `250ms` / `5s` | Full-jitter backoff bounds. |
 | `userAgent` | `apilens-java-sdk/<version>` | User-Agent of ingest requests. |
 | `ingestPath` / `spansPath` / `logsPath` | `requests` / `traces` / `logs` | Paths under `baseUrl` for the three record kinds. |
+| `llmCallsPath` | `llm-calls` | Path under `baseUrl` for [AI calls](#ai-calls). |
 | `heartbeatPath` / `metadataPath` | `heartbeat` / `metadata` | Paths under `baseUrl` for heartbeats and the metadata report. |
 
 ### Capture profiles
@@ -649,6 +653,7 @@ variable overrides `application.properties`.
 | `APILENS_CAPTURE_RESOURCES` | `captureResources` | bool; `false` wins over code | `true` |
 | `APILENS_RESOURCES_INTERVAL` | `resourcesInterval` | seconds (at least 15) | `15` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `captureProcessList` | bool; `false` wins over code | `true` |
+| `APILENS_CAPTURE_LLM_CALLS` | `captureLlmCalls` | bool; `false` wins over code | `true` |
 | `APILENS_PARAMETRIZE_PATHS` | `parametrizePaths` | bool; `false` wins over code | `true` |
 | `APILENS_RELEASE` / `APILENS_COMMIT` | `release` / `commit` | string | detected |
 
@@ -694,6 +699,10 @@ description and default.
 | `apilens.capture-resources` | `true` | Sample [runtime resources](#runtime-resources) and send them with the heartbeat. |
 | `apilens.resources-interval` | `15s` | Time between resource samples (at least `15s`). |
 | `apilens.capture-process-list` | `true` | Send the container's top processes (Linux; never command lines). |
+| `apilens.capture-llm-calls` | `true` | Record calls to LLM providers; see [AI calls](#ai-calls). |
+| `apilens.llm-hosts` | empty | Extra LLM hosts: `apilens.llm-hosts[llm-gateway.internal:4000]=litellm` (brackets keep the dots and the colon in the key). |
+| `apilens.llm-calls-path` | `llm-calls` | Path under the base URL for AI calls. |
+| `apilens.propagate-thread-context` | `true` | Compose a task decorator into `ThreadPoolTaskExecutor`, `ThreadPoolTaskScheduler` and `SimpleAsyncTaskExecutor` beans (around the app's own decorator) so `@Async` and task-executor work keeps the AI call attribution of the request that submitted it, for up to an hour after the request ended. |
 | `apilens.enable-request-logging` | `true` | `false` turns off header and body capture. |
 | `apilens.capture-profile` | unset (= `full`) | `metadata`, `redacted` or `full`; see [Capture profiles](#capture-profiles). |
 | `apilens.log-request-body` | `true`* | Capture request bodies. |
@@ -942,6 +951,98 @@ platform (`k8s`, `ecs`, `cloud_run`, `app_engine`, `heroku`, `fly`, `lambda`,
   or env `APILENS_CAPTURE_RESOURCES=false`: no sampler thread and no `resources`
   block. `identity` is still sent: it is tiny and the server needs it to infer
   restarts.
+
+---
+
+## AI calls
+
+When an endpoint calls OpenAI, Anthropic, Gemini or Bedrock, most of its
+latency and all of its AI cost sit inside that call. The SDK records each call
+to `POST /v1/llm-calls` with its model, tokens, latency and the **endpoint and
+consumer of the request that made it** (ADR 0011). Prompts and completions are
+never read. Calls are never sampled: every call is sent, whatever
+`sampleRate` says.
+
+**Turn it on:** nothing to do with Spring Boot. Outside Spring, once:
+
+```java
+ApiLensLlm.instrument(client);   // then use the instrumented HTTP clients below
+```
+
+Off with `apilens.capture-llm-calls=false`, `captureLlmCalls(false)` or env
+`APILENS_CAPTURE_LLM_CALLS=false`.
+
+**What is covered.** Calls are read on the HTTP client, so every library built
+on these clients is covered whatever its version:
+
+| Client | How | Covers |
+|---|---|---|
+| `RestClient` / `RestTemplate` | the API Lens interceptor (Spring Boot adds it to every builder) | Spring AI (OpenAI, Anthropic, Mistral, Ollama, ...), LangChain4j's Spring RestClient transport |
+| `WebClient` | the API Lens filter (added to `WebClient.Builder`) | Spring AI streaming |
+| `java.net.http.HttpClient` | `ApiLensHttpClient.wrap(...)` (Spring Boot wraps `HttpClient` beans) | LangChain4j's JDK transport when given the wrapped client |
+| OkHttp | `new ApiLensOkHttpInterceptor(tracing)` (Spring Boot rebuilds plain `OkHttpClient` beans with an LLM-only interceptor: no spans, no `traceparent`) | the OpenAI Java SDK: `OpenAIOkHttpClient.builder().addInterceptor(...)` |
+| Anthropic Java SDK | `AnthropicOkHttpClient.builder().addInterceptor(new ApiLensAnthropicInterceptor())` | `com.anthropic:anthropic-java` 3.x |
+| AWS SDK for Java 2.x | automatic (registered with the SDK by this jar) | Bedrock `Converse`, `ConverseStream`, `InvokeModel`, `InvokeModelWithResponseStream` |
+
+Providers: OpenAI, Azure OpenAI (`*.openai.azure.com`; the deployment is the
+request model), Anthropic, Gemini and Vertex AI, Bedrock, the OpenAI-compatible
+APIs of Mistral, Groq, Together, DeepSeek, xAI, Fireworks, Perplexity,
+Cerebras, DeepInfra and OpenRouter, Cohere v2 chat and Ollama
+(`localhost:11434`). A gateway's reported cost (OpenRouter `usage.cost`,
+LiteLLM `x-litellm-response-cost`) is used as is.
+
+**Attribution.**
+
+| Where the call runs | Attributed to |
+|---|---|
+| In a request handler | the request's endpoint and consumer, even when the consumer is set after the call |
+| Read after the response (a stream drained later) | the request, flagged *after response* |
+| In a task on an executor wrapped by `ApiLensExecutors.wrap(...)`, or on Spring's task executors / `@Async` | the request that submitted it |
+| In `try (var job = ApiLens.job("nightly_digest")) { ... }` | the job |
+| Anywhere else | nothing (*unattributed*) |
+
+OkHttp runs an `enqueue`d call's interceptors on its dispatcher thread: give
+the OpenAI SDK a wrapped dispatcher executor
+(`.dispatcherExecutorService(ApiLensExecutors.wrap(Executors.newCachedThreadPool()))`)
+so its async calls keep their request.
+
+**Executors the auto-configuration does not reach.** It decorates
+`ThreadPoolTaskExecutor`, `ThreadPoolTaskScheduler` and `SimpleAsyncTaskExecutor`
+*beans* before they initialise. Not covered, so wrap them yourself with
+`ApiLensExecutors.wrap(...)`:
+
+- executors that are not beans (`Executors.newFixedThreadPool(...)` in your code,
+  a library's own pool);
+- a `ThreadPoolTaskExecutor` whose decorator is set (or that is initialised) by
+  hand after Spring created it;
+- `ConcurrentTaskExecutor` and other adapters: wrap the executor they adapt,
+  `new ConcurrentTaskExecutor(ApiLensExecutors.wrap(pool))`;
+- `CompletableFuture.supplyAsync(...)` without an executor (the common pool): pass
+  `ApiLensExecutors.wrap(...)` as its executor.
+
+A WebClient on `JdkClientHttpConnector` over a wrapped `HttpClient` records each
+call once while the connector sends during subscription (the usual case). A send
+that happens later on another thread is recorded by both; the two rows share the
+provider's response id and ingest deduplicates them.
+
+`ApiLens.setConversation("chat-123")` and `ApiLens.setAgent("support-bot")`
+group and name the calls of a request or of a job scope (elsewhere they do nothing, so
+nothing sticks to a pooled thread) (in WebFlux pass the request's
+`TraceContext`: `ApiLensLlm.setConversation(ApiLensWebFilter.traceContext(exchange), ...)`).
+A request records at most 500 calls; the rest are summed into one row per
+model and price key, so no tokens are lost.
+
+**Streaming** responses are read as your code reads them: the bytes you get are
+unchanged and nothing is buffered on your behalf. A stream that reports no usage
+(an OpenAI-compatible chat stream without `stream_options.include_usage`) has
+its tokens estimated from the text (about 4 characters per token) and flagged
+`usage_estimated`. A stream your code stops reading is recorded as `aborted`.
+
+**Safety.** The capture never changes a request or a response and never
+throws into your code: a response it cannot parse costs a record, not your
+call. Only error codes are sent, never error messages. A self-hosted server
+older than AI-call support answers `404`; the SDK then pauses AI calls and asks
+the server again every 10 minutes.
 
 ---
 

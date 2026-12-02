@@ -317,6 +317,7 @@ describe("drop reporting", () => {
       requests: { non_retryable: 1, queue_full: 2, queue_bytes: 1 },
       spans: { queue_full: 1, non_retryable: 1 },
       logs: {},
+      llm_calls: {},
     });
 
     client.captureLog(log());
@@ -325,7 +326,7 @@ describe("drop reporting", () => {
     await client.sendHeartbeat(); // 503
     await client.sendHeartbeat(); // 200
     const [, second, third] = sent("heartbeat").map((h) => h.body);
-    expect(second.dropped).toEqual({ requests: {}, spans: {}, logs: { queue_bytes: 2 } });
+    expect(second.dropped).toEqual({ requests: {}, spans: {}, logs: { queue_bytes: 2 }, llm_calls: {} });
     expect(third.dropped).toEqual(second.dropped);
 
     await client.sendHeartbeat();
@@ -375,6 +376,7 @@ describe("shutdown", () => {
         requests: { retries_exhausted: 2 },
         spans: {},
         logs: { retries_exhausted: 1 },
+        llm_calls: {},
       });
     } finally {
       process.env.APILENS_SEND_HEARTBEAT = savedEnv;

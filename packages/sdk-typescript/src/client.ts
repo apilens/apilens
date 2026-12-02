@@ -10,6 +10,7 @@ import {
 import { detectCommit, detectRelease } from "./release.js";
 import { resolveConfig } from "./env.js";
 import { exceptionContent, truncateHeadTail } from "./exception.js";
+import { releaseRecorder } from "./llm/context.js";
 import { SpanRecorder } from "./spans.js";
 import { currentTraceContext, runWithoutTrace } from "./trace.js";
 import { gzipText, processEnv, processObject, randomUUID, runtimeName } from "./runtime.js";
@@ -26,6 +27,7 @@ import type {
   ApiLensDropReason,
   CaptureExceptionOptions,
   ApiLensFlushMode,
+  ApiLensLlmCallRecord,
   ApiLensLogRecord,
   ApiLensRecord,
   ApiLensRecordInput,
@@ -77,8 +79,10 @@ const DROP_REASONS: readonly ApiLensDropReason[] = [
 ];
 /** Reasons not reported as SDK drops in the heartbeat's `dropped`. */
 const UNREPORTED_REASONS: ReadonlySet<ApiLensDropReason> = new Set([DROP_TRUNCATED, DROP_SERVER_REJECTED]);
-const SIGNALS: readonly ApiLensSignal[] = ["requests", "spans", "logs"];
+const SIGNALS: readonly ApiLensSignal[] = ["requests", "spans", "logs", "llm_calls"];
 
+/** How long LLM calls are paused after ingest answered `/llm-calls` with 404. */
+const LLM_NOT_FOUND_PAUSE_MS = 10 * 60_000;
 /** Default retry window of one batch (D7 of #897). */
 const MAX_RETRY_SECONDS = 300;
 /** Default bound on the flush at shutdown or process exit. */
@@ -130,6 +134,7 @@ type RequiredConfig = {
   ingestPath: string;
   tracesPath: string;
   logsPath: string;
+  llmCallsPath: string;
   heartbeatPath: string;
   metadataPath: string;
   sendHeartbeat: boolean;
@@ -138,6 +143,9 @@ type RequiredConfig = {
   captureResources: boolean;
   resourcesIntervalMs: number;
   captureProcessList: boolean;
+  captureLlmCalls: boolean;
+  llmHosts: Record<string, string>;
+  injectStreamUsage: boolean;
   environment: string;
   release: string;
   commit: string;
@@ -171,7 +179,7 @@ type PreparedBatch = {
 type DropTally = Record<ApiLensSignal, Partial<Record<ApiLensDropReason, number>>>;
 
 function emptyTally(): DropTally {
-  return { requests: {}, spans: {}, logs: {} };
+  return { requests: {}, spans: {}, logs: {}, llm_calls: {} };
 }
 
 type EncodedBody = {
@@ -257,6 +265,29 @@ function estimateRecordBytes(record: ApiLensRecord): number {
     + String(record.raw_path || "").length
     + String(record.user_agent || "").length
   );
+}
+
+/**
+ * An LLM call as sent: empty optional fields are left out (ingest reads a
+ * missing field as empty), `commit` is not part of the record.
+ */
+function llmWire(item: object): object {
+  const record = item as ApiLensLlmCallRecord;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (key === "commit" || value === "" || value === null || value === undefined) {
+      continue;
+    }
+    if (Array.isArray(value) && value.length === 0) {
+      continue;
+    }
+    out[key] = value;
+  }
+  if (!record.units) {
+    delete out.units;
+    delete out.unit_kind;
+  }
+  return out;
 }
 
 /**
@@ -767,6 +798,16 @@ class ApiLensClient {
   public spanQueue: ApiLensSpanRecord[] = [];
   /** Logs waiting for `POST /v1/logs` (bounded by `maxQueueSize` and `maxQueueBytes`). */
   public logQueue: ApiLensLogRecord[] = [];
+  /** LLM calls waiting for `POST /v1/llm-calls` (bounded like the others; never sampled). */
+  public llmQueue: ApiLensLlmCallRecord[] = [];
+  /**
+   * Until when (`nowFn` ms) LLM calls are not queued: ingest answered
+   * `/llm-calls` with 404 (a server older than ADR 0011, or one being
+   * upgraded). The next batch after the pause probes again.
+   */
+  private llmPausedUntil = 0;
+  /** How many times ingest answered `/llm-calls` with 404. */
+  public llmNotFoundCount = 0;
   /** Overridable in tests: the wait between retries, its jitter source and the clock. */
   public sleepFn: (ms: number) => Promise<void> = sleep;
   public randomFn: () => number = Math.random;
@@ -777,6 +818,7 @@ class ApiLensClient {
   private signalSizes = new Map<unknown[], { sizes: number[]; bytes: number }>([
     [this.spanQueue, { sizes: [], bytes: 0 }],
     [this.logQueue, { sizes: [], bytes: 0 }],
+    [this.llmQueue, { sizes: [], bytes: 0 }],
   ]);
   private drops = Object.fromEntries(
     DROP_REASONS.map((reason) => [reason, 0]),
@@ -837,6 +879,7 @@ class ApiLensClient {
       ingestPath: String(config.ingestPath || config.ingest_path || "requests"),
       tracesPath: String(config.tracesPath || "traces"),
       logsPath: String(config.logsPath || "logs"),
+      llmCallsPath: String(config.llmCallsPath || "llm-calls"),
       heartbeatPath: String(config.heartbeatPath || "heartbeat"),
       metadataPath: String(config.metadataPath || "metadata"),
       sendHeartbeat: config.sendHeartbeat !== false,
@@ -849,6 +892,9 @@ class ApiLensClient {
         RESOURCES_MIN_INTERVAL_MS,
       ),
       captureProcessList: config.captureProcessList !== false,
+      captureLlmCalls: config.captureLlmCalls !== false,
+      llmHosts: { ...(config.llmHosts || {}) },
+      injectStreamUsage: config.injectStreamUsage === true,
       environment: String(config.environment || "production"),
       release: String(config.release || "").trim() || detectRelease(),
       commit: String(config.commit || "").trim() || detectCommit(),
@@ -948,6 +994,7 @@ class ApiLensClient {
       requests: { ...this.signalDrops.requests },
       spans: { ...this.signalDrops.spans },
       logs: { ...this.signalDrops.logs },
+      llm_calls: { ...this.signalDrops.llm_calls },
     };
   }
 
@@ -969,7 +1016,7 @@ class ApiLensClient {
   /** True while anything is queued or a batch is being sent. */
   public hasPending(): boolean {
     return this.queue.length > 0 || this.spanQueue.length > 0 || this.logQueue.length > 0
-      || this.inFlight.size > 0;
+      || this.llmQueue.length > 0 || this.inFlight.size > 0;
   }
 
   /**
@@ -1183,6 +1230,19 @@ class ApiLensClient {
   }
 
   /**
+   * Queue one LLM call for `POST /v1/llm-calls`. Never sampled (ADR 0011);
+   * dropped while not capturing, and for good once ingest has answered 404.
+   */
+  public captureLlmCall(record: ApiLensLlmCallRecord): void {
+    if (this.nowFn() < this.llmPausedUntil) {
+      // Discarded, not counted: ingest cannot take them (see pauseLlmCalls).
+      return;
+    }
+    record.sdk = record.sdk || `${SDK_NAME}/${SDK_VERSION}`;
+    this.captureSignal(this.llmQueue, record, "llm_calls");
+  }
+
+  /**
    * Queue `error` as an exception log (`apilens.exception`: the full
    * exception, causes and AggregateError members included; ERROR unless
    * `options.level` says WARN). Inside a request it carries that request's
@@ -1339,12 +1399,16 @@ class ApiLensClient {
     if (logs.count) {
       batches.push({ batch: logs, path: this.config.logsPath, label: "logs", signal: "logs" });
     }
+    const llmCalls = this.takeSignalBatch(this.llmQueue, "llm_calls", llmWire);
+    if (llmCalls.count) {
+      batches.push({ batch: llmCalls, path: this.config.llmCallsPath, label: "LLM calls", signal: "llm_calls" });
+    }
 
     let total = 0;
     for (const { batch, path, label, signal } of batches) {
       if (await this.sendBatchWithRetry(batch, signal, path)) {
         total += batch.count;
-      } else {
+      } else if (!(signal === "llm_calls" && this.nowFn() < this.llmPausedUntil)) {
         this.config.logger.warn?.(
           `API Lens ingest failed; dropping batch of ${batch.count} ${label}`,
         );
@@ -1356,7 +1420,9 @@ class ApiLensClient {
 
   public async flushAll(): Promise<number> {
     let total = 0;
-    while (this.queue.length > 0 || this.spanQueue.length > 0 || this.logQueue.length > 0) {
+    while (
+      this.queue.length > 0 || this.spanQueue.length > 0 || this.logQueue.length > 0 || this.llmQueue.length > 0
+    ) {
       const sent = await this.flushOnce();
       if (sent <= 0) {
         break;
@@ -1431,6 +1497,8 @@ class ApiLensClient {
       // A second shutdown (exit hook plus the app's own) finds no instance.
       ApiLensClient.instance = undefined;
     }
+    // LLM calls outside a request no longer go here; the client can be collected.
+    releaseRecorder(this);
     const sendFinal = this.heartbeatsStarted && this.heartbeatsEnabled();
     const timeoutMs = this.config.shutdownTimeoutMs;
     const startedAt = this.nowFn();
@@ -1467,7 +1535,11 @@ class ApiLensClient {
     while (this.queue.length > 0) {
       this.shiftQueue();
     }
-    for (const [queue, signal] of [[this.spanQueue, "spans"], [this.logQueue, "logs"]] as const) {
+    for (const [queue, signal] of [
+      [this.spanQueue, "spans"],
+      [this.logQueue, "logs"],
+      [this.llmQueue, "llm_calls"],
+    ] as const) {
       this.recordDrop(signal, reason, queue.length);
       queue.length = 0;
       const entry = this.sizesOf(queue);
@@ -1829,14 +1901,18 @@ class ApiLensClient {
    * `batchSize` and `maxBatchBytes`. An item larger than the limit is
    * truncated (payload, message, then attributes) rather than dropped.
    */
-  private takeSignalBatch(queue: unknown[], key: ApiLensSignal): PreparedBatch {
+  private takeSignalBatch(
+    queue: unknown[],
+    key: ApiLensSignal,
+    wire: (item: object) => object = (item) => item,
+  ): PreparedBatch {
     const prefix = `{"${key}":[`;
     const limit = this.config.maxBatchBytes - prefix.length - BATCH_SUFFIX.length;
     const parts: string[] = [];
     let total = 0;
 
     while (queue.length > 0 && parts.length < this.config.batchSize) {
-      const item = queue[0] as object;
+      const item = wire(queue[0] as object);
       let json = JSON.stringify(item);
       let bytes = Buffer.byteLength(json);
       const separator = parts.length > 0 ? 1 : 0;
@@ -1898,6 +1974,10 @@ class ApiLensClient {
       } catch (error) {
         lastError = error;
         if (error instanceof IngestError && !error.retryable) {
+          if (signal === "llm_calls" && error.status === 404) {
+            this.pauseLlmCalls(batch.count);
+            return false;
+          }
           reason = DROP_NON_RETRYABLE;
           this.logNonRetryable(error);
           break;
@@ -1924,6 +2004,26 @@ class ApiLensClient {
       );
     }
     return false;
+  }
+
+  /**
+   * Ingest has no `/llm-calls` (an older self-hosted server, or one being
+   * upgraded): stop queueing LLM calls for `LLM_NOT_FOUND_PAUSE_MS` rather
+   * than failing a batch every flush, then probe again with the next batch.
+   */
+  private pauseLlmCalls(count: number): void {
+    this.llmNotFoundCount += 1;
+    this.llmPausedUntil = this.nowFn() + LLM_NOT_FOUND_PAUSE_MS;
+    this.recordDrop("llm_calls", DROP_NON_RETRYABLE, count + this.llmQueue.length);
+    this.llmQueue.length = 0;
+    const entry = this.sizesOf(this.llmQueue);
+    entry.sizes = [];
+    entry.bytes = 0;
+    // Once per pause: the calls discarded during it are not logged or counted.
+    this.config.logger.info?.(
+      `API Lens: this ingest server does not accept LLM calls (POST ${this.config.llmCallsPath} returned 404); `
+      + `LLM calls are paused for ${LLM_NOT_FOUND_PAUSE_MS / 60_000} minutes, then tried again`,
+    );
   }
 
   private async encodeBody(body: string): Promise<EncodedBody> {

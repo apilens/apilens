@@ -105,6 +105,10 @@ public final class ApiLensHttpTracing {
       return spanId;
     }
 
+    public String traceId() {
+      return trace.traceId();
+    }
+
     /** The W3C header that makes the downstream service's span a child of this one. */
     public String traceparent() {
       return "00-" + trace.traceId() + "-" + spanId + "-01";

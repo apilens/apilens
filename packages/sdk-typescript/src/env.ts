@@ -135,6 +135,8 @@ export type EnvConfig = {
   captureResources?: boolean;
   resourcesIntervalMs?: number;
   captureProcessList?: boolean;
+  captureLlmCalls?: boolean;
+  injectStreamUsage?: boolean;
 };
 
 type EnvOption = {
@@ -176,6 +178,8 @@ export const ENV_OPTIONS: readonly EnvOption[] = Object.freeze([
   // Seconds, like the Python SDK; stored as milliseconds.
   { option: "resources_interval", key: "resourcesIntervalMs", parse: SECONDS_TO_MS },
   { option: "capture_process_list", key: "captureProcessList", parse: parseBool },
+  { option: "capture_llm_calls", key: "captureLlmCalls", parse: parseBool },
+  { option: "inject_stream_usage", key: "injectStreamUsage", parse: parseBool },
 ] satisfies EnvOption[]);
 
 /** `"sample_rate"` → `"APILENS_SAMPLE_RATE"`. */
