@@ -75,20 +75,67 @@ public final class LlmHttp {
       return null;
     }
     try {
-      LlmProviders.RequestInfo info = LlmProviders.parseRequest(target, body);
-      int attempt = 1;
-      try {
-        String retry = requestHeader == null ? null : requestHeader.apply("x-stainless-retry-count");
-        if (retry != null && !retry.isBlank()) {
-          attempt = Integer.parseInt(retry.trim()) + 1;
-        }
-      } catch (RuntimeException ex) {
-        // not a number: first attempt
-      }
-      return new LlmCall(target, info, traceId, spanId, attempt, LlmContext.captureOrigin(trace));
+      return begin(target, requestHeader, body, LlmContext.captureOrigin(trace), traceId, spanId);
     } catch (RuntimeException ex) {
       return null;
     }
+  }
+
+  /**
+   * What made a call that starts later on another thread, captured on the caller's thread (the
+   * AWS SDK's {@code beforeExecution}); pass it to {@link #beginFrom}.
+   */
+  public static Object origin() {
+    try {
+      return LlmContext.captureOrigin(null);
+    } catch (RuntimeException ex) {
+      return null;
+    }
+  }
+
+  /** {@link #begin} with an origin captured earlier by {@link #origin()} (null: captured now). */
+  public static LlmCall beginFrom(Target target, Function<String, String> requestHeader, byte[] body,
+      Object origin, String traceId, String spanId) {
+    if (target == null) {
+      return null;
+    }
+    try {
+      LlmContext.Origin captured = origin instanceof LlmContext.Origin o ? o : LlmContext.captureOrigin(null);
+      return begin(target, requestHeader, body, captured, traceId, spanId);
+    } catch (RuntimeException ex) {
+      return null;
+    }
+  }
+
+  private static LlmCall begin(Target target, Function<String, String> requestHeader, byte[] body,
+      LlmContext.Origin origin, String traceId, String spanId) {
+    LlmProviders.RequestInfo info = LlmProviders.parseRequest(target, body);
+    return new LlmCall(target, info, traceId, spanId, attempt(requestHeader), origin);
+  }
+
+  /** The retry attempt: Stainless SDKs' {@code x-stainless-retry-count}, the AWS SDK's {@code amz-sdk-request: attempt=N}. */
+  static int attempt(Function<String, String> requestHeader) {
+    if (requestHeader == null) {
+      return 1;
+    }
+    try {
+      String retry = requestHeader.apply("x-stainless-retry-count");
+      if (retry != null && !retry.isBlank()) {
+        return Integer.parseInt(retry.trim()) + 1;
+      }
+      String aws = requestHeader.apply("amz-sdk-request");
+      if (aws != null) {
+        for (String part : aws.split(";")) {
+          String[] kv = part.trim().split("=", 2);
+          if (kv.length == 2 && kv[0].trim().equals("attempt")) {
+            return Math.max(Integer.parseInt(kv[1].trim()), 1);
+          }
+        }
+      }
+    } catch (RuntimeException ex) {
+      // not a number: first attempt
+    }
+    return 1;
   }
 
   /** Sets the request body of a call started without it (WebClient). */

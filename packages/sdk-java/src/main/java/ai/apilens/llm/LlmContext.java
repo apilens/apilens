@@ -54,9 +54,26 @@ public final class LlmContext {
 
   // ---- context set by the app ------------------------------------------------
 
-  /** The thread's attribution: immutable, replaced as a whole. */
-  record Attrs(String job, String conversation, String agent, Map<String, String> propagated) {
-    static final Attrs EMPTY = new Attrs("", "", "", null);
+  /**
+   * How long after its request (or job scope) ended a task submitted from it still carries its
+   * attribution: a stream read late or a background task is still the request's, a periodic task
+   * scheduled from it an hour later is not. Mutable for tests.
+   */
+  static volatile long carryWindowNanos = java.util.concurrent.TimeUnit.HOURS.toNanos(1);
+
+  /** When a job or propagated scope ended (0: still open). Shared by the scope's attribution. */
+  static final class Life {
+    volatile long endedNanos;
+
+    boolean expired(long now) {
+      long ended = endedNanos;
+      return ended != 0 && now - ended > carryWindowNanos;
+    }
+  }
+
+  /** The thread's attribution inside a job or propagated scope: immutable, replaced as a whole. */
+  record Attrs(String job, String conversation, String agent, Map<String, String> propagated, Life life) {
+    static final Attrs EMPTY = new Attrs("", "", "", null, null);
 
     boolean isEmpty() {
       return job.isEmpty() && conversation.isEmpty() && agent.isEmpty() && propagated == null;
@@ -81,12 +98,14 @@ public final class LlmContext {
     private final Attrs previousAttrs;
     private final TraceContext previousTrace;
     private final boolean restoreTrace;
+    private final Life life;
     private boolean closed;
 
-    private Scope(Attrs previousAttrs, TraceContext previousTrace, boolean restoreTrace) {
+    private Scope(Attrs previousAttrs, TraceContext previousTrace, boolean restoreTrace, Life life) {
       this.previousAttrs = previousAttrs;
       this.previousTrace = previousTrace;
       this.restoreTrace = restoreTrace;
+      this.life = life;
     }
 
     @Override
@@ -95,6 +114,9 @@ public final class LlmContext {
         return;
       }
       closed = true;
+      if (life != null) {
+        life.endedNanos = Math.max(System.nanoTime(), 1);
+      }
       setAttrs(previousAttrs);
       if (restoreTrace) {
         if (previousTrace == null) {
@@ -109,10 +131,16 @@ public final class LlmContext {
   static Scope job(String name) {
     Attrs previous = ATTRS.get();
     Attrs current = attrs();
-    setAttrs(new Attrs(clip(name, 256), current.conversation(), current.agent(), current.propagated()));
-    return new Scope(previous, null, false);
+    Life life = new Life();
+    setAttrs(new Attrs(clip(name, 256), current.conversation(), current.agent(), current.propagated(), life));
+    return new Scope(previous, null, false, life);
   }
 
+  /**
+   * In a request: the request's conversation. Inside a job (or propagated) scope: the scope's,
+   * until it closes. Anywhere else nothing: a value on a bare pooled thread or event loop would
+   * stick to unrelated later calls.
+   */
   static void setConversation(TraceContext trace, String id) {
     String value = clip(id, 256);
     State state = requestState(trace);
@@ -122,10 +150,13 @@ public final class LlmContext {
       }
       return;
     }
-    Attrs current = attrs();
-    setAttrs(new Attrs(current.job(), value, current.agent(), current.propagated()));
+    Attrs current = ATTRS.get();
+    if (current != null && current.life() != null) {
+      setAttrs(new Attrs(current.job(), value, current.agent(), current.propagated(), current.life()));
+    }
   }
 
+  /** Like {@link #setConversation}: the request's, the scope's, or nothing. */
   static void setAgent(TraceContext trace, String name) {
     String value = clip(name, 128);
     State state = requestState(trace);
@@ -135,17 +166,20 @@ public final class LlmContext {
       }
       return;
     }
-    Attrs current = attrs();
-    setAttrs(new Attrs(current.job(), current.conversation(), value, current.propagated()));
+    Attrs current = ATTRS.get();
+    if (current != null && current.life() != null) {
+      setAttrs(new Attrs(current.job(), current.conversation(), value, current.propagated(), current.life()));
+    }
   }
 
   /** Runs with the attribution a worker carried over (integrations: a queue consumer). */
   static Scope propagated(Map<String, String> carried) {
     Attrs previous = ATTRS.get();
     Attrs current = attrs();
+    Life life = new Life();
     setAttrs(new Attrs(current.job(), current.conversation(), current.agent(),
-        carried == null || carried.isEmpty() ? null : Map.copyOf(carried)));
-    return new Scope(previous, null, false);
+        carried == null || carried.isEmpty() ? null : Map.copyOf(carried), life));
+    return new Scope(previous, null, false, life);
   }
 
   private static String clip(String value, int max) {
@@ -164,21 +198,38 @@ public final class LlmContext {
 
   static Snapshot snapshot() {
     TraceContext trace = requestTrace(null);
-    Attrs current = ATTRS.get();
-    return new Snapshot(trace, current);
+    // Only a request the SDK captures is carried; a bare trace attributes nothing.
+    if (trace != null && !(trace.llmState() instanceof State)) {
+      trace = null;
+    }
+    return new Snapshot(trace, ATTRS.get());
   }
 
-  /** Makes {@code snapshot} current on this thread until the scope closes. */
+  /**
+   * Makes {@code snapshot} current on this thread until the scope closes, which restores the
+   * thread as it was (also what the task itself left behind, such as an unclosed job). A request
+   * or scope that ended more than {@link #carryWindowNanos} ago is no longer carried: a periodic
+   * task does not keep its request forever.
+   */
   static Scope enter(Snapshot snapshot) {
     Attrs previousAttrs = ATTRS.get();
     TraceContext previousTrace = LLM_TRACE.get();
-    setAttrs(snapshot.attrs());
-    if (snapshot.trace() == null) {
+    long now = System.nanoTime();
+    Attrs attrs = snapshot.attrs();
+    if (attrs != null && attrs.life() != null && attrs.life().expired(now)) {
+      attrs = null;
+    }
+    TraceContext trace = snapshot.trace();
+    if (trace != null && trace.llmState() instanceof State state && state.expired(now)) {
+      trace = null;
+    }
+    setAttrs(attrs);
+    if (trace == null) {
       LLM_TRACE.remove();
     } else {
-      LLM_TRACE.set(snapshot.trace());
+      LLM_TRACE.set(trace);
     }
-    return new Scope(previousAttrs, previousTrace, true);
+    return new Scope(previousAttrs, previousTrace, true, null);
   }
 
   // ---- origin ------------------------------------------------------------------
@@ -237,6 +288,13 @@ public final class LlmContext {
     Stamp stamp;
     String conversation = "";
     String agent = "";
+    // When the request was captured or ended (0: still open).
+    volatile long endedNanos;
+
+    boolean expired(long now) {
+      long ended = endedNanos;
+      return ended != 0 && now - ended > carryWindowNanos;
+    }
   }
 
   record Held(LlmCallRecord record, Origin origin) {}
@@ -274,6 +332,7 @@ public final class LlmContext {
           return;
         }
         state.stamp = stamp;
+        state.endedNanos = Math.max(System.nanoTime(), 1);
         out = new ArrayList<>(state.held);
         out.addAll(state.overflow.values());
         state.held.clear();
@@ -303,6 +362,7 @@ public final class LlmContext {
           return;
         }
         state.stamp = new Stamp(null, "none", "", "", "", "", "", "", "");
+        state.endedNanos = Math.max(System.nanoTime(), 1);
         out = new ArrayList<>(state.held);
         out.addAll(state.overflow.values());
         state.held.clear();

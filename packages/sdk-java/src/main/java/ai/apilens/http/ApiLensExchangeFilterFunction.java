@@ -47,16 +47,22 @@ public final class ApiLensExchangeFilterFunction implements ExchangeFilterFuncti
       if (span == null && target == null) {
         return next.exchange(request);
       }
-      ClientRequest.Builder builder = ClientRequest.from(request);
-      if (span != null && !request.headers().containsKey("traceparent")) {
-        builder.header("traceparent", span.traceparent());
-      }
       LlmCall llm = LlmHttp.begin(target, request.headers()::getFirst, null, trace,
           span == null ? "" : span.traceId(), span == null ? "" : span.spanId());
-      if (llm != null) {
-        builder.body(copyingBody(request.body(), llm));
+      boolean addTraceparent = span != null && !request.headers().containsKey("traceparent");
+      ClientRequest sent = request;
+      if (addTraceparent || llm != null) {
+        // Rebuilt only when something changes: a traceparent to add, or an LLM body to copy.
+        ClientRequest.Builder builder = ClientRequest.from(request);
+        if (addTraceparent) {
+          builder.header("traceparent", span.traceparent());
+        }
+        if (llm != null) {
+          builder.body(copyingBody(request.body(), llm));
+        }
+        sent = builder.build();
       }
-      Mono<ClientResponse> exchange = next.exchange(builder.build());
+      Mono<ClientResponse> exchange = llm == null ? next.exchange(sent) : capturing(next.exchange(sent));
       if (span != null) {
         exchange = exchange
             .doOnNext(response -> span.end(response.statusCode().value(), null))
@@ -83,6 +89,19 @@ public final class ApiLensExchangeFilterFunction implements ExchangeFilterFuncti
     });
   }
 
+  /**
+   * {@code exchange}, subscribed with nested capture off on the subscribing thread: a connector
+   * over a wrapped {@code java.net.http.HttpClient} sends from inside the subscription and must not
+   * record the call a second time.
+   */
+  private static Mono<ClientResponse> capturing(Mono<ClientResponse> exchange) {
+    return Mono.fromDirect(subscriber -> {
+      try (LlmHttp.Capturing ignored = LlmHttp.capturing()) {
+        exchange.subscribe(subscriber);
+      }
+    });
+  }
+
   /** The request's body inserter, copying what it writes (up to the cap) for the model and stream flag. */
   private static BodyInserter<?, ? super ClientHttpRequest> copyingBody(
       BodyInserter<?, ? super ClientHttpRequest> inserter, LlmCall llm) {
@@ -90,15 +109,22 @@ public final class ApiLensExchangeFilterFunction implements ExchangeFilterFuncti
       @Override
       public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
         ByteArrayOutputStream copy = new ByteArrayOutputStream();
+        java.util.function.Consumer<DataBuffer> keep = buffer -> {
+          int n = buffer.readableByteCount();
+          if (copy.size() + n <= LlmHttp.MAX_REQUEST_BYTES) {
+            byte[] bytes = new byte[n];
+            buffer.toByteBuffer(buffer.readPosition(), ByteBuffer.wrap(bytes), 0, n);
+            copy.write(bytes, 0, n);
+          }
+        };
+        if (body instanceof Mono<? extends DataBuffer> single) {
+          // A Mono stays a Mono: connectors set Content-Length for a single buffer.
+          return super.writeWith(single
+              .doOnNext(keep)
+              .doOnSuccess(ignored -> LlmHttp.requestBody(llm, copy.toByteArray())));
+        }
         return super.writeWith(Flux.from(body)
-            .doOnNext(buffer -> {
-              int n = buffer.readableByteCount();
-              if (copy.size() + n <= LlmHttp.MAX_REQUEST_BYTES) {
-                byte[] bytes = new byte[n];
-                buffer.toByteBuffer(buffer.readPosition(), ByteBuffer.wrap(bytes), 0, n);
-                copy.write(bytes, 0, n);
-              }
-            })
+            .doOnNext(keep)
             .doOnComplete(() -> LlmHttp.requestBody(llm, copy.toByteArray())));
       }
     }, context);

@@ -96,9 +96,11 @@ class LlmCallDeliveryTest {
   }
 
   @Test
-  void a404TurnsLlmCallCaptureOffQuietly() throws Exception {
+  void a404PausesLlmCallsForTenMinutesThenProbesAgain() throws Exception {
     try (IngestServer server = IngestServer.start(404)) {
       ApiLensClient client = client(server);
+      long[] now = {1_000_000_000L};
+      client.nanoClock = () -> now[0];
       makeCall();
       client.flushAll();
       assertFalse(client.llmCallsSupported());
@@ -106,6 +108,14 @@ class LlmCallDeliveryTest {
       assertEquals(0, client.queuedLlmCallCount());
       assertEquals(1L, client.dropCounts().get(ApiLensClient.DROP_NON_RETRYABLE));
       assertEquals(Map.of(ApiLensClient.DROP_NON_RETRYABLE, 1L), client.unreportedDrops().get("llm_calls"));
+      // Ten minutes later the server may have been upgraded: the next call is queued and sent.
+      now[0] += Duration.ofMinutes(10).toNanos();
+      assertTrue(client.llmCallsSupported());
+      makeCall();
+      assertEquals(1, client.queuedLlmCallCount());
+      assertEquals(1, client.flushAll());
+      assertTrue(client.llmCallsSupported());
+      assertEquals(2, server.paths().stream().filter("/v1/llm-calls"::equals).count());
       client.shutdown(false);
     }
   }

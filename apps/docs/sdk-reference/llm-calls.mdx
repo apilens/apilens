@@ -35,12 +35,12 @@ Prompts and completions are never read. Calls are never sampled: every call is s
     Turn it off with `captureLlmCalls: false` or `APILENS_CAPTURE_LLM_CALLS=false`.
   </Tab>
   <Tab title="Java (Spring Boot)">
-    Nothing to do: with `apilens.api-key` set, the auto-configuration turns capture on, adds the interceptor to every `RestClient.Builder`, `RestTemplateBuilder`, `WebClient.Builder` and `OkHttpClient` bean, wraps `java.net.http.HttpClient` beans, and registers a `TaskDecorator` so `@Async` and task-executor work keeps the request's attribution.
+    Nothing to do: with `apilens.api-key` set, the auto-configuration turns capture on, adds the interceptor to every `RestClient.Builder`, `RestTemplateBuilder` and `WebClient.Builder`, rebuilds plain `OkHttpClient` beans with an LLM-only interceptor (no spans or `traceparent` for other hosts), wraps `java.net.http.HttpClient` beans, and composes a task decorator into Spring's task executors (around your own decorator) so `@Async` and task-executor work keeps the request's attribution, for up to an hour after the request ended. Async MVC requests (`SseEmitter`, `DeferredResult`, `StreamingResponseBody`) are stamped when the response really ends.
 
     ```properties
     apilens.capture-llm-calls=true          # default; or APILENS_CAPTURE_LLM_CALLS=false
     apilens.llm-hosts[llm-gateway.internal:4000]=litellm
-    apilens.propagate-thread-context=true   # the TaskDecorator; skipped if you define your own
+    apilens.propagate-thread-context=true   # the executor task decorator
     ```
   </Tab>
   <Tab title="Java">
@@ -135,6 +135,6 @@ The Java SDK records the calls of these libraries; turn it on as above.
 | Anthropic Java SDK (3.x) | `AnthropicOkHttpClient.builder().addInterceptor(new ApiLensAnthropicInterceptor())` |
 | AWS SDK for Java 2.x (Bedrock) | automatic: the jar registers an execution interceptor with the AWS SDK; `Converse`, `ConverseStream`, `InvokeModel`, `InvokeModelWithResponseStream` |
 
-Attribute background work with `try (var job = ApiLens.job("nightly_digest")) { ... }`, and name a chat session or an agent with `ApiLens.setConversation("chat-123")` and `ApiLens.setAgent("support-bot")`. In WebFlux, where thread-locals do not follow the request, pass its trace: `ApiLensLlm.setConversation(ApiLensWebFilter.traceContext(exchange), "chat-123")`.
+Attribute background work with `try (var job = ApiLens.job("nightly_digest")) { ... }`, and name a chat session or an agent with `ApiLens.setConversation("chat-123")` and `ApiLens.setAgent("support-bot")` inside a request or a job (elsewhere they do nothing). In WebFlux, where thread-locals do not follow the request, pass its trace: `ApiLensLlm.setConversation(ApiLensWebFilter.traceContext(exchange), "chat-123")`.
 
 OkHttp runs the interceptors of an `enqueue`d call on its dispatcher thread, so an asynchronous OpenAI Java SDK call is attributed to its request only when the dispatcher's executor is wrapped: `OpenAIOkHttpClient.builder().dispatcherExecutorService(ApiLensExecutors.wrap(Executors.newCachedThreadPool()))`. Otherwise it is recorded unattributed.

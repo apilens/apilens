@@ -1,10 +1,10 @@
 package ai.apilens.spring;
 
 import ai.apilens.ApiLensClient;
-import ai.apilens.http.ApiLensHttpTracing;
 import ai.apilens.http.ApiLensOkHttpInterceptor;
 import ai.apilens.llm.ApiLensExecutors;
 import ai.apilens.llm.ApiLensLlm;
+import java.lang.reflect.Field;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -15,19 +15,21 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.core.task.TaskDecorator;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.util.ReflectionUtils;
 
 /**
  * LLM call capture (ADR 0011): captures the calls to LLM providers made through the HTTP clients
- * {@link ApiLensHttpClientAutoConfiguration} instruments, adds the API Lens interceptor to
- * {@code OkHttpClient} beans, and registers a {@code TaskDecorator} so tasks run by the
- * application's executors (and {@code @Async}) keep the attribution of the request that submitted
- * them. Off with {@code apilens.capture-llm-calls=false} (or env {@code
- * APILENS_CAPTURE_LLM_CALLS=false}).
+ * {@link ApiLensHttpClientAutoConfiguration} instruments, adds an LLM-only interceptor to {@code
+ * OkHttpClient} beans, and composes a task decorator into the application's task executors (and
+ * {@code @Async}) so tasks keep the attribution of the request that submitted them. Off with
+ * {@code apilens.capture-llm-calls=false} (or env {@code APILENS_CAPTURE_LLM_CALLS=false}).
  */
 @AutoConfiguration(after = {
-    ApiLensAutoConfiguration.class, ApiLensWebFluxAutoConfiguration.class, ApiLensHttpClientAutoConfiguration.class},
-    beforeName = "org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration")
+    ApiLensAutoConfiguration.class, ApiLensWebFluxAutoConfiguration.class, ApiLensHttpClientAutoConfiguration.class})
 @EnableConfigurationProperties(ApiLensProperties.class)
 public class ApiLensLlmAutoConfiguration {
   /** Turns capture on for the client's lifetime. */
@@ -58,39 +60,98 @@ public class ApiLensLlmAutoConfiguration {
     }
   }
 
+  /** True when the context has a client that captures LLM calls (env kill switch included). */
+  private static boolean capturing(ObjectProvider<ApiLensClient> client) {
+    ApiLensClient value = client.getIfAvailable();
+    return value != null && value.config().captureLlmCalls();
+  }
+
   /**
-   * Tasks run by the auto-configured executors carry the LLM attribution of the thread that
-   * submitted them. Backs off when the app defines its own {@code TaskDecorator} (Spring Boot uses
-   * a single one); wrap tasks with {@link ApiLensExecutors#wrap(Runnable)} inside it instead.
+   * Composes {@link ApiLensTaskDecorator} into every {@code ThreadPoolTaskExecutor}, {@code
+   * ThreadPoolTaskScheduler} and {@code SimpleAsyncTaskExecutor} bean before it initialises,
+   * around whatever decorator the executor already has. No {@code TaskDecorator} bean is
+   * published: Spring Boot applies a decorator bean only when it is the only one, so a second
+   * one would silently drop the application's.
    */
   @Configuration(proxyBeanMethods = false)
   @ConditionalOnBean(ApiLensClient.class)
-  @ConditionalOnClass(name = "org.springframework.core.task.TaskDecorator")
-  @ConditionalOnProperty(prefix = "apilens", name = "propagate-thread-context", matchIfMissing = true)
+  @ConditionalOnClass(name = "org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor")
+  @ConditionalOnProperty(prefix = "apilens", name = {"propagate-thread-context", "capture-llm-calls"},
+      matchIfMissing = true)
   static class Executors {
     @Bean
-    @ConditionalOnMissingBean(TaskDecorator.class)
-    TaskDecorator apiLensTaskDecorator() {
-      return ApiLensExecutors::wrap;
+    static BeanPostProcessor apiLensTaskDecoratorPostProcessor(ObjectProvider<ApiLensClient> client) {
+      return new BeanPostProcessor() {
+        @Override
+        public Object postProcessBeforeInitialization(Object bean, String beanName) {
+          if ((bean instanceof ThreadPoolTaskExecutor || bean instanceof ThreadPoolTaskScheduler
+              || bean instanceof SimpleAsyncTaskExecutor) && capturing(client)) {
+            compose(bean);
+          }
+          return bean;
+        }
+      };
+    }
+
+    private static void compose(Object executor) {
+      try {
+        Field field = ReflectionUtils.findField(executor.getClass(), "taskDecorator", TaskDecorator.class);
+        if (field == null) {
+          return;
+        }
+        ReflectionUtils.makeAccessible(field);
+        TaskDecorator existing = (TaskDecorator) field.get(executor);
+        if (existing instanceof ApiLensTaskDecorator) {
+          return;
+        }
+        TaskDecorator composed = new ApiLensTaskDecorator(existing);
+        if (executor instanceof ThreadPoolTaskExecutor pool) {
+          pool.setTaskDecorator(composed);
+        } else if (executor instanceof ThreadPoolTaskScheduler scheduler) {
+          scheduler.setTaskDecorator(composed);
+        } else if (executor instanceof SimpleAsyncTaskExecutor simple) {
+          simple.setTaskDecorator(composed);
+        }
+      } catch (IllegalAccessException | RuntimeException ex) {
+        // an executor this cannot decorate is left as it is
+      }
     }
   }
 
-  /** Adds the interceptor to {@code OkHttpClient} beans (rebuilt with it, same settings otherwise). */
+  /** The application's decorator (if any), with the LLM attribution of the submitting thread around it. */
+  public static final class ApiLensTaskDecorator implements TaskDecorator {
+    private final TaskDecorator delegate;
+
+    public ApiLensTaskDecorator(TaskDecorator delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public Runnable decorate(Runnable runnable) {
+      return ApiLensExecutors.wrap(delegate == null ? runnable : delegate.decorate(runnable));
+    }
+  }
+
+  /**
+   * Adds an LLM-only {@link ApiLensOkHttpInterceptor} (no spans, no {@code traceparent}: other
+   * hosts' traffic is untouched) to {@code OkHttpClient} beans. OkHttp clients are immutable, so
+   * the bean is rebuilt with {@code newBuilder()} (same settings, pool and dispatcher); subclasses
+   * of {@code OkHttpClient} are left as they are.
+   */
   @Configuration(proxyBeanMethods = false)
+  @ConditionalOnBean(ApiLensClient.class)
   @ConditionalOnClass(name = "okhttp3.OkHttpClient")
+  @ConditionalOnProperty(prefix = "apilens", name = "capture-llm-calls", matchIfMissing = true)
   static class OkHttp {
     @Bean
-    static BeanPostProcessor apiLensOkHttpClientPostProcessor(ObjectProvider<ApiLensHttpTracing> tracing) {
+    static BeanPostProcessor apiLensOkHttpClientPostProcessor(ObjectProvider<ApiLensClient> client) {
       return new BeanPostProcessor() {
         @Override
         public Object postProcessAfterInitialization(Object bean, String beanName) {
-          if (bean instanceof okhttp3.OkHttpClient client
-              && client.interceptors().stream().noneMatch(ApiLensOkHttpInterceptor.class::isInstance)) {
-            ApiLensHttpTracing value = tracing.getIfAvailable();
-            if (value == null) {
-              return bean;
-            }
-            return client.newBuilder().addInterceptor(new ApiLensOkHttpInterceptor(value)).build();
+          if (bean instanceof okhttp3.OkHttpClient ok && bean.getClass() == okhttp3.OkHttpClient.class
+              && ok.interceptors().stream().noneMatch(ApiLensOkHttpInterceptor.class::isInstance)
+              && capturing(client)) {
+            return ok.newBuilder().addInterceptor(new ApiLensOkHttpInterceptor()).build();
           }
           return bean;
         }

@@ -89,6 +89,50 @@ class ApiLensAnthropicInterceptorTest {
     assertTrue(client.wires().isEmpty());
   }
 
+  @Test
+  void aBodyOfUnknownLengthIsNeverWrittenTwice() {
+    int[] writes = {0};
+    HttpRequest request = HttpRequest.builder()
+        .method(HttpMethod.POST)
+        .baseUrl("https://api.anthropic.com")
+        .addPathSegments("v1", "messages")
+        .body(new HttpRequestBody() {
+          @Override
+          public void writeTo(OutputStream out) {
+            writes[0]++;
+          }
+
+          @Override
+          public String contentType() {
+            return "application/json";
+          }
+
+          @Override
+          public long contentLength() {
+            return -1;
+          }
+
+          @Override
+          public boolean repeatable() {
+            return true;
+          }
+
+          @Override
+          public void close() {}
+        })
+        .build();
+    String body = "{\"id\":\"msg_U\",\"model\":\"claude-sonnet-4-5\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}";
+    HttpClient transport = new ApiLensAnthropicInterceptor().intercept(new Canned(200, "application/json", body));
+    HttpResponse response = transport.execute(request, null);
+    try {
+      response.body().readAllBytes();
+    } catch (IOException ex) {
+      throw new UncheckedIOException(ex);
+    }
+    assertEquals(0, writes[0]);
+    assertEquals("msg_U", client.only().get("response_id"));
+  }
+
   private static HttpRequest request(String baseUrl) {
     byte[] json = "{\"model\":\"claude-haiku-4-5\",\"stream\":true,\"max_tokens\":10}".getBytes(StandardCharsets.UTF_8);
     return HttpRequest.builder()

@@ -17,10 +17,10 @@
   reads. Calls in a request are held until the request is captured, so a
   consumer set after the call still counts; at most 500 per request, the rest
   folded into overflow rows. `ApiLens.job(...)`, `ApiLens.setConversation`,
-  `ApiLens.setAgent`; `ApiLensExecutors.wrap(...)` and a Spring `TaskDecorator`
+  `ApiLens.setAgent`; `ApiLensExecutors.wrap(...)` and a task decorator composed into Spring's executors
   carry the attribution to worker threads. `apilens.capture-llm-calls`,
   `apilens.llm-hosts`, `apilens.propagate-thread-context`, env
-  `APILENS_CAPTURE_LLM_CALLS`. Ingest answering 404 turns the capture off.
+  `APILENS_CAPTURE_LLM_CALLS`. Ingest answering 404 pauses AI calls for 10 minutes, then probes again.
 - Delivery without silent loss: a batch that fails with 408/429/5xx or a
   network error is retried with backoff for up to `maxRetryDuration`
   (default 300 s, `APILENS_MAX_RETRY_SECONDS`, `apilens.max-retry-duration`)

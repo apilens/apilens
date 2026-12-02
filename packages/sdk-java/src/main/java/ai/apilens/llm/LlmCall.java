@@ -52,10 +52,13 @@ public final class LlmCall {
   private boolean streaming;
   private Mode mode = Mode.JSON;
   private Double costHeader;
-  private ByteArrayOutputStream body = new ByteArrayOutputStream();
+  private Bytes body = new Bytes();
   private boolean tooBig;
   // The partial line (or event-stream message) so far.
   private ByteArrayOutputStream line = new ByteArrayOutputStream();
+  // Event-stream bytes not yet framed: a growable buffer, compacted once per chunk.
+  private byte[] frames = new byte[0];
+  private int framesLength;
   private String sseEvent = "";
   private final List<String> sseData = new ArrayList<>();
   // The stream said it was done ([DONE], a stop event): a close after that is the client
@@ -129,7 +132,7 @@ public final class LlmCall {
         }
         String error = header.apply("x-amzn-errortype");
         if (error != null && !error.isBlank() && status >= 400) {
-          usage.errorType = error.split(":", 2)[0].trim();
+          usage.errorType = LlmProviders.errorCode(error, "");
         }
       }
     } catch (RuntimeException ex) {
@@ -159,7 +162,7 @@ public final class LlmCall {
         if (mode == Mode.JSON || statusCode >= 400) {
           if (tooBig || body.size() + length > MAX_BODY_BYTES) {
             tooBig = true;
-            body = new ByteArrayOutputStream();
+            body = new Bytes();
             return;
           }
           body.write(chunk, offset, length);
@@ -267,22 +270,28 @@ public final class LlmCall {
    * a CRC. CRCs are not checked: the client already did, and a bad frame only costs the record.
    */
   private void feedEventStream(byte[] chunk, int offset, int length) {
-    if (line.size() + length > MAX_BODY_BYTES) {
+    if (framesLength + length > MAX_BODY_BYTES) {
       return;
     }
-    line.write(chunk, offset, length);
-    byte[] buf = line.toByteArray();
+    if (framesLength + length > frames.length) {
+      frames = java.util.Arrays.copyOf(frames, Math.max(framesLength + length, frames.length * 2));
+    }
+    System.arraycopy(chunk, offset, frames, framesLength, length);
+    framesLength += length;
+    byte[] buf = frames;
+    int end = framesLength;
     int pos = 0;
-    while (buf.length - pos >= 12) {
+    while (end - pos >= 12) {
       int total = readInt(buf, pos);
       int headersLength = readInt(buf, pos + 4);
       if (total < 16 || headersLength < 0 || headersLength > total - 16) {
         // Not event-stream framing after all: stop reading rather than misparse.
         mode = Mode.JSON;
-        line = new ByteArrayOutputStream();
+        frames = new byte[0];
+        framesLength = 0;
         return;
       }
-      if (buf.length - pos < total) {
+      if (end - pos < total) {
         break;
       }
       String eventType = "";
@@ -323,7 +332,7 @@ public final class LlmCall {
       int payloadStart = pos + 12 + headersLength;
       int payloadLength = total - 12 - headersLength - 4;
       if ("exception".equals(messageType) || "error".equals(messageType)) {
-        usage.errorType = exceptionType.isEmpty() ? "stream_error" : exceptionType;
+        usage.errorType = LlmProviders.errorCode(exceptionType, "stream_error");
       } else if (payloadLength > 0) {
         try {
           JsonNode data = LlmProviders.JSON.readTree(buf, payloadStart, payloadLength);
@@ -339,8 +348,16 @@ public final class LlmCall {
       }
       pos += total;
     }
-    line = new ByteArrayOutputStream();
-    line.write(buf, pos, buf.length - pos);
+    // Only the partial frame (if any) is kept: each byte is copied a bounded number of times.
+    System.arraycopy(frames, pos, frames, 0, end - pos);
+    framesLength = end - pos;
+  }
+
+  /** A byte buffer that lends its array instead of copying it. */
+  private static final class Bytes extends ByteArrayOutputStream {
+    byte[] array() {
+      return buf;
+    }
   }
 
   private static int readInt(byte[] buf, int at) {
@@ -422,14 +439,16 @@ public final class LlmCall {
       reason = "";
     }
     Usage u = usage;
-    byte[] raw = body == null ? new byte[0] : body.toByteArray();
+    Bytes raw = body == null ? new Bytes() : body;
     if (statusCode >= 400) {
       if (u.errorType.isEmpty()) {
-        u.errorType = LlmProviders.errorType(statusCode, raw);
+        u.errorType = LlmProviders.errorType(statusCode, raw.toByteArray());
       }
-    } else if (raw.length > 0 && !tooBig && mode == Mode.JSON) {
+    } else if (raw.size() > 0 && !tooBig && mode == Mode.JSON) {
       try {
-        JsonNode data = LlmProviders.JSON.readTree(raw);
+        // Without copying the body, and without building the parts that carry no usage
+        // (embedding vectors, base64 images).
+        JsonNode data = LlmProviders.readLean(raw.array(), 0, raw.size());
         Usage parsed = LlmProviders.parseBody(target.api, data);
         if ("bedrock".equals(target.provider)) {
           // Header usage (InvokeModel) and the request id stay unless the body reports its own.
@@ -484,10 +503,10 @@ public final class LlmCall {
     if (error != null) {
       record.status = "error";
       String name = error.getClass().getSimpleName();
-      record.errorType = name.length() > 128 ? name.substring(0, 128) : name;
+      record.errorType = LlmProviders.errorCode(name, "client_error");
     } else if (statusCode >= 400 || !u.errorType.isEmpty()) {
       record.status = "error";
-      record.errorType = u.errorType;
+      record.errorType = LlmProviders.errorCode(u.errorType, "");
     }
     if (streaming && !u.hasUsage && statusCode < 400) {
       // The stream ended without a usage report (no include_usage, or it was cut off): estimate

@@ -702,7 +702,7 @@ description and default.
 | `apilens.capture-llm-calls` | `true` | Record calls to LLM providers; see [AI calls](#ai-calls). |
 | `apilens.llm-hosts` | empty | Extra LLM hosts: `apilens.llm-hosts[llm-gateway.internal:4000]=litellm` (brackets keep the dots and the colon in the key). |
 | `apilens.llm-calls-path` | `llm-calls` | Path under the base URL for AI calls. |
-| `apilens.propagate-thread-context` | `true` | Register a `TaskDecorator` so `@Async` and task-executor work keeps the AI call attribution of the request that submitted it. |
+| `apilens.propagate-thread-context` | `true` | Compose a task decorator into `ThreadPoolTaskExecutor`, `ThreadPoolTaskScheduler` and `SimpleAsyncTaskExecutor` beans (around the app's own decorator) so `@Async` and task-executor work keeps the AI call attribution of the request that submitted it, for up to an hour after the request ended. |
 | `apilens.enable-request-logging` | `true` | `false` turns off header and body capture. |
 | `apilens.capture-profile` | unset (= `full`) | `metadata`, `redacted` or `full`; see [Capture profiles](#capture-profiles). |
 | `apilens.log-request-body` | `true`* | Capture request bodies. |
@@ -980,7 +980,7 @@ on these clients is covered whatever its version:
 | `RestClient` / `RestTemplate` | the API Lens interceptor (Spring Boot adds it to every builder) | Spring AI (OpenAI, Anthropic, Mistral, Ollama, ...), LangChain4j's Spring RestClient transport |
 | `WebClient` | the API Lens filter (added to `WebClient.Builder`) | Spring AI streaming |
 | `java.net.http.HttpClient` | `ApiLensHttpClient.wrap(...)` (Spring Boot wraps `HttpClient` beans) | LangChain4j's JDK transport when given the wrapped client |
-| OkHttp | `new ApiLensOkHttpInterceptor(tracing)` (Spring Boot adds it to `OkHttpClient` beans) | the OpenAI Java SDK: `OpenAIOkHttpClient.builder().addInterceptor(...)` |
+| OkHttp | `new ApiLensOkHttpInterceptor(tracing)` (Spring Boot rebuilds plain `OkHttpClient` beans with an LLM-only interceptor: no spans, no `traceparent`) | the OpenAI Java SDK: `OpenAIOkHttpClient.builder().addInterceptor(...)` |
 | Anthropic Java SDK | `AnthropicOkHttpClient.builder().addInterceptor(new ApiLensAnthropicInterceptor())` | `com.anthropic:anthropic-java` 3.x |
 | AWS SDK for Java 2.x | automatic (registered with the SDK by this jar) | Bedrock `Converse`, `ConverseStream`, `InvokeModel`, `InvokeModelWithResponseStream` |
 
@@ -1007,7 +1007,8 @@ the OpenAI SDK a wrapped dispatcher executor
 so its async calls keep their request.
 
 `ApiLens.setConversation("chat-123")` and `ApiLens.setAgent("support-bot")`
-group and name the calls of a request (in WebFlux pass the request's
+group and name the calls of a request or of a job scope (elsewhere they do nothing, so
+nothing sticks to a pooled thread) (in WebFlux pass the request's
 `TraceContext`: `ApiLensLlm.setConversation(ApiLensWebFilter.traceContext(exchange), ...)`).
 A request records at most 500 calls; the rest are summed into one row per
 model and price key, so no tokens are lost.
@@ -1021,7 +1022,8 @@ its tokens estimated from the text (about 4 characters per token) and flagged
 **Safety.** The capture never changes a request or a response and never
 throws into your code: a response it cannot parse costs a record, not your
 call. Only error codes are sent, never error messages. A self-hosted server
-older than AI-call support answers `404`; the SDK then stops sending AI calls.
+older than AI-call support answers `404`; the SDK then pauses AI calls and asks
+the server again every 10 minutes.
 
 ---
 

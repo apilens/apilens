@@ -33,12 +33,76 @@ import software.amazon.awssdk.http.SdkHttpResponse;
  * errors.
  */
 public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
-  private static final ExecutionAttribute<LlmCall> CALL = new ExecutionAttribute<>("ApiLensLlmCall");
+  /**
+   * The execution attributes, created on first use: the AWS SDK refuses a second attribute of the
+   * same name (this class loaded by two class loaders), and that must never break an AWS client.
+   * Names are unique per class loader; if creation still fails the interceptor does nothing.
+   */
+  private static final class Attributes {
+    final ExecutionAttribute<LlmCall> call;
+    final ExecutionAttribute<Object> origin;
+
+    private Attributes(String suffix) {
+      call = new ExecutionAttribute<>("ApiLensLlmCall" + suffix);
+      origin = new ExecutionAttribute<>("ApiLensLlmOrigin" + suffix);
+    }
+  }
+
+  private static volatile Attributes attributes;
+  private static volatile boolean unavailable;
+
+  static Attributes attributes() {
+    Attributes value = attributes;
+    if (value != null || unavailable) {
+      return value;
+    }
+    synchronized (ApiLensBedrockInterceptor.class) {
+      if (attributes == null && !unavailable) {
+        try {
+          attributes = new Attributes("@" + Integer.toHexString(
+              System.identityHashCode(ApiLensBedrockInterceptor.class.getClassLoader())));
+        } catch (RuntimeException | LinkageError ex) {
+          unavailable = true;
+        }
+      }
+      return attributes;
+    }
+  }
+
+  private static LlmCall call(ExecutionAttributes execution) {
+    Attributes keys = attributes();
+    try {
+      return keys == null ? null : execution.getAttribute(keys.call);
+    } catch (RuntimeException ex) {
+      return null;
+    }
+  }
+
+  /** On the caller's thread: what made the call (the request, job), before the SDK moves it to its own threads. */
+  @Override
+  public void beforeExecution(Context.BeforeExecution context, ExecutionAttributes execution) {
+    try {
+      Attributes keys = attributes();
+      if (keys == null || !LlmHttp.enabled()) {
+        return;
+      }
+      Object origin = LlmHttp.origin();
+      if (origin != null) {
+        execution.putAttribute(keys.origin, origin);
+      }
+    } catch (RuntimeException ex) {
+      // telemetry must never break the call
+    }
+  }
 
   @Override
-  public void beforeTransmission(Context.BeforeTransmission context, ExecutionAttributes attributes) {
+  public void beforeTransmission(Context.BeforeTransmission context, ExecutionAttributes execution) {
     try {
-      LlmCall previous = attributes.getAttribute(CALL);
+      Attributes keys = attributes();
+      if (keys == null) {
+        return;
+      }
+      LlmCall previous = execution.getAttribute(keys.call);
       if (previous != null) {
         // A retry: the previous attempt's response was already read.
         previous.complete();
@@ -48,10 +112,12 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
       if (target == null || !"bedrock".equals(target.provider())) {
         return;
       }
-      // The model is in the URL; the body (often an async publisher) is not read.
-      LlmCall call = LlmHttp.begin(target, name -> request.firstMatchingHeader(name).orElse(null), null, null, "", "");
+      // The model is in the URL; the body (often an async publisher) is not read. The origin was
+      // captured on the caller's thread: this may be an SDK thread (async client, retry).
+      LlmCall call = LlmHttp.beginFrom(target, name -> request.firstMatchingHeader(name).orElse(null), null,
+          execution.getAttribute(keys.origin), "", "");
       if (call != null) {
-        attributes.putAttribute(CALL, call);
+        execution.putAttribute(keys.call, call);
       }
     } catch (RuntimeException ex) {
       // telemetry must never break the call
@@ -67,7 +133,7 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
   public Optional<InputStream> modifyHttpResponseContent(Context.ModifyHttpResponse context,
       ExecutionAttributes attributes) {
     Optional<InputStream> body = context.responseBody();
-    LlmCall call = attributes.getAttribute(CALL);
+    LlmCall call = call(attributes);
     if (call == null) {
       return body;
     }
@@ -87,7 +153,7 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
   public Optional<Publisher<ByteBuffer>> modifyAsyncHttpResponseContent(Context.ModifyHttpResponse context,
       ExecutionAttributes attributes) {
     Optional<Publisher<ByteBuffer>> body = context.responsePublisher();
-    LlmCall call = attributes.getAttribute(CALL);
+    LlmCall call = call(attributes);
     if (call == null) {
       return body;
     }
@@ -105,7 +171,7 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
 
   @Override
   public void afterExecution(Context.AfterExecution context, ExecutionAttributes attributes) {
-    LlmCall call = attributes.getAttribute(CALL);
+    LlmCall call = call(attributes);
     // A JSON body the unmarshaller did not read to its end; a stream finishes with its publisher.
     if (call != null && !call.streaming()) {
       call.complete();
@@ -114,7 +180,7 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
 
   @Override
   public void onExecutionFailure(Context.FailedExecution context, ExecutionAttributes attributes) {
-    LlmCall call = attributes.getAttribute(CALL);
+    LlmCall call = call(attributes);
     if (call == null) {
       return;
     }

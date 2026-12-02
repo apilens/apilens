@@ -247,6 +247,84 @@ public final class LlmProviders {
     long promptChars;
   }
 
+  // Values never read for usage and often most of a body: skipped by readLean, not built.
+  private static final java.util.Set<String> LEAN_SKIP = java.util.Set.of("embedding", "b64_json", "logprobs");
+
+  /**
+   * A JSON tree of {@code bytes} built by a streaming parser that skips the values of {@link
+   * #LEAN_SKIP} fields (left as null): an 8 MB embeddings response costs a token scan, not a tree
+   * of a million numbers.
+   */
+  static JsonNode readLean(byte[] bytes, int offset, int length) throws IOException {
+    try (com.fasterxml.jackson.core.JsonParser parser = JSON.getFactory().createParser(bytes, offset, length)) {
+      com.fasterxml.jackson.core.JsonToken first = parser.nextToken();
+      if (first == null) {
+        return null;
+      }
+      JsonNode node = leanValue(parser, first);
+      if (parser.nextToken() != null) {
+        throw new IOException("trailing content");
+      }
+      return node;
+    }
+  }
+
+  private static JsonNode leanValue(com.fasterxml.jackson.core.JsonParser parser,
+      com.fasterxml.jackson.core.JsonToken token) throws IOException {
+    var nodes = JSON.getNodeFactory();
+    switch (token) {
+      case START_OBJECT -> {
+        var object = nodes.objectNode();
+        com.fasterxml.jackson.core.JsonToken field;
+        while ((field = parser.nextToken()) == com.fasterxml.jackson.core.JsonToken.FIELD_NAME) {
+          String name = parser.currentName();
+          com.fasterxml.jackson.core.JsonToken value = parser.nextToken();
+          if (LEAN_SKIP.contains(name)) {
+            parser.skipChildren();
+            object.putNull(name);
+          } else {
+            object.set(name, leanValue(parser, value));
+          }
+        }
+        if (field != com.fasterxml.jackson.core.JsonToken.END_OBJECT) {
+          throw new IOException("truncated");
+        }
+        return object;
+      }
+      case START_ARRAY -> {
+        var array = nodes.arrayNode();
+        com.fasterxml.jackson.core.JsonToken next;
+        while ((next = parser.nextToken()) != com.fasterxml.jackson.core.JsonToken.END_ARRAY) {
+          if (next == null) {
+            throw new IOException("truncated");
+          }
+          array.add(leanValue(parser, next));
+        }
+        return array;
+      }
+      case VALUE_STRING -> {
+        return nodes.textNode(parser.getText());
+      }
+      case VALUE_NUMBER_INT -> {
+        return parser.getNumberType() == com.fasterxml.jackson.core.JsonParser.NumberType.BIG_INTEGER
+            ? nodes.numberNode(parser.getBigIntegerValue()) : nodes.numberNode(parser.getLongValue());
+      }
+      case VALUE_NUMBER_FLOAT -> {
+        return nodes.numberNode(parser.getDoubleValue());
+      }
+      case VALUE_TRUE -> {
+        return nodes.booleanNode(true);
+      }
+      case VALUE_FALSE -> {
+        return nodes.booleanNode(false);
+      }
+      case VALUE_NULL -> {
+        return nodes.nullNode();
+      }
+      default -> throw new IOException("unexpected token " + token);
+    }
+  }
+
   static RequestInfo parseRequest(Target target, byte[] body) {
     RequestInfo info = new RequestInfo();
     info.model = target.urlModel;
@@ -562,7 +640,7 @@ public final class LlmProviders {
         }
         return true;
       }
-      case "error" -> u.errorType = orElse(str(obj(event.get("error")).get("type")), "stream_error");
+      case "error" -> u.errorType = errorCode(str(obj(event.get("error")).get("type")), "stream_error");
       default -> {
         // ping, content_block_stop, message_stop: nothing to read
       }
@@ -787,7 +865,7 @@ public final class LlmProviders {
               return true;
             }
           }
-          case "error" -> u.errorType = orElse(str(data.get("code")), "stream_error");
+          case "error" -> u.errorType = errorCode(str(data.get("code")), "stream_error");
           default -> {
             // other response.* events carry nothing to count
           }
@@ -813,10 +891,28 @@ public final class LlmProviders {
     }
     if (data.has("error") && (api.equals(OPENAI_CHAT) || api.equals(OPENAI_COMPLETIONS))
         && !truthy(data.get("choices"))) {
-      u.errorType = orElse(str(obj(data.get("error")).get("type")), "stream_error");
+      u.errorType = errorCode(str(obj(data.get("error")).get("type")), "stream_error");
       return false;
     }
     return parseOne(u, api, data);
+  }
+
+  /**
+   * The one gate every error type passes: a code ({@code [A-Za-z0-9_.:-]}, at most 64 chars), never
+   * free text that could quote the request. AWS's {@code "ThrottlingException:http://..."} and
+   * {@code "...#ThrottlingException"} forms are cut to the name. Anything else is {@code fallback}.
+   */
+  public static String errorCode(String raw, String fallback) {
+    String value = raw == null ? "" : raw.trim();
+    int hash = value.lastIndexOf('#');
+    if (hash >= 0) {
+      value = value.substring(hash + 1);
+    }
+    int colon = value.indexOf(':');
+    if (colon > 0 && value.contains("://")) {
+      value = value.substring(0, colon); // "Name:http://..."
+    }
+    return !value.isEmpty() && ERROR_CODE_RE.matcher(value).matches() ? value : (fallback == null ? "" : fallback);
   }
 
   /** The provider's error type from an error response, else one by status. */
@@ -834,18 +930,15 @@ public final class LlmProviders {
       if (data != null && data.isObject()) {
         JsonNode err = data.get("error");
         if (err != null && err.isObject()) {
-          String name = orElse(str(err.get("type")), orElse(str(err.get("code")), str(err.get("status"))));
-          if (ERROR_CODE_RE.matcher(name).matches()) {
+          String name = errorCode(
+              orElse(str(err.get("type")), orElse(str(err.get("code")), str(err.get("status")))), "");
+          if (!name.isEmpty()) {
             return name;
           }
         }
         // Bedrock names its errors in __type ("ThrottlingException") or a header.
-        String type = str(data.get("__type"));
-        int hash = type.lastIndexOf('#');
-        type = hash >= 0 ? type.substring(hash + 1) : type;
-        int colon = type.indexOf(':');
-        type = colon >= 0 ? type.substring(0, colon) : type;
-        if (!type.isEmpty() && ERROR_CODE_RE.matcher(type).matches()) {
+        String type = errorCode(str(data.get("__type")), "");
+        if (!type.isEmpty()) {
           return type;
         }
       }

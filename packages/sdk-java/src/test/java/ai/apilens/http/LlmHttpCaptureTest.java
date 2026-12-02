@@ -337,6 +337,67 @@ class LlmHttpCaptureTest {
     assertTrue(client.wires().isEmpty());
   }
 
+  @Test
+  void okHttpStreamingRequestBodyReachesTheProviderIntact() throws Exception {
+    // A body that streams from an InputStream and does not say it is one-shot: writing it twice
+    // would send the provider an empty body.
+    provider.reply(Reply.json(200, CHAT_RESPONSE));
+    OkHttpClient ok = new OkHttpClient.Builder().addInterceptor(new ApiLensOkHttpInterceptor(tracing)).build();
+    for (long declared : new long[] {CHAT_REQUEST.length(), -1}) {
+      provider.requestBodies().clear();
+      client.clear();
+      java.io.InputStream source = new java.io.ByteArrayInputStream(CHAT_REQUEST.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      RequestBody streaming = new RequestBody() {
+        @Override
+        public MediaType contentType() {
+          return MediaType.get("application/json");
+        }
+
+        @Override
+        public long contentLength() {
+          return declared;
+        }
+
+        @Override
+        public void writeTo(okio.BufferedSink sink) throws java.io.IOException {
+          sink.writeAll(okio.Okio.source(source));
+        }
+      };
+      Request request = new Request.Builder().url(chatUrl()).post(streaming).build();
+      try (Response response = ok.newCall(request).execute()) {
+        response.body().string();
+      }
+      assertEquals(CHAT_REQUEST, provider.requestBodies().get(0), "length " + declared);
+      assertEquals("gpt-4o", client.only().get("request_model"));
+    }
+  }
+
+  @Test
+  void webClientOverAWrappedJavaHttpClientRecordsTheCallOnce() throws Exception {
+    provider.reply(Reply.json(200, CHAT_RESPONSE));
+    HttpClient http = ApiLensHttpClient.wrap(HttpClient.newHttpClient(), tracing);
+    WebClient web = WebClient.builder()
+        .clientConnector(new org.springframework.http.client.reactive.JdkClientHttpConnector(http))
+        .filter(new ApiLensExchangeFilterFunction(tracing))
+        .build();
+    web.post().uri(chatUrl()).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+        .bodyValue(CHAT_REQUEST).retrieve().bodyToMono(String.class).block(Duration.ofSeconds(5));
+    LlmTestSupport.awaitCalls(client, 2);
+    assertEquals(1, client.wires().size(), client.wires().toString());
+    assertChatRecord(client.only());
+  }
+
+  @Test
+  void webClientKeepsASingleBufferBodyAsAMono() throws Exception {
+    provider.reply(Reply.json(200, CHAT_RESPONSE));
+    WebClient web = WebClient.builder().filter(new ApiLensExchangeFilterFunction(tracing)).build();
+    web.post().uri(chatUrl()).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+        .bodyValue(CHAT_REQUEST).retrieve().bodyToMono(String.class).block(Duration.ofSeconds(5));
+    // Reactor Netty sends a Mono body with Content-Length, a Flux one chunked.
+    Map<String, List<String>> headers = provider.requestHeaders().get(0);
+    assertEquals(List.of(String.valueOf(CHAT_REQUEST.length())), headers.get("Content-length"), headers.toString());
+  }
+
   // ---- helpers ---------------------------------------------------------------------
 
   /** A stream long enough that an early close happens before its end. */
