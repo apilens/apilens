@@ -28,6 +28,9 @@ from ._sanitize import mask_log_attributes, mask_log_text
 from ._stats import ClientStats
 from .models import LlmCallRecord, LogRecord, RequestRecord, SpanRecord
 
+
+# How long LLM call capture pauses after ingest answers /llm-calls with 404.
+LLM_UNSUPPORTED_PAUSE_S = 600
 logger = logging.getLogger("apilens")
 
 # Drop reasons reported by ``ApiLensClient.drop_counts()``.
@@ -593,9 +596,10 @@ class ApiLensClient:
         self._span_queue: deque[SpanRecord] = deque()
         self._log_queue: deque[LogRecord] = deque()
         self._llm_queue: deque[LlmCallRecord] = deque()
-        # Set when ingest answers /llm-calls with 404 (a server older than
-        # ADR 0011): LLM calls stop being queued instead of failing every batch.
-        self._llm_unsupported = False
+        # Until when (time.monotonic) LLM calls are not queued: set when ingest
+        # answers /llm-calls with 404 (a server older than ADR 0011, or a proxy
+        # mid-deploy), so batches stop failing; asked again after the pause.
+        self._llm_paused_until = 0.0
         # Estimated size of each queued record, kept in a parallel deque per
         # queue (keyed by id(queue)) so a pop releases exactly what was charged.
         self._sizes: dict[int, deque[int]] = {
@@ -1270,7 +1274,7 @@ class ApiLensClient:
 
     def capture_llm_call(self, record: LlmCallRecord) -> None:
         """Queue one LLM call. Never sampled (ADR 0011)."""
-        if self._llm_unsupported or not self._capture_allowed(record):
+        if time.monotonic() < self._llm_paused_until or not self._capture_allowed(record):
             return
         self._stamp_release(record)
         self._enqueue(self._llm_queue, record)
@@ -1459,16 +1463,18 @@ class ApiLensClient:
         return delivered
 
     def _disable_llm_calls(self, entries: list) -> None:
-        """Ingest has no /llm-calls (an older self-hosted server): stop
-        capturing LLM calls quietly rather than failing a batch every flush."""
+        """Ingest has no /llm-calls (an older self-hosted server, or a route
+        not yet deployed): pause LLM call capture for LLM_UNSUPPORTED_PAUSE_S
+        rather than failing a batch every flush, then ask again."""
         with self._lock:
-            self._llm_unsupported = True
+            self._llm_paused_until = time.monotonic() + LLM_UNSUPPORTED_PAUSE_S
             left = [self._popleft_locked(self._llm_queue) for _ in range(len(self._llm_queue))]
             self._drops[DROP_NON_RETRYABLE] += len(entries) + len(left)
         logger.info(
             "API Lens: this ingest server does not accept LLM calls (POST %s returned 404); "
-            "LLM call capture is off until the server is upgraded",
+            "LLM call capture is paused for %d minutes, then tried again",
             self.config.llm_calls_path,
+            LLM_UNSUPPORTED_PAUSE_S // 60,
         )
 
     def _retry_later(self, queue: deque, entries: list, exc: Exception) -> None:

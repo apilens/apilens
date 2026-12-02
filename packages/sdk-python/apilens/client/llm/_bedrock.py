@@ -132,6 +132,10 @@ def _feed_converse(call: LlmCall, event: Any) -> None:
         return
     if "contentBlockDelta" in event:
         call._mark_output()
+        # Counted so a stream cut off before its metadata event still gets estimated tokens.
+        text = (((event["contentBlockDelta"] or {}).get("delta") or {}).get("text")) or ""
+        if isinstance(text, str):
+            call.usage.output_chars += len(text)
     start = (event.get("contentBlockStart") or {}).get("start") or {}
     _add_tool(call.usage, (start.get("toolUse") or {}).get("name"))
     if "messageStop" in event:

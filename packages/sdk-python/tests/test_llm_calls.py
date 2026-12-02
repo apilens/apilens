@@ -471,19 +471,33 @@ def test_llm_only_queue_respects_the_byte_cap():
     assert client.drop_counts()["queue_bytes"] > 0
 
 
-def test_old_server_without_llm_calls_turns_capture_off(monkeypatch):
+def test_old_server_without_llm_calls_pauses_capture_then_asks_again(monkeypatch):
+    from apilens.client import client as client_mod
     from apilens.client.client import ApiLensClient, ApiLensConfig, _NonRetryableIngestError
 
     client = ApiLensClient(ApiLensConfig(api_key="k"), start_worker=False)
+    clock = [1000.0]
+    monkeypatch.setattr(client_mod.time, "monotonic", lambda: clock[0])
+    answers = {"llm": 404}
+    posted = []
 
     def post(path, body, read_response=False):
         if path == "/llm-calls":
-            raise _NonRetryableIngestError("not found", status=404, body="")
+            if answers["llm"] == 404:
+                raise _NonRetryableIngestError("not found", status=404, body="")
+            posted.append(body)
         return b"{}"
 
     monkeypatch.setattr(client, "_post_body", post)
     record = LlmCallRecord(timestamp=_now(), environment="p", provider="openai", request_model="m")
     client.capture_llm_call(record)
     client.flush()
+    # Paused: nothing is queued while the server says it has no /llm-calls.
     client.capture_llm_call(record)
-    assert client._llm_unsupported and len(client._llm_queue) == 0
+    assert len(client._llm_queue) == 0
+    # A 404 may be a proxy mid-deploy: after the pause the SDK asks again.
+    clock[0] += client_mod.LLM_UNSUPPORTED_PAUSE_S + 1
+    answers["llm"] = 200
+    client.capture_llm_call(record)
+    client.flush()
+    assert len(posted) == 1
