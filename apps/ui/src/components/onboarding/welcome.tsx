@@ -105,6 +105,13 @@ export function Welcome({
   const label = !card ? "Create organization" : card.kind === "member" ? `Continue to ${card.name}` : `Join ${card.name}`;
   /** The first organization on offer to join; the "many organizations" line is about that one. */
   const offered = cards.find((c) => c.kind !== "member");
+  /**
+   * Whether to show the organization picker at all. An invited user who has just accepted belongs
+   * to exactly one organization and has nothing pending: the invitation already settled where
+   * their projects live, so offering a radio group of one plus "create another" is a choice that
+   * isn't one. They are asked for their name and nothing else.
+   */
+  const settled = cards.length === 1 && cards[0].kind === "member";
 
   const submit = () =>
     startBusy(async () => {
@@ -184,6 +191,7 @@ export function Welcome({
         ) : null}
       </div>
 
+      {settled ? null : (
       <div className="ob-picks wc-picks" role="radiogroup" aria-label="Organization">
         {cards.map((c) => (
           <button
@@ -223,8 +231,9 @@ export function Welcome({
           </span>
         </button>
       </div>
+      )}
 
-      {creating ? (
+      {creating && !settled ? (
         <div className="wc-new">
           <div className="ob-f">
             <label className="ob-l" htmlFor="welcome-org">

@@ -202,10 +202,10 @@ test("an invitation accepted elsewhere says so, and the reloaded card continues 
   await page.getByRole("button", { name: "Join Globex" }).click();
   await expect(notice(page)).toHaveText(STALE);
 
-  // Reloaded: the user is a member of Globex now, so the card offers to continue into it.
-  await expect(cards(page)).toHaveCount(1);
-  await expect(cards(page)).toContainText("You’re already a member");
-  await expect(cards(page)).toHaveAttribute("aria-checked", "true");
+  // Reloaded: the user is a member of Globex now and nothing is pending, so the picker goes and
+  // the action continues into it.
+  await expect(cards(page)).toHaveCount(0);
+  await expect(page.getByTestId("welcome-create")).toHaveCount(0);
   await page.getByRole("button", { name: "Continue to Globex" }).click();
   await page.waitForURL((url) => url.pathname === "/project/storefront/traffic");
 });

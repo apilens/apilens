@@ -58,12 +58,13 @@ test("a user who already belongs to an organization continues into it and no sec
   const before = await orgsCreated();
   await signIn(page);
 
-  const cards = page.getByTestId("welcome-org");
-  await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText("Acme");
-  await expect(cards).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("welcome-create")).toHaveAttribute("aria-checked", "false");
+  // One organization and nothing pending is not a choice, so Welcome asks for the name alone:
+  // no radio group, and no way to start a second organization from here.
+  await expect(page.getByTestId("welcome-org")).toHaveCount(0);
+  await expect(page.getByTestId("welcome-create")).toHaveCount(0);
+  await expect(page.getByRole("radiogroup", { name: "Organization" })).toHaveCount(0);
   await expect(page.getByLabel("Organization name")).toHaveCount(0);
+  await expect(page.getByLabel("Full name")).toBeVisible();
 
   await page.getByRole("button", { name: "Continue to Acme" }).click();
   await page.waitForURL((url) => url.pathname.startsWith("/project/"));
