@@ -4,6 +4,7 @@ import { type AiQuery, type AiTab, aiHref } from "@/lib/ai-view";
 const TABS: { tab: AiTab; label: string }[] = [
   { tab: "overview", label: "Overview" },
   { tab: "calls", label: "Calls" },
+  { tab: "sessions", label: "Sessions" },
   { tab: "models", label: "Models" },
 ];
 

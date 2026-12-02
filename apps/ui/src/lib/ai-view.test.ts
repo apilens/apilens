@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CALL_OFFSET, aiHref, callsHref, callsParams, drawerOf, filterChips, madeBy, pageableCalls, parseAiQuery, unlinkedNote, unpricedNote } from "./ai-view";
+import { barSpan, sessionTitle, sessionsHref, sessionsParams, toolLabel } from "./ai-view";
 
 describe("parseAiQuery and aiHref", () => {
   it("reads range, window, env and app, and writes them back", () => {
@@ -93,5 +94,32 @@ describe("madeBy and unlinkedNote, every attribution", () => {
     expect(unlinkedNote({ path: "", attribution: "job", job_name: "" }, false)).toBe("Made by a background job, not while serving a request.");
     expect(unlinkedNote({ path: "", attribution: "propagated", job_name: "" }, false)).toMatch(/handed off from a request/);
     expect(unlinkedNote({ path: "", attribution: "none", job_name: "" }, false)).toBe("Made outside any request the SDK could link it to.");
+  });
+});
+
+describe("the Sessions tab", () => {
+  const base = parseAiQuery({ range: "24h", tab: "sessions", agent: "support-bot", tool: "search_docs", session: "c:chat-1" });
+  it("reads and writes the tab's filters and open session", () => {
+    expect(base).toMatchObject({ tab: "sessions", agent: "support-bot", tool: "search_docs", session: "c:chat-1" });
+    expect(aiHref("shop", base)).toBe("/project/shop/ai?range=24h&env=all&tab=sessions&agent=support-bot&tool=search_docs&session=c%3Achat-1");
+    // Other tabs never carry them.
+    expect(aiHref("shop", { ...base, tab: "calls" })).toBe("/project/shop/ai?range=24h&env=all&tab=calls");
+  });
+  it("links to the list (keeping its filters) or a session", () => {
+    expect(sessionsHref("shop", base, { session: "" })).toBe("/project/shop/ai?range=24h&env=all&tab=sessions&agent=support-bot&tool=search_docs");
+    expect(sessionsHref("shop", base, { session: "", tool: "get_order", agent: "" })).toBe("/project/shop/ai?range=24h&env=all&tab=sessions&tool=get_order");
+    expect(sessionsParams(base)).toEqual({ agent: "support-bot", tool: "search_docs" });
+  });
+  it("names a session and its tools", () => {
+    expect(sessionTitle({ kind: "conversation", conversation_id: "chat-1", key: "c:chat-1" })).toBe("chat-1");
+    expect(sessionTitle({ kind: "run", conversation_id: "", key: "t:4bf92f3577b34da6" }, "POST /chat")).toBe("POST /chat");
+    expect(sessionTitle({ kind: "run", conversation_id: "", key: "t:4bf92f3577b34da6" })).toBe("4bf92f35");
+    expect(toolLabel({ name: "search_docs", calls: 3 })).toBe("search_docs ×3");
+    expect(toolLabel({ name: "get_order", calls: 1 })).toBe("get_order");
+  });
+  it("places a stretch on a turn's timing bar, within the bar", () => {
+    expect(barSpan(1000, 2000, 1500, 500)).toEqual({ left: 25, width: 25 });
+    expect(barSpan(1000, 2000, 2800, 900)).toEqual({ left: 90, width: 10 });
+    expect(barSpan(1000, 0, 1500, 500)).toEqual({ left: 0, width: 0 });
   });
 });

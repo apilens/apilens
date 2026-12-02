@@ -1809,6 +1809,71 @@ export type AiModelRow = AiSpend & {
   unlinked: AiSpend;
 };
 
+/** One session of `GET /ai/sessions`: a conversation (calls tagged with one conversation id) or one agent run (a trace that looped). */
+export type AiSessionRow = AiSpend & {
+  /** Opaque, for `GET /ai/sessions/{key}`: `c:<conversation>` or `t:<trace>`. */
+  key: string;
+  kind: "conversation" | "run";
+  conversation_id: string;
+  agent: string;
+  consumer_id: string;
+  consumer_name: string;
+  turns: number;
+  tool_calls: number;
+  /** At most 10. */
+  tools: string[];
+  errors: number;
+  first: string;
+  last: string;
+};
+
+/** `GET /ai/sessions`: one page of sessions, latest activity first. */
+export interface AiSessions {
+  range: string;
+  from: string;
+  to: string;
+  total: number;
+  sessions: AiSessionRow[];
+}
+
+/** A tool a model asked for, and how many times. */
+export interface AiToolUse {
+  name: string;
+  calls: number;
+}
+
+/** One model call of a turn: the tools it asked for and the spans the app recorded before the next step. */
+export interface AiSessionStep {
+  call: AiCallRow;
+  tools: AiToolUse[];
+  work: { spans: number; duration_ms: number; errors: number; names: string[] };
+}
+
+/** One trace of a session. */
+export type AiSessionTurn = AiSpend & {
+  trace_id: string;
+  method: string;
+  path: string;
+  job_name: string;
+  /** The request that ran it, for the request drawer; "" when none is kept. */
+  request_id: string;
+  start: string;
+  duration_ms: number;
+  model_ms: number;
+  /** One tool asked for in 3 steps in a row, or 15 steps or more. */
+  loop: boolean;
+  steps: AiSessionStep[];
+};
+
+/** `GET /ai/sessions/{key}`: the session as a thread. */
+export interface AiSession {
+  session: AiSessionRow;
+  turns: AiSessionTurn[];
+  tool_use: AiToolUse[];
+  /** More than 2000 model calls: the first 2000 are shown. */
+  truncated: boolean;
+}
+
 /** `GET /ai/models`: every model called in the window (at most 100), by cost. */
 export interface AiModels {
   range: string;
@@ -3255,6 +3320,12 @@ export function createClient(config: ClientConfig) {
       o: Authed,
     ) => request<AiCalls>("GET", "/ai/calls", { ...o, query: { project: projectSlug, ...q } }),
     aiCall: (projectSlug: string, id: string, o: Authed) => request<AiCall>("GET", `/ai/calls/${seg(id)}`, { ...o, query: { project: projectSlug } }),
+    aiSessions: (
+      projectSlug: string,
+      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; agent?: string; tool?: string; consumer?: string; limit?: number; offset?: number },
+      o: Authed,
+    ) => request<AiSessions>("GET", "/ai/sessions", { ...o, query: { project: projectSlug, ...q } }),
+    aiSession: (projectSlug: string, key: string, o: Authed) => request<AiSession>("GET", `/ai/sessions/${seg(key)}`, { ...o, query: { project: projectSlug } }),
     aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
     aiOverview: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>

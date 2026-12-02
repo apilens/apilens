@@ -1207,6 +1207,395 @@
         ],
         "type": "object"
       },
+      "AiSessionOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/AiSessionOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "session": {
+            "$ref": "#/components/schemas/AiSessionRow",
+            "description": "The session, as the sessions list shows it (not narrowed to a window)."
+          },
+          "tool_use": {
+            "description": "Every tool asked for in the session, most first.",
+            "items": {
+              "$ref": "#/components/schemas/AiToolUse"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "True when the session has more than 2000 model calls; the first 2000 are shown.",
+            "type": "boolean"
+          },
+          "turns": {
+            "description": "Turns in start order.",
+            "items": {
+              "$ref": "#/components/schemas/AiSessionTurn"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "session",
+          "turns",
+          "tool_use",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "AiSessionRow": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "Agent name the SDK reported; empty when none.",
+            "type": "string"
+          },
+          "calls": {
+            "description": "LLM calls.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "consumer_id": {
+            "description": "The consumer the session's requests were for; empty when none was identified.",
+            "type": "string"
+          },
+          "consumer_name": {
+            "description": "Its display name when the SDK reported one.",
+            "type": "string"
+          },
+          "conversation_id": {
+            "description": "The conversation id; empty for a run.",
+            "type": "string"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "errors": {
+            "description": "Model calls that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first": {
+            "description": "First model call in the window.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "description": "Opaque session key, for GET /api/v1/ai/sessions/{key}: c:\u003cconversation id\u003e or t:\u003ctrace id\u003e.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "conversation: calls the SDK tagged with one conversation id; run: one trace's agent loop with no conversation id.",
+            "enum": [
+              "conversation",
+              "run"
+            ],
+            "type": "string"
+          },
+          "last": {
+            "description": "Last model call in the window.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tool_calls": {
+            "description": "Tool calls the models asked for.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tools": {
+            "description": "Tools the models asked for (at most 10).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "turns": {
+            "description": "Traces (one per request or job run) in the session.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "conversation_id",
+          "agent",
+          "consumer_id",
+          "consumer_name",
+          "turns",
+          "tool_calls",
+          "tools",
+          "errors",
+          "first",
+          "last",
+          "calls",
+          "cost_nusd",
+          "unpriced_calls",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "type": "object"
+      },
+      "AiSessionStep": {
+        "additionalProperties": false,
+        "properties": {
+          "call": {
+            "$ref": "#/components/schemas/AiCallRow",
+            "description": "The model call."
+          },
+          "tools": {
+            "description": "Tools it asked for, repeats grouped, in first-asked order.",
+            "items": {
+              "$ref": "#/components/schemas/AiToolUse"
+            },
+            "type": "array"
+          },
+          "work": {
+            "$ref": "#/components/schemas/AiToolWork",
+            "description": "What ran before the next step (or the turn's end)."
+          }
+        },
+        "required": [
+          "call",
+          "tools",
+          "work"
+        ],
+        "type": "object"
+      },
+      "AiSessionTurn": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "LLM calls.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cost_nusd": {
+            "description": "Cost of the priced calls, in nano-USD (1e-9 USD).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "duration_ms": {
+            "description": "From the first model call's start to the last one's end.",
+            "format": "double",
+            "type": "number"
+          },
+          "input_tokens": {
+            "description": "Input tokens of every bucket (uncached, cache reads and writes, audio, image).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "job_name": {
+            "description": "The background job that ran the turn; empty otherwise.",
+            "type": "string"
+          },
+          "loop": {
+            "description": "Possibly looping: one tool asked for in 3 model steps in a row, or 15 model steps or more.",
+            "type": "boolean"
+          },
+          "method": {
+            "description": "HTTP method of the request that ran the turn; empty outside a request.",
+            "type": "string"
+          },
+          "model_ms": {
+            "description": "Time inside model calls, overlaps counted once.",
+            "format": "double",
+            "type": "number"
+          },
+          "output_tokens": {
+            "description": "Output tokens of every bucket (output, reasoning, audio).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "Its route template; empty outside a request.",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Id of the request that ran the turn, for GET /api/v1/requests/{id}; empty when none is kept.",
+            "type": "string"
+          },
+          "start": {
+            "description": "First model call of the turn.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "steps": {
+            "description": "Model calls in start order.",
+            "items": {
+              "$ref": "#/components/schemas/AiSessionStep"
+            },
+            "type": "array"
+          },
+          "trace_id": {
+            "description": "The turn's trace.",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "description": "Calls whose price is unknown (not in cost_nusd).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trace_id",
+          "method",
+          "path",
+          "job_name",
+          "request_id",
+          "start",
+          "duration_ms",
+          "model_ms",
+          "loop",
+          "steps",
+          "calls",
+          "cost_nusd",
+          "unpriced_calls",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "type": "object"
+      },
+      "AiSessionsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/AiSessionsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (custom for from/to).",
+            "type": "string"
+          },
+          "sessions": {
+            "description": "One page of sessions, latest activity first.",
+            "items": {
+              "$ref": "#/components/schemas/AiSessionRow"
+            },
+            "type": "array"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "description": "Sessions matching the filters in the window, across all pages.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "total",
+          "sessions"
+        ],
+        "type": "object"
+      },
+      "AiToolUse": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Times the model asked for it.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Tool name, as the model asked for it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "calls"
+        ],
+        "type": "object"
+      },
+      "AiToolWork": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "description": "Time those spans covered, overlaps counted once.",
+            "format": "double",
+            "type": "number"
+          },
+          "errors": {
+            "description": "Those spans that failed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "names": {
+            "description": "Their names, most time first (at most 5).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spans": {
+            "description": "Spans that started between the step's end and the next step's start (not other model calls).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spans",
+          "duration_ms",
+          "errors",
+          "names"
+        ],
+        "type": "object"
+      },
       "AiUnpricedModel": {
         "additionalProperties": false,
         "properties": {
@@ -16649,6 +17038,251 @@
           }
         ],
         "summary": "Whether the project has LLM calls",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/ai/sessions": {
+      "get": {
+        "description": "Conversations (calls tagged with one conversation id) and agent runs (one trace's model calls that looped or called tools) in the window, latest activity first, with their turns, tools, failures and cost (ADR 0011). Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-ai-sessions",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only sessions with calls by this agent.",
+            "explode": false,
+            "in": "query",
+            "name": "agent",
+            "schema": {
+              "description": "Only sessions with calls by this agent.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only sessions in which a model asked for this tool.",
+            "explode": false,
+            "in": "query",
+            "name": "tool",
+            "schema": {
+              "description": "Only sessions in which a model asked for this tool.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only sessions for this consumer id.",
+            "explode": false,
+            "in": "query",
+            "name": "consumer",
+            "schema": {
+              "description": "Only sessions for this consumer id.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most sessions to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Most sessions to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Sessions to skip, for paging.",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "description": "Sessions to skip, for paging.",
+              "format": "int64",
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiSessionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The project's AI sessions",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/ai/sessions/{key}": {
+      "get": {
+        "description": "A session's turns, each with its model steps, the tools each step asked for and the spans the app recorded between steps, the request that ran each turn, and a flag on turns that may be looping. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-ai-session",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session key from the key field of a sessions list row.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Session key from the key field of a sessions list row.",
+              "maxLength": 600,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiSessionOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "One AI session as a thread",
         "tags": [
           "Dashboard"
         ]
