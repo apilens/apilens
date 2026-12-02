@@ -142,3 +142,21 @@ test("the code cannot accept an invitation addressed to someone else", async ({ 
   await page.goto("/onboarding/welcome");
   await expect(page.getByTestId("welcome-org").filter({ hasText: "You’re already a member" })).toHaveCount(0);
 });
+
+test("the sign-up screen names the invited address, resolved from the token", async ({ page }) => {
+  // inv_globex invites y***@example.com and inv_other s***@example.com. The screen looks the token
+  // up on the server, so the address it shows tracks the token and nothing the URL could carry.
+  for (const [token, masked, org] of [
+    ["inv_globex", "y***@example.com", "Globex"],
+    ["inv_other", "s***@example.com", "Globex"],
+  ] as const) {
+    await page.goto(`/sign-up?${new URLSearchParams({ next: `/invite/${token}` })}`);
+    const lead = page.locator(".ob-h + .ob-p");
+    await expect(lead).toContainText(`Joining ${org}`);
+    await expect(lead).toContainText(masked);
+  }
+
+  // No invitation, no claim about one.
+  await page.goto("/sign-up");
+  await expect(page.locator(".ob-h + .ob-p")).toHaveText("Free for 3 services. No card needed.");
+});

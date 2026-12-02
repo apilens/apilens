@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { SignIn } from "@/components/onboarding/sign-in";
+import { invitedHint } from "@/lib/invited-hint";
 import { safeNext } from "@/lib/safe-next";
 import { signInNotice } from "@/lib/sign-in-notice";
 
@@ -10,5 +12,6 @@ type Query = { next?: string | string[]; error?: string | string[]; reason?: str
 export default async function Page({ searchParams }: { searchParams: Promise<Query> }) {
   const { next, error, reason } = await searchParams;
   const target = safeNext(next, "") || undefined;
-  return <SignIn next={target} notice={signInNotice({ error, reason })} />;
+  const invited = await invitedHint(target, await headers());
+  return <SignIn next={target} invited={invited} notice={signInNotice({ error, reason })} />;
 }
