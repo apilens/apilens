@@ -381,11 +381,74 @@ public final class LlmContext {
     }
   }
 
+  // ---- cross-layer dedupe (spec A16) ------------------------------------------
+
+  /** A call captured by the client or HTTP layer, remembered so the OTel bridge skips its framework span. */
+  record Recent(String responseId, String requestModel, String responseModel, long startMillis) {}
+
+  /** Calls remembered for {@link #seenRecently}; the OTel span of a call ends right after it. */
+  static final int RECENT_MAX = 512;
+  /** Start times closer than this, with the same model and no response id to tell them apart, are one call. */
+  static final long SAME_CALL_MILLIS = 50;
+  private static final java.util.ArrayDeque<Recent> RECENT = new java.util.ArrayDeque<>();
+
+  private static void remember(LlmCallRecord record) {
+    Recent recent = new Recent(record.responseId, record.requestModel, record.responseModel,
+        record.timestamp.toEpochMilli());
+    synchronized (RECENT) {
+      if (RECENT.size() >= RECENT_MAX) {
+        RECENT.removeFirst();
+      }
+      RECENT.addLast(recent);
+    }
+  }
+
+  /**
+   * True when the client or HTTP layer already captured this call: the same response id, or (when
+   * either has none) the same model started within {@link #SAME_CALL_MILLIS}.
+   */
+  static boolean seenRecently(String responseId, String requestModel, String responseModel, long startMillis) {
+    synchronized (RECENT) {
+      for (Recent r : RECENT) {
+        if (!responseId.isEmpty() && !r.responseId().isEmpty()) {
+          if (responseId.equals(r.responseId())) {
+            return true;
+          }
+          continue;
+        }
+        if (Math.abs(r.startMillis() - startMillis) <= SAME_CALL_MILLIS
+            && sameModel(requestModel, responseModel, r.requestModel(), r.responseModel())) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Forgets the remembered calls (tests). */
+  static void clearRecent() {
+    synchronized (RECENT) {
+      RECENT.clear();
+    }
+  }
+
+  private static boolean sameModel(String req, String resp, String otherReq, String otherResp) {
+    for (String a : new String[] {req, resp}) {
+      if (!a.isEmpty() && (a.equals(otherReq) || a.equals(otherResp))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Routes one finished call: holds it for its request, or sends it. */
   static void dispatch(LlmCallRecord record, Origin origin) {
     Recorder rec = recorder;
     if (rec == null) {
       return;
+    }
+    if (!"otel".equals(record.captureLayer)) {
+      remember(record);
     }
     Origin o = origin == null ? captureOrigin(null) : origin;
     if (record.conversationId.isEmpty()) {

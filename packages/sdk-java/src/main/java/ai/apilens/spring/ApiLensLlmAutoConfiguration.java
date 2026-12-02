@@ -143,6 +143,23 @@ public class ApiLensLlmAutoConfiguration {
   }
 
   /**
+   * Framework GenAI spans (Spring AI, LangChain4j) as LLM calls of their request: a {@code
+   * SpanProcessor} bean, which Spring Boot's OpenTelemetry tracing adds to its tracer provider.
+   * Only when the app runs the OTel trace SDK.
+   */
+  @Configuration(proxyBeanMethods = false)
+  @ConditionalOnBean(ApiLensClient.class)
+  @ConditionalOnClass(name = "io.opentelemetry.sdk.trace.SpanProcessor")
+  @ConditionalOnProperty(prefix = "apilens", name = "capture-llm-calls", matchIfMissing = true)
+  static class OpenTelemetry {
+    @Bean
+    @ConditionalOnMissingBean
+    ai.apilens.llm.otel.ApiLensGenAiSpanProcessor apiLensGenAiSpanProcessor() {
+      return new ai.apilens.llm.otel.ApiLensGenAiSpanProcessor();
+    }
+  }
+
+  /**
    * Adds an LLM-only {@link ApiLensOkHttpInterceptor} (no spans, no {@code traceparent}: other
    * hosts' traffic is untouched) to {@code OkHttpClient} beans. OkHttp clients are immutable, so
    * the bean is rebuilt with {@code newBuilder()} (same settings, pool and dispatcher); subclasses

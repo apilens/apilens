@@ -118,6 +118,14 @@
       <version>4.12.0</version>
       <optional>true</optional>
     </dependency>
+    <!-- OpenTelemetry trace SDK: framework GenAI spans (Spring AI, LangChain4j) become LLM calls
+         through ApiLensGenAiSpanProcessor. Optional: only loaded when the app runs the OTel SDK. -->
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-sdk-trace</artifactId>
+      <version>1.68.0</version>
+      <optional>true</optional>
+    </dependency>
     <!-- AWS SDK v2 core: Bedrock calls are read by an execution interceptor. Optional: only
          loaded by the AWS SDK itself, when the app has it. -->
     <dependency>
