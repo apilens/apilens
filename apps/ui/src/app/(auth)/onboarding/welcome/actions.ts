@@ -72,18 +72,16 @@ async function land(session: ServerSession, ctx: UserContext, slug: string): Pro
 }
 
 /**
- * Joins the organization `slug` through the user's verified email domain and opens it. One they
- * already belong to is only opened: `POST /orgs/{slug}/join` would answer `forbidden`, and the
- * card for it says "Continue" rather than "Join".
+ * Opens the organization `slug`, which the user must already belong to. There is no joining here:
+ * verified-domain join was removed, so the only way into a new organization is an invitation.
  */
-export async function joinOrganization(slug: string): Promise<JoinResult> {
+export async function continueToOrganization(slug: string): Promise<JoinResult> {
   if (typeof slug !== "string" || !ORG_SLUG.test(slug)) return { ok: false, error: joinError("forbidden", THIS_ORG) };
   return withActionSession(async (session) => {
     try {
-      const before = await session.call((o) => identity().context(o));
-      if (before.orgs.some((o) => o.slug === slug)) return await land(session, before, slug);
-      await session.call((o) => identity().joinOrg(slug, o));
-      return await land(session, await session.call((o) => identity().context(o)), slug);
+      const ctx = await session.call((o) => identity().context(o));
+      if (!ctx.orgs.some((o) => o.slug === slug)) return { ok: false, error: joinError("forbidden", THIS_ORG) };
+      return await land(session, ctx, slug);
     } catch (err) {
       if (!isApiError(err)) throw err;
       return { ok: false, error: joinError(err.code, THIS_ORG) };

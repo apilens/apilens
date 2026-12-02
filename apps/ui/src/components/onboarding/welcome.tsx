@@ -2,22 +2,21 @@
 
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
-import { type CreateResult, type JoinResult, acceptInvitation, createOrganization, joinOrganization } from "@/app/(auth)/onboarding/welcome/actions";
+import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganization, createOrganization } from "@/app/(auth)/onboarding/welcome/actions";
 import { leaveFlow } from "@/lib/leave-flow";
 import { invitePath } from "@/lib/onboarding-invite";
 import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
-import { plural, roleLabel } from "@/lib/scope";
+import { roleLabel } from "@/lib/scope";
 import { type WelcomeCard, suggestedOrgName } from "@/lib/welcome";
 import { ObIcon, ObShell } from "./ob";
 import "./welcome.css";
 
 const FAILED = "Something went wrong. Try again in a moment.";
 
-/** The line under an organization: who invited the user, or how big it is. */
+/** The line under an organization: that they are already in, or who invited them. */
 function cardHint(card: WelcomeCard): string {
   if (card.kind === "member") return "You’re already a member";
-  if (card.kind === "invitation") return `${card.invitedBy ? `Invited by ${card.invitedBy} · ` : ""}${roleLabel(card.role)}`;
-  return `${plural(card.memberCount, "member")} · ${plural(card.projectCount, "project")}`;
+  return `${card.invitedBy ? `Invited by ${card.invitedBy} · ` : ""}${roleLabel(card.role)}`;
 }
 
 const mark = (name: string, slug: string) => (name.trim()[0] ?? slug[0] ?? "?").toUpperCase();
@@ -25,22 +24,22 @@ const mark = (name: string, slug: string) => (name.trim()[0] ?? slug[0] ?? "?").
 /**
  * The organization step, after sign-in. One job per case, never all at once:
  *
- *   - Invited: the invitations (not the domain matches). Joining is the primary action; "Create a
- *     new organization instead" stays as the quiet one.
- *   - The verified email domain matches organizations: join one, or "Create a new organization
- *     instead" as the quiet action.
+ *   - Invited: the invitations. Joining is the primary action; "Create a new organization
+ *     instead" stays as the quiet one.
+ *   - Already a member of exactly one and nothing pending: there is no choice to make, so the
+ *     cards go and the action continues into it.
  *   - Neither: name a new organization (created with its first project). The address follows the
  *     name and shows as one line under it, editable on demand.
  *
- * The user is already signed in, so the app's own top bar (with the account menu) sits above it.
- * The name is never asked here: the create-account form does. `cards` come in order from
+ * An invitation is the only way into an organization the user is not already in: verified-domain
+ * join was removed. The user is already signed in, so the app's own top bar sits above this, and
+ * the name is asked by the create-account form, not here. `cards` come in order from
  * `lib/welcome.ts`.
  */
 export function Welcome({
   cards,
   user,
   name: initialName,
-  domain,
   host = "",
   owned = [],
   preferred = "",
@@ -49,7 +48,6 @@ export function Welcome({
   /** The signed-in user, for the top bar's account menu. */
   user: { name: string | null; email: string };
   name: string;
-  domain: string;
   host?: string;
   owned?: string[];
   /** The organization already chosen (an invitation accepted at its link), picked to start with. */
@@ -61,7 +59,8 @@ export function Welcome({
 
   const invited = cards.some((c) => c.kind === "invitation");
   // Invited: only the invitations (and organizations already joined). Otherwise every offer.
-  const offers = invited ? cards.filter((c) => c.kind !== "domain") : cards;
+  // Every card is now an invitation or a membership; there is no third kind to filter out.
+  const offers = cards;
   const [creating, setCreating] = useState(offers.length === 0);
   const [picked, setPicked] = useState(offers.find((c) => c.slug === preferred)?.slug ?? offers[0]?.slug ?? "");
   // A card that went stale (accepted or revoked elsewhere) is gone from the reloaded list.
@@ -129,7 +128,7 @@ export function Welcome({
             ? createOrganization(orgName, target)
             : card.kind === "invitation"
               ? acceptInvitation(card.id)
-              : joinOrganization(card.slug),
+              : continueToOrganization(card.slug),
         { ok: false as const, error: FAILED },
       );
       if (result.ok) {
@@ -143,7 +142,7 @@ export function Welcome({
         return;
       }
       setProblem(result.error);
-      // An invitation or a domain match that no longer stands: reload what is on offer.
+      // An invitation that no longer stands: reload what is on offer.
       if (!creating) router.refresh();
     });
 
@@ -154,18 +153,14 @@ export function Welcome({
       ? one
         ? `Join ${one.name}`
         : "Join your team"
-      : cards.some((c) => c.kind === "domain")
-        ? "Your team is already here"
-        : "Choose an organization";
+      : "Choose an organization";
   const lead = creating
     ? "It’s where your projects and your team live. You can invite people next."
     : invited
       ? one
         ? "Join to see the same requests, traces and errors as your team."
         : "You’ve been invited to these organizations. Pick one to start with."
-      : domain && cards.some((c) => c.kind === "domain")
-        ? `People from @${domain} already use APILens. Join them, or start your own.`
-        : "Pick the organization to continue with, or start your own.";
+      : "Pick the organization to continue with, or start your own.";
   const label = creating ? "Create organization" : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
 
   return (
