@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CALL_OFFSET, aiHref, callsHref, callsParams, drawerOf, filterChips, madeBy, pageableCalls, parseAiQuery, unlinkedNote, unpricedNote } from "./ai-view";
-import { barSpan, sessionTitle, sessionsHref, sessionsParams, toolLabel } from "./ai-view";
+import { barSpan, loopReason, retryOf, sessionTitle, sessionsHref, sessionsParams, toolLabel, turnTimes } from "./ai-view";
 
 describe("parseAiQuery and aiHref", () => {
   it("reads range, window, env and app, and writes them back", () => {
@@ -121,5 +121,29 @@ describe("the Sessions tab", () => {
     expect(barSpan(1000, 2000, 1500, 500)).toEqual({ left: 25, width: 25 });
     expect(barSpan(1000, 2000, 2800, 900)).toEqual({ left: 90, width: 10 });
     expect(barSpan(1000, 0, 1500, 500)).toEqual({ left: 0, width: 0 });
+  });
+});
+
+describe("a turn's loop, time and retries", () => {
+  it("says why a turn may be looping", () => {
+    expect(loopReason({ loop: true, loop_tool: "search_docs", loop_run: 4, steps: [] })).toBe("search_docs asked for in 4 steps in a row");
+    expect(loopReason({ loop: true, loop_tool: "", loop_run: 0, steps: Array(16).fill(0) })).toBe("16 model steps in one turn");
+    expect(loopReason({ loop: false, loop_tool: "", loop_run: 0, steps: [] })).toBe("");
+  });
+  it("splits a turn's time into model, tools and the rest", () => {
+    const work = (ms: number) => ({ work: { duration_ms: ms } });
+    expect(turnTimes({ duration_ms: 10_000, model_ms: 6_000, steps: [work(1_500), work(500)] })).toEqual({ model: 6_000, tools: 2_000, other: 2_000 });
+    // Never negative when the parts overlap the measured span.
+    expect(turnTimes({ duration_ms: 1_000, model_ms: 900, steps: [work(400)] }).other).toBe(0);
+  });
+  it("marks a step that repeats a failed one", () => {
+    const step = (status: string, input: number, spans = 0) => ({ call: { status, usage: { input, cache_read: 0 } }, work: { spans } });
+    const steps = [step("ok", 8100, 1), step("error", 8600), step("ok", 8620), step("ok", 9300)];
+    expect(retryOf(steps, 2)).toBe(2);
+    expect(retryOf(steps, 3)).toBe(0);
+    expect(retryOf(steps, 0)).toBe(0);
+    // A failed step whose tools ran first, or a very different input, is not retried.
+    expect(retryOf([step("error", 8600, 2), step("ok", 8600)], 1)).toBe(0);
+    expect(retryOf([step("error", 8600), step("ok", 12_000)], 1)).toBe(0);
   });
 });

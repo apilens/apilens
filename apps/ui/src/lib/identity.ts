@@ -1862,6 +1862,9 @@ export type AiSessionTurn = AiSpend & {
   model_ms: number;
   /** One tool asked for in 3 steps in a row, or 15 steps or more. */
   loop: boolean;
+  /** The tool asked for in the longest run of consecutive steps (3 or more), and how many; "" and 0 when flagged for the step count. */
+  loop_tool: string;
+  loop_run: number;
   steps: AiSessionStep[];
 };
 
@@ -1870,8 +1873,10 @@ export interface AiSession {
   session: AiSessionRow;
   turns: AiSessionTurn[];
   tool_use: AiToolUse[];
-  /** More than 2000 model calls: the first 2000 are shown. */
+  /** More than 2000 model calls: the newest 2000 are shown. */
   truncated: boolean;
+  /** A turn's trace has more than 2000 spans: its earliest 2000 count as tool work. */
+  spans_cut: boolean;
 }
 
 /** `GET /ai/models`: every model called in the window (at most 100), by cost. */
@@ -3325,7 +3330,8 @@ export function createClient(config: ClientConfig) {
       q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; agent?: string; tool?: string; consumer?: string; limit?: number; offset?: number },
       o: Authed,
     ) => request<AiSessions>("GET", "/ai/sessions", { ...o, query: { project: projectSlug, ...q } }),
-    aiSession: (projectSlug: string, key: string, o: Authed) => request<AiSession>("GET", `/ai/sessions/${seg(key)}`, { ...o, query: { project: projectSlug } }),
+    aiSession: (projectSlug: string, key: string, q: { env?: string; app?: string }, o: Authed) =>
+      request<AiSession>("GET", `/ai/sessions/${seg(key)}`, { ...o, query: { project: projectSlug, ...q } }),
     aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
     aiOverview: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>

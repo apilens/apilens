@@ -22,8 +22,11 @@ async function load(project: string, q: AiQuery, params: SearchParams, next: str
   const scope = { range: q.range, ...(q.env ? { env: q.env } : {}), ...(q.app ? { app: q.app } : {}), ...(q.from && q.to ? { from: q.from, to: q.to } : {}) };
   if (q.tab === "models") return { tab: "models", models: answer(await read(next, (o) => api.aiModels(project, scope, o))) };
   if (q.tab === "sessions" && q.session) {
-    const session = await read(next, (o) => api.aiSession(project, q.session, o));
-    return { tab: "session", session: session === 404 ? 404 : session };
+    const [session, call] = await Promise.all([
+      read(next, (o) => api.aiSession(project, q.session, { ...(q.env ? { env: q.env } : {}), ...(q.app ? { app: q.app } : {}) }, o)),
+      q.call ? read(next, (o) => api.aiCall(project, q.call, o)) : Promise.resolve(null),
+    ]);
+    return { tab: "session", session: session === 404 ? 404 : session, drawer: drawerOf(q.call, call) };
   }
   if (q.tab === "sessions") {
     const page = parsePage(params);

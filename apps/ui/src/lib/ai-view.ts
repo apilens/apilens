@@ -67,7 +67,7 @@ export function parseAiQuery(params: SearchParams): AiQuery {
     attribution: attribution === "request" || attribution === "job" || attribution === "propagated" || attribution === "none" ? attribution : "",
     estimated: first(params.estimated) === "true",
     call: text(params.call, 1024),
-    session: text(params.session, 600),
+    session: text(params.session, 1100),
     agent: text(params.agent),
     tool: text(params.tool),
   };
@@ -220,4 +220,32 @@ export function barSpan(turnStart: number, turnMs: number, at: number, ms: numbe
   const left = Math.min(100, Math.max(0, ((at - turnStart) / turnMs) * 100));
   const width = Math.min(100 - left, Math.max(0, (ms / turnMs) * 100));
   return { left, width };
+}
+
+/** Why a turn may be looping, in words: `search_docs asked for in 4 steps in a row`, or its step count. */
+export function loopReason(t: { loop: boolean; loop_tool: string; loop_run: number; steps: unknown[] }): string {
+  if (!t.loop) return "";
+  if (t.loop_tool) return `${t.loop_tool} asked for in ${t.loop_run} steps in a row`;
+  return `${t.steps.length} model steps in one turn`;
+}
+
+/** Where a turn's time went: in model calls, in the tools' spans, and the rest (the app's own work, queues, waits). */
+export function turnTimes(t: { duration_ms: number; model_ms: number; steps: { work: { duration_ms: number } }[] }): { model: number; tools: number; other: number } {
+  const tools = t.steps.reduce((n, s) => n + s.work.duration_ms, 0);
+  const total = Math.max(t.duration_ms, t.model_ms + tools);
+  return { model: t.model_ms, tools, other: Math.max(0, total - t.model_ms - tools) };
+}
+
+/**
+ * The step a step retries, as its 1-based number, or 0: the step before it failed, did no tool
+ * work, and asked with about the same input (within 5%), so this one is the same request again.
+ */
+export function retryOf(steps: { call: { status: string; usage: { input: number; cache_read: number } } ; work: { spans: number } }[], i: number): number {
+  if (i === 0) return 0;
+  const prev = steps[i - 1];
+  const cur = steps[i];
+  if (prev.call.status !== "error" || prev.work.spans > 0) return 0;
+  const a = prev.call.usage.input + prev.call.usage.cache_read;
+  const b = cur.call.usage.input + cur.call.usage.cache_read;
+  return a > 0 && Math.abs(a - b) <= a * 0.05 ? i : 0;
 }

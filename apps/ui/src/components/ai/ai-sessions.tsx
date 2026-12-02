@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { type AiQuery, aiHref, barSpan, madeBy, sessionTitle, sessionsHref, toolLabel } from "@/lib/ai-view";
+import { type AiQuery, type CallDrawer, aiHref, barSpan, loopReason, madeBy, retryOf, sessionTitle, sessionsHref, toolLabel, turnTimes } from "@/lib/ai-view";
 import { consumerLabel, consumersHref, formatCount } from "@/lib/consumers";
 import { exploreHrefFor } from "@/lib/explore";
 import type { AiSession, AiSessionStep, AiSessionTurn, AiSessions } from "@/lib/identity";
@@ -8,6 +8,7 @@ import { projectHref } from "@/lib/routes";
 import { type SearchParams, parsePage } from "@/lib/pagination";
 import { formatLatency, scopeText } from "@/lib/traffic";
 import { Pagination } from "../pagination/pagination";
+import { CallDrawerView } from "./ai-calls";
 import { ErrorState } from "../states";
 import { CallTime } from "./when";
 
@@ -24,6 +25,7 @@ export function AiSessionsView({ project, query: q, params, list }: { project: s
   const chips = [
     q.agent ? { label: `Agent ${q.agent}`, href: sessionsHref(project, q, { agent: "" }) } : null,
     q.tool ? { label: `Tool ${q.tool}`, href: sessionsHref(project, q, { tool: "" }) } : null,
+    q.consumer ? { label: `User ${q.consumer}`, href: sessionsHref(project, q, { consumer: "" }) } : null,
   ].filter((c) => c !== null);
   return (
     <>
@@ -41,7 +43,7 @@ export function AiSessionsView({ project, query: q, params, list }: { project: s
       ) : null}
       {list.total === 0 ? (
         <p className="tr-empty" role="status">
-          No agent sessions {chips.length ? "match these filters " : ""}in {scope}. A session is a conversation your code names with setConversation, or a request whose model calls loop through tools.
+          No agent sessions {chips.length ? "match these filters " : ""}in {scope}. A session is a conversation your code names in the SDK (set_conversation in Python, setConversation in TypeScript and Java), or a request whose model calls loop through tools.
         </p>
       ) : (
         <section className="tr-sec tr-sec--table" aria-label="AI sessions">
@@ -59,7 +61,6 @@ export function AiSessionsView({ project, query: q, params, list }: { project: s
                     <th scope="col">Session</th>
                     <th scope="col">Agent</th>
                     <th scope="col">User</th>
-                    <th scope="col">Tools</th>
                     <th scope="col" className="tr-num">
                       Turns
                     </th>
@@ -75,6 +76,7 @@ export function AiSessionsView({ project, query: q, params, list }: { project: s
                     <th scope="col" className="tr-num">
                       Last activity
                     </th>
+                    <th scope="col">Tools</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -87,16 +89,16 @@ export function AiSessionsView({ project, query: q, params, list }: { project: s
                       </td>
                       <td className={s.agent ? undefined : "tr-muted"}>{s.agent || "–"}</td>
                       <td className={s.consumer_id ? undefined : "tr-muted"}>{s.consumer_id ? consumerLabel(s) : "–"}</td>
-                      <td className="tr-muted ai-sessions__tools" title={s.tools.join(", ")}>
-                        {s.tools.slice(0, 3).join(", ") || "–"}
-                        {s.tools.length > 3 ? ` +${s.tools.length - 3}` : ""}
-                      </td>
                       <td className="tr-num">{formatCount(s.turns)}</td>
                       <td className="tr-num">{formatCount(s.calls)}</td>
                       <td className={`tr-num${s.errors ? " tr-5xx" : " tr-muted"}`}>{formatCount(s.errors)}</td>
                       <td className="tr-num">{spendCell(s, undefined).text}</td>
                       <td className="tr-num">
                         <CallTime at={s.last} />
+                      </td>
+                      <td className="tr-muted ai-sessions__tools" title={s.tools.join(", ")}>
+                        {s.tools.slice(0, 2).join(", ") || "–"}
+                        {s.tools.length > 2 ? ` +${s.tools.length - 2}` : ""}
                       </td>
                     </tr>
                   ))}
@@ -112,7 +114,7 @@ export function AiSessionsView({ project, query: q, params, list }: { project: s
 }
 
 /** One session as a thread: its turns down the page, and what it used beside them. */
-export function AiSessionView({ project, query: q, session }: { project: string; query: AiQuery; session: AiSession | 404 | null }) {
+export function AiSessionView({ project, query: q, session, drawer }: { project: string; query: AiQuery; session: AiSession | 404 | null; drawer: CallDrawer | null }) {
   const back = (
     <Link className="ai-back" href={sessionsHref(project, q, { session: "" })} scroll={false} prefetch={false}>
       ← Sessions
@@ -150,11 +152,12 @@ export function AiSessionView({ project, query: q, session }: { project: string;
           <CallTime at={s.first} /> to <CallTime at={s.last} />
         </p>
       </header>
-      {session.truncated ? <p className="tr-fnote">This session has more than 2,000 model calls; the first 2,000 are shown.</p> : null}
+      {session.truncated ? <p className="tr-fnote">This session has more than 2,000 model calls; the newest 2,000 are shown.</p> : null}
+      {session.spans_cut ? <p className="tr-fnote">Some turns have more than 2,000 spans; their tool work counts the earliest 2,000.</p> : null}
       <div className="ai-session">
         <ol className="ai-thread" aria-label="Turns">
           {session.turns.map((t, i) => (
-            <Turn key={t.trace_id || i} project={project} q={q} turn={t} index={i + 1} />
+            <Turn key={t.trace_id || t.steps[0]?.call.id || i} project={project} q={q} turn={t} index={i + 1} />
           ))}
         </ol>
         <aside className="ai-session__side" aria-label="Session summary">
@@ -206,6 +209,7 @@ export function AiSessionView({ project, query: q, session }: { project: string;
           )}
         </aside>
       </div>
+      {drawer ? <CallDrawerView project={project} q={q} drawer={drawer} /> : null}
     </>
   );
 }
@@ -213,9 +217,10 @@ export function AiSessionView({ project, query: q, session }: { project: string;
 /** One turn: what ran it, its timing bar, then its steps in order. */
 function Turn({ project, q, turn: t, index }: { project: string; q: AiQuery; turn: AiSessionTurn; index: number }) {
   const start = Date.parse(t.start);
-  const lastStep = t.steps[t.steps.length - 1];
-  const workAfterLast = lastStep ? lastStep.work.duration_ms : 0;
-  const span = Math.max(t.duration_ms + workAfterLast, 1);
+  // The bar spans the turn up to the end of its last stretch, model call or tool work.
+  const span = Math.max(1, ...t.steps.map((st) => Date.parse(st.call.timestamp) - start + st.call.duration_ms + st.work.duration_ms), t.duration_ms);
+  const times = turnTimes(t);
+  const reason = loopReason(t);
   const request = t.request_id
     ? `${exploreHrefFor(project, { range: q.range, env: q.env, method: t.method, path: t.path, from: q.from, to: q.to })}&request=${encodeURIComponent(t.request_id)}`
     : "";
@@ -227,11 +232,7 @@ function Turn({ project, q, turn: t, index }: { project: string; q: AiQuery; tur
         <span className="tr-muted">
           <CallTime at={t.start} /> · {formatLatency(t.duration_ms)} · {spendCell(t, undefined).text}
         </span>
-        {t.loop ? (
-          <span className="ai-loop" title="One tool asked for in 3 model steps in a row, or 15 model steps or more">
-            Possible loop
-          </span>
-        ) : null}
+        {t.loop ? <span className="ai-loop">Possible loop: {reason}</span> : null}
         {request ? (
           <a className="ai-turn__req" href={request}>
             Open request
@@ -252,11 +253,12 @@ function Turn({ project, q, turn: t, index }: { project: string; q: AiQuery; tur
         })}
       </div>
       <p className="ai-bar__legend tr-muted">
-        <i className="ai-bar__model" /> model {formatLatency(t.model_ms)} <i className="ai-bar__tool" /> tools
+        <i className="ai-bar__model" /> model {formatLatency(times.model)} <i className="ai-bar__tool" /> tools {formatLatency(times.tools)}
+        {times.other >= 1 ? <> · other {formatLatency(times.other)}</> : null}
       </p>
       <ol className="ai-steps">
         {t.steps.map((st, i) => (
-          <Step key={st.call.id} project={project} q={q} step={st} index={i + 1} last={i === t.steps.length - 1} />
+          <Step key={st.call.id} project={project} q={q} step={st} index={i + 1} last={i === t.steps.length - 1} retry={retryOf(t.steps, i)} />
         ))}
       </ol>
     </li>
@@ -264,7 +266,7 @@ function Turn({ project, q, turn: t, index }: { project: string; q: AiQuery; tur
 }
 
 /** One model step: the model and what it cost, the tools it asked for, then the work they did. */
-function Step({ project, q, step: st, index, last }: { project: string; q: AiQuery; step: AiSessionStep; index: number; last: boolean }) {
+function Step({ project, q, step: st, index, last, retry }: { project: string; q: AiQuery; step: AiSessionStep; index: number; last: boolean; retry: number }) {
   const c = st.call;
   const failed = c.status === "error";
   const outcome = failed ? `failed: ${c.error_type || "error"}` : st.tools.length ? "asked for tools" : last ? "answered" : c.finish_reason || "done";
@@ -274,9 +276,10 @@ function Step({ project, q, step: st, index, last }: { project: string; q: AiQue
         <span className="ai-step__n" aria-hidden="true">
           {index}
         </span>
-        <Link href={aiHref(project, { range: q.range, from: q.from, to: q.to, env: q.env, app: q.app, tab: "calls", call: c.id })} scroll={false} prefetch={false}>
+        <Link href={aiHref(project, { ...q, call: c.id })} scroll={false} prefetch={false}>
           <code>{callModel(c)}</code>
         </Link>
+        {retry ? <span className="ai-retry">retry of step {retry}</span> : null}
         <span className="tr-muted">
           {c.usage_estimated ? "~" : ""}
           {formatTokens(inputTokens(c.usage))} in → {formatTokens(outputTokens(c.usage))} out · {formatLatency(c.duration_ms)} ·{" "}

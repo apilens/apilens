@@ -42,7 +42,10 @@ func TestAISessions(t *testing.T) {
 		call("tr4", "", 12*time.Minute),
 		other,
 	}
-	if err := ins.LlmCalls(ctx, rows); err != nil {
+	// A copy of the run's first call stored twice (two ingest replicas), and chat-1 reused in staging.
+	staging := call("tr9", "chat-1", time.Minute)
+	staging.Environment = "staging"
+	if err := ins.LlmCalls(ctx, append(rows, rows[5], staging)); err != nil {
 		t.Fatal(err)
 	}
 	if err := ins.Spans(ctx, []pipeline.SpanRow{
@@ -79,7 +82,7 @@ func TestAISessions(t *testing.T) {
 		}
 		return l
 	}
-	l := sessions("")
+	l := sessions("env=production")
 	if l.Total != 2 || len(l.Sessions) != 2 {
 		t.Fatalf("sessions: %+v", l)
 	}
@@ -90,6 +93,10 @@ func TestAISessions(t *testing.T) {
 	if conv.Key != "c:chat-1" || conv.Kind != "conversation" || conv.Turns != 2 || conv.Calls != 5 || conv.ToolCalls != 3 ||
 		len(conv.Tools) != 1 || conv.Agent != "support-bot" || conv.CostNUSD == 0 {
 		t.Fatalf("conversation: %+v", conv)
+	}
+	// The run's call stored twice is counted and charged once: 2 calls, at the price of 2.
+	if run.CostNUSD != 2*(1000*3000+100*15000) {
+		t.Fatalf("run spend counts a duplicate: %+v", run)
 	}
 	if l := sessions("tool=get_order"); l.Total != 1 || l.Sessions[0].Key != "t:tr3" {
 		t.Fatalf("tool filter: %+v", l)
@@ -120,7 +127,7 @@ func TestAISessions(t *testing.T) {
 			Calls uint64 `json:"calls"`
 		} `json:"tool_use"`
 	}
-	if code := get(mine.ReadKey, "/api/v1/ai/sessions/"+url.PathEscape("c:chat-1"), &d); code != http.StatusOK {
+	if code := get(mine.ReadKey, "/api/v1/ai/sessions/"+url.PathEscape("c:chat-1")+"?env=production", &d); code != http.StatusOK {
 		t.Fatalf("detail: %d", code)
 	}
 	if d.Session.Turns != 2 || len(d.Turns) != 2 || d.Turns[0].TraceID != "tr1" || !d.Turns[0].Loop || d.Turns[1].Loop {
@@ -131,6 +138,10 @@ func TestAISessions(t *testing.T) {
 	}
 	if len(d.ToolUse) != 1 || d.ToolUse[0].Calls != 3 {
 		t.Fatalf("tool use: %+v", d.ToolUse)
+	}
+	// Without an environment, the id reused in staging joins the thread; with one, it does not (checked above).
+	if code := get(mine.ReadKey, "/api/v1/ai/sessions/"+url.PathEscape("c:chat-1"), &d); code != http.StatusOK || d.Session.Turns != 3 {
+		t.Fatalf("all environments: %d %+v", code, d.Session)
 	}
 	// Another project cannot read it; an unknown key is not found.
 	if code := get(theirs.ReadKey, "/api/v1/ai/sessions/"+url.PathEscape("c:chat-1"), &d); code != http.StatusOK || d.Session.Calls != 1 {

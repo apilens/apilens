@@ -22,14 +22,22 @@ import (
 // sessionKeyExpr is a call's session: its conversation, else its trace.
 const sessionKeyExpr = `if(conversation_id != '', concat('c:', conversation_id), concat('t:', trace_id))`
 
+// sessionColumns are what the sessions list and its pricing read of a call.
+const sessionColumns = `app_id, timestamp, attempt, trace_id, span_id, request_model, response_id, conversation_id,
+	tool_calls, status, agent_name, consumer_id, consumer_name, provider, model, operation, pricing_tier, service_tier,
+	unit_kind, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens,
+	reasoning_tokens, audio_in_tokens, audio_out_tokens, image_in_tokens, units, provider_cost_nusd`
+
 // A turn is flagged as a possible loop when one tool is asked for in this many
 // model steps in a row, or when it takes this many model steps.
 const (
 	loopSameToolSteps = 3
 	loopTurnSteps     = 15
-	// sessionMaxCalls bounds the calls a session's thread reads; sessionMaxSpans its spans.
-	sessionMaxCalls = 2000
-	sessionMaxSpans = 20000
+	// sessionMaxCalls bounds the calls a session's thread reads; sessionSpansPerTrace the
+	// spans of each turn's trace, and sessionRequestsPerTrace its requests.
+	sessionMaxCalls         = 2000
+	sessionSpansPerTrace    = 2000
+	sessionRequestsPerTrace = 20
 )
 
 type aiSessionRow struct {
@@ -71,7 +79,9 @@ type aiSessionsOutput struct {
 
 type aiSessionInput struct {
 	ProjectInput
-	Key string `path:"key" maxLength:"600" doc:"Session key from the key field of a sessions list row."`
+	Key string `path:"key" maxLength:"1100" doc:"Session key from the key field of a sessions list row."`
+	Env string `query:"env" maxLength:"64" doc:"Only calls of this environment (as the list was narrowed); empty means all. A conversation id reused across environments is then one session per environment."`
+	App string `query:"app" format:"uuid" doc:"Only calls of this app (as the list was narrowed); empty means every app."`
 }
 
 // aiToolUse is a tool asked for, and how many times.
@@ -105,6 +115,8 @@ type aiSessionTurn struct {
 	DurationMs float64         `json:"duration_ms" doc:"From the first model call's start to the last one's end."`
 	ModelMs    float64         `json:"model_ms" doc:"Time inside model calls, overlaps counted once."`
 	Loop       bool            `json:"loop" doc:"Possibly looping: one tool asked for in 3 model steps in a row, or 15 model steps or more."`
+	LoopTool   string          `json:"loop_tool" doc:"The tool asked for in the longest run of consecutive steps (3 or more); empty when the flag is for the step count."`
+	LoopRun    int             `json:"loop_run" doc:"How many steps in a row loop_tool was asked for in."`
 	Steps      []aiSessionStep `json:"steps" nullable:"false" doc:"Model calls in start order."`
 	AISpend
 }
@@ -114,7 +126,8 @@ type aiSessionOutput struct {
 		Session   aiSessionRow    `json:"session" doc:"The session, as the sessions list shows it (not narrowed to a window)."`
 		Turns     []aiSessionTurn `json:"turns" nullable:"false" doc:"Turns in start order."`
 		ToolUse   []aiToolUse     `json:"tool_use" nullable:"false" doc:"Every tool asked for in the session, most first."`
-		Truncated bool            `json:"truncated" doc:"True when the session has more than 2000 model calls; the first 2000 are shown."`
+		Truncated bool            `json:"truncated" doc:"True when the session has more than 2000 model calls; the newest 2000 are shown."`
+		SpansCut  bool            `json:"spans_cut" doc:"True when a turn's trace has more than 2000 spans; its earliest 2000 count as tool work."`
 	}
 }
 
@@ -166,14 +179,17 @@ func (s *Service) aiSessions(ctx context.Context, in *aiSessionsInput) (*aiSessi
 			havingArgs = append(havingArgs, f.val)
 		}
 	}
-	// One copy of a call stored twice (LIMIT 1 BY), grouped by session.
-	// Aliases never reuse a column's name: ClickHouse would read the alias in its place.
-	grouped := `SELECT ` + sessionKeyExpr + ` AS session_key, count() AS n_calls, uniqExactIf(trace_id, trace_id != '') AS n_turns,
+	// One copy of a call stored twice (LIMIT 1 BY), only the columns the list and its pricing
+	// read, grouped by session. Aliases never reuse a column's name: ClickHouse would read the
+	// alias in its place.
+	deduped := `(SELECT ` + sessionColumns + ` FROM api_llm_calls WHERE ` + where + ` LIMIT 1 BY ` + aiCallKey + `)`
+	grouped := `SELECT ` + sessionKeyExpr + ` AS session_key, count() AS n_calls,
+		uniqExactIf(trace_id, trace_id != '') + countIf(trace_id = '') AS n_turns,
 		sum(length(tool_calls)) AS n_tool_calls, countIf(status = 'error') AS n_errors, min(timestamp) AS first_at, max(timestamp) AS last_at,
 		anyIf(conversation_id, conversation_id != '') AS conv, anyIf(agent_name, agent_name != '') AS agent,
 		anyIf(consumer_id, consumer_id != '') AS consumer, anyIf(consumer_name, consumer_name != '') AS consumer_label,
 		groupUniqArrayArray(10)(tool_calls) AS tools
-		FROM (SELECT * FROM api_llm_calls WHERE ` + where + ` LIMIT 1 BY ` + aiCallKey + `)
+		FROM ` + deduped + `
 		GROUP BY session_key HAVING ` + having
 	gargs := append(append([]any{}, args...), havingArgs...)
 
@@ -223,7 +239,8 @@ func (s *Service) aiSessions(ctx context.Context, in *aiSessionsInput) (*aiSessi
 		keys[i] = r.Key
 	}
 	spend := map[string]AISpend{}
-	if err := s.llmSpendBy(qctx, "api_llm_calls", true, []string{sessionKeyExpr}, where+" AND "+sessionKeyExpr+" IN ?",
+	// Priced from the same de-duplicated rows, so a call stored twice is charged once.
+	if err := s.llmSpendBy(qctx, deduped, true, []string{sessionKeyExpr}, sessionKeyExpr+" IN ?",
 		append(append([]any{}, args...), keys), func(d []string, sp AISpend, _ uint64) {
 			cur := spend[d[0]]
 			cur.add(sp)
@@ -245,10 +262,10 @@ func sessionKind(key string) string {
 }
 
 type sessionSpan struct {
-	traceID, spanID, name string
-	start                 time.Time
-	durationMs            float64
-	failed                bool
+	traceID, spanID, name, kind string
+	start                       time.Time
+	durationMs                  float64
+	failed                      bool
 }
 
 func (s *Service) aiSession(ctx context.Context, in *aiSessionInput) (*aiSessionOutput, error) {
@@ -260,14 +277,22 @@ func (s *Service) aiSession(ctx context.Context, in *aiSessionInput) (*aiSession
 	if !ok || id == "" || (col != "c" && col != "t") {
 		return nil, huma.Error404NotFound("session not found")
 	}
-	match := "conversation_id = ?"
-	if col == "t" {
-		match = "conversation_id = '' AND trace_id = ?"
+	where, args := tenantFilter(p.ProjectID, in.Env)
+	if where, args, err = withApp(where, args, in.App); err != nil {
+		return nil, err
 	}
+	if col == "t" {
+		where += " AND conversation_id = '' AND trace_id = ?"
+	} else {
+		where += " AND conversation_id = ?"
+	}
+	args = append(args, id)
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	rows, err := s.ch.Query(qctx, `SELECT `+llmCallColumns+`, `+aiCallRowColumns+` FROM api_llm_calls
-		WHERE project_id = ? AND `+match+` ORDER BY timestamp, attempt LIMIT 1 BY `+aiCallKey+` LIMIT ?`, p.ProjectID, id, sessionMaxCalls+1)
+	// The newest calls when there are more than the thread shows: the list opens by latest activity.
+	rows, err := s.ch.Query(qctx, `SELECT * FROM (SELECT `+llmCallColumns+`, `+aiCallRowColumns+` FROM api_llm_calls
+		WHERE `+where+` ORDER BY timestamp DESC, attempt DESC LIMIT 1 BY `+aiCallKey+` LIMIT ?) ORDER BY timestamp, attempt`,
+		append(args, sessionMaxCalls+1)...)
 	if err != nil {
 		return nil, internalError("ai session", err)
 	}
@@ -292,7 +317,8 @@ func (s *Service) aiSession(ctx context.Context, in *aiSessionInput) (*aiSession
 	out := &aiSessionOutput{}
 	b := &out.Body
 	if len(calls) > sessionMaxCalls {
-		calls, b.Truncated = calls[:sessionMaxCalls], true
+		// The oldest one is the extra row read to tell there are more.
+		calls, b.Truncated = calls[len(calls)-sessionMaxCalls:], true
 	}
 	traces := []string{}
 	seen := map[string]bool{}
@@ -305,6 +331,11 @@ func (s *Service) aiSession(ctx context.Context, in *aiSessionInput) (*aiSession
 	spans, requests, err := s.sessionTraces(qctx, p.ProjectID, traces)
 	if err != nil {
 		return nil, err
+	}
+	for _, sp := range spans {
+		if len(sp) >= sessionSpansPerTrace {
+			b.SpansCut = true
+		}
 	}
 	b.Turns, b.ToolUse = buildTurns(calls, spans, requests)
 
@@ -363,8 +394,9 @@ func (s *Service) sessionTraces(ctx context.Context, project uuid.UUID, traces [
 	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		rows, err := s.ch.Query(gctx, `SELECT trace_id, span_id, name, timestamp, duration_ms, status FROM api_spans
-			WHERE project_id = ? AND trace_id IN ? ORDER BY trace_id, timestamp LIMIT ?`, project, traces, sessionMaxSpans)
+		// Capped per trace, so a busy turn cannot take another turn's spans.
+		rows, err := s.ch.Query(gctx, `SELECT trace_id, span_id, name, kind, timestamp, duration_ms, status FROM api_spans
+			WHERE project_id = ? AND trace_id IN ? ORDER BY trace_id, timestamp LIMIT ? BY trace_id`, project, traces, sessionSpansPerTrace)
 		if err != nil {
 			return internalError("ai session spans", err)
 		}
@@ -374,7 +406,7 @@ func (s *Service) sessionTraces(ctx context.Context, project uuid.UUID, traces [
 				sp     sessionSpan
 				status string
 			)
-			if err := rows.Scan(&sp.traceID, &sp.spanID, &sp.name, &sp.start, &sp.durationMs, &status); err != nil {
+			if err := rows.Scan(&sp.traceID, &sp.spanID, &sp.name, &sp.kind, &sp.start, &sp.durationMs, &status); err != nil {
 				return internalError("ai session spans scan", err)
 			}
 			sp.failed = status == "error"
@@ -384,7 +416,7 @@ func (s *Service) sessionTraces(ctx context.Context, project uuid.UUID, traces [
 	})
 	g.Go(func() error {
 		rows, err := s.ch.Query(gctx, `SELECT trace_id, span_id, method, path, timestamp, response_time_ms FROM api_requests
-			WHERE project_id = ? AND trace_id IN ? ORDER BY timestamp LIMIT 2000`, project, traces)
+			WHERE project_id = ? AND trace_id IN ? ORDER BY timestamp LIMIT ? BY trace_id`, project, traces, sessionRequestsPerTrace)
 		if err != nil {
 			return internalError("ai session requests", err)
 		}
@@ -453,13 +485,21 @@ func buildTurns(calls []aiCallRow, spans map[string][]sessionSpan, requests map[
 		}
 		t.ModelMs = unionMs(ivs)
 		t.DurationMs = float64(end.Sub(first.Timestamp).Microseconds()) / 1000
+		// The turn ends with its request, or without one (a job, handed-off work) with the trace's last span.
 		turnEnd := end
 		if req != nil {
 			if e := req.start.Add(time.Duration(req.responseTimeMs * float64(time.Millisecond))); e.After(turnEnd) {
 				turnEnd = e
 			}
+		} else {
+			for _, sp := range spans[first.TraceID] {
+				if e := sp.start.Add(time.Duration(sp.durationMs * float64(time.Millisecond))); e.After(turnEnd) {
+					turnEnd = e
+				}
+			}
 		}
-		run, last := 0, map[string]bool{}
+		// How many steps in a row each tool was asked for in.
+		runs := map[string]int{}
 		for i, c := range steps {
 			step := aiSessionStep{Call: c, Tools: groupTools(c.ToolCalls)}
 			next := turnEnd
@@ -470,24 +510,14 @@ func buildTurns(calls []aiCallRow, spans map[string][]sessionSpan, requests map[
 			for _, u := range step.Tools {
 				toolTotals[u.Name] += u.Calls
 			}
-			// A tool asked for in consecutive steps: how long the run of repeats is.
-			cur := map[string]bool{}
-			repeat := false
+			stepRuns := map[string]int{}
 			for _, u := range step.Tools {
-				cur[u.Name] = true
-				repeat = repeat || last[u.Name]
+				stepRuns[u.Name] = runs[u.Name] + 1
+				if stepRuns[u.Name] >= loopSameToolSteps && stepRuns[u.Name] > t.LoopRun {
+					t.Loop, t.LoopTool, t.LoopRun = true, u.Name, stepRuns[u.Name]
+				}
 			}
-			if repeat {
-				run++
-			} else if len(cur) > 0 {
-				run = 1
-			} else {
-				run = 0
-			}
-			if run >= loopSameToolSteps {
-				t.Loop = true
-			}
-			last = cur
+			runs = stepRuns
 			t.add(spendOf(c.LLMCallOut))
 			t.Steps = append(t.Steps, step)
 		}
@@ -539,7 +569,9 @@ func toolWork(spans []sessionSpan, from, to time.Time, modelSpans map[string]boo
 	var picked []named
 	ivs := [][2]float64{}
 	for _, sp := range spans {
-		if sp.start.Before(from) || !sp.start.Before(to) || modelSpans[sp.spanID] || (req != nil && sp.spanID == req.spanID) {
+		// Not the model calls' own spans, the request's, or any server span (a service handling a
+		// request, not a tool doing work).
+		if sp.start.Before(from) || !sp.start.Before(to) || modelSpans[sp.spanID] || (req != nil && sp.spanID == req.spanID) || sp.kind == "server" {
 			continue
 		}
 		w.Spans++

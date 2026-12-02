@@ -16,7 +16,7 @@ export type AiData =
   | { tab: "overview"; overview: AiOverview | null }
   | { tab: "calls"; calls: AiCalls | null; drawer: CallDrawer | null }
   | { tab: "sessions"; list: AiSessions | null }
-  | { tab: "session"; session: AiSession | 404 | null }
+  | { tab: "session"; session: AiSession | 404 | null; drawer: CallDrawer | null }
   | { tab: "models"; models: AiModels | null };
 
 /** The AI view: its tabs over the page's scope, then the open tab. */
@@ -31,7 +31,7 @@ export function AiView({ project, query: q, params, data }: { project: string; q
       ) : data.tab === "sessions" ? (
         <AiSessionsView project={project} query={q} params={params} list={data.list} />
       ) : data.tab === "session" ? (
-        <AiSessionView project={project} query={q} session={data.session} />
+        <AiSessionView project={project} query={q} session={data.session} drawer={data.drawer} />
       ) : (
         <AiModelsView project={project} query={q} models={data.models} />
       )}

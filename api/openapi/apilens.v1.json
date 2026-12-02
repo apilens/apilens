@@ -1223,6 +1223,10 @@
             "$ref": "#/components/schemas/AiSessionRow",
             "description": "The session, as the sessions list shows it (not narrowed to a window)."
           },
+          "spans_cut": {
+            "description": "True when a turn's trace has more than 2000 spans; its earliest 2000 count as tool work.",
+            "type": "boolean"
+          },
           "tool_use": {
             "description": "Every tool asked for in the session, most first.",
             "items": {
@@ -1231,7 +1235,7 @@
             "type": "array"
           },
           "truncated": {
-            "description": "True when the session has more than 2000 model calls; the first 2000 are shown.",
+            "description": "True when the session has more than 2000 model calls; the newest 2000 are shown.",
             "type": "boolean"
           },
           "turns": {
@@ -1246,7 +1250,8 @@
           "session",
           "turns",
           "tool_use",
-          "truncated"
+          "truncated",
+          "spans_cut"
         ],
         "type": "object"
       },
@@ -1428,6 +1433,15 @@
             "description": "Possibly looping: one tool asked for in 3 model steps in a row, or 15 model steps or more.",
             "type": "boolean"
           },
+          "loop_run": {
+            "description": "How many steps in a row loop_tool was asked for in.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "loop_tool": {
+            "description": "The tool asked for in the longest run of consecutive steps (3 or more); empty when the flag is for the step count.",
+            "type": "string"
+          },
           "method": {
             "description": "HTTP method of the request that ran the turn; empty outside a request.",
             "type": "string"
@@ -1484,6 +1498,8 @@
           "duration_ms",
           "model_ms",
           "loop",
+          "loop_tool",
+          "loop_run",
           "steps",
           "calls",
           "cost_nusd",
@@ -17247,7 +17263,29 @@
             "required": true,
             "schema": {
               "description": "Session key from the key field of a sessions list row.",
-              "maxLength": 600,
+              "maxLength": 1100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls of this environment (as the list was narrowed); empty means all. A conversation id reused across environments is then one session per environment.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Only calls of this environment (as the list was narrowed); empty means all. A conversation id reused across environments is then one session per environment.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls of this app (as the list was narrowed); empty means every app.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only calls of this app (as the list was narrowed); empty means every app.",
+              "format": "uuid",
               "type": "string"
             }
           }

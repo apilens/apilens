@@ -28,6 +28,8 @@ func TestBuildTurns(t *testing.T) {
 		{traceID: "tr1", spanID: "s1", name: "GET search", start: at.Add(600 * time.Millisecond), durationMs: 300},
 		{traceID: "tr1", spanID: "s2", name: "SELECT docs", start: at.Add(700 * time.Millisecond), durationMs: 100, failed: true},
 		{traceID: "tr1", spanID: "s3", name: "GET orders", start: at.Add(4500 * time.Millisecond), durationMs: 200},
+		// Another service handling a request in the same trace: not tool work.
+		{traceID: "tr1", spanID: "srv", name: "GET /v2/query", kind: "server", start: at.Add(650 * time.Millisecond), durationMs: 200},
 		{traceID: "tr1", spanID: "late", name: "after", start: at.Add(7 * time.Second), durationMs: 50},
 	}}
 	requests := map[string][]sessionRequest{"tr1": {
@@ -43,8 +45,8 @@ func TestBuildTurns(t *testing.T) {
 		t.Fatalf("turn = %+v", tr)
 	}
 	// Three steps in a row asking for search_docs: possibly looping.
-	if !tr.Loop {
-		t.Fatal("three search_docs steps in a row should flag a loop")
+	if !tr.Loop || tr.LoopTool != "search_docs" || tr.LoopRun != 3 {
+		t.Fatalf("three search_docs steps in a row should flag a loop: %v %q %d", tr.Loop, tr.LoopTool, tr.LoopRun)
 	}
 	if got := tr.Steps[2].Tools; len(got) != 2 || got[0] != (aiToolUse{"search_docs", 2}) || got[1] != (aiToolUse{"get_order", 1}) {
 		t.Fatalf("grouped tools = %+v", got)
@@ -79,5 +81,31 @@ func TestBuildTurnsNoLoop(t *testing.T) {
 	turns, _ := buildTurns([]aiCallRow{mk(0, "a"), mk(1, "b"), mk(2, "a"), mk(3, "c")}, nil, nil)
 	if turns[0].Loop {
 		t.Fatal("alternating tools are not a loop")
+	}
+}
+
+// A chain of different tools (A,B then B,C then C,D) is not one tool repeated: no loop.
+func TestBuildTurnsChainIsNotALoop(t *testing.T) {
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	mk := func(i int, tools ...string) aiCallRow {
+		c := aiCallRow{TraceID: "t"}
+		c.Timestamp, c.ToolCalls, c.ID = at.Add(time.Duration(i)*time.Second), tools, string(rune('a'+i))
+		return c
+	}
+	turns, _ := buildTurns([]aiCallRow{mk(0, "a", "b"), mk(1, "b", "c"), mk(2, "c", "d"), mk(3)}, nil, nil)
+	if turns[0].Loop {
+		t.Fatalf("a chain of tools is not a loop: %q %d", turns[0].LoopTool, turns[0].LoopRun)
+	}
+}
+
+// A job's turn has no request: its last step's work runs to the trace's last span.
+func TestBuildTurnsJobLastStepWork(t *testing.T) {
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	c := aiCallRow{TraceID: "job", JobName: "nightly"}
+	c.Timestamp, c.DurationMs, c.ID, c.ToolCalls = at, 100, "j1", []string{"write_report"}
+	spans := map[string][]sessionSpan{"job": {{traceID: "job", spanID: "w", name: "PUT s3/report", start: at.Add(300 * time.Millisecond), durationMs: 400}}}
+	turns, _ := buildTurns([]aiCallRow{c}, spans, nil)
+	if w := turns[0].Steps[0].Work; w.Spans != 1 || w.Names[0] != "PUT s3/report" {
+		t.Fatalf("job's last step work = %+v", w)
 	}
 }
