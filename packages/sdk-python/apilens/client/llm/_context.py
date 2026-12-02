@@ -25,13 +25,19 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .._sanitize import Redactor
 from ..models import LlmCallRecord
-from ..trace import current_request_trace, on_request_end
+from ..trace import current_request_trace, detail_sampled, on_request_end
+from . import _content
 
 if TYPE_CHECKING:
     from ..client import ApiLensClient
 
 MAX_LLM_CALLS_PER_REQUEST = 500
+# Prompt/reply content held per request until it is stamped (text and tool
+# arguments, UTF-8 bytes); the content of later calls is dropped
+# (``llm_content_overflow``), their records still go.
+MAX_HELD_CONTENT_BYTES = 1024 * 1024
 
 _TOKEN_FIELDS = (
     "input_tokens",
@@ -51,21 +57,43 @@ class _Recorder:
     client: ApiLensClient
     app_id: str
     environment: str
+    # Prompt/reply capture (``capture_llm_content``) and the body-field rules
+    # its tool arguments and results go through.
+    capture_content: bool = False
+    redactor: Redactor | None = None
 
 
 _recorder: _Recorder | None = None
 _recorder_lock = threading.Lock()
 
 
-def set_recorder(client: ApiLensClient, *, app_id: str = "", environment: str | None = None) -> None:
+def set_recorder(
+    client: ApiLensClient,
+    *,
+    app_id: str = "",
+    environment: str | None = None,
+    capture_content: bool = False,
+    redactor: Redactor | None = None,
+) -> None:
     global _recorder
     with _recorder_lock:
-        _recorder = _Recorder(client, app_id, environment or getattr(client.config, "environment", ""))
+        _recorder = _Recorder(client, app_id, environment or getattr(client.config, "environment", ""),
+                              capture_content, redactor)
     on_request_end(_flush_unstamped)
 
 
 def recorder() -> _Recorder | None:
     return _recorder
+
+
+def capture_content() -> bool:
+    rec = _recorder
+    return rec is not None and rec.capture_content
+
+
+def redactor() -> Redactor | None:
+    rec = _recorder
+    return rec.redactor if rec is not None else None
 
 
 # ── Context set by the app or by integrations ─────────────────────────────
@@ -198,6 +226,8 @@ class _Buffer:
     cost_mixed: set = field(default_factory=set)
     # Set once the request is captured: what later calls are stamped with.
     stamp: dict[str, Any] | None = None
+    # Content bytes of the held calls (bounded by MAX_HELD_CONTENT_BYTES).
+    content_bytes: int = 0
 
 
 def _buffer(trace) -> _Buffer:
@@ -223,6 +253,8 @@ class Origin:
     conversation: str = ""
     agent: str = ""
     propagated: dict[str, str] | None = None
+    # The request's sample decision when the call began (content follows it, D3).
+    sampled: bool = True
 
 
 # The request trace carried into a thread pool for LLM attribution only
@@ -238,6 +270,7 @@ def capture_origin() -> Origin:
         conversation=_conversation_ctx.get(),
         agent=_agent_ctx.get(),
         propagated=_propagated_ctx.get(),
+        sampled=detail_sampled(),
     )
 
 
@@ -281,15 +314,17 @@ def dispatch(record: LlmCallRecord, origin: Origin | None = None) -> None:
         # of the request's latency, still of its cost.
         record.after_response = record.after_response or trace.response_sent
         buf = _buffer(trace)
+        dropped = False
         with buf.lock:
             stamp = buf.stamp
-            if stamp is None and not trace.ended:
-                buf.count += 1
-                if buf.count > MAX_LLM_CALLS_PER_REQUEST:
-                    _add_overflow(buf, record, origin)
-                else:
-                    buf.held.append((record, origin))
-                return
+            held = stamp is None and not trace.ended
+            if held:
+                dropped = _hold(buf, record, origin)
+        if held:
+            count = getattr(rec.client, "count_llm_content_drops", None) if dropped else None
+            if count is not None:
+                count(rec.app_id)
+            return
         if stamp is not None and stamp["attribution"] == "request":
             _apply_stamp(record, stamp)
             record.after_response = record.after_response or trace.response_sent or trace.ended
@@ -300,7 +335,28 @@ def dispatch(record: LlmCallRecord, origin: Origin | None = None) -> None:
     _send(rec.client, record, app_id=rec.app_id, environment=rec.environment)
 
 
+def _hold(buf: _Buffer, record: LlmCallRecord, origin: Origin) -> bool:
+    """Hold one call for its request (``buf.lock`` held); True when its
+    content was dropped to keep the request under MAX_HELD_CONTENT_BYTES."""
+    buf.count += 1
+    if buf.count > MAX_LLM_CALLS_PER_REQUEST:
+        _add_overflow(buf, record, origin)
+        return False
+    dropped = False
+    if record.content is not None:
+        size = _content.content_bytes(record.content)
+        dropped = buf.content_bytes + size > MAX_HELD_CONTENT_BYTES
+        if dropped:
+            record.content = None
+        else:
+            buf.content_bytes += size
+    buf.held.append((record, origin))
+    return dropped
+
+
 def _attribute_outside(record: LlmCallRecord, origin: Origin) -> None:
+    if not origin.sampled:
+        record.content = None
     carried = origin.propagated
     if carried:
         record.attribution = "propagated"
@@ -324,6 +380,7 @@ def _add_overflow(buf: _Buffer, record: LlmCallRecord, origin: Origin) -> None:
     if entry is None:
         buf.overflow[key] = (record, origin)
         record.response_id = ""
+        record.content = None
         record.finish_reason = "overflow"
         record.tool_calls = None
         record.ttft_ms = None
@@ -356,9 +413,12 @@ def stamp_request(
     consumer_id: str = "",
     consumer_name: str = "",
     consumer_group: str = "",
+    sampled: bool = True,
 ) -> None:
     """The request was captured: send its held calls with its endpoint and
-    consumer, and stamp the calls still to come.
+    consumer, and stamp the calls still to come. ``sampled`` is the request's
+    final sample decision: a call of a sampled-out request is sent without
+    its prompt and reply (spec D3).
 
     The ASGI middleware reaches this from ``capture_response`` while the
     trace is open; the WSGI and Django middlewares end the trace before they
@@ -376,6 +436,7 @@ def stamp_request(
         "consumer_id": consumer_id or "",
         "consumer_name": consumer_name or "",
         "consumer_group": consumer_group or "",
+        "sampled": bool(sampled),
     }
     buf = _buffer(trace)
     with buf.lock:
@@ -392,6 +453,8 @@ def _apply_stamp(record: LlmCallRecord, stamp: dict[str, Any]) -> None:
         setattr(record, key, stamp[key])
     record.app_id = record.app_id or stamp["app_id"]
     record.environment = record.environment or stamp["environment"]
+    if not stamp["sampled"]:
+        record.content = None
 
 
 def _flush_unstamped(trace) -> None:

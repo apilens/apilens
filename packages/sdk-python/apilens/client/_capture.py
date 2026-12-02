@@ -246,4 +246,5 @@ def capture_response(
         consumer_id=ctx.consumer_id,
         consumer_name=ctx.consumer_name,
         consumer_group=ctx.consumer_group,
+        sampled=ctx.sampled,
     )

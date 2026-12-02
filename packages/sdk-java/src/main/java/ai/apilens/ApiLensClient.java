@@ -100,10 +100,15 @@ public class ApiLensClient implements AutoCloseable {
   public static final String DROP_TRUNCATED = "truncated";
   /** A kept request had more than {@link TraceContext#MAX_CHILD_SPANS} child spans. */
   public static final String DROP_SPAN_CAP = "span_cap";
+  /**
+   * Not a record drop: an LLM call went out without its prompt and reply because its request
+   * already held {@code LlmContext.MAX_HELD_CONTENT_BYTES} of content.
+   */
+  public static final String DROP_LLM_CONTENT_OVERFLOW = "llm_content_overflow";
   /** Every key of {@link ClientStats#dropCounts()}. */
   public static final List<String> DROP_REASONS = List.of(
       DROP_QUEUE_FULL, DROP_QUEUE_BYTES, DROP_NON_RETRYABLE, DROP_RETRIES_EXHAUSTED, DROP_INVALID,
-      DROP_APP_REJECTED, DROP_SHUTDOWN, DROP_TRUNCATED, DROP_SPAN_CAP);
+      DROP_APP_REJECTED, DROP_SHUTDOWN, DROP_TRUNCATED, DROP_SPAN_CAP, DROP_LLM_CONTENT_OVERFLOW);
 
   /** {@code sdk_name} in heartbeats. */
   public static final String SDK_NAME = "apilens-java-sdk";
@@ -260,7 +265,7 @@ public class ApiLensClient implements AutoCloseable {
   public long droppedCount() {
     long total = 0;
     for (Map.Entry<String, AtomicLong> entry : drops.entrySet()) {
-      if (!DROP_TRUNCATED.equals(entry.getKey())) {
+      if (!DROP_TRUNCATED.equals(entry.getKey()) && !DROP_LLM_CONTENT_OVERFLOW.equals(entry.getKey())) {
         total += entry.getValue().get();
       }
     }
@@ -524,6 +529,17 @@ public class ApiLensClient implements AutoCloseable {
   public void countSpanCapDrops(long count) {
     if (count > 0) {
       drop("spans", DROP_SPAN_CAP, count);
+    }
+  }
+
+  /**
+   * Counts {@code count} LLM calls sent without their content because their request already
+   * held the per-request content bound, as {@code llm_content_overflow} (in {@link #dropCounts()}
+   * and the next heartbeat's {@code dropped}; not in {@link #droppedCount()}: the calls were sent).
+   */
+  public void countLlmContentOverflow(long count) {
+    if (count > 0) {
+      drop("llm_calls", DROP_LLM_CONTENT_OVERFLOW, count);
     }
   }
 
@@ -1229,6 +1245,11 @@ public class ApiLensClient implements AutoCloseable {
 
     try {
       byte[] json = MAPPER.writeValueAsBytes(copy);
+      if (json.length > limit && copy.get("content") instanceof Map) {
+        // An LLM call's prompt and reply go first: the call itself is never lost to them.
+        copy.remove("content");
+        json = MAPPER.writeValueAsBytes(copy);
+      }
       for (String field : fields) {
         while (json.length > limit) {
           String value = (String) copy.get(field);

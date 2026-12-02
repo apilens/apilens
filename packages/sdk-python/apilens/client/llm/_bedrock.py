@@ -15,7 +15,7 @@ import weakref
 from typing import Any
 
 from ..trace import current_trace_id, generate_span_id
-from . import _context, _http, _providers
+from . import _content, _context, _http, _providers
 from ._call import LlmCall
 from ._providers import RequestInfo, Target, Usage, _add_tool
 
@@ -71,10 +71,14 @@ def _begin(operation: str, params: Any) -> LlmCall | None:
         streaming = operation.endswith("Stream")
         target = Target(provider="bedrock", api="bedrock", operation=_OPERATIONS[operation])
         trace_id = current_trace_id()
-        return LlmCall(target, RequestInfo(model=model, stream=streaming, prompt_chars=_text_chars(params)),
+        call = LlmCall(target, RequestInfo(model=model, stream=streaming, prompt_chars=_text_chars(params)),
                        trace_id=trace_id, span_id=generate_span_id() if trace_id else "")
     except Exception:
         return None
+    if operation.startswith("Converse") and _context.capture_content() and call.origin.sampled:
+        # Read now: the app may change its message list while the call runs.
+        call.content_step(lambda: call.enable_content(messages=_content.bedrock_messages(params)))
+    return call
 
 
 def _text_chars(params: Any) -> int:
@@ -131,6 +135,8 @@ def _after(call: LlmCall, operation: str, response: Any) -> None:
         call.status_code = int(meta.get("HTTPStatusCode") or 200)
         call.usage.response_id = str(meta.get("RequestId") or "")
         if operation == "Converse":
+            if call.content is not None:
+                call.content_step(call.content.body, response)
             converse_usage(call.usage, response.get("usage"))
             call.usage.finish_reason = str(response.get("stopReason") or "")
             for block in ((response.get("output") or {}).get("message") or {}).get("content") or []:
@@ -154,6 +160,7 @@ def _after(call: LlmCall, operation: str, response: Any) -> None:
 def _feed_converse(call: LlmCall, event: Any) -> None:
     if not isinstance(event, dict):
         return
+    call.feed_content("", event)
     if "contentBlockDelta" in event:
         call._mark_output()
         # Counted so a stream cut off before its metadata event still gets estimated tokens.

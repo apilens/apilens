@@ -16,12 +16,15 @@ LEFT JOIN users u ON u.id = k.created_by AND u.deleted_at IS NULL;
 -- match; a key of a deleted project matches with project_deleted set, and
 -- the verifier refuses it (ingest answers project_deleted). project_paused:
 -- ingest is paused for the project (the edge refuses the key, the query
--- role does not).
+-- role does not). store_llm_content: the project and its organization
+-- both allow storing LLM call content; the edge drops it otherwise (P8.3).
 SELECT k.id, k.project_id, k.scopes, k.expires_at, k.app_ids, k.rate_limit_per_minute, k.environments, p.slug AS project_slug, p.org_id,
        (p.paused_at IS NOT NULL)::bool AS project_paused,
-       (p.deleted_at IS NOT NULL)::bool AS project_deleted
+       (p.deleted_at IS NOT NULL)::bool AS project_deleted,
+       (p.store_llm_content AND o.store_llm_content)::bool AS store_llm_content
 FROM api_keys k
 JOIN projects p ON p.id = k.project_id
+JOIN organizations o ON o.id = p.org_id
 WHERE k.key_hash = @key_hash
   AND k.revoked_at IS NULL
   AND (k.expires_at IS NULL OR k.expires_at > now());

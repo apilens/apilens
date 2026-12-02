@@ -192,6 +192,7 @@ export function buildClient(config: ApiLensExpressConfig = {}): ApiLensClient {
     captureLlmCalls: config.captureLlmCalls,
     llmHosts: config.llmHosts,
     injectStreamUsage: config.injectStreamUsage,
+    captureLlmContent: config.captureLlmContent,
     llmCallsPath: config.llmCallsPath,
   });
 }
@@ -280,6 +281,10 @@ export class RequestCapture {
       headers,
       clientIp: this.ipAddress,
     }));
+    if (this.llm?.request) {
+      // What its LLM calls' content follows if the request is never recorded.
+      this.llm.request.sampled = this.sampled;
+    }
   }
 
   private query(): string {
@@ -380,6 +385,7 @@ export class RequestCapture {
     const { client, config, environment, redactor, contentTypes } = core;
     const method = this.method;
     const rawPath = this.rawPath;
+    let llmStamp: Parameters<typeof stampRequest>[1] | undefined;
     try {
       const responseTimeMs = Math.max(performance.now() - this.startedAt, 0);
       // Endpoint grouping path: matched route template, else id-looking
@@ -391,20 +397,18 @@ export class RequestCapture {
       const consumer =
         consumerFromStringOrObject(out.consumer) ||
         consumerFromStringOrObject(config.getConsumer?.(...out.consumerArgs));
-      // The request's LLM calls go out now, with its endpoint and consumer
-      // (a consumer set after a call still counts); later ones are stamped
-      // as they finish, flagged after_response.
-      if (this.llm?.request) {
-        stampRequest(this.llm.request, {
-          method,
-          path,
-          appId: client.config.appId,
-          environment: environment || client.config.environment,
-          consumerId: consumer?.consumer_id || "",
-          consumerName: consumer?.consumer_name || "",
-          consumerGroup: consumer?.consumer_group || "",
-        });
-      }
+      // The request's LLM calls go out once it is queued, with its endpoint
+      // and consumer (a consumer set after a call still counts); later ones
+      // are stamped as they finish, flagged after_response.
+      llmStamp = {
+        method,
+        path,
+        appId: client.config.appId,
+        environment: environment || client.config.environment,
+        consumerId: consumer?.consumer_id || "",
+        consumerName: consumer?.consumer_name || "",
+        consumerGroup: consumer?.consumer_group || "",
+      };
       const statusCode = out.statusCode;
       const responseHeaders = out.responseHeaders;
       const threw = out.error !== undefined && out.error !== null;
@@ -507,6 +511,13 @@ export class RequestCapture {
         sampled,
       }, { keep: failed });
 
+      if (this.llm?.request) {
+        // Their content follows the request's final sample decision, the
+        // one its spans follow (spec D3); the call records always go.
+        stampRequest(this.llm.request, { ...llmStamp, sampled: kept });
+        llmStamp = undefined;
+      }
+
       // Spans are detail: only for a sampled-in (or failed) request.
       const spanRecorder = core.spanRecorder;
       if (spanRecorder && this.requestSpans && trace) {
@@ -546,8 +557,13 @@ export class RequestCapture {
     } catch (error) {
       client.config.logger.error?.("Error while logging request in API Lens middleware", error);
       if (this.llm?.request) {
-        // Not recorded: its LLM calls still go out, unattributed.
-        flushUnstamped(this.llm.request);
+        if (llmStamp) {
+          // Its endpoint was known: its calls keep it, without content.
+          stampRequest(this.llm.request, { ...llmStamp, sampled: false });
+        } else {
+          // Not recorded: its LLM calls still go out, unattributed.
+          flushUnstamped(this.llm.request);
+        }
       }
     }
   }
@@ -649,6 +665,7 @@ export class CaptureCore {
         ? instrumentLlmCalls(client, {
             appId: client.config.appId,
             environment: environment || client.config.environment,
+            redactor: this.redactor,
           })
         : undefined;
     this.captureLlmCalls = this.llmRecorder !== undefined;

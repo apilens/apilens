@@ -61,6 +61,9 @@ type genaiSpan struct {
 	durationMs                             float64
 	failed                                 bool
 	attrs                                  map[string]string
+	// kind: a Langfuse, MLflow or Mastra kind key, read from the raw
+	// attributes before the cap (genai_content.go).
+	kind bool
 }
 
 // maxGenaiValueChars caps each attribute value the normaliser copies.
@@ -522,6 +525,7 @@ type genaiResult struct {
 	calls []pipeline.LlmCallRow     // generations, in span order
 	idx   []int                     // the span index of each call
 	tags  map[int]map[string]string // span index -> apilens.ai.* attributes to add
+	roles []genaiRole               // each span's class; genai_content.go keeps only the allowlist on classified spans
 }
 
 // genaiNormalise classifies the GenAI spans of one export. spans holds every
@@ -535,6 +539,7 @@ func genaiNormalise(spans []genaiSpan) genaiResult {
 	agents := map[string]string{} // span id -> agent name
 	roles := make([]genaiRole, len(spans))
 	ops := make([]string, len(spans))
+	res.roles = roles
 	for i, sp := range spans {
 		parent[sp.traceID+sp.spanID] = sp.parentID
 		roles[i], ops[i] = sp.role()
@@ -610,7 +615,9 @@ func tagSpan(row *pipeline.SpanRow, tags map[string]string) {
 // response id) and (trace, span) like the SDK path's, both ways: a call the
 // SDK already reported to this process is dropped, and a later SDK report
 // of a held call is (A16, D7). reserved is what to release if holding fails.
-func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipeline.SpanRow, spans []genaiSpan, now time.Time) ([]pipeline.LlmPendingRow, []llmKey) {
+// classified reports, index for index, the spans restricted to the GenAI
+// allowlist (their status message and exception text are not kept either).
+func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipeline.SpanRow, spans []genaiSpan, now time.Time) (pending []pipeline.LlmPendingRow, held []llmKey, classified []bool) {
 	found := false
 	for _, sp := range spans {
 		if sp.attrs != nil {
@@ -619,9 +626,10 @@ func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipelin
 		}
 	}
 	if !found {
-		return nil, nil
+		return nil, nil, restrictGenaiSpans(rows, nil, spans) // Langfuse, MLflow and Mastra spans (genai_content.go)
 	}
 	res := genaiNormalise(spans)
+	classified = restrictGenaiSpans(rows, res.roles, spans) // no content stays on a GenAI span (genai_content.go)
 	for i, tags := range res.tags {
 		tagSpan(&rows[i], tags)
 	}
@@ -629,6 +637,7 @@ func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipelin
 	out := make([]pipeline.LlmPendingRow, 0, len(res.calls))
 	var kept []int
 	var keys [][]string
+	var ids []*llmCallID // the identity each kept call is stored under
 	for n, call := range res.calls {
 		// The SDK path's limits: a late call would land in old partitions
 		// and rollups (the span itself is still stored).
@@ -638,8 +647,11 @@ func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipelin
 		}
 		kept = append(kept, n)
 		keys = append(keys, llmCallKeys(call.TraceID, call.SpanID, call.ResponseID))
+		id := call
+		id.AppID = rows[res.idx[n]].AppID
+		ids = append(ids, callIDOf(id))
 	}
-	dup, reserved := e.llmSeen.reserveCalls(project, keys, now)
+	dup, _, reserved := e.llmSeen.reserveCalls(project, keys, now, dedupeSpan, ids)
 	for i, n := range kept {
 		call := res.calls[n]
 		if dup[i] {
@@ -651,7 +663,7 @@ func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipelin
 		call.PricingTier = llmPricingTier(cat, call)
 		out = append(out, pipeline.LlmPendingRow{LlmCallRow: call, ParentSpanID: spans[res.idx[n]].parentID, ReceivedAt: now})
 	}
-	return out, reserved
+	return out, reserved, classified
 }
 
 // genaiTotals reports whether the span's input total includes its cache

@@ -1791,10 +1791,48 @@ export interface AiCalls {
   calls: AiCallRow[];
 }
 
+/** A tool a model asked for in a message, with its arguments (JSON text, redacted and capped). */
+export interface LlmToolCall {
+  /** "" when the provider gives none (Gemini). */
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+/** One message of a call's content (P8.6). */
+export interface LlmMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  /** Media as `[image 412 KB sha256:…]` markers, masked values as `[redacted]`; ends with `…[truncated]` when cut. */
+  text: string;
+  /** The tool name of a tool result, when the provider gives one. */
+  name: string;
+  /** The tool call a tool result answers; "" otherwise. */
+  tool_call_id: string;
+  tool_calls: LlmToolCall[];
+  truncated: boolean;
+}
+
+/**
+ * The prompt and reply of a call (P8.6). `captured`: messages and reply follow; `none`: not
+ * captured or no longer kept; `hidden`: reading it needs `ai.content.read`; `omitted`: a session
+ * thread's content budget ran out, the call's drawer has it; `unavailable`: it could not be read;
+ * `off`: the project or its organization does not store content, so none is shown.
+ */
+export interface LlmContent {
+  state: "captured" | "none" | "hidden" | "omitted" | "unavailable" | "off";
+  messages: LlmMessage[];
+  reply: LlmMessage | null;
+  truncated: boolean;
+  /** Messages no longer kept. */
+  expired: number;
+}
+
 /** `GET /ai/calls/{id}`: the call and the request whose serving made it ("" when none is kept). */
 export interface AiCall {
   call: AiCallRow;
   request_id: string;
+  /** Older servers send none. */
+  content?: LlmContent;
 }
 
 /** One model of `GET /ai/models`: its spend, latency and the endpoints that call it most (at most 5). */
@@ -1847,6 +1885,8 @@ export interface AiSessionStep {
   call: AiCallRow;
   tools: AiToolUse[];
   work: { spans: number; duration_ms: number; errors: number; names: string[] };
+  /** Older servers send none. */
+  content?: LlmContent;
 }
 
 /** One trace of a session. */
@@ -2420,6 +2460,7 @@ export type RetentionSignalKey =
   | "llm_consumer_rollups_1h"
   | "llm_calls_pending"
   | "llm_calls_dead"
+  | "llm_content"
   | "instance_rollups_1m"
   | "deploys"
   | "bodies";
@@ -2749,6 +2790,16 @@ export interface PrivacyPolicy {
   defaults: PrivacyDefaults;
   /** Null when the policy was never saved (only the defaults apply). */
   updated_at: string | null;
+}
+
+/** `GET/PUT /projects/{slug}/ai-content` (P8.3): whether LLM call prompts and replies are stored. */
+export interface ProjectAiContent {
+  /** The project's switch. */
+  store: boolean;
+  /** The organization's switch: false never stores content in any of its projects. */
+  org_store: boolean;
+  /** Whether the ingest edge keeps content an SDK sends: both switches on. */
+  stored: boolean;
 }
 
 export interface PutPrivacyPolicyRequest {
@@ -3488,6 +3539,9 @@ export function createClient(config: ClientConfig) {
       request<AppSettings>("PUT", `/apps/${seg(appId)}/settings`, { ...o, body }),
 
     // api: project privacy policy (#562, #599) -------------------------------------------
+    getProjectAiContent: (projectSlug: string, o: Authed) => request<ProjectAiContent>("GET", `/projects/${seg(projectSlug)}/ai-content`, o),
+    putProjectAiContent: (projectSlug: string, store: boolean, o: Authed) =>
+      request<ProjectAiContent>("PUT", `/projects/${seg(projectSlug)}/ai-content`, { ...o, body: { store } }),
     getPrivacyPolicy: (projectSlug: string, o: Authed) =>
       request<PrivacyPolicy>("GET", `/projects/${seg(projectSlug)}/privacy-policy`, o),
     putPrivacyPolicy: (projectSlug: string, body: PutPrivacyPolicyRequest, o: Authed) =>

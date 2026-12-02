@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/apilens/apilens/internal/platform/ch"
@@ -25,7 +26,7 @@ var ErrRetentionShortened = errors.New("retention: shortening a retention period
 func ApplyRetention(ctx context.Context, cfg config.ClickHouseConfig, r config.RetentionConfig, confirm bool, logger *slog.Logger) error {
 	db := ch.OpenDB(cfg, "")
 	defer func() { _ = db.Close() }()
-	current, err := currentRetention(ctx, db)
+	current, drift, err := currentRetention(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -44,7 +45,7 @@ func ApplyRetention(ctx context.Context, cfg config.ClickHouseConfig, r config.R
 			return fmt.Errorf("retention: table %s has no TTL to change", s.Table)
 		}
 		to := s.Days(r)
-		if to == from {
+		if to == from && !drift[s.Key] {
 			continue
 		}
 		changes = append(changes, change{s, from, to})
@@ -61,8 +62,10 @@ func ApplyRetention(ctx context.Context, cfg config.ClickHouseConfig, r config.R
 			logger.Warn("shortening retention deletes data older than the new period",
 				"table", c.sig.Table, "key", "retention."+c.sig.Key, "from_days", c.from, "to_days", c.to)
 		}
-		if _, err := db.ExecContext(ctx, c.sig.ModifyTTL(c.to)); err != nil {
-			return fmt.Errorf("retention: modify TTL of %s: %w", c.sig.Table, err)
+		for _, stmt := range c.sig.ModifyTTLs(c.to) {
+			if _, err := db.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("retention: modify TTL of %s: %w", c.sig.Table, err)
+			}
 		}
 		logger.Info("retention changed", "table", c.sig.Table, "key", "retention."+c.sig.Key, "from_days", c.from, "to_days", c.to)
 	}
@@ -72,29 +75,46 @@ func ApplyRetention(ctx context.Context, cfg config.ClickHouseConfig, r config.R
 
 // currentRetention reads each signal's period in days from ClickHouse, by
 // signal key (two signals can share a table: a table TTL and column TTLs).
-func currentRetention(ctx context.Context, db *sql.DB) (map[string]int, error) {
+// drift names the signals stored across tables (Also) whose tables disagree
+// or lack a TTL: they are changed even when Table already has the period.
+func currentRetention(ctx context.Context, db *sql.DB) (days map[string]int, drift map[string]bool, err error) {
 	rows, err := db.QueryContext(ctx, retention.TablesQuery)
 	if err != nil {
-		return nil, fmt.Errorf("retention: read table TTLs: %w", err)
+		return nil, nil, fmt.Errorf("retention: read table TTLs: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string]int{}
+	days, also := map[string]int{}, map[string]map[string]int{}
 	for rows.Next() {
 		var name, stmt string
 		if err := rows.Scan(&name, &stmt); err != nil {
-			return nil, fmt.Errorf("retention: read table TTLs: %w", err)
+			return nil, nil, fmt.Errorf("retention: read table TTLs: %w", err)
 		}
 		for _, s := range retention.Signals {
-			if s.Table != name {
-				continue
+			if s.Table == name {
+				if d, ok := s.DaysIn(stmt); ok {
+					days[s.Key] = d
+				}
 			}
-			if days, ok := s.DaysIn(stmt); ok {
-				out[s.Key] = days
+			if slices.Contains(s.Also, name) {
+				if d, ok := retention.ParseDays(stmt); ok {
+					if also[s.Key] == nil {
+						also[s.Key] = map[string]int{}
+					}
+					also[s.Key][name] = d
+				}
 			}
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("retention: read table TTLs: %w", err)
+		return nil, nil, fmt.Errorf("retention: read table TTLs: %w", err)
 	}
-	return out, nil
+	drift = map[string]bool{}
+	for _, s := range retention.Signals {
+		for _, t := range s.Also {
+			if d, ok := also[s.Key][t]; !ok || d != days[s.Key] {
+				drift[s.Key] = true
+			}
+		}
+	}
+	return days, drift, nil
 }

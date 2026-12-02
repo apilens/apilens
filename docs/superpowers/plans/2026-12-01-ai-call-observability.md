@@ -129,13 +129,13 @@ P2 and P6 can run in parallel lanes after P1, and so can P4 and P5 after P3.
 
 ## P8: content, conversations, access
 
-- [ ] **P8.1 Content table** `api_llm_content` (sha256-keyed blobs plus a call→blob mapping), with its own TTL signal `llm_content` defaulting to 14 d (D9).
-- [ ] **P8.2 SDK content capture**: opt-in per environment, redactors applied to messages, size caps and base64 stripping (A21), and it follows the sample decision.
-- [ ] **P8.3 Org "never store content" switch** in Postgres, enforced at ingest (spec §D3). Also controlled from Project settings.
-- [ ] **P8.4 Permission** `ai.content.read` in `authz/` (OPA), Admin and Owner by default. The query layer omits content without it, and the UI shows "hidden by permission" (spec §D4).
-- [ ] **P8.5 `piiaudit`** scans the content table (spec §D5).
-- [ ] **P8.6 UI: messages in call detail**, rendered as a chat transcript (system, user, assistant, tool) with redaction markers.
-- [ ] **P8.7 UI: Conversations tab**: calls grouped by conversation id across requests, each request linked (B10).
+- [x] **P8.1 Content table** `api_llm_content` (sha256-keyed blobs plus a call→blob mapping), with its own TTL signal `llm_content` defaulting to 14 d (D9).
+- [x] **P8.2 SDK content capture**: opt-in per environment, redactors applied to messages, size caps and base64 stripping (A21), and it follows the sample decision.
+- [x] **P8.3 Org "never store content" switch** in Postgres, enforced at ingest (spec §D3). Also controlled from Project settings.
+- [x] **P8.4 Permission** `ai.content.read` in `authz/` (OPA), Admin and Owner by default. The query layer omits content without it, and the UI shows "hidden by permission" (spec §D4).
+- [x] **P8.5 `piiaudit`** scans the content table (spec §D5).
+- [x] **P8.6 UI: messages in call detail**, rendered as a chat transcript (system, user, assistant, tool) with redaction markers.
+- [x] **P8.7 UI: Conversations tab**: calls grouped by conversation id across requests, each request linked (B10). Served by the Sessions tab (P5.6): a conversation session's turns are its requests, each with "Open request", and each step's transcript under it; no second tab.
 
 ## P9: pricing admin, alerts, docs
 

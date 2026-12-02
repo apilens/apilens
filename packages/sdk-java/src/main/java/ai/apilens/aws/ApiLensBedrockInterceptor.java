@@ -119,6 +119,9 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
           execution.getAttribute(keys.origin), "", "");
       if (call != null) {
         LlmHttp.requestSize(call, requestSize(context, request));
+        if (LlmHttp.capturesContent(call)) {
+          LlmHttp.contentRequest(call, contentBody(context));
+        }
         execution.putAttribute(keys.call, call);
       }
     } catch (RuntimeException ex) {
@@ -155,6 +158,31 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
       // unknown: no input estimate
     }
     return 0;
+  }
+
+  /**
+   * The marshalled request body, for opt-in content capture only: read from the SDK's content
+   * stream provider, which hands out a fresh stream per call (the SDK re-reads it on retries), so
+   * the bytes sent are not consumed. An async-only body (a publisher) is not read: subscribing
+   * could consume it. Null when unknown or larger than the capture limit.
+   */
+  private static byte[] contentBody(Context.BeforeTransmission context) {
+    try {
+      if (context.requestBody().isEmpty()) {
+        return null;
+      }
+      software.amazon.awssdk.core.sync.RequestBody body = context.requestBody().get();
+      long declared = body.optionalContentLength().orElse(-1L);
+      if (declared > LlmHttp.MAX_REQUEST_BYTES) {
+        return null;
+      }
+      try (InputStream in = body.contentStreamProvider().newStream()) {
+        byte[] bytes = in.readNBytes(LlmHttp.MAX_REQUEST_BYTES + 1);
+        return bytes.length > LlmHttp.MAX_REQUEST_BYTES ? null : bytes;
+      }
+    } catch (Exception | LinkageError ex) {
+      return null;
+    }
   }
 
   private static URI uri(SdkHttpRequest request) {

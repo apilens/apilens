@@ -152,7 +152,7 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     TraceContext trace = TraceContext.begin(request.getHeader("traceparent"));
     // LLM calls made during the request are held until it is captured, then stamped with its
     // endpoint and consumer.
-    LlmContext.beginRequest(trace);
+    LlmContext.beginRequest(trace, sampling.mayKeep());
     try (TraceContext.Scope ignored = trace.makeCurrent()) {
       try {
         filterChain.doFilter(requestWrapper, responseWrapper);
@@ -290,8 +290,10 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     double elapsedMs = Math.max((System.nanoTime() - startedNanos) / 1_000_000.0, 0.0);
     ApiLensConsumer consumer = resolveConsumer(request, response);
     // LLM calls are never sampled: they carry the endpoint and consumer whatever the verdict.
+    // Their content (opt-in prompts and replies) follows it: false until the verdict is known.
+    java.util.concurrent.atomic.AtomicBoolean llmContent = new java.util.concurrent.atomic.AtomicBoolean();
     llmStamp.set(() -> LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(),
-        options.environment(), consumer));
+        options.environment(), consumer, llmContent.get()));
     boolean isError = capturedException != null || capturedError != null || finalStatusCode >= 500;
     // A handler exception an @ExceptionHandler / @ControllerAdvice turned into a response counts
     // as thrown: the request is always kept, like one whose exception reached the filter.
@@ -305,6 +307,7 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     boolean sampled = threw || sampler.onResponse(sampling, () -> new SampleResponseInfo(
         requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()))
         && policy.keeps(random);
+    llmContent.set(sampled);
     int maxPayloadBytes = policy.limitPayloadBytes(options.maxPayloadBytes());
     boolean captureHeaders = sampled && options.captureHeaders() && policy.captureHeaders();
 

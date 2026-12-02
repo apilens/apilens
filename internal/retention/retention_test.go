@@ -63,6 +63,28 @@ func TestModifyTTL(t *testing.T) {
 	}
 }
 
+// A signal stored across tables changes them all.
+func TestModifyTTLsAlso(t *testing.T) {
+	var content Signal
+	for _, s := range Signals {
+		if s.Key == "llm_content" {
+			content = s
+		}
+	}
+	got := content.ModifyTTLs(7)
+	// The blobs first: the mapping is the period read back, so it changes last.
+	want := []string{
+		"ALTER TABLE api_llm_content_blobs MODIFY TTL toDateTime(timestamp) + INTERVAL 7 DAY",
+		"ALTER TABLE api_llm_content MODIFY TTL toDateTime(timestamp) + INTERVAL 7 DAY",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("ModifyTTLs = %q, want %q", got, want)
+	}
+	if got := Signals[0].ModifyTTLs(14); len(got) != 1 {
+		t.Errorf("a one-table signal: %q", got)
+	}
+}
+
 // TestSignalsMatchSchema keeps the catalogue in step with the TTLs the
 // ClickHouse schema ends up with (the CREATE in 00001 or a later migration, then any later
 // migration's MODIFY TTL) and with the retention.* defaults.
@@ -100,22 +122,36 @@ func TestSignalsMatchSchema(t *testing.T) {
 			}
 			continue
 		}
-		re := regexp.MustCompile(`(?s)CREATE TABLE IF NOT EXISTS ` + s.Table + `\s*\(.*?TTL ` + regexp.QuoteMeta(s.TimeExpr) + ` \+ INTERVAL (\d+) DAY`)
-		m := re.FindSubmatch(raw)
-		for _, up := range ups { // a table created by a later migration (M7 resources)
-			if m == nil {
-				m = re.FindSubmatch(up)
+		// schemaTTL is a table's TTL in days as the migrations leave it.
+		schemaTTL := func(table string) (int, bool) {
+			re := regexp.MustCompile(`(?s)CREATE TABLE IF NOT EXISTS ` + table + `\s*\(.*?TTL ` + regexp.QuoteMeta(s.TimeExpr) + ` \+ INTERVAL (\d+) DAY`)
+			m := re.FindSubmatch(raw)
+			for _, up := range ups { // a table created by a later migration (M7 resources)
+				if m == nil {
+					m = re.FindSubmatch(up)
+				}
 			}
+			if m == nil {
+				return 0, false
+			}
+			days, _ := strconv.Atoi(string(m[1]))
+			modify := regexp.MustCompile(`ALTER TABLE ` + table + ` MODIFY TTL ` + regexp.QuoteMeta(s.TimeExpr) + ` \+ INTERVAL (\d+) DAY`)
+			for _, up := range ups {
+				for _, mm := range modify.FindAllSubmatch(up, -1) {
+					days, _ = strconv.Atoi(string(mm[1]))
+				}
+			}
+			return days, true
 		}
-		if m == nil {
+		schemaDays, ok := schemaTTL(s.Table)
+		if !ok {
 			t.Errorf("%s: no TTL on %s in the schema", s.Key, s.TimeExpr)
 			continue
 		}
-		schemaDays, _ := strconv.Atoi(string(m[1]))
-		modify := regexp.MustCompile(`ALTER TABLE ` + s.Table + ` MODIFY TTL ` + regexp.QuoteMeta(s.TimeExpr) + ` \+ INTERVAL (\d+) DAY`)
-		for _, up := range ups {
-			for _, mm := range modify.FindAllSubmatch(up, -1) {
-				schemaDays, _ = strconv.Atoi(string(mm[1]))
+		// A signal stored across tables keeps them all for the same period.
+		for _, also := range s.Also {
+			if d, ok := schemaTTL(also); !ok || d != schemaDays {
+				t.Errorf("%s: table %s TTL %d days (found %v), want %d like %s", s.Key, also, d, ok, schemaDays, s.Table)
 			}
 		}
 		want := s.FixedDays

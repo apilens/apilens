@@ -18,6 +18,10 @@ type Querier interface {
 	AcceptInvitation(ctx context.Context, id uuid.UUID) (Invitation, error)
 	AcknowledgeApp(ctx context.Context, id uuid.UUID) error
 	ArchiveApp(ctx context.Context, id uuid.UUID) error
+	// Records an organization's switch-off on every one of its projects, deleted
+	// ones included (they can be restored with their content), and returns them
+	// to purge.
+	BumpOrgLlmContentEpoch(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID, error)
 	// Cancels a queued or running export. No row means it already finished.
 	CancelRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
 	// The relay's batch: the oldest unprocessed rows, locked until its
@@ -130,7 +134,8 @@ type Querier interface {
 	// match; a key of a deleted project matches with project_deleted set, and
 	// the verifier refuses it (ingest answers project_deleted). project_paused:
 	// ingest is paused for the project (the edge refuses the key, the query
-	// role does not).
+	// role does not). store_llm_content: the project and its organization
+	// both allow storing LLM call content; the edge drops it otherwise (P8.3).
 	GetActiveAPIKeyByHash(ctx context.Context, keyHash string) (GetActiveAPIKeyByHashRow, error)
 	GetActiveAppBySlug(ctx context.Context, arg GetActiveAppBySlugParams) (GetActiveAppBySlugRow, error)
 	// An active project of an active organization by id; no row when either is
@@ -178,6 +183,9 @@ type Querier interface {
 	// The email and name of an invitation's inviting user; no row once their
 	// account is deleted.
 	GetInviter(ctx context.Context, id uuid.UUID) (GetInviterRow, error)
+	// Whether an active project, and its organization, allow storing LLM call
+	// content (P8.3). The edge reads the same pair with the API key.
+	GetLlmContentPolicy(ctx context.Context, id uuid.UUID) (GetLlmContentPolicyRow, error)
 	// An active organization by slug together with the user's role in it; no
 	// row when the organization does not exist or the user is not a member.
 	GetMemberOrganization(ctx context.Context, arg GetMemberOrganizationParams) (GetMemberOrganizationRow, error)
@@ -199,6 +207,8 @@ type Querier interface {
 	// An environment's open uptime event. Returns pgx.ErrNoRows when none is
 	// open.
 	GetOpenUptimeEvent(ctx context.Context, arg GetOpenUptimeEventParams) (AlertEvent, error)
+	// An active organization's "never store content" switch, inverted.
+	GetOrgLlmContent(ctx context.Context, id uuid.UUID) (GetOrgLlmContentRow, error)
 	// One member of an organization with their user; no row when the user is
 	// not a member or their account is deleted.
 	GetOrgMember(ctx context.Context, arg GetOrgMemberParams) (GetOrgMemberRow, error)
@@ -305,6 +315,10 @@ type Querier interface {
 	ListNotificationChannelsByIDs(ctx context.Context, arg ListNotificationChannelsByIDsParams) ([]NotificationChannel, error)
 	// The active projects of the organization among ids.
 	ListOrgActiveProjectsByID(ctx context.Context, arg ListOrgActiveProjectsByIDParams) ([]ListOrgActiveProjectsByIDRow, error)
+	// The hashes of the keys of every active project of the organization that
+	// are not revoked, so an org-wide change can drop them from every verifier
+	// cache.
+	ListOrgKeyHashes(ctx context.Context, orgID uuid.UUID) ([]string, error)
 	ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error)
 	ListOrgProjects(ctx context.Context, orgID uuid.UUID) ([]ListOrgProjectsRow, error)
 	// Which of the given projects are paused, since when and by whom.
@@ -625,7 +639,12 @@ type Querier interface {
 	SetAppDefault(ctx context.Context, id uuid.UUID) error
 	// Gives each named environment its index in names as its position.
 	SetEnvironmentPositions(ctx context.Context, arg SetEnvironmentPositionsParams) error
+	// Changes an organization's switch; 0 rows when it already had that value.
+	SetOrgLlmContent(ctx context.Context, arg SetOrgLlmContentParams) (int64, error)
 	SetProjectDefaultAccess(ctx context.Context, arg SetProjectDefaultAccessParams) (string, error)
+	// Changes a project's switch; 0 rows when it already had that value or the
+	// project is gone.
+	SetProjectLlmContent(ctx context.Context, arg SetProjectLlmContentParams) (int64, error)
 	// Records that every step before step is done.
 	SetProjectPurgeStep(ctx context.Context, arg SetProjectPurgeStepParams) error
 	// Renames the project and moves updated_at to now. Fails on

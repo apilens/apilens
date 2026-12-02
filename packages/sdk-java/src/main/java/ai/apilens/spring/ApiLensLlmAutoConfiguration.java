@@ -42,7 +42,9 @@ public class ApiLensLlmAutoConfiguration {
       ObjectProvider<ApiLensSpringOptionsCustomizer> optionsCustomizers) {
     ApiLensSpringOptions.Builder builder = properties.toSpringOptions().toBuilder();
     optionsCustomizers.orderedStream().forEach(customizer -> customizer.customize(builder));
-    ApiLensLlm.instrument(client, client.config().appId(), builder.build().environment());
+    ApiLensSpringOptions options = builder.build();
+    // The body-field rules of apilens.redact-body-fields also mask captured tool arguments.
+    ApiLensLlm.instrument(client, client.config().appId(), options.environment(), options.redactBodyFields());
     return new LlmCallCapture(client);
   }
 

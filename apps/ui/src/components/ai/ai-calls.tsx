@@ -11,6 +11,7 @@ import { DrawerHead } from "../consumers/consumers";
 import { LlmCallDetail } from "../explore/request-panel";
 import { Pagination } from "../pagination/pagination";
 import { ErrorState } from "../states";
+import { Transcript } from "./transcript";
 import { CallTime } from "./when";
 import "../consumers/consumers.css";
 
@@ -196,6 +197,12 @@ export function CallDrawerView({ project, q, drawer }: { project: string; q: AiQ
           </a>
         ) : null}
         {note ? <p className="tr-fnote">{note}</p> : null}
+        <section className="ai-tx__sec" aria-labelledby="ai-tx-h">
+          <h3 id="ai-tx-h" className="cs-drawer__h">
+            Messages
+          </h3>
+          <Transcript content={drawer.detail.content} />
+        </section>
         <LlmCallDetail call={c} />
       </div>
     </aside>

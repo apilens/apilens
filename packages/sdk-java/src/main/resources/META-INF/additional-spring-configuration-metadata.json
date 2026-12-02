@@ -5,6 +5,12 @@
       "type": "java.lang.String",
       "defaultValue": "errors",
       "description": "Ship exceptions the application logs at ERROR (Logback or Log4j2) as apilens.exception logs tied to the request's trace: errors (default) or off."
+    },
+    {
+      "name": "apilens.capture-llm-content",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Send the prompt messages and the reply of chat-like LLM calls with the call record (redacted, base64 media replaced by markers, capped at 256 KB per call), for sampled-in requests only. Unset falls back to env APILENS_CAPTURE_LLM_CONTENT."
     }
   ],
   "hints": [

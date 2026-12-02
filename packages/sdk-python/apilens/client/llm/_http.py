@@ -18,7 +18,7 @@ import json
 import weakref
 from typing import Any
 
-from . import _context, _providers
+from . import _content, _context, _providers
 from ._call import LlmCall
 
 _settings: dict[str, Any] = {"enabled": False, "hosts": {}, "inject_stream_usage": False}
@@ -44,7 +44,11 @@ def _begin(host: str, path: str, headers: Any, body: bytes | None, trace_id: str
         attempt = int(headers.get("x-stainless-retry-count") or 0) + 1
     except Exception:
         pass
-    return LlmCall(target, info, trace_id=trace_id, span_id=span_id, attempt=attempt)
+    call = LlmCall(target, info, trace_id=trace_id, span_id=span_id, attempt=attempt)
+    # Not for a request already sampled out: its content would be dropped (D3).
+    if body and target.api in _content.CHAT_APIS and _context.capture_content() and call.origin.sampled:
+        call.content_step(call.enable_content, bytes(body))
+    return call
 
 
 # ── httpx ─────────────────────────────────────────────────────────────────

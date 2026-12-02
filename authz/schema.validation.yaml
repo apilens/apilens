@@ -99,15 +99,19 @@ assertions:
     # project viewer (web only)
     - project:web#view@user:val
 
-    # manage_access and view_audit on web (default org_role): Admins only
+    # manage_access, view_audit and read_ai_content on web (default org_role): Admins only
     - project:web#manage_access@user:olivia
     - project:web#view_audit@user:olivia
+    - project:web#read_ai_content@user:olivia
     - project:web#manage_access@user:adam
     - project:web#view_audit@user:adam
+    - project:web#read_ai_content@user:adam
     - project:web#manage_access@user:paula
     - project:web#view_audit@user:paula
+    - project:web#read_ai_content@user:paula
     - project:api#manage_access@user:olivia
     - project:api#view_audit@user:adam
+    - project:api#read_ai_content@user:adam
 
     # docs (default viewer): org owner and admin are Admin
     - project:docs#view@user:olivia
@@ -118,6 +122,7 @@ assertions:
     - project:docs#manage_alerts@user:olivia
     - project:docs#manage_access@user:olivia
     - project:docs#view_audit@user:olivia
+    - project:docs#read_ai_content@user:olivia
     - project:docs#view@user:adam
     - project:docs#edit@user:adam
     - project:docs#manage_keys@user:adam
@@ -126,6 +131,7 @@ assertions:
     - project:docs#manage_alerts@user:adam
     - project:docs#manage_access@user:adam
     - project:docs#view_audit@user:adam
+    - project:docs#read_ai_content@user:adam
     # docs (default viewer): org member and org viewer are Viewer
     - project:docs#view@user:mia
     - project:docs#view@user:vic
@@ -138,6 +144,7 @@ assertions:
     - project:docs#manage_alerts@user:paula
     - project:docs#manage_access@user:paula
     - project:docs#view_audit@user:paula
+    - project:docs#read_ai_content@user:paula
     - project:docs#view@user:ed
     - project:docs#edit@user:ed
     - project:docs#manage_keys@user:ed
@@ -152,6 +159,7 @@ assertions:
     - project:vault#manage_alerts@user:olivia
     - project:vault#manage_access@user:olivia
     - project:vault#view_audit@user:olivia
+    - project:vault#read_ai_content@user:olivia
     - project:vault#view@user:adam
     - project:vault#edit@user:adam
     - project:vault#manage_keys@user:adam
@@ -160,6 +168,7 @@ assertions:
     - project:vault#manage_alerts@user:adam
     - project:vault#manage_access@user:adam
     - project:vault#view_audit@user:adam
+    - project:vault#read_ai_content@user:adam
     # vault (default none): direct grants still work
     - project:vault#view@user:paula
     - project:vault#edit@user:paula
@@ -169,6 +178,7 @@ assertions:
     - project:vault#manage_alerts@user:paula
     - project:vault#manage_access@user:paula
     - project:vault#view_audit@user:paula
+    - project:vault#read_ai_content@user:paula
     - project:vault#view@user:ed
     - project:vault#edit@user:ed
     - project:vault#manage_keys@user:ed
@@ -177,12 +187,14 @@ assertions:
     # highest grant wins: org member max is Admin on vault (direct), Editor on web (default)
     - project:vault#manage_access@user:max
     - project:vault#view_audit@user:max
+    - project:vault#read_ai_content@user:max
     - project:vault#delete@user:max
     - project:web#edit@user:max
 
     # globex project with default org_role
     - project:shop#manage_access@user:gus
     - project:shop#view_audit@user:gus
+    - project:shop#read_ai_content@user:gus
 
   assertFalse:
     # org admin cannot touch billing
@@ -227,17 +239,22 @@ assertions:
     - project:api#manage_capture@user:paula
     - project:api#manage_alerts@user:paula
 
-    # manage_access and view_audit on web (default org_role): not for editors and viewers
+    # manage_access, view_audit and read_ai_content on web (default org_role): not for editors and viewers
     - project:web#manage_access@user:mia
     - project:web#view_audit@user:mia
+    - project:web#read_ai_content@user:mia
     - project:web#manage_access@user:vic
     - project:web#view_audit@user:vic
+    - project:web#read_ai_content@user:vic
     - project:web#manage_access@user:ed
     - project:web#view_audit@user:ed
+    - project:web#read_ai_content@user:ed
     - project:web#manage_access@user:val
     - project:web#view_audit@user:val
+    - project:web#read_ai_content@user:val
     - project:api#manage_access@user:paula
     - project:api#view_audit@user:paula
+    - project:api#read_ai_content@user:paula
 
     # docs (default viewer): org member and org viewer are read only
     - project:docs#edit@user:mia
@@ -247,6 +264,7 @@ assertions:
     - project:docs#manage_alerts@user:mia
     - project:docs#manage_access@user:mia
     - project:docs#view_audit@user:mia
+    - project:docs#read_ai_content@user:mia
     - project:docs#edit@user:vic
     - project:docs#manage_keys@user:vic
     - project:docs#delete@user:vic
@@ -254,12 +272,14 @@ assertions:
     - project:docs#manage_alerts@user:vic
     - project:docs#manage_access@user:vic
     - project:docs#view_audit@user:vic
+    - project:docs#read_ai_content@user:vic
     # docs (default viewer): project editor and viewer
     - project:docs#delete@user:ed
     - project:docs#manage_capture@user:ed
     - project:docs#manage_alerts@user:ed
     - project:docs#manage_access@user:ed
     - project:docs#view_audit@user:ed
+    - project:docs#read_ai_content@user:ed
     - project:docs#edit@user:val
     - project:docs#manage_keys@user:val
     - project:docs#delete@user:val
@@ -267,6 +287,7 @@ assertions:
     - project:docs#manage_alerts@user:val
     - project:docs#manage_access@user:val
     - project:docs#view_audit@user:val
+    - project:docs#read_ai_content@user:val
 
     # vault (default none): invisible to org member and org viewer without a direct grant
     - project:vault#view@user:mia
@@ -277,6 +298,7 @@ assertions:
     - project:vault#manage_alerts@user:mia
     - project:vault#manage_access@user:mia
     - project:vault#view_audit@user:mia
+    - project:vault#read_ai_content@user:mia
     - project:vault#view@user:vic
     - project:vault#edit@user:vic
     - project:vault#manage_keys@user:vic
@@ -285,12 +307,14 @@ assertions:
     - project:vault#manage_alerts@user:vic
     - project:vault#manage_access@user:vic
     - project:vault#view_audit@user:vic
+    - project:vault#read_ai_content@user:vic
     # vault (default none): project editor and viewer
     - project:vault#delete@user:ed
     - project:vault#manage_capture@user:ed
     - project:vault#manage_alerts@user:ed
     - project:vault#manage_access@user:ed
     - project:vault#view_audit@user:ed
+    - project:vault#read_ai_content@user:ed
     - project:vault#edit@user:val
     - project:vault#manage_keys@user:val
     - project:vault#delete@user:val
@@ -298,6 +322,7 @@ assertions:
     - project:vault#manage_alerts@user:val
     - project:vault#manage_access@user:val
     - project:vault#view_audit@user:val
+    - project:vault#read_ai_content@user:val
 
     # a direct grant on one project does not lift another project's default
     - project:web#manage_access@user:max

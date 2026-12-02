@@ -478,7 +478,8 @@ func TestGenAIDedupeAgainstSDK(t *testing.T) {
 	if len(sink.llmCalls) != 1 || len(sink.pending) != 1 || sink.pending[0].ResponseID != "chatcmpl-NEW" {
 		t.Fatalf("direct = %d, pending = %+v", len(sink.llmCalls), sink.pending)
 	}
-	// The SDK flushes the span-only call five minutes later: already held, not stored again.
+	// The SDK flushes the span-only call five minutes later: already held, not stored again (its
+	// content, had it any, would be stored under the held call's identity).
 	e.now = func() time.Time { return fixedNow.Add(5 * time.Minute) }
 	if rec := post(t, h, "/v1/llm-calls", sdk(fixtureTrace, "chatcmpl-NEW"), nil); rec.Code >= 300 {
 		t.Fatalf("late sdk = %d", rec.Code)

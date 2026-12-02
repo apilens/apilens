@@ -377,14 +377,15 @@ type OrgSsoConnection struct {
 }
 
 type Organization struct {
-	ID             uuid.UUID
-	Slug           string
-	Name           string
-	CreatedAt      time.Time
-	DeletedAt      *time.Time
-	AllowedDomains []string
-	DomainJoin     bool
-	CreatedBy      *uuid.UUID
+	ID              uuid.UUID
+	Slug            string
+	Name            string
+	CreatedAt       time.Time
+	DeletedAt       *time.Time
+	AllowedDomains  []string
+	DomainJoin      bool
+	CreatedBy       *uuid.UUID
+	StoreLlmContent bool
 }
 
 type Outbox struct {
@@ -423,20 +424,22 @@ type PrivacyPolicy struct {
 }
 
 type Project struct {
-	ID            uuid.UUID
-	OrgID         uuid.UUID
-	Slug          string
-	Name          string
-	CreatedAt     time.Time
-	DeletedAt     *time.Time
-	DefaultAccess string
-	Description   string
-	UpdatedAt     time.Time
-	CreatedBy     *uuid.UUID
-	RepositoryUrl *string
-	PausedAt      *time.Time
-	PausedBy      *uuid.UUID
-	PurgeAfter    *time.Time
+	ID              uuid.UUID
+	OrgID           uuid.UUID
+	Slug            string
+	Name            string
+	CreatedAt       time.Time
+	DeletedAt       *time.Time
+	DefaultAccess   string
+	Description     string
+	UpdatedAt       time.Time
+	CreatedBy       *uuid.UUID
+	RepositoryUrl   *string
+	PausedAt        *time.Time
+	PausedBy        *uuid.UUID
+	PurgeAfter      *time.Time
+	StoreLlmContent bool
+	LlmContentEpoch int64
 }
 
 type ProjectMember struct {

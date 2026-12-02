@@ -72,16 +72,19 @@ func staticResolve(c catalog.Caller, idents []string, known map[string]uuid.UUID
 }
 
 type fakeSink struct {
-	mu        sync.Mutex
-	err       error
-	errs      map[string]error // per method ("spans", "pending", ...), checked after err
-	requests  []pipeline.RequestRow
-	logs      []pipeline.LogRow
-	spans     []pipeline.SpanRow
-	deploys   []pipeline.DeployRow
-	resources []pipeline.ResourceRow
-	llmCalls  []pipeline.LlmCallRow
-	pending   []pipeline.LlmPendingRow
+	mu         sync.Mutex
+	err        error
+	errs       map[string]error // per method ("spans", "pending", ...), checked after err
+	requests   []pipeline.RequestRow
+	logs       []pipeline.LogRow
+	spans      []pipeline.SpanRow
+	deploys    []pipeline.DeployRow
+	resources  []pipeline.ResourceRow
+	llmCalls   []pipeline.LlmCallRow
+	pending    []pipeline.LlmPendingRow
+	llmContent []pipeline.LlmContentRow
+	// contentErr fails only SubmitLlmContent.
+	contentErr error
 }
 
 func (s *fakeSink) SubmitRequests(_ context.Context, rows []pipeline.RequestRow) error {
@@ -141,6 +144,16 @@ func (s *fakeSink) SubmitLlmCalls(_ context.Context, rows []pipeline.LlmCallRow)
 		return err
 	}
 	s.llmCalls = append(s.llmCalls, rows...)
+	return nil
+}
+
+func (s *fakeSink) SubmitLlmContent(_ context.Context, rows []pipeline.LlmContentRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil || s.contentErr != nil {
+		return errors.Join(s.err, s.contentErr)
+	}
+	s.llmContent = append(s.llmContent, rows...)
 	return nil
 }
 

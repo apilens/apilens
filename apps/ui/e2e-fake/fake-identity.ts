@@ -185,7 +185,7 @@
 //   GET  /api/v1/ai/presence?project=              whether /__fake/ai seeded the project (ADR 0011)
 //   GET  /api/v1/ai/overview?project=              the overview /__fake/ai seeded, else one without calls
 //   GET  /api/v1/ai/calls?project=&...            the seeded calls, narrowed by model, status, consumer and path, paged
-//   GET  /api/v1/ai/calls/{id}?project=            one seeded call, with its seeded request id ("" when none)
+//   GET  /api/v1/ai/calls/{id}?project=            one seeded call, with its seeded request id ("" when none) and content (a row's `content`, else state none)
 //   GET  /api/v1/ai/models?project=                the seeded models
 //   GET  /api/v1/ai/sessions?project=             the seeded sessions, narrowed by agent and tool, paged
 //   GET  /api/v1/ai/sessions/{key}?project=       one seeded session thread (404 when not seeded)
@@ -259,6 +259,7 @@
 //   POST /__fake/ingested {project?, last_at}      test hook (#817): when the edge last stored data for a
 //                                                  project (default shop); null forgets it
 //   GET|PUT /api/v1/projects/shop/privacy-policy   shop's server-side deny list (#599): only the defaults
+//   GET|PUT /api/v1/projects/shop/ai-content       whether shop stores LLM call prompts and replies (P8.3): on, the org allows it
 //                                                  until saved; PUT answers 403 without project.update and
 //                                                  invalid_request naming a pattern JavaScript cannot compile
 //   POST /__fake/privacy {}                        test hook: forgets shop's saved deny list
@@ -670,7 +671,7 @@ const roleOf = (id: string): Role => membersByUser.get(id)?.find((m) => m.user.i
 
 /** What `users/me/context` lists for the shop project, as SpiceDB would answer for `role`. */
 function capabilitiesFor(role: Role): string[] {
-  const all = ["project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "access.manage", "audit.read", "members.invite", "members.remove", "billing.manage"];
+  const all = ["project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "access.manage", "audit.read", "ai.content.read", "members.invite", "members.remove", "billing.manage"];
   if (role === "owner") return all;
   if (role === "admin") return all.filter((a) => a !== "project.delete" && a !== "billing.manage");
   if (role === "member") return ["project.read", "project.update", "api_keys.create", "api_keys.revoke"];
@@ -968,6 +969,8 @@ const aiToolsAgentsSeed = new Map<string, { agents: unknown[]; tools: unknown[] 
 /** Project slug → `GET /ai/sessions` rows, and `GET /ai/sessions/{key}` threads by key. */
 const aiSessionsSeed = new Map<string, Record<string, unknown>[]>();
 const aiThreadsSeed = new Map<string, Record<string, unknown>>();
+/** Whether shop stores LLM call prompts and replies (`/projects/shop/ai-content`, P8.3). */
+let shopStoresAiContent = true;
 /** shop's apps (#598), their saved capture policies and what their SDKs reported, by app id. */
 const DEFAULT_APP: FakeApp = { id: "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d", slug: PROJECT, name: "Shop" };
 /** An app of shop; the lifecycle fields (`GET /projects/shop/apps`) default to an active app a person added. */
@@ -2526,6 +2529,20 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   // shop's deny list (#599). Like the API: another project answers forbidden, saving needs
   // `project.update`, and a pattern that does not compile answers invalid_request naming it.
+  // shop's LLM content switch (P8.3): saving needs `project.update`, like the API.
+  const aiContentPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/ai-content$/);
+  if (aiContentPath) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (decodeURIComponent(aiContentPath[1]) !== PROJECT) return problem(res, 404, "not_found");
+    if (req.method === "PUT") {
+      if (!capabilitiesOf(user).includes("project.update")) return problem(res, 403, "forbidden");
+      const body = await readBody(req);
+      if (typeof body.store !== "boolean") return problem(res, 422, "validation_failed");
+      shopStoresAiContent = body.store;
+    } else if (req.method !== "GET") return problem(res, 404, "not_found");
+    return send(res, 200, { store: shopStoresAiContent, org_store: true, stored: shopStoresAiContent });
+  }
   const privacyPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/privacy-policy$/);
   if (privacyPath) {
     const user = signedInUser(req);
@@ -3687,8 +3704,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const id = decodeURIComponent(path.slice("/api/v1/ai/calls/".length));
       const found = rows.find((r) => r.id === id);
       if (!found) return problem(res, 404, "not_found");
-      const { request_id, ...call } = found;
-      return send(res, 200, { call, request_id: typeof request_id === "string" ? request_id : "" });
+      const { request_id, content, ...call } = found;
+      return send(res, 200, {
+        call,
+        request_id: typeof request_id === "string" ? request_id : "",
+        content: content ?? { state: "none", messages: [], reply: null, truncated: false, expired: 0 },
+      });
     }
     const f = (k: string) => url.searchParams.get(k) ?? "";
     const matched = rows.filter(
@@ -3701,7 +3722,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     );
     const offset = Number(f("offset") || 0);
     const limit = Number(f("limit") || 50);
-    return send(res, 200, { ...window, total: matched.length, calls: matched.slice(offset, offset + limit).map(({ request_id: _, ...r }) => r) });
+    return send(res, 200, { ...window, total: matched.length, calls: matched.slice(offset, offset + limit).map(({ request_id: _, content: __, ...r }) => r) });
   }
   if (req.method === "GET" && path === "/api/v1/ai/tools-agents") {
     const user = signedInUser(req);
@@ -5132,6 +5153,7 @@ function measuredRetention(): Record<string, unknown>[] {
     { key: "llm_consumer_rollups_1h", label: "Hourly AI metrics by consumer", period_days: 400, configurable: true, covers: "Hourly AI tokens and cost per consumer behind AI spend by consumer." },
     { key: "llm_calls_pending", label: "AI calls being linked", period_days: 9, configurable: false, covers: "AI calls reported by framework spans, held until they are linked to their request (normally within minutes)." },
     { key: "llm_calls_dead", label: "AI calls that could not be stored", period_days: 30, configurable: false, covers: "AI calls from framework spans that could not be stored on their own, kept with the error for an operator." },
+    { key: "llm_content", label: "AI prompts and replies", period_days: 14, configurable: true, covers: "The messages and replies of LLM calls, stored only when an SDK captures content and the project allows it." },
     { key: "instance_rollups_1m", label: "Per-instance request metrics", period_days: 30, configurable: false, covers: "Per-minute traffic, error and latency of each SDK process, next to its runtime resources." },
     { key: "deploys", label: "Deploys", period_days: 400, configurable: false, covers: "Deploy markers on charts and the deploy comparison." },
   ];

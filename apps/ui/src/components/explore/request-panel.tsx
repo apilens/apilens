@@ -992,7 +992,8 @@ function stepName(s: ReturnType<typeof timelineSteps>[number]): string {
 
 /**
  * What an LLM call reported: model asked for and answering, tokens by bucket, cost and where the
- * price came from, time to first token, how it ended. Prompts and completions are never captured.
+ * price came from, time to first token, how it ended. Prompts and replies, when captured, are the
+ * AI call drawer's (components/ai/transcript.tsx).
  */
 export function LlmCallDetail({ call: c }: { call: LlmCall }) {
   const model = c.response_model && c.response_model !== c.request_model ? `${c.response_model} (asked for ${c.request_model || "—"})` : callModel(c);

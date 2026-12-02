@@ -227,7 +227,7 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     exchange.getAttributes().put(TRACE_CONTEXT_ATTRIBUTE, trace);
     // LLM calls made during the request are held until it is captured, then stamped with its
     // endpoint and consumer.
-    LlmContext.beginRequest(trace);
+    LlmContext.beginRequest(trace, sampling.mayKeep());
 
     ServerWebExchange decorated = exchange.mutate()
         .request(new RecordingRequest(request, requestBody))
@@ -296,9 +296,6 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     int finalStatusCode = statusCode;
     double elapsedMs = Math.max((System.nanoTime() - startedNanos) / 1_000_000.0, 0.0);
     ApiLensConsumer consumer = resolveConsumer(exchange);
-    // LLM calls are never sampled: they carry the endpoint and consumer whatever the verdict.
-    LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
-        consumer);
     boolean isError = error != null || finalStatusCode >= 500;
     // An exception the application handled and recorded counts as thrown: the request is always
     // kept, like one whose exception reached the filter.
@@ -309,9 +306,20 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     // Errors are never sampled (D1): a request that failed or answered 5xx is always kept, even
     // at sampleRate 0 or when a sampling callback drops it. Remote enabled=false still wins,
     // because shouldNotFilter bypasses the filter entirely.
-    boolean sampled = threw || sampler.onResponse(sampling, () -> new SampleResponseInfo(
-        requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()))
-        && policy.keeps(random);
+    boolean sampled;
+    try {
+      sampled = threw || sampler.onResponse(sampling, () -> new SampleResponseInfo(
+          requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()))
+          && policy.keeps(random);
+    } catch (RuntimeException ex) {
+      LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
+          consumer, false);
+      throw ex;
+    }
+    // LLM calls are never sampled: they carry the endpoint and consumer whatever the verdict.
+    // Their content (opt-in prompts and replies) follows it.
+    LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
+        consumer, sampled);
     int maxPayloadBytes = policy.limitPayloadBytes(options.maxPayloadBytes());
     boolean captureHeaders = sampled && options.captureHeaders() && policy.captureHeaders();
     long requestSize = size(request.getHeaders(), requestBody);

@@ -128,6 +128,8 @@ type aiCallOutput struct {
 		Call aiCallRow `json:"call" doc:"The call."`
 		// RequestID opens the request that made the call (AI → API).
 		RequestID string `json:"request_id" doc:"Id of the request whose serving made the call, for GET /api/v1/requests/{id}; empty when it was made outside a request or that request is not kept."`
+		// Content is the prompt and reply (P8.6), when captured and the caller may read them.
+		Content LLMContentOut `json:"content" doc:"The call's prompt messages and reply when an SDK captured them; hidden without ai.content.read (project admins, org owners and admins), and never read with a read key."`
 	}
 }
 
@@ -187,9 +189,10 @@ func registerAICalls(api huma.API, s *Service) {
 		Method:      "GET",
 		Path:        "/api/v1/ai/calls/{id}",
 		Summary:     "One LLM call",
-		Description: "One LLM call by the id the calls list gives it, with the id of the request whose serving made it." + readAccess,
-		Tags:        []string{"Dashboard"},
-		Security:    security,
+		Description: "One LLM call by the id the calls list gives it, with the id of the request whose serving made it, and its prompt and reply " +
+			"when an SDK captured them (content.state hidden without ai.content.read)." + readAccess,
+		Tags:     []string{"Dashboard"},
+		Security: security,
 	}, s.aiCall)
 	huma.Register(api, huma.Operation{
 		OperationID: "list-ai-models",
@@ -316,6 +319,7 @@ func (s *Service) aiCall(ctx context.Context, in *aiCallInput) (*aiCallOutput, e
 			return nil, internalError("ai call request", err)
 		}
 	}
+	out.Body.Content = s.callContent(qctx, p.ProjectID, id)
 	return out, nil
 }
 

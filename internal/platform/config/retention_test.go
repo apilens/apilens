@@ -11,7 +11,7 @@ func TestRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r := cfg.Retention; r != (RetentionConfig{Requests: 90, Logs: 90, Spans: 90, Rollups1m: 30, Rollups1h: 400, Resources: 30, Resources1h: 400,
-		LlmCalls: 90, LlmRollups1m: 30, LlmRollups1h: 400, LlmConsumerRollups1h: 400}) {
+		LlmCalls: 90, LlmRollups1m: 30, LlmRollups1h: 400, LlmConsumerRollups1h: 400, LlmContent: 14}) {
 		t.Fatalf("default retention = %+v", r)
 	}
 	cfg, err = Load("", []string{kekEnv, "APILENS_RETENTION__LOGS=7", "APILENS_RETENTION__ROLLUPS_1H=730"}, nil)

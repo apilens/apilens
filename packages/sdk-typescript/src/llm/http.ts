@@ -21,6 +21,7 @@ import type * as zlib from "node:zlib";
 import { builtin } from "../runtime.js";
 import { currentTraceContext, parseTraceparent } from "../trace.js";
 import { concat, isAbort, LlmCall } from "./call.js";
+import { contentFor, MAX_CONTENT_REQUEST_BYTES } from "./content.js";
 import { currentScope } from "./context.js";
 import { matchTarget, parseRequest, type Target } from "./providers.js";
 import { llmRegistry } from "./registry.js";
@@ -51,6 +52,9 @@ export class BodyCopy {
   private kept = 0;
   size = 0;
 
+  /** `keep`: bytes copied (the rest only counted). */
+  constructor(private readonly keep = KEEP_REQUEST_BYTES) {}
+
   add(chunk: unknown, encoding: unknown): void {
     let bytes: Uint8Array | undefined;
     if (typeof chunk === "string") {
@@ -65,7 +69,7 @@ export class BodyCopy {
       return;
     }
     this.size += bytes.length;
-    if (this.kept < KEEP_REQUEST_BYTES) {
+    if (this.kept < this.keep) {
       this.parts.push(Uint8Array.prototype.slice.call(bytes));
       this.kept += bytes.length;
     }
@@ -170,7 +174,9 @@ function observeRequest(req: http.ClientRequest): void {
   }
   const traceId = currentTraceContext()?.traceId || "";
   const retries = Number.parseInt(header(req.getHeader("x-stainless-retry-count")) || "0", 10);
+  const content = contentFor(target);
   const call = new LlmCall(target, parseRequest(target, undefined), {
+    content,
     traceId,
     // The outbound span's id, from the traceparent the span patch sets.
     spanId: () => {
@@ -180,7 +186,8 @@ function observeRequest(req: http.ClientRequest): void {
     attempt: (Number.isFinite(retries) ? retries : 0) + 1,
   });
 
-  const body = new BodyCopy();
+  // With content capture on, the whole prompt is copied (up to a cap).
+  const body = new BodyCopy(content ? MAX_CONTENT_REQUEST_BYTES + 1 : undefined);
   const write = req.write;
   req.write = function apilensWrite(
     this: http.ClientRequest,
@@ -217,12 +224,19 @@ function observeRequest(req: http.ClientRequest): void {
       if (event === "response" && !responded) {
         responded = true;
         // What the request body said: model, stream, service tier.
-        const info = parseRequest(target, body.take());
+        const sent = body.take();
+        const info = parseRequest(target, sent);
         info.promptChars = body.size;
+        content?.setRequest(body.size > MAX_CONTENT_REQUEST_BYTES ? undefined : sent);
         Object.assign(call.request, info);
         call.streaming = call.streaming || info.stream;
         observeResponse(call, args[0] as http.IncomingMessage);
       } else if (!responded && (event === "error" || event === "close")) {
+        if (content && !call.finished) {
+          // No answer: the record still carries what was asked.
+          const sent = body.take();
+          content.setRequest(body.size > MAX_CONTENT_REQUEST_BYTES ? undefined : sent);
+        }
         const error = event === "error" ? args[0] : undefined;
         call.finish(error !== undefined && !isAbort(error) ? { error } : { reason: "aborted" });
       }

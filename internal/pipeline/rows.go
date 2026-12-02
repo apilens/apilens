@@ -227,3 +227,40 @@ type LlmPendingRow struct {
 	ParentSpanID string
 	ReceivedAt   time.Time
 }
+
+// LlmContentRow is the prompt and reply content of one LLM call (tables
+// api_llm_content and api_llm_content_blobs, plan P8.1), already redacted and
+// capped by the edge. It names its call by the call identity the query layer
+// reads (app, start, attempt, trace, span, model asked for, response id).
+// Hashes and ReplyHash are the sha256 (hex) of each message's canonical JSON,
+// in order; Blobs holds the messages to write, by hash (the edge leaves out
+// those it wrote moments ago).
+type LlmContentRow struct {
+	ProjectID      uuid.UUID
+	AppID          uuid.UUID
+	Environment    string
+	Timestamp      time.Time
+	Attempt        uint16
+	TraceID        string
+	SpanID         string
+	RequestModel   string
+	ResponseID     string
+	ConversationID string
+	Method         string
+	Path           string
+	Roles          []string
+	Hashes         []string
+	ReplyHash      string // "" without a reply
+	Truncated      bool
+	Blobs          []LlmContentBlob
+}
+
+// LlmContentBlob is one message of LLM call content, stored once per project
+// by the sha256 of Message (its canonical JSON). At is when the edge wrote it
+// plus the window it skips rewriting it, so a blob never expires before a
+// call that named it without writing it again.
+type LlmContentBlob struct {
+	Hash    string
+	Message string
+	At      time.Time
+}

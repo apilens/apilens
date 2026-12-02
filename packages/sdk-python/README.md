@@ -533,7 +533,9 @@ apilens.set_conversation("chat-123")     # group a chat session or agent run
 A consumer set after the call still counts; calls in a request's thread pool
 or background tasks stay with the request, and Celery tasks carry the
 consumer of the request that enqueued them. Turn it off with
-`capture_llm_calls=False` (env `APILENS_CAPTURE_LLM_CALLS=false`). Details:
+`capture_llm_calls=False` (env `APILENS_CAPTURE_LLM_CALLS=false`). Prompts
+and replies are sent only with the opt-in `capture_llm_content=True` (env
+`APILENS_CAPTURE_LLM_CONTENT=true`), redacted and capped. Details:
 [AI calls](https://apilens.ai/docs/sdk-reference/llm-calls).
 
 ## Configuration reference
@@ -570,7 +572,8 @@ Passed to `ApiLensClient(ApiLensConfig(...))`, or expressed as keyword arguments
 | `capture_resources` | `True` | Sample runtime resources (process CPU and memory, container cgroup CPU/memory/limits, GC, DB pools, the container's top processes) on a daemon thread and send them in each heartbeat's `resources` block. Env `APILENS_CAPTURE_RESOURCES`. The remote policy can only narrow it. See [Runtime resources](#runtime-resources). |
 | `resources_interval` | `15.0` | Seconds between resource samples (minimum 15). A remote `min_interval_s` can lengthen it, never shorten it. Env `APILENS_RESOURCES_INTERVAL`. |
 | `capture_process_list` | `True` | Include the top 20 processes of the SDK's own container by RSS (`pid`, `ppid`, `comm`, CPU, RSS; never command lines or environments), every 60 s, Linux only. Env `APILENS_CAPTURE_PROCESS_LIST`. |
-| `capture_llm_calls` | `True` | Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) with their tokens, model, latency and the endpoint and consumer that made them. Never sampled; prompts and completions are never read. Env `APILENS_CAPTURE_LLM_CALLS`. |
+| `capture_llm_calls` | `True` | Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) with their tokens, model, latency and the endpoint and consumer that made them. Never sampled; prompts and completions are read only with `capture_llm_content`. Env `APILENS_CAPTURE_LLM_CALLS`. |
+| `capture_llm_content` | `False` | Also send each LLM call's prompt messages and reply (chat-like calls only). Follows the request's sample decision (a request sampled out when it starts never builds content, even if an error keeps it later; at most 1 MiB is held per request, the rest is counted as `llm_content_overflow`); base64 media become size+hash markers, emails and API keys become `[redacted]`, tool arguments and results go through `redact_body_fields`, and text is capped at 64 KiB per string and 256 KiB per call (the reply, the system prompt and the newest messages first). Env `APILENS_CAPTURE_LLM_CONTENT`. |
 | `llm_hosts` | `None` | Extra hosts to read as LLM calls, e.g. `{"llm-gateway.internal:4000": "litellm"}` for a gateway or a self-hosted model server. |
 | `inject_stream_usage` | `False` | Ask OpenAI-compatible streamed chat calls for their usage chunk (`stream_options.include_usage`) so their tokens are exact, not estimated. Off by default: the extra final chunk has no `choices`. Env `APILENS_INJECT_STREAM_USAGE`. |
 | `on_stats` | `None` | `(ClientStats) -> None`, called on the flush thread every `flush_interval` with a stats snapshot, e.g. to export to Prometheus or StatsD. Exceptions are logged at DEBUG and ignored. See [SDK health & stats](#sdk-health--stats). |
@@ -829,6 +832,7 @@ parsed values as a dict.
 | `APILENS_RESOURCES_INTERVAL` | `resources_interval` | float (seconds, minimum 15) | `15.0` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `capture_process_list` | bool | `true` |
 | `APILENS_CAPTURE_LLM_CALLS` | `capture_llm_calls` | bool | `true` |
+| `APILENS_CAPTURE_LLM_CONTENT` | `capture_llm_content` | bool | `false` |
 | `APILENS_INJECT_STREAM_USAGE` | `inject_stream_usage` | bool | `false` |
 
 `APILENS_EXCLUDE_PATHS` / `APILENS_EXCLUDE_USER_AGENTS` add to the patterns

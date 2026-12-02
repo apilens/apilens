@@ -140,6 +140,17 @@ config:
   APILENS_RETENTION__ROLLUPS_1M: 30
   # 30 to 3650 days.
   APILENS_RETENTION__ROLLUPS_1H: 400
+  # Runtime resources: 7 to 400 days, and their hourly rollup: 30 to 3650.
+  APILENS_RETENTION__RESOURCES: 30
+  APILENS_RETENTION__RESOURCES_1H: 400
+  # AI calls: per call 1 to 3650 days, per-minute 1 to 400, hourly 30 to 3650.
+  APILENS_RETENTION__LLM_CALLS: 90
+  APILENS_RETENTION__LLM_ROLLUPS_1M: 30
+  APILENS_RETENTION__LLM_ROLLUPS_1H: 400
+  APILENS_RETENTION__LLM_CONSUMER_ROLLUPS_1H: 400
+  # AI prompts and replies (stored only when an SDK captures them and the
+  # project allows it): 1 to 3650 days.
+  APILENS_RETENTION__LLM_CONTENT: 14
 
 # Connection settings for externally operated datastores.
 externalPostgres:

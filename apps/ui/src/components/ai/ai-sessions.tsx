@@ -9,6 +9,8 @@ import { type SearchParams, parsePage } from "@/lib/pagination";
 import { formatLatency, scopeText } from "@/lib/traffic";
 import { Pagination } from "../pagination/pagination";
 import { CallDrawerView } from "./ai-calls";
+import { HiddenContent, Transcript } from "./transcript";
+import { messageCount } from "@/lib/llm-content";
 import { ErrorState } from "../states";
 import { CallTime } from "./when";
 
@@ -16,8 +18,9 @@ import { CallTime } from "./when";
  * The Sessions tab (ADR 0011, P5.6): agent work as threads, the way Langfuse, LangSmith and
  * Phoenix show it. The list is one row per conversation (calls tagged with one conversation id)
  * or agent run (a trace that looped); a session opens to its turns, each a thread of model steps
- * with the tools each asked for and the work those tools did before the next step. Prompts and
- * replies are not captured, so a step reads as its model, tokens, time and tools.
+ * with the tools each asked for and the work those tools did before the next step. When an SDK
+ * captured them, each step's prompt and reply sit under it, collapsed so the thread stays readable.
+ * A conversation's turns are its requests, each with its "Open request" link (P8.7).
  */
 export function AiSessionsView({ project, query: q, params, list }: { project: string; query: AiQuery; params: SearchParams; list: AiSessions | null }) {
   if (list === null) return <ErrorState text="AI sessions couldn’t be loaded just now." href={aiHref(project, q)} />;
@@ -296,6 +299,7 @@ function Step({ project, q, step: st, index, last, retry }: { project: string; q
           ))}
         </ul>
       ) : null}
+      <StepContent project={project} q={q} step={st} />
       {st.work.spans ? (
         <details className="ai-step__work">
           <summary>
@@ -313,5 +317,33 @@ function Step({ project, q, step: st, index, last, retry }: { project: string; q
         </details>
       ) : null}
     </li>
+  );
+}
+
+/** A step's prompt and reply, collapsed; nothing when none was captured (the drawer says so). */
+function StepContent({ project, q, step: st }: { project: string; q: AiQuery; step: AiSessionStep }) {
+  const c = st.content;
+  if (!c || c.state === "none" || c.state === "off") return null;
+  if (c.state === "hidden") return <HiddenContent />;
+  if (c.state === "unavailable") return <p className="tr-fnote ai-step__msgs-more">Messages couldn’t be loaded just now.</p>;
+  if (c.state === "omitted") {
+    return (
+      <p className="tr-fnote ai-step__msgs-more">
+        <Link href={aiHref(project, { ...q, call: st.call.id })} scroll={false} prefetch={false}>
+          Open the call
+        </Link>{" "}
+        to read its messages.
+      </p>
+    );
+  }
+  const n = messageCount(c);
+  return (
+    <details className="ai-step__msgs">
+      <summary>
+        {n} {n === 1 ? "message" : "messages"}
+        {c.reply ? <span className="tr-muted"> · with the reply</span> : null}
+      </summary>
+      <Transcript content={c} />
+    </details>
   );
 }

@@ -29,6 +29,8 @@ import java.util.Set;
 public final class LlmContext {
   /** Calls kept per request; the rest are folded into overflow rows. */
   public static final int MAX_LLM_CALLS_PER_REQUEST = 500;
+  /** Content (text and arguments bytes) held per request until it is stamped; past it, calls go without content. */
+  public static final long MAX_HELD_CONTENT_BYTES = 1024L * 1024;
 
   private static volatile Recorder recorder;
 
@@ -42,7 +44,12 @@ public final class LlmContext {
   private LlmContext() {}
 
   /** Where calls outside a request are sent, and which hosts are LLM providers. */
-  record Recorder(ApiLensClient client, String appId, String environment, Map<String, String> hosts) {}
+  record Recorder(ApiLensClient client, String appId, String environment, Map<String, String> hosts,
+      ai.apilens.Redactor redactor) {
+    Recorder(ApiLensClient client, String appId, String environment, Map<String, String> hosts) {
+      this(client, appId, environment, hosts, null);
+    }
+  }
 
   static void setRecorder(Recorder value) {
     recorder = value;
@@ -293,6 +300,9 @@ public final class LlmContext {
     final java.util.ArrayDeque<Twin> seen = new java.util.ArrayDeque<>();
     // When the request was captured or ended (0: still open).
     volatile long endedNanos;
+    // The request-time sample decision (A4/A5) and the content bytes held for its calls.
+    volatile boolean contentIn = true;
+    long heldContentBytes;
 
     boolean expired(long now) {
       long ended = endedNanos;
@@ -302,24 +312,58 @@ public final class LlmContext {
 
   record Held(LlmCallRecord record, Origin origin) {}
 
-  /** What a captured request stamps on its calls. {@code client} is null for "none" (never captured). */
+  /**
+   * What a captured request stamps on its calls. {@code client} is null for "none" (never
+   * captured). {@code keepContent} is the request's sample decision: a sampled-out request's
+   * calls are sent without their prompt and reply (D3).
+   */
   record Stamp(ApiLensClient client, String attribution, String method, String path, String appId,
-      String environment, String consumerId, String consumerName, String consumerGroup) {}
+      String environment, String consumerId, String consumerName, String consumerGroup, boolean keepContent) {}
 
-  /** A server filter started capturing the request of {@code trace}: its LLM calls are held from now on. */
-  public static void beginRequest(TraceContext trace) {
+  /**
+   * A server filter started capturing the request of {@code trace}: its LLM calls are held from
+   * now on. {@code sampledIn} is the request-time sample decision (false only when the request is
+   * already known to be dropped): calls of a request sampled out at its start build no content at
+   * all, and an error that later keeps the request does not bring it back. A request that is
+   * never stamped sends its calls with content only when this was true.
+   */
+  public static void beginRequest(TraceContext trace, boolean sampledIn) {
     if (trace != null && !trace.traceId().isEmpty() && trace.llmState() == null) {
-      trace.llmState(new State());
+      State state = new State();
+      state.contentIn = sampledIn;
+      trace.llmState(state);
     }
+  }
+
+  /** {@link #beginRequest(TraceContext, boolean)} for a request sampled in (or not yet decided). */
+  public static void beginRequest(TraceContext trace) {
+    beginRequest(trace, true);
+  }
+
+  /** False when the request a call starts in was sampled out when it began: the call builds no content. */
+  static boolean contentAllowed(Origin origin) {
+    TraceContext trace = origin == null ? null : origin.trace();
+    return trace == null || !(trace.llmState() instanceof State state) || state.contentIn;
   }
 
   /**
    * The request was captured: sends its held calls with its endpoint and consumer, and stamps the
    * calls still to come. Server filters call it with the request's route template, whether or
-   * not the request was sampled (calls are never sampled).
+   * not the request was sampled (calls are never sampled). Their content (opt-in prompts and
+   * replies) is kept: use the overload taking the request's sample decision.
    */
   public static void stampRequest(ApiLensClient client, TraceContext trace, String method, String path,
       String appId, String environment, ApiLensConsumer consumer) {
+    stampRequest(client, trace, method, path, appId, environment, consumer, true);
+  }
+
+  /**
+   * {@link #stampRequest(ApiLensClient, TraceContext, String, String, String, String, ApiLensConsumer)}
+   * with the request's sample decision: when {@code sampled} is false the calls are still sent,
+   * but without their content (prompt and reply), like the request's spans and bodies (D3).
+   */
+  public static void stampRequest(ApiLensClient client, TraceContext trace, String method, String path,
+      String appId, String environment, ApiLensConsumer consumer, boolean sampled) {
     try {
       if (client == null || trace == null || !(trace.llmState() instanceof State state)) {
         return;
@@ -328,7 +372,7 @@ public final class LlmContext {
       Stamp stamp = new Stamp(client, "request", Strings.clean(method).toUpperCase(Locale.ROOT), Strings.clean(path),
           Strings.firstNonBlank(appId, client.config().appId()),
           Strings.firstNonBlank(environment, client.config().environment()),
-          who.id(), who.name(), who.group());
+          who.id(), who.name(), who.group(), sampled);
       List<Held> out;
       synchronized (state) {
         if (state.stamp != null) {
@@ -364,7 +408,9 @@ public final class LlmContext {
         if (state.stamp != null) {
           return;
         }
-        state.stamp = new Stamp(null, "none", "", "", "", "", "", "", "");
+        // Never captured (a failed capture, never stamped): its calls keep their content only
+        // when the request-time sample decision was "in" (A5).
+        state.stamp = new Stamp(null, "none", "", "", "", "", "", "", "", state.contentIn);
         state.endedNanos = Math.max(System.nanoTime(), 1);
         out = new ArrayList<>(state.held);
         out.addAll(state.overflow.values());
@@ -376,6 +422,9 @@ public final class LlmContext {
         return;
       }
       for (Held held : out) {
+        if (!state.contentIn) {
+          held.record().dropContent();
+        }
         attributeOutside(held.record(), held.origin());
         send(rec.client(), held.record(), rec.appId(), rec.environment());
       }
@@ -603,17 +652,37 @@ public final class LlmContext {
         record.traceId = trace.traceId();
       }
       Stamp stamp;
+      boolean contentOverflow = false;
       synchronized (state) {
         stamp = state.stamp;
         if (stamp == null) {
+          // At most MAX_HELD_CONTENT_BYTES of prompts and replies wait for the stamp (A4); a
+          // later call's content past it is dropped (the call itself still goes) and counted.
+          if (record.hasContent()) {
+            if (state.heldContentBytes + record.contentTextBytes > MAX_HELD_CONTENT_BYTES) {
+              record.dropContent();
+              contentOverflow = true;
+            } else {
+              state.heldContentBytes += record.contentTextBytes;
+            }
+          }
           state.count++;
           if (state.count > MAX_LLM_CALLS_PER_REQUEST) {
             addOverflow(state, record, o);
           } else {
             state.held.add(mine);
           }
-          return true;
         }
+      }
+      if (stamp == null) {
+        if (contentOverflow) {
+          try {
+            rec.client().countLlmContentOverflow(1);
+          } catch (RuntimeException ex) {
+            // telemetry must never break the app
+          }
+        }
+        return true; // held for its request's stamp
       }
       if ("request".equals(stamp.attribution())) {
         applyStamp(record, stamp);
@@ -622,6 +691,10 @@ public final class LlmContext {
         record.afterResponse = true;
         send(stamp.client(), record, "", "");
         return true;
+      }
+      // Its request was never captured: content only if it was sampled in at its start (A5).
+      if (!stamp.keepContent()) {
+        record.dropContent();
       }
     } else if (trace != null && record.traceId.isEmpty()) {
       record.traceId = trace.traceId();
@@ -664,6 +737,8 @@ public final class LlmContext {
       record.finishReason = "overflow";
       record.toolCalls = new ArrayList<>();
       record.ttftMs = null;
+      // A summed row is many calls: no one call's prompt and reply.
+      record.dropContent();
       state.overflow.put(key, new Held(record, origin));
       return;
     }
@@ -701,6 +776,9 @@ public final class LlmContext {
     record.consumerId = stamp.consumerId();
     record.consumerName = stamp.consumerName();
     record.consumerGroup = stamp.consumerGroup();
+    if (!stamp.keepContent()) {
+      record.dropContent();
+    }
     if (record.appId.isEmpty()) {
       record.appId = stamp.appId();
     }

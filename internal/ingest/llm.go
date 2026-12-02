@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/llmprice"
 	"github.com/apilens/apilens/internal/pipeline"
 )
@@ -71,6 +72,10 @@ type llmCallRecord struct {
 	CaptureLayer    string   `json:"capture_layer"`
 	SDK             string   `json:"sdk"`
 	Release         string   `json:"release"`
+	// Content is the prompt and reply (P8.1), sent only by an SDK that opted
+	// in; decoded apart (parseLlmContent) so malformed content never costs
+	// the call.
+	Content json.RawMessage `json:"content"`
 }
 
 type llmUsage struct {
@@ -167,6 +172,12 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 	cat := e.llmCatalog()
 	rs := e.redactors(p.ProjectID)
 	rows := make([]pipeline.LlmCallRow, 0, len(recs))
+	// Content is parsed after de-duplication, only for calls stored now.
+	type pendingContent struct {
+		raw      json.RawMessage
+		redactor *privacy.Redactor
+	}
+	contents := make([]pendingContent, 0, len(recs)) // by row
 	for _, rec := range recs {
 		appID := apps[strings.TrimSpace(rec.AppID)]
 		redactor, aerr := rs.get(r.Context(), appID)
@@ -179,23 +190,44 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 		row.Path = short(redactor.RawPath(rec.Path))
 		row.PricingTier = llmPricingTier(cat, row)
 		rows = append(rows, row)
+		contents = append(contents, pendingContent{rec.Content, redactor})
 	}
 	// The same call reported twice (the SDK and a framework instrumentor) is
 	// stored once. Keys are reserved now and released if the write fails, so
-	// a retry is not taken for a duplicate.
+	// a retry is not taken for a duplicate. A repeat's content is dropped with
+	// it, even when the stored report carried none: the repeat's identity
+	// (start, span, attempt) is another layer's, so its content cannot be
+	// mapped to the stored call, and the edge keeps only digests of the ids.
 	keys := make([][]string, len(rows))
 	for i := range rows {
 		keys[i] = llmCallKeys(rows[i].TraceID, rows[i].SpanID, rows[i].ResponseID)
 	}
-	dup, reserved := e.llmSeen.reserveCalls(p.ProjectID, keys, now)
+	dup, twin, reserved := e.llmSeen.reserveCalls(p.ProjectID, keys, now, dedupeSDK, nil)
 	fresh := rows[:0:0]
+	var freshContent []*pipeline.LlmContentRow
 	for i, row := range rows {
 		if dup[i] {
 			e.llmDuplicates.Inc()
 			t.accept(row.AppID, row.Environment) // already stored: accepted, not lost
 			continue
 		}
+		if id := twin[i]; id != nil {
+			// A framework span already holds this call: counted once, under the span's identity,
+			// with this record's prompt and reply.
+			e.llmDuplicates.Inc()
+			t.accept(row.AppID, row.Environment)
+			as := row
+			as.AppID, as.Timestamp, as.Attempt, as.TraceID, as.SpanID = id.App, id.Timestamp, id.Attempt, id.TraceID, id.SpanID
+			as.RequestModel, as.ResponseID = id.RequestModel, id.ResponseID
+			if c := e.llmContentOf(p.StoreLlmContent, as, contents[i].raw, contents[i].redactor); c != nil {
+				freshContent = append(freshContent, c)
+			}
+			continue
+		}
 		fresh = append(fresh, row)
+		if c := e.llmContentOf(p.StoreLlmContent, row, contents[i].raw, contents[i].redactor); c != nil {
+			freshContent = append(freshContent, c)
+		}
 	}
 	if len(fresh) > 0 {
 		if err := e.sink.SubmitLlmCalls(r.Context(), fresh); err != nil {
@@ -212,6 +244,7 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 		t.accept(row.AppID, row.Environment)
 	}
 	e.answer(w, signal, len(rows), batch, inv)
+	e.enqueueLlmContent(freshContent) // after the answer: content never delays the SDK (llm_content_writer.go)
 }
 
 // llmCatalog is the embedded price catalog, or nil (logged once) when it
@@ -367,9 +400,27 @@ func llmCaptureLayer(l string) string {
 // (ADR 0011).
 type llmDedupe struct {
 	mu        sync.Mutex
-	cur, prev map[llmKey]struct{}
+	cur, prev map[llmKey]*llmCallID // nil value: an SDK record's key
 	perProj   map[uuid.UUID]int
 	rotated   time.Time
+}
+
+// llmCallID is the identity a framework span's call is stored under (the
+// query layer's call id), kept with the span's reservation so a later SDK
+// record of the same call can attach its prompt and reply to it.
+type llmCallID struct {
+	App          uuid.UUID
+	Timestamp    time.Time
+	Attempt      uint16
+	TraceID      string
+	SpanID       string
+	RequestModel string
+	ResponseID   string
+}
+
+func callIDOf(row pipeline.LlmCallRow) *llmCallID {
+	return &llmCallID{App: row.AppID, Timestamp: row.Timestamp, Attempt: row.Attempt, TraceID: row.TraceID, SpanID: row.SpanID,
+		RequestModel: row.RequestModel, ResponseID: row.ResponseID}
 }
 
 type llmKey [16]byte
@@ -392,7 +443,8 @@ func (d *llmDedupe) reserve(project uuid.UUID, ids []string, now time.Time) (dup
 			keys[i] = []string{id}
 		}
 	}
-	return d.reserveCalls(project, keys, now)
+	dup, _, reserved = d.reserveCalls(project, keys, now, dedupeSDK, nil)
+	return dup, reserved
 }
 
 // llmCallKeys are the identities one call is remembered by: its provider
@@ -409,22 +461,57 @@ func llmCallKeys(traceID, spanID, responseID string) []string {
 	return keys
 }
 
+// Who reported a call, for de-duplication. A framework span is a duplicate
+// of either. An SDK record is a duplicate of an SDK record; one that matches
+// a span this edge held (twin) is not stored as a second call either, but its
+// prompt and reply are stored under the span's call identity, so the call is
+// counted once and keeps its content. Best effort, as the dedupe is: on
+// another replica, or after a restart, the SDK record is stored and the
+// reconcile job drops the span's pending twin.
+type dedupeSource int
+
+const (
+	dedupeSDK dedupeSource = iota
+	dedupeSpan
+)
+
 // reserveCalls reports, per call, whether any of its keys was seen already
-// (dup[i]); a new call's keys are remembered (reserved). Calls are checked
-// in order, so a repeat within the batch is a duplicate too.
-func (d *llmDedupe) reserveCalls(project uuid.UUID, keys [][]string, now time.Time) (dup []bool, reserved []llmKey) {
+// by a source that de-duplicates from (dup[i]); a new call's keys are
+// remembered (reserved) under from. Calls are checked in order, so a repeat
+// within the batch is a duplicate too.
+// For a span source, ids are the calls' identities (index for index), kept
+// with their keys; for an SDK source, twin[i] is the identity of a held span
+// that matched call i (dup[i] stays false for it).
+func (d *llmDedupe) reserveCalls(project uuid.UUID, keys [][]string, now time.Time, from dedupeSource, ids []*llmCallID) (dup []bool, twin []*llmCallID, reserved []llmKey) {
+	check := []string{"sdk:", "span:"}
+	mark := "sdk:"
+	if from == dedupeSpan {
+		mark = "span:"
+	}
+	twin = make([]*llmCallID, len(keys))
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.rotate(now)
 	dup = make([]bool, len(keys))
 	for i, ks := range keys {
 		for _, id := range ks {
-			k := llmDedupeKey(project, id)
-			_, inCur := d.cur[k]
-			_, inPrev := d.prev[k]
-			if inCur || inPrev {
+			for _, ns := range check {
+				k := llmDedupeKey(project, ns+id)
+				v, inCur := d.cur[k]
+				if !inCur {
+					var inPrev bool
+					v, inPrev = d.prev[k]
+					if !inPrev {
+						continue
+					}
+				}
+				if ns == "span:" && from == dedupeSDK {
+					if twin[i] == nil {
+						twin[i] = v
+					}
+					continue
+				}
 				dup[i] = true
-				break
 			}
 		}
 		if dup[i] {
@@ -437,16 +524,20 @@ func (d *llmDedupe) reserveCalls(project uuid.UUID, keys [][]string, now time.Ti
 			if len(d.cur) >= llmDedupeEntries {
 				d.shift(now)
 			}
-			k := llmDedupeKey(project, id)
+			k := llmDedupeKey(project, mark+id)
 			if _, ok := d.cur[k]; ok {
 				continue
 			}
-			d.cur[k] = struct{}{}
+			var v *llmCallID
+			if i < len(ids) {
+				v = ids[i]
+			}
+			d.cur[k] = v
 			d.perProj[project]++
 			reserved = append(reserved, k)
 		}
 	}
-	return dup, reserved
+	return dup, twin, reserved
 }
 
 // release forgets reserved keys after a failed write.
@@ -474,5 +565,24 @@ func (d *llmDedupe) rotate(now time.Time) {
 }
 
 func (d *llmDedupe) shift(now time.Time) {
-	d.prev, d.cur, d.perProj, d.rotated = d.cur, make(map[llmKey]struct{}), map[uuid.UUID]int{}, now
+	d.prev, d.cur, d.perProj, d.rotated = d.cur, make(map[llmKey]*llmCallID), map[uuid.UUID]int{}, now
+}
+
+// llmContentOf is the content row of a call, or nil when the record has none,
+// it is malformed, or the project or its org never stores content (P8.3:
+// dropped here, before anything is stored).
+func (e *Edge) llmContentOf(allowed bool, row pipeline.LlmCallRow, raw json.RawMessage, r *privacy.Redactor) *pipeline.LlmContentRow {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	if !allowed {
+		e.llmContent.WithLabelValues("not_allowed").Inc()
+		return nil
+	}
+	c := parseLlmContent(raw, r)
+	if c == nil {
+		e.llmContent.WithLabelValues("invalid").Inc()
+		return nil
+	}
+	return llmContentRow(row, c, e.now())
 }

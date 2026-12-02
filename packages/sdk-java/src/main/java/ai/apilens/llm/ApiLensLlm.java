@@ -1,9 +1,12 @@
 package ai.apilens.llm;
 
 import ai.apilens.ApiLensClient;
+import ai.apilens.ApiLensEnv;
+import ai.apilens.Redactor;
 import ai.apilens.TraceContext;
 import ai.apilens.internal.Strings;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -16,7 +19,9 @@ import java.util.concurrent.Callable;
  * clients the SDK instruments (RestTemplate/RestClient, WebClient, {@code java.net.http.HttpClient},
  * OkHttp) and sent to {@code POST /v1/llm-calls} with their tokens, model, latency and the
  * endpoint and consumer of the request that made them. Calls are never sampled. Prompts and
- * completions are never read.
+ * completions are read only when {@code captureLlmContent} is on (off by default): then the
+ * messages and the reply of chat-like calls are sent with the call (media replaced by markers,
+ * secrets redacted, capped), for sampled-in requests only. They are never logged.
  *
  * <p>The Spring Boot auto-configuration turns this on. Code outside Spring (a worker, a script)
  * calls {@link #instrument(ApiLensClient)} itself, once.
@@ -35,8 +40,30 @@ public final class ApiLensLlm {
 
   /** {@link #instrument(ApiLensClient)} for calls outside a request sent as {@code appId} in {@code environment}. */
   public static void instrument(ApiLensClient client, String appId, String environment) {
+    List<String> fields;
+    try {
+      fields = ApiLensEnv.system().list("APILENS_REDACT_BODY_FIELDS");
+    } catch (RuntimeException ex) {
+      fields = null;
+    }
+    instrument(client, appId, environment, fields);
+  }
+
+  /**
+   * {@link #instrument(ApiLensClient, String, String)} with the app's extra body-field patterns
+   * ({@code redact-body-fields}), applied on top of the built-in ones to the JSON tool arguments
+   * and tool results of captured content ({@code captureLlmContent}). A pattern that is not a
+   * valid regex leaves only the built-in ones.
+   */
+  public static void instrument(ApiLensClient client, String appId, String environment, List<String> redactBodyFields) {
     if (client == null || !client.config().captureLlmCalls()) {
       return;
+    }
+    Redactor redactor;
+    try {
+      redactor = new Redactor(List.of(), List.of(), redactBodyFields == null ? List.of() : redactBodyFields);
+    } catch (RuntimeException ex) {
+      redactor = new Redactor();
     }
     Map<String, String> hosts = new LinkedHashMap<>();
     client.config().llmHosts().forEach((host, provider) -> {
@@ -47,7 +74,7 @@ public final class ApiLensLlm {
     LlmContext.setRecorder(new LlmContext.Recorder(client,
         Strings.firstNonBlank(appId, client.config().appId()),
         Strings.firstNonBlank(environment, client.config().environment()),
-        Map.copyOf(hosts)));
+        Map.copyOf(hosts), redactor));
   }
 
   /** Stops capturing LLM calls (tests; an app shutting its client down). */

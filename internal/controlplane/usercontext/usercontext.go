@@ -44,6 +44,7 @@ const (
 	ActionAlertsManage  = "alerts.manage"
 	ActionAccessManage  = "access.manage"
 	ActionAuditRead     = "audit.read"
+	ActionAIContentRead = "ai.content.read"
 	ActionMembersInvite = "members.invite"
 	ActionMembersRemove = "members.remove"
 	ActionBillingManage = "billing.manage"
@@ -72,6 +73,7 @@ var Vocabulary = []Grant{
 	{ActionAlertsManage, authz.ProjectManageAlerts, false},
 	{ActionAccessManage, authz.ProjectManageAccess, false},
 	{ActionAuditRead, authz.ProjectViewAudit, false},
+	{ActionAIContentRead, authz.ProjectReadAIContent, false},
 	{ActionMembersInvite, authz.OrgInvite, true},
 	{ActionMembersRemove, authz.OrgManageMembers, true},
 	{ActionBillingManage, authz.OrgManageBilling, true},

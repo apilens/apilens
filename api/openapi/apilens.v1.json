@@ -550,6 +550,10 @@
             "$ref": "#/components/schemas/AiCallRow",
             "description": "The call."
           },
+          "content": {
+            "$ref": "#/components/schemas/LLMContentOut",
+            "description": "The call's prompt messages and reply when an SDK captured them; hidden without ai.content.read (project admins, org owners and admins), and never read with a read key."
+          },
           "request_id": {
             "description": "Id of the request whose serving made the call, for GET /api/v1/requests/{id}; empty when it was made outside a request or that request is not kept.",
             "type": "string"
@@ -557,7 +561,8 @@
         },
         "required": [
           "call",
-          "request_id"
+          "request_id",
+          "content"
         ],
         "type": "object"
       },
@@ -1523,6 +1528,10 @@
             "$ref": "#/components/schemas/AiCallRow",
             "description": "The model call."
           },
+          "content": {
+            "$ref": "#/components/schemas/LLMContentOut",
+            "description": "The step's prompt and reply when an SDK captured them; hidden without ai.content.read; omitted past 4 MB of content in the thread (read the call); unavailable when it could not be read."
+          },
           "tools": {
             "description": "Tools it asked for, repeats grouped, in first-asked order.",
             "items": {
@@ -1538,7 +1547,8 @@
         "required": [
           "call",
           "tools",
-          "work"
+          "work",
+          "content"
         ],
         "type": "object"
       },
@@ -10073,6 +10083,121 @@
         ],
         "type": "object"
       },
+      "LLMContentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "expired": {
+            "description": "Messages of the call no longer kept (a message shared with later calls can expire minutes before them).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "messages": {
+            "description": "The prompt messages in order; empty unless captured.",
+            "items": {
+              "$ref": "#/components/schemas/LLMMessageOut"
+            },
+            "type": "array"
+          },
+          "reply": {
+            "$ref": "#/components/schemas/LLMMessageOut",
+            "description": "The model's reply; null when the call failed or it was not captured."
+          },
+          "state": {
+            "description": "captured: messages and reply follow; none: not captured (off by default in the SDKs) or no longer kept; hidden: reading content needs ai.content.read (whether any was captured is not said); omitted: in a session thread whose content budget ran out, read the call itself; unavailable: it could not be read just now; off: the project or its organization does not store content, so none is shown, whatever is still stored.",
+            "enum": [
+              "captured",
+              "none",
+              "hidden",
+              "omitted",
+              "unavailable",
+              "off"
+            ],
+            "type": "string"
+          },
+          "truncated": {
+            "description": "Something was cut to the size caps.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "messages",
+          "reply",
+          "truncated",
+          "expired"
+        ],
+        "type": "object"
+      },
+      "LLMMessageOut": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The tool name of a tool result, when the provider gives one.",
+            "type": "string"
+          },
+          "role": {
+            "description": "Who the message is from; tool is a tool's result.",
+            "enum": [
+              "system",
+              "user",
+              "assistant",
+              "tool"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "The text, with images, audio and files as [image 412 KB sha256:...] markers and redacted values as [redacted]; ends with …[truncated] when it was cut.",
+            "type": "string"
+          },
+          "tool_call_id": {
+            "description": "The tool call a tool result answers; empty otherwise.",
+            "type": "string"
+          },
+          "tool_calls": {
+            "description": "Tools an assistant message asked for.",
+            "items": {
+              "$ref": "#/components/schemas/LLMToolCallOut"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "The message was cut to the size caps (64 KB per text, 256 KB per call).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "role",
+          "text",
+          "name",
+          "tool_call_id",
+          "tool_calls",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "LLMToolCallOut": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "description": "Arguments as JSON text, redacted and capped like message text.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The provider's tool call id; empty when it gives none (Gemini).",
+            "type": "string"
+          },
+          "name": {
+            "description": "Tool name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "arguments"
+        ],
+        "type": "object"
+      },
       "LatencyBucket": {
         "additionalProperties": false,
         "properties": {
@@ -11337,6 +11462,28 @@
         ],
         "type": "object"
       },
+      "OrgAIContent": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/OrgAIContent.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "store": {
+            "description": "false: never store the prompts and replies of LLM calls, in any project of the organization.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "store"
+        ],
+        "type": "object"
+      },
       "OrgDetail": {
         "additionalProperties": false,
         "properties": {
@@ -12209,6 +12356,38 @@
         ],
         "type": "object"
       },
+      "ProjectAIContent": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ProjectAIContent.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "org_store": {
+            "description": "The organization's switch: false never stores content in any of its projects, whatever store says.",
+            "type": "boolean"
+          },
+          "store": {
+            "description": "The project's switch: false never stores the prompts and replies of its LLM calls, even when an SDK captures them.",
+            "type": "boolean"
+          },
+          "stored": {
+            "description": "Whether the ingest edge keeps content an SDK sends: store and org_store both true.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "store",
+          "org_store",
+          "stored"
+        ],
+        "type": "object"
+      },
       "ProjectGrantEntry": {
         "additionalProperties": false,
         "properties": {
@@ -12531,6 +12710,28 @@
         ],
         "type": "object"
       },
+      "PutOrgAIContentInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/PutOrgAIContentInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "store": {
+            "description": "false never stores LLM call content in any project of the organization; true lets each project decide.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "store"
+        ],
+        "type": "object"
+      },
       "PutPrivacyPolicyInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12577,6 +12778,28 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PutProjectAIContentInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/PutProjectAIContentInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "store": {
+            "description": "false never stores the prompts and replies of the project's LLM calls; true stores what the SDKs capture (they capture none unless turned on).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "store"
+        ],
         "type": "object"
       },
       "PutSSOConnectionInputBody": {
@@ -14313,8 +14536,10 @@
               "llm_consumer_rollups_1h",
               "llm_calls_pending",
               "llm_calls_dead",
+              "llm_content",
               "instance_rollups_1m",
-              "deploys"
+              "deploys",
+              "bodies"
             ],
             "type": "string"
           },
@@ -16586,7 +16811,7 @@
                 "null"
               ]
             },
-            "description": "Per project slug, the actions the user may perform there (project.read, project.update, project.delete, api_keys.create, api_keys.revoke, capture.manage, alerts.manage, access.manage, audit.read, members.invite, members.remove, billing.manage). Every project in orgs has an entry, listing actions in this order. Computed from SpiceDB; the UI gates on these, the server still checks every request.",
+            "description": "Per project slug, the actions the user may perform there (project.read, project.update, project.delete, api_keys.create, api_keys.revoke, capture.manage, alerts.manage, access.manage, audit.read, ai.content.read, members.invite, members.remove, billing.manage). Every project in orgs has an entry, listing actions in this order. Computed from SpiceDB; the UI gates on these, the server still checks every request.",
             "type": "object"
           },
           "last_project_slug": {
@@ -16899,7 +17124,7 @@
     },
     "/api/v1/ai/calls/{id}": {
       "get": {
-        "description": "One LLM call by the id the calls list gives it, with the id of the request whose serving made it. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "One LLM call by the id the calls list gives it, with the id of the request whose serving made it, and its prompt and reply when an SDK captured them (content.state hidden without ai.content.read). Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-ai-call",
         "parameters": [
           {
@@ -17434,7 +17659,7 @@
     },
     "/api/v1/ai/sessions/{key}": {
       "get": {
-        "description": "A session's turns, each with its model steps, the tools each step asked for and the spans the app recorded between steps, the request that ran each turn, and a flag on turns that may be looping. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "A session's turns, each with its model steps, the tools each step asked for and the spans the app recorded between steps, the request that ran each turn, a flag on turns that may be looping, and each step's prompt and reply when captured (hidden without ai.content.read). Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-ai-session",
         "parameters": [
           {
@@ -23954,6 +24179,211 @@
         ]
       }
     },
+    "/api/v1/orgs/{slug}/ai-content": {
+      "get": {
+        "description": "Returns the organization's \"never store content\" switch, inverted. SDKs capture the prompts and replies of LLM calls only when turned on (off by default); the ingest edge then stores them only when the project and its organization both allow it, and drops them before storage otherwise. Token, cost and timing rows are never affected. The edge applies a change at once with Valkey, otherwise within the key cache TTL. Switching storing off (the project's or the organization's) also deletes the content already stored, in the background; switching it on stores only what arrives afterwards. Needs `view` on the organization.",
+        "operationId": "get-org-ai-content",
+        "parameters": [
+          {
+            "description": "The organization's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The organization's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgAIContent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Get whether the organization stores LLM call content",
+        "tags": [
+          "Organizations"
+        ]
+      },
+      "put": {
+        "description": "Sets the organization's switch: false never stores LLM call content in any of its projects (zero data retention). SDKs capture the prompts and replies of LLM calls only when turned on (off by default); the ingest edge then stores them only when the project and its organization both allow it, and drops them before storage otherwise. Token, cost and timing rows are never affected. The edge applies a change at once with Valkey, otherwise within the key cache TTL. Switching storing off (the project's or the organization's) also deletes the content already stored, in the background; switching it on stores only what arrives afterwards. Audited as `org.updated`. Needs `manage` (owners and admins; 403 `forbidden` otherwise).",
+        "operationId": "put-org-ai-content",
+        "parameters": [
+          {
+            "description": "The organization's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The organization's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutOrgAIContentInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgAIContent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Set whether the organization stores LLM call content",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
     "/api/v1/orgs/{slug}/audit-events": {
       "get": {
         "description": "Lists the organization's audit trail: its org-wide events and those of the projects the caller can view (never another project's); each project event names its project. Filters: `actor`, `action` (exact, or a prefix ending with a dot such as `api_key.`), `target_type`, `from`/`to` and `q` (target label). Newest first, with cursor pagination (50 per page by default, at most 200). Org owners and admins only (403 `forbidden` otherwise, 404 `not_found` for an organization the caller cannot view).",
@@ -30066,6 +30496,211 @@
           }
         ],
         "summary": "Set a project's default access",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{slug}/ai-content": {
+      "get": {
+        "description": "Returns the project's and its organization's switches for storing LLM call content. SDKs capture the prompts and replies of LLM calls only when turned on (off by default); the ingest edge then stores them only when the project and its organization both allow it, and drops them before storage otherwise. Token, cost and timing rows are never affected. The edge applies a change at once with Valkey, otherwise within the key cache TTL. Switching storing off (the project's or the organization's) also deletes the content already stored, in the background; switching it on stores only what arrives afterwards. Needs `view` on the project. A project that does not exist or the user cannot view answers `not_found` (404); `authz_unavailable` (503) when permissions cannot be checked.",
+        "operationId": "get-project-ai-content",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAIContent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Get whether LLM call content is stored",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "put": {
+        "description": "Sets the project's switch for storing LLM call content. SDKs capture the prompts and replies of LLM calls only when turned on (off by default); the ingest edge then stores them only when the project and its organization both allow it, and drops them before storage otherwise. Token, cost and timing rows are never affected. The edge applies a change at once with Valkey, otherwise within the key cache TTL. Switching storing off (the project's or the organization's) also deletes the content already stored, in the background; switching it on stores only what arrives afterwards. Audited as `privacy_policy.updated`. Needs `edit` on the project (project admins and editors; 403 `forbidden` for viewers). A project that does not exist or the user cannot view answers `not_found` (404); `authz_unavailable` (503) when permissions cannot be checked.",
+        "operationId": "put-project-ai-content",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutProjectAIContentInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAIContent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Set whether LLM call content is stored",
         "tags": [
           "Projects"
         ]

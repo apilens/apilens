@@ -326,6 +326,11 @@ public final class Redactor {
     return Pattern.compile(union.toString(), Pattern.CASE_INSENSITIVE);
   }
 
+  /** True when a JSON or form field named {@code name} is masked (built-in or extra body-field patterns). */
+  public boolean matchesBodyField(String name) {
+    return matches(bodyFields, name);
+  }
+
   private static boolean matches(Pattern pattern, String name) {
     return name != null && pattern.matcher(name).find();
   }

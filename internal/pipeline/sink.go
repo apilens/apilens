@@ -16,6 +16,7 @@ type Sink interface {
 	SubmitDeploys(ctx context.Context, rows []DeployRow) error
 	SubmitResources(ctx context.Context, rows []ResourceRow) error
 	SubmitLlmCalls(ctx context.Context, rows []LlmCallRow) error
+	SubmitLlmContent(ctx context.Context, rows []LlmContentRow) error
 	SubmitLlmPending(ctx context.Context, rows []LlmPendingRow) error
 }
 
@@ -27,6 +28,8 @@ type Inserters struct {
 	Deploys   Inserter[DeployRow]
 	Resources Inserter[ResourceRow]
 	LlmCalls  Inserter[LlmCallRow]
+	// LlmContent writes the message blobs, then the call to message mapping.
+	LlmContent Inserter[LlmContentRow]
 	// LlmPending holds framework-span calls until the reconcile job links them.
 	LlmPending Inserter[LlmPendingRow]
 }
@@ -39,6 +42,7 @@ type DirectSink struct {
 	deploys    *Batcher[DeployRow]
 	resources  *Batcher[ResourceRow]
 	llmCalls   *Batcher[LlmCallRow]
+	llmContent *Batcher[LlmContentRow]
 	llmPending *Batcher[LlmPendingRow]
 }
 
@@ -62,6 +66,7 @@ func NewDirectSink(cfg config.SinkConfig, ins Inserters, logger *slog.Logger, m 
 		deploys:    NewBatcher("api_deploys", ins.Deploys, small, logger, m),
 		resources:  NewBatcher("app_instance_resources", ins.Resources, small, logger, m),
 		llmCalls:   NewBatcher("api_llm_calls", ins.LlmCalls, opts, logger, m),
+		llmContent: NewBatcher("api_llm_content", ins.LlmContent, contentOpts(small), logger, m).WithSize(LlmContentBytes),
 		llmPending: NewBatcher("api_llm_calls_pending", ins.LlmPending, small, logger, m),
 	}
 }
@@ -69,7 +74,7 @@ func NewDirectSink(cfg config.SinkConfig, ins Inserters, logger *slog.Logger, m 
 // Run runs all batchers until ctx is cancelled and they have drained.
 func (s *DirectSink) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run, s.llmCalls.Run, s.llmPending.Run} {
+	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run, s.llmCalls.Run, s.llmContent.Run, s.llmPending.Run} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -113,4 +118,32 @@ func (s *DirectSink) SubmitLlmCalls(ctx context.Context, rows []LlmCallRow) erro
 // SubmitLlmPending implements Sink.
 func (s *DirectSink) SubmitLlmPending(ctx context.Context, rows []LlmPendingRow) error {
 	return s.llmPending.Submit(ctx, rows)
+}
+
+// SubmitLlmContent implements Sink.
+func (s *DirectSink) SubmitLlmContent(ctx context.Context, rows []LlmContentRow) error {
+	return s.llmContent.Submit(ctx, rows)
+}
+
+// contentOpts are the LLM content batcher's options: it always acks on flush
+// (the edge writes content after answering and remembers a blob as written
+// only once it is stored), flushes at 8 MiB, and queues few submissions (each
+// at most a few MiB), so queued content stays bounded in bytes.
+func contentOpts(o BatcherOptions) BatcherOptions {
+	o.WaitForFlush = true
+	o.BatchBytes = 8 << 20
+	o.QueueSize = min(max(o.QueueSize, 1), 16)
+	return o
+}
+
+// LlmContentBytes is what a content row weighs in a batch.
+func LlmContentBytes(r LlmContentRow) int {
+	n := len(r.Path) + 256
+	for _, h := range r.Hashes {
+		n += len(h)
+	}
+	for _, b := range r.Blobs {
+		n += len(b.Message) + len(b.Hash)
+	}
+	return n
 }

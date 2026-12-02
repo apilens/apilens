@@ -65,6 +65,17 @@ public final class LlmCall {
   // finishing up, not an abort.
   private boolean sawEnd;
   private boolean done;
+  // Opt-in content capture (P8.2): the request's messages (normalised as soon as the body is
+  // known, so its bytes and base64 media are not kept) and the reply of a stream, accumulated
+  // event by event. Off for this call when content capture is off, the API carries no chat, or
+  // its request was sampled out when it began (A4). A failure only costs the content
+  // (contentFailed), never the record.
+  private final boolean captureContent;
+  private List<LlmContent.Message> contentMessages;
+  // True when the request body said it is not a chat (an Ollama /api/generate prompt).
+  private boolean contentNotChat;
+  private LlmContent.Stream contentStream;
+  private boolean contentFailed;
 
   LlmCall(Target target, RequestInfo request, String traceId, String spanId, int attempt, LlmContext.Origin origin) {
     this.target = target;
@@ -76,6 +87,60 @@ public final class LlmCall {
     // What made the call, captured now: the call may finish on another thread or after its
     // request (a stream read later).
     this.origin = origin;
+    this.captureContent = LlmContent.supports(target.api) && LlmContent.enabled()
+        && LlmContext.contentAllowed(origin);
+    if (captureContent) {
+      contentStream = new LlmContent.Stream();
+    }
+  }
+
+  /** Raw request bytes this call holds for content: none, they are normalised when received. */
+  synchronized int contentRequestBytesHeld() {
+    return 0;
+  }
+
+  /** True when this call captures its prompt and reply (content capture on, a chat-like API). */
+  boolean capturesContent() {
+    return captureContent;
+  }
+
+  /**
+   * The request body for content capture only (it does not change the model, stream flag or
+   * input estimate): normalised into messages at once, the bytes are not kept (A4). The AWS
+   * SDK's body is read only when content capture is on.
+   */
+  synchronized void contentRequest(byte[] bytes) {
+    if (!captureContent || done || contentFailed || bytes == null || bytes.length == 0 || bytes.length > MAX_BODY_BYTES) {
+      return;
+    }
+    try {
+      JsonNode json;
+      try {
+        json = LlmProviders.JSON.readTree(bytes);
+      } catch (IOException ex) {
+        json = null; // not JSON: no messages
+      }
+      List<LlmContent.Message> messages = LlmContent.messages(target.api, json);
+      contentNotChat = messages == null;
+      contentMessages = messages;
+    } catch (RuntimeException | StackOverflowError ex) {
+      contentFailed = true;
+      contentMessages = null;
+      contentStream = null;
+    }
+  }
+
+  /** Feeds a stream event to the content accumulator; a failure there only costs the content. */
+  private void contentEvent(String name, JsonNode data) {
+    if (contentStream == null || contentFailed) {
+      return;
+    }
+    try {
+      contentStream.event(target.api, name, data);
+    } catch (RuntimeException | StackOverflowError ex) {
+      contentFailed = true;
+      contentStream = null;
+    }
   }
 
   /**
@@ -85,11 +150,13 @@ public final class LlmCall {
   synchronized void requestBody(byte[] bytes) {
     try {
       if (!done && bytes != null && bytes.length > 0) {
+        contentRequest(bytes);
         request = LlmProviders.parseRequest(target, bytes);
         streaming = streaming || request.stream;
       }
     } catch (RuntimeException ex) {
-      LOGGER.log(Level.FINE, "apilens: LLM request parse failed", ex);
+      // Only the exception's type: its message could quote the request.
+      LOGGER.log(Level.FINE, "apilens: LLM request parse failed ({0})", ex.getClass().getName());
     }
   }
 
@@ -184,7 +251,8 @@ public final class LlmCall {
           feedLines(chunk, offset, length);
         }
       } catch (RuntimeException ex) {
-        LOGGER.log(Level.FINE, "apilens: LLM response parse failed", ex);
+        // Only the exception's type: its message could quote the response.
+        LOGGER.log(Level.FINE, "apilens: LLM response parse failed ({0})", ex.getClass().getName());
       }
     }
   }
@@ -269,6 +337,7 @@ public final class LlmCall {
     if (LlmProviders.feedEvent(usage, target.api, name, data)) {
       markOutput();
     }
+    contentEvent(name, data);
     if ("message_stop".equals(name) || "response.completed".equals(name)) {
       sawEnd = true;
     }
@@ -349,6 +418,7 @@ public final class LlmCall {
           if (LlmProviders.feedEvent(usage, target.api, eventType, data)) {
             markOutput();
           }
+          contentEvent(eventType, data);
         } catch (IOException ex) {
           // a payload that is not JSON carries nothing to count
         }
@@ -413,7 +483,7 @@ public final class LlmCall {
       try {
         record = record(error, reason);
       } catch (RuntimeException ex) {
-        LOGGER.log(Level.FINE, "apilens: LLM call record failed", ex);
+        LOGGER.log(Level.FINE, "apilens: LLM call record failed ({0})", ex.getClass().getName());
         record = null;
       }
       done = true;
@@ -424,7 +494,7 @@ public final class LlmCall {
       try {
         LlmContext.dispatch(record, origin);
       } catch (RuntimeException ex) {
-        LOGGER.log(Level.FINE, "apilens: LLM call dispatch failed", ex);
+        LOGGER.log(Level.FINE, "apilens: LLM call dispatch failed ({0})", ex.getClass().getName());
       }
     }
   }
@@ -450,6 +520,7 @@ public final class LlmCall {
     }
     Usage u = usage;
     Bytes raw = body == null ? new Bytes() : body;
+    JsonNode replyBody = null;
     if (statusCode >= 400) {
       if (u.errorType.isEmpty()) {
         u.errorType = LlmProviders.errorType(statusCode, raw.toByteArray());
@@ -459,6 +530,7 @@ public final class LlmCall {
         // Without copying the body, and without building the parts that carry no usage
         // (embedding vectors, base64 images).
         JsonNode data = LlmProviders.readLean(raw.array(), 0, raw.size());
+        replyBody = data;
         Usage parsed = LlmProviders.parseBody(target.api, data);
         if ("bedrock".equals(target.provider)) {
           // Header usage (InvokeModel) and the request id stay unless the body reports its own.
@@ -527,7 +599,42 @@ public final class LlmCall {
         record.input = ceilDiv(request.promptChars, CHARS_PER_TOKEN);
       }
     }
+    if (captureContent) {
+      attachContent(record, replyBody);
+    }
     return record;
+  }
+
+  /**
+   * The call's prompt and reply (opt-in content capture). Any failure costs only the content: the
+   * record goes out without it. Nothing is logged, not even the exception's type.
+   */
+  private void attachContent(LlmCallRecord record, JsonNode replyBody) {
+    try {
+      if (contentFailed) {
+        return;
+      }
+      if (contentNotChat) {
+        return; // not a chat call after all (an Ollama /api/generate prompt)
+      }
+      // No body seen (an AWS SDK async body): the reply alone.
+      List<LlmContent.Message> messages = contentMessages == null ? new ArrayList<>() : contentMessages;
+      LlmContent.Message reply = null;
+      if (!"error".equals(record.status)) {
+        reply = replyBody != null ? LlmContent.reply(target.api, replyBody)
+            : contentStream == null ? null : contentStream.reply(target.api);
+      }
+      LlmContext.Recorder rec = LlmContext.recorder();
+      LlmContent.Built built = LlmContent.build(messages, reply, rec == null ? null : rec.redactor());
+      record.content = built.content();
+      record.contentBytes = built.bytes();
+      record.contentTextBytes = built.textBytes();
+    } catch (RuntimeException | StackOverflowError ex) {
+      record.dropContent();
+    } finally {
+      contentMessages = null;
+      contentStream = null;
+    }
   }
 
   private static long ceilDiv(long value, long by) {
