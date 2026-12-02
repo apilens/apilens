@@ -112,6 +112,13 @@ export function Welcome({
     setSlug(s);
   };
 
+  /**
+   * Whether the organization is a question at all. Someone who belongs to exactly one and has
+   * nothing pending — an invitee who has just accepted — had it settled for them, so a radio
+   * group of one plus "create another" offers a choice that isn't one.
+   */
+  const settled = cards.length === 1 && cards[0].kind === "member";
+
   const submit = () =>
     startBusy(async () => {
       setProblem(null);
@@ -183,7 +190,8 @@ export function Welcome({
         </>
       }
     >
-      {creating ? (
+      {/* Settled: neither the picker nor the create form — just the action that continues in. */}
+      {settled ? null : creating ? (
         <>
           <div className="ob-f">
             <label className="ob-l" htmlFor="wc-org">

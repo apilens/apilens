@@ -1,23 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ContextOrg, OnboardingState, UserContext } from "./identity";
-import {
-  acceptInvitation,
-  acceptPath,
-  expiresIn,
-  formatDay,
-  formatWait,
-  invitationsError,
-  inviteAuthPath,
-  invitedLanding,
-  invitedProjectName,
-  invitePath,
-  inviteProblem,
-  inviterName,
-  isExpired,
-  lastSentAt,
-  RESEND_COOLDOWN_MS,
-  resendWait,
-} from "./invitations";
+import { RESEND_COOLDOWN_MS, acceptInvitation, acceptPath, expiresIn, formatDay, formatWait, invitationsError, inviteAuthPath, invitePath, inviteProblem, inviteTokenFromNext, invitedLanding, invitedProjectName, inviterName, isExpired, lastSentAt, resendWait } from "./invitations";
 
 const created = "2026-11-04T10:00:00Z";
 const at = (iso: string) => Date.parse(iso);
@@ -224,5 +207,23 @@ describe("expiresIn", () => {
     ["not a date", "Expires within the hour"],
   ])("%s → %s", (at, text) => {
     expect(expiresIn(at, now)).toBe(text);
+  });
+});
+
+describe("inviteTokenFromNext", () => {
+  it("reads the token out of an invitation landing path", () => {
+    expect(inviteTokenFromNext("/invite/abc123")).toBe("abc123");
+    expect(inviteTokenFromNext(`/invite/${encodeURIComponent("a/b+c")}`)).toBe("a/b+c");
+  });
+
+  it("ignores a query or fragment after the token", () => {
+    expect(inviteTokenFromNext("/invite/abc123?x=1")).toBe("abc123");
+    expect(inviteTokenFromNext("/invite/abc123#f")).toBe("abc123");
+  });
+
+  it("is undefined for anything that is not an invitation landing", () => {
+    for (const p of [undefined, "", "/", "/invite", "/invite/", "/project/shop/traffic", "//invite/abc", "https://evil.test/invite/abc", "/invite/a/b"]) {
+      expect(inviteTokenFromNext(p), `${p}`).toBeUndefined();
+    }
   });
 });

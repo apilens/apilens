@@ -94,3 +94,51 @@ test("expired and unknown invitations explain themselves", async ({ page }) => {
   await page.goto("/invite/nope");
   await expect(page.getByRole("heading", { name: "Invitation not found" })).toBeVisible();
 });
+
+// The emailed code accepts the invitation as part of verifying, so the landing is not shown twice
+// (#337 follow-up). The guarantee that matters is the refusal below: identity's Accept requires a
+// verified session whose address IS the invited one, so this shortcut cannot admit anyone that
+// clicking Accept on the landing would not.
+const OTP = process.env.FAKE_IDENTITY_OTP || "211226";
+
+async function codeIn(page: Page, address: string, next: string) {
+  await page.goto(`/sign-up?${new URLSearchParams({ next })}`);
+  await page.getByLabel("Work email").fill(address);
+  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.waitForURL((url) => url.pathname === "/verify");
+  await page.getByRole("textbox", { name: "6-digit code" }).fill(OTP);
+}
+
+test("the code accepts the invitation: no second landing", async ({ page }) => {
+  await page.goto(INVITE);
+  await expect(page.getByRole("heading", { name: "Join Globex on APILens" })).toBeVisible();
+
+  await codeIn(page, "you@example.com", INVITE);
+
+  // Straight to Welcome — the invitation landing does not render a second time.
+  await page.waitForURL((url) => url.pathname === "/onboarding/welcome");
+  await expect(page.getByRole("heading", { name: WELCOME })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Join Globex on APILens" })).toHaveCount(0);
+
+  // Joined: Globex is one of the organizations on offer, as a membership rather than an invitation.
+  await expect(page.getByTestId("welcome-org").filter({ hasText: "Globex" })).toContainText("You’re already a member");
+  await page.getByRole("button", { name: "Continue to Globex" }).click();
+  await page.waitForURL((url) => url.pathname.startsWith("/project/storefront/"));
+});
+
+test("the code cannot accept an invitation addressed to someone else", async ({ page }) => {
+  // inv_other invites a different @example.com address; the fake signs us in as you@example.com.
+  await codeIn(page, "you@example.com", "/invite/inv_other");
+
+  // Refused: the landing renders instead of the organization, and pressing Accept says why.
+  await page.waitForURL((url) => url.pathname === "/invite/inv_other");
+  await expect(page.getByText("Signed in as you@example.com")).toBeVisible();
+  await acceptButton(page).click();
+  await expect(page.getByRole("alert").filter({ hasText: "This invitation is for" })).toContainText(
+    "This invitation is for s***@example.com, but you’re signed in as you@example.com.",
+  );
+
+  // And nothing was joined on the way through: Welcome offers it as an invitation, not a membership.
+  await page.goto("/onboarding/welcome");
+  await expect(page.getByTestId("welcome-org").filter({ hasText: "You’re already a member" })).toHaveCount(0);
+});
