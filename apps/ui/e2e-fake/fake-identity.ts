@@ -187,7 +187,9 @@
 //   GET  /api/v1/ai/calls?project=&...            the seeded calls, narrowed by model, status, consumer and path, paged
 //   GET  /api/v1/ai/calls/{id}?project=            one seeded call, with its seeded request id ("" when none)
 //   GET  /api/v1/ai/models?project=                the seeded models
-//   POST /__fake/ai {project, overview, calls?, models?}  test hook: what those answer, seeded by hand for screenshots
+//   GET  /api/v1/ai/sessions?project=             the seeded sessions, narrowed by agent and tool, paged
+//   GET  /api/v1/ai/sessions/{key}?project=       one seeded session thread (404 when not seeded)
+//   POST /__fake/ai {project, overview, calls?, models?, sessions?, threads?}  test hook: what those answer, seeded by hand for screenshots
 //   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?, ai_totals?}
 //     (ai_totals: the AI spend column, seeded by hand for screenshots of the Consumers page)
 //                                                  test hook: what those answer
@@ -960,6 +962,9 @@ const aiSeed = new Map<string, Record<string, unknown>>();
 /** Project slug → `GET /ai/calls` rows (each may carry `request_id` for its detail) and `GET /ai/models` rows. */
 const aiCallsSeed = new Map<string, Record<string, unknown>[]>();
 const aiModelsSeed = new Map<string, unknown[]>();
+/** Project slug → `GET /ai/sessions` rows, and `GET /ai/sessions/{key}` threads by key. */
+const aiSessionsSeed = new Map<string, Record<string, unknown>[]>();
+const aiThreadsSeed = new Map<string, Record<string, unknown>>();
 /** shop's apps (#598), their saved capture policies and what their SDKs reported, by app id. */
 const DEFAULT_APP: FakeApp = { id: "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d", slug: PROJECT, name: "Shop" };
 /** An app of shop; the lifecycle fields (`GET /projects/shop/apps`) default to an active app a person added. */
@@ -3694,8 +3699,28 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const limit = Number(f("limit") || 50);
     return send(res, 200, { ...window, total: matched.length, calls: matched.slice(offset, offset + limit).map(({ request_id: _, ...r }) => r) });
   }
+  if (req.method === "GET" && (path === "/api/v1/ai/sessions" || path.startsWith("/api/v1/ai/sessions/"))) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const slug = url.searchParams.get("project") ?? "";
+    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
+    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
+    if (path !== "/api/v1/ai/sessions") {
+      const thread = aiThreadsSeed.get(`${slug}\n${decodeURIComponent(path.slice("/api/v1/ai/sessions/".length))}`);
+      return thread ? send(res, 200, thread) : problem(res, 404, "not_found");
+    }
+    const f = (k: string) => url.searchParams.get(k) ?? "";
+    const rows = (aiSessionsSeed.get(slug) ?? []).filter(
+      (r) => (!f("agent") || r.agent === f("agent")) && (!f("tool") || (r.tools as string[] | undefined)?.includes(f("tool"))),
+    );
+    const offset = Number(f("offset") || 0);
+    const limit = Number(f("limit") || 50);
+    return send(res, 200, { range: f("range") || "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z", total: rows.length, sessions: rows.slice(offset, offset + limit) });
+  }
   if (req.method === "POST" && path === "/__fake/ai") {
     const b = await readBody(req);
+    aiSessionsSeed.set(String(b.project), Array.isArray(b.sessions) ? (b.sessions as Record<string, unknown>[]) : []);
+    for (const [key, thread] of Object.entries((b.threads as Record<string, Record<string, unknown>>) ?? {})) aiThreadsSeed.set(`${String(b.project)}\n${key}`, thread);
     aiCallsSeed.set(String(b.project), Array.isArray(b.calls) ? (b.calls as Record<string, unknown>[]) : []);
     aiModelsSeed.set(String(b.project), Array.isArray(b.models) ? b.models : []);
     if (typeof b.overview === "object" && b.overview !== null) aiSeed.set(String(b.project), b.overview as Record<string, unknown>);
