@@ -93,6 +93,16 @@ public final class LlmCall {
     }
   }
 
+  /**
+   * The request body's size when its bytes are not read (the AWS SDK's): it stands in for the
+   * prompt's when a stream reports no usage.
+   */
+  synchronized void requestSize(long bytes) {
+    if (!done && bytes > 0 && request.promptChars == 0) {
+      request.promptChars = bytes;
+    }
+  }
+
   // ---- response headers ----------------------------------------------------
 
   /** The status and headers arrived; {@code header} looks a header up by lower-case name. */

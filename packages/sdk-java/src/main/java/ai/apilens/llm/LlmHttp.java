@@ -138,6 +138,13 @@ public final class LlmHttp {
     return 1;
   }
 
+  /** The size of a request body that is not read, for the input estimate of a stream without usage. */
+  public static void requestSize(LlmCall call, long bytes) {
+    if (call != null) {
+      call.requestSize(bytes);
+    }
+  }
+
   /** Sets the request body of a call started without it (WebClient). */
   public static void requestBody(LlmCall call, byte[] body) {
     if (call != null) {

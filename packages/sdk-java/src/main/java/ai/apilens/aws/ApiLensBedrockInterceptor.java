@@ -117,11 +117,31 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
       LlmCall call = LlmHttp.beginFrom(target, name -> request.firstMatchingHeader(name).orElse(null), null,
           execution.getAttribute(keys.origin), "", "");
       if (call != null) {
+        LlmHttp.requestSize(call, requestSize(context, request));
         execution.putAttribute(keys.call, call);
       }
     } catch (RuntimeException ex) {
       // telemetry must never break the call
     }
+  }
+
+  /** The request body's size, from what the SDK already knows; the body itself is never read. */
+  private static long requestSize(Context.BeforeTransmission context, SdkHttpRequest request) {
+    try {
+      Optional<String> header = request.firstMatchingHeader("Content-Length");
+      if (header.isPresent()) {
+        return Long.parseLong(header.get().trim());
+      }
+      if (context.requestBody().isPresent()) {
+        return context.requestBody().get().optionalContentLength().orElse(0L);
+      }
+      if (context.asyncRequestBody().isPresent()) {
+        return context.asyncRequestBody().get().contentLength().orElse(0L);
+      }
+    } catch (RuntimeException ex) {
+      // unknown: no input estimate
+    }
+    return 0;
   }
 
   private static URI uri(SdkHttpRequest request) {

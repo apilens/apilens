@@ -26,7 +26,7 @@ import org.junit.jupiter.api.TestFactory;
  * repository, never copied): each case's request and response go through the provider match, the
  * request parser and the call lifecycle, and the record must carry what the case pins.
  */
-class LlmGoldenCasesTest {
+public class LlmGoldenCasesTest {
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final Path CASES = Path.of("..", "..", "test", "fixtures", "llm", "cases.json");
   private static final List<String> BUCKETS = List.of(
@@ -95,7 +95,7 @@ class LlmGoldenCasesTest {
   }
 
   @SuppressWarnings("unchecked")
-  static void check(JsonNode expect, Map<String, Object> wire) {
+  public static void check(JsonNode expect, Map<String, Object> wire) {
     String context = "record " + wire;
     expect.fields().forEachRemaining(entry -> {
       String key = entry.getKey();
@@ -107,6 +107,11 @@ class LlmGoldenCasesTest {
             long expected = want.path(bucket).asLong(0);
             assertEquals(expected, ((Number) usage.get(bucket)).longValue(), bucket + " of " + context);
           }
+        }
+        case "usage_includes" -> {
+          Map<String, Object> usage = (Map<String, Object>) wire.get("usage");
+          want.fields().forEachRemaining(bucket -> assertEquals(bucket.getValue().asLong(),
+              ((Number) usage.get(bucket.getKey())).longValue(), bucket.getKey() + " of " + context));
         }
         case "usage_min" -> {
           Map<String, Object> usage = (Map<String, Object>) wire.get("usage");
