@@ -407,6 +407,23 @@ func (d *llmDedupe) reserve(project uuid.UUID, ids []string, now time.Time) (dup
 	return dup, reserved
 }
 
+// seen reports whether a response id was stored in the window, without
+// remembering it: a framework span's call checks it so a call the SDK
+// already reported is not stored twice, but does not reserve the id, so the
+// SDK's own report (attributed in-process) is never dropped for it.
+func (d *llmDedupe) seen(project uuid.UUID, id string, now time.Time) bool {
+	if id == "" {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.rotate(now)
+	k := llmDedupeKey(project, id)
+	_, inCur := d.cur[k]
+	_, inPrev := d.prev[k]
+	return inCur || inPrev
+}
+
 // release forgets reserved keys after a failed write.
 func (d *llmDedupe) release(project uuid.UUID, keys []llmKey) {
 	d.mu.Lock()

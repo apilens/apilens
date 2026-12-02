@@ -80,6 +80,7 @@ type fakeSink struct {
 	deploys   []pipeline.DeployRow
 	resources []pipeline.ResourceRow
 	llmCalls  []pipeline.LlmCallRow
+	pending   []pipeline.LlmPendingRow
 }
 
 func (s *fakeSink) SubmitRequests(_ context.Context, rows []pipeline.RequestRow) error {
@@ -139,6 +140,16 @@ func (s *fakeSink) SubmitLlmCalls(_ context.Context, rows []pipeline.LlmCallRow)
 		return s.err
 	}
 	s.llmCalls = append(s.llmCalls, rows...)
+	return nil
+}
+
+func (s *fakeSink) SubmitLlmPending(_ context.Context, rows []pipeline.LlmPendingRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return s.err
+	}
+	s.pending = append(s.pending, rows...)
 	return nil
 }
 

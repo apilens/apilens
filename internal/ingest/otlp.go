@@ -280,6 +280,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 
 	now := e.now()
 	rows := make([]pipeline.SpanRow, 0, total)
+	gspans := make([]genaiSpan, 0, total) // the GenAI view of rows, index for index
 	var excLogs []pipeline.LogRow
 	var reqRows []pipeline.RequestRow
 	payloadCaps := map[uuid.UUID]int{}
@@ -305,6 +306,10 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 				}
 				row.ProjectID, row.AppID = p.ProjectID, appID
 				rows = append(rows, row)
+				// Read before the attributes are flattened and capped (D2).
+				gspans = append(gspans, genaiSpan{traceID: row.TraceID, spanID: row.SpanID, parentID: row.ParentSpanID,
+					name: sp.GetName(), scope: ss.GetScope().GetName(), start: row.Timestamp, durationMs: row.DurationMs,
+					failed: row.Status == "error", attrs: genaiOTLPAttrs(sp.GetAttributes())})
 				if req, ok := serverRequest(row, otlpPayload(sp.GetAttributes())); ok {
 					red, aerr := rds.get(r.Context(), appID)
 					if aerr != nil {
@@ -337,12 +342,22 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// GenAI spans become LLM calls waiting to be linked to their request (P7).
+	pending := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
 	if len(rows) > 0 {
 		if err := e.sink.SubmitSpans(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {
 				t.reject(row.AppID, ReasonStorageUnavailable, 1)
 			}
+			e.otlpFail(w, c, signal, e.submitError(err))
+			return
+		}
+	}
+	// Like requests below they derive from accepted spans and are not counted
+	// as records; a retried export is stored once by the reconcile job.
+	if len(pending) > 0 {
+		if err := e.sink.SubmitLlmPending(r.Context(), pending); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return
 		}

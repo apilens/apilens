@@ -213,4 +213,17 @@ type LlmCallRow struct {
 	CaptureLayer   string
 	SDKName        string
 	Release        string
+	// RootEndpoint is "METHOD /path" of the trace's root request when it is
+	// not the call's own (B7), filled by the reconcile job; empty otherwise.
+	RootEndpoint string
+}
+
+// LlmPendingRow is a call reported as a framework span (OTLP, capture layer
+// "otel") waiting in api_llm_calls_pending for the reconcile job to link it
+// to its request (D8). ParentSpanID is the span's parent, to find the
+// request and the agent above it; ReceivedAt when ingest took it.
+type LlmPendingRow struct {
+	LlmCallRow
+	ParentSpanID string
+	ReceivedAt   time.Time
 }

@@ -64,7 +64,18 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					r.AudioIn, r.AudioOut, r.ImageIn, r.Units, r.UnitKind, r.ProviderCostNUSD, r.Status, r.ErrorType,
 					r.FinishReason, r.Attempt, boolUInt8(r.Streaming), boolUInt8(r.UsageEstimated),
 					boolUInt8(r.AfterResponse), r.DurationMs, r.TTFTMs, r.AgentName, r.ConversationID,
-					nonNilStrings(r.ToolCalls), r.CaptureLayer, r.SDKName, r.Release)
+					nonNilStrings(r.ToolCalls), r.CaptureLayer, r.SDKName, r.Release, r.RootEndpoint)
+			})
+		},
+		LlmPending: func(ctx context.Context, rows []LlmPendingRow) error {
+			return insertBatch(ctx, conn, insertLlmPending, rows, func(b driver.Batch, r LlmPendingRow) error {
+				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.TraceID, r.SpanID, r.ParentSpanID,
+					r.ResponseID, r.Provider, r.RequestModel, r.ResponseModel, r.Operation, r.PricingTier, r.ServiceTier,
+					r.InputTokens, r.CacheRead, r.CacheWrite5m, r.CacheWrite1h, r.OutputTokens, r.ReasoningTokens,
+					r.AudioIn, r.AudioOut, r.ImageIn, r.Units, r.UnitKind, r.ProviderCostNUSD, r.Status, r.ErrorType,
+					r.FinishReason, r.Attempt, boolUInt8(r.Streaming), boolUInt8(r.UsageEstimated), r.DurationMs, r.TTFTMs,
+					r.AgentName, r.ConversationID, nonNilStrings(r.ToolCalls), r.CaptureLayer, r.SDKName, r.Release,
+					r.ReceivedAt)
 			})
 		},
 	}
@@ -92,7 +103,13 @@ const (
 		cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, audio_in_tokens,
 		audio_out_tokens, image_in_tokens, units, unit_kind, provider_cost_nusd, status, error_type,
 		finish_reason, attempt, streaming, usage_estimated, after_response, duration_ms, ttft_ms, agent_name,
-		conversation_id, tool_calls, capture_layer, sdk_name, release)`
+		conversation_id, tool_calls, capture_layer, sdk_name, release, root_endpoint)`
+	insertLlmPending = `INSERT INTO api_llm_calls_pending (project_id, app_id, environment, timestamp, trace_id, span_id,
+		parent_span_id, response_id, provider, request_model, response_model, operation, pricing_tier, service_tier,
+		input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens,
+		reasoning_tokens, audio_in_tokens, audio_out_tokens, image_in_tokens, units, unit_kind, provider_cost_nusd,
+		status, error_type, finish_reason, attempt, streaming, usage_estimated, duration_ms, ttft_ms, agent_name,
+		conversation_id, tool_calls, capture_layer, sdk_name, release, received_at)`
 )
 
 func insertBatch[T any](ctx context.Context, conn driver.Conn, query string, rows []T, appendRow func(driver.Batch, T) error) error {

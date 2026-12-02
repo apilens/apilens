@@ -1,0 +1,45 @@
+{
+  "framework": "Vercel AI SDK",
+  "convention": "AI SDK telemetry (experimental_telemetry): ai.* keys plus gen_ai.* on the provider-call spans, v4 and v5 usage keys",
+  "source": "https://ai-sdk.dev/docs/ai-sdk-core/telemetry",
+  "scope": "ai",
+  "spans": [
+    {"id": "f100000000000001", "name": "ai.generateText", "kind": "internal", "start_ms": 0, "duration_ms": 3300,
+     "attributes": {"ai.operationId": "ai.generateText", "operation.name": "ai.generateText weather", "ai.telemetry.functionId": "weather",
+       "ai.model.id": "gpt-4o", "ai.model.provider": "openai.chat", "ai.usage.promptTokens": 2100, "ai.usage.completionTokens": 95}},
+    {"id": "f100000000000002", "parent": "f100000000000001", "name": "ai.generateText.doGenerate", "kind": "client", "start_ms": 4, "duration_ms": 1300,
+     "attributes": {"ai.operationId": "ai.generateText.doGenerate", "operation.name": "ai.generateText.doGenerate weather",
+       "ai.model.id": "gpt-4o", "ai.model.provider": "openai.chat", "gen_ai.system": "openai.chat", "gen_ai.request.model": "gpt-4o",
+       "gen_ai.response.model": "gpt-4o-2024-08-06", "gen_ai.response.id": "chatcmpl-V1", "ai.response.id": "chatcmpl-V1",
+       "gen_ai.usage.input_tokens": 1000, "gen_ai.usage.output_tokens": 40, "ai.usage.promptTokens": 1000, "ai.usage.completionTokens": 40,
+       "ai.response.finishReason": "tool-calls", "gen_ai.response.finish_reasons": ["tool-calls"],
+       "ai.response.toolCalls": "[{\"toolCallType\":\"function\",\"toolCallId\":\"call_1\",\"toolName\":\"weather\",\"args\":\"{\\\"city\\\":\\\"SF\\\"}\"}]"}},
+    {"id": "f100000000000003", "parent": "f100000000000001", "name": "ai.toolCall", "kind": "internal", "start_ms": 1310, "duration_ms": 220,
+     "attributes": {"ai.operationId": "ai.toolCall", "operation.name": "ai.toolCall weather", "ai.toolCall.name": "weather", "ai.toolCall.id": "call_1"}},
+    {"id": "f100000000000004", "parent": "f100000000000001", "name": "ai.generateText.doGenerate", "kind": "client", "start_ms": 1540, "duration_ms": 1700,
+     "attributes": {"ai.operationId": "ai.generateText.doGenerate", "ai.model.id": "gpt-4o", "ai.model.provider": "openai.responses",
+       "ai.response.id": "resp_V2", "ai.response.model": "gpt-4o-2024-08-06", "ai.usage.inputTokens": 1100, "ai.usage.outputTokens": 55,
+       "ai.usage.cachedInputTokens": 1024, "ai.usage.reasoningTokens": 0, "ai.response.finishReason": "stop"}},
+    {"id": "f100000000000005", "name": "ai.streamText", "kind": "internal", "start_ms": 0, "duration_ms": 2100,
+     "attributes": {"ai.operationId": "ai.streamText", "ai.model.id": "claude-sonnet-4-5", "ai.model.provider": "anthropic.messages",
+       "ai.usage.inputTokens": 640, "ai.usage.outputTokens": 410}},
+    {"id": "f100000000000006", "parent": "f100000000000005", "name": "ai.streamText.doStream", "kind": "client", "start_ms": 2, "duration_ms": 2090,
+     "attributes": {"ai.operationId": "ai.streamText.doStream", "ai.model.id": "claude-sonnet-4-5", "ai.model.provider": "anthropic.messages",
+       "gen_ai.system": "anthropic.messages", "gen_ai.request.model": "claude-sonnet-4-5", "gen_ai.response.id": "msg_01V3",
+       "ai.usage.inputTokens": 640, "ai.usage.outputTokens": 410, "ai.response.msToFirstChunk": 312.5, "ai.response.finishReason": "stop"}}
+  ],
+  "calls": [
+    {"span": "f100000000000002", "provider": "openai", "request_model": "gpt-4o", "response_model": "gpt-4o-2024-08-06", "operation": "chat",
+     "response_id": "chatcmpl-V1", "input": 1000, "output": 40, "finish_reason": "tool-calls", "tool_calls": ["weather"]},
+    {"span": "f100000000000004", "provider": "openai", "request_model": "gpt-4o", "response_model": "gpt-4o-2024-08-06", "operation": "chat",
+     "response_id": "resp_V2", "input": 76, "cache_read": 1024, "output": 55, "finish_reason": "stop"},
+    {"span": "f100000000000006", "provider": "anthropic", "request_model": "claude-sonnet-4-5", "operation": "chat",
+     "response_id": "msg_01V3", "input": 640, "output": 410, "finish_reason": "stop", "streaming": true, "ttft_ms": 312.5}
+  ],
+  "tags": {
+    "f100000000000002": {"apilens.ai.kind": "generation"},
+    "f100000000000003": {"apilens.ai.kind": "tool", "apilens.ai.tool": "weather"},
+    "f100000000000004": {"apilens.ai.kind": "generation"},
+    "f100000000000006": {"apilens.ai.kind": "generation"}
+  }
+}

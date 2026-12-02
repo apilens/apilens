@@ -60,6 +60,8 @@ var Signals = []Signal{
 		Label: "Hourly AI metrics", Covers: "Hourly AI tokens, cost and latency per endpoint and model behind long-range charts."},
 	{Key: "llm_consumer_rollups_1h", Table: "api_llm_consumer_1h", TimeExpr: "bucket", Configurable: true,
 		Label: "Hourly AI metrics by consumer", Covers: "Hourly AI tokens and cost per consumer behind AI spend by consumer."},
+	{Key: "llm_calls_pending", Table: "api_llm_calls_pending", TimeExpr: "toDateTime(received_at)", FixedDays: 7,
+		Label: "AI calls being linked", Covers: "AI calls reported by framework spans, held until they are linked to their request (normally within minutes)."},
 	{Key: "instance_rollups_1m", Table: "api_requests_instance_1m", TimeExpr: "bucket", FixedDays: 30,
 		Label: "Per-instance request metrics", Covers: "Per-minute traffic, error and latency of each SDK process, next to its runtime resources."},
 	{Key: "deploys", Table: "api_deploys", TimeExpr: "toDateTime(deployed_at)", FixedDays: 400,
