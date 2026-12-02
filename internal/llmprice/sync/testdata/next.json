@@ -1,0 +1,8 @@
+{"source":"litellm@new","generated":"2026-12-02","models":[
+ {"provider":"anthropic","model":"claude-x","operation":"chat","rates":{"":{"input":2.5,"cache_read":0.25,"output":15}}},
+ {"provider":"gemini","model":"gem-x","operation":"chat","rates":{"":{"input":1.25,"output":10}},
+  "tiers":[{"name":"above_200k","min_input_tokens":200000,"rates":{"":{"input":2.5,"output":15}}}]},
+ {"provider":"openai","model":"gpt-new","operation":"chat","rates":{"":{"input":1,"output":4}}},
+ {"provider":"openai","model":"gpt-same","operation":"chat","rates":{"":{"input":0.15,"output":0.6},"batch":{"input":0.075}}},
+ {"provider":"openai","model":"dall-x","operation":"image_generation","rates":{"":{"units":{"image":0.05}}}}
+]}

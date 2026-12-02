@@ -1,0 +1,49 @@
+---
+title: "OpenAI"
+description: "How APILens records calls to the OpenAI API: what is covered in each SDK, how OpenAI usage maps to token buckets, and streaming caveats."
+---
+
+## What is covered
+
+Calls to `api.openai.com` are read on the HTTP client, so the official SDK and anything built on it are covered with no code change.
+
+| SDK | Covered |
+|---|---|
+| Python | the `openai` package (it sends through `httpx`), and any library on `httpx`, `httpx2` or `requests` |
+| TypeScript | the `openai` package and anything on the global `fetch` or Node's `http`/`https` |
+| Java | the OpenAI Java SDK with `ApiLensOkHttpInterceptor` added to its OkHttp builder; Spring AI and LangChain4j through the Spring HTTP clients |
+
+APIs read: Chat Completions, Responses, Completions, Embeddings and Images. See the [SDK reference](/sdk-reference/llm-calls#what-is-covered) for setup.
+
+## Token buckets
+
+OpenAI's totals include the details, so APILens subtracts them to get buckets that never overlap:
+
+| OpenAI field | Bucket |
+|---|---|
+| `prompt_tokens` minus cached and audio tokens | input |
+| `prompt_tokens_details.cached_tokens` | cache read |
+| `prompt_tokens_details.audio_tokens` | audio in |
+| `completion_tokens` minus reasoning and audio tokens | output |
+| `completion_tokens_details.reasoning_tokens` | reasoning |
+| `completion_tokens_details.audio_tokens` | audio out |
+| Images: `input_tokens_details.image_tokens` (token-billed image models) | image in |
+| Images without usage | units of kind `image` |
+| Responses API web search calls | units of kind `web_search_call` |
+
+OpenAI has no cache write charge, so the cache write buckets stay at 0. The `service_tier` the response reports (for example `flex` or `priority`) is kept and priced with that tier's rates when the catalog has them.
+
+## Streaming
+
+- **Responses API** streams report usage in their final event, so tokens are exact.
+- **Chat Completions** streams report usage only when the request sets `stream_options: {"include_usage": true}`. Without it, tokens are **estimated** from the text (about 4 characters per token) and the cost is marked with `~`.
+- `inject_stream_usage=True` (`injectStreamUsage: true` in TypeScript) adds `include_usage` to every such stream for you. It is off by default because the extra final chunk has no `choices`, which breaks code that reads `chunk.choices[0]` without a check.
+
+A stream your code stops reading is recorded as `aborted` with the tokens seen so far; one it never reads, as `not_consumed`.
+
+## Caveats
+
+- A retried call (the SDK's own retries on 429 or 5xx) is one row per attempt, with the attempt number, so failed attempts are visible.
+- Embeddings report input tokens only.
+- Error messages are never sent, only the error type: the response's `error.type` first, else its `error.code` (a 429 with `{"type": "requests", "code": "rate_limit_exceeded"}` is recorded as `requests`), else `rate_limit_error` for a 429 and `server_error` for a 5xx.
+- For Azure-hosted OpenAI models see [Azure OpenAI](/ai/providers/azure-openai).

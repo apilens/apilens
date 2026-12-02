@@ -5,7 +5,12 @@
 //	gh api -H "Accept: application/vnd.github.raw" \
 //	  repos/BerriAI/litellm/contents/model_prices_and_context_window.json > /tmp/litellm.json
 //	go run ./internal/llmprice/sync -in /tmp/litellm.json -source litellm@<commit> \
-//	  -out internal/llmprice/catalog.json
+//	  -out internal/llmprice/catalog.json -diff /tmp/llmprice-diff.md
+//
+// -diff writes a Markdown summary of what changed against the previous
+// catalog (-prev, by default the -out file as it was before this run):
+// repriced buckets, added and removed models. Paste it as the PR
+// description ("-" prints it).
 package main
 
 import (
@@ -74,27 +79,21 @@ func main() {
 	in := flag.String("in", "", "LiteLLM model_prices_and_context_window.json")
 	out := flag.String("out", "internal/llmprice/catalog.json", "catalog to write")
 	source := flag.String("source", "litellm", "source label, e.g. litellm@<commit>")
+	prev := flag.String("prev", "", "previous catalog to diff against (default: -out before it is overwritten)")
+	diff := flag.String("diff", "", "write a Markdown summary of the changes here, for the PR description (- for stdout)")
 	flag.Parse()
 	if *in == "" {
 		fmt.Fprintln(os.Stderr, "sync: -in is required")
 		os.Exit(2)
 	}
-	raw, err := os.ReadFile(*in)
+	cat, _, err := run(syncOptions{
+		in: *in, out: *out, source: *source, prev: *prev, diff: *diff,
+		date: time.Now().UTC().Format("2006-01-02"),
+	})
 	if err != nil {
 		fail(err)
 	}
-	cat, err := convert(raw, *source, time.Now().UTC().Format("2006-01-02"))
-	if err != nil {
-		fail(err)
-	}
-	b, err := json.Marshal(cat)
-	if err != nil {
-		fail(err)
-	}
-	if err := os.WriteFile(*out, append(b, '\n'), 0o644); err != nil { // #nosec G306 -- a source file
-		fail(err)
-	}
-	fmt.Printf("sync: %d models from %s\n", len(cat.Models), *source)
+	fmt.Fprintf(os.Stderr, "sync: %d models from %s\n", len(cat.Models), *source)
 }
 
 func fail(err error) {

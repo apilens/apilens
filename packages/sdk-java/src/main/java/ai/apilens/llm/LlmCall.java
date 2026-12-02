@@ -585,7 +585,8 @@ public final class LlmCall {
     if (error != null) {
       record.status = "error";
       String name = error.getClass().getSimpleName();
-      record.errorType = LlmProviders.errorCode(name, "client_error");
+      // A class-name-like marker: the server reads it as a client-side failure (never a provider's code).
+      record.errorType = LlmProviders.errorCode(name, "ClientError");
     } else if (statusCode >= 400 || !u.errorType.isEmpty()) {
       record.status = "error";
       record.errorType = LlmProviders.errorCode(u.errorType, "");

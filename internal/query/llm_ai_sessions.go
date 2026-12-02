@@ -27,7 +27,7 @@ const sessionKeyExpr = `if(conversation_id != '', concat('c:', conversation_id),
 const sessionColumns = `app_id, timestamp, attempt, trace_id, span_id, request_model, response_id, conversation_id,
 	tool_calls, status, agent_name, consumer_id, consumer_name, provider, model, operation, pricing_tier, service_tier,
 	unit_kind, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens,
-	reasoning_tokens, audio_in_tokens, audio_out_tokens, image_in_tokens, units, provider_cost_nusd`
+	reasoning_tokens, audio_in_tokens, audio_out_tokens, image_in_tokens, units, provider_cost_nusd, error_type`
 
 // A turn is flagged as a possible loop when one tool is asked for in this many
 // model steps in a row, or when it takes this many model steps.
@@ -70,11 +70,12 @@ type aiSessionsInput struct {
 
 type aiSessionsOutput struct {
 	Body struct {
-		Range    string         `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
-		From     time.Time      `json:"from" doc:"Start of the window (inclusive)."`
-		To       time.Time      `json:"to" doc:"End of the window (exclusive)."`
-		Total    uint64         `json:"total" doc:"Sessions matching the filters in the window, across all pages."`
-		Sessions []aiSessionRow `json:"sessions" nullable:"false" doc:"One page of sessions, latest activity first."`
+		PricingDegraded bool           `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly."`
+		Range           string         `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
+		From            time.Time      `json:"from" doc:"Start of the window (inclusive)."`
+		To              time.Time      `json:"to" doc:"End of the window (exclusive)."`
+		Total           uint64         `json:"total" doc:"Sessions matching the filters in the window, across all pages."`
+		Sessions        []aiSessionRow `json:"sessions" nullable:"false" doc:"One page of sessions, latest activity first."`
 	}
 }
 
@@ -125,11 +126,12 @@ type aiSessionTurn struct {
 
 type aiSessionOutput struct {
 	Body struct {
-		Session   aiSessionRow    `json:"session" doc:"The session, as the sessions list shows it (not narrowed to a window)."`
-		Turns     []aiSessionTurn `json:"turns" nullable:"false" doc:"Turns in start order."`
-		ToolUse   []aiToolUse     `json:"tool_use" nullable:"false" doc:"Every tool asked for in the session, most first."`
-		Truncated bool            `json:"truncated" doc:"True when the session has more than 2000 model calls; the newest 2000 are shown."`
-		SpansCut  bool            `json:"spans_cut" doc:"True when a turn's trace has more than 2000 spans; its earliest 2000 count as tool work."`
+		PricingDegraded bool            `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly."`
+		Session         aiSessionRow    `json:"session" doc:"The session, as the sessions list shows it (not narrowed to a window)."`
+		Turns           []aiSessionTurn `json:"turns" nullable:"false" doc:"Turns in start order."`
+		ToolUse         []aiToolUse     `json:"tool_use" nullable:"false" doc:"Every tool asked for in the session, most first."`
+		Truncated       bool            `json:"truncated" doc:"True when the session has more than 2000 model calls; the newest 2000 are shown."`
+		SpansCut        bool            `json:"spans_cut" doc:"True when a turn's trace has more than 2000 spans; its earliest 2000 count as tool work."`
 	}
 }
 
@@ -201,6 +203,11 @@ func (s *Service) aiSessions(ctx context.Context, in *aiSessionsInput) (*aiSessi
 	b.Range, b.From, b.To, b.Sessions = w.name, w.from, w.to, []aiSessionRow{}
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
+	pr, err := s.llmPricer(qctx, p.ProjectID)
+	if err != nil {
+		return nil, internalError("ai pricing", err)
+	}
+	out.Body.PricingDegraded = pr.Degraded
 	g, gctx := errgroup.WithContext(qctx)
 	g.Go(func() error {
 		return wrapErr("ai sessions total", s.ch.QueryRow(gctx, `SELECT count() FROM (`+grouped+`)`, gargs...).Scan(&b.Total))
@@ -243,7 +250,7 @@ func (s *Service) aiSessions(ctx context.Context, in *aiSessionsInput) (*aiSessi
 	}
 	spend := map[string]AISpend{}
 	// Priced from the same de-duplicated rows, so a call stored twice is charged once.
-	if err := s.llmSpendBy(qctx, deduped, true, []string{sessionKeyExpr}, sessionKeyExpr+" IN ?",
+	if err := s.llmSpendBy(qctx, pr, deduped, true, []string{sessionKeyExpr}, sessionKeyExpr+" IN ?",
 		append(append([]any{}, args...), keys), func(d []string, sp AISpend, _ uint64) {
 			cur := spend[d[0]]
 			cur.add(sp)
@@ -292,6 +299,10 @@ func (s *Service) aiSession(ctx context.Context, in *aiSessionInput) (*aiSession
 	args = append(args, id)
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
+	pr, err := s.llmPricer(qctx, p.ProjectID)
+	if err != nil {
+		return nil, internalError("ai pricing", err)
+	}
 	// The newest calls when there are more than the thread shows: the list opens by latest activity.
 	rows, err := s.ch.Query(qctx, `SELECT * FROM (SELECT `+llmCallColumns+`, `+aiCallRowColumns+` FROM api_llm_calls
 		WHERE `+where+` ORDER BY timestamp DESC, attempt DESC LIMIT 1 BY `+aiCallKey+` LIMIT ?) ORDER BY timestamp, attempt`,
@@ -300,11 +311,10 @@ func (s *Service) aiSession(ctx context.Context, in *aiSessionInput) (*aiSession
 		return nil, internalError("ai session", err)
 	}
 	defer func() { _ = rows.Close() }()
-	cat := priceCatalog()
 	var calls []aiCallRow
 	for rows.Next() {
 		var r aiCallRow
-		c, err := scanLlmCall(rows, cat, &r.Environment, &r.TraceID, &r.Method, &r.Path, &r.ConsumerID, &r.ConsumerName, &r.JobName)
+		c, err := scanLlmCall(rows, pr, &r.Environment, &r.TraceID, &r.Method, &r.Path, &r.ConsumerID, &r.ConsumerName, &r.JobName)
 		if err != nil {
 			return nil, internalError("ai session scan", err)
 		}
@@ -318,6 +328,7 @@ func (s *Service) aiSession(ctx context.Context, in *aiSessionInput) (*aiSession
 		return nil, huma.Error404NotFound("session not found")
 	}
 	out := &aiSessionOutput{}
+	out.Body.PricingDegraded = pr.Degraded
 	b := &out.Body
 	if len(calls) > sessionMaxCalls {
 		// The oldest one is the extra row read to tell there are more.

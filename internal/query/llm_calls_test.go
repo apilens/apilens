@@ -87,7 +87,7 @@ func TestPriceCall(t *testing.T) {
 		{"unpriced unit", LLMCallOut{Provider: "openai", RequestModel: "gpt-x", Operation: "chat", Units: 1, UnitKind: "image"}, nil, nil, "unpriced"},
 	}
 	for _, tt := range tests {
-		got, source := priceCall(cat, tt.c, tt.gw)
+		got, source := priceCall(&llmprice.Pricer{Catalog: cat}, tt.c, tt.gw)
 		if source != tt.source || (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
 			t.Errorf("%s: cost = %v %q, want %v %q", tt.name, deref(got), source, deref(tt.want), tt.source)
 		}

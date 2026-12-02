@@ -1,0 +1,51 @@
+---
+title: "Gateways: LiteLLM and OpenRouter"
+description: "How APILens records calls that go through an LLM gateway: adding the gateway host, gateway-reported cost, and caveats."
+---
+
+A gateway sits between your app and the providers. APILens records the call your app makes to the gateway, with the model the gateway answered with.
+
+## OpenRouter
+
+`openrouter.ai` is recognised out of the box (provider `openrouter`) in every SDK. Calls use the OpenAI Chat Completions shape, so tokens are split as for [OpenAI](/ai/providers/openai#token-buckets).
+
+OpenRouter reports the cost of each call in `usage.cost`. APILens uses that figure **as reported**: the call detail says "as the gateway reported it", and catalog prices and your price overrides do not change it.
+
+## LiteLLM proxy
+
+A LiteLLM proxy runs on your own host, so tell the SDK where it is with `llm_hosts`:
+
+<Tabs>
+  <Tab title="Python">
+    ```python
+    ApiLensConfig(api_key="...", llm_hosts={"llm-gateway.internal:4000": "litellm"})
+    ```
+  </Tab>
+  <Tab title="TypeScript">
+    ```ts
+    useApiLens(app, { apiKey: "...", llmHosts: { "llm-gateway.internal:4000": "litellm" } });
+    ```
+  </Tab>
+  <Tab title="Java (Spring Boot)">
+    ```properties
+    apilens.llm-hosts[llm-gateway.internal:4000]=litellm
+    ```
+  </Tab>
+</Tabs>
+
+The path of each call picks the API shape (`/chat/completions`, `/v1/messages`, and so on). The proxy's `x-litellm-response-cost` header is used as the call's cost, as reported.
+
+## The LiteLLM Python library
+
+Used as a library (`litellm.completion(...)`), LiteLLM calls the provider directly over `httpx`, so the Python SDK records the provider call itself: provider `openai`, `anthropic` and so on, priced from the catalog.
+
+## Cost from a gateway
+
+- A gateway-reported cost is kept per call in nano-USD and shown as is. It is never priced a second time.
+- Price overrides do not apply to it. If you have a discount with the gateway, its reported cost should already include it.
+- Calls without a reported cost (a proxy that does not send the header) are priced from the catalog by model name.
+
+## Caveats
+
+- Gateway model names often carry a prefix such as `openai/gpt-4o`. For calls priced from the catalog, the prefix is dropped when looking up the price, and a model found only at its first-party provider is marked "approximate".
+- Other OpenAI-compatible gateways work the same way when added with `llm_hosts`; only LiteLLM and OpenRouter send a cost APILens reads.

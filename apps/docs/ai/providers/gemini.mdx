@@ -1,0 +1,38 @@
+---
+title: "Gemini and Vertex AI"
+description: "How APILens records calls to the Gemini API and Vertex AI: SDK coverage, cached content and thinking tokens, embeddings and streaming."
+---
+
+## What is covered
+
+| SDK | Covered |
+|---|---|
+| Python | `google-genai` and any library on `httpx`, `httpx2` or `requests` |
+| TypeScript | `@google/genai` and anything on the global `fetch` or Node's `http`/`https` |
+| Java | calls through the instrumented clients (Spring `RestClient`/`WebClient`, wrapped `java.net.http.HttpClient`, OkHttp with the interceptor) |
+
+Hosts: `generativelanguage.googleapis.com` (provider `gemini`) and `aiplatform.googleapis.com` or `<region>-aiplatform.googleapis.com` (provider `vertex_ai`). Methods read: `generateContent`, `streamGenerateContent` and the embedding methods. The model is taken from the URL (`/models/gemini-2.5-flash:generateContent`) and from `modelVersion` in the response.
+
+A Google client that uses gRPC instead of HTTP/JSON is not read.
+
+## Token buckets
+
+| Gemini field | Bucket |
+|---|---|
+| `promptTokenCount` + `toolUsePromptTokenCount`, minus cached content | input |
+| `cachedContentTokenCount` | cache read |
+| `candidatesTokenCount` | output |
+| `thoughtsTokenCount` | reasoning |
+
+Gemini reports thinking tokens apart from the candidates, so they land in their own reasoning bucket and are priced at the model's output rate unless the catalog lists a separate one.
+
+Long-context models with a higher price above a prompt size (for example above 200k tokens) are priced at the higher tier. The tier is decided when the call is stored, from its input size.
+
+## Streaming
+
+`streamGenerateContent` chunks carry cumulative usage, and the last chunk has the totals, so streamed tokens are exact. Both the SSE form (`alt=sse`) and the JSON array form are read.
+
+## Caveats
+
+- The embedding methods return no token counts, so embedding calls are recorded with no tokens and show as **unpriced** ("Unknown: the provider reported no usage"), never as $0.00. Their count and latency are still recorded.
+- Vertex AI and the Gemini API are separate providers in APILens, priced from their own catalog entries.

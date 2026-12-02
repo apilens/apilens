@@ -52,15 +52,17 @@ type AlertRule struct {
 }
 
 type AlertRuleState struct {
-	RuleID      uuid.UUID
-	EvaluatedAt time.Time
-	WindowStart time.Time
-	WindowEnd   time.Time
-	Value       *float64
-	Requests    int64
-	Breached    bool
-	Status      string
-	StatusSince time.Time
+	RuleID          uuid.UUID
+	EvaluatedAt     time.Time
+	WindowStart     time.Time
+	WindowEnd       time.Time
+	Value           *float64
+	Requests        int64
+	Breached        bool
+	Status          string
+	StatusSince     time.Time
+	UnpricedCalls   int64
+	PricingDegraded bool
 }
 
 type ApiKey struct {
@@ -292,6 +294,22 @@ type InvitationProjectGrant struct {
 	InvitationID uuid.UUID
 	ProjectID    uuid.UUID
 	Role         string
+}
+
+type LlmPriceOverride struct {
+	ID            uuid.UUID
+	ProjectID     uuid.UUID
+	Provider      string
+	Model         string
+	Operation     string
+	Kind          string
+	DiscountPct   *float64
+	Rates         []byte
+	EffectiveFrom pgtype.Date
+	Note          string
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type Membership struct {

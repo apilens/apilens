@@ -554,12 +554,17 @@
             "$ref": "#/components/schemas/LLMContentOut",
             "description": "The call's prompt messages and reply when an SDK captured them; hidden without ai.content.read (project admins, org owners and admins), and never read with a read key."
           },
+          "pricing_degraded": {
+            "description": "Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly.",
+            "type": "boolean"
+          },
           "request_id": {
             "description": "Id of the request whose serving made the call, for GET /api/v1/requests/{id}; empty when it was made outside a request or that request is not kept.",
             "type": "string"
           }
         },
         "required": [
+          "pricing_degraded",
           "call",
           "request_id",
           "content"
@@ -610,6 +615,10 @@
             "description": "Conversation the call belongs to; empty when not set.",
             "type": "string"
           },
+          "cost_approximate": {
+            "description": "The cost rests on the list price of the same model at its first-party provider: always for cost_source approximate, and for an override whose discount or empty buckets used such a price.",
+            "type": "boolean"
+          },
           "cost_nusd": {
             "description": "Cost in nano-USD (1e-9 USD); null when the price is unknown.",
             "format": "int64",
@@ -620,11 +629,13 @@
             ]
           },
           "cost_source": {
-            "description": "provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; unpriced: no price known.",
+            "description": "provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; override: the project's own price or discount (AI pricing settings); failed: a failed call that reported no usage, which costs nothing; unpriced: no price known.",
             "enum": [
               "provider",
               "catalog",
               "approximate",
+              "override",
+              "failed",
               "unpriced"
             ],
             "type": "string"
@@ -656,6 +667,10 @@
           },
           "method": {
             "description": "HTTP method of the endpoint whose request made the call; empty outside a request.",
+            "type": "string"
+          },
+          "missing_bucket": {
+            "description": "When unpriced_reason is no_rate: the bucket in use with no rate (input, output, cache_read, ..., or unit:\u003ckind\u003e), or tier:\u003cpricing tier\u003e/\u003cservice tier\u003e when the model has no price sheet for the call's tier; empty otherwise.",
             "type": "string"
           },
           "operation": {
@@ -739,6 +754,16 @@
             "format": "double",
             "type": "number"
           },
+          "unpriced_reason": {
+            "description": "Why cost_nusd is null: unknown_model (no list price and no override), no_rate (a bucket in use has no rate, named by missing_bucket) or no_usage (a successful call that reported no usage); empty when priced.",
+            "enum": [
+              "unknown_model",
+              "no_rate",
+              "no_usage",
+              ""
+            ],
+            "type": "string"
+          },
           "usage": {
             "$ref": "#/components/schemas/LlmUsage",
             "description": "Tokens by bucket; the buckets never overlap."
@@ -773,6 +798,9 @@
           "unit_kind",
           "cost_nusd",
           "cost_source",
+          "cost_approximate",
+          "unpriced_reason",
+          "missing_bucket",
           "status",
           "error_type",
           "finish_reason",
@@ -812,6 +840,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "pricing_degraded": {
+            "description": "Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly.",
+            "type": "boolean"
+          },
           "range": {
             "description": "Time range of the response: 1h, 6h, 24h or 7d (custom for from/to).",
             "type": "string"
@@ -829,6 +861,7 @@
           }
         },
         "required": [
+          "pricing_degraded",
           "range",
           "from",
           "to",
@@ -1185,6 +1218,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "pricing_degraded": {
+            "description": "Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly.",
+            "type": "boolean"
+          },
           "range": {
             "description": "Time range of the response: 1h, 6h, 24h or 7d (custom for from/to).",
             "type": "string"
@@ -1196,6 +1233,7 @@
           }
         },
         "required": [
+          "pricing_degraded",
           "range",
           "from",
           "to",
@@ -1279,6 +1317,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "pricing_degraded": {
+            "description": "Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly.",
+            "type": "boolean"
+          },
           "range": {
             "description": "Time range of the response: 1h, 6h, 24h or 7d (custom for from/to).",
             "type": "string"
@@ -1316,6 +1358,7 @@
           }
         },
         "required": [
+          "pricing_degraded",
           "range",
           "from",
           "to",
@@ -1367,6 +1410,10 @@
             "readOnly": true,
             "type": "string"
           },
+          "pricing_degraded": {
+            "description": "Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly.",
+            "type": "boolean"
+          },
           "session": {
             "$ref": "#/components/schemas/AiSessionRow",
             "description": "The session, as the sessions list shows it (not narrowed to a window)."
@@ -1395,6 +1442,7 @@
           }
         },
         "required": [
+          "pricing_degraded",
           "session",
           "turns",
           "tool_use",
@@ -1679,6 +1727,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "pricing_degraded": {
+            "description": "Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly.",
+            "type": "boolean"
+          },
           "range": {
             "description": "Time range of the response: 1h, 6h, 24h or 7d (custom for from/to).",
             "type": "string"
@@ -1703,6 +1755,7 @@
           }
         },
         "required": [
+          "pricing_degraded",
           "range",
           "from",
           "to",
@@ -1789,6 +1842,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "pricing_degraded": {
+            "description": "Some of the project's AI price overrides could not be read, so some spend may be at list price; try again shortly.",
+            "type": "boolean"
+          },
           "range": {
             "description": "Time range of the response: 1h, 6h, 24h or 7d (custom for from/to).",
             "type": "string"
@@ -1807,6 +1864,7 @@
           }
         },
         "required": [
+          "pricing_degraded",
           "range",
           "from",
           "to",
@@ -2070,7 +2128,11 @@
               "event_loop_p99_ms",
               "gc_pause_pct",
               "oom_kills",
-              "restarts"
+              "restarts",
+              "ai_spend_usd",
+              "ai_calls_per_request",
+              "ai_error_rate",
+              "ai_ttft_p95"
             ],
             "type": "string"
           },
@@ -2198,7 +2260,7 @@
             "$ref": "#/components/schemas/AlertFilters"
           },
           "metric": {
-            "description": "What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it.",
+            "description": "What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it. Over the app's LLM calls (the filters narrow them by the endpoint whose requests made them, the consumer and the group): AI spend in USD (priced as the dashboard prices it, project price overrides included; calls with no known price add nothing), the most LLM calls one request made (runaway agent loops), the AI error rate (failed calls / calls, 0 to 1) and the p95 time to first token of streamed calls in ms.",
             "enum": [
               "traffic",
               "errors",
@@ -2218,7 +2280,11 @@
               "event_loop_p99_ms",
               "gc_pause_pct",
               "oom_kills",
-              "restarts"
+              "restarts",
+              "ai_spend_usd",
+              "ai_calls_per_request",
+              "ai_error_rate",
+              "ai_ttft_p95"
             ],
             "type": "string"
           },
@@ -2243,7 +2309,7 @@
             "type": "integer"
           },
           "threshold": {
-            "description": "Not negative; at most 1 for the error rates, apdex and cpu_throttled_ratio, at most 100 for the percents (cpu_pct_of_limit, memory_pct_of_limit, gc_pause_pct).",
+            "description": "Not negative; at most 1 for the error rates (ai_error_rate too), apdex and cpu_throttled_ratio, at most 100 for the percents (cpu_pct_of_limit, memory_pct_of_limit, gc_pause_pct).",
             "format": "double",
             "type": "number"
           },
@@ -2276,6 +2342,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "pricing_degraded": {
+            "description": "ai_spend_usd only: a price override of the project could not be read and was skipped, so some calls are at list price.",
+            "type": "boolean"
+          },
           "since": {
             "description": "When the rule entered status.",
             "format": "date-time",
@@ -2291,6 +2361,11 @@
             ],
             "type": "string"
           },
+          "unpriced_calls": {
+            "description": "ai_spend_usd only: calls of the window left out of the spend because no price is known (0 for other metrics). When every call is unpriced the value is null (no data), not 0.",
+            "format": "int64",
+            "type": "integer"
+          },
           "value": {
             "description": "The metric over the latest window; null when the window had no data.",
             "format": "double",
@@ -2305,7 +2380,9 @@
           "since",
           "evaluated_at",
           "value",
-          "breached"
+          "breached",
+          "pricing_degraded",
+          "unpriced_calls"
         ],
         "type": "object"
       },
@@ -3936,6 +4013,53 @@
         ],
         "type": "object"
       },
+      "CatalogPrice": {
+        "additionalProperties": false,
+        "properties": {
+          "context_tiers": {
+            "description": "Context-length tiers with their own sheet (above_200k, ...).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "service_tiers": {
+            "description": "Other service tiers with their own sheet: batch, flex, priority.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "standard": {
+            "$ref": "#/components/schemas/PriceRates",
+            "description": "The standard price sheet, USD per million tokens (per unit for units)."
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "operation",
+          "standard",
+          "service_tiers",
+          "context_tiers"
+        ],
+        "type": "object"
+      },
       "ChangeRoleInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4512,6 +4636,10 @@
               "null"
             ]
           },
+          "pricing_degraded": {
+            "description": "With ai=true: some of the project's AI price overrides could not be read, so some AI spend may be at list price.",
+            "type": "boolean"
+          },
           "range": {
             "description": "Time range of the response: 1h, 6h, 24h or 7d.",
             "type": "string"
@@ -4545,7 +4673,8 @@
           "totals",
           "points",
           "total",
-          "consumers"
+          "consumers",
+          "pricing_degraded"
         ],
         "type": "object"
       },
@@ -4936,7 +5065,7 @@
             "$ref": "#/components/schemas/AlertFilters"
           },
           "metric": {
-            "description": "What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it.",
+            "description": "What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it. Over the app's LLM calls (the filters narrow them by the endpoint whose requests made them, the consumer and the group): AI spend in USD (priced as the dashboard prices it, project price overrides included; calls with no known price add nothing), the most LLM calls one request made (runaway agent loops), the AI error rate (failed calls / calls, 0 to 1) and the p95 time to first token of streamed calls in ms.",
             "enum": [
               "traffic",
               "errors",
@@ -4956,7 +5085,11 @@
               "event_loop_p99_ms",
               "gc_pause_pct",
               "oom_kills",
-              "restarts"
+              "restarts",
+              "ai_spend_usd",
+              "ai_calls_per_request",
+              "ai_error_rate",
+              "ai_ttft_p95"
             ],
             "type": "string"
           },
@@ -4981,7 +5114,7 @@
             "type": "integer"
           },
           "threshold": {
-            "description": "Not negative; at most 1 for the error rates, apdex and cpu_throttled_ratio, at most 100 for the percents (cpu_pct_of_limit, memory_pct_of_limit, gc_pause_pct).",
+            "description": "Not negative; at most 1 for the error rates (ai_error_rate too), apdex and cpu_throttled_ratio, at most 100 for the percents (cpu_pct_of_limit, memory_pct_of_limit, gc_pause_pct).",
             "format": "double",
             "type": "number"
           },
@@ -9937,6 +10070,10 @@
             "description": "Conversation the call belongs to; empty when not set.",
             "type": "string"
           },
+          "cost_approximate": {
+            "description": "The cost rests on the list price of the same model at its first-party provider: always for cost_source approximate, and for an override whose discount or empty buckets used such a price.",
+            "type": "boolean"
+          },
           "cost_nusd": {
             "description": "Cost in nano-USD (1e-9 USD); null when the price is unknown.",
             "format": "int64",
@@ -9947,11 +10084,13 @@
             ]
           },
           "cost_source": {
-            "description": "provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; unpriced: no price known.",
+            "description": "provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; override: the project's own price or discount (AI pricing settings); failed: a failed call that reported no usage, which costs nothing; unpriced: no price known.",
             "enum": [
               "provider",
               "catalog",
               "approximate",
+              "override",
+              "failed",
               "unpriced"
             ],
             "type": "string"
@@ -9967,6 +10106,10 @@
           },
           "finish_reason": {
             "description": "Why generation stopped (stop, end_turn, tool_calls, aborted, not_consumed, overflow, ...).",
+            "type": "string"
+          },
+          "missing_bucket": {
+            "description": "When unpriced_reason is no_rate: the bucket in use with no rate (input, output, cache_read, ..., or unit:\u003ckind\u003e), or tier:\u003cpricing tier\u003e/\u003cservice tier\u003e when the model has no price sheet for the call's tier; empty otherwise.",
             "type": "string"
           },
           "operation": {
@@ -10042,6 +10185,16 @@
             "format": "double",
             "type": "number"
           },
+          "unpriced_reason": {
+            "description": "Why cost_nusd is null: unknown_model (no list price and no override), no_rate (a bucket in use has no rate, named by missing_bucket) or no_usage (a successful call that reported no usage); empty when priced.",
+            "enum": [
+              "unknown_model",
+              "no_rate",
+              "no_usage",
+              ""
+            ],
+            "type": "string"
+          },
           "usage": {
             "$ref": "#/components/schemas/LlmUsage",
             "description": "Tokens by bucket; the buckets never overlap."
@@ -10068,6 +10221,9 @@
           "unit_kind",
           "cost_nusd",
           "cost_source",
+          "cost_approximate",
+          "unpriced_reason",
+          "missing_bucket",
           "status",
           "error_type",
           "finish_reason",
@@ -10172,6 +10328,157 @@
           "tool_call_id",
           "tool_calls",
           "truncated"
+        ],
+        "type": "object"
+      },
+      "LLMPriceOverride": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LLMPriceOverride.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discount_pct": {
+            "description": "Percent off the list price (0 to 100) of a discount; null for a price.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "effective_from": {
+            "description": "First UTC day (YYYY-MM-DD) it applies to; null means all history.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "discount: a percent off the list price; price: the project's own rates, which also price models the catalog does not know.",
+            "enum": [
+              "discount",
+              "price"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "description": "Model it applies to; empty means every model of the provider (discounts only).",
+            "type": "string"
+          },
+          "note": {
+            "description": "Why the override exists (a contract, a GPU cost estimate).",
+            "type": "string"
+          },
+          "operation": {
+            "description": "Operation it applies to (chat, embeddings, ...); empty means any.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Provider as the SDKs send it (openai, anthropic, selfhosted, ...).",
+            "type": "string"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/PriceRates",
+            "description": "The rates of a price; omitted for a discount."
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "model",
+          "operation",
+          "kind",
+          "discount_pct",
+          "effective_from",
+          "note",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "LLMPriceOverrideBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LLMPriceOverrideBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "discount_pct": {
+            "description": "Percent off the list price, more than 0 and at most 100 (100 is free). A discount leaves a model without a list price unpriced.",
+            "format": "double",
+            "type": "number"
+          },
+          "effective_from": {
+            "description": "First UTC day it applies to (YYYY-MM-DD); omitted means all history.",
+            "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2})?$",
+            "type": "string"
+          },
+          "kind": {
+            "description": "discount needs discount_pct; price needs a model and rates.",
+            "enum": [
+              "discount",
+              "price"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "description": "Model it applies to, matched case-insensitively against the model that answered and the one asked for; omitted means every model of the provider (discounts only).",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "operation": {
+            "description": "Operation it applies to (chat, embeddings, ...); omitted means any.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "provider": {
+            "description": "Provider as the SDKs send it; matched case-insensitively.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/PriceRates",
+            "description": "The rates of a price, with at least one bucket."
+          }
+        },
+        "required": [
+          "provider",
+          "kind"
         ],
         "type": "object"
       },
@@ -11962,6 +12269,155 @@
         },
         "type": "object"
       },
+      "PriceCatalogOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/PriceCatalogOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "generated": {
+            "description": "When the catalog was converted.",
+            "type": "string"
+          },
+          "matches": {
+            "description": "Models matching the search, across the limit.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "models": {
+            "description": "Matching models by provider and model, at most limit.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogPrice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "Where the catalog was converted from (LiteLLM's price map at a commit).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "generated",
+          "matches",
+          "models"
+        ],
+        "type": "object"
+      },
+      "PriceOverridesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/PriceOverridesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "overrides": {
+            "description": "The project's overrides by provider, model, operation and effective day.",
+            "items": {
+              "$ref": "#/components/schemas/LLMPriceOverride"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "overrides"
+        ],
+        "type": "object"
+      },
+      "PriceRates": {
+        "additionalProperties": false,
+        "properties": {
+          "audio_in": {
+            "description": "Audio input tokens; omitted bills as input.",
+            "format": "double",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "audio_out": {
+            "description": "Audio output tokens; omitted bills as output.",
+            "format": "double",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "cache_read": {
+            "description": "Input tokens read from the prompt cache; omitted bills as input.",
+            "format": "double",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "cache_write_1h": {
+            "description": "Input tokens written to a 1-hour cache; omitted bills as a 5-minute write.",
+            "format": "double",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "cache_write_5m": {
+            "description": "Input tokens written to a 5-minute cache; omitted bills as input.",
+            "format": "double",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "image_in": {
+            "description": "Image input tokens; omitted bills as input.",
+            "format": "double",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "input": {
+            "description": "Uncached input tokens.",
+            "format": "double",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "output": {
+            "description": "Output tokens, excluding reasoning.",
+            "format": "double",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "reasoning": {
+            "description": "Reasoning tokens; omitted bills as output.",
+            "format": "double",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "units": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "USD per unit by unit kind (image, second, web_search_call, ...), at most 10.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "PrivacyDefaults": {
         "additionalProperties": false,
         "properties": {
@@ -13586,6 +14042,10 @@
               "null"
             ]
           },
+          "pricing_degraded": {
+            "description": "Some of the project's AI price overrides could not be read, so some LLM call costs may be at list price.",
+            "type": "boolean"
+          },
           "request": {
             "$ref": "#/components/schemas/RequestDetail",
             "description": "The request record."
@@ -13613,6 +14073,7 @@
           "llm_calls",
           "llm_summary",
           "llm_truncated",
+          "pricing_degraded",
           "llm_unavailable"
         ],
         "type": "object"
@@ -27164,6 +27625,567 @@
           }
         ],
         "summary": "Check whether a project slug is free",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/ai/price-catalog": {
+      "get": {
+        "description": "The list prices LLM calls are priced with when no override applies (ADR 0011). Open to a session that can view the project or to the project's read key.",
+        "operationId": "search-llm-price-catalog",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Words the provider, model or operation must all contain (case-insensitive); empty lists every model.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Words the provider, model or operation must all contain (case-insensitive); empty lists every model.",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this provider's models.",
+            "explode": false,
+            "in": "query",
+            "name": "provider",
+            "schema": {
+              "description": "Only this provider's models.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 25,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceCatalogOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Search the AI price catalog",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/ai/price-overrides": {
+      "get": {
+        "description": "The project's own LLM prices: discounts off the list price and absolute per-bucket prices, each from a UTC day. Open to a session that can view the project or to the project's read key.",
+        "operationId": "list-llm-price-overrides",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceOverridesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "List the AI price overrides of a project",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "post": {
+        "description": "Adds a discount off the list price or the project's own per-bucket prices for a provider's model (custom and self-hosted models too). The same provider, model, operation and effective day twice answers 409, as does a project that already has 200; a body that breaks a rule answers 422. Needs a user session with manage_capture on the project (project admins, organization owners and admins); 403 for other members. Every read that prices LLM calls applies the change at once on this server and within 30 seconds on the others.",
+        "operationId": "create-llm-price-override",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LLMPriceOverrideBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMPriceOverride"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Add an AI price override",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/ai/price-overrides/{id}": {
+      "delete": {
+        "description": "Removes an override; calls price at the list price again. Needs a user session with manage_capture on the project (project admins, organization owners and admins); 403 for other members. Every read that prices LLM calls applies the change at once on this server and within 30 seconds on the others.",
+        "operationId": "delete-llm-price-override",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove an AI price override",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field of an override. Another override's provider, model, operation and effective day answers 409; a body that breaks a rule answers 422. Needs a user session with manage_capture on the project (project admins, organization owners and admins); 403 for other members. Every read that prices LLM calls applies the change at once on this server and within 30 seconds on the others.",
+        "operationId": "update-llm-price-override",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LLMPriceOverrideBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMPriceOverride"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Replace an AI price override",
         "tags": [
           "Projects"
         ]

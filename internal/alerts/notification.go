@@ -150,6 +150,11 @@ var metricLabels = map[Metric]string{
 	MetricGCPausePct:        "GC pause time",
 	MetricOOMKills:          "OOM kills",
 	MetricRestarts:          "Restarts",
+
+	MetricAISpendUSD:        "AI spend",
+	MetricAICallsPerRequest: "AI calls per request",
+	MetricAIErrorRate:       "AI error rate",
+	MetricAITTFTP95:         "AI time to first token p95",
 }
 
 // Label is the metric's display name.
@@ -176,9 +181,9 @@ func (c Condition) Symbol() string {
 }
 
 // FormatValue formats a value of metric m for people: error rates, CPU
-// throttling and the resource percents as a percentage, response times and
-// event-loop delay in ms, Apdex with two decimals, counts as integers. nil
-// is "no data".
+// throttling and the resource percents as a percentage, response times,
+// event-loop delay and time to first token in ms, AI spend in dollars,
+// Apdex with two decimals, counts as integers. nil is "no data".
 func FormatValue(m Metric, v *float64) string {
 	if v == nil {
 		return "no data"
@@ -189,8 +194,12 @@ func FormatValue(m Metric, v *float64) string {
 		return trimFloat(x*100, 2) + "%"
 	case m.IsPercent():
 		return trimFloat(x, 1) + "%"
-	case m == MetricP50, m == MetricP75, m == MetricP95, m == MetricEventLoopP99:
+	case m == MetricP50, m == MetricP75, m == MetricP95, m == MetricEventLoopP99, m == MetricAITTFTP95:
 		return trimFloat(x, 1) + " ms"
+	case m == MetricAISpendUSD:
+		return "$" + strconv.FormatFloat(x, 'f', 2, 64)
+	case m == MetricAICallsPerRequest:
+		return strconv.FormatFloat(x, 'f', 0, 64)
 	case m == MetricApdex:
 		return strconv.FormatFloat(x, 'f', 2, 64)
 	default:

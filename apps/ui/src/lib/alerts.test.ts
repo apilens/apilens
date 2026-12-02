@@ -15,8 +15,10 @@ import {
   incidentsRange,
   isCron,
   isHookUrl,
+  isAiMetric,
   isResourceMetric,
   METRICS,
+  metricGroup,
   newChannelDraft,
   newRuleDraft,
   openCount,
@@ -28,6 +30,7 @@ import {
   thresholdUnit,
   triggeredText,
   unnotifiedText,
+  withMetric,
 } from "./alerts";
 import type { AlertRule } from "./identity";
 
@@ -150,6 +153,38 @@ describe("metrics", () => {
     expect(checkRuleDraft({ ...base, metric: "memory_pct_of_limit", threshold: "120" }).ok).toBe(false);
     const p95 = checkRuleDraft({ ...base, metric: "p95", threshold: "800" });
     expect(p95.ok && p95.body.filters).toEqual({ consumer: "alice", endpoint: "GET /a" });
+  });
+
+  it("labels, formats and checks the AI metrics (P9.3), which keep their filters", () => {
+    const label = (v: string) => METRICS.find((m) => m.value === v)?.label;
+    expect(label("ai_spend_usd")).toBe("AI spend");
+    expect(label("ai_calls_per_request")).toBe("AI calls per request");
+    expect(label("ai_error_rate")).toBe("AI error rate");
+    expect(label("ai_ttft_p95")).toBe("AI time to first token p95");
+    expect(formatMetric("ai_spend_usd", 1234.5)).toBe("$1,234.50");
+    expect(formatMetric("ai_calls_per_request", 501)).toBe("501");
+    expect(formatMetric("ai_error_rate", 0.125)).toBe("12.5%");
+    expect(formatMetric("ai_ttft_p95", 1840)).toBe("1.84 s");
+    expect(thresholdUnit("ai_spend_usd")).toBe("USD");
+    expect(thresholdUnit("ai_calls_per_request")).toBe("calls");
+    expect(thresholdUnit("ai_error_rate")).toBe("%");
+    expect(thresholdUnit("ai_ttft_p95")).toBe("ms");
+    expect(isAiMetric("ai_spend_usd") && !isResourceMetric("ai_spend_usd")).toBe(true);
+    expect(isAiMetric("p95")).toBe(false);
+    expect(metricGroup("ai_error_rate")).toBe("AI calls");
+    expect(metricGroup("restarts")).toBe("Runtime resources");
+    expect(metricGroup("traffic")).toBe("Requests");
+    expect(conditionText("ai_spend_usd", "gt", 50)).toBe("> $50.00");
+
+    const base = { ...newRuleDraft("app1", "production"), name: "ai", endpoint: "POST /agent", consumer: "acme" };
+    const spend = checkRuleDraft({ ...withMetric(base, "ai_spend_usd", false) });
+    expect(spend.ok && spend.body.threshold).toBe(50);
+    expect(spend.ok && spend.body.filters).toEqual({ consumer: "acme", endpoint: "POST /agent" });
+    const rate = checkRuleDraft({ ...base, metric: "ai_error_rate", threshold: "5" });
+    expect(rate.ok && rate.body.threshold).toBe(0.05);
+    expect(checkRuleDraft({ ...base, metric: "ai_error_rate", threshold: "150" }).ok).toBe(false);
+    const loop = checkRuleDraft({ ...base, metric: "ai_calls_per_request", threshold: "100" });
+    expect(loop.ok && loop.body.threshold).toBe(100);
   });
 
   it("summarizes rules", () => {

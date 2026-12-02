@@ -23,34 +23,37 @@ import (
 const maxRequestLlmCalls = 600
 
 type LLMCallOut struct {
-	Timestamp      time.Time `json:"timestamp" doc:"When the call started."`
-	AppID          string    `json:"app_id" format:"uuid" doc:"The app that made the call."`
-	SpanID         string    `json:"span_id" doc:"The outbound HTTP span of the call in the trace; empty when none was recorded."`
-	ResponseID     string    `json:"response_id" doc:"The provider's response id (chatcmpl-..., msg_...); empty when none."`
-	Attribution    string    `json:"attribution" enum:"request,job,propagated,none" doc:"What the call is attributed to."`
-	Provider       string    `json:"provider" doc:"Provider the call went to: openai, anthropic, gemini, bedrock, azure, ..."`
-	RequestModel   string    `json:"request_model" doc:"Model the call asked for (an Azure deployment name for Azure)."`
-	ResponseModel  string    `json:"response_model" doc:"Model that answered, as the provider reported it; empty when it did not."`
-	Operation      string    `json:"operation" doc:"chat, responses, embeddings, image_generation, ..."`
-	ServiceTier    string    `json:"service_tier" doc:"batch, flex or priority; empty for the standard tier."`
-	PricingTier    string    `json:"pricing_tier" doc:"Context-length price tier, e.g. above_200k; empty for the base price."`
-	Usage          llmUsage  `json:"usage" doc:"Tokens by bucket; the buckets never overlap."`
-	Units          float64   `json:"units" doc:"Non-token billing units (images, searches, seconds); 0 when none."`
-	UnitKind       string    `json:"unit_kind" doc:"What units count: image, web_search_call, second, ...; empty when units is 0."`
-	CostNUSD       *uint64   `json:"cost_nusd" doc:"Cost in nano-USD (1e-9 USD); null when the price is unknown."`
-	CostSource     string    `json:"cost_source" enum:"provider,catalog,approximate,unpriced" doc:"provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; unpriced: no price known."`
-	Status         string    `json:"status" enum:"ok,error" doc:"Whether the call failed."`
-	ErrorType      string    `json:"error_type" doc:"The provider's error code (rate_limit_error, ...); empty on success."`
-	FinishReason   string    `json:"finish_reason" doc:"Why generation stopped (stop, end_turn, tool_calls, aborted, not_consumed, overflow, ...)."`
-	Attempt        uint16    `json:"attempt" doc:"Which HTTP attempt this was (1 for the first; retries count up)."`
-	Streaming      bool      `json:"streaming" doc:"The response was streamed."`
-	UsageEstimated bool      `json:"usage_estimated" doc:"The provider reported no usage; the tokens are estimated from the text."`
-	AfterResponse  bool      `json:"after_response" doc:"Made after the request's response was sent (a background task): in its cost, not its latency."`
-	DurationMs     float64   `json:"duration_ms" doc:"Call duration, in milliseconds."`
-	TTFTMs         *float64  `json:"ttft_ms" doc:"Time to first token of a streamed call, in milliseconds; null when not streamed."`
-	ToolCalls      []string  `json:"tool_calls" nullable:"false" doc:"Names of the tools the model called."`
-	AgentName      string    `json:"agent_name" doc:"Agent that made the call; empty when not set."`
-	ConversationID string    `json:"conversation_id" doc:"Conversation the call belongs to; empty when not set."`
+	Timestamp       time.Time `json:"timestamp" doc:"When the call started."`
+	AppID           string    `json:"app_id" format:"uuid" doc:"The app that made the call."`
+	SpanID          string    `json:"span_id" doc:"The outbound HTTP span of the call in the trace; empty when none was recorded."`
+	ResponseID      string    `json:"response_id" doc:"The provider's response id (chatcmpl-..., msg_...); empty when none."`
+	Attribution     string    `json:"attribution" enum:"request,job,propagated,none" doc:"What the call is attributed to."`
+	Provider        string    `json:"provider" doc:"Provider the call went to: openai, anthropic, gemini, bedrock, azure, ..."`
+	RequestModel    string    `json:"request_model" doc:"Model the call asked for (an Azure deployment name for Azure)."`
+	ResponseModel   string    `json:"response_model" doc:"Model that answered, as the provider reported it; empty when it did not."`
+	Operation       string    `json:"operation" doc:"chat, responses, embeddings, image_generation, ..."`
+	ServiceTier     string    `json:"service_tier" doc:"batch, flex or priority; empty for the standard tier."`
+	PricingTier     string    `json:"pricing_tier" doc:"Context-length price tier, e.g. above_200k; empty for the base price."`
+	Usage           llmUsage  `json:"usage" doc:"Tokens by bucket; the buckets never overlap."`
+	Units           float64   `json:"units" doc:"Non-token billing units (images, searches, seconds); 0 when none."`
+	UnitKind        string    `json:"unit_kind" doc:"What units count: image, web_search_call, second, ...; empty when units is 0."`
+	CostNUSD        *uint64   `json:"cost_nusd" doc:"Cost in nano-USD (1e-9 USD); null when the price is unknown."`
+	CostSource      string    `json:"cost_source" enum:"provider,catalog,approximate,override,failed,unpriced" doc:"provider: what a gateway reported; catalog: the model's list price; approximate: the list price of the same model at its first-party provider; override: the project's own price or discount (AI pricing settings); failed: a failed call that reported no usage, which costs nothing; unpriced: no price known."`
+	CostApproximate bool      `json:"cost_approximate" doc:"The cost rests on the list price of the same model at its first-party provider: always for cost_source approximate, and for an override whose discount or empty buckets used such a price."`
+	UnpricedReason  string    `json:"unpriced_reason" enum:"unknown_model,no_rate,no_usage," doc:"Why cost_nusd is null: unknown_model (no list price and no override), no_rate (a bucket in use has no rate, named by missing_bucket) or no_usage (a successful call that reported no usage); empty when priced."`
+	MissingBucket   string    `json:"missing_bucket" doc:"When unpriced_reason is no_rate: the bucket in use with no rate (input, output, cache_read, ..., or unit:<kind>), or tier:<pricing tier>/<service tier> when the model has no price sheet for the call's tier; empty otherwise."`
+	Status          string    `json:"status" enum:"ok,error" doc:"Whether the call failed."`
+	ErrorType       string    `json:"error_type" doc:"The provider's error code (rate_limit_error, ...); empty on success."`
+	FinishReason    string    `json:"finish_reason" doc:"Why generation stopped (stop, end_turn, tool_calls, aborted, not_consumed, overflow, ...)."`
+	Attempt         uint16    `json:"attempt" doc:"Which HTTP attempt this was (1 for the first; retries count up)."`
+	Streaming       bool      `json:"streaming" doc:"The response was streamed."`
+	UsageEstimated  bool      `json:"usage_estimated" doc:"The provider reported no usage; the tokens are estimated from the text."`
+	AfterResponse   bool      `json:"after_response" doc:"Made after the request's response was sent (a background task): in its cost, not its latency."`
+	DurationMs      float64   `json:"duration_ms" doc:"Call duration, in milliseconds."`
+	TTFTMs          *float64  `json:"ttft_ms" doc:"Time to first token of a streamed call, in milliseconds; null when not streamed."`
+	ToolCalls       []string  `json:"tool_calls" nullable:"false" doc:"Names of the tools the model called."`
+	AgentName       string    `json:"agent_name" doc:"Agent that made the call; empty when not set."`
+	ConversationID  string    `json:"conversation_id" doc:"Conversation the call belongs to; empty when not set."`
 }
 
 type llmUsage struct {
@@ -104,9 +107,15 @@ const afterResponseWindow = time.Hour
 
 // requestLlmCalls reads the LLM calls a request made, priced, oldest first,
 // each provider response once (a call reported twice is stored twice across
-// ingest replicas). truncated is true when there were more than the limit.
-func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llmScope) (calls []LLMCallOut, truncated bool, err error) {
+// ingest replicas). truncated is true when there were more than the limit;
+// degraded is whether the pricer that priced them could not read every
+// price override.
+func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llmScope) (calls []LLMCallOut, truncated, degraded bool, err error) {
 	calls = []LLMCallOut{}
+	pr, err := s.llmPricer(ctx, project)
+	if err != nil {
+		return nil, false, false, err
+	}
 	end := sc.At.Add(time.Duration(sc.ResponseTimeMs*float64(time.Millisecond)) + llmClockSlack)
 	rows, err := s.ch.Query(ctx, `
 		SELECT `+llmCallColumns+`
@@ -117,15 +126,14 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llm
 		project, sc.AppID, sc.TraceID, sc.Method, sc.Path, sc.At.Add(-llmClockSlack), end, end.Add(afterResponseWindow),
 		maxRequestLlmCalls+1)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	defer func() { _ = rows.Close() }()
-	cat := priceCatalog()
 	seen := map[string]bool{}
 	for rows.Next() {
-		c, err := scanLlmCall(rows, cat)
+		c, err := scanLlmCall(rows, pr)
 		if err != nil {
-			return nil, false, err
+			return nil, false, false, err
 		}
 		if c.ResponseID != "" {
 			if seen[c.ResponseID] {
@@ -136,12 +144,12 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llm
 		calls = append(calls, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	if len(calls) > maxRequestLlmCalls {
-		return calls[:maxRequestLlmCalls], true, nil
+		return calls[:maxRequestLlmCalls], true, pr.Degraded, nil
 	}
-	return calls, false, nil
+	return calls, false, pr.Degraded, nil
 }
 
 // llmCallColumns are the columns scanLlmCall reads, in its order; a read
@@ -153,7 +161,7 @@ const llmCallColumns = `timestamp, app_id, span_id, response_id, attribution, pr
 	streaming, usage_estimated, after_response, duration_ms, ttft_ms, tool_calls, agent_name, conversation_id`
 
 // scanLlmCall reads one row of llmCallColumns (then extra) and prices it.
-func scanLlmCall(rows driver.Rows, cat *llmprice.Catalog, extra ...any) (LLMCallOut, error) {
+func scanLlmCall(rows driver.Rows, pr *llmprice.Pricer, extra ...any) (LLMCallOut, error) {
 	var (
 		c                               LLMCallOut
 		app                             uuid.UUID
@@ -174,7 +182,7 @@ func scanLlmCall(rows driver.Rows, cat *llmprice.Catalog, extra ...any) (LLMCall
 	if c.ToolCalls == nil {
 		c.ToolCalls = []string{}
 	}
-	c.CostNUSD, c.CostSource = priceCall(cat, c, providerCost)
+	applyPrice(&c, pr, providerCost)
 	return c, nil
 }
 
@@ -193,43 +201,41 @@ func priceCatalog() *llmprice.Catalog {
 	return cat
 }
 
-// priceCall is a call's cost: what a gateway reported, else the catalog's
-// price for its model, else unknown (nil, never 0).
-func priceCall(cat *llmprice.Catalog, c LLMCallOut, providerCost *uint64) (*uint64, string) {
+// applyPrice prices a call: what a gateway reported, else the project's
+// override in effect at the call's time, else the catalog's price for its
+// model, else unknown (nil, never 0), with why. Every read that prices calls
+// goes through here or llmPriceGroup.spend, so every surface agrees.
+func applyPrice(c *LLMCallOut, pr *llmprice.Pricer, providerCost *uint64) {
+	c.CostNUSD, c.CostApproximate, c.UnpricedReason, c.MissingBucket = nil, false, "", ""
 	if providerCost != nil {
 		v := *providerCost
-		return &v, "provider"
-	}
-	if cat == nil {
-		return nil, "unpriced"
-	}
-	model := c.ResponseModel
-	if model == "" {
-		model = c.RequestModel
-	}
-	match, ok := cat.Lookup(c.Provider, model, c.Operation)
-	if (!ok || !match.Exact) && c.ResponseModel != "" && c.RequestModel != "" {
-		// A dated snapshot the catalog lacks is priced by the alias the app asked for when that is exact.
-		if alias, aliasOK := cat.Lookup(c.Provider, c.RequestModel, c.Operation); aliasOK && (!ok || alias.Exact) {
-			match, ok = alias, true
-		}
-	}
-	if !ok {
-		return nil, "unpriced"
+		c.CostNUSD, c.CostSource = &v, "provider"
+		return
 	}
 	u := c.Usage
-	nusd, priced := match.Model.Cost(llmprice.Usage{
-		Input: u.Input, CacheRead: u.CacheRead, CacheWrite5m: u.CacheWrite5m, CacheWrite1h: u.CacheWrite1h,
-		Output: u.Output, Reasoning: u.Reasoning, AudioIn: u.AudioIn, AudioOut: u.AudioOut, ImageIn: u.ImageIn,
-		Units: c.Units, UnitKind: c.UnitKind,
-	}, c.PricingTier, c.ServiceTier)
-	if !priced {
-		return nil, "unpriced"
+	q := pr.Quote(llmprice.Call{
+		Provider: c.Provider, RequestModel: c.RequestModel, ResponseModel: c.ResponseModel, Operation: c.Operation,
+		PricingTier: c.PricingTier, ServiceTier: c.ServiceTier, At: c.Timestamp,
+		Failed: c.Status == "error" && llmprice.ProviderAnswered(c.ErrorType),
+		Usage: llmprice.Usage{
+			Input: u.Input, CacheRead: u.CacheRead, CacheWrite5m: u.CacheWrite5m, CacheWrite1h: u.CacheWrite1h,
+			Output: u.Output, Reasoning: u.Reasoning, AudioIn: u.AudioIn, AudioOut: u.AudioOut, ImageIn: u.ImageIn,
+			Units: c.Units, UnitKind: c.UnitKind,
+		},
+	})
+	c.CostSource = string(q.Source)
+	if !q.OK {
+		c.UnpricedReason, c.MissingBucket = string(q.Reason), q.Missing
+		return
 	}
-	if !match.Exact {
-		return &nusd, "approximate"
-	}
-	return &nusd, "catalog"
+	nusd := q.NUSD
+	c.CostNUSD, c.CostApproximate = &nusd, q.Approximate
+}
+
+// priceCall is applyPrice's cost and source.
+func priceCall(pr *llmprice.Pricer, c LLMCallOut, providerCost *uint64) (*uint64, string) {
+	applyPrice(&c, pr, providerCost)
+	return c.CostNUSD, c.CostSource
 }
 
 // summarizeLlmCalls adds the calls up. AI time is the union of the calls'

@@ -137,6 +137,12 @@ const (
 	// its grace period (org-scoped: the project is gone; its own events keep
 	// project_id and the target label).
 	ProjectPurged Kind = "project.purged"
+	// LLMPriceOverrideCreated, LLMPriceOverrideUpdated,
+	// LLMPriceOverrideDeleted: a project's AI price override (Project
+	// settings, AI pricing) is added, changed or removed.
+	LLMPriceOverrideCreated Kind = "llm_price_override.created"
+	LLMPriceOverrideUpdated Kind = "llm_price_override.updated"
+	LLMPriceOverrideDeleted Kind = "llm_price_override.deleted"
 )
 
 var kinds = []Kind{
@@ -157,6 +163,7 @@ var kinds = []Kind{
 	ProjectDeleted, ProjectRestored,
 	ProjectSlugChanged,
 	ProjectPurged,
+	LLMPriceOverrideCreated, LLMPriceOverrideUpdated, LLMPriceOverrideDeleted,
 }
 
 // Kinds returns every known event kind, in catalogue order.

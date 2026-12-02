@@ -10,6 +10,7 @@ describe("PROJECT_SECTIONS", () => {
       "Data: Capture",
       "Data: Privacy",
       "Data: Retention",
+      "Data: AI pricing",
       "Data: Ingest health",
       "Data: Usage",
       "Alerting: Alert channels",

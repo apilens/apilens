@@ -43,18 +43,37 @@ type llmPriceGroup struct {
 	ProviderCostNUSD                                                           uint64
 }
 
-// spend prices the group: what a gateway reported for gateway-costed
-// calls, else the catalog's price, else unpriced.
-func (g llmPriceGroup) spend(cat *llmprice.Catalog) AISpend {
+// spend prices the group made at (its price period's start), failed of
+// its calls having failed with an answer from the provider: what a gateway reported for gateway-costed
+// calls, else the project's override or the catalog's price, else unpriced.
+// A group that reported no usage at all is unpriced for its successful
+// calls (never $0.00); its failed calls cost nothing.
+func (g llmPriceGroup) spend(pr *llmprice.Pricer, at time.Time, failed uint64) AISpend {
 	out := AISpend{Calls: g.Calls, InputTokens: g.Usage.in(), OutputTokens: g.Usage.out()}
 	if g.CostSource == "provider" {
 		out.CostNUSD = g.ProviderCostNUSD
 		return out
 	}
-	cost, _ := priceCall(cat, LLMCallOut{Provider: g.Provider, ResponseModel: g.Model, Operation: g.Operation,
+	// The group sums its calls' tokens, so a failed call cannot be told from
+	// a successful one inside it. Priced as one: a group whose calls all
+	// failed is failed (with no usage it costs $0); any other group is priced
+	// on its summed usage, its failed calls included, as the provider bills
+	// any tokens a failed call used. A group with no usage at all leaves its
+	// successful calls unpriced and its failed ones at $0. Known limit: in a
+	// group that also has usage, a successful call that reported none adds
+	// $0 rather than counting as unpriced (only the raw calls can tell).
+	// Copies of one call stored twice are summed twice, as in every rollup.
+	status := "ok"
+	if failed >= g.Calls {
+		status = "error"
+	}
+	cost, _ := priceCall(pr, LLMCallOut{Timestamp: at, Provider: g.Provider, ResponseModel: g.Model, Operation: g.Operation, Status: status,
 		PricingTier: g.PricingTier, ServiceTier: g.ServiceTier, Usage: g.Usage, Units: g.Units, UnitKind: g.UnitKind}, nil)
 	if cost == nil {
 		out.UnpricedCalls = g.Calls
+		if g.Usage.in()+g.Usage.out() == 0 && g.Units == 0 {
+			out.UnpricedCalls = g.Calls - min(failed, g.Calls)
+		}
 		return out
 	}
 	out.CostNUSD = *cost
@@ -89,13 +108,13 @@ func priceGroupDest(g *llmPriceGroup) []any {
 // the calls made on that route; a group filter keeps the consumers its
 // requests put in that group (a background task's calls carry the consumer
 // but not its group). A request status filter does not apply to calls.
-func (s *Service) consumersAISpend(ctx context.Context, project uuid.UUID, w window, in *consumersInput, ids []string) (map[string]AISpend, AISpend, error) {
+func (s *Service) consumersAISpend(ctx context.Context, project uuid.UUID, w window, in *consumersInput, ids []string) (map[string]AISpend, AISpend, bool, error) {
 	byConsumer := map[string]AISpend{}
 	var total AISpend
 	where, args := tenantFilter(project, in.Env)
 	where, args, err := withApp(where, args, in.App)
 	if err != nil {
-		return nil, total, err
+		return nil, total, false, err
 	}
 	raw := w.bucket < time.Hour || in.Method != "" || in.Path != "" || in.Group != "" || in.GroupContains != "" || in.PathContains != ""
 	table, ts := "api_llm_consumer_1h", "bucket"
@@ -134,7 +153,11 @@ func (s *Service) consumersAISpend(ctx context.Context, project uuid.UUID, w win
 	if len(ids) > 0 {
 		listed, args = "if(consumer_id IN ?, consumer_id, '')", append([]any{ids}, args...)
 	}
-	err = s.llmSpendBy(ctx, table, raw, []string{listed}, strings.Join(clauses, " AND "), args, func(d []string, sp AISpend, _ uint64) {
+	pr, err := s.llmPricer(ctx, project)
+	if err != nil {
+		return nil, total, false, err
+	}
+	err = s.llmSpendBy(ctx, pr, table, raw, []string{listed}, strings.Join(clauses, " AND "), args, func(d []string, sp AISpend, _ uint64) {
 		total.add(sp)
 		if d[0] != "" {
 			cur := byConsumer[d[0]]
@@ -142,51 +165,65 @@ func (s *Service) consumersAISpend(ctx context.Context, project uuid.UUID, w win
 			byConsumer[d[0]] = cur
 		}
 	})
-	return byConsumer, total, err
+	return byConsumer, total, pr.Degraded, err
 }
 
 // llmSpendBy sums the calls of table matching where by the dims expressions
-// and their price group, prices each group and hands it to fn with its dims
-// and failed calls. raw reads api_llm_calls; otherwise a rollup. args are the
-// dims' arguments, then where's. table and dims are fixed SQL, never input.
-// Every row counts towards a sum, so a read past the row cap fails rather
-// than being cut short (queryCtx's "break" would drop spend silently).
-func (s *Service) llmSpendBy(ctx context.Context, table string, raw bool, dims []string, where string, args []any, fn func(dims []string, sp AISpend, failed uint64)) error {
-	sums, key, failed := llmRollSums, llmGroupKey, "sum(errors)"
+// and their price group, prices each group with pr and hands it to fn with
+// its dims and failed calls. raw reads api_llm_calls (or a subquery of its
+// columns); otherwise a rollup. args are the dims' arguments, then where's.
+// table and dims are fixed SQL, never input. When pr has overrides that
+// start on a given day, each group is also split by price period, so calls
+// before and after the day are priced apart. Every row counts towards a
+// sum, so a read past the row cap fails rather than being cut short
+// (queryCtx's "break" would drop spend silently).
+func (s *Service) llmSpendBy(ctx context.Context, pr *llmprice.Pricer, table string, raw bool, dims []string, where string, args []any, fn func(dims []string, sp AISpend, failed uint64)) error {
+	// answered counts the failed calls the provider answered with an error
+	// (llmprice.ProviderAnswered), which cost $0 without usage; a client-side
+	// failure may still have been billed. The rollups keep no error type, so
+	// there every failed call counts as answered (a known limit).
+	sums, key, failed, answered, ts := llmRollSums, llmGroupKey, "sum(errors)", "sum(errors)", "bucket"
 	if raw {
-		sums, key, failed = llmRawSums, strings.Replace(llmGroupKey, "cost_source", llmRawCostSource, 1), "countIf(status = 'error')"
+		sums, key, failed, ts = llmRawSums, strings.Replace(llmGroupKey, "cost_source", llmRawCostSource, 1), "countIf(status = 'error')", "timestamp"
+		answered = "countIf(status = 'error' AND " + llmprice.ProviderAnsweredSQL("error_type") + ")"
 	}
 	sel, by := make([]string, len(dims)), make([]string, len(dims))
 	for i, d := range dims {
 		sel[i], by[i] = fmt.Sprintf("%s AS d%d", d, i), fmt.Sprintf("d%d", i)
+	}
+	segment, bounds := priceSegment(pr, ts)
+	period, groupPeriod := "toUInt32(0) AS price_period", ""
+	if segment != "" {
+		period, groupPeriod = segment+" AS price_period", ", price_period"
 	}
 	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
 		"max_execution_time":   15,
 		"max_result_rows":      100_000,
 		"result_overflow_mode": "throw",
 	}))
-	rows, err := s.ch.Query(ctx, fmt.Sprintf(`SELECT %s, %s, %s, %s FROM %s WHERE %s GROUP BY %s, %s`,
-		strings.Join(sel, ", "), key, sums, failed, table, where, strings.Join(by, ", "), llmGroupKey), args...)
+	rows, err := s.ch.Query(ctx, fmt.Sprintf(`SELECT %s, %s, %s, %s, %s, %s FROM %s WHERE %s GROUP BY %s, %s%s`,
+		strings.Join(sel, ", "), key, sums, failed, answered, period, table, where, strings.Join(by, ", "), llmGroupKey, groupPeriod), args...)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
-	cat := priceCatalog()
 	vals := make([]string, len(dims))
 	for rows.Next() {
 		var (
-			g llmPriceGroup
-			n uint64
+			g   llmPriceGroup
+			n   uint64
+			seg uint32
 		)
-		dest := make([]any, 0, len(dims)+20)
+		dest := make([]any, 0, len(dims)+21)
 		for i := range vals {
 			dest = append(dest, &vals[i])
 		}
-		dest = append(append(dest, priceGroupDest(&g)...), &n)
+		var answeredN uint64
+		dest = append(append(dest, priceGroupDest(&g)...), &n, &answeredN, &seg)
 		if err := rows.Scan(dest...); err != nil {
 			return err
 		}
-		fn(append([]string(nil), vals...), g.spend(cat), n)
+		fn(append([]string(nil), vals...), g.spend(pr, segmentStart(bounds, seg), answeredN), n)
 	}
 	return rows.Err()
 }

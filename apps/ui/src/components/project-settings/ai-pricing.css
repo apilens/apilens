@@ -1,0 +1,63 @@
+/* Project settings → AI pricing (P9.1). Tokens from tokens.css only; cards reuse .os-* (org
+   settings), fields .ob-* (onboarding), the empty line .cps-empty (Capture). */
+.ap-lede { margin: var(--space-2) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.ap-help { margin: var(--space-2) 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+
+/* The list of the project's prices. */
+.ap-rows { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.ap-row { display: flex; align-items: flex-start; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.ap-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.ap-row.is-editing { margin: 0 calc(-1 * var(--space-3)); padding-inline: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
+.ap-row__main { flex: 1; min-width: 0; }
+.ap-row__scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
+.ap-row__scope code { font: 500 13px/20px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.ap-row__price { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); }
+.ap-row__meta { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.ap-kind { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--space-2); border-radius: var(--radius-pill); font: 500 11px/1 var(--font-sans); background: var(--surface-2); color: var(--ink-muted); }
+.ap-kind--price { background: var(--accent-soft); color: var(--accent-ink); }
+.ap-actions, .ap-confirm { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
+.ap-confirm { font: 400 13px/20px var(--font-sans); color: var(--ink); }
+
+/* The add and change form. */
+.ap-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--space-4); }
+.ap-grid .ob-f:nth-child(-n + 2) { margin-top: var(--space-4); }
+.ap-form .ob-in select { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+.ap-form .ob-in input[type="date"] { color-scheme: light dark; }
+.ap-kinds { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); margin: var(--space-6) 0 0; padding: 0; border: 0; }
+.ap-kinds legend { grid-column: 1 / -1; padding: 0; }
+.ap-choice { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); cursor: pointer; }
+.ap-choice:hover { border-color: var(--ink-muted); }
+.ap-choice.is-on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ap-choice input { margin: 3px 0 0; accent-color: var(--accent); }
+.ap-choice strong { display: block; font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.ap-choice small { display: block; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.ap-pct { max-width: 220px; }
+.ap-unit { flex: none; font: 400 13px/1 var(--font-sans); color: var(--ink-muted); }
+.ap-rates { margin: var(--space-6) 0 0; padding: 0; border: 0; }
+.ap-rates legend, .ap-kinds legend { display: flex; width: 100%; padding: 0; }
+.ap-rates legend small { margin-left: auto; }
+.ap-rates__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: var(--space-3) var(--space-4); margin-top: var(--space-3); }
+.ap-rate label { display: flex; flex-direction: column; margin-bottom: 6px; font: 500 12px/16px var(--font-sans); color: var(--ink); }
+.ap-rate label small { font: 400 11px/16px var(--font-sans); color: var(--ink-muted); }
+.ap-rate .ob-in { height: 38px; padding: 0 10px; font-size: 14px; }
+.ap-rate .ob-in input { font-variant-numeric: tabular-nums; }
+.ap-rate .ob-err { margin-top: 4px; font-size: 12px; }
+
+/* The catalog search. */
+.ap-search { display: flex; gap: var(--space-3); align-items: center; margin-top: var(--space-4); }
+.ap-search .ob-in { flex: 1; height: 38px; font-size: 14px; }
+.ap-table-wrap { margin-top: var(--space-4); overflow-x: auto; }
+.ap-table { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.ap-table th { padding: 6px var(--space-2); border-bottom: 1px solid var(--border); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); text-align: left; white-space: nowrap; }
+.ap-table td { padding: var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; }
+.ap-table tr:last-child td { border-bottom: 0; }
+.ap-table code { font: 400 13px/20px var(--font-mono); overflow-wrap: anywhere; }
+.ap-table .ap-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ap-sub { display: block; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+
+@media (max-width: 860px) {
+  .ap-row { flex-wrap: wrap; }
+  .ap-grid, .ap-kinds { grid-template-columns: minmax(0, 1fr); }
+  .ap-grid .ob-f:nth-child(2) { margin-top: 0; }
+  .ap-rates__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -92,17 +92,18 @@ type consumersPoint struct {
 
 type consumersOutput struct {
 	Body struct {
-		Range         string           `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d."`
-		From          time.Time        `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
-		To            time.Time        `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
-		BucketSeconds int              `json:"bucket_seconds" doc:"Width of each series bucket, in seconds."`
-		Summary       ConsumerCounts   `json:"summary" doc:"Unique consumers of the whole range; new means first seen within the range."`
-		Totals        StatusSplit      `json:"totals" doc:"Requests of identified consumers in the range by outcome (group applied, search not)."`
-		Points        []consumersPoint `json:"points" doc:"Unique consumers per bucket, zero-filled; new means first seen within that bucket."`
-		Total         uint64           `json:"total" doc:"Consumers matching group and search in the range, across all pages."`
-		Consumers     []consumerRow    `json:"consumers" doc:"One page of consumers (limit, offset), in sort order."`
-		AITotals      *AISpend         `json:"ai_totals,omitempty" doc:"With ai=true, what every identified consumer's LLM calls cost under the filters ai describes, on every page; absent when there were none. It includes consumers with no listed requests (their requests sampled out, or only background calls). A consumer's share is its ai.cost_nusd over this."`
-		AIUnavailable bool             `json:"ai_unavailable,omitempty" doc:"True when the AI spend could not be read; the rest of the page is complete."`
+		Range           string           `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d."`
+		From            time.Time        `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
+		To              time.Time        `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
+		BucketSeconds   int              `json:"bucket_seconds" doc:"Width of each series bucket, in seconds."`
+		Summary         ConsumerCounts   `json:"summary" doc:"Unique consumers of the whole range; new means first seen within the range."`
+		Totals          StatusSplit      `json:"totals" doc:"Requests of identified consumers in the range by outcome (group applied, search not)."`
+		Points          []consumersPoint `json:"points" doc:"Unique consumers per bucket, zero-filled; new means first seen within that bucket."`
+		Total           uint64           `json:"total" doc:"Consumers matching group and search in the range, across all pages."`
+		Consumers       []consumerRow    `json:"consumers" doc:"One page of consumers (limit, offset), in sort order."`
+		PricingDegraded bool             `json:"pricing_degraded" doc:"With ai=true: some of the project's AI price overrides could not be read, so some AI spend may be at list price."`
+		AITotals        *AISpend         `json:"ai_totals,omitempty" doc:"With ai=true, what every identified consumer's LLM calls cost under the filters ai describes, on every page; absent when there were none. It includes consumers with no listed requests (their requests sampled out, or only background calls). A consumer's share is its ai.cost_nusd over this."`
+		AIUnavailable   bool             `json:"ai_unavailable,omitempty" doc:"True when the AI spend could not be read; the rest of the page is complete."`
 	}
 }
 
@@ -312,13 +313,14 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 	for i, c := range b.Consumers {
 		listed[i] = c.ConsumerID
 	}
-	spend, total, spendErr := s.consumersAISpend(qctx, p.ProjectID, w, in, listed)
+	spend, total, degraded, spendErr := s.consumersAISpend(qctx, p.ProjectID, w, in, listed)
 	switch {
 	case spendErr != nil:
 		slog.Warn("consumers AI spend unavailable", "project_id", p.ProjectID, "range", w.name, "error", spendErr)
 		b.AIUnavailable = true
 	case total.Calls > 0:
 		b.AITotals = &total
+		b.PricingDegraded = degraded // from the pricer that priced this spend
 		for i := range b.Consumers {
 			if sp, ok := spend[b.Consumers[i].ConsumerID]; ok {
 				b.Consumers[i].AI = &sp

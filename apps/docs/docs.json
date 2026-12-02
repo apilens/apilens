@@ -72,6 +72,25 @@
             ]
           },
           {
+            "group": "AI observability",
+            "pages": [
+              "ai/overview",
+              "ai/pricing",
+              "ai/privacy",
+              {
+                "group": "Providers",
+                "pages": [
+                  "ai/providers/openai",
+                  "ai/providers/anthropic",
+                  "ai/providers/gemini",
+                  "ai/providers/bedrock",
+                  "ai/providers/azure-openai",
+                  "ai/providers/gateways"
+                ]
+              }
+            ]
+          },
+          {
             "group": "AI Frameworks",
             "pages": [
               "ai-frameworks/overview",

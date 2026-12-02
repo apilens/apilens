@@ -8,6 +8,7 @@ import { formatTokens, spendCell } from "@/lib/llm-calls";
 import { endpointHref, formatLatency, scopeText } from "@/lib/traffic";
 import { ErrorState } from "../states";
 import { LiveNumber } from "../traffic/live";
+import { SetPriceLink, SetPriceList } from "./set-price";
 
 /**
  * The AI view's overview (ADR 0011, P5): what the range's LLM calls cost, their tokens, errors
@@ -39,6 +40,7 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
           <Stat label="First token p95" value={latency(overview.ttft_p95_ms)} aside={overview.ttft_p95_ms === null ? "no streamed calls" : "streamed calls"} />
         </dl>
         {note ? <p className="ai-note">{note}</p> : null}
+        {note ? <SetPriceList project={project} models={overview.unpriced} /> : null}
         {pending ? <p className="ai-note">{pending}</p> : null}
       </section>
 
@@ -55,7 +57,7 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
             <td className="tr-num">{formatTokens(m.input_tokens)}</td>
             <td className="tr-num">{formatTokens(m.output_tokens)}</td>
             <td className={`tr-num${m.errors ? " tr-5xx" : " tr-muted"}`}>{formatCount(m.errors)}</td>
-            <Spend spend={m} total={t} />
+            <Spend spend={m} total={t} setPrice={m.unpriced_calls > 0 ? <SetPriceLink project={project} provider={m.provider} model={m.model} /> : null} />
           </tr>
         ))}
       </Table>
@@ -156,14 +158,15 @@ function Table({ title, meta, head, empty, children }: { title: string; meta: st
   );
 }
 
-/** A row's spend: the cost, its share of the range's, and calls with no known price beside it. */
-function Spend({ spend, total }: { spend: AiSpend; total: AiSpend }) {
+/** A row's spend: the cost, its share of the range's, and calls with no known price beside it (with "Set price" on a model's row). */
+function Spend({ spend, total, setPrice }: { spend: AiSpend; total: AiSpend; setPrice?: ReactNode }) {
   const cell = spendCell(spend, total);
   return (
     <td className="tr-num" title={cell.title}>
       {cell.text}
       {cell.share ? <span className="ai-share"> ({cell.share})</span> : null}
       {cell.unpriced ? <span className="ai-unpriced">{cell.unpriced}</span> : null}
+      {setPrice}
     </td>
   );
 }

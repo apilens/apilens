@@ -36,6 +36,7 @@ type Querier interface {
 	// restart, oom and suspected_oom events, with the workers of one container
 	// ended by the same heartbeat (same container_id and at) counted once.
 	CountAppInstanceRestarts(ctx context.Context, arg CountAppInstanceRestartsParams) (int64, error)
+	CountLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// Owners whose account is not deleted: a deleted owner cannot act for the
 	// organization, so it does not count towards the last-owner rule.
 	CountOrgOwners(ctx context.Context, orgID uuid.UUID) (int64, error)
@@ -69,6 +70,7 @@ type Querier interface {
 	// Project roles carried by invitations (#779). Only pending invitations have
 	// grants: revoking or replacing an invitation deletes them.
 	CreateInvitationProjectGrant(ctx context.Context, arg CreateInvitationProjectGrantParams) error
+	CreateLlmPriceOverride(ctx context.Context, arg CreateLlmPriceOverrideParams) (LlmPriceOverride, error)
 	// Membership writes never check the last-owner rule themselves: the service
 	// layer locks the organization (LockOrganization), checks CountOrgOwners and
 	// only then demotes or removes an owner, in one transaction.
@@ -95,6 +97,7 @@ type Querier interface {
 	// Deletes a check and its events.
 	DeleteHealthCheck(ctx context.Context, arg DeleteHealthCheckParams) (int64, error)
 	DeleteInvitationProjectGrants(ctx context.Context, invitationID uuid.UUID) error
+	DeleteLlmPriceOverride(ctx context.Context, arg DeleteLlmPriceOverrideParams) (int64, error)
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
 	DeleteNotificationChannel(ctx context.Context, arg DeleteNotificationChannelParams) (int64, error)
 	DeleteOrgSSOConnection(ctx context.Context, orgID uuid.UUID) (int64, error)
@@ -186,6 +189,7 @@ type Querier interface {
 	// Whether an active project, and its organization, allow storing LLM call
 	// content (P8.3). The edge reads the same pair with the API key.
 	GetLlmContentPolicy(ctx context.Context, id uuid.UUID) (GetLlmContentPolicyRow, error)
+	GetLlmPriceOverride(ctx context.Context, arg GetLlmPriceOverrideParams) (LlmPriceOverride, error)
 	// An active organization by slug together with the user's role in it; no
 	// row when the organization does not exist or the user is not a member.
 	GetMemberOrganization(ctx context.Context, arg GetMemberOrganizationParams) (GetMemberOrganizationRow, error)
@@ -306,6 +310,9 @@ type Querier interface {
 	// (non-deleted) members of each, and the display names (name, or email when
 	// the name is blank) of up to three members, owners first then oldest.
 	ListJoinableOrganizationsWithCounts(ctx context.Context, arg ListJoinableOrganizationsWithCountsParams) ([]ListJoinableOrganizationsWithCountsRow, error)
+	// A project's AI price overrides (plan P9.1), as the settings page lists
+	// them and as every read that prices LLM calls applies them.
+	ListLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) ([]LlmPriceOverride, error)
 	// The Apps page: active, archived and recently deleted apps with their
 	// origin.
 	ListManagedApps(ctx context.Context, arg ListManagedAppsParams) ([]ListManagedAppsRow, error)
@@ -470,6 +477,9 @@ type Querier interface {
 	// runs cannot step it at once. Returns pgx.ErrNoRows when the check was
 	// deleted or disabled since it was listed.
 	LockHealthCheck(ctx context.Context, id uuid.UUID) (HealthCheck, error)
+	// Serialises a project's override writes for the rest of the transaction,
+	// so two concurrent creates cannot both pass the 200 cap.
+	LockLlmPriceOverrides(ctx context.Context, lockKey string) error
 	// GetMemberOrganization, row-locking the organization (not the membership)
 	// for the rest of the transaction.
 	LockMemberOrganization(ctx context.Context, arg LockMemberOrganizationParams) (LockMemberOrganizationRow, error)
@@ -696,6 +706,7 @@ type Querier interface {
 	// clears the latest result (the check shows as not yet checked); its status
 	// and open event stay until the next probe decides.
 	UpdateHealthCheck(ctx context.Context, arg UpdateHealthCheckParams) (HealthCheck, error)
+	UpdateLlmPriceOverride(ctx context.Context, arg UpdateLlmPriceOverrideParams) (LlmPriceOverride, error)
 	UpdateMembershipRole(ctx context.Context, arg UpdateMembershipRoleParams) (Membership, error)
 	// Renames a channel and replaces its sealed config. The type never changes.
 	UpdateNotificationChannel(ctx context.Context, arg UpdateNotificationChannelParams) (NotificationChannel, error)

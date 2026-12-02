@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CALL_OFFSET, aiHref, callsHref, callsParams, drawerOf, filterChips, madeBy, pageableCalls, parseAiQuery, pendingNote, unlinkedNote, unpricedNote } from "./ai-view";
-import { agentHasSessions, barSpan, failureText, loopReason, toolHasSessions, retryOf, sessionTitle, sessionsHref, sessionsParams, toolLabel, turnTimes } from "./ai-view";
+import { agentHasSessions, barSpan, failureText, loopReason, pricingDegradedNote, toolHasSessions, retryOf, sessionTitle, sessionsHref, sessionsParams, toolLabel, turnTimes } from "./ai-view";
 
 describe("parseAiQuery and aiHref", () => {
   it("reads range, window, env and app, and writes them back", () => {
@@ -145,6 +145,15 @@ describe("a turn's loop, time and retries", () => {
     // A failed step whose tools ran first, or a very different input, is not retried.
     expect(retryOf([step("error", 8600, 2), step("ok", 8600)], 1)).toBe(0);
     expect(retryOf([step("error", 8600), step("ok", 12_000)], 1)).toBe(0);
+  });
+});
+
+describe("pricingDegradedNote (P9 review round 2)", () => {
+  it("speaks only when an AI read says some prices could not be read", () => {
+    expect(pricingDegradedNote({ pricing_degraded: true })).toMatch(/could not be read/);
+    expect(pricingDegradedNote({ pricing_degraded: false })).toBe("");
+    expect(pricingDegradedNote(null)).toBe("");
+    expect(pricingDegradedNote(404)).toBe("");
   });
 });
 

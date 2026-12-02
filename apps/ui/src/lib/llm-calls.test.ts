@@ -100,6 +100,24 @@ describe("costNote and tokenRows", () => {
     expect(costNote({ cost_source: "unpriced" })).toBe("this model’s price is unknown");
     expect(costText({ cost_nusd: null, cost_source: "unpriced" })).toBe("Unknown: no price for this model");
     expect(costText({ cost_nusd: 10_330_000, cost_source: "catalog" })).toBe("$0.0103 · list price");
+    // Why a call is unpriced: the bucket without a rate, or no usage reported (P9 review).
+    expect(costText({ cost_nusd: null, cost_source: "unpriced", unpriced_reason: "no_rate", missing_bucket: "output" })).toBe(
+      "Unknown: no rate for output tokens",
+    );
+    expect(costText({ cost_nusd: null, cost_source: "unpriced", unpriced_reason: "no_rate", missing_bucket: "unit:image" })).toBe("Unknown: no rate per image");
+    expect(costText({ cost_nusd: null, cost_source: "unpriced", unpriced_reason: "no_usage" })).toBe("Unknown: the provider reported no usage");
+    // Review round 2: a tier without a price sheet, and a failed call that used nothing.
+    expect(costText({ cost_nusd: null, cost_source: "unpriced", unpriced_reason: "no_rate", missing_bucket: "tier:above_200k/batch" })).toBe(
+      "Unknown: no price for the above 200k tier (batch)",
+    );
+    expect(costText({ cost_nusd: null, cost_source: "unpriced", unpriced_reason: "no_rate", missing_bucket: "tier:base/priority" })).toBe(
+      "Unknown: no price for the priority service tier",
+    );
+    expect(costText({ cost_nusd: 0, cost_source: "failed" })).toBe("$0 · failed with no usage, nothing to pay");
+    expect(costText({ cost_nusd: 10_330_000, cost_source: "override" })).toBe("$0.0103 · your project’s own price (AI pricing settings)");
+    expect(costText({ cost_nusd: 10_330_000, cost_source: "override", cost_approximate: true })).toBe(
+      "$0.0103 · your project’s own price, on the list price of the same model at its first-party provider",
+    );
   });
   it("lists the buckets used", () => {
     expect(tokenRows(llmCall().usage)).toEqual([

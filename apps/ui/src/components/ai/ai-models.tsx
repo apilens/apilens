@@ -3,6 +3,7 @@ import { type AiQuery, aiHref, callsHref } from "@/lib/ai-view";
 import { formatCount } from "@/lib/consumers";
 import type { AiModels, AiSpend } from "@/lib/identity";
 import { formatTokens, spendCell } from "@/lib/llm-calls";
+import { SetPriceLink } from "./set-price";
 import { endpointHref, formatLatency, scopeText } from "@/lib/traffic";
 import { ErrorState } from "../states";
 
@@ -112,6 +113,7 @@ export function AiModelsView({ project, query: q, models }: { project: string; q
                       {cell.text}
                       {cell.share ? <span className="ai-share"> ({cell.share})</span> : null}
                       {cell.unpriced ? <span className="ai-unpriced">{cell.unpriced}</span> : null}
+                      {m.unpriced_calls > 0 ? <SetPriceLink project={project} provider={m.provider} model={m.model} /> : null}
                     </td>
                   </tr>
                 </tbody>

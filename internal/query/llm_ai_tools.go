@@ -51,11 +51,12 @@ type aiToolsAgentsInput struct {
 
 type aiToolsAgentsOutput struct {
 	Body struct {
-		Range  string       `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
-		From   time.Time    `json:"from" doc:"Start of the window (inclusive)."`
-		To     time.Time    `json:"to" doc:"End of the window (exclusive)."`
-		Agents []AIAgentRow `json:"agents" nullable:"false" doc:"Agents, most spend first (at most 200)."`
-		Tools  []AIToolRow  `json:"tools" nullable:"false" doc:"Tools, most runs first (at most 200)."`
+		PricingDegraded bool         `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some spend may be at list price; try again shortly."`
+		Range           string       `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
+		From            time.Time    `json:"from" doc:"Start of the window (inclusive)."`
+		To              time.Time    `json:"to" doc:"End of the window (exclusive)."`
+		Agents          []AIAgentRow `json:"agents" nullable:"false" doc:"Agents, most spend first (at most 200)."`
+		Tools           []AIToolRow  `json:"tools" nullable:"false" doc:"Tools, most runs first (at most 200)."`
 	}
 }
 
@@ -93,6 +94,11 @@ func (s *Service) aiToolsAgents(ctx context.Context, in *aiToolsAgentsInput) (*a
 	b.Range, b.From, b.To, b.Agents, b.Tools = w.name, w.from, w.to, []AIAgentRow{}, []AIToolRow{}
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
+	pr, err := s.llmPricer(qctx, p.ProjectID)
+	if err != nil {
+		return nil, internalError("ai pricing", err)
+	}
+	out.Body.PricingDegraded = pr.Degraded
 
 	agents := map[string]*AIAgentRow{}
 	agent := func(name string) *AIAgentRow {
@@ -165,7 +171,7 @@ func (s *Service) aiToolsAgents(ctx context.Context, in *aiToolsAgentsInput) (*a
 	// price group like the sessions list.
 	deduped := `(SELECT ` + sessionColumns + ` FROM api_llm_calls WHERE ` + where + ` AND agent_name != '' LIMIT 1 BY ` + aiCallKey + `)`
 	g.Go(func() error {
-		return wrapErr("ai agents spend", s.llmSpendBy(gctx, deduped, true, []string{"agent_name"}, "1", args,
+		return wrapErr("ai agents spend", s.llmSpendBy(gctx, pr, deduped, true, []string{"agent_name"}, "1", args,
 			func(d []string, sp AISpend, failed uint64) {
 				cur := spend[d[0]]
 				cur.add(sp)

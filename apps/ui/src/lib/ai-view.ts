@@ -259,6 +259,15 @@ export function retryOf(steps: { call: { status: string; usage: { input: number;
   return a > 0 && Math.abs(a - b) <= a * 0.05 ? i : 0;
 }
 
+/**
+ * The note an AI read shows when some of the project's price overrides could not be read
+ * (`pricing_degraded`): those costs are at list price for now. Empty otherwise.
+ */
+export function pricingDegradedNote(read: { pricing_degraded?: boolean } | number | null | undefined): string {
+  if (!read || typeof read !== "object" || !read.pricing_degraded) return "";
+  return "Some of this project’s AI prices could not be read just now, so some costs here may be at list price. Reload in a moment.";
+}
+
 /** Whether an agent row links to Sessions: the list's agent filter matches model calls with its name. */
 export function agentHasSessions(a: { calls: number }): boolean {
   return a.calls > 0;
