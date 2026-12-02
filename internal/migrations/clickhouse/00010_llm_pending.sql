@@ -8,9 +8,14 @@
 -- when one is found, or as attribution 'none' once 10 minutes have passed.
 -- api_llm_calls is append-once, so its rollups never count a call twice.
 --
--- The TTL is a safety net only (a reconcile job down for a week); rows
--- normally leave within minutes. It runs on received_at, so a late span is
--- not dropped before the job has seen it. Its retention is fixed
+-- Rows never leave by mutation. The table is a ReplacingMergeTree keyed by
+-- the call's span: the job writes a newer version of a row (same
+-- received_at, so the same partition) to count a failed attempt or, with
+-- moved = 1, to mark it moved, dropped as a duplicate or dead-lettered, and
+-- reads with FINAL. A late retry of the export (version 0) can never revive
+-- a moved row. Moved rows go after a day; the 7-day TTL is a safety net (a
+-- job down for a week). Both run on received_at, so a late span is not
+-- dropped before the job has seen it. Its retention is fixed
 -- (internal/retention: llm_calls_pending).
 --
 -- root_endpoint on api_llm_calls is "METHOD /path" of the trace's root
@@ -63,15 +68,22 @@ CREATE TABLE IF NOT EXISTS api_llm_calls_pending
     capture_layer          LowCardinality(String),
     sdk_name               LowCardinality(String),
     release                LowCardinality(String),
-    received_at            DateTime64(3, 'UTC')
+    received_at            DateTime64(3, 'UTC'),
+    attempts               UInt8 DEFAULT 0,
+    moved                  UInt8 DEFAULT 0,
+    version                UInt64 DEFAULT 0
 )
-ENGINE = MergeTree
+ENGINE = ReplacingMergeTree(version)
 PARTITION BY toDate(received_at)
 ORDER BY (project_id, trace_id, span_id)
-TTL toDateTime(received_at) + INTERVAL 7 DAY;
+TTL toDateTime(received_at) + INTERVAL 7 DAY, toDateTime(received_at) + INTERVAL 1 DAY DELETE WHERE moved = 1;
 
 ALTER TABLE api_llm_calls ADD COLUMN IF NOT EXISTS root_endpoint String AFTER release;
 
+-- The reconcile job looks stored calls up by provider response id (A16).
+ALTER TABLE api_llm_calls ADD INDEX IF NOT EXISTS idx_response_id response_id TYPE bloom_filter(0.01) GRANULARITY 4;
+
 -- +goose Down
+ALTER TABLE api_llm_calls DROP INDEX IF EXISTS idx_response_id;
 ALTER TABLE api_llm_calls DROP COLUMN IF EXISTS root_endpoint;
 DROP TABLE IF EXISTS api_llm_calls_pending;

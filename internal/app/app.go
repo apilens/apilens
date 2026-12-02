@@ -430,7 +430,7 @@ func (a *App) initPurge(context.Context) (modules.Service, error) {
 // framework spans from api_llm_calls_pending to api_llm_calls with their
 // request's endpoint and consumer.
 func (a *App) initLlmReconcile(context.Context) (modules.Service, error) {
-	jobs.Register(a.workers, llmreconcile.NewWorker(llmreconcile.New(a.chConn, a.logger), a.logger))
+	jobs.Register(a.workers, llmreconcile.NewWorker(llmreconcile.New(a.chConn, a.pool, a.logger), a.logger))
 	a.workers.Periodic(llmreconcile.Interval, llmreconcile.Args{})
 	return nil, nil
 }

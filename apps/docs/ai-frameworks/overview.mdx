@@ -26,7 +26,7 @@ Both show in the AI view's **Tools & agents** tab, which links to the matching s
 
 ## Linking framework spans to their request
 
-A span exported over OpenTelemetry does not know the endpoint or consumer. APILens holds it as a pending call and links it to its request by **trace id**, usually within a minute: the AI view says *N calls still being linked* meanwhile. A call whose trace has no request after 10 minutes (a worker, a script, a request that was never reported) is stored **unattributed**.
+A span exported over OpenTelemetry does not know the endpoint or consumer. APILens holds it as a pending call and links it to its request by **trace id**: the request above it in the span tree, or a request of the same app that was running when the call started. Linking happens about a minute after the request ends (so the SDK's own record of the same call wins), and the AI view says *N calls still being linked* meanwhile. A call with no such request after 10 minutes (a worker, a script, a request that was never reported) is stored **unattributed**, with no consumer.
 
 With the SDK's in-process bridge (Python's `install_apilens_exporter`, TypeScript's and Java's `ApiLensGenAiSpanProcessor`) the call is attributed in your process, as an L1 call is.
 
