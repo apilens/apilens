@@ -11,6 +11,7 @@
  */
 
 import type { ApiLensLlmCallRecord } from "../types.js";
+import type { ContentCapture } from "./content.js";
 import { captureOrigin, dispatch, type Origin } from "./context.js";
 import { EventStreamReader } from "./eventstream.js";
 import {
@@ -52,6 +53,8 @@ export type LlmCallOptions = {
   /** The span id of the call's outbound HTTP span, read when the call finishes. */
   spanId?: () => string;
   attempt?: number;
+  /** The prompt and reply, with `captureLlmContent` on (see content.ts). */
+  content?: ContentCapture;
 };
 
 export class LlmCall {
@@ -66,6 +69,7 @@ export class LlmCall {
 
   private readonly traceId: string;
   private readonly spanId?: () => string;
+  readonly content?: ContentCapture;
   private readonly started = performance.now();
   private readonly startedWall = new Date();
   private mode: Mode = "json";
@@ -94,6 +98,7 @@ export class LlmCall {
     this.request = request;
     this.traceId = options.traceId || "";
     this.spanId = options.spanId;
+    this.content = options.content;
     this.attempt = Math.max(Math.trunc(Number(options.attempt) || 1), 1);
     this.streaming = request.stream;
     // What made the call, captured now: the call may finish after its
@@ -108,6 +113,12 @@ export class LlmCall {
   // ── response headers ──────────────────────────────────────────────
 
   onResponse(statusCode: number, header: HeaderLookup): void {
+    try {
+      // The request went out: parse its messages now and let its bytes go.
+      this.content?.prepare();
+    } catch {
+      // Costs the record its content only.
+    }
     try {
       this.statusCode = Math.trunc(Number(statusCode) || 0);
       const ctype = String(header("content-type") || "").toLowerCase();
@@ -243,6 +254,7 @@ export class LlmCall {
     if (feedEvent(this.usage, this.target.api, name, data)) {
       this.markOutput();
     }
+    this.content?.feed(name, data);
   }
 
   private feedEventStream(bytes: Uint8Array): void {
@@ -269,6 +281,7 @@ export class LlmCall {
         if (feedBedrockConverseEvent(this.usage, { [eventType]: payload })) {
           this.markOutput();
         }
+        this.content?.feed(eventType, { [eventType]: payload });
         continue;
       }
       // InvokeModelWithResponseStream: {"bytes": base64 of the model's own chunk}.
@@ -335,6 +348,8 @@ export class LlmCall {
     unread: boolean,
   ): ApiLensLlmCallRecord {
     const body = this.buf.length > 0 ? concat(this.buf) : undefined;
+    // Read once: the chunks are not kept past the record.
+    this.buf = [];
     if (
       (this.mode === "sse" || this.mode === "ndjson") &&
       (this.line.length > 0 || this.sseData.length > 0)
@@ -343,11 +358,14 @@ export class LlmCall {
       this.feedLines(textEncoder.encode("\n\n"));
     }
     let u = this.usage;
+    // The whole response body, parsed (undefined for a stream).
+    let parsed: unknown;
     if (this.statusCode >= 400) {
       u.errorType = u.errorType || this.headerErrorType || errorType(this.statusCode, body);
     } else if (body && !this.tooBig) {
       try {
-        u = this.usage = parseBody(this.target.api, JSON.parse(textDecoder.decode(body)));
+        parsed = JSON.parse(textDecoder.decode(body));
+        u = this.usage = parseBody(this.target.api, parsed);
       } catch {
         // Not JSON: recorded without usage.
       }
@@ -436,6 +454,18 @@ export class LlmCall {
       );
       if (!record.usage.input) {
         record.usage.input = Math.ceil(this.request.promptChars / CHARS_PER_TOKEN);
+      }
+    }
+    if (this.content) {
+      // A failure here costs the record its content only (spec A19).
+      try {
+        const failed = record.status === "error" || this.tooBig || unread;
+        const content = this.content.build(failed, this.mode === "json" ? parsed : undefined);
+        if (content) {
+          record.content = content;
+        }
+      } catch {
+        // Sent without content.
       }
     }
     return record;

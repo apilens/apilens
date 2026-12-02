@@ -29,6 +29,7 @@ import (
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/retention"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
@@ -126,7 +127,7 @@ func TestRetention(t *testing.T) {
 	// Defaults: the periods the schema was created with.
 	want := map[string]int{"requests": 90, "logs": 90, "spans": 90, "rollups_1m": 30, "rollups_1h": 400,
 		"resources": 30, "resources_1h": 400, "llm_calls": 90, "llm_rollups_1m": 30, "llm_rollups_1h": 400,
-		"llm_consumer_rollups_1h": 400, "llm_calls_pending": 9, "llm_calls_dead": 30, "instance_rollups_1m": 30, "deploys": 400, "bodies": 90}
+		"llm_consumer_rollups_1h": 400, "llm_calls_pending": 9, "llm_calls_dead": 30, "llm_content": 14, "instance_rollups_1m": 30, "deploys": 400, "bodies": 90}
 	if got := periods(); !maps.Equal(got, want) {
 		t.Fatalf("default retention = %v, want %v", got, want)
 	}
@@ -143,7 +144,7 @@ func TestRetention(t *testing.T) {
 
 	// Shortening without the flag fails, names the table and the flag, and
 	// changes nothing (not even the lengthening in the same run).
-	shorten := []string{"APILENS_RETENTION__REQUESTS=120", "APILENS_RETENTION__ROLLUPS_1H=730", "APILENS_RETENTION__LOGS=7", "APILENS_RETENTION__SPANS=60", "APILENS_RETENTION__BODIES=14"}
+	shorten := []string{"APILENS_RETENTION__REQUESTS=120", "APILENS_RETENTION__ROLLUPS_1H=730", "APILENS_RETENTION__LOGS=7", "APILENS_RETENTION__SPANS=60", "APILENS_RETENTION__BODIES=14", "APILENS_RETENTION__LLM_CONTENT=7"}
 	code, out := migrate(shorten)
 	if code == 0 || !strings.Contains(out, "retention.logs 90 -> 7 days (table api_logs)") || !strings.Contains(out, "-confirm-retention-change") {
 		t.Fatalf("shorten without flag: exit %d: %s", code, out)
@@ -158,9 +159,33 @@ func TestRetention(t *testing.T) {
 		t.Fatalf("shorten with flag: exit %d: %s", code, out)
 	}
 	// Bodies get a column TTL of their own; the requests keep theirs.
-	want["logs"], want["spans"], want["bodies"] = 7, 60, 14
+	want["logs"], want["spans"], want["bodies"], want["llm_content"] = 7, 60, 14, 7
 	if got := periods(); !maps.Equal(got, want) {
 		t.Fatalf("after shortening = %v, want %v", got, want)
+	}
+	// LLM content lives in two tables: the message blobs follow the mapping.
+	blobDays := func() int {
+		t.Helper()
+		var stmt string
+		if err := conn.QueryRow(ctx, `SELECT create_table_query FROM system.tables WHERE database = currentDatabase() AND name = 'api_llm_content_blobs'`).Scan(&stmt); err != nil {
+			t.Fatal(err)
+		}
+		d, _ := retention.ParseDays(stmt)
+		return d
+	}
+	if d := blobDays(); d != 7 {
+		t.Fatalf("api_llm_content_blobs TTL = %d days, want 7 like api_llm_content", d)
+	}
+	// A blob table left behind (a run that stopped between the two ALTERs) is
+	// brought in line by the next run, though the mapping already matches.
+	if err := conn.Exec(ctx, `ALTER TABLE api_llm_content_blobs MODIFY TTL toDateTime(timestamp) + INTERVAL 30 DAY`); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := migrate(shorten, "--confirm-retention-change"); code != 0 {
+		t.Fatalf("re-run: exit %d: %s", code, out)
+	}
+	if d := blobDays(); d != 7 {
+		t.Fatalf("after a drifted blob table, api_llm_content_blobs TTL = %d days, want 7", d)
 	}
 
 	// Retention is per install, but reading it still needs view on the project.

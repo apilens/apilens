@@ -400,7 +400,8 @@ auto-configuration.
 | `captureResources` | `true` | Sample CPU, memory, the container's cgroup and JVM internals and send them with every heartbeat (`resources`, `identity`). Env `APILENS_CAPTURE_RESOURCES=false` also turns it off. See [Runtime resources](#runtime-resources). |
 | `resourcesInterval` | `Duration.ofSeconds(15)` | Time between resource samples. Minimum 15 s (shorter values are raised to 15 s); the remote policy can only lengthen it. |
 | `captureProcessList` | `true` | Send the top 20 processes of the SDK's own container by RSS (pid, ppid, name, CPU, RSS; never command lines or environments). Linux only. Env `APILENS_CAPTURE_PROCESS_LIST=false` also turns it off. |
-| `captureLlmCalls` | `true` | Record calls to LLM providers (tokens, model, latency, endpoint and consumer; never prompts). Env `APILENS_CAPTURE_LLM_CALLS=false` also turns it off. See [AI calls](#ai-calls). |
+| `captureLlmCalls` | `true` | Record calls to LLM providers (tokens, model, latency, endpoint and consumer; prompts only with `captureLlmContent`). Env `APILENS_CAPTURE_LLM_CALLS=false` also turns it off. See [AI calls](#ai-calls). |
+| `captureLlmContent` | `false` | Also send the prompt messages and the reply of chat-like LLM calls (redacted, base64 media replaced by markers, capped). Only for requests that are sampled in. Unset: env `APILENS_CAPTURE_LLM_CONTENT`. See [Prompt and reply content](#prompt-and-reply-content). |
 | `llmHosts` | empty | Extra hosts read as LLM calls, `"llm-gateway.internal:4000" -> "litellm"` (a gateway, a self-hosted model server). |
 | `appId` | `APILENS_APP_ID` → `OTEL_SERVICE_NAME` → `""` | App the records and heartbeats belong to (free-form name). Empty: everything (records, heartbeats, metadata) goes to the project's default app with `app_id: ""`. |
 | `onStats` | **not available** | Python only. Read `client.stats()` yourself, or let the [Micrometer binder](#sdk-health--stats) export it. |
@@ -654,6 +655,7 @@ variable overrides `application.properties`.
 | `APILENS_RESOURCES_INTERVAL` | `resourcesInterval` | seconds (at least 15) | `15` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `captureProcessList` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_LLM_CALLS` | `captureLlmCalls` | bool; `false` wins over code | `true` |
+| `APILENS_CAPTURE_LLM_CONTENT` | `captureLlmContent` | bool; code wins | `false` |
 | `APILENS_PARAMETRIZE_PATHS` | `parametrizePaths` | bool; `false` wins over code | `true` |
 | `APILENS_RELEASE` / `APILENS_COMMIT` | `release` / `commit` | string | detected |
 
@@ -700,6 +702,7 @@ description and default.
 | `apilens.resources-interval` | `15s` | Time between resource samples (at least `15s`). |
 | `apilens.capture-process-list` | `true` | Send the container's top processes (Linux; never command lines). |
 | `apilens.capture-llm-calls` | `true` | Record calls to LLM providers; see [AI calls](#ai-calls). |
+| `apilens.capture-llm-content` | `false` | Also send prompts and replies of chat-like LLM calls, for sampled-in requests; see [Prompt and reply content](#prompt-and-reply-content). |
 | `apilens.llm-hosts` | empty | Extra LLM hosts: `apilens.llm-hosts[llm-gateway.internal:4000]=litellm` (brackets keep the dots and the colon in the key). |
 | `apilens.llm-calls-path` | `llm-calls` | Path under the base URL for AI calls. |
 | `apilens.propagate-thread-context` | `true` | Compose a task decorator into `ThreadPoolTaskExecutor`, `ThreadPoolTaskScheduler` and `SimpleAsyncTaskExecutor` beans (around the app's own decorator) so `@Async` and task-executor work keeps the AI call attribution of the request that submitted it, for up to an hour after the request ended. |
@@ -960,7 +963,7 @@ When an endpoint calls OpenAI, Anthropic, Gemini or Bedrock, most of its
 latency and all of its AI cost sit inside that call. The SDK records each call
 to `POST /v1/llm-calls` with its model, tokens, latency and the **endpoint and
 consumer of the request that made it** (ADR 0011). Prompts and completions are
-never read. Calls are never sampled: every call is sent, whatever
+not read unless [content capture](#prompt-and-reply-content) is turned on. Calls are never sampled: every call is sent, whatever
 `sampleRate` says.
 
 **Turn it on:** nothing to do with Spring Boot. Outside Spring, once:
@@ -971,6 +974,37 @@ ApiLensLlm.instrument(client);   // then use the instrumented HTTP clients below
 
 Off with `apilens.capture-llm-calls=false`, `captureLlmCalls(false)` or env
 `APILENS_CAPTURE_LLM_CALLS=false`.
+
+### Prompt and reply content
+
+Off by default. With `apilens.capture-llm-content=true` (`captureLlmContent(true)`,
+env `APILENS_CAPTURE_LLM_CONTENT=true`) each chat-like call (OpenAI chat and
+Responses, Anthropic messages, Gemini, Bedrock Converse, Cohere v2 chat, Ollama
+`/api/chat`, OpenAI-compatible APIs) also carries a `content` member:
+`{messages: [{role, text, name?, tool_call_id?, tool_calls?, truncated?}], reply, truncated}`.
+
+- Content follows the request's sample decision: a sampled-out request's calls
+  are still sent, without `content`. A request already sampled out when it
+  starts builds no content at all, so an error that later keeps the request
+  does not bring its calls' content back. A request that is never recorded
+  (its capture failed) keeps content only if it was sampled in when it
+  started. Calls outside a request keep it.
+- At most 1 MiB of content waits per request for the request to finish; later
+  calls past it go without `content`, counted as `llm_content_overflow` in
+  `dropCounts()` and the heartbeat.
+- Base64 images, audio and files never leave the process: each becomes
+  `[image 12 KB sha256:<12 hex>]`; remote URLs become `[image]` / `[file]`.
+- Emails and API keys (OpenAI-style, Stripe, Google, AWS, GitHub, Slack, JWTs)
+  become `[redacted]`; a JSON escape such as `\n` counts as a word boundary, in
+  raw text too. Text that is JSON is redacted value by value, keys included,
+  and JSON inside its string values is decoded up to three levels deep; JSON
+  tool arguments and tool results also get the `apilens.redact-body-fields`
+  rules.
+- Each text is capped at 64 KB and a call at 256 KB (`…[truncated]`), spent on
+  the reply, then the system prompt, then the newest messages back to the
+  oldest, so the oldest turns are cut first.
+- Prompts and replies are never logged, and a failure while reading them
+  only drops `content`, never the call.
 
 **What is covered.** Calls are read on the HTTP client, so every library built
 on these clients is covered whatever its version:

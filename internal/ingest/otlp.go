@@ -282,6 +282,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	rows := make([]pipeline.SpanRow, 0, total)
 	gspans := make([]genaiSpan, 0, total) // the GenAI view of rows, index for index
 	var excLogs []pipeline.LogRow
+	var excSpan []int // the row each exception log derives from
 	var reqRows []pipeline.RequestRow
 	payloadCaps := map[uuid.UUID]int{}
 	rds := e.redactors(p.ProjectID)
@@ -309,7 +310,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 				// Read before the attributes are flattened and capped (D2).
 				gspans = append(gspans, genaiSpan{traceID: row.TraceID, spanID: row.SpanID, parentID: row.ParentSpanID,
 					name: sp.GetName(), scope: ss.GetScope().GetName(), start: row.Timestamp, durationMs: row.DurationMs,
-					failed: row.Status == "error", attrs: genaiOTLPAttrs(sp.GetAttributes())})
+					failed: row.Status == "error", attrs: genaiOTLPAttrs(sp.GetAttributes()), kind: genaiKindOTLP(sp.GetAttributes())})
 				if req, ok := serverRequest(row, otlpPayload(sp.GetAttributes())); ok {
 					red, aerr := rds.get(r.Context(), appID)
 					if aerr != nil {
@@ -333,6 +334,8 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				for j := range logs {
+					redactExceptionLog(&logs[j], false) // emails and keys, whatever the policy
+					excSpan = append(excSpan, len(rows)-1)
 					if redactLogRow(red, &logs[j]) {
 						e.masked.WithLabelValues("logs").Inc()
 						t.app(appID).Masked++
@@ -343,7 +346,12 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// GenAI spans become LLM calls waiting to be linked to their request (P7).
-	pending, held := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
+	pending, held, classified := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
+	for i := range excLogs {
+		if classified[excSpan[i]] {
+			redactExceptionLog(&excLogs[i], true) // a GenAI span's exception: its type only
+		}
+	}
 	// Held before the spans are stored, so a failure here fails the export
 	// with nothing stored and the exporter's retry stores everything once.
 	// Like requests below they derive from accepted spans and are not
@@ -646,6 +654,10 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 		for _, sl := range rl.GetScopeLogs() {
 			scope := sl.GetScope().GetName()
 			for _, lr := range sl.GetLogRecords() {
+				if dropGenaiLog(scope, lr) {
+					e.llmContent.WithLabelValues("dropped_telemetry").Inc()
+					continue // a GenAI message or choice event, or a GenAI scope's record: content, never a log (genai_content.go)
+				}
 				row, valid := logRow(lr, ri, scope, now)
 				if !known || !valid {
 					rejected++
@@ -659,7 +671,8 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 					e.otlpFail(w, c, signal, aerr)
 					return
 				}
-				if redactLogRow(red, &row) {
+				secrets := redactLogBody(&row) // emails and API keys, before the cap (genai_content.go)
+				if redactLogRow(red, &row) || secrets {
 					e.masked.WithLabelValues("logs").Inc()
 					t.app(appID).Masked++
 				}
@@ -760,6 +773,9 @@ func otlpAttributes(kvs []*commonpb.KeyValue) (map[string]string, uint16) {
 		key := kv.GetKey()
 		if isPayloadAttribute(key) {
 			continue // the derived request's payload, never a span attribute
+		}
+		if isLlmContentKey(key) {
+			continue // prompt or completion text: only the content channel stores it (genai_content.go)
 		}
 		if key == "http.response.status_code" || key == "http.status_code" {
 			if code := kv.GetValue().GetIntValue(); code > 0 {

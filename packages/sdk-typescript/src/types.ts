@@ -143,7 +143,8 @@ export type ApiLensLlmUsage = {
 /**
  * One call the app made to an LLM provider, as sent to `POST /v1/llm-calls`
  * (`{"llm_calls": [...]}`). Never sampled: every call is sent so tokens and
- * cost per endpoint stay exact. Prompts and completions are never read.
+ * cost per endpoint stay exact. Prompts and completions are read only with
+ * `captureLlmContent` (`content`).
  */
 export type ApiLensLlmCallRecord = {
   /** Start of the call (ISO 8601). */
@@ -195,6 +196,43 @@ export type ApiLensLlmCallRecord = {
   sdk: string;
   release: string;
   commit: string;
+  /**
+   * The prompt messages and the reply (P8.2), only with `captureLlmContent`
+   * on, for a chat-like call of a request sampled in. Media are markers,
+   * secrets redacted, strings capped.
+   */
+  content?: ApiLensLlmContent;
+};
+
+/** One tool call of a message in `ApiLensLlmContent`. */
+export type ApiLensLlmToolCall = {
+  /** Left out when the provider gave none (Gemini). */
+  id?: string;
+  name: string;
+  /** The arguments as compact JSON (redacted, capped). */
+  arguments: string;
+};
+
+/** One message of an LLM call's content, normalised across providers. */
+export type ApiLensLlmMessage = {
+  role: "system" | "user" | "assistant" | "tool";
+  /** Text parts joined with a newline; media as `[image 3 KB sha256:…]` markers. */
+  text: string;
+  name?: string;
+  tool_call_id?: string;
+  tool_calls?: ApiLensLlmToolCall[];
+  /** Set when a cap cut this message's text or arguments. */
+  truncated?: boolean;
+};
+
+/** The `content` member of an LLM call record (`captureLlmContent`). */
+export type ApiLensLlmContent = {
+  /** The input as sent, in order; system / instructions first. */
+  messages: ApiLensLlmMessage[];
+  /** The model's answer; null when the call failed or had none. */
+  reply: ApiLensLlmMessage | null;
+  /** True when any cap cut anything. */
+  truncated: boolean;
 };
 
 /** Options for `captureException`. */
@@ -339,7 +377,7 @@ export type ApiLensClientConfig = {
    * Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama,
    * ...) with their tokens, model, latency and the endpoint and consumer that
    * made them (default true). Read on `fetch` and `http`/`https`; never
-   * sampled; prompts and completions are never read.
+   * sampled; prompts and completions are read only with `captureLlmContent`.
    * `APILENS_CAPTURE_LLM_CALLS=false` also turns it off.
    */
   captureLlmCalls?: boolean;
@@ -359,6 +397,15 @@ export type ApiLensClientConfig = {
    * `APILENS_INJECT_STREAM_USAGE`.
    */
   injectStreamUsage?: boolean;
+  /**
+   * Also send the prompt messages and the reply of chat-like LLM calls
+   * (default false). Only for a request sampled in (a call outside a request
+   * always, while on); base64 media become `[image 3 KB sha256:…]` markers,
+   * emails and API keys `[redacted]`, JSON tool arguments and results get
+   * the `redactBodyFields` rules, and each string is capped at 64 KB (256 KB
+   * per call). Per client. `APILENS_CAPTURE_LLM_CONTENT`.
+   */
+  captureLlmContent?: boolean;
   /** Path of the LLM calls endpoint, relative to `baseUrl` (default `llm-calls`). */
   llmCallsPath?: string;
 };
@@ -371,7 +418,8 @@ export type ApiLensDropReason =
   | "shutdown"
   | "span_cap"
   | "server_rejected"
-  | "truncated";
+  | "truncated"
+  | "llm_content_overflow";
 
 /** The signals the client queues and reports drops for. */
 export type ApiLensSignal = "requests" | "spans" | "logs" | "llm_calls";

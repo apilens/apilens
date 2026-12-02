@@ -17,13 +17,20 @@
  */
 
 import type { ApiLensClient } from "../client.js";
+import type { Redactor } from "../sanitize.js";
 import { currentTraceContext } from "../trace.js";
 import type { ApiLensLlmCallRecord, ApiLensLlmUsage } from "../types.js";
+import { contentBytes } from "./content.js";
 import { llmRegistry, llmStore, type Recorder } from "./registry.js";
 
 export type { Recorder } from "./registry.js";
 
 export const MAX_LLM_CALLS_PER_REQUEST = 500;
+/**
+ * Content (texts and arguments, UTF-8) one request holds while it waits to
+ * be recorded; later calls go without theirs (P8.2 amendment A4).
+ */
+export const MAX_HELD_CONTENT_BYTES = 1024 * 1024;
 /**
  * A request still not recorded this long after its first LLM call (the
  * client went away and the framework never finished it) sends its held
@@ -53,8 +60,16 @@ export function setRecorder(
   appId: string,
   environment: string,
   injectStreamUsage = false,
+  content: { capture?: boolean; redactor?: Redactor } = {},
 ): Recorder {
-  const rec: Recorder = { client, appId, environment, injectStreamUsage };
+  const rec: Recorder = {
+    client,
+    appId,
+    environment,
+    injectStreamUsage,
+    captureContent: content.capture === true,
+    contentRedactor: content.redactor,
+  };
   llmRegistry().recorder = rec;
   return rec;
 }
@@ -90,6 +105,11 @@ export type Stamp = {
   consumerId: string;
   consumerName: string;
   consumerGroup: string;
+  /**
+   * Whether the request was sampled in: its calls keep their `content`
+   * (P8.2, spec D3) only then. The call record itself is never sampled.
+   */
+  sampled: boolean;
 };
 
 /** The LLM calls of one request, held until the request is recorded. */
@@ -104,6 +124,13 @@ export class RequestLlm {
   stamp?: Stamp;
   /** Started with the first held call; see `UNRECORDED_REQUEST_MS`. */
   timer?: ReturnType<typeof setTimeout>;
+  /**
+   * The request-time sample decision, used when the request is never
+   * recorded; the final one comes with the stamp.
+   */
+  sampled = true;
+  /** Content bytes of the held calls; see `MAX_HELD_CONTENT_BYTES`. */
+  heldContentBytes = 0;
 
   constructor(
     readonly traceId: string,
@@ -437,6 +464,7 @@ export function dispatch(record: ApiLensLlmCallRecord, origin: Origin): void {
       if (request.count > MAX_LLM_CALLS_PER_REQUEST) {
         addOverflow(request, record, origin);
       } else {
+        boundHeldContent(request, record, rec.client);
         request.held.push([record, origin]);
         if (request.count === 1) {
           startUnrecordedTimer(request);
@@ -444,6 +472,7 @@ export function dispatch(record: ApiLensLlmCallRecord, origin: Origin): void {
       }
       return;
     }
+    followSample(record, stamp.sampled);
     if (stamp.attribution === "request") {
       // Finished after the response went out: part of the request's cost,
       // not of its latency.
@@ -456,6 +485,39 @@ export function dispatch(record: ApiLensLlmCallRecord, origin: Origin): void {
   // Outside a request, or its request was never recorded.
   attributeOutside(record, origin);
   send(rec.client, record, rec.appId, rec.environment);
+}
+
+/**
+ * A request waiting for its stamp holds at most `MAX_HELD_CONTENT_BYTES` of
+ * content; a call past it is held without its content (the record still
+ * goes), counted as an `llm_content_overflow` drop.
+ */
+function boundHeldContent(
+  request: RequestLlm,
+  record: ApiLensLlmCallRecord,
+  client: ApiLensClient,
+): void {
+  if (record.content === undefined) {
+    return;
+  }
+  const size = contentBytes(record.content);
+  if (request.heldContentBytes + size <= MAX_HELD_CONTENT_BYTES) {
+    request.heldContentBytes += size;
+    return;
+  }
+  delete record.content;
+  try {
+    client.reportDrop("llm_calls", "llm_content_overflow", 1);
+  } catch {
+    // Telemetry must never break the app.
+  }
+}
+
+/** Content goes only with a request sampled in (spec D3); the record always goes. */
+function followSample(record: ApiLensLlmCallRecord, sampled: boolean): void {
+  if (!sampled && record.content !== undefined) {
+    delete record.content;
+  }
 }
 
 function attributeOutside(record: ApiLensLlmCallRecord, origin: Origin): void {
@@ -482,6 +544,8 @@ function addOverflow(request: RequestLlm, record: ApiLensLlmCallRecord, origin: 
   request.costMixed ??= new Set();
   const entry = request.overflow.get(key);
   if (!entry) {
+    // A row summing many calls carries none of their content.
+    delete record.content;
     record.response_id = "";
     record.finish_reason = "overflow";
     record.tool_calls = [];
@@ -518,7 +582,10 @@ function addOverflow(request: RequestLlm, record: ApiLensLlmCallRecord, origin: 
  * consumer, and stamp the calls still to come. Called once per request by
  * `RequestCapture.finish`.
  */
-export function stampRequest(request: RequestLlm, stamp: Omit<Stamp, "attribution">): void {
+export function stampRequest(
+  request: RequestLlm,
+  stamp: Omit<Stamp, "attribution" | "sampled"> & { sampled?: boolean },
+): void {
   const rec = request.recorder ?? outsideRecorder();
   if (request.stamp || !rec) {
     return;
@@ -527,9 +594,11 @@ export function stampRequest(request: RequestLlm, stamp: Omit<Stamp, "attributio
     ...stamp,
     attribution: "request",
     method: String(stamp.method || "").toUpperCase(),
+    sampled: stamp.sampled !== false,
   };
   request.stamp = full;
   for (const [record] of settle(request)) {
+    followSample(record, full.sampled);
     applyStamp(record, full);
     send(rec.client, record);
   }
@@ -564,8 +633,10 @@ export function flushUnstamped(request: RequestLlm): void {
     consumerId: "",
     consumerName: "",
     consumerGroup: "",
+    sampled: request.sampled,
   };
   for (const [record, origin] of settle(request)) {
+    followSample(record, request.sampled);
     attributeOutside(record, origin);
     send(rec.client, record, rec.appId, rec.environment);
   }

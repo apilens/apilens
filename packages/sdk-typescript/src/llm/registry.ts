@@ -18,6 +18,7 @@ import {
   hasAsyncContext,
   SyncContextStore,
 } from "../runtime.js";
+import type { Redactor } from "../sanitize.js";
 import type { LlmScope, RecentCalls } from "./context.js";
 
 /** Where finished calls go, and the per-client options that shape a call. */
@@ -26,14 +27,22 @@ export type Recorder = {
   appId: string;
   environment: string;
   injectStreamUsage: boolean;
+  /** Attach the prompt messages and the reply (`captureLlmContent`). */
+  captureContent?: boolean;
+  /** The body-field rules applied to JSON tool arguments and results. */
+  contentRedactor?: Redactor;
 };
 
 /**
  * Shape of the shared registry. A copy that finds another version (an SDK
  * of another release in the same process) leaves it alone and keeps its own
  * hooks off rather than misreading it.
+ *
+ * 2 (P8.2, one bump past the P7 shape with recent calls): recorders carry
+ * the content capture setting and redactor, requests their sample decision
+ * and the content they hold.
  */
-export const REGISTRY_VERSION = 1;
+export const REGISTRY_VERSION = 2;
 
 export type LlmRegistry = {
   version: number;

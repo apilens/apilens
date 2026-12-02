@@ -77,6 +77,8 @@ type Edge struct {
 	envs          EnvironmentRegistry // nil: environments are not registered from ingest
 	llmSeen       llmDedupe           // LLM response ids stored recently (ADR 0011)
 	llmCatalogLog sync.Once           // logs an unparsable price catalog once
+	llmBlobs      llmBlobs            // LLM content blobs written recently (P8.1)
+	llmWriter     llmContentWriter    // writes LLM content after the answer
 
 	records   *prometheus.CounterVec
 	batches   *prometheus.CounterVec
@@ -88,6 +90,10 @@ type Edge struct {
 	appsCreated prometheus.Counter
 	// llmDuplicates counts LLM calls dropped as already stored (same response id).
 	llmDuplicates prometheus.Counter
+	// llmContent counts LLM call content by result: stored, not_allowed (the
+	// project or org never stores it), invalid, failed, dropped (the write
+	// queue was full), dropped_telemetry.
+	llmContent *prometheus.CounterVec
 	// llmOtelDropped counts calls derived from framework spans that are not
 	// held because they started more than 7 days ago (llmMaxAge).
 	llmOtelDropped prometheus.Counter
@@ -123,6 +129,9 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		llmDuplicates: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_llm_duplicates_total", Help: "LLM calls not stored again because a call with the same provider response id was stored recently; counted as accepted.",
 		}),
+		llmContent: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "apilens_ingest_llm_content_total", Help: "LLM call content (prompts and replies) by result: stored, not_allowed (the project or its organization never stores content), invalid (malformed, dropped), failed (the write failed; the call is kept) dropped (the content write queue was full; the call is kept) or dropped_telemetry (a GenAI message event sent as an OTLP log, never stored as one).",
+		}, []string{"result"}),
 		llmOtelDropped: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_llm_otel_dropped_total", Help: "LLM calls derived from framework spans that were not kept because they started more than 7 days ago; the spans are still stored.",
 		}),
@@ -138,8 +147,11 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 	for _, s := range []string{"requests", "logs"} {
 		e.masked.WithLabelValues(s)
 	}
+	for _, r := range []string{"stored", "not_allowed", "invalid", "failed", "dropped", "dropped_telemetry"} {
+		e.llmContent.WithLabelValues(r)
+	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.appRejected, e.appsCreated, e.llmDuplicates, e.llmOtelDropped)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.appRejected, e.appsCreated, e.llmDuplicates, e.llmContent, e.llmOtelDropped)
 	}
 	return e
 }

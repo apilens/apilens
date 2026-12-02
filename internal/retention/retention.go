@@ -34,6 +34,10 @@ type Signal struct {
 	// Table instead of the table TTL: the rows stay for the table's period,
 	// the values in these columns go back to empty after this one.
 	Columns []string
+	// Also are tables kept for the same period with the same TTL
+	// expression as Table (a signal stored across tables, such as LLM
+	// content and its message blobs). Table holds the period read back.
+	Also []string
 }
 
 // Signals lists every signal in display order.
@@ -64,6 +68,8 @@ var Signals = []Signal{
 		Label: "AI calls being linked", Covers: "AI calls reported by framework spans, held until they are linked to their request (normally within minutes)."},
 	{Key: "llm_calls_dead", Table: "api_llm_calls_dead", TimeExpr: "toDateTime(dead_at)", FixedDays: 30,
 		Label: "AI calls that could not be stored", Covers: "AI calls from framework spans that could not be stored on their own, kept with the error for an operator."},
+	{Key: "llm_content", Table: "api_llm_content", Also: []string{"api_llm_content_blobs"}, TimeExpr: "toDateTime(timestamp)", Configurable: true,
+		Label: "AI prompts and replies", Covers: "The messages and replies of LLM calls, stored only when an SDK captures content and the project allows it."},
 	{Key: "instance_rollups_1m", Table: "api_requests_instance_1m", TimeExpr: "bucket", FixedDays: 30,
 		Label: "Per-instance request metrics", Covers: "Per-minute traffic, error and latency of each SDK process, next to its runtime resources."},
 	{Key: "deploys", Table: "api_deploys", TimeExpr: "toDateTime(deployed_at)", FixedDays: 400,
@@ -100,6 +106,20 @@ func (s Signal) ModifyTTL(days int) string {
 	return "ALTER TABLE " + s.Table + " " + strings.Join(parts, ", ")
 }
 
+// ModifyTTLs is the DDL that sets the signal's period to days on every
+// table in Also, then on Table. Table is the period read back, so it changes
+// last: a run stopped halfway leaves Table at its old period, and the next
+// run sees the change still to make.
+func (s Signal) ModifyTTLs(days int) []string {
+	out := make([]string, 0, len(s.Also)+1)
+	for _, t := range s.Also {
+		sib := s
+		sib.Table, sib.Also = t, nil
+		out = append(out, sib.ModifyTTL(days))
+	}
+	return append(out, s.ModifyTTL(days))
+}
+
 // DaysIn reads the signal's period from its table's CREATE statement: the
 // table TTL, or for a column signal its first column's TTL, which is the
 // table TTL while no column TTL is set (the values go with the row).
@@ -131,9 +151,12 @@ func tableColumns(createTable string) string {
 // current database; scan (name, create_table_query) and pass each statement
 // to ParseDays.
 var TablesQuery = func() string {
-	names := make([]string, len(Signals))
-	for i, s := range Signals {
-		names[i] = "'" + s.Table + "'"
+	var names []string
+	for _, s := range Signals {
+		names = append(names, "'"+s.Table+"'")
+		for _, t := range s.Also {
+			names = append(names, "'"+t+"'")
+		}
 	}
 	return "SELECT name, create_table_query FROM system.tables WHERE database = currentDatabase() AND name IN (" +
 		strings.Join(names, ", ") + ")"

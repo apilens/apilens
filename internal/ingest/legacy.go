@@ -298,14 +298,22 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 	apps := batch.apps
 
 	rows := make([]pipeline.LogRow, 0, len(recs))
+	var skipped []pipeline.LogRow // GenAI content records: accepted, not stored
 	for _, rec := range recs {
+		row := pipeline.LogRow{AppID: apps[strings.TrimSpace(rec.AppID)], Environment: environment(rec.Environment)}
+		// Prompts and replies only through the content channel (genai_content.go).
+		if isGenaiLogScope(rec.LoggerName) || isLlmContentEvent(rawToString(rec.Attributes["event.name"])) {
+			e.llmContent.WithLabelValues("dropped_telemetry").Inc()
+			skipped = append(skipped, row)
+			continue
+		}
 		rows = append(rows, pipeline.LogRow{
 			ProjectID:      p.ProjectID,
 			AppID:          apps[strings.TrimSpace(rec.AppID)],
 			Environment:    environment(rec.Environment),
 			Timestamp:      rec.Timestamp.Time,
 			Level:          logLevel(rec.Level),
-			Message:        truncate(rec.Message, maxLogMessageChars),
+			Message:        truncate(redactSecrets(rec.Message), maxLogMessageChars),
 			LoggerName:     short(rec.LoggerName),
 			EndpointMethod: truncate(strings.ToUpper(strings.TrimSpace(rec.EndpointMethod)), 16),
 			EndpointPath:   short(rec.EndpointPath),
@@ -315,24 +323,26 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			ConsumerGroup:  truncate(strings.TrimSpace(rec.ConsumerGroup), 256),
 			TraceID:        hexID(rec.TraceID, traceIDHexLen),
 			SpanID:         hexID(rec.SpanID, spanIDHexLen),
-			Payload:        truncateHeadTail(rec.Payload, maxLogPayloadChars),
-			Attributes:     attributes(rec.Attributes),
+			Payload:        truncateHeadTail(redactSecrets(rec.Payload), maxLogPayloadChars),
+			Attributes:     attributes(withoutLlmContent(rec.Attributes)),
 			Release:        release(rec.Release),
 			Commit:         commit(rec.Commit),
 		})
 	}
-	if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
-		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
-		for _, row := range rows {
-			t.reject(row.AppID, ReasonStorageUnavailable, 1)
+	if len(rows) > 0 {
+		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
+			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
+			for _, row := range rows {
+				t.reject(row.AppID, ReasonStorageUnavailable, 1)
+			}
+			e.fail(w, signal, e.submitError(err))
+			return
 		}
-		e.fail(w, signal, e.submitError(err))
-		return
 	}
-	for _, row := range rows {
+	for _, row := range append(rows, skipped...) {
 		t.accept(row.AppID, row.Environment)
 	}
-	e.answer(w, signal, len(rows), batch, inv)
+	e.answer(w, signal, len(rows)+len(skipped), batch, inv)
 }
 
 func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
@@ -422,7 +432,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			DurationMs:    nonNegative(rec.DurationMs),
 			Status:        status,
 			StatusCode:    clampStatus(rec.StatusCode),
-			Attributes:    attributes(rec.Attributes),
+			Attributes:    attributes(withoutLlmContent(rec.Attributes)), // prompts only through the content channel
 			Release:       release(rec.Release),
 			Commit:        commit(rec.Commit),
 			StatusMessage: truncate(strings.TrimSpace(rec.StatusMessage), maxSpanStatusMessageChars),
@@ -432,10 +442,10 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 		last := rows[len(rows)-1]
 		gspans = append(gspans, genaiSpan{traceID: traceID, spanID: spanID, parentID: last.ParentSpanID, name: rec.Name,
 			scope: rec.ServiceName, start: last.Timestamp, durationMs: last.DurationMs, failed: status == "error",
-			attrs: genaiJSONAttrs(rec.Attributes)})
+			attrs: genaiJSONAttrs(rec.Attributes), kind: genaiKindJSON(rec.Attributes)})
 	}
 	// GenAI spans (an SDK's OTel bridge) become LLM calls waiting to be linked (P7).
-	pending, held := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
+	pending, held, _ := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
 	// Held before the spans are stored: a failure fails the batch with
 	// nothing stored, so the SDK's retry stores everything once.
 	if len(pending) > 0 {

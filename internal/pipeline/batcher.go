@@ -35,6 +35,9 @@ type BatcherOptions struct {
 	// WaitForFlush makes Submit block until the rows are stored (group
 	// commit). Otherwise Submit returns once the rows are queued.
 	WaitForFlush bool
+	// BatchBytes, with a Batcher's size function (WithSize), also flushes
+	// once the buffered rows weigh this many bytes; 0 flushes by count only.
+	BatchBytes int
 }
 
 type submission[T any] struct {
@@ -72,6 +75,16 @@ type Batcher[T any] struct {
 
 	now   func() time.Time
 	sleep func(time.Duration)
+
+	size func(T) int // weight of a row for BatchBytes; nil: count only
+}
+
+// WithSize makes the batcher weigh rows with size and flush once
+// BatchBytes are buffered, so large rows (LLM content) never make one
+// oversized insert. It returns b.
+func (b *Batcher[T]) WithSize(size func(T) int) *Batcher[T] {
+	b.size = size
+	return b
 }
 
 // Retry backoff of a failing insert: retryBackoff doubled per attempt up to
@@ -156,6 +169,7 @@ func (b *Batcher[T]) Run(ctx context.Context) error {
 	defer ticker.Stop()
 	var (
 		buf     []T
+		bytes   int
 		waiters []chan error
 	)
 	emit := func() {
@@ -163,14 +177,19 @@ func (b *Batcher[T]) Run(ctx context.Context) error {
 			return
 		}
 		b.jobs <- flushJob[T]{rows: buf, waiters: waiters}
-		buf, waiters = nil, nil
+		buf, bytes, waiters = nil, 0, nil
 	}
 	add := func(s submission[T]) {
 		buf = append(buf, s.rows...)
+		if b.size != nil {
+			for _, r := range s.rows {
+				bytes += b.size(r)
+			}
+		}
 		if s.done != nil {
 			waiters = append(waiters, s.done)
 		}
-		if len(buf) >= b.opts.BatchSize {
+		if len(buf) >= b.opts.BatchSize || (b.size != nil && b.opts.BatchBytes > 0 && bytes >= b.opts.BatchBytes) {
 			emit()
 		}
 	}

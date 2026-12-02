@@ -108,7 +108,9 @@ func (r *Registry) Kinds() []string {
 
 // Client wraps a river.Client and runs its worker loop as a module service.
 type Client struct {
-	river           *river.Client[pgx.Tx]
+	river *river.Client[pgx.Tx]
+	// elsewhere inserts kinds this role does not work (see InsertTxElsewhere).
+	elsewhere       *river.Client[pgx.Tx]
 	pool            *pgxpool.Pool
 	registry        *Registry
 	cfg             config.JobsConfig
@@ -132,6 +134,14 @@ func New(pool *pgxpool.Pool, cfg config.JobsConfig, registry *Registry, shutdown
 	if err != nil {
 		return nil, fmt.Errorf("jobs: new client: %w", err)
 	}
+	// Insert-only: no queues, no workers, so it never works a job and does
+	// not check the kind against this role's workers.
+	elsewhere, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Logger: logger.With("component", "river"), SkipUnknownJobCheck: true,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("jobs: new insert client: %w", err)
+	}
 	depth := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "apilens_jobs_queue_depth",
 		Help: "Background jobs per queue and state (available, scheduled, retryable, running).",
@@ -145,7 +155,7 @@ func New(pool *pgxpool.Pool, cfg config.JobsConfig, registry *Registry, shutdown
 		shutdownTimeout = 30 * time.Second
 	}
 	return &Client{
-		river: rc, pool: pool, registry: registry, cfg: cfg,
+		river: rc, elsewhere: elsewhere, pool: pool, registry: registry, cfg: cfg,
 		shutdownTimeout: shutdownTimeout, logger: logger, depth: depth,
 	}, nil
 }
@@ -161,6 +171,14 @@ func (c *Client) Insert(ctx context.Context, args river.JobArgs, opts *river.Ins
 // InsertTx enqueues a job inside tx, so it becomes visible only if tx commits.
 func (c *Client) InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error) {
 	return c.river.InsertTx(ctx, tx, args, opts)
+}
+
+// InsertTxElsewhere enqueues, inside tx, a job of a kind another role works
+// (this role does not register its worker, so InsertTx would refuse it as
+// unknown): the api role enqueues the LLM content purge the worker role runs.
+// Use InsertTx for kinds this role works, so a typo is still caught.
+func (c *Client) InsertTxElsewhere(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error) {
+	return c.elsewhere.InsertTx(ctx, tx, args, opts)
 }
 
 // Run works jobs until ctx is cancelled, then drains: in-flight jobs get most

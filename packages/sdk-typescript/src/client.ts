@@ -67,6 +67,9 @@ const DROP_SERVER_REJECTED = "server_rejected";
 // Not a drop: an oversized record was shortened (payloads first) to fit
 // maxBatchBytes and still sent. Excluded from `droppedCount`.
 const DROP_TRUNCATED = "truncated";
+// Not a drop of a record: an LLM call went without its content, past the
+// 1 MiB a request holds while it waits to be recorded (P8.2).
+const DROP_LLM_CONTENT_OVERFLOW = "llm_content_overflow";
 const DROP_REASONS: readonly ApiLensDropReason[] = [
   DROP_QUEUE_FULL,
   DROP_QUEUE_BYTES,
@@ -76,6 +79,7 @@ const DROP_REASONS: readonly ApiLensDropReason[] = [
   DROP_SPAN_CAP,
   DROP_SERVER_REJECTED,
   DROP_TRUNCATED,
+  DROP_LLM_CONTENT_OVERFLOW,
 ];
 /** Reasons not reported as SDK drops in the heartbeat's `dropped`. */
 const UNREPORTED_REASONS: ReadonlySet<ApiLensDropReason> = new Set([DROP_TRUNCATED, DROP_SERVER_REJECTED]);
@@ -146,6 +150,7 @@ type RequiredConfig = {
   captureLlmCalls: boolean;
   llmHosts: Record<string, string>;
   injectStreamUsage: boolean;
+  captureLlmContent: boolean;
   environment: string;
   release: string;
   commit: string;
@@ -895,6 +900,7 @@ class ApiLensClient {
       captureLlmCalls: config.captureLlmCalls !== false,
       llmHosts: { ...(config.llmHosts || {}) },
       injectStreamUsage: config.injectStreamUsage === true,
+      captureLlmContent: config.captureLlmContent === true,
       environment: String(config.environment || "production"),
       release: String(config.release || "").trim() || detectRelease(),
       commit: String(config.commit || "").trim() || detectCommit(),
@@ -969,11 +975,14 @@ class ApiLensClient {
     }
   }
 
-  /** Total records dropped for any reason (truncated records were still sent). */
+  /**
+   * Total records dropped for any reason (truncated records, and LLM calls
+   * sent without their content, were still sent).
+   */
   public get droppedCount(): number {
     let total = 0;
     for (const reason of DROP_REASONS) {
-      if (reason !== DROP_TRUNCATED) {
+      if (reason !== DROP_TRUNCATED && reason !== DROP_LLM_CONTENT_OVERFLOW) {
         total += this.drops[reason];
       }
     }

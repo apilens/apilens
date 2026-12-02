@@ -16,8 +16,9 @@ import (
 // none was set, one agent run (the calls of one trace that looped: two model
 // calls or more, or any tool call). Each trace of a session is a turn; each
 // model call of a turn is a step, with the tools it asked for and the spans
-// the app recorded before the next step (the tools' work). Prompts and
-// replies are not captured, so a step is its model, tokens, cost and tools.
+// the app recorded before the next step (the tools' work), and its prompt and
+// reply when an SDK captured them (P8.6). A conversation's turns are its
+// requests, each linked by request_id (P8.7: the Conversations view).
 
 // sessionKeyExpr is a call's session: its conversation, else its trace.
 const sessionKeyExpr = `if(conversation_id != '', concat('c:', conversation_id), concat('t:', trace_id))`
@@ -100,9 +101,10 @@ type aiToolWork struct {
 }
 
 type aiSessionStep struct {
-	Call  aiCallRow   `json:"call" doc:"The model call."`
-	Tools []aiToolUse `json:"tools" nullable:"false" doc:"Tools it asked for, repeats grouped, in first-asked order."`
-	Work  aiToolWork  `json:"work" doc:"What ran before the next step (or the turn's end)."`
+	Call    aiCallRow     `json:"call" doc:"The model call."`
+	Tools   []aiToolUse   `json:"tools" nullable:"false" doc:"Tools it asked for, repeats grouped, in first-asked order."`
+	Work    aiToolWork    `json:"work" doc:"What ran before the next step (or the turn's end)."`
+	Content LLMContentOut `json:"content" doc:"The step's prompt and reply when an SDK captured them; hidden without ai.content.read; omitted past 4 MB of content in the thread (read the call); unavailable when it could not be read."`
 }
 
 type aiSessionTurn struct {
@@ -148,7 +150,8 @@ func registerAISessions(api huma.API, s *Service) {
 		Path:        "/api/v1/ai/sessions/{key}",
 		Summary:     "One AI session as a thread",
 		Description: "A session's turns, each with its model steps, the tools each step asked for and the spans the app recorded between " +
-			"steps, the request that ran each turn, and a flag on turns that may be looping." + readAccess,
+			"steps, the request that ran each turn, a flag on turns that may be looping, and each step's prompt and reply when captured " +
+			"(hidden without ai.content.read)." + readAccess,
 		Tags:     []string{"Dashboard"},
 		Security: security,
 	}, s.aiSession)
@@ -338,6 +341,13 @@ func (s *Service) aiSession(ctx context.Context, in *aiSessionInput) (*aiSession
 		}
 	}
 	b.Turns, b.ToolUse = buildTurns(calls, spans, requests)
+	// The steps' content: the session's content rows over its calls' span of time.
+	cwhere := "conversation_id = ?"
+	if col == "t" {
+		cwhere = "conversation_id = '' AND trace_id = ?"
+	}
+	cwhere += " AND timestamp >= fromUnixTimestamp64Milli(?, 'UTC') AND timestamp <= fromUnixTimestamp64Milli(?, 'UTC')"
+	s.sessionContent(qctx, p.ProjectID, cwhere, []any{id, calls[0].Timestamp.UnixMilli(), calls[len(calls)-1].Timestamp.UnixMilli()}, b.Turns)
 
 	sum := &b.Session
 	sum.Key, sum.Kind, sum.Tools = in.Key, sessionKind(in.Key), []string{}

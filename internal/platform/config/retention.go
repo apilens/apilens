@@ -21,6 +21,9 @@ type RetentionConfig struct {
 	LlmRollups1h int `koanf:"llm_rollups_1h"` // api_llm_1h
 	// LlmConsumerRollups1h is the per-consumer hourly rollup (api_llm_consumer_1h).
 	LlmConsumerRollups1h int `koanf:"llm_consumer_rollups_1h"`
+	// LlmContent is how long the prompt and reply content of LLM calls is
+	// kept (api_llm_content and its message blobs, P8.1).
+	LlmContent int `koanf:"llm_content"`
 	// Bodies is how long api_requests keeps request and response bodies,
 	// headers and the fields searched in them (column TTLs); the request row
 	// itself stays for Requests. 0, the default, keeps them as long as the
@@ -50,6 +53,7 @@ var RetentionBounds = []RetentionBound{
 	{Key: "llm_rollups_1m", Default: 30, Min: 1, Max: 400},
 	{Key: "llm_rollups_1h", Default: 400, Min: 30, Max: 3650},
 	{Key: "llm_consumer_rollups_1h", Default: 400, Min: 30, Max: 3650},
+	{Key: "llm_content", Default: 14, Min: 1, Max: 3650},
 	// 0 means "as long as requests" (Days resolves it), so upgrading never shortens a period.
 	{Key: "bodies", Default: 0, Min: 1, Max: 3650},
 }
@@ -80,6 +84,8 @@ func (r RetentionConfig) Days(key string) int {
 		return r.LlmRollups1h
 	case "llm_consumer_rollups_1h":
 		return r.LlmConsumerRollups1h
+	case "llm_content":
+		return r.LlmContent
 	case "bodies":
 		if r.Bodies == 0 {
 			return r.Requests

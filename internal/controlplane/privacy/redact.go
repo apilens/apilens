@@ -173,6 +173,10 @@ func (r *Redactor) Headers(s string) string {
 	return maskJSON(s, r.HeaderMatches, true)
 }
 
+// BodyField reports whether a JSON body field name matches the policy (the
+// built-ins included).
+func (r *Redactor) BodyField(name string) bool { return r.body.MatchString(name) }
+
 // Body masks the string and number values of matching fields in a JSON body,
 // at any depth; objects and arrays under a matching field are walked, not
 // replaced. A body that is not JSON (form-encoded, plain text, or JSON the

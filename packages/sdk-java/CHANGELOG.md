@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- AI call content (P8.2, opt-in): `apilens.capture-llm-content` /
+  `captureLlmContent(true)` / env `APILENS_CAPTURE_LLM_CONTENT` adds a
+  `content` member (prompt messages and reply, normalised across OpenAI chat and
+  Responses, Anthropic, Gemini, Bedrock Converse, Cohere v2 and Ollama chat) to
+  each chat-like call record. Base64 media become size and hash markers, emails
+  and API keys are redacted, JSON tool arguments get the body-field rules, text
+  is capped at 64 KB per string and 256 KB per call. Content follows the
+  request's sample decision (the call itself is always sent), is never logged,
+  and a failure reading it only drops `content`. JSON text is redacted value by
+  value; the per-call budget goes to the reply, the system prompt, then the
+  newest messages first; a request sampled out at its start builds no content;
+  at most 1 MiB of content is held per request (`llm_content_overflow` counts
+  the rest). `LlmContext.beginRequest(trace, sampledIn)` carries the
+  request-time decision.
 - AI calls (ADR 0011): calls to LLM providers (OpenAI, Azure OpenAI,
   Anthropic, Gemini, Vertex AI, Bedrock, OpenAI-compatible APIs, Cohere,
   Ollama, gateways) are recorded on `POST /v1/llm-calls` with model, tokens in

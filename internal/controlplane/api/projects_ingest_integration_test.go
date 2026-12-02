@@ -39,7 +39,8 @@ func (s *recordingSink) SubmitDeploys(context.Context, []pipeline.DeployRow) err
 func (s *recordingSink) SubmitResources(context.Context, []pipeline.ResourceRow) error {
 	return nil
 }
-func (s *recordingSink) SubmitLlmCalls(context.Context, []pipeline.LlmCallRow) error { return nil }
+func (s *recordingSink) SubmitLlmCalls(context.Context, []pipeline.LlmCallRow) error      { return nil }
+func (s *recordingSink) SubmitLlmContent(context.Context, []pipeline.LlmContentRow) error { return nil }
 func (s *recordingSink) SubmitLlmPending(context.Context, []pipeline.LlmPendingRow) error {
 	return nil
 }

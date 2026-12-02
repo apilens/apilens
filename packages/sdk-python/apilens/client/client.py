@@ -54,6 +54,9 @@ DROP_REASONS = (
 # first) and still delivered. Reported by ``drop_counts()`` but not counted in
 # ``dropped_count``.
 DROP_TRUNCATED = "truncated"
+# Not a record drop either: the prompt/reply content of LLM calls held for one
+# request past its bound (1 MiB) was left off; the call records were sent.
+DROP_LLM_CONTENT_OVERFLOW = "llm_content_overflow"
 # Reasons not reported in the heartbeat's ``dropped``: truncated records were
 # delivered, and ingest already counts the records it refused as invalid.
 _UNREPORTED_REASONS = frozenset({DROP_TRUNCATED, DROP_INVALID})
@@ -293,6 +296,15 @@ def _attrs_size(attributes: dict[str, str] | None) -> int:
     return sum(len(str(k)) + len(str(v)) for k, v in attributes.items())
 
 
+def _content_size(content: dict | None) -> int:
+    """The text and tool arguments of an LLM call's ``content`` (capped at 256 KiB)."""
+    if not content:
+        return 0
+    messages = [*content.get("messages", ()), content.get("reply") or {}]
+    return sum(len(m.get("text", "")) + sum(len(c.get("arguments", "")) for c in m.get("tool_calls", ()))
+               for m in messages)
+
+
 def estimate_record_bytes(record: RequestRecord | SpanRecord | LogRecord | LlmCallRecord) -> int:
     """Serialised-size estimate of a queued record: its variable-length string
     fields plus a fixed ``RECORD_OVERHEAD_BYTES``. Cheap (no JSON encoding)."""
@@ -315,6 +327,7 @@ def estimate_record_bytes(record: RequestRecord | SpanRecord | LogRecord | LlmCa
             len(record.path) + len(record.request_model) + len(record.response_model) + len(record.response_id)
             + len(record.consumer_id) + len(record.consumer_name) + len(record.conversation_id)
             + sum(len(t) for t in record.tool_calls or ())
+            + _content_size(record.content)
         )
     else:  # pragma: no cover - defensive
         variable = 0
@@ -519,9 +532,19 @@ class ApiLensConfig:
     # LLM calls (ADR 0011): calls to OpenAI, Anthropic, Gemini, Bedrock and
     # other providers, read on the outbound HTTP client and sent with their
     # tokens, model and latency, attributed to the request's endpoint and
-    # consumer. Never sampled; prompts and completions are never read. Env
+    # consumer. Never sampled; prompts and completions are read only with
+    # ``capture_llm_content`` below. Env
     # APILENS_CAPTURE_LLM_CALLS=false turns it off.
     capture_llm_calls: bool = True
+    # Also send each LLM call's prompt messages and reply (P8.2). Off by
+    # default; follows the request's sample decision (a request sampled out
+    # when it starts never builds it, even if an error keeps the request later;
+    # at most 1 MiB is held per request, the rest counted as
+    # ``llm_content_overflow`` drops). Media become size+hash markers, emails and API
+    # keys are redacted, tool arguments go through ``redact_body_fields``,
+    # and text is capped (64 KiB per string, 256 KiB per call). Env
+    # APILENS_CAPTURE_LLM_CONTENT=true turns it on.
+    capture_llm_content: bool = False
     # Extra hosts to read as LLM calls: ``{"llm-gateway.internal:4000":
     # "litellm"}`` (a gateway, a self-hosted model server). The path picks
     # the API shape (``/chat/completions``, ``/messages``, ...).
@@ -627,7 +650,7 @@ class ApiLensClient:
         self._stop = threading.Event()
         self._wakeup = threading.Event()
         self._thread: threading.Thread | None = None
-        self._drops: dict[str, int] = dict.fromkeys((*DROP_REASONS, DROP_TRUNCATED), 0)
+        self._drops: dict[str, int] = dict.fromkeys((*DROP_REASONS, DROP_TRUNCATED, DROP_LLM_CONTENT_OVERFLOW), 0)
         # status -> monotonic time its rejection was last logged.
         self._non_retryable_logged_at: dict[int, float] = {}
         # Delivery counters for ``stats()``; written on the flush path only.
@@ -1111,8 +1134,10 @@ class ApiLensClient:
         partial accept), ``shutdown`` (still queued at shutdown) and
         ``span_cap`` (child spans over the per-request cap); plus
         ``truncated``, the records cut down to fit ``max_batch_bytes`` (sent,
-        not dropped). Drops other than ``truncated`` and ``invalid`` are also
-        reported to ingest in the next heartbeat's ``dropped`` field."""
+        not dropped), and ``llm_content_overflow``, LLM calls sent without
+        their prompt and reply (a request held over 1 MiB of it). Drops other
+        than ``truncated`` and ``invalid`` are also reported to ingest in the
+        next heartbeat's ``dropped`` field."""
         with self._lock:
             return dict(self._drops)
 
@@ -1335,6 +1360,17 @@ class ApiLensClient:
 
         if queue_size >= self.config.batch_size:
             self._wakeup.set()
+
+    def count_llm_content_drops(self, app_id: str, count: int = 1) -> None:
+        """Count ``count`` LLM calls of ``app_id`` sent without their content
+        because their request held too much (``llm_content_overflow``, in
+        ``drop_counts()`` and the next heartbeat's ``dropped.llm_calls``)."""
+        if count <= 0:
+            return
+        key = ((app_id or "").strip(), SIGNAL_LLM_CALLS, DROP_LLM_CONTENT_OVERFLOW)
+        with self._lock:
+            self._drops[DROP_LLM_CONTENT_OVERFLOW] += count
+            self._unreported_drops[key] = self._unreported_drops.get(key, 0) + count
 
     def count_span_cap_drops(self, app_id: str, count: int = 1) -> None:
         """Count ``count`` spans of ``app_id`` recorded past a request's span

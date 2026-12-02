@@ -21,6 +21,7 @@
 
 import { currentTraceContext } from "../trace.js";
 import { isAbort, LlmCall, MAX_BODY_BYTES } from "./call.js";
+import { contentFor } from "./content.js";
 import { currentRecorder, currentScope, runWithScope } from "./context.js";
 import { matchTarget, OPENAI_CHAT, parseRequest } from "./providers.js";
 import { llmRegistry } from "./registry.js";
@@ -232,9 +233,13 @@ function beginFetch(input: unknown, init: unknown): { call: LlmCall; args: unkno
     ];
     info.includeUsage = true;
   }
+  // The prompt as the app wrote it (a Request object's body is not read).
+  const content = contentFor(target);
+  content?.setRequest(body);
   const call = new LlmCall(target, info, {
     traceId: currentTraceContext()?.traceId || "",
     attempt: (Number.isFinite(retries) ? retries : 0) + 1,
+    content,
   });
   return { call, args };
 }

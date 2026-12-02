@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/fields"
 )
@@ -78,11 +79,59 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					r.ReceivedAt)
 			})
 		},
+		LlmContent: func(ctx context.Context, rows []LlmContentRow) error {
+			// Blobs first: a mapping row never names a message that was not written. A retried
+			// batch writes blobs again (the table keeps one per hash) and mapping rows twice
+			// (reads keep one per call).
+			type blob struct {
+				project uuid.UUID
+				hash    string
+			}
+			seen := map[blob]bool{}
+			var blobs []blobRow
+			for _, r := range rows {
+				for _, b := range r.Blobs {
+					k := blob{r.ProjectID, b.Hash}
+					if seen[k] {
+						continue
+					}
+					seen[k] = true
+					at := b.At
+					if at.IsZero() {
+						at = r.Timestamp
+					}
+					blobs = append(blobs, blobRow{r.ProjectID, b.Hash, at, b.Message})
+				}
+			}
+			if len(blobs) > 0 {
+				if err := insertBatch(ctx, conn, insertLlmContentBlobs, blobs, func(b driver.Batch, r blobRow) error {
+					return b.Append(r.project, r.hash, r.at, r.message)
+				}); err != nil {
+					return fmt.Errorf("content blobs: %w", err)
+				}
+			}
+			return insertBatch(ctx, conn, insertLlmContent, rows, func(b driver.Batch, r LlmContentRow) error {
+				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.Attempt, r.TraceID, r.SpanID,
+					r.RequestModel, r.ResponseID, r.ConversationID, r.Method, r.Path, nonNilStrings(r.Roles),
+					nonNilStrings(r.Hashes), r.ReplyHash, boolUInt8(r.Truncated))
+			})
+		},
 	}
 }
 
+// blobRow is one api_llm_content_blobs row.
+type blobRow struct {
+	project uuid.UUID
+	hash    string
+	at      time.Time
+	message string
+}
+
 const (
-	insertRequests = `INSERT INTO api_requests (project_id, app_id, environment, timestamp, method, path, raw_path,
+	insertLlmContent = `INSERT INTO api_llm_content (project_id, app_id, environment, timestamp, attempt, trace_id, span_id,
+		request_model, response_id, conversation_id, method, path, message_roles, message_hashes, reply_hash, truncated)`
+	insertLlmContentBlobs = `INSERT INTO api_llm_content_blobs (project_id, hash, timestamp, message)`
+	insertRequests        = `INSERT INTO api_requests (project_id, app_id, environment, timestamp, method, path, raw_path,
 		status_code, response_time_ms, request_size, response_size, ip_address, user_agent, consumer_id,
 		consumer_name, consumer_group, request_payload, response_payload, request_headers, response_headers,
 		base_url, trace_id, span_id, release, commit, sampled, attributes, validation_errors, instance_id,

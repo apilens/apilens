@@ -66,6 +66,12 @@ public final class LlmCallRecord {
   String conversationId = "";
   List<String> toolCalls = new ArrayList<>();
   String captureLayer = "http";
+  // Opt-in prompt and reply (P8.2), already redacted and capped; null when not captured, or
+  // dropped because the request was sampled out.
+  Map<String, Object> content;
+  int contentBytes;
+  // Bytes of the kept text and arguments (the per-request held-content bound counts these).
+  int contentTextBytes;
 
   LlmCallRecord() {}
 
@@ -77,11 +83,23 @@ public final class LlmCallRecord {
     return attribution;
   }
 
+  /** True when the record carries the call's prompt and reply. */
+  public boolean hasContent() {
+    return content != null;
+  }
+
+  /** Drops the prompt and reply (the request was sampled out); the call itself is still sent. */
+  void dropContent() {
+    content = null;
+    contentBytes = 0;
+    contentTextBytes = 0;
+  }
+
   /** Queue-size estimate: variable-length fields plus a fixed per-record overhead. */
   public int estimatedBytes() {
     int total = OVERHEAD_BYTES + path.length() + consumerName.length() + consumerGroup.length()
         + requestModel.length() + responseModel.length() + responseId.length() + jobName.length()
-        + conversationId.length() + agentName.length();
+        + conversationId.length() + agentName.length() + (content == null ? 0 : contentBytes);
     for (String tool : toolCalls) {
       total += tool.length() + 4;
     }
@@ -146,6 +164,9 @@ public final class LlmCallRecord {
     }
     if (!toolCalls.isEmpty()) {
       wire.put("tool_calls", List.copyOf(toolCalls.subList(0, Math.min(toolCalls.size(), LlmProviders.MAX_TOOL_CALLS))));
+    }
+    if (content != null) {
+      wire.put("content", content);
     }
     return wire;
   }

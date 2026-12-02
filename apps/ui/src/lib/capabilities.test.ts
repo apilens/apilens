@@ -10,7 +10,7 @@ describe("capabilities vocabulary", () => {
   it("matches the table in docs/architecture/identity.md", () => {
     const doc = repoFile("docs/architecture/identity.md");
     const section = doc.slice(doc.indexOf("## Capabilities vocabulary"));
-    const rows = [...section.matchAll(/^\| `([a-z_]+\.[a-z_]+)` \| `[a-z]+#[a-z_]+` \|/gm)].map((m) => m[1]);
+    const rows = [...section.matchAll(/^\| `([a-z_]+(?:\.[a-z_]+)+)` \| `[a-z]+#[a-z_]+` \|/gm)].map((m) => m[1]);
     expect(rows).toEqual([...ACTIONS]);
   });
 

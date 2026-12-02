@@ -31,6 +31,8 @@ export type GoldenCase = {
   response_headers?: Record<string, string>;
   abort?: boolean;
   expect: Record<string, unknown>;
+  /** Content cases: the exact `content` sent with content capture on (null: none). */
+  expect_content?: unknown;
 };
 
 const GOLDEN = JSON.parse(
@@ -39,6 +41,35 @@ const GOLDEN = JSON.parse(
 
 export const CASES: GoldenCase[] = GOLDEN.cases;
 export const BEDROCK_CASES: GoldenCase[] = GOLDEN.bedrock_cases;
+/**
+ * Content cases use `{"$repeat": s, "times": n}` (s repeated n times) and
+ * `{"$concat": [parts]}` (its parts joined) to keep large strings short in
+ * the file; expanded here, recursively, before any case runs.
+ */
+export function expandFixture(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(expandFixture);
+  }
+  if (value !== null && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.$repeat === "string" && typeof obj.times === "number") {
+      return obj.$repeat.repeat(obj.times);
+    }
+    if (Array.isArray(obj.$concat)) {
+      return obj.$concat.map((part) => String(expandFixture(part))).join("");
+    }
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(obj)) {
+      out[key] = expandFixture(child);
+    }
+    return out;
+  }
+  return value;
+}
+
+export const CONTENT_CASES: GoldenCase[] = (GOLDEN.content_cases as unknown[]).map(
+  (c) => expandFixture(c) as GoldenCase,
+);
 
 const BUCKETS = [
   "input",
@@ -158,11 +189,12 @@ export function stubClient(): { client: ApiLensClient; calls: ApiLensLlmCallReco
 export function useStub(
   hosts: Record<string, string> = {},
   injectStreamUsage = false,
+  content: Parameters<typeof setRecorder>[4] = {},
 ): ApiLensLlmCallRecord[] {
   const { client, calls } = stubClient();
   resetLlmSettings();
   clearRecentLlmCalls();
-  setRecorder(client, "svc", "test", injectStreamUsage);
+  setRecorder(client, "svc", "test", injectStreamUsage, content);
   configureLlm({ enabled: true, hosts });
   return calls;
 }

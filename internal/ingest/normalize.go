@@ -3,6 +3,8 @@ package ingest
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -173,7 +175,9 @@ func attributesN(in map[string]json.RawMessage, limit int) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, min(len(in), limit))
-	for k, raw := range in {
+	// In key order, so the kept set does not depend on map iteration.
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		raw := in[k]
 		if len(out) >= limit {
 			break
 		}

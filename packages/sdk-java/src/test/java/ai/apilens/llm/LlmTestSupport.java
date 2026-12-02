@@ -23,7 +23,18 @@ public final class LlmTestSupport {
     private final List<LlmCallRecord> records = new CopyOnWriteArrayList<>();
 
     public RecordingClient(Map<String, String> llmHosts) {
-      super(ApiLensConfig.builder()
+      this(llmHosts, builder -> { });
+    }
+
+    /** A recording client whose config {@code customize} adjusts (e.g. turns content capture on). */
+    public RecordingClient(Map<String, String> llmHosts, java.util.function.Consumer<ApiLensConfig.Builder> customize) {
+      super(config(llmHosts, customize));
+      stop();
+    }
+
+    private static ApiLensConfig config(Map<String, String> llmHosts,
+        java.util.function.Consumer<ApiLensConfig.Builder> customize) {
+      ApiLensConfig.Builder builder = ApiLensConfig.builder()
           .apiKey("test")
           .appId("orders-api")
           .environment("staging")
@@ -33,9 +44,9 @@ public final class LlmTestSupport {
           .captureResources(false)
           .registerShutdownHook(false)
           .flushInterval(Duration.ofHours(1))
-          .llmHosts(llmHosts)
-          .build());
-      stop();
+          .llmHosts(llmHosts);
+      customize.accept(builder);
+      return builder.build();
     }
 
     @Override

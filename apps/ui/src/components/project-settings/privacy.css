@@ -35,3 +35,7 @@
 @media (max-width: 860px) {
   .prv-in { max-width: none; }
 }
+
+/* The AI content switch saves on toggle; its result line sits under it. */
+.prv-ai-status { display: block; min-height: 20px; margin: var(--space-3) 0 0; font: 400 13px/20px var(--font-sans); }
+.prv-ai-status:empty { min-height: 0; margin: 0; }

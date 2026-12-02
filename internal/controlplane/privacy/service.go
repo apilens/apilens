@@ -44,8 +44,12 @@ type Scoped struct {
 // authz guard (view to read a policy, edit to change it) and pass the project
 // id it resolved.
 type Service struct {
-	pool  *pgxpool.Pool
-	audit Auditor // nil: policy changes are not audited
+	pool       *pgxpool.Pool
+	audit      Auditor                                      // nil: policy changes are not audited
+	invalidate func(ctx context.Context, hash string) error // nil: content switch changes wait for the key cache TTL
+	// purgeContent enqueues, in tx, the deletion of the stored LLM content
+	// of projects; nil: content stored before a switch-off expires by retention.
+	purgeContent func(ctx context.Context, tx pgx.Tx, projects []uuid.UUID) error
 }
 
 // Auditor records audit events; *audit.Recorder satisfies it.

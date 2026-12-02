@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..models import LlmCallRecord
-from . import _context, _providers
+from . import _content, _context, _providers
 from ._providers import RequestInfo, Target, Usage
 
 logger = logging.getLogger("apilens")
@@ -46,6 +46,9 @@ class LlmCall:
         "_sse_event",
         "_too_big",
         "attempt",
+        "content",
+        "content_messages",
+        "content_truncated",
         "cost_header",
         "origin",
         "request",
@@ -88,9 +91,40 @@ class LlmCall:
         # The stream said it was done ([DONE], a finish reason): a close
         # after that is the SDK finishing up, not an abort.
         self._saw_end = False
+        # Prompt/reply capture (opt-in, :meth:`enable_content`): the reply as it
+        # arrives and the request's messages, read when the call starts so no
+        # raw request bytes are held for it.
+        self.content: _content.Reply | None = None
+        self.content_messages: list[dict] | None = None
+        self.content_truncated = False
         # What made the call, captured now: the call may finish on another
         # thread or after its request (a stream read later, or collected unread).
         self.origin = _context.capture_origin()
+
+    def enable_content(self, body: bytes | None = None, *, messages: list[dict] | None = None) -> None:
+        """Capture this call's prompt and reply too: ``messages`` already read
+        (Bedrock's params) or the request ``body``, parsed now. A body with no
+        chat content (not JSON, a completion-style call) leaves it off."""
+        if messages is None:
+            if not body:
+                return
+            if len(body) > MAX_BODY_BYTES:
+                messages, self.content_truncated = [], True
+            else:
+                messages = _content.request_messages(self.target.api, json.loads(body))
+                if messages is None:
+                    return
+        self.content_messages = messages
+        self.content = _content.Reply(self.target.api)
+
+    def content_step(self, step: Any, *args: Any) -> Any:
+        """Run one content step: a failure drops only ``content``, never the
+        record or the app's call (spec A19)."""
+        try:
+            return step(*args)
+        except Exception:  # noqa: BLE001 - never logged: the error may quote a prompt
+            self.content = None
+            return None
 
     # ── response headers ──────────────────────────────────────────────
 
@@ -169,6 +203,12 @@ class LlmCall:
             return
         if _providers.feed_event(self.usage, self.target.api, name, data):
             self._mark_output()
+        self.feed_content(name, data)
+
+    def feed_content(self, name: str, data: Any) -> None:
+        """One streamed event for the reply; a failure drops only ``content``."""
+        if self.content is not None:
+            self.content_step(self.content.event, name, data)
 
     def _mark_output(self) -> None:
         if self.ttft_ms is None:
@@ -194,14 +234,17 @@ class LlmCall:
     def _record(self, error: BaseException | None, reason: str) -> LlmCallRecord:
         u = self.usage
         body = b"".join(self._buf) if self._buf else b""
+        self._buf = []  # parsed below; not held any longer
         if self._mode != "json" and (self._line or self._sse_data):
             # A last NDJSON line or SSE event without its trailing newline.
             self._feed_lines(b"\n\n")
+        data: Any = None
         if self.status_code >= 400:
             u.error_type = u.error_type or _providers.error_type(self.status_code, body)
         elif body and not self._too_big:
             try:
-                u = self.usage = _providers.parse_body(self.target.api, json.loads(body))
+                data = json.loads(body)
+                u = self.usage = _providers.parse_body(self.target.api, data)
             except ValueError:
                 pass
         elapsed = (time.perf_counter() - self.started) * 1000.0
@@ -248,7 +291,17 @@ class LlmCall:
             record.output_tokens = max(record.output_tokens, -(-u.output_chars // CHARS_PER_TOKEN))
             if not record.input_tokens:
                 record.input_tokens = -(-self.request.prompt_chars // CHARS_PER_TOKEN)
+        if self.content is not None:
+            record.content = self.content_step(self._build_content, data, record.status == "error")
         return record
+
+    def _build_content(self, data: Any, failed: bool) -> dict | None:
+        reply, messages = self.content, self.content_messages
+        self.content = self.content_messages = None
+        if data is not None and not failed:
+            reply.body(data)
+        return _content.build(messages, None if failed else reply.message(), _context.redactor(),
+                              truncated=self.content_truncated)
 
 
 def _header(headers: Any, name: str) -> str:

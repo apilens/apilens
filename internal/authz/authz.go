@@ -60,6 +60,7 @@ const (
 	ProjectManageAlerts  Permission = "manage_alerts"
 	ProjectManageAccess  Permission = "manage_access"
 	ProjectViewAudit     Permission = "view_audit"
+	ProjectReadAIContent Permission = "read_ai_content"
 	ProjectEdit          Permission = "edit"
 	ProjectView          Permission = "view"
 )

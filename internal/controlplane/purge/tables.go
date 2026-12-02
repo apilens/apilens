@@ -28,4 +28,7 @@ var ClickHouseTables = []string{
 	"api_llm_consumer_1h",   // per-consumer hourly rollups
 	"api_llm_calls_pending", // framework-span calls not yet linked to a request
 	"api_llm_calls_dead",    // framework-span calls that could not be stored
+	// LLM call content (P8.1)
+	"api_llm_content",       // call -> message mapping
+	"api_llm_content_blobs", // messages by sha256
 }

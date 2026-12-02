@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -76,6 +77,10 @@ type Principal struct {
 	// ProjectPaused: ingest is paused for the key's project; the edge
 	// refuses the key with 403 project_paused (the query role does not).
 	ProjectPaused bool
+	// StoreLlmContent: the project and its organization allow storing the
+	// prompt and reply content of LLM calls; the edge drops it otherwise
+	// (P8.3). The zero value stores nothing.
+	StoreLlmContent bool
 }
 
 // AllowsEnvironment reports whether the key may send data for env, the
@@ -194,6 +199,9 @@ type Verifier struct {
 	positive *expirable.LRU[string, entry]
 	negative *expirable.LRU[string, entry]
 	group    singleflight.Group
+	// gen counts invalidations: a lookup caches its answer only when none
+	// happened while it read, so a stale read can never undo one.
+	gen atomic.Uint64
 
 	touchMu       sync.Mutex
 	lastTouch     map[uuid.UUID]time.Time
@@ -245,9 +253,13 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, error) {
 	v.misses.Inc()
 
 	res, err, _ := v.group.Do(hash, func() (any, error) {
+		gen := v.gen.Load()
 		row, err := v.lookup.GetActiveAPIKeyByHash(ctx, hash)
+		fresh := v.gen.Load() == gen
 		if errors.Is(err, pgx.ErrNoRows) {
-			v.negative.Add(hash, entry{})
+			if fresh {
+				v.negative.Add(hash, entry{})
+			}
 			return entry{}, nil
 		}
 		if err != nil {
@@ -255,18 +267,23 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, error) {
 		}
 		if row.ProjectDeleted {
 			e := entry{deleted: true}
-			v.negative.Add(hash, e)
+			if fresh {
+				v.negative.Add(hash, e)
+			}
 			return e, nil
 		}
 		e := entry{valid: true, principal: Principal{
 			KeyID: row.ID, ProjectID: row.ProjectID, ProjectSlug: row.ProjectSlug,
 			OrgID: row.OrgID, Scopes: row.Scopes, AppIDs: row.AppIds, Environments: row.Environments, ExpiresAt: row.ExpiresAt,
-			ProjectPaused: row.ProjectPaused,
+			ProjectPaused:   row.ProjectPaused,
+			StoreLlmContent: row.StoreLlmContent,
 		}}
 		if row.RateLimitPerMinute != nil {
 			e.principal.RateLimitPerMinute = int(*row.RateLimitPerMinute)
 		}
-		v.positive.Add(hash, e)
+		if fresh {
+			v.positive.Add(hash, e)
+		}
 		return e, nil
 	})
 	if err != nil {
@@ -290,7 +307,11 @@ func (p Principal) expired(now time.Time) bool {
 // Invalidate drops a key hash from both caches (called on revocation, when
 // the key's project is deleted or restored, and when a Valkey invalidation
 // message arrives).
+// A lookup in flight meanwhile does not cache its (possibly stale) answer, and
+// later calls do not join it.
 func (v *Verifier) Invalidate(hash string) {
+	v.gen.Add(1)
+	v.group.Forget(hash)
 	v.positive.Remove(hash)
 	v.negative.Remove(hash)
 }

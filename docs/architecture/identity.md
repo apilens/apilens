@@ -775,6 +775,7 @@ the UI shows.
 | `alerts.manage` | `project#manage_alerts` | creating, changing and deleting alert rules and notification channels, sending test notifications |
 | `access.manage` | `project#manage_access` | granting, changing and removing project roles and changing the default access on Access › Members |
 | `audit.read` | `project#view_audit` | the project's activity log (Access › Activity) |
+| `ai.content.read` | `project#read_ai_content` | the prompts and replies of LLM calls (AI call detail, Sessions); without it they show as hidden by permission |
 | `members.invite` | `organization#invite` | the invite dialog and Invitations page |
 | `members.remove` | `organization#manage_members` | role changes and removal on Members |
 | `billing.manage` | `organization#manage_billing` | billing (SaaS) |

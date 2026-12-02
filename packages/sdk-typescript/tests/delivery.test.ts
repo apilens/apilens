@@ -290,6 +290,7 @@ describe("retry policy", () => {
       span_cap: 0,
       server_rejected: 0,
       truncated: 0,
+      llm_content_overflow: 0,
     });
   });
 

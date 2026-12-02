@@ -82,9 +82,16 @@ public class ApiLensProperties {
   private boolean captureProcessList = true;
   /**
    * Whether calls to LLM providers (OpenAI, Anthropic, Gemini, Bedrock, ...) are captured with
-   * their tokens, model and latency; never sampled, never prompts or completions.
+   * their tokens, model and latency; never sampled. Prompts and completions only with
+   * capture-llm-content.
    */
   private boolean captureLlmCalls = true;
+  /**
+   * Whether the prompt messages and the reply of chat-like LLM calls are sent with the call
+   * (redacted, base64 media replaced by markers, capped at 256 KB per call), for sampled-in
+   * requests only. Off by default; unset falls back to env APILENS_CAPTURE_LLM_CONTENT.
+   */
+  private Boolean captureLlmContent;
   /**
    * Extra hosts read as LLM calls, host (with :port when not the default) to provider name, e.g.
    * apilens.llm-hosts[llm-gateway.internal:4000]=litellm.
@@ -141,7 +148,11 @@ public class ApiLensProperties {
   private int filterOrder = Integer.MAX_VALUE - 100;
 
   public ApiLensConfig toClientConfig() {
-    return ApiLensConfig.builder()
+    ApiLensConfig.Builder builder = ApiLensConfig.builder();
+    if (captureLlmContent != null) {
+      builder.captureLlmContent(captureLlmContent);
+    }
+    return builder
         .apiKey(apiKey)
         .projectSlug(projectSlug)
         .appId(appId)
@@ -649,6 +660,18 @@ public class ApiLensProperties {
 
   public void setCaptureLlmCalls(boolean captureLlmCalls) {
     this.captureLlmCalls = captureLlmCalls;
+  }
+
+  /**
+   * {@code apilens.capture-llm-content}: send prompts and replies of chat-like LLM calls (default
+   * false; unset falls back to env {@code APILENS_CAPTURE_LLM_CONTENT}).
+   */
+  public Boolean getCaptureLlmContent() {
+    return captureLlmContent;
+  }
+
+  public void setCaptureLlmContent(Boolean captureLlmContent) {
+    this.captureLlmContent = captureLlmContent;
   }
 
   public Map<String, String> getLlmHosts() {

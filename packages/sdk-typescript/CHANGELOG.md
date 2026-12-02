@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- LLM content capture (P8.2), opt-in: `captureLlmContent`
+  (`APILENS_CAPTURE_LLM_CONTENT`, default off) adds `content` (the prompt
+  messages and the reply, normalised across OpenAI chat / Responses,
+  Anthropic, Gemini, Bedrock Converse and Ollama chat) to chat-like call
+  records of requests sampled in. Base64 media become size + SHA-256 markers,
+  emails and API keys `[redacted]`, JSON tool arguments and results get the
+  `redactBodyFields` rules; 64 KB per string, 256 KB per call. A request's
+  LLM calls now go out after its record is queued, with its final sample
+  decision. JSON texts are redacted value by value (keys, and JSON nested in
+  strings up to depth 3, included); JSON escapes count as word boundaries;
+  Stripe and Google API keys are redacted too; the caps keep the reply,
+  the system prompt and the newest messages; a request already sampled out
+  reads no content, and holds at most 1 MiB of it while unrecorded (new drop
+  reason `llm_content_overflow`). The shared LLM capture state moves to
+  version 3.
 - AI calls (ADR 0011): calls to LLM providers (OpenAI, Azure OpenAI,
   Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Cohere,
   Ollama, ...) are read on the global `fetch` and on `http`/`https` and sent to

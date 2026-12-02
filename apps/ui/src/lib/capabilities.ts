@@ -26,6 +26,8 @@ export const ACTIONS = [
   "access.manage",
   /** `project#view_audit`: the project's activity log. */
   "audit.read",
+  /** `project#read_ai_content`: the prompts and replies of LLM calls. */
+  "ai.content.read",
   /** `organization#invite`: the invite dialog and Invitations page. */
   "members.invite",
   /** `organization#manage_members`: role changes and removal on Members. */

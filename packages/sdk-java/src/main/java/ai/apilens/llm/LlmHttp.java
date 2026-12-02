@@ -110,7 +110,25 @@ public final class LlmHttp {
   private static LlmCall begin(Target target, Function<String, String> requestHeader, byte[] body,
       LlmContext.Origin origin, String traceId, String spanId) {
     LlmProviders.RequestInfo info = LlmProviders.parseRequest(target, body);
-    return new LlmCall(target, info, traceId, spanId, attempt(requestHeader), origin);
+    LlmCall call = new LlmCall(target, info, traceId, spanId, attempt(requestHeader), origin);
+    call.contentRequest(body);
+    return call;
+  }
+
+  /**
+   * True when {@code call} captures its prompt and reply ({@code captureLlmContent}): a client
+   * that does not read the request body otherwise (the AWS SDK) reads it for {@link
+   * #contentRequest}.
+   */
+  public static boolean capturesContent(LlmCall call) {
+    return call != null && call.capturesContent();
+  }
+
+  /** The request body of {@code call} for content capture only (model, stream flag and estimates unchanged). */
+  public static void contentRequest(LlmCall call, byte[] body) {
+    if (call != null) {
+      call.contentRequest(body);
+    }
   }
 
   /** The retry attempt: Stainless SDKs' {@code x-stainless-retry-count}, the AWS SDK's {@code amz-sdk-request: attempt=N}. */

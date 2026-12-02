@@ -48,7 +48,7 @@ func TestMetadataStoredInPostgres(t *testing.T) {
 	}
 	type stored struct {
 		framework, frameworkVersion, runtime, sdk, routes, config, appFramework string
-		rows                                                                     int
+		rows                                                                    int
 	}
 	read := func() stored {
 		t.Helper()

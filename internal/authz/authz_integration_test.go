@@ -73,6 +73,9 @@ func TestClientAgainstSpiceDB(t *testing.T) {
 		orgDefault("p2", "default_editor", "acme", "member"), orgDefault("p2", "default_viewer", "acme", "viewer"),
 		rel(v1.RelationshipUpdate_OPERATION_TOUCH, "organization", "acme", "member", "alice"),
 		rel(v1.RelationshipUpdate_OPERATION_TOUCH, "organization", "acme", "viewer", "bob"),
+		rel(v1.RelationshipUpdate_OPERATION_TOUCH, "organization", "acme", "owner", "olga"),
+		rel(v1.RelationshipUpdate_OPERATION_TOUCH, "organization", "acme", "admin", "carol"),
+		rel(v1.RelationshipUpdate_OPERATION_TOUCH, "project", "p1", "admin", "dave"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +85,7 @@ func TestClientAgainstSpiceDB(t *testing.T) {
 	}
 
 	alice, bob := authz.User("alice"), authz.User("bob")
+	olga, carol, dave := authz.User("olga"), authz.User("carol"), authz.User("dave")
 	p1 := authz.Project("acme", "p1")
 	for _, tc := range []struct {
 		subj authz.Object
@@ -95,6 +99,13 @@ func TestClientAgainstSpiceDB(t *testing.T) {
 		{bob, authz.ProjectEdit, p1, false},
 		{alice, authz.OrgCreateProject, authz.Organization("acme"), true},
 		{bob, authz.OrgManage, authz.Organization("acme"), false},
+		// ai.content.read (P8.4): org owners and admins and project admins only.
+		{olga, authz.ProjectReadAIContent, p1, true},
+		{carol, authz.ProjectReadAIContent, p1, true},
+		{dave, authz.ProjectReadAIContent, p1, true},
+		{dave, authz.ProjectReadAIContent, authz.Project("acme", "p2"), false},
+		{alice, authz.ProjectReadAIContent, p1, false},
+		{bob, authz.ProjectReadAIContent, p1, false},
 	} {
 		got, err := c.Check(ctx, tc.subj, tc.perm, tc.res)
 		if err != nil || got != tc.want {

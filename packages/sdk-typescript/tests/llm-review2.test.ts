@@ -161,6 +161,29 @@ describe("the shared registry", () => {
     }
   });
 
+  it("is version 2, and a version 1 registry (no content capture) is not reused", async () => {
+    expect(llmRegistry().version).toBe(2);
+    const saved = g[KEY];
+    const savedFetch = g.fetch;
+    const plain = (async () => caseResponse(CASES[0])) as typeof fetch;
+    const old = { version: 1, settings: { enabled: false, hosts: {} } };
+    try {
+      g[KEY] = old;
+      g.fetch = plain;
+      vi.resetModules();
+      const copy = await import("../src/llm/index.js");
+      const { client } = stubClient();
+      (client.config as { logger?: unknown }).logger = { debug: () => undefined };
+      expect(copy.instrumentLlmCalls(client)).toBeUndefined();
+      expect(g.fetch).toBe(plain);
+      expect(g[KEY]).toBe(old);
+      expect(old.settings.enabled).toBe(false);
+    } finally {
+      g[KEY] = saved;
+      g.fetch = savedFetch;
+    }
+  });
+
   it("moves to AsyncLocalStorage once a copy can reach it", async () => {
     const registry = llmRegistry();
     const saved = { store: registry.store, async: registry.storeAsync };

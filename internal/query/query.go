@@ -79,6 +79,9 @@ const ParamProject = "project"
 // scope is the project every query of a request is filtered on.
 type scope struct {
 	ProjectID uuid.UUID
+	// content reports whether the caller may read LLM call content
+	// (ai.content.read); nil for a read key, which never may.
+	content contentGate
 }
 
 type principalKey struct{}
@@ -184,7 +187,7 @@ func authorizeProject(api huma.API, ctx huma.Context, projects ProjectAuthorizer
 	}
 	switch {
 	case err == nil:
-		c := context.WithValue(ctx.Context(), principalKey{}, scope{ProjectID: t.ProjectID})
+		c := context.WithValue(ctx.Context(), principalKey{}, scope{ProjectID: t.ProjectID, content: projectContentGate(projects, p, slug)})
 		next(huma.WithContext(ctx, authn.WithPrincipal(c, p)))
 	case errors.Is(err, authz.ErrNoResource), errors.Is(err, authz.ErrForbidden):
 		_ = huma.WriteErr(api, ctx, http.StatusNotFound, "project not found")

@@ -35,6 +35,11 @@ public final class ApiLensConfig {
   public static final String ENV_CAPTURE_PROCESS_LIST = "APILENS_CAPTURE_PROCESS_LIST";
   /** Env kill switch: {@code APILENS_CAPTURE_LLM_CALLS=false} never captures LLM calls. */
   public static final String ENV_CAPTURE_LLM_CALLS = "APILENS_CAPTURE_LLM_CALLS";
+  /**
+   * Opt-in: {@code APILENS_CAPTURE_LLM_CONTENT=true} sends the prompt messages and the reply of
+   * chat-like LLM calls (redacted and capped) when the code does not set {@code captureLlmContent}.
+   */
+  public static final String ENV_CAPTURE_LLM_CONTENT = "APILENS_CAPTURE_LLM_CONTENT";
   /** Default and shortest {@link #resourcesInterval()}. */
   public static final Duration MIN_RESOURCES_INTERVAL = Duration.ofSeconds(15);
   /** Default {@link #shutdownTimeout()}. */
@@ -78,6 +83,7 @@ public final class ApiLensConfig {
   private final Duration resourcesInterval;
   private final boolean captureProcessList;
   private final boolean captureLlmCalls;
+  private final boolean captureLlmContent;
   private final Map<String, String> llmHosts;
 
   private ApiLensConfig(Builder builder) {
@@ -124,6 +130,10 @@ public final class ApiLensConfig {
         : builder.resourcesInterval;
     this.captureProcessList = builder.captureProcessList;
     this.captureLlmCalls = builder.captureLlmCalls;
+    // Explicit (code, Spring property) > env APILENS_CAPTURE_LLM_CONTENT > off.
+    this.captureLlmContent = builder.captureLlmContent != null
+        ? builder.captureLlmContent
+        : envOptIn(builder.env, ENV_CAPTURE_LLM_CONTENT);
     this.llmHosts = Map.copyOf(builder.llmHosts);
   }
 
@@ -183,6 +193,7 @@ public final class ApiLensConfig {
     set(env.seconds("APILENS_RESOURCES_INTERVAL"), builder::resourcesInterval);
     set(env.bool(ENV_CAPTURE_PROCESS_LIST), builder::captureProcessList);
     set(env.bool(ENV_CAPTURE_LLM_CALLS), builder::captureLlmCalls);
+    set(env.bool(ENV_CAPTURE_LLM_CONTENT), builder::captureLlmContent);
     return builder;
   }
 
@@ -423,9 +434,30 @@ public final class ApiLensConfig {
     return captureLlmCalls && envEnabled(ENV_CAPTURE_LLM_CALLS);
   }
 
+  /**
+   * Whether the prompt messages and the reply of chat-like LLM calls are sent with the call
+   * record (P8.2; off by default). Base64 media become size and hash markers, emails and API keys
+   * are redacted, JSON tool arguments get the body-field rules, and each call is capped. The
+   * content follows the request's sample decision; the call record itself is always sent. Set by
+   * {@link Builder#captureLlmContent}, else env {@code APILENS_CAPTURE_LLM_CONTENT}.
+   */
+  public boolean captureLlmContent() {
+    return captureLlmContent && captureLlmCalls();
+  }
+
   /** Extra hosts read as LLM calls ({@code "llm-gateway.internal:4000" -> "litellm"}). */
   public Map<String, String> llmHosts() {
     return llmHosts;
+  }
+
+  /** True when {@code name} is set to a true value ({@code 1/true/yes/on}); anything else is off. */
+  private static boolean envOptIn(ApiLensEnv env, String name) {
+    try {
+      Boolean value = (env == null ? ApiLensEnv.system() : env).bool(name);
+      return value != null && value;
+    } catch (IllegalArgumentException ex) {
+      return false;
+    }
   }
 
   private static boolean envEnabled(String name) {
@@ -485,6 +517,8 @@ public final class ApiLensConfig {
     private Duration resourcesInterval = MIN_RESOURCES_INTERVAL;
     private boolean captureProcessList = true;
     private boolean captureLlmCalls = true;
+    // null: not set in code; env APILENS_CAPTURE_LLM_CONTENT decides.
+    private Boolean captureLlmContent;
     private Map<String, String> llmHosts = Map.of();
     /** Where the appId fallbacks are read from. */
     private ApiLensEnv env = ApiLensEnv.system();
@@ -690,6 +724,16 @@ public final class ApiLensConfig {
     /** Capture calls to LLM providers (never sampled); on by default. */
     public Builder captureLlmCalls(boolean captureLlmCalls) {
       this.captureLlmCalls = captureLlmCalls;
+      return this;
+    }
+
+    /**
+     * Send the prompt messages and the reply of chat-like LLM calls (redacted, media replaced by
+     * markers, capped), only for requests that are sampled in; off by default. Wins over env
+     * {@code APILENS_CAPTURE_LLM_CONTENT}.
+     */
+    public Builder captureLlmContent(boolean captureLlmContent) {
+      this.captureLlmContent = captureLlmContent;
       return this;
     }
 

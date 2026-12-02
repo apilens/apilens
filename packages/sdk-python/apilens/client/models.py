@@ -296,6 +296,10 @@ class LlmCallRecord:
     conversation_id: str = ""
     tool_calls: list[str] | None = None
     capture_layer: str = "http"
+    # Prompt and reply (opt-in ``capture_llm_content``, P8.2): ``{"messages",
+    # "reply", "truncated"}``, already redacted and capped; None when off,
+    # sampled out or the call carries no chat content.
+    content: dict | None = None
     release: str = ""
     # Unused on the wire; the client stamps release/commit on every record.
     commit: str = ""
@@ -362,4 +366,6 @@ class LlmCallRecord:
             wire["ttft_ms"] = max(float(self.ttft_ms), 0.0)
         if self.tool_calls:
             wire["tool_calls"] = list(self.tool_calls)[:MAX_TOOL_CALLS]
+        if self.content is not None:
+            wire["content"] = self.content
         return wire
