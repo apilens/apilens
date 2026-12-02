@@ -122,18 +122,19 @@ test("an invitation is offered with its role, and accepting it opens its project
   await page.waitForURL((url) => url.pathname === "/project/storefront/traffic");
 });
 
-test("a verified-domain match is offered, and joining it opens its first project", async ({ page }) => {
+test("a shared email domain offers nothing: an invitation is the only way in", async ({ page }) => {
+  // Verified-domain join is removed, so another organization on the same domain is invisible here
+  // and its /join endpoint is gone. A new account sees only "Create a new organization".
   await signIn(page, {
     joinable: [{ slug: "initech", name: "Initech", member_count: 4, member_initials: ["PG", "BL"], projects: ["payments", "shop-2"] }],
   });
 
-  await expect(cards(page)).toHaveCount(1);
-  await expect(cards(page)).toContainText("Join Initech");
-  await expect(cards(page)).toContainText("4 members · 2 projects");
-  await expect(cards(page)).toContainText("Open to verified @example.com emails");
+  await expect(cards(page)).toHaveCount(0);
+  await expect(page.getByTestId("welcome-create")).toBeVisible();
+  await expect(page.getByText("Initech")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Join Initech" }).click();
-  await page.waitForURL((url) => url.pathname === "/project/payments/traffic");
+  const res = await page.request.post("/api/v1/orgs/initech/join", { failOnStatusCode: false });
+  expect(res.status(), "the join endpoint is gone").toBe(404);
 });
 
 test("creating an organization creates my-api with it and lands in the project", async ({ page }) => {

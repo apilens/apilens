@@ -2,7 +2,7 @@
 
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
-import { type CreateResult, type JoinResult, acceptInvitation, createOrganization, joinOrganization, saveName } from "@/app/(auth)/onboarding/welcome/actions";
+import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganization, createOrganization, saveName } from "@/app/(auth)/onboarding/welcome/actions";
 import { type SlugStatus, checkableSlug, createSlugChecker, slugify } from "@/lib/org-slug";
 import { checkName } from "@/lib/profile";
 import { plural, roleLabel } from "@/lib/scope";
@@ -14,47 +14,35 @@ const FAILED = "Something went wrong. Try again in a moment.";
 /** The pick that creates an organization; any other is a card's address. */
 const CREATE = "create";
 
-/** What a card's sub-lines say: who invited the user, or how big the organization is. */
-function CardLines({ card, domain }: { card: WelcomeCard; domain: string }) {
+/** What a card's sub-line says: that they are already in, or who invited them. */
+function CardLines({ card }: { card: WelcomeCard }) {
   if (card.kind === "member") return <small>You’re already a member</small>;
-  if (card.kind === "invitation") {
-    return (
-      <small>
-        {card.invitedBy ? `Invited by ${card.invitedBy} · ` : ""}
-        {roleLabel(card.role)}
-      </small>
-    );
-  }
   return (
-    <>
-      <small>
-        Your team is already here · {plural(card.memberCount, "member")} · {plural(card.projectCount, "project")}
-      </small>
-      {domain ? <small>Open to verified @{domain} emails</small> : null}
-    </>
+    <small>
+      {card.invitedBy ? `Invited by ${card.invitedBy} · ` : ""}
+      {roleLabel(card.role)}
+    </small>
   );
 }
 
 /**
  * The one onboarding screen: the user's name, then the organization their projects live in — an
- * invitation waiting for their address, an organization their verified email domain may join, one
- * they already belong to, or a new one, which is created with its first project. No step bar and
+ * invitation waiting for their address, one they already belong to, or a new one, which is
+ * created with its first project. No step bar and
  * no Back: there is nowhere to go back to. `cards` are the organizations on offer in order
- * (`lib/welcome.ts`), `name` the name to start from, `domain` the user's verified email domain,
+ * (`lib/welcome.ts`), `name` the name to start from,
  * `host` the public UI host an address is shown under and `owned` the organization addresses the
  * user owns, so their own never reads as taken.
  */
 export function Welcome({
   cards,
   name: initialName,
-  domain,
   host = "",
   owned = [],
   preferred = "",
 }: {
   cards: WelcomeCard[];
   name: string;
-  domain: string;
   host?: string;
   owned?: string[];
   /** The organization already chosen (an invitation accepted at its link), picked to start with. */
@@ -141,7 +129,7 @@ export function Welcome({
             ? createOrganization(orgName, target)
             : card.kind === "invitation"
               ? acceptInvitation(card.id)
-              : joinOrganization(card.slug),
+              : continueToOrganization(card.slug),
         { ok: false as const, error: FAILED },
       );
       if (result.ok) {
@@ -154,7 +142,7 @@ export function Welcome({
         return;
       }
       setProblem(result.error);
-      // An invitation or a domain match that no longer stands: reload what is on offer.
+      // An invitation that no longer stands: reload what is on offer.
       if (!creating) router.refresh();
     });
 
@@ -213,7 +201,7 @@ export function Welcome({
             </span>
             <span className="tx">
               <b>{c.kind === "member" ? c.name : `Join ${c.name}`}</b>
-              <CardLines card={c} domain={domain} />
+              <CardLines card={c} />
             </span>
           </button>
         ))}

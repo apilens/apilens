@@ -288,14 +288,12 @@
 //   POST /api/v1/auth/invitations/{token}/accept   joins globex (project storefront) as a member, plus
 //                                                  checkout as a viewer for inv_checkout;
 //                                                  invite_email_mismatch for inv_other
-//   GET  /api/v1/users/me/joinable-orgs            the organizations seeded as `joinable` for the user (#329),
 //                                                  minus those joined; none unless seeded
 //   GET  /api/v1/users/me/invitations              the invitations seeded as `invitations` for the user, minus
 //                                                  the accepted ones; none unless seeded
 //   POST /api/v1/users/me/invitations/{id}/accept  joins that invitation's organization with its projects
 //                                                  (it then shows in the context); 404 not_found for an
 //                                                  unknown id, 409 invitation_not_pending once accepted
-//   POST /api/v1/orgs/{slug}/join                  joins a seeded joinable org as a member (it then shows in
 //                                                  the context with its projects); 403 forbidden otherwise
 //   GET|PATCH|DELETE /api/v1/projects/shop         project settings (#805): the project; PATCH {name,
 //                                                  description, repository_url} needs project.update
@@ -1751,25 +1749,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       });
     }
   }
-  if (req.method === "GET" && path === "/api/v1/users/me/joinable-orgs") {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const joined = joinedByUser.get(user) ?? new Set<string>();
-    return send(
-      res,
-      200,
-      (joinableByUser.get(user) ?? [])
-        .filter((o) => !joined.has(o.slug))
-        .map((o) => ({
-          id: o.id,
-          slug: o.slug,
-          name: o.name,
-          member_count: o.member_count,
-          project_count: o.projects.length,
-          member_initials: o.member_initials,
-        })),
-    );
-  }
   if (req.method === "GET" && path === "/api/v1/users/me/invitations") {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
@@ -1791,17 +1770,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (inv.accepted) return problem(res, 409, "invitation_not_pending");
     inv.accepted = true;
     return send(res, 200, { id: `org_${inv.org_slug}`, slug: inv.org_slug, name: inv.org_name, role: inv.role, created_at: new Date().toISOString() });
-  }
-  const joinPath = path.match(/^\/api\/v1\/orgs\/([^/]+)\/join$/);
-  if (req.method === "POST" && joinPath) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const org = (joinableByUser.get(user) ?? []).find((o) => o.slug === decodeURIComponent(joinPath[1]));
-    if (!org) return problem(res, 403, "forbidden");
-    const joined = joinedByUser.get(user) ?? new Set<string>();
-    joined.add(org.slug);
-    joinedByUser.set(user, joined);
-    return send(res, 200, { id: org.id, slug: org.slug, name: org.name, role: "member", created_at: new Date().toISOString() });
   }
   if (req.method === "PATCH" && path === "/api/v1/users/me/onboarding") {
     const user = signedInUser(req);
