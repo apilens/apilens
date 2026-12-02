@@ -343,13 +343,14 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// GenAI spans become LLM calls waiting to be linked to their request (P7).
-	pending := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
+	pending, held := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
 	// Held before the spans are stored, so a failure here fails the export
 	// with nothing stored and the exporter's retry stores everything once.
 	// Like requests below they derive from accepted spans and are not
 	// counted as records; a retried export is held once by the reconcile job.
 	if len(pending) > 0 {
 		if err := e.sink.SubmitLlmPending(r.Context(), pending); err != nil {
+			e.llmSeen.release(p.ProjectID, held)
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {
 				t.reject(row.AppID, ReasonStorageUnavailable, 1)

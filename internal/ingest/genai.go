@@ -606,9 +606,11 @@ func tagSpan(row *pipeline.SpanRow, tags map[string]string) {
 
 // genaiPending runs the normaliser over one export's accepted spans (rows
 // and spans share indexes): it tags the GenAI spans in place and returns the
-// calls to hold for the reconcile job. A call whose response id this process
-// already stored from the SDK is dropped (A16, D7).
-func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipeline.SpanRow, spans []genaiSpan, now time.Time) []pipeline.LlmPendingRow {
+// calls to hold for the reconcile job. Calls are remembered by (trace,
+// response id) and (trace, span) like the SDK path's, both ways: a call the
+// SDK already reported to this process is dropped, and a later SDK report
+// of a held call is (A16, D7). reserved is what to release if holding fails.
+func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipeline.SpanRow, spans []genaiSpan, now time.Time) ([]pipeline.LlmPendingRow, []llmKey) {
 	found := false
 	for _, sp := range spans {
 		if sp.attrs != nil {
@@ -617,7 +619,7 @@ func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipelin
 		}
 	}
 	if !found {
-		return nil
+		return nil, nil
 	}
 	res := genaiNormalise(spans)
 	for i, tags := range res.tags {
@@ -625,6 +627,8 @@ func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipelin
 	}
 	cat := e.llmCatalog()
 	out := make([]pipeline.LlmPendingRow, 0, len(res.calls))
+	var kept []int
+	var keys [][]string
 	for n, call := range res.calls {
 		// The SDK path's limits: a late call would land in old partitions
 		// and rollups (the span itself is still stored).
@@ -632,7 +636,13 @@ func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipelin
 			e.llmOtelDropped.Inc()
 			continue
 		}
-		if e.llmSeen.seen(project, call.ResponseID, now) {
+		kept = append(kept, n)
+		keys = append(keys, llmCallKeys(call.TraceID, call.SpanID, call.ResponseID))
+	}
+	dup, reserved := e.llmSeen.reserveCalls(project, keys, now)
+	for i, n := range kept {
+		call := res.calls[n]
+		if dup[i] {
 			e.llmDuplicates.Inc()
 			continue
 		}
@@ -641,7 +651,7 @@ func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipelin
 		call.PricingTier = llmPricingTier(cat, call)
 		out = append(out, pipeline.LlmPendingRow{LlmCallRow: call, ParentSpanID: spans[res.idx[n]].parentID, ReceivedAt: now})
 	}
-	return out
+	return out, reserved
 }
 
 // genaiTotals reports whether the span's input total includes its cache

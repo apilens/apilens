@@ -448,39 +448,53 @@ func TestGenAIJSONTraces(t *testing.T) {
 	}
 }
 
-// TestGenAIDedupeAgainstSDK: a framework span for a call the SDK already
-// reported to this process (same response id) is not held again (A16), and
-// holding one does not make the SDK's later report a duplicate.
+// TestGenAIDedupeAgainstSDK (A16, review rounds 2-3): ingest remembers each
+// call by (trace, response id) and (trace, span), from either path, so the
+// SDK's report and a framework span of one call are stored once whichever
+// lands first (also an SDK flush minutes after its span), while a provider
+// id reused on another trace (Ollama, vLLM: "chatcmpl-1" every time) is a
+// different call and is stored.
 func TestGenAIDedupeAgainstSDK(t *testing.T) {
 	sink := &fakeSink{}
-	h := newEdge(t, fakeVerifier{}, sink)
-	l1 := `{"llm_calls":[{"project_slug":"shop","app_id":"storefront","timestamp":"2026-10-22T11:59:00Z","provider":"openai",
-	  "request_model":"gpt-4o","response_id":"chatcmpl-DUP","usage":{"input":100,"output":20},"method":"POST","path":"/chat"}]}`
-	if rec := post(t, h, "/v1/llm-calls", l1, nil); rec.Code >= 300 {
-		t.Fatalf("l1 = %d: %s", rec.Code, rec.Body)
+	e, h := testEdge(t, sink)
+	const other = "5bf92f3577b34da6a3ce929d0e0e4736"
+	sdk := func(trace, resp string) string {
+		return `{"llm_calls":[{"project_slug":"shop","app_id":"storefront","timestamp":"2026-10-22T11:59:00Z","provider":"openai",
+		  "trace_id":"` + trace + `","request_model":"gpt-4o","response_id":"` + resp + `","usage":{"input":100,"output":20},
+		  "method":"POST","path":"/chat"}]}`
 	}
-	span := func(id, respID string) *tracepb.Span {
-		start := uint64(fixedNow.Add(-time.Minute).UnixNano()) // #nosec G115 -- test clock
-		return &tracepb.Span{TraceId: mustHex(t, fixtureTrace), SpanId: mustHex(t, id), Name: "chat gpt-4o",
-			StartTimeUnixNano: start, EndTimeUnixNano: start + 1e6, Attributes: []*commonpb.KeyValue{
-				str("gen_ai.operation.name", "chat"), str("gen_ai.system", "openai"), str("gen_ai.request.model", "gpt-4o"),
-				str("gen_ai.response.id", respID), num("gen_ai.usage.input_tokens", 100), num("gen_ai.usage.output_tokens", 20)}}
+	if rec := post(t, h, "/v1/llm-calls", sdk(fixtureTrace, "chatcmpl-DUP"), nil); rec.Code >= 300 {
+		t.Fatalf("sdk = %d: %s", rec.Code, rec.Body)
 	}
-	req := &coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{Resource: resource("storefront"),
-		ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{span("1000000000000001", "chatcmpl-DUP"), span("1000000000000002", "chatcmpl-NEW")}}}}}}
-	if rec := otlpPost(t, h, "/otlp/v1/traces", req); rec.Code != 200 {
+	span := func(trace, id, respID string) *tracepb.Span {
+		sp := chatSpan(t, id, fixedNow.Add(-time.Minute), str("gen_ai.response.id", respID))
+		sp.TraceId = mustHex(t, trace)
+		return sp
+	}
+	if rec := otlpPost(t, h, "/otlp/v1/traces", export(span(fixtureTrace, "1000000000000001", "chatcmpl-DUP"),
+		span(fixtureTrace, "1000000000000002", "chatcmpl-NEW"))); rec.Code != 200 {
 		t.Fatalf("otlp = %d", rec.Code)
 	}
 	if len(sink.llmCalls) != 1 || len(sink.pending) != 1 || sink.pending[0].ResponseID != "chatcmpl-NEW" {
 		t.Fatalf("direct = %d, pending = %+v", len(sink.llmCalls), sink.pending)
 	}
-	// The SDK reporting the span-only call afterwards is stored: spans never reserve.
-	l1b := strings.Replace(l1, "chatcmpl-DUP", "chatcmpl-NEW", 1)
-	if rec := post(t, h, "/v1/llm-calls", l1b, nil); rec.Code >= 300 {
-		t.Fatalf("l1b = %d", rec.Code)
+	// The SDK flushes the span-only call five minutes later: already held, not stored again.
+	e.now = func() time.Time { return fixedNow.Add(5 * time.Minute) }
+	if rec := post(t, h, "/v1/llm-calls", sdk(fixtureTrace, "chatcmpl-NEW"), nil); rec.Code >= 300 {
+		t.Fatalf("late sdk = %d", rec.Code)
 	}
-	if len(sink.llmCalls) != 2 {
-		t.Fatalf("direct = %d, want 2", len(sink.llmCalls))
+	if len(sink.llmCalls) != 1 {
+		t.Fatalf("direct = %d, want 1: the span already holds this call", len(sink.llmCalls))
+	}
+	// A provider id reused on another trace is another call, on both paths.
+	if rec := post(t, h, "/v1/llm-calls", sdk(other, "chatcmpl-DUP"), nil); rec.Code >= 300 {
+		t.Fatalf("reused sdk = %d", rec.Code)
+	}
+	if rec := otlpPost(t, h, "/otlp/v1/traces", export(span(other, "1000000000000003", "chatcmpl-NEW"))); rec.Code != 200 {
+		t.Fatalf("reused otlp = %d", rec.Code)
+	}
+	if len(sink.llmCalls) != 2 || len(sink.pending) != 2 {
+		t.Fatalf("direct = %d, pending = %d; want 2 and 2 (a reused id on another trace is a new call)", len(sink.llmCalls), len(sink.pending))
 	}
 }
 

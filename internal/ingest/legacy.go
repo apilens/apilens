@@ -435,11 +435,12 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			attrs: genaiJSONAttrs(rec.Attributes)})
 	}
 	// GenAI spans (an SDK's OTel bridge) become LLM calls waiting to be linked (P7).
-	pending := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
+	pending, held := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
 	// Held before the spans are stored: a failure fails the batch with
 	// nothing stored, so the SDK's retry stores everything once.
 	if len(pending) > 0 {
 		if err := e.sink.SubmitLlmPending(r.Context(), pending); err != nil {
+			e.llmSeen.release(p.ProjectID, held)
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {
 				t.reject(row.AppID, ReasonStorageUnavailable, 1)

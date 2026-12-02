@@ -183,11 +183,11 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 	// The same call reported twice (the SDK and a framework instrumentor) is
 	// stored once. Keys are reserved now and released if the write fails, so
 	// a retry is not taken for a duplicate.
-	ids := make([]string, len(rows))
+	keys := make([][]string, len(rows))
 	for i := range rows {
-		ids[i] = rows[i].ResponseID
+		keys[i] = llmCallKeys(rows[i].TraceID, rows[i].SpanID, rows[i].ResponseID)
 	}
-	dup, reserved := e.llmSeen.reserve(p.ProjectID, ids, now)
+	dup, reserved := e.llmSeen.reserveCalls(p.ProjectID, keys, now)
 	fresh := rows[:0:0]
 	for i, row := range rows {
 		if dup[i] {
@@ -386,49 +386,67 @@ func llmDedupeKey(project uuid.UUID, responseID string) llmKey {
 // reserve reports which ids were seen already (dup[i]) and remembers the
 // rest, also within the batch. reserved is what release undoes.
 func (d *llmDedupe) reserve(project uuid.UUID, ids []string, now time.Time) (dup []bool, reserved []llmKey) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.rotate(now)
-	dup = make([]bool, len(ids))
+	keys := make([][]string, len(ids))
 	for i, id := range ids {
-		if id == "" {
-			continue
+		if id != "" {
+			keys[i] = []string{id}
 		}
-		k := llmDedupeKey(project, id)
-		_, inCur := d.cur[k]
-		_, inPrev := d.prev[k]
-		if inCur || inPrev {
-			dup[i] = true
-			continue
-		}
-		if d.perProj[project] >= llmDedupeProject {
-			continue
-		}
-		if len(d.cur) >= llmDedupeEntries {
-			d.shift(now)
-		}
-		d.cur[k] = struct{}{}
-		d.perProj[project]++
-		reserved = append(reserved, k)
 	}
-	return dup, reserved
+	return d.reserveCalls(project, keys, now)
 }
 
-// seen reports whether a response id was stored in the window, without
-// remembering it: a framework span's call checks it so a call the SDK
-// already reported is not stored twice, but does not reserve the id, so the
-// SDK's own report (attributed in-process) is never dropped for it.
-func (d *llmDedupe) seen(project uuid.UUID, id string, now time.Time) bool {
-	if id == "" {
-		return false
+// llmCallKeys are the identities one call is remembered by: its provider
+// response id within its trace (a self-hosted server such as Ollama reuses
+// ids, so an id alone across traces proves nothing) and its trace and span.
+func llmCallKeys(traceID, spanID, responseID string) []string {
+	var keys []string
+	if responseID != "" {
+		keys = append(keys, "r:"+traceID+"/"+responseID)
 	}
+	if traceID != "" && spanID != "" {
+		keys = append(keys, "s:"+traceID+"/"+spanID)
+	}
+	return keys
+}
+
+// reserveCalls reports, per call, whether any of its keys was seen already
+// (dup[i]); a new call's keys are remembered (reserved). Calls are checked
+// in order, so a repeat within the batch is a duplicate too.
+func (d *llmDedupe) reserveCalls(project uuid.UUID, keys [][]string, now time.Time) (dup []bool, reserved []llmKey) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.rotate(now)
-	k := llmDedupeKey(project, id)
-	_, inCur := d.cur[k]
-	_, inPrev := d.prev[k]
-	return inCur || inPrev
+	dup = make([]bool, len(keys))
+	for i, ks := range keys {
+		for _, id := range ks {
+			k := llmDedupeKey(project, id)
+			_, inCur := d.cur[k]
+			_, inPrev := d.prev[k]
+			if inCur || inPrev {
+				dup[i] = true
+				break
+			}
+		}
+		if dup[i] {
+			continue
+		}
+		for _, id := range ks {
+			if d.perProj[project] >= llmDedupeProject {
+				break
+			}
+			if len(d.cur) >= llmDedupeEntries {
+				d.shift(now)
+			}
+			k := llmDedupeKey(project, id)
+			if _, ok := d.cur[k]; ok {
+				continue
+			}
+			d.cur[k] = struct{}{}
+			d.perProj[project]++
+			reserved = append(reserved, k)
+		}
+	}
+	return dup, reserved
 }
 
 // release forgets reserved keys after a failed write.
