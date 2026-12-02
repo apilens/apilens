@@ -1,0 +1,79 @@
+[
+  {
+    "name": "Lens Indigo",
+    "hex": "#5B4BFF",
+    "rgb": "91, 75, 255",
+    "cmyk": "64, 71, 0, 0",
+    "use": "Primary brand colour: eagle eye, buttons, app icon background"
+  },
+  {
+    "name": "Indigo Ink",
+    "hex": "#4A3AE6",
+    "rgb": "74, 58, 230",
+    "cmyk": "68, 75, 0, 10",
+    "use": "Links and accent text on light backgrounds"
+  },
+  {
+    "name": "Indigo Light",
+    "hex": "#8D82FF",
+    "rgb": "141, 130, 255",
+    "cmyk": "45, 49, 0, 0",
+    "use": "Accent on dark backgrounds"
+  },
+  {
+    "name": "Indigo Mist",
+    "hex": "#C9C4FF",
+    "rgb": "201, 196, 255",
+    "cmyk": "21, 23, 0, 0",
+    "use": "Soft tint, highlights"
+  },
+  {
+    "name": "Ink",
+    "hex": "#0D1117",
+    "rgb": "13, 17, 23",
+    "cmyk": "43, 26, 0, 91",
+    "use": "Eagle lines, wordmark and text on light"
+  },
+  {
+    "name": "Paper",
+    "hex": "#FFFFFF",
+    "rgb": "255, 255, 255",
+    "cmyk": "0, 0, 0, 0",
+    "use": "Light background, eagle head fill on dark"
+  },
+  {
+    "name": "Snow",
+    "hex": "#F2F2F5",
+    "rgb": "242, 242, 245",
+    "cmyk": "1, 1, 0, 4",
+    "use": "Wordmark and text on dark"
+  },
+  {
+    "name": "Night",
+    "hex": "#0B0B0D",
+    "rgb": "11, 11, 13",
+    "cmyk": "15, 15, 0, 95",
+    "use": "Dark background"
+  },
+  {
+    "name": "Night Surface",
+    "hex": "#131316",
+    "rgb": "19, 19, 22",
+    "cmyk": "14, 14, 0, 91",
+    "use": "Dark panels and cards"
+  },
+  {
+    "name": "Slate",
+    "hex": "#556070",
+    "rgb": "85, 96, 112",
+    "cmyk": "24, 14, 0, 56",
+    "use": "Secondary text on light"
+  },
+  {
+    "name": "Mist Grey",
+    "hex": "#DDE2E9",
+    "rgb": "221, 226, 233",
+    "cmyk": "5, 3, 0, 9",
+    "use": "Hairlines and borders on light"
+  }
+]
