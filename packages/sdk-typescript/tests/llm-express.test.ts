@@ -265,14 +265,14 @@ describe("client queue", () => {
     expect(urls).toEqual(["https://ingest.apilens.ai/v1/llm-calls"]);
   });
 
-  it("stops capturing LLM calls quietly when ingest answers 404", async () => {
+  it("pauses LLM calls quietly when ingest answers 404", async () => {
     const logs: string[] = [];
     const { client: c, urls } = client([404], logs);
     c.captureLlmCall(record());
     await c.flushOnce();
     c.captureLlmCall(record());
     expect(c.llmQueue).toHaveLength(0);
-    expect(c.signalDropCounts().llm_calls).toEqual({ non_retryable: 1 });
+    expect(c.signalDropCounts().llm_calls).toEqual({ non_retryable: 2 });
     expect(urls).toHaveLength(1);
     expect(logs.some((l) => l.includes("does not accept LLM calls"))).toBe(true);
     expect(logs.some((l) => l.includes("dropping batch"))).toBe(false);

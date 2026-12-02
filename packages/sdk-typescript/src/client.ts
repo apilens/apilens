@@ -80,6 +80,8 @@ const DROP_REASONS: readonly ApiLensDropReason[] = [
 const UNREPORTED_REASONS: ReadonlySet<ApiLensDropReason> = new Set([DROP_TRUNCATED, DROP_SERVER_REJECTED]);
 const SIGNALS: readonly ApiLensSignal[] = ["requests", "spans", "logs", "llm_calls"];
 
+/** How long LLM calls are paused after ingest answered `/llm-calls` with 404. */
+const LLM_NOT_FOUND_PAUSE_MS = 10 * 60_000;
 /** Default retry window of one batch (D7 of #897). */
 const MAX_RETRY_SECONDS = 300;
 /** Default bound on the flush at shutdown or process exit. */
@@ -798,10 +800,13 @@ class ApiLensClient {
   /** LLM calls waiting for `POST /v1/llm-calls` (bounded like the others; never sampled). */
   public llmQueue: ApiLensLlmCallRecord[] = [];
   /**
-   * Set when ingest answers `/llm-calls` with 404 (a server older than ADR
-   * 0011): LLM calls stop being queued instead of failing every batch.
+   * Until when (`nowFn` ms) LLM calls are not queued: ingest answered
+   * `/llm-calls` with 404 (a server older than ADR 0011, or one being
+   * upgraded). The next batch after the pause probes again.
    */
-  private llmUnsupported = false;
+  private llmPausedUntil = 0;
+  /** How many times ingest answered `/llm-calls` with 404. */
+  public llmNotFoundCount = 0;
   /** Overridable in tests: the wait between retries, its jitter source and the clock. */
   public sleepFn: (ms: number) => Promise<void> = sleep;
   public randomFn: () => number = Math.random;
@@ -1228,7 +1233,8 @@ class ApiLensClient {
    * dropped while not capturing, and for good once ingest has answered 404.
    */
   public captureLlmCall(record: ApiLensLlmCallRecord): void {
-    if (this.llmUnsupported) {
+    if (this.nowFn() < this.llmPausedUntil) {
+      this.recordDrop("llm_calls", DROP_NON_RETRYABLE);
       return;
     }
     record.sdk = record.sdk || `${SDK_NAME}/${SDK_VERSION}`;
@@ -1401,7 +1407,7 @@ class ApiLensClient {
     for (const { batch, path, label, signal } of batches) {
       if (await this.sendBatchWithRetry(batch, signal, path)) {
         total += batch.count;
-      } else if (!(signal === "llm_calls" && this.llmUnsupported)) {
+      } else if (!(signal === "llm_calls" && this.nowFn() < this.llmPausedUntil)) {
         this.config.logger.warn?.(
           `API Lens ingest failed; dropping batch of ${batch.count} ${label}`,
         );
@@ -1966,7 +1972,7 @@ class ApiLensClient {
         lastError = error;
         if (error instanceof IngestError && !error.retryable) {
           if (signal === "llm_calls" && error.status === 404) {
-            this.disableLlmCalls(batch.count);
+            this.pauseLlmCalls(batch.count);
             return false;
           }
           reason = DROP_NON_RETRYABLE;
@@ -1998,19 +2004,22 @@ class ApiLensClient {
   }
 
   /**
-   * Ingest has no `/llm-calls` (an older self-hosted server): stop capturing
-   * LLM calls quietly rather than failing a batch every flush.
+   * Ingest has no `/llm-calls` (an older self-hosted server, or one being
+   * upgraded): stop queueing LLM calls for `LLM_NOT_FOUND_PAUSE_MS` rather
+   * than failing a batch every flush, then probe again with the next batch.
    */
-  private disableLlmCalls(count: number): void {
-    this.llmUnsupported = true;
+  private pauseLlmCalls(count: number): void {
+    this.llmNotFoundCount += 1;
+    this.llmPausedUntil = this.nowFn() + LLM_NOT_FOUND_PAUSE_MS;
     this.recordDrop("llm_calls", DROP_NON_RETRYABLE, count + this.llmQueue.length);
     this.llmQueue.length = 0;
     const entry = this.sizesOf(this.llmQueue);
     entry.sizes = [];
     entry.bytes = 0;
-    this.config.logger.info?.(
+    const log = this.llmNotFoundCount === 1 ? this.config.logger.info : this.config.logger.debug;
+    log?.(
       `API Lens: this ingest server does not accept LLM calls (POST ${this.config.llmCallsPath} returned 404); `
-      + "LLM call capture is off until the server is upgraded",
+      + `LLM calls are paused for ${LLM_NOT_FOUND_PAUSE_MS / 60_000} minutes, then tried again`,
     );
   }
 

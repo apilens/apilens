@@ -17,7 +17,13 @@ export type EventMessage = {
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 export class EventStreamReader {
-  private pending: Uint8Array = new Uint8Array(0);
+  // Bytes not yet part of a whole frame, as received: a frame is copied out
+  // once, when it is complete, so reading is linear in the stream's size.
+  private chunks: Uint8Array[] = [];
+  private size = 0;
+  /** Length of the frame being assembled (0 until its prelude is in). */
+  private frameLength = 0;
+  private headersLength = 0;
   private broken = false;
 
   /** Feed bytes; returns the messages they completed. */
@@ -25,31 +31,77 @@ export class EventStreamReader {
     if (this.broken || chunk.length === 0) {
       return [];
     }
-    const joined = new Uint8Array(this.pending.length + chunk.length);
-    joined.set(this.pending, 0);
-    joined.set(chunk, this.pending.length);
+    this.chunks.push(chunk);
+    this.size += chunk.length;
     const out: EventMessage[] = [];
-    let offset = 0;
-    while (joined.length - offset >= 12) {
-      const view = new DataView(joined.buffer, joined.byteOffset + offset, joined.length - offset);
-      const total = view.getUint32(0);
-      const headersLength = view.getUint32(4);
-      if (total < 16 || total > MAX_FRAME_BYTES || headersLength > total - 16) {
-        this.broken = true;
-        this.pending = new Uint8Array(0);
-        return out;
+    for (;;) {
+      if (this.frameLength === 0) {
+        if (this.size < 12) {
+          break;
+        }
+        const prelude = this.head(12);
+        const view = new DataView(prelude.buffer, prelude.byteOffset, 12);
+        const total = view.getUint32(0);
+        const headersLength = view.getUint32(4);
+        if (total < 16 || total > MAX_FRAME_BYTES || headersLength > total - 16) {
+          this.broken = true;
+          this.chunks = [];
+          this.size = 0;
+          return out;
+        }
+        this.frameLength = total;
+        this.headersLength = headersLength;
       }
-      if (joined.length - offset < total) {
+      if (this.size < this.frameLength) {
         break;
       }
-      const frame = joined.subarray(offset, offset + total);
+      const frame = this.take(this.frameLength);
       out.push({
-        headers: readHeaders(frame.subarray(12, 12 + headersLength)),
-        payload: frame.slice(12 + headersLength, total - 4),
+        headers: readHeaders(frame.subarray(12, 12 + this.headersLength)),
+        payload: frame.subarray(12 + this.headersLength, frame.length - 4),
       });
-      offset += total;
+      this.frameLength = 0;
     }
-    this.pending = joined.slice(offset);
+    return out;
+  }
+
+  /** The first `n` buffered bytes (copied only when they span chunks). */
+  private head(n: number): Uint8Array {
+    const first = this.chunks[0];
+    if (first.length >= n) {
+      return first.subarray(0, n);
+    }
+    const out = new Uint8Array(n);
+    let at = 0;
+    for (const part of this.chunks) {
+      const piece = part.subarray(0, n - at);
+      out.set(piece, at);
+      at += piece.length;
+      if (at === n) {
+        break;
+      }
+    }
+    return out;
+  }
+
+  /** Remove and return the first `n` buffered bytes. */
+  private take(n: number): Uint8Array {
+    const out = new Uint8Array(n);
+    let at = 0;
+    let used = 0;
+    while (at < n) {
+      const part = this.chunks[used];
+      const piece = part.subarray(0, n - at);
+      out.set(piece, at);
+      at += piece.length;
+      if (piece.length === part.length) {
+        used += 1;
+      } else {
+        this.chunks[used] = part.subarray(piece.length);
+      }
+    }
+    this.chunks.splice(0, used);
+    this.size -= n;
     return out;
   }
 }

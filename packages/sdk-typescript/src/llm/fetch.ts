@@ -21,16 +21,16 @@
 
 import { currentTraceContext } from "../trace.js";
 import { isAbort, LlmCall, MAX_BODY_BYTES } from "./call.js";
-import { currentScope, runWithScope } from "./context.js";
+import { currentRecorder, currentScope, runWithScope } from "./context.js";
 import { matchTarget, OPENAI_CHAT, parseRequest } from "./providers.js";
+import { llmRegistry } from "./registry.js";
 import { envLlmEnabled, llmSettings } from "./settings.js";
 
 type FetchFn = (...args: unknown[]) => Promise<Response>;
 
-// Per module instance (not Symbol.for): two bundled copies of the SDK (the
-// root and an adapter entry point) each wrap once and each read only their
-// own calls, so the one the app configured is always in the chain.
-const WRAPPED = Symbol("apilens.llm.fetch");
+// Marks a wrapper, for every bundled copy of the SDK: `fetch` is wrapped
+// once per process (see registry.ts), so a call is read once.
+const WRAPPED = Symbol.for("apilens.llm.fetch");
 
 const notConsumed =
   typeof FinalizationRegistry === "function"
@@ -43,16 +43,16 @@ const notConsumed =
       })
     : undefined;
 
-let installed = false;
-
 /**
- * Wrap the global `fetch` once per process (a no-op on a runtime without
- * one). At import (`checkEnv`) it is skipped when
- * `APILENS_CAPTURE_LLM_CALLS=false`; `instrumentLlmCalls` installs it
- * whenever the client's `captureLlmCalls` is on. Never throws.
+ * Wrap the global `fetch` once per process, whichever bundled copy of the SDK
+ * asks first (a no-op on a runtime without one). The SDK does this when it is
+ * imported, skipped when `APILENS_CAPTURE_LLM_CALLS=false` (`checkEnv`);
+ * `instrumentLlmCalls` installs it whenever the client's `captureLlmCalls`
+ * is on. Never throws.
  */
 export function installFetchHook(checkEnv = true): void {
-  if (installed || (checkEnv && !envLlmEnabled())) {
+  const registry = llmRegistry();
+  if (registry.fetchInstalled || (checkEnv && !envLlmEnabled())) {
     return;
   }
   try {
@@ -61,7 +61,7 @@ export function installFetchHook(checkEnv = true): void {
     if (typeof original !== "function") {
       return;
     }
-    installed = true;
+    registry.fetchInstalled = true;
     if (!original[WRAPPED]) {
       g.fetch = wrapFetch(original);
     }
@@ -87,6 +87,21 @@ export function wrapFetch(original: FetchFn): typeof fetch {
     }
     return sendCall(this, original, begun.args, begun.call);
   };
+  // The original's own properties (name, length, Next.js `__nextPatched` /
+  // `_nextOriginalFetch`, Bun `fetch.preconnect`) stay on the wrapper.
+  for (const key of Reflect.ownKeys(original)) {
+    if (key === "prototype") {
+      continue;
+    }
+    try {
+      const descriptor = Object.getOwnPropertyDescriptor(original, key);
+      if (descriptor) {
+        Object.defineProperty(wrapped, key, descriptor);
+      }
+    } catch {
+      // A non-configurable property of the wrapper itself: keep ours.
+    }
+  }
   Object.defineProperty(wrapped, WRAPPED, { value: true });
   return wrapped as unknown as typeof fetch;
 }
@@ -182,7 +197,7 @@ function beginFetch(input: unknown, init: unknown): { call: LlmCall; args: unkno
   const retries = Number.parseInt(headerValue(headers, "x-stainless-retry-count") || "0", 10);
   let args: unknown[] = init === undefined ? [input] : [input, init];
   if (
-    llmSettings.injectStreamUsage &&
+    currentRecorder()?.injectStreamUsage &&
     options &&
     typeof body === "string" &&
     target.api === OPENAI_CHAT &&
@@ -234,49 +249,73 @@ async function sendCall(
   }
 }
 
+function hasReader(body: unknown): boolean {
+  return typeof (body as { getReader?: unknown } | null)?.getReader === "function";
+}
+
 function observe(call: LlmCall, response: Response): Response {
   call.onResponse(response.status, (name) => response.headers.get(name));
   if (!response.body) {
     call.finish();
     return response;
   }
-  if (call.streamed && response.status < 400) {
+  if (call.streamed && response.status < 400 && hasReader(response.body)) {
     return passThrough(call, response);
   }
-  void readCopy(call, response.clone());
+  let copy: Response;
+  try {
+    copy = response.clone();
+  } catch {
+    call.finish();
+    return response;
+  }
+  void readCopy(call, copy);
   return response;
 }
 
 /** Read a whole body from a clone of the app's response. */
 async function readCopy(call: LlmCall, copy: Response): Promise<void> {
-  const reader = (copy.body as ReadableStream<Uint8Array>).getReader();
-  let size = 0;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
+    if (hasReader(copy.body)) {
+      const reader = (copy.body as ReadableStream<Uint8Array>).getReader();
+      let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        size += value.length;
+        call.feed(value);
+        if (size > MAX_BODY_BYTES) {
+          // Too big to read for usage: stop buffering the copy.
+          void reader.cancel().catch(() => undefined);
+          break;
+        }
       }
-      size += value.length;
-      call.feed(value);
-      if (size > MAX_BODY_BYTES) {
-        // Too big to read for usage: stop buffering the copy.
-        void reader.cancel().catch(() => undefined);
-        break;
-      }
+    } else {
+      // A fetch polyfill (node-fetch) whose body is a Node stream.
+      call.feed(new Uint8Array(await copy.arrayBuffer()));
     }
     call.finish();
   } catch (error) {
-    call.finish(isAbort(error) ? { reason: "aborted" } : { error });
+    // Our own read of the copy failed: the app's response is untouched, so
+    // the call is not marked failed for it.
+    call.finish(isAbort(error) ? { reason: "aborted" } : {});
   }
 }
 
-/** The app's stream, read through: each chunk is fed to the call as the app pulls it. */
+type PassController = ReadableStreamDefaultController<Uint8Array> | ReadableByteStreamController;
+
+/**
+ * The app's stream, read through: each chunk is fed to the call as the app
+ * pulls it. A byte stream where the runtime has them, so a BYOB reader
+ * works as it did on the original body.
+ */
 function passThrough(call: LlmCall, response: Response): Response {
   const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-  const stream = new ReadableStream<Uint8Array>(
-    {
-      async pull(controller) {
+  const source = (bytes: boolean) => ({
+    async pull(controller: PassController) {
+      for (;;) {
         let result: ReadableStreamReadResult<Uint8Array>;
         try {
           result = await reader.read();
@@ -287,18 +326,42 @@ function passThrough(call: LlmCall, response: Response): Response {
         if (result.done) {
           call.finish();
           controller.close();
+          try {
+            // A pending BYOB read is answered by the close.
+            (controller as ReadableByteStreamController).byobRequest?.respond(0);
+          } catch {
+            // No BYOB read pending.
+          }
           return;
         }
         call.feed(result.value);
-        controller.enqueue(result.value);
-      },
-      cancel(reason) {
-        call.finish({ reason: "aborted" });
-        return reader.cancel(reason);
-      },
+        if (!bytes) {
+          (controller as ReadableStreamDefaultController<Uint8Array>).enqueue(result.value);
+          return;
+        }
+        // A byte stream transfers what it is given: hand over a copy, as the
+        // source's chunk may share its buffer with others.
+        if (result.value.byteLength > 0) {
+          controller.enqueue(result.value.slice());
+          return;
+        }
+      }
     },
-    { highWaterMark: 0 },
-  );
+    cancel(reason: unknown) {
+      call.finish({ reason: "aborted" });
+      return reader.cancel(reason);
+    },
+  });
+  let stream: ReadableStream<Uint8Array>;
+  try {
+    stream = new ReadableStream({ type: "bytes", ...source(true) } as UnderlyingByteSource, {
+      highWaterMark: 0,
+    }) as ReadableStream<Uint8Array>;
+  } catch {
+    stream = new ReadableStream<Uint8Array>(source(false) as UnderlyingDefaultSource<Uint8Array>, {
+      highWaterMark: 0,
+    });
+  }
   let out: Response;
   try {
     out = new Response(stream, {

@@ -11,7 +11,7 @@ import { expect } from "vitest";
 
 import type { ApiLensClient } from "../src/client.js";
 import { clearRecorder, setRecorder } from "../src/llm/context.js";
-import { configureLlm } from "../src/llm/settings.js";
+import { configureLlm, resetLlmSettings } from "../src/llm/settings.js";
 import type { ApiLensLlmCallRecord } from "../src/types.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,12 +26,19 @@ export type GoldenCase = {
   body?: unknown;
   sse?: string[];
   ndjson?: string[];
+  /** Bedrock cases: AWS event stream frames, response headers, and an app that stops reading. */
+  eventstream?: Array<{ headers: Record<string, string>; payload: unknown }>;
+  response_headers?: Record<string, string>;
+  abort?: boolean;
   expect: Record<string, unknown>;
 };
 
-export const CASES: GoldenCase[] = JSON.parse(
+const GOLDEN = JSON.parse(
   readFileSync(join(here, "..", "..", "..", "test", "fixtures", "llm", "cases.json"), "utf8"),
-).cases;
+);
+
+export const CASES: GoldenCase[] = GOLDEN.cases;
+export const BEDROCK_CASES: GoldenCase[] = GOLDEN.bedrock_cases;
 
 const BUCKETS = [
   "input",
@@ -51,6 +58,16 @@ export function caseBody(c: GoldenCase): Uint8Array {
   }
   if (c.ndjson) {
     return new TextEncoder().encode(`${c.ndjson.join("\n")}\n`);
+  }
+  if (c.eventstream) {
+    const frames = c.eventstream.map((f) => eventFrame(f.headers, f.payload));
+    const out = new Uint8Array(frames.reduce((n, f) => n + f.length, 0));
+    let at = 0;
+    for (const f of frames) {
+      out.set(f, at);
+      at += f.length;
+    }
+    return out;
   }
   return new TextEncoder().encode(JSON.stringify(c.body));
 }
@@ -101,6 +118,10 @@ export function check(record: ApiLensLlmCallRecord, expected: Record<string, unk
       for (const bucket of BUCKETS) {
         expect(record.usage[bucket], bucket).toBe((want as Record<string, number>)[bucket] ?? 0);
       }
+    } else if (key === "usage_includes") {
+      for (const [bucket, exact] of Object.entries(want as Record<string, number>)) {
+        expect(record.usage[bucket as (typeof BUCKETS)[number]], bucket).toBe(exact);
+      }
     } else if (key === "usage_min") {
       for (const [bucket, low] of Object.entries(want as Record<string, number>)) {
         expect(record.usage[bucket as (typeof BUCKETS)[number]], bucket).toBeGreaterThanOrEqual(
@@ -139,13 +160,14 @@ export function useStub(
   injectStreamUsage = false,
 ): ApiLensLlmCallRecord[] {
   const { client, calls } = stubClient();
-  setRecorder(client, "svc", "test");
-  configureLlm({ enabled: true, hosts, injectStreamUsage });
+  resetLlmSettings();
+  setRecorder(client, "svc", "test", injectStreamUsage);
+  configureLlm({ enabled: true, hosts });
   return calls;
 }
 
 export function resetLlm(): void {
-  configureLlm({ enabled: false });
+  resetLlmSettings();
   clearRecorder();
 }
 

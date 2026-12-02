@@ -38,6 +38,7 @@ import { instrumentLlmCalls } from "./llm/index.js";
 import {
   beginRequestScope,
   flushUnstamped,
+  type Recorder,
   runWithScope,
   stampRequest,
   type LlmScope,
@@ -256,8 +257,8 @@ export class RequestCapture {
       this.trace = beginRequestTrace(headers.traceparent, this.requestSpans);
       this.requestSpans.bind(this.trace);
     }
-    if (core.captureLlmCalls) {
-      this.llm = beginRequestScope(this.trace?.traceId ?? "");
+    if (core.llmRecorder) {
+      this.llm = beginRequestScope(this.trace?.traceId ?? "", core.llmRecorder);
     }
     this.method = String(start.method || "GET").toUpperCase();
     this.requestSize = toNonNegativeInt(headers["content-length"], 0);
@@ -571,6 +572,8 @@ export class CaptureCore {
   readonly captureSpans: boolean;
   /** Whether requests hold their LLM calls for attribution (`captureLlmCalls`). */
   readonly captureLlmCalls: boolean;
+  /** Where this middleware's requests send their LLM calls. */
+  readonly llmRecorder?: Recorder;
   readonly spanRecorder?: SpanRecorder;
   /** Where the error log goes; set whenever capture is enabled, spans or not. */
   readonly logRecorder?: SpanRecorder;
@@ -641,13 +644,14 @@ export class CaptureCore {
     }
 
     // LLM calls (ADR 0011), read on fetch and http, whatever captureSpans says.
-    this.captureLlmCalls = this.enabled && client.config.captureLlmCalls;
-    if (this.captureLlmCalls) {
-      instrumentLlmCalls(client, {
-        appId: client.config.appId,
-        environment: environment || client.config.environment,
-      });
-    }
+    this.llmRecorder =
+      this.enabled && client.config.captureLlmCalls
+        ? instrumentLlmCalls(client, {
+            appId: client.config.appId,
+            environment: environment || client.config.environment,
+          })
+        : undefined;
+    this.captureLlmCalls = this.llmRecorder !== undefined;
 
     // Heartbeats for this app and environment.
     client.registerApp(client.config.appId, environment);

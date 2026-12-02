@@ -338,24 +338,27 @@ describe("other traffic", () => {
     const server = await goldenServer(false);
     try {
       const calls = useStub({ [`127.0.0.1:${server.port}`]: "openai" });
+      // Records sent by the time the http response has ended: the http layer
+      // finishes its call when the parser ends the body, before 'end'.
+      let afterHttp = -1;
       // A fetch polyfill that sends with http.request underneath.
       const polyfill = wrapFetch(async (input: unknown, init: unknown) => {
         const out = await httpPost(
           server.port,
           new URL(String(input)).pathname,
           String((init as RequestInit).body),
-          {
-            "x-case": String(i),
-          },
+          { "x-case": String(i) },
         );
+        afterHttp = calls.length;
         return new Response(new Uint8Array(out.body), {
           status: out.status,
           headers: { "content-type": c.content_type },
         });
       });
       await drain(await polyfill(`http://127.0.0.1:${server.port}${c.path}`, post(c)));
+      expect(afterHttp).toBe(0);
+      // The fetch layer's own record, read from a clone after the app's read.
       await waitFor(() => calls.length >= 1);
-      await new Promise((resolve) => setTimeout(resolve, 20));
       expect(calls).toHaveLength(1);
     } finally {
       await server.close();
