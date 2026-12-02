@@ -9,6 +9,9 @@ import { type Page, expect, test } from "@playwright/test";
 const IDENTITY = "http://localhost:18080";
 const ADMIN = ["project.read", "project.update", "project.delete"];
 
+/** Sections that are not open yet: one "coming soon" card, so no settings cards to count. */
+const STUBS: ReadonlySet<string> = new Set(["alerts"]);
+
 const SECTIONS: readonly [slug: string, title: string][] = [
   ["", "General"],
   ["environments", "Environments"],
@@ -71,7 +74,7 @@ for (const [slug, title] of SECTIONS) {
         headings.forEach((level, i) => {
           if (i > 0) expect(level - headings[i - 1], `heading ${i} skips a level`).toBeLessThanOrEqual(1);
         });
-        expect(cards.length, "at least one card").toBeGreaterThan(0);
+        if (!STUBS.has(slug)) expect(cards.length, "at least one card").toBeGreaterThan(0);
         expect(cards, "every card is named by an h2").toEqual(cards.map(() => "H2"));
 
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${theme} at ${width} px scrolls sideways`).toBe(true);
