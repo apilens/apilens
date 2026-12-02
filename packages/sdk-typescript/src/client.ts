@@ -10,6 +10,7 @@ import {
 import { detectCommit, detectRelease } from "./release.js";
 import { resolveConfig } from "./env.js";
 import { exceptionContent, truncateHeadTail } from "./exception.js";
+import { releaseRecorder } from "./llm/context.js";
 import { SpanRecorder } from "./spans.js";
 import { currentTraceContext, runWithoutTrace } from "./trace.js";
 import { gzipText, processEnv, processObject, randomUUID, runtimeName } from "./runtime.js";
@@ -1234,7 +1235,7 @@ class ApiLensClient {
    */
   public captureLlmCall(record: ApiLensLlmCallRecord): void {
     if (this.nowFn() < this.llmPausedUntil) {
-      this.recordDrop("llm_calls", DROP_NON_RETRYABLE);
+      // Discarded, not counted: ingest cannot take them (see pauseLlmCalls).
       return;
     }
     record.sdk = record.sdk || `${SDK_NAME}/${SDK_VERSION}`;
@@ -1496,6 +1497,8 @@ class ApiLensClient {
       // A second shutdown (exit hook plus the app's own) finds no instance.
       ApiLensClient.instance = undefined;
     }
+    // LLM calls outside a request no longer go here; the client can be collected.
+    releaseRecorder(this);
     const sendFinal = this.heartbeatsStarted && this.heartbeatsEnabled();
     const timeoutMs = this.config.shutdownTimeoutMs;
     const startedAt = this.nowFn();
@@ -2016,8 +2019,8 @@ class ApiLensClient {
     const entry = this.sizesOf(this.llmQueue);
     entry.sizes = [];
     entry.bytes = 0;
-    const log = this.llmNotFoundCount === 1 ? this.config.logger.info : this.config.logger.debug;
-    log?.(
+    // Once per pause: the calls discarded during it are not logged or counted.
+    this.config.logger.info?.(
       `API Lens: this ingest server does not accept LLM calls (POST ${this.config.llmCallsPath} returned 404); `
       + `LLM calls are paused for ${LLM_NOT_FOUND_PAUSE_MS / 60_000} minutes, then tried again`,
     );

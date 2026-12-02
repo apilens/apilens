@@ -44,25 +44,39 @@ const notConsumed =
     : undefined;
 
 /**
- * Wrap the global `fetch` once per process, whichever bundled copy of the SDK
- * asks first (a no-op on a runtime without one). The SDK does this when it is
- * imported, skipped when `APILENS_CAPTURE_LLM_CALLS=false` (`checkEnv`);
- * `instrumentLlmCalls` installs it whenever the client's `captureLlmCalls`
- * is on. Never throws.
+ * How long the copy of a fetch polyfill's body (node-fetch) is read. Its
+ * clone gets data only as fast as the app reads the original, so a call
+ * whose body the app never reads is recorded without its usage after this,
+ * and the copy is let go.
+ */
+export const POLYFILL_READ_TIMEOUT_MS = 30_000;
+
+/** Next.js reads these to find the fetch it patched: never copied onto ours. */
+const NOT_COPIED: ReadonlySet<PropertyKey> = new Set([
+  "prototype",
+  "_nextOriginalFetch",
+  "__nextPatched",
+  WRAPPED,
+]);
+
+/**
+ * Wrap the current global `fetch` unless it is our wrapper already (a no-op
+ * on a runtime without one). Each bundled copy of the SDK asks when it is
+ * imported (skipped when `APILENS_CAPTURE_LLM_CALLS=false`, `checkEnv`), and
+ * `instrumentLlmCalls` asks again whenever the client's `captureLlmCalls` is
+ * on, so a `fetch` replaced since (Next.js, a test stub) is wrapped too. A
+ * replacement that wraps ours gets a second wrapper: the inner one sees the
+ * outer one's call in progress and leaves it alone, so a call is read once.
+ * Never throws.
  */
 export function installFetchHook(checkEnv = true): void {
-  const registry = llmRegistry();
-  if (registry.fetchInstalled || (checkEnv && !envLlmEnabled())) {
+  if (llmRegistry().incompatible || (checkEnv && !envLlmEnabled())) {
     return;
   }
   try {
     const g = globalThis as { fetch?: unknown };
     const original = g.fetch as (FetchFn & { [WRAPPED]?: boolean }) | undefined;
-    if (typeof original !== "function") {
-      return;
-    }
-    registry.fetchInstalled = true;
-    if (!original[WRAPPED]) {
+    if (typeof original === "function" && !original[WRAPPED]) {
       g.fetch = wrapFetch(original);
     }
   } catch {
@@ -87,10 +101,10 @@ export function wrapFetch(original: FetchFn): typeof fetch {
     }
     return sendCall(this, original, begun.args, begun.call);
   };
-  // The original's own properties (name, length, Next.js `__nextPatched` /
-  // `_nextOriginalFetch`, Bun `fetch.preconnect`) stay on the wrapper.
+  // The original's own properties (name, length, Bun `fetch.preconnect`)
+  // stay on the wrapper; Next.js's markers do not.
   for (const key of Reflect.ownKeys(original)) {
-    if (key === "prototype") {
+    if (NOT_COPIED.has(key)) {
       continue;
     }
     try {
@@ -259,7 +273,11 @@ function observe(call: LlmCall, response: Response): Response {
     call.finish();
     return response;
   }
-  if (call.streamed && response.status < 400 && hasReader(response.body)) {
+  if (!hasReader(response.body)) {
+    readPolyfill(call, response);
+    return response;
+  }
+  if (call.streamed && response.status < 400) {
     return passThrough(call, response);
   }
   let copy: Response;
@@ -292,16 +310,79 @@ async function readCopy(call: LlmCall, copy: Response): Promise<void> {
           break;
         }
       }
-    } else {
-      // A fetch polyfill (node-fetch) whose body is a Node stream.
-      call.feed(new Uint8Array(await copy.arrayBuffer()));
     }
     call.finish();
   } catch (error) {
-    // Our own read of the copy failed: the app's response is untouched, so
-    // the call is not marked failed for it.
-    call.finish(isAbort(error) ? { reason: "aborted" } : {});
+    // The copy shares the network stream: a read that fails here (a reset
+    // mid-body) fails the app's read too. Recorded as a stream error, never
+    // as a call that answered with nothing.
+    call.finish(isAbort(error) ? { reason: "aborted" } : { errorType: "stream_error" });
   }
+}
+
+type NodeBody = {
+  on(event: string, listener: (...args: unknown[]) => void): unknown;
+  destroy?: () => unknown;
+};
+
+/**
+ * A fetch polyfill (node-fetch) whose body is a Node stream: read a clone,
+ * capped, never waiting on the app. node-fetch tees the body, so the clone
+ * stalls at its high water mark while the app has not read the original:
+ * after `POLYFILL_READ_TIMEOUT_MS`, or past `MAX_BODY_BYTES`, the call is
+ * recorded without its usage (flagged estimated) and the clone destroyed,
+ * which unpipes it from the original.
+ */
+function readPolyfill(call: LlmCall, response: Response): void {
+  let body: NodeBody | undefined;
+  try {
+    body = (response.clone() as { body?: unknown }).body as NodeBody | undefined;
+  } catch {
+    body = undefined;
+  }
+  if (!body || typeof body.on !== "function") {
+    call.finish({ unread: true });
+    return;
+  }
+  const copy = body;
+  let size = 0;
+  let done = false;
+  const stop = (options: Parameters<LlmCall["finish"]>[0]): void => {
+    if (done) {
+      return;
+    }
+    done = true;
+    clearTimeout(timer);
+    try {
+      copy.destroy?.();
+    } catch {
+      // Already gone.
+    }
+    call.finish(options);
+  };
+  const timer = setTimeout(() => stop({ unread: true }), POLYFILL_READ_TIMEOUT_MS);
+  (timer as { unref?: () => void }).unref?.();
+  copy.on("data", (chunk: unknown) => {
+    if (done) {
+      return;
+    }
+    const bytes = chunk instanceof Uint8Array ? chunk : new TextEncoder().encode(String(chunk));
+    size += bytes.length;
+    call.feed(bytes);
+    if (size > MAX_BODY_BYTES) {
+      stop({ unread: true });
+    }
+  });
+  copy.on("end", () => {
+    if (!done) {
+      done = true;
+      clearTimeout(timer);
+      call.finish();
+    }
+  });
+  copy.on("error", (error: unknown) => {
+    stop(isAbort(error) ? { reason: "aborted" } : { errorType: "stream_error" });
+  });
 }
 
 type PassController = ReadableStreamDefaultController<Uint8Array> | ReadableByteStreamController;

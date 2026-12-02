@@ -529,7 +529,19 @@ outside both they do nothing. Each request's calls go to the client of the
 middleware that captured it; calls outside a request go to the last client
 instrumented. `llmHosts` add up across clients; `injectStreamUsage` is per
 client. If ingest answers `/v1/llm-calls` with 404 (a server without AI-call
-support), LLM calls pause for 10 minutes and are then tried again.
+support), LLM calls pause for 10 minutes and are then tried again; calls made
+during the pause are discarded.
+
+With a `fetch` polyfill whose body is a Node stream (`node-fetch`), the SDK
+reads a copy of the body for at most 30 seconds and 8 MB without waiting on
+your code; a body your code never reads is recorded without its tokens
+(flagged estimated).
+
+Known limit: run one version of the SDK per process. Every entry point of one
+version shares one capture (a call is recorded once); a different version in
+the same process leaves the shared state alone and captures nothing, and a
+release older than this shared state wraps `fetch` and `http` on its own, so
+calls can be recorded twice.
 
 A consumer set after the call still counts, and a call that finishes after the
 response (a stream read later, background work) stays with its request, flagged

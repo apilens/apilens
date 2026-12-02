@@ -295,7 +295,19 @@ export class LlmCall {
   // ── finishing ─────────────────────────────────────────────────────
 
   /** Build the record and route it; idempotent. */
-  finish({ error, reason = "" }: { error?: unknown; reason?: string } = {}): void {
+  finish({
+    error,
+    reason = "",
+    errorType: failure,
+    unread = false,
+  }: {
+    error?: unknown;
+    reason?: string;
+    /** A failure without an exception of the app's (a copy of the body failed to read). */
+    errorType?: string;
+    /** The body was not read (a stalled or oversized copy): usage is estimated. */
+    unread?: boolean;
+  } = {}): void {
     if (this.done) {
       return;
     }
@@ -305,7 +317,7 @@ export class LlmCall {
     }
     let record: ApiLensLlmCallRecord;
     try {
-      record = this.record(error, reason);
+      record = this.record(error, reason, failure, unread);
     } catch {
       return;
     }
@@ -316,7 +328,12 @@ export class LlmCall {
     }
   }
 
-  private record(error: unknown, reason: string): ApiLensLlmCallRecord {
+  private record(
+    error: unknown,
+    reason: string,
+    failure: string | undefined,
+    unread: boolean,
+  ): ApiLensLlmCallRecord {
     const body = this.buf.length > 0 ? concat(this.buf) : undefined;
     if (
       (this.mode === "sse" || this.mode === "ndjson") &&
@@ -404,10 +421,14 @@ export class LlmCall {
     } else if (this.statusCode >= 400 || u.errorType) {
       record.status = "error";
       record.error_type = u.errorType;
+    } else if (failure) {
+      record.status = "error";
+      record.error_type = errorCode(failure) || "stream_error";
     }
-    if (this.streaming && !u.hasUsage && this.statusCode < 400) {
+    if ((this.streaming || unread) && !u.hasUsage && this.statusCode < 400) {
       // The stream ended without a usage report (no include_usage, or it was
-      // cut off): estimate from the text so cost is not silently 0.
+      // cut off), or the body was not read: estimate from the text so cost
+      // is not silently 0.
       record.usage_estimated = true;
       record.usage.output = Math.max(
         record.usage.output,
