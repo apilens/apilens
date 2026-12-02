@@ -2,6 +2,7 @@
 
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { pricingDegradedNote } from "@/lib/ai-view";
 import { copyText } from "@/lib/clipboard";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText, statusClass } from "@/lib/explore";
 import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineSteps } from "@/lib/explore-detail";
@@ -280,6 +281,7 @@ export function RequestPanel({
               llmCalls={load.data.llm_calls ?? []}
               llmSummary={load.data.llm_summary}
               llmNote={load.data.llm_unavailable ? "unavailable" : load.data.llm_truncated ? "truncated" : null}
+              pricingNote={pricingDegradedNote(load.data)}
               sampled={load.data.request.sampled !== false}
             />
           ) : tab === "services" ? (
@@ -882,6 +884,7 @@ function Timeline({
   llmCalls,
   llmSummary,
   llmNote,
+  pricingNote = "",
   sampled,
 }: {
   spans: TraceSpan[];
@@ -891,6 +894,8 @@ function Timeline({
   llmCalls: LlmCall[];
   llmSummary?: LlmCallsSummary;
   llmNote: "unavailable" | "truncated" | null;
+  /** Said when some of the project's price overrides could not be read (pricing_degraded). */
+  pricingNote?: string;
   sampled: boolean;
 }) {
   const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls), [spans, logs, at, llmCalls]);
@@ -926,6 +931,7 @@ function Timeline({
       {llmSummary && llmSummary.calls ? <p className="exd-tl__ai">{summaryText(llmSummary)}</p> : null}
       {llmNote === "unavailable" ? <p className="exd-tl__note">This request’s AI calls couldn’t be loaded just now. Reopen it to try again.</p> : null}
       {llmNote === "truncated" ? <p className="exd-tl__note">This request made more than 600 AI calls; the first 600 show and are summed here.</p> : null}
+      {pricingNote ? <p className="exd-tl__note">{pricingNote}</p> : null}
       {!sampled && llmCalls.length ? <p className="exd-tl__note">This request’s spans were sampled out. Its AI calls are always kept, so they show here on their own.</p> : null}
       <ol className="exd-rail">
         {shown.map((s, i) => {

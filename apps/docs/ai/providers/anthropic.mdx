@@ -1,0 +1,41 @@
+---
+title: "Anthropic"
+description: "How APILens records calls to the Anthropic Messages API: SDK coverage, cache and thinking token buckets, server tools and streaming."
+---
+
+## What is covered
+
+| SDK | Covered |
+|---|---|
+| Python | the `anthropic` package (it sends through `httpx`), and any library on `httpx`, `httpx2` or `requests` |
+| TypeScript | `@anthropic-ai/sdk` and anything on the global `fetch` or Node's `http`/`https` |
+| Java | the Anthropic Java SDK (3.x) with `ApiLensAnthropicInterceptor` added to its OkHttp builder; Spring AI and LangChain4j through the Spring HTTP clients |
+
+Calls to `api.anthropic.com` (the Messages API) are read. Claude on Amazon Bedrock is covered as a [Bedrock](/ai/providers/bedrock) call, and Claude on Vertex AI as a [Vertex](/ai/providers/gemini) call; both use the same usage shape.
+
+## Token buckets
+
+Anthropic's `input_tokens` already excludes cached tokens, so the fields map directly:
+
+| Anthropic field | Bucket |
+|---|---|
+| `input_tokens` | input |
+| `cache_read_input_tokens` | cache read |
+| `cache_creation.ephemeral_5m_input_tokens` | cache write (5 min) |
+| `cache_creation.ephemeral_1h_input_tokens` | cache write (1 h) |
+| `cache_creation_input_tokens` (older responses without the split) | cache write (5 min) |
+| `output_tokens` | output |
+| `server_tool_use.web_search_requests` | units of kind `web_search_call` |
+
+Anthropic counts extended thinking inside `output_tokens` and does not report it apart, so thinking is billed as output. That matches how Anthropic bills it. The `service_tier` in the usage is kept.
+
+The 1-hour cache write is priced at its own rate when the catalog has one, otherwise at the 5-minute rate.
+
+## Streaming
+
+Anthropic streams always report usage: `message_start` carries the input and cache counts and `message_delta` the output count, so streamed tokens are exact. A stream your code stops reading is recorded as `aborted` with the tokens seen so far.
+
+## Caveats
+
+- Tool names come from `tool_use` and `server_tool_use` blocks; tool inputs are never sent.
+- `overloaded_error` and `rate_limit_error` are kept as the call's error type, so failures by type are visible.

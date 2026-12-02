@@ -137,12 +137,13 @@ export function unnotifiedText(e: Pick<AlertEvent, "ended_at" | "notified_at">, 
 
 // ---------------------------------------------------------------- metrics
 
-/** `rate` is stored 0..1 and entered in percent; `pct` is a percent 0..100 as stored. */
-type Unit = "count" | "rate" | "pct" | "ms" | "score";
+/** `rate` is stored 0..1 and entered in percent; `pct` is a percent 0..100 as stored; `usd` is dollars. */
+type Unit = "count" | "rate" | "pct" | "ms" | "score" | "usd";
 
 /**
  * The alert metrics in the editor's order: the request metrics, then the runtime resources (M7,
- * #1135), which read the SDK heartbeats and take no filters. `defaultCondition` and
+ * #1135), which read the SDK heartbeats and take no filters, then the AI metrics (ADR 0011, P9.3),
+ * which read the app's LLM calls and take the same filters as requests. `defaultCondition` and
  * `defaultThreshold` (API units: rates 0..1, percents 0..100, times in ms) are what a rule starts
  * at when its metric is picked (#982), so a switch never carries `p95 > 5 ms` or `Apdex above 5`
  * over from the last metric.
@@ -167,11 +168,25 @@ export const METRICS: { value: AlertMetric; label: string; unit: Unit; defaultCo
   { value: "gc_pause_pct", label: "GC pause time", unit: "pct", defaultCondition: "gt", defaultThreshold: 10 },
   { value: "oom_kills", label: "OOM kills", unit: "count", defaultCondition: "gt", defaultThreshold: 0 },
   { value: "restarts", label: "Restarts", unit: "count", defaultCondition: "gt", defaultThreshold: 0 },
+  { value: "ai_spend_usd", label: "AI spend", unit: "usd", defaultCondition: "gt", defaultThreshold: 50 },
+  { value: "ai_calls_per_request", label: "AI calls per request", unit: "count", defaultCondition: "gt", defaultThreshold: 50 },
+  { value: "ai_error_rate", label: "AI error rate", unit: "rate", defaultCondition: "gt", defaultThreshold: 0.05 },
+  { value: "ai_ttft_p95", label: "AI time to first token p95", unit: "ms", defaultCondition: "gt", defaultThreshold: 2000 },
 ];
 
 /** The metrics over runtime resources, not requests: filters do not apply to them. */
 const RESOURCE_METRICS = new Set<AlertMetric>(["cpu_pct_of_limit", "memory_pct_of_limit", "cpu_throttled_ratio", "event_loop_p99_ms", "gc_pause_pct", "oom_kills", "restarts"]);
 export const isResourceMetric = (metric: AlertMetric): boolean => RESOURCE_METRICS.has(metric);
+
+/** The metrics over the app's LLM calls (ADR 0011): spend, calls per request, error rate, first-token time. */
+const AI_METRICS = new Set<AlertMetric>(["ai_spend_usd", "ai_calls_per_request", "ai_error_rate", "ai_ttft_p95"]);
+export const isAiMetric = (metric: AlertMetric): boolean => AI_METRICS.has(metric);
+
+/** What a metric reads, for the editor's grouped picker. */
+export function metricGroup(metric: AlertMetric): "Requests" | "Runtime resources" | "AI calls" {
+  if (isResourceMetric(metric)) return "Runtime resources";
+  return isAiMetric(metric) ? "AI calls" : "Requests";
+}
 
 const unitOf = (metric: AlertMetric): Unit => METRICS.find((m) => m.value === metric)?.unit ?? "count";
 export const metricLabel = (metric: AlertMetric): string => METRICS.find((m) => m.value === metric)?.label ?? metric;
@@ -194,8 +209,11 @@ export function thresholdUnit(metric: AlertMetric): string {
       return "ms";
     case "score":
       return "0 to 1";
+    case "usd":
+      return "USD";
     default:
       if (metric === "unique_consumers") return "consumers";
+      if (metric === "ai_calls_per_request") return "calls";
       if (metric === "oom_kills") return "OOM kills";
       if (metric === "restarts") return "restarts";
       return metric === "traffic" ? "requests" : "errors";
@@ -204,7 +222,7 @@ export function thresholdUnit(metric: AlertMetric): string {
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/** A metric value in its unit: `1,204`, `3.4%`, `412 ms`, `0.82`. */
+/** A metric value in its unit: `1,204`, `3.4%`, `412 ms`, `0.82`, `$12.50`. */
 export function formatMetric(metric: AlertMetric, value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "–";
   switch (unitOf(metric)) {
@@ -217,6 +235,8 @@ export function formatMetric(metric: AlertMetric, value: number | null | undefin
       return value >= 1000 ? `${Number((value / 1000).toFixed(2))} s` : `${Math.round(value)} ms`;
     case "score":
       return value.toFixed(2);
+    case "usd":
+      return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     default:
       return COUNT.format(Math.round(value));
   }

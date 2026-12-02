@@ -58,6 +58,8 @@ type Service struct {
 	healthChecksPrivate bool // health check URLs may point to private addresses
 
 	audit *auditDeps // nil: changes are not audited
+
+	priceOverrides priceOverrideCache // each project's AI price overrides, briefly
 }
 
 // NewService builds a Service.

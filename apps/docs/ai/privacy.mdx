@@ -1,0 +1,58 @@
+---
+title: "AI calls and privacy"
+description: "What APILens stores about LLM calls, what it never stores, how long it keeps it, and how to turn capture off."
+---
+
+## What is stored
+
+For each LLM call, only metadata:
+
+- Provider, the model asked for and the model that answered, and the operation (chat, embeddings, images).
+- Token counts per bucket, and per-call units such as web searches.
+- Duration and time to first token.
+- Status, the provider's error code (for example `rate_limit_error`), the finish reason, the retry attempt, and whether the response was streamed.
+- The **names** of the tools the model called, the agent name and the conversation id, when your code or framework sets them.
+- Attribution: trace id, endpoint (method and route template), consumer id and name, app, environment, or the background job name.
+- The provider's response id, used to drop duplicate reports of the same call.
+
+## What is never stored
+
+- **Prompts and completions.** The SDKs read only the usage and metadata fields of a response. Message text is not sent to APILens.
+- **Tool inputs and outputs.** Only tool names are kept.
+- **Error messages.** Only the error code is sent, because a message can quote the request.
+- **Provider API keys** and request headers of the LLM call.
+
+Storing prompt and completion text is planned as an **opt-in** content capture feature. It is off by default and nothing changes for you unless you turn it on.
+
+## Sampling
+
+LLM call rows are **never sampled**. Every call is sent whatever your request `sample_rate` is, the same way the base request row is never dropped by sampling. This keeps cost per endpoint and per consumer exact. Turning capture off is the only way to stop sending them.
+
+## Retention
+
+| Data | Kept for (default) |
+|---|---|
+| LLM calls, one row per call (`llm_calls`) | 90 days |
+| Per-minute rollups (`llm_rollups_1m`) | 30 days |
+| Hourly rollups (`llm_rollups_1h`) | 400 days |
+| Hourly rollups per consumer (`llm_consumer_rollups_1h`) | 400 days |
+
+Retention is set per signal like the others. Deleting a project deletes all four.
+
+## Turn capture off
+
+<Tabs>
+  <Tab title="Python">
+    `capture_llm_calls=False` on `ApiLensConfig`, or the environment variable `APILENS_CAPTURE_LLM_CALLS=false`.
+  </Tab>
+  <Tab title="TypeScript">
+    `captureLlmCalls: false` in the options, or `APILENS_CAPTURE_LLM_CALLS=false`. With the environment variable set, the `fetch` wrapper is not installed at all.
+  </Tab>
+  <Tab title="Java">
+    `apilens.capture-llm-calls=false` in Spring Boot, or `APILENS_CAPTURE_LLM_CALLS=false`.
+  </Tab>
+</Tabs>
+
+With capture off, the SDK sends no LLM call rows. Your request data and traces are not affected.
+
+PII in the attribution fields (consumer id and name) follows the same rules as your request data. See [masking](/sdk-reference/masking) and [consumers](/sdk-reference/consumers).

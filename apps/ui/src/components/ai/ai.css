@@ -10,6 +10,12 @@
 .ai-share { color: var(--ink-muted); }
 .ai-aside { margin-left: 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .ai-unpriced { display: block; font-size: 11px; line-height: 14px; color: var(--ink-muted); }
+/* "Set price" (C1): from an unpriced cell or the overview's note to Project settings → AI pricing. */
+.ai-setprice { display: block; font: 500 11px/14px var(--font-sans); color: var(--accent-ink); text-decoration: none; }
+.ai-setprice:hover { text-decoration: underline; }
+.ai-setprices { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; padding: 0; list-style: none; font: 400 12px/18px var(--font-sans); color: var(--ink); }
+.ai-setprices li { display: inline-flex; align-items: baseline; gap: 6px; }
+.ai-setprices .ai-setprice { display: inline; font-size: 12px; line-height: 18px; }
 /* On a phone the tables stay tables (Traffic's turn rows into label-less stacks) and scroll
    sideways inside their own box, so the page itself never scrolls sideways. */
 @media (max-width: 767px) {
@@ -103,6 +109,8 @@ i.ai-bar__tool { background: var(--ink-muted); opacity: .45; }
 .ai .ai-sessions td.ai-sessions__tools { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .ai-retry { padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font: 500 11px/18px var(--font-sans); color: var(--ink-muted); }
 
+/* An AI read whose price overrides could not all be read (pricing_degraded). */
+.ai-degraded { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); color: var(--warn); }
 /* A call's prompt and reply (P8.6): one block per message, the role above it; markers for
    redacted values, media and cuts set apart from the text. */
 .ai-tx__sec { margin: 12px 0 16px; }

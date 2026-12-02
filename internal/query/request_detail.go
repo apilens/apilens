@@ -105,10 +105,11 @@ type requestDetailOutput struct {
 		TraceTruncated bool `json:"trace_truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
 		// LLM calls are never sampled (ADR 0011): they are here even when
 		// the request's spans were sampled out.
-		LlmCalls     []LLMCallOut    `json:"llm_calls" nullable:"false" doc:"LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id."`
-		LlmSummary   llmCallsSummary `json:"llm_summary" doc:"What the request's LLM calls add up to: tokens, cost and time."`
-		LlmTruncated bool            `json:"llm_truncated" doc:"True when the request made more than 600 LLM calls and the rest were left out (of llm_summary too)."`
-		LlmFailed    bool            `json:"llm_unavailable" doc:"True when the LLM calls could not be read; the rest of the detail is still complete."`
+		LlmCalls        []LLMCallOut    `json:"llm_calls" nullable:"false" doc:"LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id."`
+		LlmSummary      llmCallsSummary `json:"llm_summary" doc:"What the request's LLM calls add up to: tokens, cost and time."`
+		LlmTruncated    bool            `json:"llm_truncated" doc:"True when the request made more than 600 LLM calls and the rest were left out (of llm_summary too)."`
+		PricingDegraded bool            `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some LLM call costs may be at list price."`
+		LlmFailed       bool            `json:"llm_unavailable" doc:"True when the LLM calls could not be read; the rest of the detail is still complete."`
 	}
 }
 
@@ -163,12 +164,13 @@ func (s *Service) requestDetail(ctx context.Context, in *requestDetailInput) (*r
 			wg       sync.WaitGroup
 			calls    []LLMCallOut
 			callsCut bool
+			degraded bool
 			callsErr error
 		)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			calls, callsCut, callsErr = s.requestLlmCalls(qctx, p.ProjectID, llmScope{TraceID: r.TraceID, AppID: app,
+			calls, callsCut, degraded, callsErr = s.requestLlmCalls(qctx, p.ProjectID, llmScope{TraceID: r.TraceID, AppID: app,
 				Method: r.Method, Path: r.Path, At: r.Timestamp, ResponseTimeMs: r.ResponseTimeMs})
 		}()
 		out.Body.Spans, out.Body.Logs, out.Body.TraceTruncated, err = s.traceSpansAndLogs(qctx, p.ProjectID, r.TraceID)
@@ -182,6 +184,7 @@ func (s *Service) requestDetail(ctx context.Context, in *requestDetailInput) (*r
 			out.Body.LlmFailed = true
 		} else {
 			out.Body.LlmCalls, out.Body.LlmTruncated = calls, callsCut
+			out.Body.PricingDegraded = degraded && len(calls) > 0 // from the pricer that priced these calls
 		}
 	}
 	out.Body.LlmSummary = summarizeLlmCalls(out.Body.LlmCalls, r.Timestamp, r.ResponseTimeMs)

@@ -224,21 +224,31 @@ func (m *Model) Cost(u Usage, pricingTier, serviceTier string) (uint64, bool) {
 	if !ok {
 		return 0, false
 	}
+	nusd, missing := r.cost(u, m.Rates[""].Units)
+	return nusd, missing == ""
+}
+
+// cost prices usage on one sheet; missing names the first bucket in use
+// with no price ("output", "unit:image", ...), when there is one, and the
+// cost is then 0. standardUnits are the per-unit fees of the standard sheet,
+// which other sheets usually leave out.
+func (r Rates) cost(u Usage, standardUnits map[string]float64) (uint64, string) {
 	input := r.Input
 	cacheWrite5m := first(r.CacheWrite5m, input)
 	lines := []struct {
+		name string
 		n    uint64
 		rate *float64
 	}{
-		{u.Input, input},
-		{u.CacheRead, first(r.CacheRead, input)},
-		{u.CacheWrite5m, cacheWrite5m},
-		{u.CacheWrite1h, first(r.CacheWrite1h, cacheWrite5m)},
-		{u.Output, r.Output},
-		{u.Reasoning, first(r.Reasoning, r.Output)},
-		{u.AudioIn, first(r.AudioIn, input)},
-		{u.AudioOut, first(r.AudioOut, r.Output)},
-		{u.ImageIn, first(r.ImageIn, input)},
+		{"input", u.Input, input},
+		{"cache_read", u.CacheRead, first(r.CacheRead, input)},
+		{"cache_write_5m", u.CacheWrite5m, cacheWrite5m},
+		{"cache_write_1h", u.CacheWrite1h, first(r.CacheWrite1h, cacheWrite5m)},
+		{"output", u.Output, r.Output},
+		{"reasoning", u.Reasoning, first(r.Reasoning, r.Output)},
+		{"audio_in", u.AudioIn, first(r.AudioIn, input)},
+		{"audio_out", u.AudioOut, first(r.AudioOut, r.Output)},
+		{"image_in", u.ImageIn, first(r.ImageIn, input)},
 	}
 	usd := 0.0
 	for _, l := range lines {
@@ -246,7 +256,7 @@ func (m *Model) Cost(u Usage, pricingTier, serviceTier string) (uint64, bool) {
 			continue
 		}
 		if l.rate == nil {
-			return 0, false
+			return 0, l.name
 		}
 		usd += float64(l.n) * *l.rate / 1e6
 	}
@@ -254,18 +264,18 @@ func (m *Model) Cost(u Usage, pricingTier, serviceTier string) (uint64, bool) {
 		price, ok := r.Units[u.UnitKind]
 		if !ok {
 			// Per-unit fees (web search, images) are usually listed on the standard sheet only.
-			price, ok = m.Rates[""].Units[u.UnitKind]
+			price, ok = standardUnits[u.UnitKind]
 		}
 		if !ok {
-			return 0, false
+			return 0, "unit:" + u.UnitKind
 		}
 		usd += u.Units * price
 	}
 	nusd := math.Round(usd * 1e9)
 	if nusd >= math.MaxUint64 {
-		return 0, false // a sum this large is broken input, not a price
+		return 0, "overflow" // a sum this large is broken input, not a price
 	}
-	return uint64(nusd), true
+	return uint64(nusd), ""
 }
 
 // rates picks the sheet for a context tier and service tier, falling back to

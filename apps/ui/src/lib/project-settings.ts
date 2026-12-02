@@ -30,6 +30,7 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "capture", label: "Capture", group: "Data", summary: "What each app's SDKs capture and send." },
   { slug: "privacy", label: "Privacy", group: "Data", summary: "Fields masked at the ingest edge before anything is stored." },
   { slug: "retention", label: "Retention", group: "Data", summary: "How long each signal is kept." },
+  { slug: "ai-pricing", label: "AI pricing", group: "Data", summary: "Your own prices and discounts for LLM calls." },
   { slug: "ingest", label: "Ingest health", group: "Data", summary: "What reaches the ingest edge and what it rejects." },
   { slug: "usage", label: "Usage", group: "Data", summary: "Events this project has sent." },
   { slug: "alerts", label: "Alert channels", group: "Alerting", summary: "Where alert notifications go." },

@@ -3,6 +3,7 @@ import { type AiQuery, type CallDrawer, MAX_CALL_OFFSET, aiHref, callsHref, filt
 import { consumerLabel, consumersHref, formatCount } from "@/lib/consumers";
 import { exploreHrefFor } from "@/lib/explore";
 import type { AiCalls } from "@/lib/identity";
+import { SetPriceLink } from "./set-price";
 import { callModel, costText, formatCost, formatTokens, inputTokens, outputTokens } from "@/lib/llm-calls";
 import { projectHref } from "@/lib/routes";
 import { type SearchParams, parsePage } from "@/lib/pagination";
@@ -111,6 +112,9 @@ export function AiCallsView({
                       <td className="tr-num">{formatLatency(c.duration_ms)}</td>
                       <td className={`tr-num${c.cost_nusd === null ? " tr-muted" : ""}`} title={costText(c)}>
                         {c.cost_nusd === null ? "unpriced" : `${c.usage_estimated ? "~" : ""}${formatCost(c.cost_nusd)}`}
+                        {c.cost_nusd === null && c.cost_source === "unpriced" ? (
+                          <SetPriceLink project={project} provider={c.provider} model={c.response_model || c.request_model} />
+                        ) : null}
                       </td>
                     </tr>
                   ))}

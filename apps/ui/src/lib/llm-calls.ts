@@ -71,13 +71,34 @@ export function summaryText(s: LlmCallsSummary): string {
   return `${calls} · ${cost}${share}`;
 }
 
-/** The detail's Cost row: `$0.0103 · list price`, or that the price is unknown. */
-export function costText(c: Pick<LlmCall, "cost_nusd" | "cost_source">): string {
-  return c.cost_nusd === null ? "Unknown: no price for this model" : `${formatCost(c.cost_nusd)} · ${costNote(c)}`;
+type CostFields = Pick<LlmCall, "cost_nusd" | "cost_source"> & Partial<Pick<LlmCall, "cost_approximate" | "unpriced_reason" | "missing_bucket">>;
+
+/** A bucket the API names (`output`, `cache_write_5m`, `unit:image`) as the Cost row says it. */
+function bucketText(bucket: string): string {
+  if (bucket.startsWith("unit:")) return `per ${bucket.slice(5).replaceAll("_", " ")}`;
+  const names: Record<string, string> = { cache_write_5m: "5 min cache write", cache_write_1h: "1 h cache write", audio_in: "audio input", audio_out: "audio output", image_in: "image input" };
+  return `for ${names[bucket] ?? bucket.replaceAll("_", " ")} tokens`;
+}
+
+/** A tier the API names (`above_200k/batch`, `base/priority`) as the Cost row says it. */
+function tierText(tier: string): string {
+  const [pricing = "base", service = "standard"] = tier.split("/");
+  const context = pricing === "base" ? "" : `the ${pricing.replaceAll("_", " ")} tier`;
+  if (!context) return service === "standard" ? "the standard tier" : `the ${service} service tier`;
+  return service === "standard" ? context : `${context} (${service})`;
+}
+
+/** The detail's Cost row: `$0.0103 · list price`, or why the price is unknown (never $0.00 for unknown). */
+export function costText(c: CostFields): string {
+  if (c.cost_nusd !== null) return `${formatCost(c.cost_nusd)} · ${costNote(c)}`;
+  if (c.unpriced_reason === "no_rate" && c.missing_bucket?.startsWith("tier:")) return `Unknown: no price for ${tierText(c.missing_bucket.slice(5))}`;
+  if (c.unpriced_reason === "no_rate" && c.missing_bucket) return `Unknown: no rate ${bucketText(c.missing_bucket)}`;
+  if (c.unpriced_reason === "no_usage") return "Unknown: the provider reported no usage";
+  return "Unknown: no price for this model";
 }
 
 /** Why a cost reads as it does, for the detail's Cost row. */
-export function costNote(c: Pick<LlmCall, "cost_source">): string {
+export function costNote(c: Pick<LlmCall, "cost_source"> & Partial<Pick<LlmCall, "cost_approximate">>): string {
   switch (c.cost_source) {
     case "provider":
       return "as the gateway reported it";
@@ -85,6 +106,12 @@ export function costNote(c: Pick<LlmCall, "cost_source">): string {
       return "list price";
     case "approximate":
       return "list price of the same model at its first-party provider";
+    case "failed":
+      return "failed with no usage, nothing to pay";
+    case "override":
+      return c.cost_approximate
+        ? "your project’s own price, on the list price of the same model at its first-party provider"
+        : "your project’s own price (AI pricing settings)";
     default:
       return "this model’s price is unknown";
   }

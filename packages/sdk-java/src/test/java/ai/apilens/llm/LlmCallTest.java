@@ -116,6 +116,17 @@ class LlmCallTest {
   }
 
   @Test
+  void anUnnamedFailureIsMarkedClientSide() {
+    // An anonymous exception class has no simple name: the fallback must read as a client-side
+    // failure on the server (class-name-like), never as a provider's lower-case error code.
+    LlmCall call = call("api.anthropic.com", "/v1/messages", "{\"model\":\"claude-sonnet-4-5\"}");
+    call.fail(new RuntimeException("boom") {});
+    Map<String, Object> wire = client.only();
+    assertEquals("error", wire.get("status"));
+    assertEquals("ClientError", wire.get("error_type"));
+  }
+
+  @Test
   void finishesExactlyOnce() {
     LlmCall call = call("api.openai.com", "/v1/chat/completions", "{\"model\":\"gpt-4o\"}");
     call.complete();

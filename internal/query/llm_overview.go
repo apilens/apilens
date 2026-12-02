@@ -62,20 +62,21 @@ type aiOverviewInput struct {
 
 type aiOverviewOutput struct {
 	Body struct {
-		Range         string            `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
-		From          time.Time         `json:"from" doc:"Start of the window (inclusive)."`
-		To            time.Time         `json:"to" doc:"End of the window (exclusive)."`
-		Totals        AISpend           `json:"totals" doc:"Every LLM call in the window."`
-		Errors        uint64            `json:"errors" doc:"Calls that failed."`
-		DurationP50Ms *float64          `json:"duration_p50_ms" doc:"Median call duration; null without calls."`
-		DurationP95Ms *float64          `json:"duration_p95_ms" doc:"95th percentile call duration; null without calls."`
-		TTFTP95Ms     *float64          `json:"ttft_p95_ms" doc:"95th percentile time to first token of streamed calls; null without any."`
-		Models        []aiModelSpend    `json:"models" doc:"Models by cost, then calls (at most 10); a model with no known price sorts after every priced one."`
-		Endpoints     []aiEndpointSpend `json:"endpoints" doc:"Endpoints whose requests made calls, by cost, then calls (at most 10); calls with no known price add nothing to the cost."`
-		Unlinked      AISpend           `json:"unlinked" doc:"Calls not made while serving an endpoint: background jobs, and work handed off without its route."`
-		Consumers     []aiConsumerSpend `json:"consumers" doc:"Identified consumers by cost, then calls (at most 10), among the 500 with the most tokens."`
-		Unpriced      []aiUnpricedModel `json:"unpriced" doc:"Models with calls the price catalog cannot price, most calls first (at most 10; totals.unpriced_calls counts them all); their calls are in no cost."`
-		Pending       uint64            `json:"pending" doc:"Calls frameworks reported as spans in the window that are still being linked to their request (D8; about a minute after their request ends, at most 10 minutes); they are in no total yet."`
+		PricingDegraded bool              `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly."`
+		Range           string            `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
+		From            time.Time         `json:"from" doc:"Start of the window (inclusive)."`
+		To              time.Time         `json:"to" doc:"End of the window (exclusive)."`
+		Totals          AISpend           `json:"totals" doc:"Every LLM call in the window."`
+		Errors          uint64            `json:"errors" doc:"Calls that failed."`
+		DurationP50Ms   *float64          `json:"duration_p50_ms" doc:"Median call duration; null without calls."`
+		DurationP95Ms   *float64          `json:"duration_p95_ms" doc:"95th percentile call duration; null without calls."`
+		TTFTP95Ms       *float64          `json:"ttft_p95_ms" doc:"95th percentile time to first token of streamed calls; null without any."`
+		Models          []aiModelSpend    `json:"models" doc:"Models by cost, then calls (at most 10); a model with no known price sorts after every priced one."`
+		Endpoints       []aiEndpointSpend `json:"endpoints" doc:"Endpoints whose requests made calls, by cost, then calls (at most 10); calls with no known price add nothing to the cost."`
+		Unlinked        AISpend           `json:"unlinked" doc:"Calls not made while serving an endpoint: background jobs, and work handed off without its route."`
+		Consumers       []aiConsumerSpend `json:"consumers" doc:"Identified consumers by cost, then calls (at most 10), among the 500 with the most tokens."`
+		Unpriced        []aiUnpricedModel `json:"unpriced" doc:"Models with calls the price catalog cannot price, most calls first (at most 10; totals.unpriced_calls counts them all); their calls are in no cost."`
+		Pending         uint64            `json:"pending" doc:"Calls frameworks reported as spans in the window that are still being linked to their request (D8; about a minute after their request ends, at most 10 minutes); they are in no total yet."`
 	}
 }
 
@@ -138,6 +139,11 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
+	pr, err := s.llmPricer(qctx, p.ProjectID)
+	if err != nil {
+		return nil, internalError("ai pricing", err)
+	}
+	out.Body.PricingDegraded = pr.Degraded
 	// The window's rollup (1m or 1h, as the traffic reads pick); the per-consumer one is hourly,
 	// so a sub-hour window reads the consumers from the raw calls.
 	rollup := strings.Replace(w.table, "api_requests", "api_llm", 1)
@@ -166,7 +172,7 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 		return wrapErr("ai overview latency", err)
 	})
 	g.Go(func() error {
-		return wrapErr("ai overview models", s.llmSpendBy(gctx, rollup, false, []string{"provider", "model"}, inWindow, windowArgs, func(d []string, sp AISpend, failed uint64) {
+		return wrapErr("ai overview models", s.llmSpendBy(gctx, pr, rollup, false, []string{"provider", "model"}, inWindow, windowArgs, func(d []string, sp AISpend, failed uint64) {
 			b.Totals.add(sp)
 			k := d[0] + "\x00" + d[1]
 			m := models[k]
@@ -179,7 +185,7 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 		}))
 	})
 	g.Go(func() error {
-		return wrapErr("ai overview endpoints", s.llmSpendBy(gctx, rollup, false, []string{"method", "path"}, inWindow, windowArgs, func(d []string, sp AISpend, _ uint64) {
+		return wrapErr("ai overview endpoints", s.llmSpendBy(gctx, pr, rollup, false, []string{"method", "path"}, inWindow, windowArgs, func(d []string, sp AISpend, _ uint64) {
 			if d[1] == "" {
 				b.Unlinked.add(sp)
 				return
@@ -194,7 +200,7 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 		}))
 	})
 	g.Go(func() error {
-		return wrapErr("ai overview consumers", s.llmSpendBy(gctx, consumerTable, raw, []string{"consumer_id"}, consumerWhere, consumerArgs, func(d []string, sp AISpend, _ uint64) {
+		return wrapErr("ai overview consumers", s.llmSpendBy(gctx, pr, consumerTable, raw, []string{"consumer_id"}, consumerWhere, consumerArgs, func(d []string, sp AISpend, _ uint64) {
 			c := consumers[d[0]]
 			if c == nil {
 				c = &aiConsumerSpend{ConsumerID: d[0]}

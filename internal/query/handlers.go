@@ -211,6 +211,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerAI(api, s)
 	registerAICalls(api, s)
 	registerAISessions(api, s)
+	registerPriceOverrides(api, s, guard)
 	registerAIToolsAgents(api, s)
 	registerAnonymousCallers(api, s)
 	registerExports(api, s, guard)

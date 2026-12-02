@@ -1,4 +1,4 @@
-import type { AiQuery } from "@/lib/ai-view";
+import { type AiQuery, pricingDegradedNote } from "@/lib/ai-view";
 import type { AiCalls, AiModels, AiOverview, AiSession, AiSessions, AiToolsAgents } from "@/lib/identity";
 import type { SearchParams } from "@/lib/pagination";
 import type { CallDrawer } from "@/lib/ai-view";
@@ -23,9 +23,16 @@ export type AiData =
 
 /** The AI view: its tabs over the page's scope, then the open tab. */
 export function AiView({ project, query: q, params, data }: { project: string; query: AiQuery; params: SearchParams; data: AiData }) {
+  const read = data.tab === "overview" ? data.overview : data.tab === "calls" ? data.calls : data.tab === "sessions" ? data.list : data.tab === "session" ? data.session : data.tab === "tools" ? data.tools : data.models;
+  const degraded = pricingDegradedNote(read);
   return (
     <div className="page tr ai">
       <AiTabs project={project} query={q} />
+      {degraded ? (
+        <p className="ai-note ai-degraded" role="status">
+          {degraded}
+        </p>
+      ) : null}
       {data.tab === "overview" ? (
         <AiOverviewView project={project} query={q} overview={data.overview} />
       ) : data.tab === "calls" ? (

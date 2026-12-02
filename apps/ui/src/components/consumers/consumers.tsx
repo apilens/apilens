@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { pricingDegradedNote } from "@/lib/ai-view";
 import type { ConsumerSdk } from "@/lib/consumer-setup";
 import {
   CONSUMERS_LOAD_FAILED,
@@ -213,6 +214,11 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
       {list.ai_unavailable ? (
         <p className="cs-ai-note" role="status">
           AI spend couldn’t be loaded just now. Reload to try again.
+        </p>
+      ) : null}
+      {pricingDegradedNote(list) ? (
+        <p className="cs-ai-note" role="status">
+          {pricingDegradedNote(list)}
         </p>
       ) : null}
       <div className="tr-scroll">

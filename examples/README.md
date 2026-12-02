@@ -28,6 +28,11 @@ Every app serves the same endpoints:
 | `GET /burn?ms=N` | spins one core for N ms (default 200, 1–5000, else 422): CPU and throttling |
 | `POST /summarize` | FastAPI only: an LLM call (OpenAI chat completions) answered by an in-process fake provider, so AI tokens and cost show per endpoint and consumer without a provider key |
 
+To show the AI view without running the apps or any provider key,
+[`ai-demo/`](ai-demo) posts recorded AI traffic (requests and the LLM calls
+they made) straight to the ingest edge:
+`APILENS_API_KEY=<key> node examples/ai-demo/feed.mjs`.
+
 ## Run
 
 ```bash

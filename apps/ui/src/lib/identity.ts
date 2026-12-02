@@ -1199,7 +1199,13 @@ export interface LlmCall {
   unit_kind: string;
   /** Nano-USD (1e-9 USD); null when the price is unknown, never 0 for unknown. */
   cost_nusd: number | null;
-  cost_source: "provider" | "catalog" | "approximate" | "unpriced";
+  cost_source: "provider" | "catalog" | "approximate" | "override" | "failed" | "unpriced";
+  /** The cost rests on the list price of the same model at its first-party provider. */
+  cost_approximate?: boolean;
+  /** Why cost_nusd is null; "" when priced. */
+  unpriced_reason?: "unknown_model" | "no_rate" | "no_usage" | "";
+  /** With no_rate: the bucket in use without a rate (`output`, `unit:image`). */
+  missing_bucket?: string;
   status: "ok" | "error";
   error_type: string;
   finish_reason: string;
@@ -1243,6 +1249,8 @@ export interface RequestDetailRead {
   llm_truncated?: boolean;
   /** The calls could not be read; the rest of the detail is complete. */
   llm_unavailable?: boolean;
+  /** Some of the project's price overrides could not be read; some call costs may be at list price. */
+  pricing_degraded?: boolean;
 }
 
 /** `GET /traces/{trace_id}`: the spans (at most 10,000) and logs (at most 2,000) of one trace. */
@@ -1588,7 +1596,11 @@ export type AlertMetric =
   | "event_loop_p99_ms"
   | "gc_pause_pct"
   | "oom_kills"
-  | "restarts";
+  | "restarts"
+  | "ai_spend_usd"
+  | "ai_calls_per_request"
+  | "ai_error_rate"
+  | "ai_ttft_p95";
 /** How the value compares to the threshold for the rule to breach. */
 export type AlertCondition = "gt" | "gte" | "lt" | "lte";
 /** Where a rule stands after its latest evaluation. */
@@ -1611,6 +1623,10 @@ export interface AlertRuleState {
   /** Null when the window had no data. */
   value: number | null;
   breached: boolean;
+  /** ai_spend_usd: calls left out of the value for want of a price. */
+  unpriced_calls?: number;
+  /** ai_spend_usd: a price override could not be read and was skipped. */
+  pricing_degraded?: boolean;
 }
 
 /** An alert rule as `GET /projects/{slug}/alerts/rules` lists it. */
@@ -1784,6 +1800,8 @@ export type AiCallRow = LlmCall & {
 
 /** `GET /ai/calls`: one page of the window's calls, latest first. */
 export interface AiCalls {
+  /** Some of the project's price overrides could not be read; some costs may be at list price. */
+  pricing_degraded?: boolean;
   range: string;
   from: string;
   to: string;
@@ -1829,6 +1847,8 @@ export interface LlmContent {
 
 /** `GET /ai/calls/{id}`: the call and the request whose serving made it ("" when none is kept). */
 export interface AiCall {
+  /** Some of the project's price overrides could not be read; some costs may be at list price. */
+  pricing_degraded?: boolean;
   call: AiCallRow;
   request_id: string;
   /** Older servers send none. */
@@ -1867,6 +1887,8 @@ export type AiSessionRow = AiSpend & {
 
 /** `GET /ai/sessions`: one page of sessions, latest activity first. */
 export interface AiSessions {
+  /** Some of the project's price overrides could not be read; some costs may be at list price. */
+  pricing_degraded?: boolean;
   range: string;
   from: string;
   to: string;
@@ -1910,6 +1932,8 @@ export type AiSessionTurn = AiSpend & {
 
 /** `GET /ai/sessions/{key}`: the session as a thread. */
 export interface AiSession {
+  /** Some of the project's price overrides could not be read; some costs may be at list price. */
+  pricing_degraded?: boolean;
   session: AiSessionRow;
   turns: AiSessionTurn[];
   tool_use: AiToolUse[];
@@ -1921,6 +1945,8 @@ export interface AiSession {
 
 /** `GET /ai/models`: every model called in the window (at most 100), by cost. */
 export interface AiModels {
+  /** Some of the project's price overrides could not be read; some costs may be at list price. */
+  pricing_degraded?: boolean;
   range: string;
   from: string;
   to: string;
@@ -1958,6 +1984,8 @@ export interface AiToolRow {
 
 /** `GET /ai/tools-agents`: the agents and tools in the window (at most 200 each), by spend and calls. */
 export interface AiToolsAgents {
+  /** Some of the project's price overrides could not be read; some spend may be at list price. */
+  pricing_degraded?: boolean;
   range: string;
   from: string;
   to: string;
@@ -1967,6 +1995,8 @@ export interface AiToolsAgents {
 
 /** `GET /ai/overview`: what the window's LLM calls cost, and the models, endpoints and consumers that spent it (ADR 0011). */
 export interface AiOverview {
+  /** Some of the project's price overrides could not be read; some costs may be at list price. */
+  pricing_degraded?: boolean;
   range: string;
   from: string;
   to: string;
@@ -2008,6 +2038,8 @@ export interface ConsumersList {
   ai_totals?: AiSpend;
   /** The AI spend could not be read; the rest of the page is complete. */
   ai_unavailable?: boolean;
+  /** With ai: some of the project's price overrides could not be read; some spend may be at list price. */
+  pricing_degraded?: boolean;
 }
 
 /** One of the endpoints a consumer called most. */
@@ -2779,6 +2811,61 @@ export interface PrivacyDefaults {
   mask_body_fields: string[] | null;
 }
 
+/** Per-bucket LLM prices (P9.1), USD per million tokens; `units` USD per unit by unit kind. */
+export interface PriceRates {
+  input?: number;
+  cache_read?: number;
+  cache_write_5m?: number;
+  cache_write_1h?: number;
+  output?: number;
+  reasoning?: number;
+  audio_in?: number;
+  audio_out?: number;
+  image_in?: number;
+  units?: Record<string, number>;
+}
+
+/** `GET /projects/{slug}/ai/price-overrides` (P9.1): one of the project's own LLM prices. */
+export interface LlmPriceOverride {
+  id: string;
+  provider: string;
+  /** Empty: every model of the provider (discounts only). */
+  model: string;
+  /** Empty: any operation. */
+  operation: string;
+  kind: "discount" | "price";
+  /** Percent off the list price of a discount; null for a price. */
+  discount_pct: number | null;
+  /** The rates of a price; absent for a discount. */
+  rates?: PriceRates;
+  /** First UTC day (YYYY-MM-DD) it applies to; null means all history. */
+  effective_from: string | null;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The body of `POST|PUT /projects/{slug}/ai/price-overrides`. */
+export interface LlmPriceOverrideBody {
+  provider: string;
+  model?: string;
+  operation?: string;
+  kind: "discount" | "price";
+  discount_pct?: number;
+  rates?: PriceRates;
+  effective_from?: string;
+  note?: string;
+}
+
+/** `GET /projects/{slug}/ai/price-catalog`: list prices matching a search. */
+export interface PriceCatalog {
+  source: string;
+  generated: string;
+  matches: number;
+  models: { provider: string; model: string; operation: string; standard: PriceRates; service_tiers: string[]; context_tiers: string[] }[];
+}
+
 /** `GET|PUT /projects/{slug}/privacy-policy` (#562): the project's server-side deny list. */
 export interface PrivacyPolicy {
   /** The app slug the policy is scoped to; null for the project-wide policy. */
@@ -3539,6 +3626,16 @@ export function createClient(config: ClientConfig) {
       request<AppSettings>("PUT", `/apps/${seg(appId)}/settings`, { ...o, body }),
 
     // api: project privacy policy (#562, #599) -------------------------------------------
+    listPriceOverrides: (projectSlug: string, o: Authed) =>
+      request<{ overrides: LlmPriceOverride[] | null }>("GET", `/projects/${seg(projectSlug)}/ai/price-overrides`, o),
+    createPriceOverride: (projectSlug: string, body: LlmPriceOverrideBody, o: Authed) =>
+      request<LlmPriceOverride>("POST", `/projects/${seg(projectSlug)}/ai/price-overrides`, { ...o, body }),
+    updatePriceOverride: (projectSlug: string, id: string, body: LlmPriceOverrideBody, o: Authed) =>
+      request<LlmPriceOverride>("PUT", `/projects/${seg(projectSlug)}/ai/price-overrides/${seg(id)}`, { ...o, body }),
+    deletePriceOverride: (projectSlug: string, id: string, o: Authed) =>
+      request<void>("DELETE", `/projects/${seg(projectSlug)}/ai/price-overrides/${seg(id)}`, o),
+    searchPriceCatalog: (projectSlug: string, q: { q?: string; provider?: string; limit?: number }, o: Authed) =>
+      request<PriceCatalog>("GET", `/projects/${seg(projectSlug)}/ai/price-catalog`, { ...o, query: q }),
     getProjectAiContent: (projectSlug: string, o: Authed) => request<ProjectAiContent>("GET", `/projects/${seg(projectSlug)}/ai-content`, o),
     putProjectAiContent: (projectSlug: string, store: boolean, o: Authed) =>
       request<ProjectAiContent>("PUT", `/projects/${seg(projectSlug)}/ai-content`, { ...o, body: { store } }),

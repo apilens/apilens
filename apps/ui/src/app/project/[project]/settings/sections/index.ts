@@ -1,6 +1,7 @@
 // The project settings sections that have content, by slug (#800). Adding a section: write
 // `sections/<slug>.tsx` exporting `load` and `render`, then add one line here. A section listed
 // in `lib/project-settings.ts` without an entry here shows "Nothing here yet".
+import * as aiPricing from "./ai-pricing";
 import * as alerts from "./alerts";
 import * as capture from "./capture";
 import * as danger from "./danger";
@@ -22,6 +23,7 @@ export const SECTION_CONTENT: Readonly<Record<string, Section>> = {
   capture: section(capture),
   privacy: section(privacy),
   retention: section(retention),
+  "ai-pricing": section(aiPricing),
   ingest: section(ingest),
   usage: section(usage),
   alerts: section(alerts),

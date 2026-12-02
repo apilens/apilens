@@ -110,11 +110,12 @@ type aiCallsInput struct {
 
 type aiCallsOutput struct {
 	Body struct {
-		Range string      `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
-		From  time.Time   `json:"from" doc:"Start of the window (inclusive)."`
-		To    time.Time   `json:"to" doc:"End of the window (exclusive)."`
-		Total uint64      `json:"total" doc:"Calls matching the filters in the window, across all pages."`
-		Calls []aiCallRow `json:"calls" nullable:"false" doc:"One page of calls, latest first, priced as request detail prices them."`
+		PricingDegraded bool        `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly."`
+		Range           string      `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
+		From            time.Time   `json:"from" doc:"Start of the window (inclusive)."`
+		To              time.Time   `json:"to" doc:"End of the window (exclusive)."`
+		Total           uint64      `json:"total" doc:"Calls matching the filters in the window, across all pages."`
+		Calls           []aiCallRow `json:"calls" nullable:"false" doc:"One page of calls, latest first, priced as request detail prices them."`
 	}
 }
 
@@ -125,7 +126,8 @@ type aiCallInput struct {
 
 type aiCallOutput struct {
 	Body struct {
-		Call aiCallRow `json:"call" doc:"The call."`
+		PricingDegraded bool      `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly."`
+		Call            aiCallRow `json:"call" doc:"The call."`
 		// RequestID opens the request that made the call (AI → API).
 		RequestID string `json:"request_id" doc:"Id of the request whose serving made the call, for GET /api/v1/requests/{id}; empty when it was made outside a request or that request is not kept."`
 		// Content is the prompt and reply (P8.6), when captured and the caller may read them.
@@ -159,11 +161,12 @@ type aiModelsInput struct {
 
 type aiModelsOutput struct {
 	Body struct {
-		Range  string       `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
-		From   time.Time    `json:"from" doc:"Start of the window (inclusive)."`
-		To     time.Time    `json:"to" doc:"End of the window (exclusive)."`
-		Models []aiModelRow `json:"models" nullable:"false" doc:"The models called in the window (at most 100), by cost, then calls; a model with no known price sorts after every priced one."`
-		More   int          `json:"more" doc:"Models called in the window beyond the 100 listed."`
+		PricingDegraded bool         `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some costs may be at list price; try again shortly."`
+		Range           string       `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (custom for from/to)."`
+		From            time.Time    `json:"from" doc:"Start of the window (inclusive)."`
+		To              time.Time    `json:"to" doc:"End of the window (exclusive)."`
+		Models          []aiModelRow `json:"models" nullable:"false" doc:"The models called in the window (at most 100), by cost, then calls; a model with no known price sorts after every priced one."`
+		More            int          `json:"more" doc:"Models called in the window beyond the 100 listed."`
 	}
 }
 
@@ -240,6 +243,11 @@ func (s *Service) aiCalls(ctx context.Context, in *aiCallsInput) (*aiCallsOutput
 
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
+	pr, err := s.llmPricer(qctx, p.ProjectID)
+	if err != nil {
+		return nil, internalError("ai pricing", err)
+	}
+	out.Body.PricingDegraded = pr.Degraded
 	g, gctx := errgroup.WithContext(qctx)
 	g.Go(func() error {
 		err := s.ch.QueryRow(gctx, `SELECT uniqExact(`+aiCallKey+`) FROM api_llm_calls WHERE `+where, args...).Scan(&b.Total)
@@ -253,10 +261,9 @@ func (s *Service) aiCalls(ctx context.Context, in *aiCallsInput) (*aiCallsOutput
 			return internalError("ai calls", err)
 		}
 		defer func() { _ = rows.Close() }()
-		cat := priceCatalog()
 		for rows.Next() {
 			var r aiCallRow
-			c, err := scanLlmCall(rows, cat, &r.Environment, &r.TraceID, &r.Method, &r.Path, &r.ConsumerID, &r.ConsumerName, &r.JobName)
+			c, err := scanLlmCall(rows, pr, &r.Environment, &r.TraceID, &r.Method, &r.Path, &r.ConsumerID, &r.ConsumerName, &r.JobName)
 			if err != nil {
 				return internalError("ai calls scan", err)
 			}
@@ -289,6 +296,10 @@ func (s *Service) aiCall(ctx context.Context, in *aiCallInput) (*aiCallOutput, e
 	}
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
+	pr, err := s.llmPricer(qctx, p.ProjectID)
+	if err != nil {
+		return nil, internalError("ai pricing", err)
+	}
 	// The app and the hour lead the sort key, so the read finds the row's granules directly. The
 	// start is bound as Unix milliseconds: a bound time.Time is sent in whole seconds.
 	rows, err := s.ch.Query(qctx, `SELECT `+llmCallColumns+`, `+aiCallRowColumns+` FROM api_llm_calls
@@ -307,8 +318,9 @@ func (s *Service) aiCall(ctx context.Context, in *aiCallInput) (*aiCallOutput, e
 		return nil, huma.Error404NotFound("call not found")
 	}
 	out := &aiCallOutput{}
+	out.Body.PricingDegraded = pr.Degraded
 	r := &out.Body.Call
-	c, err := scanLlmCall(rows, priceCatalog(), &r.Environment, &r.TraceID, &r.Method, &r.Path, &r.ConsumerID, &r.ConsumerName, &r.JobName)
+	c, err := scanLlmCall(rows, pr, &r.Environment, &r.TraceID, &r.Method, &r.Path, &r.ConsumerID, &r.ConsumerName, &r.JobName)
 	if err != nil {
 		return nil, internalError("ai call scan", err)
 	}
@@ -375,6 +387,11 @@ func (s *Service) aiModels(ctx context.Context, in *aiModelsInput) (*aiModelsOut
 
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
+	pr, err := s.llmPricer(qctx, p.ProjectID)
+	if err != nil {
+		return nil, internalError("ai pricing", err)
+	}
+	out.Body.PricingDegraded = pr.Degraded
 	type latency struct{ dur, ttft []float64 }
 	lat := map[string]latency{}
 	models := map[string]*aiModelRow{}
@@ -400,7 +417,7 @@ func (s *Service) aiModels(ctx context.Context, in *aiModelsInput) (*aiModelsOut
 		return wrapErr("ai models latency rows", rows.Err())
 	})
 	g.Go(func() error {
-		return wrapErr("ai models", s.llmSpendBy(gctx, rollup, false, []string{"provider", "model", "method", "path"}, where, args, func(d []string, sp AISpend, failed uint64) {
+		return wrapErr("ai models", s.llmSpendBy(gctx, pr, rollup, false, []string{"provider", "model", "method", "path"}, where, args, func(d []string, sp AISpend, failed uint64) {
 			k := d[0] + "\x00" + d[1]
 			m := models[k]
 			if m == nil {

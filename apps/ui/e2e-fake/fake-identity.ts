@@ -258,6 +258,10 @@
 //                                                  any ManagedApp field), plus {rejections?}
 //   POST /__fake/ingested {project?, last_at}      test hook (#817): when the edge last stored data for a
 //                                                  project (default shop); null forgets it
+//   GET|POST /api/v1/projects/shop/ai/price-overrides, PUT|DELETE .../{id}   shop's AI prices (P9.1);
+//                                                  writes answer 403 without capture.manage
+//   GET  /api/v1/projects/shop/ai/price-catalog?q= a few list prices matching every word of q
+//   POST /__fake/price-overrides {overrides}       test hook: shop's AI prices, seeded by hand for screenshots
 //   GET|PUT /api/v1/projects/shop/privacy-policy   shop's server-side deny list (#599): only the defaults
 //   GET|PUT /api/v1/projects/shop/ai-content       whether shop stores LLM call prompts and replies (P8.3): on, the org allows it
 //                                                  until saved; PUT answers 403 without project.update and
@@ -959,6 +963,18 @@ const consumersSeed = new Map<
     ai_totals?: unknown;
   }
 >();
+/** shop's AI price overrides (P9.1), as saved or seeded by `/__fake/price-overrides`. */
+// biome-ignore lint/suspicious/noExplicitAny: the fake keeps overrides as the API answers them.
+let priceOverrides: Record<string, any>[] = [];
+/** A few list prices for `GET /projects/shop/ai/price-catalog` (USD per million tokens). */
+const PRICE_CATALOG = [
+  { provider: "anthropic", model: "claude-sonnet-4-5", operation: "chat", standard: { input: 3, cache_read: 0.3, cache_write_5m: 3.75, output: 15 }, service_tiers: ["batch"], context_tiers: ["above_200k"] },
+  { provider: "anthropic", model: "claude-haiku-4-5", operation: "chat", standard: { input: 1, cache_read: 0.1, output: 5 }, service_tiers: ["batch"], context_tiers: [] },
+  { provider: "openai", model: "gpt-4o", operation: "chat", standard: { input: 2.5, cache_read: 1.25, output: 10 }, service_tiers: ["batch", "priority"], context_tiers: [] },
+  { provider: "openai", model: "gpt-4o-mini", operation: "chat", standard: { input: 0.15, cache_read: 0.075, output: 0.6 }, service_tiers: ["batch"], context_tiers: [] },
+  { provider: "openai", model: "text-embedding-3-small", operation: "embeddings", standard: { input: 0.02 }, service_tiers: [], context_tiers: [] },
+  { provider: "gemini", model: "gemini-2.5-flash", operation: "chat", standard: { input: 0.3, output: 2.5 }, service_tiers: [], context_tiers: [] },
+];
 /** Project slug → `GET /ai/overview`'s answer (ADR 0011), as seeded by `/__fake/ai`. */
 const aiSeed = new Map<string, Record<string, unknown>>();
 /** Project slug → `GET /ai/calls` rows (each may carry `request_id` for its detail) and `GET /ai/models` rows. */
@@ -2569,6 +2585,58 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     privacyPolicy = saved;
     return send(res, 200, privacyPolicyOf());
+  }
+  // shop's AI price overrides (P9.1). Like the API: another project answers not_found, writes
+  // need capture.manage, the same provider/model/operation/day twice answers conflict.
+  const pricePath = path.match(/^\/api\/v1\/projects\/([^/]+)\/ai\/(price-overrides|price-catalog)(?:\/([^/]+))?$/);
+  if (pricePath) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (decodeURIComponent(pricePath[1]) !== PROJECT) return problem(res, 404, "not_found");
+    if (pricePath[2] === "price-catalog") {
+      const words = (url.searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = PRICE_CATALOG.filter((m) => words.every((w) => `${m.provider} ${m.model} ${m.operation}`.includes(w)));
+      return send(res, 200, { source: "litellm@fake", generated: "2026-12-01", matches: hits.length, models: hits.slice(0, Number(url.searchParams.get("limit") ?? 25)) });
+    }
+    const id = pricePath[3];
+    if (req.method === "GET" && !id) return send(res, 200, { overrides: [...priceOverrides].sort((a, b) => `${a.provider}/${a.model}`.localeCompare(`${b.provider}/${b.model}`)) });
+    if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
+    const at = priceOverrides.findIndex((o) => o.id === id);
+    if (req.method === "DELETE" && id) {
+      if (at < 0) return problem(res, 404, "not_found");
+      priceOverrides.splice(at, 1);
+      return send(res, 204);
+    }
+    if ((req.method === "POST" && !id) || (req.method === "PUT" && id)) {
+      if (id && at < 0) return problem(res, 404, "not_found");
+      const body = await readBody(req);
+      const row = {
+        id: id ?? randomUUID(),
+        provider: String(body.provider ?? "").trim().toLowerCase(),
+        model: String(body.model ?? "").trim().toLowerCase(),
+        operation: String(body.operation ?? ""),
+        kind: body.kind === "price" ? "price" : "discount",
+        discount_pct: body.kind === "price" ? null : Number(body.discount_pct),
+        ...(body.kind === "price" ? { rates: body.rates } : {}),
+        effective_from: (body.effective_from as string | undefined) || null,
+        note: String(body.note ?? ""),
+        created_by: user,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      if (priceOverrides.some((o, i) => i !== at && o.provider === row.provider && o.model === row.model && o.operation === row.operation && o.effective_from === row.effective_from)) {
+        return problem(res, 409, "conflict");
+      }
+      if (id) priceOverrides[at] = row;
+      else priceOverrides.push(row);
+      return send(res, id ? 200 : 201, row);
+    }
+    return problem(res, 404, "not_found");
+  }
+  if (req.method === "POST" && path === "/__fake/price-overrides") {
+    const body = await readBody(req);
+    priceOverrides = (body.overrides as Record<string, unknown>[] | undefined) ?? [];
+    return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/health-checks") {
     const body = await readBody(req);
