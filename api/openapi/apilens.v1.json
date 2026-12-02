@@ -130,6 +130,12 @@
             },
             "type": "array"
           },
+          "asked_calls": {
+            "description": "Model calls in the window that asked for a tool of this name; the Sessions list's tool filter matches these.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "calls": {
             "description": "Tool spans (times the tool ran).",
             "format": "int64",
@@ -169,7 +175,8 @@
           "failures",
           "p50_ms",
           "p95_ms",
-          "agents"
+          "agents",
+          "asked_calls"
         ],
         "type": "object"
       },
@@ -1262,7 +1269,7 @@
             ]
           },
           "pending": {
-            "description": "Calls frameworks reported as spans in the window that are still being linked to their request (D8; usually within a minute, at most 10 minutes); they are in no total yet.",
+            "description": "Calls frameworks reported as spans in the window that are still being linked to their request (D8; about a minute after their request ends, at most 10 minutes); they are in no total yet.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"

@@ -259,6 +259,16 @@ export function retryOf(steps: { call: { status: string; usage: { input: number;
   return a > 0 && Math.abs(a - b) <= a * 0.05 ? i : 0;
 }
 
+/** Whether an agent row links to Sessions: the list's agent filter matches model calls with its name. */
+export function agentHasSessions(a: { calls: number }): boolean {
+  return a.calls > 0;
+}
+
+/** Whether a tool row links to Sessions: the list's tool filter matches the tools models asked for by name. */
+export function toolHasSessions(t: { asked_calls: number }): boolean {
+  return t.asked_calls > 0;
+}
+
 /** A tool's or agent's failures beside its total, for the Tools & agents tab: `2 of 42 (5%)`, `<1%` under one percent, `0` with none. */
 export function failureText(failures: number, total: number): string {
   if (failures <= 0) return "0";

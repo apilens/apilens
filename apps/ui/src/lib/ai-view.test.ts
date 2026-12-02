@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CALL_OFFSET, aiHref, callsHref, callsParams, drawerOf, filterChips, madeBy, pageableCalls, parseAiQuery, pendingNote, unlinkedNote, unpricedNote } from "./ai-view";
-import { barSpan, failureText, loopReason, retryOf, sessionTitle, sessionsHref, sessionsParams, toolLabel, turnTimes } from "./ai-view";
+import { agentHasSessions, barSpan, failureText, loopReason, toolHasSessions, retryOf, sessionTitle, sessionsHref, sessionsParams, toolLabel, turnTimes } from "./ai-view";
 
 describe("parseAiQuery and aiHref", () => {
   it("reads range, window, env and app, and writes them back", () => {
@@ -172,5 +172,14 @@ describe("pendingNote", () => {
     expect(pendingNote(0)).toBe("");
     expect(pendingNote(1)).toBe("1 call from framework spans is still being linked to its request; it joins these figures within a few minutes.");
     expect(pendingNote(1200)).toBe("1,200 calls from framework spans are still being linked to their requests; they join these figures within a few minutes.");
+  });
+});
+
+describe("Tools & agents links to Sessions", () => {
+  it("links an agent only when it has model calls, a tool only when a model asked for it by name", () => {
+    expect(agentHasSessions({ calls: 3 })).toBe(true);
+    expect(agentHasSessions({ calls: 0 })).toBe(false);
+    expect(toolHasSessions({ asked_calls: 2 })).toBe(true);
+    expect(toolHasSessions({ asked_calls: 0 })).toBe(false);
   });
 });

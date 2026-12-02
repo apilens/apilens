@@ -59,6 +59,7 @@ func TestAIToolsAgents(t *testing.T) {
 		return r
 	}
 	dup := call("t1", "planner", "r1", false)
+	dup.ToolCalls = []string{"search"} // the model asked for search: its sessions exist
 	if err := ins.LlmCalls(ctx, []pipeline.LlmCallRow{
 		dup, dup, call("t2", "planner", "r2", true), call("t3", "writer", "r3", false), call("t4", "writer", "r4", false),
 		call("t4", "", "r5", false),
@@ -83,6 +84,7 @@ func TestAIToolsAgents(t *testing.T) {
 		P50Ms    *float64 `json:"p50_ms"`
 		P95Ms    *float64 `json:"p95_ms"`
 		Agents   []string `json:"agents"`
+		Asked    uint64   `json:"asked_calls"`
 	}
 	var out struct {
 		Agents []agentRow `json:"agents"`
@@ -107,15 +109,21 @@ func TestAIToolsAgents(t *testing.T) {
 	}
 	s, c := out.Tools[0], out.Tools[1]
 	if s.Name != "search" || s.Calls != 3 || s.Failures != 1 || s.P50Ms == nil || *s.P50Ms != 200 || s.P95Ms == nil ||
-		*s.P95Ms < 200 || len(s.Agents) != 1 || s.Agents[0] != "planner" {
+		*s.P95Ms < 200 || len(s.Agents) != 1 || s.Agents[0] != "planner" || s.Asked != 1 {
 		t.Errorf("search = %+v", s)
 	}
-	if c.Name != "calculator" || c.Calls != 1 || len(c.Agents) != 0 {
+	if c.Name != "calculator" || c.Calls != 1 || len(c.Agents) != 0 || c.Asked != 0 {
 		t.Errorf("calculator = %+v", c)
 	}
 	// A framework call still being linked shows on the overview, once per span.
 	held := pipeline.LlmPendingRow{LlmCallRow: call("t9", "planner", "r9", false), ParentSpanID: "p1", ReceivedAt: at}
-	if err := ins.LlmPending(ctx, []pipeline.LlmPendingRow{held, held}); err != nil {
+	moved := pipeline.LlmPendingRow{LlmCallRow: call("t8", "planner", "r8", false), ParentSpanID: "p1", ReceivedAt: at}
+	if err := ins.LlmPending(ctx, []pipeline.LlmPendingRow{held, held, moved}); err != nil {
+		t.Fatal(err)
+	}
+	// The reconcile job marks a moved call with a newer version: it no longer counts.
+	if err := conn.Exec(ctx, `INSERT INTO api_llm_calls_pending (project_id, app_id, environment, timestamp, trace_id, span_id,
+		received_at, moved, version) VALUES (?, ?, 'production', ?, 't8', 'cr8', ?, 1, 1)`, mine.ProjectID, mine.AppID, at, at); err != nil {
 		t.Fatal(err)
 	}
 	var ov struct {

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { type AiQuery, aiHref, failureText, sessionsHref } from "@/lib/ai-view";
+import { type AiQuery, agentHasSessions, aiHref, failureText, sessionsHref, toolHasSessions } from "@/lib/ai-view";
 import { formatCount } from "@/lib/consumers";
 import type { AiSpend, AiToolsAgents } from "@/lib/identity";
 import { spendCell } from "@/lib/llm-calls";
@@ -31,7 +31,7 @@ export function AiToolsAgentsView({ project, query: q, data }: { project: string
       <section className="tr-sec tr-sec--table" aria-label="Agents">
         <div className="tr-sec__head">
           <h2>Agents</h2>
-          <span className="tr-sec__meta">by spend in {scope}; open one for its sessions</span>
+          <span className="tr-sec__meta">by spend in {scope}; an agent with model calls opens its sessions</span>
         </div>
         {data.agents.length === 0 ? (
           <p className="tr-empty" role="status">
@@ -67,9 +67,13 @@ export function AiToolsAgentsView({ project, query: q, data }: { project: string
                     return (
                       <tr key={a.name}>
                         <td>
-                          <Link href={sessionsHref(project, q, { agent: a.name, tool: "", session: "" })} scroll={false} prefetch={false}>
+                          {agentHasSessions(a) ? (
+                            <Link href={sessionsHref(project, q, { agent: a.name, tool: "", session: "" })} scroll={false} prefetch={false}>
+                              <code>{a.name}</code>
+                            </Link>
+                          ) : (
                             <code>{a.name}</code>
-                          </Link>
+                          )}
                         </td>
                         <td className="tr-num">{formatCount(a.runs)}</td>
                         <td className="tr-num">{formatCount(a.calls)}</td>
@@ -99,7 +103,7 @@ export function AiToolsAgentsView({ project, query: q, data }: { project: string
       <section className="tr-sec tr-sec--table" aria-label="Tools">
         <div className="tr-sec__head">
           <h2>Tools</h2>
-          <span className="tr-sec__meta">from tool spans in {scope}; open one for the sessions that asked for it</span>
+          <span className="tr-sec__meta">from tool spans in {scope}; a tool a model asked for by name opens those sessions</span>
         </div>
         {data.tools.length === 0 ? (
           <p className="tr-empty" role="status">
@@ -128,9 +132,13 @@ export function AiToolsAgentsView({ project, query: q, data }: { project: string
                   {data.tools.map((t) => (
                     <tr key={t.name}>
                       <td>
-                        <Link href={sessionsHref(project, q, { tool: t.name, agent: "", session: "" })} scroll={false} prefetch={false}>
+                        {toolHasSessions(t) ? (
+                          <Link href={sessionsHref(project, q, { tool: t.name, agent: "", session: "" })} scroll={false} prefetch={false}>
+                            <code>{t.name}</code>
+                          </Link>
+                        ) : (
                           <code>{t.name}</code>
-                        </Link>
+                        )}
                       </td>
                       <td className="tr-muted">{t.agents.length ? t.agents.join(", ") : "–"}</td>
                       <td className="tr-num">{formatCount(t.calls)}</td>

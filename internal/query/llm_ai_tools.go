@@ -38,6 +38,9 @@ type AIToolRow struct {
 	P50Ms    *float64 `json:"p50_ms" doc:"Median duration of a run, in ms; null without durations."`
 	P95Ms    *float64 `json:"p95_ms" doc:"95th percentile duration of a run, in ms; null without durations."`
 	Agents   []string `json:"agents" nullable:"false" doc:"Agents that ran the tool (at most 5)."`
+	// AskedCalls is what the Sessions tool filter matches (tools the models
+	// asked for by name), so a tool links to its sessions only when non-zero.
+	AskedCalls uint64 `json:"asked_calls" doc:"Model calls in the window that asked for a tool of this name; the Sessions list's tool filter matches these."`
 }
 
 type aiToolsAgentsInput struct {
@@ -188,6 +191,33 @@ func (s *Service) aiToolsAgents(ctx context.Context, in *aiToolsAgentsInput) (*a
 	})
 	if err := g.Wait(); err != nil {
 		return nil, err
+	}
+	// How often the models asked for each tool by name (the Sessions filter).
+	if len(tools) > 0 {
+		names := make([]string, 0, len(tools))
+		for n := range tools {
+			names = append(names, n)
+		}
+		rows, err := s.ch.Query(qctx, `SELECT tool, count() FROM (SELECT tool_calls FROM api_llm_calls WHERE `+where+
+			` AND hasAny(tool_calls, ?) LIMIT 1 BY `+aiCallKey+`) ARRAY JOIN tool_calls AS tool WHERE tool IN ? GROUP BY tool`,
+			append(append(append([]any{}, args...), names), names)...)
+		if err != nil {
+			return nil, internalError("ai tools asked", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var name string
+			var n uint64
+			if err := rows.Scan(&name, &n); err != nil {
+				return nil, internalError("ai tools asked scan", err)
+			}
+			if t, ok := tools[name]; ok {
+				t.AskedCalls = n
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, internalError("ai tools asked rows", err)
+		}
 	}
 
 	for _, r := range byAgent {

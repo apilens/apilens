@@ -1912,6 +1912,8 @@ export interface AiToolRow {
   p95_ms: number | null;
   /** Up to five agents that ran it. */
   agents: string[];
+  /** Model calls in the window that asked for a tool of this name (what the Sessions tool filter matches). */
+  asked_calls: number;
 }
 
 /** `GET /ai/tools-agents`: the agents and tools in the window (at most 200 each), by spend and calls. */
