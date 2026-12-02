@@ -280,7 +280,8 @@ describe("ApiLensGenAiSpanProcessor", () => {
           "llm.token_count.completion": 5,
         }),
       );
-      // Same model, no response id, started 20 ms apart: the same call too.
+      // A second span of the same model 20 ms later has no unpaired twin
+      // left (twins pair one to one), so it is a call of its own.
       processor.onEnd(
         span(
           "00f067aa0ba902bb",
@@ -294,8 +295,8 @@ describe("ApiLensGenAiSpanProcessor", () => {
       );
     });
     stamp(scope);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].capture_layer).toBe("http");
+    expect(calls).toHaveLength(2);
+    expect(calls.map((c) => c.capture_layer)).toEqual(["http", "otel"]);
   });
 
   it("sends calls outside a request unattributed", () => {
@@ -425,11 +426,23 @@ describe("ApiLensGenAiSpanProcessor", () => {
     // The stream is read to its end after the handler returned: its span ends now.
     runWithScope(scope, () => {
       processor.onEnd(tracedSpan(trace, "00f067aa0ba90301", doStream("msg-late")));
-      // And a no-id twin of the same call, 10 ms apart.
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].capture_layer).toBe("client");
+  });
+
+  it("dedupes a no-id span 10 ms from its client call after the stamp", () => {
+    const trace = "a0000000000000000000000000000009";
+    const scope = beginRequestScope(trace, currentRecorder());
+    runWithScope(scope, () =>
+      dispatch(clientCall(trace, "", "claude-sonnet-4-5"), captureOrigin()),
+    );
+    stamp(scope);
+    runWithScope(scope, () =>
       processor.onEnd(
         tracedSpan(trace, "00f067aa0ba90302", doStream(""), [1_764_000_000, 10_000_000]),
-      );
-    });
+      ),
+    );
     expect(calls).toHaveLength(1);
     expect(calls[0].capture_layer).toBe("client");
   });
@@ -456,6 +469,72 @@ describe("ApiLensGenAiSpanProcessor", () => {
     dispatch(clientCall(trace2, "", "claude-sonnet-4-5"), captureOrigin());
     expect(calls).toHaveLength(2);
     expect(calls.map((c) => c.attribution)).toEqual(["none", "none"]);
+  });
+
+  // embedMany-style fan-out: N parallel calls of one model, no response ids, all within 50 ms.
+  const embedSpan = (trace: string, i: number): GenAiReadableSpan =>
+    tracedSpan(
+      trace,
+      `00f067aa0ba9040${i}`,
+      {
+        "ai.operationId": "ai.embedMany.doEmbed",
+        "ai.model.provider": "openai.embedding",
+        "ai.model.id": "text-embedding-3-small",
+        "ai.usage.tokens": 8,
+      },
+      [1_764_000_000, i * 5_000_000],
+    );
+  const embedCall = (trace: string, i: number): ApiLensLlmCallRecord => ({
+    ...clientCall(trace, "", "text-embedding-3-small", 1_764_000_000_000 + i * 5),
+    provider: "openai",
+    operation: "embeddings",
+  });
+
+  it("pairs N parallel client calls with their N OTel twins one to one", () => {
+    const trace = "a0000000000000000000000000000006";
+    const scope = beginRequestScope(trace, currentRecorder());
+    runWithScope(scope, () => {
+      for (let i = 0; i < 4; i++) {
+        dispatch(embedCall(trace, i), captureOrigin());
+      }
+      for (let i = 0; i < 4; i++) {
+        processor.onEnd(embedSpan(trace, i));
+      }
+    });
+    stamp(scope);
+    expect(calls).toHaveLength(4);
+    expect(calls.every((c) => c.capture_layer === "client")).toBe(true);
+  });
+
+  it("pairs them one to one when the OTel spans end first", () => {
+    const trace = "a0000000000000000000000000000008";
+    const scope = beginRequestScope(trace, currentRecorder());
+    runWithScope(scope, () => {
+      for (let i = 0; i < 4; i++) {
+        processor.onEnd(embedSpan(trace, i));
+      }
+      for (let i = 0; i < 4; i++) {
+        dispatch(embedCall(trace, i), captureOrigin());
+      }
+    });
+    stamp(scope);
+    expect(calls).toHaveLength(4);
+    expect(calls.every((c) => c.capture_layer === "client")).toBe(true);
+  });
+
+  it("never drops a client call whose OTel twin is missing (N client, N-1 OTel)", () => {
+    const trace = "a0000000000000000000000000000007";
+    const scope = beginRequestScope(trace, currentRecorder());
+    runWithScope(scope, () => {
+      for (let i = 0; i < 3; i++) {
+        processor.onEnd(embedSpan(trace, i));
+      }
+      for (let i = 0; i < 4; i++) {
+        dispatch(embedCall(trace, i), captureOrigin());
+      }
+    });
+    stamp(scope);
+    expect(calls).toHaveLength(4);
   });
 
   it("keeps parallel OTel calls of one model apart (no OTel-to-OTel fallback)", () => {

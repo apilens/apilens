@@ -436,4 +436,102 @@ class GenAiSpanProcessorTest {
     assertEquals("embeddings", r.operation);
     assertEquals(64L, usageOf(r, client).get("input"));
   }
+
+  private static Map<String, Object> chatSpan(String model) {
+    Map<String, Object> attrs = embedSpan(model);
+    attrs.put("gen_ai.operation.name", "chat");
+    return attrs;
+  }
+
+  private static LlmCallRecord httpCallWithId(String traceId, String model, Instant start, String responseId) {
+    LlmCallRecord r = httpCall(traceId, model, start);
+    r.responseId = responseId;
+    return r;
+  }
+
+  /**
+   * Two-way dedupe: the client record arriving after its framework span. Still held on the
+   * request, the span is replaced by the client record; already sent (outside a request), the
+   * later client record is the one dropped. Either way one call goes out.
+   */
+  @Test
+  void aClientRecordAfterItsSpanIsOneCall() {
+    Instant start = Instant.parse("2026-12-02T10:00:02Z");
+    TraceContext trace = TraceContext.begin("");
+    LlmContext.beginRequest(trace);
+    try (TraceContext.Scope ignored = trace.makeCurrent()) {
+      assertTrue(GenAiCalls.record(chatSpan("gpt-4o"), "chat gpt-4o", trace.traceId(), "00000000000000e1", start, 900,
+          false, ""));
+      LlmContext.dispatch(httpCall(trace.traceId(), "gpt-4o", start.plusMillis(4)), null);
+    }
+    LlmContext.stampRequest(client, trace, "POST", "/chat", "orders-api", "staging", ApiLensConsumer.empty());
+    assertEquals(1, client.wires().size(), "one call: " + client.wires());
+    assertEquals("http", client.only().get("capture_layer"), "the held span gave way to the client record");
+
+    // Outside a request the span is sent at once; its client record arriving later is dropped.
+    String other = "1af7651916cd43dd8448eb211c80319c";
+    assertTrue(GenAiCalls.record(chatSpan("gpt-4o"), "chat gpt-4o", other, "00000000000000e2", start, 900, false, ""));
+    LlmContext.dispatch(httpCallWithId(other, "gpt-4o", start.plusMillis(2), ""), null);
+    assertEquals(2, client.wires().size(), "the late client twin of a sent span is not sent again");
+  }
+
+  /** A full memory evicts its oldest entries, never the recent ones (no clear of live ids or traces). */
+  @Test
+  void fillingTheMemoryPastItsCapKeepsRecentCalls() {
+    Instant start = Instant.parse("2026-12-02T10:00:03Z");
+    int ids = LlmContext.SEEN_MAX_IDS + 5;
+    for (int i = 0; i < ids; i++) {
+      LlmContext.dispatch(httpCallWithId("", "gpt-4o", start, "chatcmpl-fill-" + i), null);
+    }
+    int traces = LlmContext.SEEN_MAX_TRACES + 5;
+    for (int i = 0; i < traces; i++) {
+      LlmContext.dispatch(httpCall(String.format("%032x", i + 1), "gpt-4o", start), null);
+    }
+    int before = client.wires().size();
+    for (int i = ids - 10; i < ids; i++) {
+      Map<String, Object> attrs = chatSpan("gpt-4o");
+      attrs.put("gen_ai.response.id", "chatcmpl-fill-" + i);
+      assertTrue(!GenAiCalls.record(attrs, "chat gpt-4o", "", "00000000000000f1", start, 1, false, ""),
+          "recent response id " + i + " is remembered");
+    }
+    for (int i = traces - 10; i < traces; i++) {
+      assertTrue(!GenAiCalls.record(chatSpan("gpt-4o"), "chat gpt-4o", String.format("%032x", i + 1), "00000000000000f2",
+          start.plusMillis(1), 1, false, ""), "recent trace " + i + " is remembered");
+    }
+    assertEquals(before, client.wires().size());
+  }
+
+  /**
+   * Twins pair one to one: N parallel same-model calls without ids, each seen by both layers,
+   * are N calls, and one more framework call alike in the same trace is its own call.
+   */
+  @Test
+  void parallelCallsWithoutIdsPairOneToOne() {
+    Instant start = Instant.parse("2026-12-02T10:00:04Z");
+    String trace = "2af7651916cd43dd8448eb211c80319c";
+    int n = 4;
+    for (int i = 0; i < n; i++) {
+      LlmContext.dispatch(httpCall(trace, "text-embedding-3-small", start.plusMillis(i)), null);
+    }
+    int recorded = 0;
+    for (int i = 0; i <= n; i++) { // n twins plus one call only the framework saw
+      if (GenAiCalls.record(embedSpan("text-embedding-3-small"), "embeddings", trace, "00000000000001" + i + "0",
+          start.plusMillis(i), 5, false, "")) {
+        recorded++;
+      }
+    }
+    assertEquals(1, recorded, "only the extra framework call is new");
+    assertEquals(n + 1, client.wires().size());
+
+    // The other order: spans first (sent), then their client records.
+    String trace2 = "3af7651916cd43dd8448eb211c80319c";
+    for (int i = 0; i < n; i++) {
+      assertTrue(GenAiCalls.record(embedSpan("text-embedding-3-small"), "embeddings", trace2, "00000000000002" + i + "0",
+          start.plusMillis(i), 5, false, ""));
+    }
+    for (int i = 0; i < n; i++) {
+      LlmContext.dispatch(httpCall(trace2, "text-embedding-3-small", start.plusMillis(i)), null);
+    }
+    assertEquals(2 * n + 1, client.wires().size());
+  }
 }

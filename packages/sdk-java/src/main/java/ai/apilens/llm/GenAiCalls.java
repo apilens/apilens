@@ -104,11 +104,7 @@ public final class GenAiCalls {
       return false;
     }
     LlmCallRecord record = toRecord(attrs, traceId, spanId, start, durationMs, error, ancestorAgent);
-    if (LlmContext.capturedElsewhere(record)) {
-      return false;
-    }
-    LlmContext.dispatch(record, null);
-    return true;
+    return LlmContext.dispatchFramework(record);
   }
 
   /** The call a generation span describes, before attribution. */

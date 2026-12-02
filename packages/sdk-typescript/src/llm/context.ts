@@ -259,6 +259,11 @@ export function captureOrigin(): Origin {
  * the client record replaces it (it carries the provider's own usage and the
  * in-process timing). A span already sent cannot be taken back, so then the
  * client record is the one dropped: either way the call is sent once.
+ *
+ * Twins pair one to one: a remembered call matched once is `paired` and never
+ * matches again, and among unpaired candidates the closest start wins. So N
+ * parallel calls of one model (an `embedMany` fan-out) and their N spans make
+ * N calls, and a client call whose span is missing is never dropped.
  */
 const RECENT_TTL_MS = 2 * 60_000;
 const RECENT_MAX_TRACES = 2000;
@@ -267,6 +272,8 @@ const SAME_CALL_MS = 50;
 
 type RecentCall = {
   otel: boolean;
+  /** Matched to its twin of the other layer already. */
+  paired?: boolean;
   record: ApiLensLlmCallRecord;
   request?: RequestLlm;
   start: number;
@@ -324,9 +331,20 @@ function findTwin(
       store.delete(key);
       continue;
     }
-    const twin = entry.calls.find((c) => c.otel !== otel && sameCall(record, start, c));
-    if (twin) {
-      return twin;
+    let best: RecentCall | undefined;
+    for (const c of entry.calls) {
+      if (c.paired || c.otel === otel || !sameCall(record, start, c)) {
+        continue;
+      }
+      if (record.response_id && c.record.response_id) {
+        return c; // an exact id match beats any time match
+      }
+      if (!best || Math.abs(c.start - start) < Math.abs(best.start - start)) {
+        best = c;
+      }
+    }
+    if (best) {
+      return best;
     }
   }
   return undefined;
@@ -384,10 +402,14 @@ function firstOfTwins(record: ApiLensLlmCallRecord, origin: Origin): boolean {
   const now = Date.now();
   const start = Date.parse(record.timestamp);
   const twin = findTwin(keys, record, start, otel, now);
-  if (twin && (otel || !unhold(twin))) {
-    return false;
+  if (twin) {
+    twin.paired = true;
+    if (otel || !unhold(twin)) {
+      return false;
+    }
   }
-  remember(keys, { otel, record, request: origin.request, start }, now);
+  // A client record that replaced its held span is already paired.
+  remember(keys, { otel, record, request: origin.request, start, paired: Boolean(twin) }, now);
   return true;
 }
 

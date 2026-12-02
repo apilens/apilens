@@ -288,8 +288,9 @@ public final class LlmContext {
     Stamp stamp;
     String conversation = "";
     String agent = "";
-    // Calls the client or HTTP layer captured in this request, for the OTel bridge's dedupe.
-    final List<Seen> seen = new ArrayList<>();
+    // Calls of this request either layer recorded, for pairing twins (guarded by TWINS, not by
+    // this monitor). Held while the request lives, so a long span never evicts them.
+    final java.util.ArrayDeque<Twin> seen = new java.util.ArrayDeque<>();
     // When the request was captured or ended (0: still open).
     volatile long endedNanos;
 
@@ -385,128 +386,137 @@ public final class LlmContext {
 
   // ---- cross-layer dedupe (spec A16) ------------------------------------------
 
-  /** A call the client or HTTP layer captured, remembered so the OTel bridge skips its framework span. */
-  record Seen(String responseId, String requestModel, String responseModel, long startMillis) {}
-
   /** Start times closer than this, with the same model and no response id to tell them apart, are one call. */
   static final long SAME_CALL_MILLIS = 50;
-  /** How long a captured call is remembered after its request: a streamed span can end after the response. */
+  /** How long a call is remembered: a streamed span can end after the response, a client record after its span. */
   static final long SEEN_TTL_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(2);
-  /** Bounds of the memory outside requests: traces, calls per trace, response ids. */
+  /** Bounds of the memory: traces (least recently used evicted), calls per trace or request, response ids. */
   static final int SEEN_MAX_TRACES = 10_000;
   static final int SEEN_MAX_PER_TRACE = 1_000;
   static final int SEEN_MAX_IDS = 50_000;
 
-  /** One trace's captured calls; guarded by its own monitor. */
-  static final class TraceSeen {
-    final List<Seen> calls = new ArrayList<>();
-    volatile long touchedNanos = System.nanoTime();
-  }
-
-  // trace id -> calls the client or HTTP layer captured in it; outlives the request's stamping.
-  private static final java.util.concurrent.ConcurrentHashMap<String, TraceSeen> SEEN_BY_TRACE =
-      new java.util.concurrent.ConcurrentHashMap<>();
-  // provider response id -> when it was captured: ids are unique, so they dedupe across traces.
-  private static final java.util.concurrent.ConcurrentHashMap<String, Long> SEEN_IDS =
-      new java.util.concurrent.ConcurrentHashMap<>();
-
-  private static void remember(LlmCallRecord record, TraceContext requestTrace) {
-    Seen seen = new Seen(record.responseId, record.requestModel, record.responseModel,
-        record.timestamp.toEpochMilli());
-    long now = System.nanoTime();
-    if (!seen.responseId().isEmpty()) {
-      if (SEEN_IDS.size() >= SEEN_MAX_IDS) {
-        SEEN_IDS.values().removeIf(at -> now - at > SEEN_TTL_NANOS);
-        if (SEEN_IDS.size() >= SEEN_MAX_IDS) {
-          SEEN_IDS.clear();
-        }
-      }
-      SEEN_IDS.put(seen.responseId(), now);
-    }
-    // Held by the request while it lives (never evicted under a long span), and per trace for a
-    // span ending after the request was stamped.
-    if (requestTrace != null && requestTrace.llmState() instanceof State state) {
-      synchronized (state) {
-        if (state.seen.size() < SEEN_MAX_PER_TRACE) {
-          state.seen.add(seen);
-        }
-      }
-    }
-    for (String traceId : new String[] {record.traceId, requestTrace == null ? "" : requestTrace.traceId()}) {
-      if (traceId == null || traceId.isEmpty()) {
-        continue;
-      }
-      if (SEEN_BY_TRACE.size() >= SEEN_MAX_TRACES && !SEEN_BY_TRACE.containsKey(traceId)) {
-        SEEN_BY_TRACE.values().removeIf(t -> now - t.touchedNanos > SEEN_TTL_NANOS);
-        if (SEEN_BY_TRACE.size() >= SEEN_MAX_TRACES) {
-          continue; // full of live traces: the ingest dedupe is the backstop
-        }
-      }
-      TraceSeen t = SEEN_BY_TRACE.computeIfAbsent(traceId, k -> new TraceSeen());
-      synchronized (t) {
-        if (t.calls.size() < SEEN_MAX_PER_TRACE) {
-          t.calls.add(seen);
-        }
-        t.touchedNanos = now;
-      }
-      if (traceId.equals(record.traceId)) {
-        break; // the same trace twice
-      }
-    }
-  }
-
   /**
-   * True when the client or HTTP layer already captured the call a framework span describes: the
-   * same response id, or (when either has none) the same model started within {@link
-   * #SAME_CALL_MILLIS} in the same request or trace. Framework calls are never remembered, so two
-   * framework calls never dedupe each other.
+   * One call as one layer saw it: the client or HTTP layer, or a framework span (the OTel
+   * bridge). It pairs with at most one call of the other layer, so N parallel calls alike are N
+   * pairs, never one. Guarded by {@link #TWINS}.
    */
-  static boolean capturedElsewhere(LlmCallRecord record) {
-    long now = System.nanoTime();
-    if (!record.responseId.isEmpty()) {
-      Long at = SEEN_IDS.get(record.responseId);
-      if (at != null && now - at <= SEEN_TTL_NANOS) {
-        return true;
-      }
+  static final class Twin {
+    final boolean framework;
+    final String responseId;
+    final String requestModel;
+    final String responseModel;
+    final long startMillis;
+    final long seenNanos;
+    boolean paired;
+    // A framework call held on its (not yet stamped) request: a later client record replaces it.
+    Held held;
+    State state;
+
+    Twin(LlmCallRecord record, boolean framework, long now) {
+      this.framework = framework;
+      this.responseId = record.responseId;
+      this.requestModel = record.requestModel;
+      this.responseModel = record.responseModel;
+      this.startMillis = record.timestamp.toEpochMilli();
+      this.seenNanos = now;
     }
-    TraceContext requestTrace = requestTrace(null);
-    if (requestTrace != null && requestTrace.llmState() instanceof State state) {
-      synchronized (state) {
-        if (matches(state.seen, record)) {
-          return true;
-        }
-      }
+
+    boolean live(long now) {
+      return !paired && now - seenNanos <= SEEN_TTL_NANOS;
     }
-    TraceSeen t = record.traceId.isEmpty() ? null : SEEN_BY_TRACE.get(record.traceId);
-    if (t != null && now - t.touchedNanos <= SEEN_TTL_NANOS) {
-      synchronized (t) {
-        return matches(t.calls, record);
-      }
-    }
-    return false;
   }
 
-  private static boolean matches(List<Seen> seen, LlmCallRecord record) {
+  // One lock for pairing, so a twin is never taken twice. Only LLM calls take it, never plain spans.
+  private static final Object TWINS = new Object();
+  // trace id -> its recent calls (oldest dropped past SEEN_MAX_PER_TRACE); the least recently used
+  // trace is evicted past SEEN_MAX_TRACES, never the whole memory. Outlives the request's stamping.
+  private static final LinkedHashMap<String, java.util.ArrayDeque<Twin>> TWINS_BY_TRACE = lru(SEEN_MAX_TRACES);
+  // provider response id -> its call: ids are unique, so they pair across traces too.
+  private static final LinkedHashMap<String, Twin> TWINS_BY_ID = lru(SEEN_MAX_IDS);
+
+  private static <V> LinkedHashMap<String, V> lru(int cap) {
+    return new LinkedHashMap<>(256, 0.75f, true) {
+      @Override
+      protected boolean removeEldestEntry(Map.Entry<String, V> eldest) {
+        return size() > cap;
+      }
+    };
+  }
+
+  /** Adds a twin to a bounded queue, dropping the oldest; expired twins are skipped when matching, not swept. */
+  private static void push(java.util.ArrayDeque<Twin> queue, Twin twin) {
+    if (queue.size() >= SEEN_MAX_PER_TRACE) {
+      queue.pollFirst();
+    }
+    queue.addLast(twin);
+  }
+
+  /** An unpaired, live twin of the other layer for {@code record}, or null. Called under {@link #TWINS}. */
+  private static Twin findTwin(LlmCallRecord record, boolean framework, String[] traceIds, State state, long now) {
+    if (!record.responseId.isEmpty()) {
+      Twin byId = TWINS_BY_ID.get(record.responseId);
+      if (byId != null && byId.framework != framework && byId.live(now)) {
+        return byId;
+      }
+    }
+    if (state != null) {
+      Twin t = match(state.seen, record, framework, now);
+      if (t != null) {
+        return t;
+      }
+    }
+    for (String traceId : traceIds) {
+      java.util.ArrayDeque<Twin> queue = traceId.isEmpty() ? null : TWINS_BY_TRACE.get(traceId);
+      Twin t = queue == null ? null : match(queue, record, framework, now);
+      if (t != null) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  private static Twin match(Iterable<Twin> twins, LlmCallRecord record, boolean framework, long now) {
     long start = record.timestamp.toEpochMilli();
-    for (Seen s : seen) {
-      if (!record.responseId.isEmpty() && !s.responseId().isEmpty()) {
-        if (record.responseId.equals(s.responseId())) {
-          return true;
+    for (Twin t : twins) {
+      if (t.framework == framework || !t.live(now)) {
+        continue;
+      }
+      if (!record.responseId.isEmpty() && !t.responseId.isEmpty()) {
+        if (record.responseId.equals(t.responseId)) {
+          return t;
         }
         continue;
       }
-      if (Math.abs(s.startMillis() - start) <= SAME_CALL_MILLIS
-          && sameModel(record.requestModel, record.responseModel, s.requestModel(), s.responseModel())) {
-        return true;
+      if (Math.abs(t.startMillis - start) <= SAME_CALL_MILLIS
+          && sameModel(record.requestModel, record.responseModel, t.requestModel, t.responseModel)) {
+        return t;
       }
     }
-    return false;
+    return null;
+  }
+
+  private static void register(Twin twin, String[] traceIds, State state) {
+    if (state != null) {
+      push(state.seen, twin);
+    }
+    for (int i = 0; i < traceIds.length; i++) {
+      String traceId = traceIds[i];
+      if (traceId.isEmpty() || (i > 0 && traceId.equals(traceIds[0]))) {
+        continue;
+      }
+      push(TWINS_BY_TRACE.computeIfAbsent(traceId, k -> new java.util.ArrayDeque<>()), twin);
+    }
+    if (!twin.responseId.isEmpty()) {
+      TWINS_BY_ID.put(twin.responseId, twin);
+    }
   }
 
   /** Forgets the remembered calls (tests). */
   static void clearRecent() {
-    SEEN_BY_TRACE.clear();
-    SEEN_IDS.clear();
+    synchronized (TWINS) {
+      TWINS_BY_TRACE.clear();
+      TWINS_BY_ID.clear();
+    }
   }
 
   private static boolean sameModel(String req, String resp, String otherReq, String otherResp) {
@@ -518,16 +528,62 @@ public final class LlmContext {
     return false;
   }
 
+  /**
+   * Pairs a call with its twin from the other layer (spec A16), in either order:
+   * <ul>
+   *   <li>a framework span whose call the client or HTTP layer already recorded is dropped;
+   *   <li>a client record whose framework span is still held on the unstamped request replaces it
+   *       (it carries the provider's own usage and timing);
+   *   <li>a client record whose framework span already went out (stamped request, or outside a
+   *       request) is dropped: a sent record cannot be taken back, and one call is one row.
+   * </ul>
+   * Returns false when {@code record} must not be sent; otherwise it is remembered for its twin.
+   */
+  private static boolean pair(LlmCallRecord record, Held mine, String[] traceIds, State state) {
+    boolean framework = "otel".equals(record.captureLayer);
+    long now = System.nanoTime();
+    synchronized (TWINS) {
+      Twin twin = findTwin(record, framework, traceIds, state, now);
+      if (twin == null) {
+        Twin self = new Twin(record, framework, now);
+        if (framework && state != null) {
+          self.held = mine;
+          self.state = state;
+        }
+        register(self, traceIds, state);
+        return true;
+      }
+      twin.paired = true;
+      if (framework || twin.held == null || twin.state == null) {
+        return false;
+      }
+      State owner = twin.state;
+      synchronized (owner) {
+        if (owner.stamp == null && owner.held.remove(twin.held)) {
+          owner.count--;
+          return true; // the client record takes the held span's place
+        }
+      }
+      return false;
+    }
+  }
+
+  /** Routes a framework span's call (the OTel bridge); false when its client twin already has it. */
+  static boolean dispatchFramework(LlmCallRecord record) {
+    return route(record, null);
+  }
+
   /** Routes one finished call: holds it for its request, or sends it. */
   static void dispatch(LlmCallRecord record, Origin origin) {
+    route(record, origin);
+  }
+
+  private static boolean route(LlmCallRecord record, Origin origin) {
     Recorder rec = recorder;
     if (rec == null) {
-      return;
+      return false;
     }
     Origin o = origin == null ? captureOrigin(null) : origin;
-    if (!"otel".equals(record.captureLayer)) {
-      remember(record, o.trace());
-    }
     if (record.conversationId.isEmpty()) {
       record.conversationId = o.conversation();
     }
@@ -535,7 +591,14 @@ public final class LlmContext {
       record.agentName = o.agent();
     }
     TraceContext trace = o.trace();
-    if (trace != null && trace.llmState() instanceof State state) {
+    State requestState = trace != null && trace.llmState() instanceof State s ? s : null;
+    Held mine = new Held(record, o);
+    String[] traceIds = {record.traceId, trace == null ? "" : trace.traceId()};
+    if (!pair(record, mine, traceIds, requestState)) {
+      return false;
+    }
+    if (requestState != null) {
+      State state = requestState;
       if (record.traceId.isEmpty()) {
         record.traceId = trace.traceId();
       }
@@ -547,9 +610,9 @@ public final class LlmContext {
           if (state.count > MAX_LLM_CALLS_PER_REQUEST) {
             addOverflow(state, record, o);
           } else {
-            state.held.add(new Held(record, o));
+            state.held.add(mine);
           }
-          return;
+          return true;
         }
       }
       if ("request".equals(stamp.attribution())) {
@@ -558,7 +621,7 @@ public final class LlmContext {
         // request's cost, not of its latency.
         record.afterResponse = true;
         send(stamp.client(), record, "", "");
-        return;
+        return true;
       }
     } else if (trace != null && record.traceId.isEmpty()) {
       record.traceId = trace.traceId();
@@ -566,6 +629,7 @@ public final class LlmContext {
     // Outside a request, or its request was never captured (an excluded path).
     attributeOutside(record, o);
     send(rec.client(), record, rec.appId(), rec.environment());
+    return true;
   }
 
   private static void attributeOutside(LlmCallRecord record, Origin origin) {
