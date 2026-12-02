@@ -213,6 +213,73 @@ class ApiLensBedrockInterceptorTest {
     assertTrue(client.wires().isEmpty());
   }
 
+  @Test
+  void aSecondClassLoaderNeverBreaksAwsClients() throws Exception {
+    // The AWS SDK refuses two execution attributes of one name; loading the interceptor again (an
+    // app server, a fat-jar launcher) must not make every AWS client fail to build.
+    java.nio.file.Path classes = java.nio.file.Path.of("target", "classes");
+    for (int i = 0; i < 2; i++) {
+      ClassLoader isolated = new ClassLoader(getClass().getClassLoader()) {
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+          if (!name.startsWith("ai.apilens.aws.")) {
+            return super.loadClass(name, resolve);
+          }
+          synchronized (getClassLoadingLock(name)) {
+            Class<?> loaded = findLoadedClass(name);
+            if (loaded == null) {
+              try {
+                byte[] bytes = java.nio.file.Files.readAllBytes(classes.resolve(name.replace('.', '/') + ".class"));
+                loaded = defineClass(name, bytes, 0, bytes.length);
+              } catch (java.io.IOException ex) {
+                throw new ClassNotFoundException(name, ex);
+              }
+            }
+            return loaded;
+          }
+        }
+      };
+      Object other = isolated.loadClass(ApiLensBedrockInterceptor.class.getName()).getConstructor().newInstance();
+      software.amazon.awssdk.core.interceptor.ExecutionInterceptor loaded =
+          (software.amazon.awssdk.core.interceptor.ExecutionInterceptor) other;
+      ExecutionAttributes attributes = new ExecutionAttributes();
+      InterceptorContext context = context("/model/amazon.nova-lite-v1%3A0/converse");
+      loaded.beforeExecution(context, attributes);
+      loaded.beforeTransmission(context, attributes);
+    }
+    // And this class loader's copy still works.
+    interceptor.beforeTransmission(context("/model/m/converse"), new ExecutionAttributes());
+  }
+
+  @Test
+  void theOriginIsTakenOnTheCallersThreadAndTheAttemptFromTheSdkHeader() throws Exception {
+    ExecutionAttributes attributes = new ExecutionAttributes();
+    InterceptorContext context = InterceptorContext.builder()
+        .request(new Request())
+        .httpRequest(SdkHttpRequest.builder().protocol("https").host("bedrock-runtime.us-east-1.amazonaws.com")
+            .encodedPath("/model/amazon.nova-lite-v1%3A0/converse").method(SdkHttpMethod.POST)
+            .putHeader("amz-sdk-request", "attempt=2; max=3").build())
+        .build();
+    try (var job = ai.apilens.ApiLens.job("bedrock-digest")) {
+      interceptor.beforeExecution(context, attributes);
+    }
+    // An async client (or a retry) transmits on one of the SDK's threads.
+    Thread sdkThread = new Thread(() -> interceptor.beforeTransmission(context, attributes));
+    sdkThread.start();
+    sdkThread.join();
+    InterceptorContext responded = context.toBuilder()
+        .httpResponse(response(200, "application/json"))
+        .responseBody(new ByteArrayInputStream("{\"usage\":{\"inputTokens\":1,\"outputTokens\":1}}"
+            .getBytes(StandardCharsets.UTF_8)))
+        .build();
+    interceptor.modifyHttpResponseContent(responded, attributes).orElseThrow().readAllBytes();
+    interceptor.afterExecution(responded, attributes);
+    Map<String, Object> wire = client.only();
+    assertEquals("job", wire.get("attribution"));
+    assertEquals("bedrock-digest", wire.get("job_name"));
+    assertEquals(2, wire.get("attempt"));
+  }
+
   private static InterceptorContext context(String path) {
     return InterceptorContext.builder()
         .request(new Request())

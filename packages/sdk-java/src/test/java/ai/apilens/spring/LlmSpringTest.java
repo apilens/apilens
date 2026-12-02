@@ -3,6 +3,7 @@ package ai.apilens.spring;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,6 +39,7 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -164,9 +166,14 @@ class LlmSpringTest {
     ApiLensLlm.uninstrument();
     try (AnnotationConfigApplicationContext context = context(Map.of(), Config.class)) {
       assertTrue(ApiLensLlm.isInstrumented());
-      assertEquals(1, context.getBeansOfType(TaskDecorator.class).size());
-      OkHttpClient ok = context.getBean(OkHttpClient.class);
+      // No competing TaskDecorator bean: Spring Boot would drop the app's own.
+      assertTrue(context.getBeansOfType(TaskDecorator.class).isEmpty());
+      assertInstanceOf(ApiLensLlmAutoConfiguration.ApiLensTaskDecorator.class,
+          decorator(context.getBean(ThreadPoolTaskExecutor.class)));
+      OkHttpClient ok = context.getBean("okHttpClient", OkHttpClient.class);
       assertTrue(ok.interceptors().stream().anyMatch(ApiLensOkHttpInterceptor.class::isInstance));
+      // A subclass is left as it is.
+      assertInstanceOf(Config.CustomOkHttp.class, context.getBean("customOkHttp"));
     }
     // Closing the context stops capture.
     assertFalse(ApiLensLlm.isInstrumented());
@@ -182,10 +189,97 @@ class LlmSpringTest {
   }
 
   @Test
-  void anAppTaskDecoratorIsKept() {
+  void anAppTaskDecoratorIsKeptAndComposed() throws Exception {
     try (AnnotationConfigApplicationContext context = context(Map.of(), AppDecoratorConfig.class)) {
       assertSame(AppDecoratorConfig.DECORATOR, context.getBean(TaskDecorator.class));
+      ThreadPoolTaskExecutor executor = context.getBean(ThreadPoolTaskExecutor.class);
+      AppDecoratorConfig.RAN.set(0);
+      executor.submit(() -> { }).get(5, TimeUnit.SECONDS);
+      // The app's decorator still runs, inside the API Lens one.
+      assertEquals(1, AppDecoratorConfig.RAN.get());
+      assertInstanceOf(ApiLensLlmAutoConfiguration.ApiLensTaskDecorator.class, decorator(executor));
     }
+  }
+
+  @Test
+  void captureOffLeavesOkHttpAndExecutorsAlone() {
+    try (AnnotationConfigApplicationContext context =
+        context(Map.of("apilens.capture-llm-calls", "false"), Config.class)) {
+      OkHttpClient ok = context.getBean("okHttpClient", OkHttpClient.class);
+      assertTrue(ok.interceptors().isEmpty());
+      assertNull(decorator(context.getBean(ThreadPoolTaskExecutor.class)));
+    }
+  }
+
+  @Test
+  void theOkHttpBeanInterceptorAddsNoTraceparentToOtherHosts() throws Exception {
+    try (AnnotationConfigApplicationContext context = context(Map.of(), Config.class)) {
+      OkHttpClient ok = context.getBean("okHttpClient", OkHttpClient.class);
+      ai.apilens.TraceContext trace = ai.apilens.TraceContext.begin("");
+      try (ai.apilens.TraceContext.Scope ignored = trace.makeCurrent();
+          okhttp3.Response response = ok.newCall(new okhttp3.Request.Builder()
+              .url("http://localhost:" + provider.port() + "/other").build()).execute()) {
+        response.body().string();
+      }
+      assertNull(provider.requestHeaders().get(0).get("Traceparent"));
+    }
+  }
+
+  @Test
+  void anSseEmitterRequestStampsItsCallsWhenItEndsNotWhenTheHandlerReturns() throws Exception {
+    ApiLensSpringOptions options = ApiLensSpringOptions.builder().build();
+    ApiLensSpringFilter filter = new ApiLensSpringFilter(client, options);
+    RestTemplate rest = restTemplate(options);
+    ExecutorService pool = ai.apilens.llm.ApiLensExecutors.wrap(Executors.newSingleThreadExecutor());
+    java.util.concurrent.CountDownLatch called = new java.util.concurrent.CountDownLatch(1);
+    try {
+      SseController controller = new SseController(() -> pool.execute(() -> {
+        rest.postForObject(provider.url("/v1/chat/completions"), CHAT_REQUEST, String.class);
+        called.countDown();
+      }));
+      org.springframework.test.web.servlet.MockMvc mvc =
+          org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).addFilters(filter).build();
+      org.springframework.test.web.servlet.MvcResult result = mvc.perform(
+          org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/events")).andReturn();
+      assertTrue(result.getRequest().isAsyncStarted());
+      assertTrue(called.await(5, TimeUnit.SECONDS));
+      // The handler returned, the stream is still open: the call is the request's, held.
+      assertTrue(client.wires().isEmpty(), client.wires().toString());
+      controller.emitter.complete();
+      result.getAsyncResult(5000);
+      mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch(result));
+      LlmTestSupport.awaitCalls(client, 1);
+      Map<String, Object> wire = client.only();
+      assertEquals("request", wire.get("attribution"));
+      assertEquals("/events", wire.get("path"));
+      assertEquals(false, wire.get("after_response"));
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @org.springframework.web.bind.annotation.RestController
+  static class SseController {
+    private final Runnable onRequest;
+    volatile org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter;
+
+    SseController(Runnable onRequest) {
+      this.onRequest = onRequest;
+    }
+
+    @org.springframework.web.bind.annotation.GetMapping("/events")
+    org.springframework.web.servlet.mvc.method.annotation.SseEmitter events() {
+      emitter = new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(10_000L);
+      onRequest.run();
+      return emitter;
+    }
+  }
+
+  private static TaskDecorator decorator(Object executor) {
+    java.lang.reflect.Field field = org.springframework.util.ReflectionUtils.findField(
+        executor.getClass(), "taskDecorator", TaskDecorator.class);
+    org.springframework.util.ReflectionUtils.makeAccessible(field);
+    return (TaskDecorator) org.springframework.util.ReflectionUtils.getField(field, executor);
   }
 
   @Test
@@ -222,16 +316,39 @@ class LlmSpringTest {
     OkHttpClient okHttpClient() {
       return new OkHttpClient();
     }
+
+    @Bean
+    CustomOkHttp customOkHttp() {
+      return new CustomOkHttp();
+    }
+
+    @Bean
+    ThreadPoolTaskExecutor applicationTaskExecutor() {
+      return new ThreadPoolTaskExecutor();
+    }
+
+    static class CustomOkHttp extends OkHttpClient {}
   }
 
   @ImportAutoConfiguration({
       ApiLensAutoConfiguration.class, ApiLensHttpClientAutoConfiguration.class, ApiLensLlmAutoConfiguration.class})
   static class AppDecoratorConfig {
-    static final TaskDecorator DECORATOR = runnable -> runnable;
+    static final java.util.concurrent.atomic.AtomicInteger RAN = new java.util.concurrent.atomic.AtomicInteger();
+    static final TaskDecorator DECORATOR = runnable -> () -> {
+      RAN.incrementAndGet();
+      runnable.run();
+    };
 
     @Bean
     TaskDecorator appDecorator() {
       return DECORATOR;
+    }
+
+    @Bean
+    ThreadPoolTaskExecutor applicationTaskExecutor(TaskDecorator decorator) {
+      ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+      executor.setTaskDecorator(decorator);
+      return executor;
     }
   }
 }

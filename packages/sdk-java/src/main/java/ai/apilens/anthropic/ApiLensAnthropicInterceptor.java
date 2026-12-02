@@ -100,11 +100,16 @@ public final class ApiLensAnthropicInterceptor implements Interceptor {
     }
   }
 
-  /** The request body when the SDK says it can be written again (its JSON bodies can). */
+  /**
+   * The request body, only when the SDK promises it can be written again ({@code repeatable}, its
+   * JSON bodies) and its length is known and under the cap; otherwise the call is recorded without
+   * the body's model and stream flag.
+   */
   private static byte[] body(HttpRequest request) {
     try {
       HttpRequestBody body = request.body().orElse(null);
-      if (body == null || !body.repeatable() || body.contentLength() > LlmHttp.MAX_REQUEST_BYTES) {
+      long length = body == null ? -1 : body.contentLength();
+      if (body == null || !body.repeatable() || length < 0 || length > LlmHttp.MAX_REQUEST_BYTES) {
         return null;
       }
       ByteArrayOutputStream out = new ByteArrayOutputStream();

@@ -18,8 +18,8 @@ import java.util.concurrent.TimeoutException;
  * only what attributes LLM calls (the request, job, conversation, agent and inherited attribution)
  * and restores the worker afterwards. It does not make the request trace current on the worker,
  * so the pool's other outbound calls are not turned into spans of the request or given its
- * {@code traceparent}. Outside a request or job there is nothing to carry and the task is
- * returned as is.
+ * {@code traceparent}. The worker is restored after every task, and a request or job that ended
+ * more than an hour before a task runs (a periodic task scheduled from it) is no longer carried.
  *
  * <p>The Spring Boot auto-configuration registers {@link #wrap(Runnable)} as the {@code
  * TaskDecorator} of the application's task executors (and {@code @Async}).
@@ -33,9 +33,8 @@ public final class ApiLensExecutors {
       return null;
     }
     LlmContext.Snapshot snapshot = LlmContext.snapshot();
-    if (snapshot.isEmpty()) {
-      return task;
-    }
+    // Wrapped even with nothing to carry: the scope restores the worker afterwards, so a job the
+    // task left open does not stick to the pool thread.
     return () -> {
       try (LlmContext.Scope ignored = LlmContext.enter(snapshot)) {
         task.run();
@@ -49,9 +48,6 @@ public final class ApiLensExecutors {
       return null;
     }
     LlmContext.Snapshot snapshot = LlmContext.snapshot();
-    if (snapshot.isEmpty()) {
-      return task;
-    }
     return () -> {
       try (LlmContext.Scope ignored = LlmContext.enter(snapshot)) {
         return task.call();

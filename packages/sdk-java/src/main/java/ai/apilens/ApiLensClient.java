@@ -140,10 +140,13 @@ public class ApiLensClient implements AutoCloseable {
   private final RecordQueue<LogRecord> logQueue;
   private final RecordQueue<LlmCallRecord> llmQueue;
   /**
-   * Set when ingest answers {@code /llm-calls} with 404 (a server older than ADR 0011): LLM calls
-   * stop being queued instead of failing every batch.
+   * {@link #nanoClock} time until which LLM calls are not queued, set when ingest answers {@code
+   * /llm-calls} with 404 (a server older than ADR 0011); 0 while it accepts them. After it the
+   * next calls are queued again, which re-probes the server (it may have been upgraded).
    */
-  private volatile boolean llmUnsupported;
+  private volatile long llmPausedUntil;
+  /** How long a 404 on {@code /llm-calls} pauses LLM calls before the next probe. */
+  static final Duration LLM_UNSUPPORTED_BACKOFF = Duration.ofMinutes(10);
   private final List<RecordQueue<?>> queues;
   private long queuedBytes;
   private final Map<String, AtomicLong> drops = new LinkedHashMap<>();
@@ -535,10 +538,10 @@ public class ApiLensClient implements AutoCloseable {
   /**
    * Enqueues one LLM call (ADR 0011). Never sampled: every call is sent whatever the sample rate,
    * so tokens and cost per endpoint stay exact. Does nothing while capture is off (locally or by
-   * the remote policy) or after ingest answered {@code /llm-calls} with 404.
+   * the remote policy) or for 10 minutes after ingest answered {@code /llm-calls} with 404.
    */
   public void captureLlmCall(LlmCallRecord record) {
-    if (!config.enabled() || record == null || llmUnsupported || !remotePolicy.enabled()) {
+    if (!config.enabled() || record == null || !llmCallsSupported() || !remotePolicy.enabled()) {
       return;
     }
     capture(llmQueue, record);
@@ -551,9 +554,13 @@ public class ApiLensClient implements AutoCloseable {
     }
   }
 
-  /** False once ingest answered {@code /llm-calls} with 404: LLM calls are no longer queued. */
+  /**
+   * False for 10 minutes after ingest answered {@code /llm-calls} with 404: LLM calls are not
+   * queued meanwhile. Then the next batch probes the server again.
+   */
   public boolean llmCallsSupported() {
-    return !llmUnsupported;
+    long until = llmPausedUntil;
+    return until == 0 || nanoClock.getAsLong() - until >= 0;
   }
 
   // ---- heartbeat --------------------------------------------------------
@@ -1270,6 +1277,10 @@ public class ApiLensClient implements AutoCloseable {
       try {
         byte[] answer = post(queue.path.get(), body, gzipped, true);
         accepted(queue, batch.count, answer);
+        if (queue == llmQueue && llmPausedUntil != 0) {
+          llmPausedUntil = 0;
+          LOGGER.info("API Lens: ingest accepts LLM calls again");
+        }
         return true;
       } catch (ApiLensHttpException ex) {
         lastFailure = ex;
@@ -1333,14 +1344,14 @@ public class ApiLensClient implements AutoCloseable {
   }
 
   /**
-   * Ingest has no {@code /llm-calls} (an older self-hosted server): stop capturing LLM calls
-   * quietly rather than failing a batch every flush. The calls still queued are dropped.
+   * Ingest has no {@code /llm-calls} (an older self-hosted server): pause LLM calls for {@link
+   * #LLM_UNSUPPORTED_BACKOFF} rather than failing a batch every flush, then probe again. The calls
+   * still queued are dropped.
    */
   private void disableLlmCalls() {
-    if (llmUnsupported) {
-      return;
-    }
-    llmUnsupported = true;
+    boolean first = llmPausedUntil == 0;
+    long until = nanoClock.getAsLong() + LLM_UNSUPPORTED_BACKOFF.toNanos();
+    llmPausedUntil = until == 0 ? 1 : until;
     synchronized (queueLock) {
       if (llmQueue.size() > 0) {
         drop(llmQueue.key, DROP_NON_RETRYABLE, llmQueue.size());
@@ -1349,8 +1360,10 @@ public class ApiLensClient implements AutoCloseable {
         llmQueue.bytes = 0;
       }
     }
-    LOGGER.info("API Lens: this ingest server does not accept LLM calls (POST " + config.llmCallsPath()
-        + " returned 404); LLM call capture is off until the server is upgraded");
+    if (first) {
+      LOGGER.info("API Lens: this ingest server does not accept LLM calls (POST " + config.llmCallsPath()
+          + " returned 404); LLM calls are paused and the server is asked again every 10 minutes");
+    }
   }
 
   /**

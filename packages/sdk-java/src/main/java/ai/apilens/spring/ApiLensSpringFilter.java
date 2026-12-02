@@ -173,13 +173,69 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
         } catch (Exception ex) {
           LOGGER.log(Level.WARNING, "Error while logging request in API Lens Spring filter", ex);
         } finally {
-          // Calls of a request that was not captured (capture failed) go out unattributed.
-          LlmContext.endRequest(trace);
+          // Calls of a request that was not captured (capture failed) go out unattributed. An
+          // async request (SseEmitter, StreamingResponseBody, Callable, DeferredResult) ends later:
+          // its AsyncListener does this then.
+          if (!asyncStarted(requestWrapper)) {
+            LlmContext.endRequest(trace);
+          }
           ApiLensConsumers.clear();
           responseWrapper.copyBodyToResponse();
         }
       }
     }
+  }
+
+  private static boolean asyncStarted(HttpServletRequest request) {
+    try {
+      return request.isAsyncStarted();
+    } catch (RuntimeException ex) {
+      return false;
+    }
+  }
+
+  /**
+   * Stamps the request's LLM calls with its endpoint and consumer: now, or, for an async request,
+   * when it really ends (the response streamed, timed out or failed), so calls made while an
+   * SseEmitter or a DeferredResult is still running are the request's, not "after response".
+   */
+  private void stampLlmCalls(HttpServletRequest request, TraceContext trace, String method, String endpointPath,
+      ApiLensConsumer consumer) {
+    Runnable stamp = () -> {
+      LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
+          consumer);
+      LlmContext.endRequest(trace);
+    };
+    if (asyncStarted(request)) {
+      try {
+        request.getAsyncContext().addListener(new jakarta.servlet.AsyncListener() {
+          @Override
+          public void onComplete(jakarta.servlet.AsyncEvent event) {
+            stamp.run();
+          }
+
+          @Override
+          public void onTimeout(jakarta.servlet.AsyncEvent event) {
+            stamp.run();
+          }
+
+          @Override
+          public void onError(jakarta.servlet.AsyncEvent event) {
+            stamp.run();
+          }
+
+          @Override
+          public void onStartAsync(jakarta.servlet.AsyncEvent event) {
+            // a re-started async cycle keeps this listener only if re-added: keep it
+            event.getAsyncContext().addListener(this);
+          }
+        });
+        return;
+      } catch (RuntimeException ex) {
+        // no async context after all: stamp now
+      }
+    }
+    stamp.run();
   }
 
   private static Throwable resolvedException(HttpServletRequest request) {
@@ -225,8 +281,7 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     double elapsedMs = Math.max((System.nanoTime() - startedNanos) / 1_000_000.0, 0.0);
     ApiLensConsumer consumer = resolveConsumer(request, response);
     // LLM calls are never sampled: they carry the endpoint and consumer whatever the verdict.
-    LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
-        consumer);
+    stampLlmCalls(request, trace, method, endpointPath, consumer);
     boolean isError = capturedException != null || capturedError != null || finalStatusCode >= 500;
     // A handler exception an @ExceptionHandler / @ControllerAdvice turned into a response counts
     // as thrown: the request is always kept, like one whose exception reached the filter.

@@ -11,7 +11,9 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 import okio.Buffer;
+import okio.BufferedSink;
 import okio.BufferedSource;
+import okio.ForwardingSink;
 import okio.ForwardingSource;
 import okio.Okio;
 
@@ -29,8 +31,7 @@ import okio.Okio;
  *
  * <p>Spring Boot adds it to {@code OkHttpClient} beans. A call to a host that is not an LLM
  * provider is passed through untouched (and, without a current request, not even wrapped). The
- * request body of an LLM call is read for its model only when OkHttp allows reading it twice (not
- * one-shot, not duplex). Interceptors of an {@code enqueue}d call run on OkHttp's dispatcher
+ * request body of an LLM call is copied (up to a cap) as OkHttp writes it, never read twice. Interceptors of an {@code enqueue}d call run on OkHttp's dispatcher
  * thread, where the request's context is not current: such calls are recorded but attributed only
  * when the app carried the context there itself.
  */
@@ -59,9 +60,15 @@ public final class ApiLensOkHttpInterceptor implements Interceptor {
     if (span != null && request.header("traceparent") == null) {
       request = request.newBuilder().header("traceparent", span.traceparent()).build();
     }
-    Request sent = request;
-    LlmCall llm = target == null ? null : LlmHttp.begin(target, sent::header, requestBody(sent.body()), null,
+    LlmCall llm = target == null ? null : LlmHttp.begin(target, request::header, null, null,
         span == null ? "" : span.traceId(), span == null ? "" : span.spanId());
+    RequestBody requestBody = request.body();
+    if (llm != null && requestBody != null && !requestBody.isDuplex()) {
+      // The body is copied while OkHttp writes it, never written a second time: a body that
+      // streams from an InputStream would otherwise reach the provider empty.
+      request = request.newBuilder().method(request.method(), new ObservedRequestBody(requestBody, llm)).build();
+    }
+    Request sent = request;
     Response response;
     try {
       if (llm == null) {
@@ -100,18 +107,59 @@ public final class ApiLensOkHttpInterceptor implements Interceptor {
     }
   }
 
-  /** The request body's bytes when OkHttp allows reading it again; else null. */
-  private static byte[] requestBody(RequestBody body) {
-    try {
-      if (body == null || body.isOneShot() || body.isDuplex()
-          || body.contentLength() > LlmHttp.MAX_REQUEST_BYTES) {
-        return null;
+  /** The app's request body, its bytes copied (up to the cap) for the model and stream flag as OkHttp writes them. */
+  private static final class ObservedRequestBody extends RequestBody {
+    private final RequestBody delegate;
+    private final LlmCall llm;
+
+    ObservedRequestBody(RequestBody delegate, LlmCall llm) {
+      this.delegate = delegate;
+      this.llm = llm;
+    }
+
+    @Override
+    public MediaType contentType() {
+      return delegate.contentType();
+    }
+
+    @Override
+    public long contentLength() throws IOException {
+      return delegate.contentLength();
+    }
+
+    @Override
+    public boolean isOneShot() {
+      return delegate.isOneShot();
+    }
+
+    @Override
+    public boolean isDuplex() {
+      return delegate.isDuplex();
+    }
+
+    @Override
+    public void writeTo(BufferedSink sink) throws IOException {
+      Buffer copy = new Buffer();
+      boolean[] overflow = {false};
+      BufferedSink tee = Okio.buffer(new ForwardingSink(sink) {
+        @Override
+        public void write(Buffer source, long byteCount) throws IOException {
+          if (!overflow[0]) {
+            if (copy.size() + byteCount > LlmHttp.MAX_REQUEST_BYTES) {
+              overflow[0] = true;
+              copy.clear();
+            } else {
+              source.copyTo(copy, 0, byteCount);
+            }
+          }
+          super.write(source, byteCount);
+        }
+      });
+      delegate.writeTo(tee);
+      tee.emit();
+      if (!overflow[0]) {
+        LlmHttp.requestBody(llm, copy.readByteArray());
       }
-      Buffer buffer = new Buffer();
-      body.writeTo(buffer);
-      return buffer.size() > LlmHttp.MAX_REQUEST_BYTES ? null : buffer.readByteArray();
-    } catch (IOException | RuntimeException ex) {
-      return null;
     }
   }
 
