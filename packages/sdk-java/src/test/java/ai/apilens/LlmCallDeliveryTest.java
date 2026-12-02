@@ -121,6 +121,46 @@ class LlmCallDeliveryTest {
   }
 
   @Test
+  void aPauseIsLoggedOnceWhenItStartsNotOnEveryReprobe() throws Exception {
+    java.util.List<String> logged = new java.util.concurrent.CopyOnWriteArrayList<>();
+    java.util.logging.Handler handler = new java.util.logging.Handler() {
+      @Override
+      public void publish(java.util.logging.LogRecord record) {
+        if (record.getMessage() != null && record.getMessage().contains("does not accept LLM calls")) {
+          logged.add(record.getMessage());
+        }
+      }
+
+      @Override
+      public void flush() {}
+
+      @Override
+      public void close() {}
+    };
+    java.util.logging.Logger logger = java.util.logging.Logger.getLogger("apilens");
+    logger.addHandler(handler);
+    // 404, a re-probe that gets 404 again, a re-probe that succeeds, then 404 again.
+    try (IngestServer server = IngestServer.start(404, 404, 200, 404)) {
+      ApiLensClient client = client(server);
+      long[] now = {1_000_000_000L};
+      client.nanoClock = () -> now[0];
+      for (int i = 0; i < 4; i++) {
+        makeCall();
+        client.flushAll();
+        now[0] += Duration.ofMinutes(10).toNanos();
+      }
+      // Calls during a pause are discarded without a drop: only the four sent batches count.
+      makeCall();
+      assertEquals(3L, client.dropCounts().get(ApiLensClient.DROP_NON_RETRYABLE));
+      // Once when the first pause started, once when the second (after a success) started.
+      assertEquals(2, logged.size(), logged.toString());
+      client.shutdown(false);
+    } finally {
+      logger.removeHandler(handler);
+    }
+  }
+
+  @Test
   void captureLlmCallsOffNeverInstruments() throws Exception {
     try (IngestServer server = IngestServer.start()) {
       ApiLensClient client = new ApiLensClient(ApiLensConfig.builder()

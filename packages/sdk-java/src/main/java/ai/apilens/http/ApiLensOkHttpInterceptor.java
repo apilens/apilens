@@ -141,6 +141,7 @@ public final class ApiLensOkHttpInterceptor implements Interceptor {
     public void writeTo(BufferedSink sink) throws IOException {
       Buffer copy = new Buffer();
       boolean[] overflow = {false};
+      boolean[] closed = {false};
       BufferedSink tee = Okio.buffer(new ForwardingSink(sink) {
         @Override
         public void write(Buffer source, long byteCount) throws IOException {
@@ -154,9 +155,20 @@ public final class ApiLensOkHttpInterceptor implements Interceptor {
           }
           super.write(source, byteCount);
         }
+
+        @Override
+        public void close() throws IOException {
+          // The app's body may close the sink it was given (Jackson's writeValue(OutputStream)
+          // does): it reaches OkHttp's sink as it would without us.
+          closed[0] = true;
+          super.close();
+        }
       });
+      // A body that throws part-way propagates its own exception; nothing of ours runs after it.
       delegate.writeTo(tee);
-      tee.emit();
+      if (!closed[0]) {
+        tee.emit();
+      }
       if (!overflow[0]) {
         LlmHttp.requestBody(llm, copy.readByteArray());
       }

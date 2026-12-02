@@ -280,6 +280,62 @@ class ApiLensBedrockInterceptorTest {
     assertEquals(2, wire.get("attempt"));
   }
 
+  @Test
+  void aLargeRequestBodyIsNotUsedForTheInputEstimate() {
+    // A ConverseStream request with an image: its size is mostly base64, not prompt text.
+    ExecutionAttributes attributes = new ExecutionAttributes();
+    InterceptorContext context = InterceptorContext.builder()
+        .request(new Request())
+        .httpRequest(SdkHttpRequest.builder().protocol("https").host("bedrock-runtime.us-east-1.amazonaws.com")
+            .encodedPath("/model/amazon.nova-lite-v1%3A0/converse-stream").method(SdkHttpMethod.POST)
+            .putHeader("Content-Length", String.valueOf(5 * 1024 * 1024)).build())
+        .build();
+    interceptor.beforeExecution(context, attributes);
+    interceptor.beforeTransmission(context, attributes);
+    byte[] frame = LlmTestSupport.eventMessage("contentBlockDelta", "{\"contentBlockIndex\":0,\"delta\":{\"text\":\"A cat\"}}");
+    Publisher<ByteBuffer> source = subscriber -> subscriber.onSubscribe(new Subscription() {
+      private boolean sent;
+
+      @Override
+      public void request(long n) {
+        if (!sent) {
+          sent = true;
+          subscriber.onNext(ByteBuffer.wrap(frame));
+        }
+      }
+
+      @Override
+      public void cancel() {}
+    });
+    InterceptorContext responded = context.toBuilder()
+        .httpResponse(response(200, "application/vnd.amazon.eventstream")).responsePublisher(source).build();
+    interceptor.modifyAsyncHttpResponseContent(responded, attributes).orElseThrow().subscribe(new Subscriber<>() {
+      private Subscription subscription;
+
+      @Override
+      public void onSubscribe(Subscription s) {
+        subscription = s;
+        s.request(1);
+      }
+
+      @Override
+      public void onNext(ByteBuffer buffer) {
+        subscription.cancel(); // the app stops reading
+      }
+
+      @Override
+      public void onError(Throwable t) {}
+
+      @Override
+      public void onComplete() {}
+    });
+    Map<String, Object> wire = client.only();
+    assertEquals("aborted", wire.get("finish_reason"));
+    assertEquals(true, wire.get("usage_estimated"));
+    assertEquals(0L, ((Map<?, ?>) wire.get("usage")).get("input"));
+    assertEquals(2L, ((Map<?, ?>) wire.get("usage")).get("output"));
+  }
+
   private static InterceptorContext context(String path) {
     return InterceptorContext.builder()
         .request(new Request())
