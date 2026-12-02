@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { SignIn } from "@/components/onboarding/sign-in";
 import { safeNext } from "@/lib/safe-next";
 import { signInNotice } from "@/lib/sign-in-notice";
-import { signInMethods } from "@/lib/sign-in-providers";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -10,13 +9,6 @@ type Query = { next?: string | string[]; error?: string | string[]; reason?: str
 
 export default async function Page({ searchParams }: { searchParams: Promise<Query> }) {
   const { next, error, reason } = await searchParams;
-  const methods = await signInMethods();
   const target = safeNext(next, "") || undefined;
-  return (
-    <SignIn
-      methods={methods}
-      next={target}
-      notice={signInNotice({ error, reason })}
-    />
-  );
+  return <SignIn next={target} notice={signInNotice({ error, reason })} />;
 }

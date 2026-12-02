@@ -1,17 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { markPending } from "@/lib/last-signin";
-import {
-  SSO_LOOKUP_FAILED,
-  SSO_NEEDS_EMAIL,
-  SSO_NOT_SET_UP,
-  type SSOLookupResult,
-  type SSOMatch,
-  lookupSSO,
-  ssoLabel,
-} from "@/lib/sso";
-import { ObIcon } from "./ob";
+import { type SSOLookupResult, type SSOMatch, lookupSSO } from "@/lib/sso";
 
 /** How long typing must pause before the domain is looked up (the lookup is rate-limited per IP). */
 const LOOKUP_DELAY_MS = 350;
@@ -67,47 +57,6 @@ export function useSSOLookup(email: string | null, next?: string) {
     setFound({ email: addr.toLowerCase(), match });
   }, []);
 
-  /**
-   * The generic "SSO" button: sends the browser to the organization's SSO for `addr`, or returns
-   * the sentence to show when it cannot (no address, no SSO for the domain, lookup failed).
-   */
-  const go = useCallback(
-    async (addr: string | null): Promise<string | null> => {
-      if (!addr) return SSO_NEEDS_EMAIL;
-      const res = await resolve(addr);
-      if (res.kind === "match") {
-        markPending("sso");
-        window.location.assign(res.match.startUrl);
-        return null;
-      }
-      return res.kind === "none" ? SSO_NOT_SET_UP : SSO_LOOKUP_FAILED;
-    },
-    [resolve],
-  );
-
   const match = email && found?.email === email.toLowerCase() ? found.match : null;
-  return { match, resolve, remember, go };
-}
-
-/**
- * "Continue with <org> SSO": a plain link to identity's SSO start (a full-page navigation). The
- * primary action when the organization enforces SSO, otherwise a secondary button.
- */
-export function SSOLink({ match, primary }: { match: SSOMatch; primary?: boolean }) {
-  return (
-    <a className={`ah-btn ${primary ? "ah-btn--primary" : "ah-btn--secondary"} au-btn-full`} href={match.startUrl} data-sso={match.enforced ? "enforced" : "available"} onClick={() => markPending("sso")}>
-      <ObIcon name="lock" />
-      {ssoLabel(match.orgName)}
-    </a>
-  );
-}
-
-/** The generic "SSO" provider button (`providers.sso`), used until the typed domain has a match. */
-export function SSOButton({ busy, onClick }: { busy: boolean; onClick: () => void }) {
-  return (
-    <button type="button" className={`ah-btn ah-btn--secondary au-btn-full${busy ? " is-loading" : ""}`} onClick={onClick} disabled={busy} aria-busy={busy || undefined}>
-      <ObIcon name="lock" />
-      Continue with SSO
-    </button>
-  );
+  return { match, resolve, remember };
 }

@@ -214,6 +214,9 @@ export async function signInWithPasskey(
     return result;
   } catch (err) {
     if (isAbort(err, signal)) return { ok: false, code: PASSKEY_CANCELLED };
+    // An autofill request the browser refused before anyone picked a passkey is no news to
+    // someone who has not done anything yet: treat it as cancelled, so nothing is shown.
+    if (mediation === "conditional" && err instanceof DOMException) return { ok: false, code: PASSKEY_CANCELLED };
     if (err instanceof TypeError) return { ok: false, code: "network_error" };
     return { ok: false, code: "passkey_failed" };
   }

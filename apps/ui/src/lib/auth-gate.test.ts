@@ -65,8 +65,18 @@ describe("decide: signed out", () => {
     expect(decide(req(`/${"a".repeat(600)}`))).toEqual({ action: "redirect", location: "/sign-in" });
   });
 
+  it("/verify without an address (or a magic link) starts over at sign-in, keeping next", () => {
+    expect(decide(req("/verify"))).toEqual({ action: "redirect", location: "/sign-in" });
+    expect(decide(req("/verify", { search: "?next=%2Finvite%2Ft0k" }))).toEqual({
+      action: "redirect",
+      location: `/sign-in?next=${encodeURIComponent("/invite/t0k")}`,
+    });
+    expect(decide(req("/verify", { search: "?email=ada%40acme.com" }))).toEqual({ action: "next", refresh: false });
+    expect(decide(req("/verify", { search: "?token=abc" }))).toEqual({ action: "next", refresh: false });
+  });
+
   it("public pages pass without refresh", () => {
-    for (const p of ["/sign-in", "/sign-up", "/verify", "/auth/callback", "/invite/t0k"]) {
+    for (const p of ["/sign-in", "/sign-up", "/auth/callback", "/invite/t0k"]) {
       expect(decide(req(p))).toEqual({ action: "next", refresh: false });
     }
   });
@@ -97,6 +107,22 @@ describe("decide: signed in", () => {
     });
   });
 
+  it("a finished sign-in step bounces on refresh or Back: /verify, /auth/2fa, /auth/recovery", () => {
+    const code = `?${new URLSearchParams({ flow: "signup", email: "ada@acme.com", retry_after: "30" })}`;
+    expect(decide(signedIn("/verify", { search: code }))).toEqual({ action: "redirect", location: "/" });
+    const withNext = `?${new URLSearchParams({ email: "ada@acme.com", next: "/invite/t0k" })}`;
+    expect(decide(signedIn("/verify", { search: withNext }))).toEqual({ action: "redirect", location: "/invite/t0k" });
+    expect(decide(signedIn("/auth/2fa", { search: "?next=%2Facme" }))).toEqual({ action: "redirect", location: "/acme" });
+    expect(decide(signedIn("/auth/recovery"))).toEqual({ action: "redirect", location: "/" });
+  });
+
+  it("a magic link and recovery's emailed pages still open while signed in", () => {
+    expect(decide(signedIn("/verify", { search: "?token=abc&email=ada%40acme.com" }))).toEqual({ action: "next", refresh: false });
+    expect(decide(signedIn("/verify", { search: "?link=expired" }))).toEqual({ action: "next", refresh: false });
+    expect(decide(signedIn("/auth/recovery/status", { search: "?token=t" }))).toEqual({ action: "next", refresh: false });
+    expect(decide(signedIn("/auth/recovery/cancel", { search: "?token=t" }))).toEqual({ action: "next", refresh: false });
+  });
+
   it.each(["//evil.com", "/\\evil.com", "javascript:alert(1)", "https://evil.com"])(
     "unsafe next %j falls back to /",
     (next) => {
@@ -123,7 +149,7 @@ describe("decide: signed in", () => {
   });
 
   it("other public pages stay reachable", () => {
-    expect(decide(signedIn("/verify"))).toEqual({ action: "next", refresh: false });
+    expect(decide(signedIn("/verify", { search: "?token=abc" }))).toEqual({ action: "next", refresh: false });
     expect(decide(signedIn("/invite/t0k"))).toEqual({ action: "next", refresh: false });
   });
 });

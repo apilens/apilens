@@ -25,8 +25,21 @@ export const REFRESH_WINDOW_SECONDS = 2 * 60;
 const PUBLIC_EXACT = new Set(["/sign-in", "/sign-up", "/verify"]);
 /** Path prefixes (whole segments) that never need a session. */
 const PUBLIC_PREFIXES = ["/auth", "/invite", "/api/auth"];
-/** Signed-in users are bounced off these to `next` (or `/`). */
-const GUEST_ONLY = new Set(["/sign-in", "/sign-up"]);
+/**
+ * Steps of a sign-in in progress. A signed-in user has nothing left to do there, so a refresh or
+ * Back after finishing one goes on to `next` (or `/`) instead of showing the step again: the
+ * entry, the second factor and the lost-device request. `/verify` is one too, except a magic
+ * link (`?token=`/`?link=`), whose page handles a link opened while signed in (keep or switch).
+ * Recovery's status and cancel pages are not: their emailed links are for a signed-in owner too.
+ */
+const GUEST_ONLY = new Set(["/sign-in", "/sign-up", "/auth/2fa", "/auth/recovery"]);
+
+function guestOnly(pathname: string, search: string): boolean {
+  if (GUEST_ONLY.has(pathname)) return true;
+  if (pathname !== "/verify") return false;
+  const params = new URLSearchParams(search);
+  return !params.has("token") && !params.has("link");
+}
 
 function underPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -64,7 +77,7 @@ export function decide(req: GateRequest): GateDecision {
   const { pathname, search, session } = req;
 
   if (session) {
-    if (GUEST_ONLY.has(pathname)) {
+    if (guestOnly(pathname, search)) {
       const params = new URLSearchParams(search);
       return { action: "redirect", location: safeNext(params.get("next"), "/") };
     }
@@ -72,6 +85,16 @@ export function decide(req: GateRequest): GateDecision {
     return { action: "next", refresh: needsRefresh(session, req.nowSeconds) };
   }
 
+  // The code page needs the address the code went to; without one (and without a magic link)
+  // start over at once, here rather than in the page, whose redirect would arrive after the
+  // loading skeleton has streamed.
+  if (pathname === "/verify") {
+    const params = new URLSearchParams(search);
+    if (!params.get("email")?.trim() && !params.has("token") && !params.has("link")) {
+      const next = safeNext(params.get("next"), "");
+      return { action: "redirect", location: next ? `${SIGN_IN_PATH}?${new URLSearchParams({ next })}` : SIGN_IN_PATH };
+    }
+  }
   if (isPublicPath(pathname, req.dev)) return { action: "next", refresh: false };
   // API callers get a 401 rather than an HTML sign-in page.
   if (underPrefix(pathname, "/api")) return { action: "unauthorized" };

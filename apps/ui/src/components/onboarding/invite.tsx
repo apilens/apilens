@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { type InviteProblem, acceptPath, invitePath, inviteAuthPath, inviteProblem } from "@/lib/invitations";
 import { readRememberedAccount } from "@/lib/remembered-account";
 import { signOut } from "@/lib/sign-out";
-import { ObIcon, type ObIconName, ObShell } from "./ob";
+import { leaveFlow } from "@/lib/leave-flow";
+import { ObIcon, ObShell } from "./ob";
 
 /** What the page learnt from the public lookup, ready to show (the role and expiry as text). */
 export interface InviteSummary {
@@ -20,28 +20,9 @@ export interface InviteSummary {
   projects?: { name: string; roleLabel: string }[];
 }
 
-function InviteShell({ org, badge, title, lead, children, below }: { org?: string; badge: ObIconName; title: string; lead: ReactNode; children?: ReactNode; below?: ReactNode }) {
+function InviteShell({ title, lead, children, below, busy }: { title: string; lead: ReactNode; children?: ReactNode; below?: ReactNode; busy?: boolean }) {
   return (
-    <ObShell
-      eyebrow="02:20 AM"
-      headline={["Nobody should", "debug alone", "at 2 AM."]}
-      body="Your team already watches this API. Join them and see the same requests, traces and errors."
-      receipt={
-        org ? (
-          <>
-            invited · <b>{org}</b> · one click to join
-          </>
-        ) : (
-          <>
-            invitation · <b>no longer valid</b>
-          </>
-        )
-      }
-      badge={badge}
-      title={title}
-      lead={lead}
-      below={below}
-    >
+    <ObShell title={title} lead={lead} below={below} busy={busy}>
       {children}
     </ObShell>
   );
@@ -53,7 +34,6 @@ export function InviteUnavailable({ problem }: { problem: InviteProblem }) {
   const broken = problem === "error";
   return (
     <InviteShell
-      badge="link"
       title={broken ? "We couldn’t open this invitation" : expired ? "Invitation expired" : "Invitation not found"}
       lead={
         broken
@@ -77,7 +57,6 @@ export function InviteUnavailable({ problem }: { problem: InviteProblem }) {
  * account) and comes back here; signed in, it accepts through the Route Handler.
  */
 export function InviteLanding({ token, invite, signedInAs }: { token: string; invite: InviteSummary; signedInAs?: string }) {
-  const router = useRouter();
   const [remembered, setRemembered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<InviteProblem | null>(null);
@@ -104,8 +83,7 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
       });
       const body = (await res.json().catch(() => null)) as { ok?: boolean; next?: string; code?: string } | null;
       if (res.ok && body?.ok && typeof body.next === "string") {
-        router.push(body.next);
-        router.refresh();
+        leaveFlow(body.next);
         return;
       }
       // The session ended in the meantime: sign in again and come back.
@@ -137,8 +115,7 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
   const mismatch = problem === "invite_email_mismatch";
   return (
     <InviteShell
-      org={invite.orgName}
-      badge="team"
+      busy={busy}
       title={`Join ${invite.orgName} on APILens`}
       lead={
         inviter ? (
@@ -163,17 +140,17 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
     >
       <div className="ob-f">
         <div className="ob-card">
-          <div style={{ display: "flex", alignItems: "center", gap: 14, padding: 16 }}>
-            <span className="cp-orgmark" style={{ width: 44, height: 44, borderRadius: 12, fontSize: 17 }} aria-hidden="true">
+          <div className="iv-org">
+            <span className="cp-orgmark iv-mark" aria-hidden="true">
               {(invite.orgName.trim()[0] ?? invite.orgSlug[0] ?? "?").toUpperCase()}
             </span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <b style={{ display: "block", font: "600 16px/22px var(--font-sans)" }}>{invite.orgName}</b>
-              <small style={{ display: "block", font: "400 13px/18px var(--font-mono)", color: "var(--ink-muted)" }}>{invite.orgSlug}</small>
+            <span className="t">
+              <b>{invite.orgName}</b>
+              <small>{invite.orgSlug}</small>
             </span>
           </div>
           {projects.map((p) => (
-            <div key={p.name} className="ob-row" style={{ border: 0, borderTop: "1px solid var(--border)", borderRadius: 0 }} data-testid="invite-project">
+            <div key={p.name} className="ob-row" data-testid="invite-project">
               <ObIcon name="folder" />
               <span className="t">
                 <b>{p.name}</b>
@@ -181,7 +158,7 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
               </span>
             </div>
           ))}
-          <div className="ob-row" style={{ border: 0, borderTop: "1px solid var(--border)", borderRadius: 0 }}>
+          <div className="ob-row">
             <ObIcon name="mail" />
             <span className="t">
               <b data-testid="invite-email">{invite.emailMasked}</b>
@@ -192,7 +169,7 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
       </div>
 
       {mismatch ? (
-        <div role="alert" style={{ marginTop: 14 }}>
+        <div role="alert" className="iv-go">
           <p className="ob-err">
             This invitation is for <b>{invite.emailMasked}</b>
             {signedInAs ? (
@@ -202,7 +179,7 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
             ) : null}
             .
           </p>
-          <div style={{ marginTop: 14 }}>
+          <div>
             <button type="button" className={`ah-btn ah-btn--primary au-btn-full${busy ? " is-loading" : ""}`} onClick={signInAsInvited} disabled={busy} aria-busy={busy || undefined}>
               <ObIcon name="user" />
               Sign in with {invite.emailMasked}
@@ -210,7 +187,7 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
           </div>
         </div>
       ) : (
-        <div style={{ marginTop: 14 }}>
+        <div className="iv-go">
           {problem === "error" ? (
             <p className="ob-err" role="alert">
               We couldn’t accept the invitation. Try again in a moment.
@@ -219,12 +196,10 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
           {signedInAs ? (
             <button type="button" className={`ah-btn ah-btn--primary au-btn-full${busy ? " is-loading" : ""}`} onClick={accept} disabled={busy} aria-busy={busy || undefined}>
               Accept invitation
-              <ObIcon name="next" />
             </button>
           ) : (
             <Link className="ah-btn ah-btn--primary au-btn-full" href={inviteAuthPath(token, remembered)}>
               Accept invitation
-              <ObIcon name="next" />
             </Link>
           )}
         </div>

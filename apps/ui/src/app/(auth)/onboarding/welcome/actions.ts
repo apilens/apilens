@@ -21,7 +21,7 @@ import { FIRST_PROJECT } from "@/lib/welcome";
 export type ActionResult = { ok: true } | { ok: false; error: string };
 export type JoinResult = { ok: true; href: string } | { ok: false; error: string };
 /** Create also answers `projectFailed` when the organization was made but its project was not. */
-export type CreateResult = { ok: true; href: string; projectFailed?: boolean } | Extract<CreateOrgResult, { ok: false }>;
+export type CreateResult = { ok: true; href: string; org: string; projectFailed?: boolean } | Extract<CreateOrgResult, { ok: false }>;
 
 /** The step stored once onboarding is finished (`users.OnboardingStepDone`). */
 const DONE_STEP = "done";
@@ -126,9 +126,9 @@ export async function createOrganization(name: string, slug: string): Promise<Cr
   }
   const answers: OnboardingAnswers = project.ok ? { org_slug: org.slug, project_slug: project.slug } : { org_slug: org.slug };
   await withActionSession((session) => complete(session, answers));
-  if (!project.ok) return { ok: true, href: orgHref(org.slug), projectFailed: true };
+  if (!project.ok) return { ok: true, href: orgHref(org.slug), org: org.slug, projectFailed: true };
   // The project is brand new and nothing sends to it yet, so it opens with the reminder to install
   // the SDK (#333). Only here: joining an existing organization lands on a project someone else
   // has already instrumented, and the org page above has no reminder to show.
-  return { ok: true, href: withSetupReminder(projectHref(project.slug, HOME_VIEW)) };
+  return { ok: true, href: withSetupReminder(projectHref(project.slug, HOME_VIEW)), org: org.slug };
 }

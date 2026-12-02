@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { CapabilitiesProvider } from "@/lib/permissions";
 import { lastOrg } from "@/lib/landing";
-import { type UserContext, findOrg, findProject } from "@/lib/scope";
+import { type ContextOrg, type UserContext, findOrg, findProject } from "@/lib/scope";
 import { viewLabel } from "@/lib/nav-sections";
 import { resolveTimeZone } from "@/lib/time-zone";
 import { TimeZoneProvider } from "@/lib/time-zone-context";
@@ -61,9 +61,11 @@ export function AppShell({
 }) {
   const found = projectSlug ? findProject(context, projectSlug) : undefined;
   const project = found?.project;
-  const org = found?.org ?? findOrg(context, orgSlug ?? "") ?? lastOrg(context) ?? context.orgs[0];
+  // Undefined only in account scope for someone who has no organization yet (opened from the
+  // organization step's account menu); every other scope's page has checked one exists.
+  const org: ContextOrg | undefined = found?.org ?? findOrg(context, orgSlug ?? "") ?? lastOrg(context) ?? context.orgs[0];
   // Capabilities in org scope are the org's first project's (none in account scope).
-  const capsProject = project ?? org.projects[0];
+  const capsProject = project ?? org?.projects[0];
   const orgScope = !project && !account;
   // Account scope has no rail, as Supabase's `/account/*` and `/organizations` (useHideSidebar):
   // account settings keep only their section menu, and `/organizations` has no side at all (and
@@ -79,7 +81,7 @@ export function AppShell({
   // Leaving a section with a menu for a page without one: the menu's width folds to 0 once (120ms).
   const [exit, setExit] = useState(() => (!menu && hadPanel() === true ? panelWidth() : 0));
 
-  useEffect(() => setDrawer(false), [project?.slug, org.slug, view, path]);
+  useEffect(() => setDrawer(false), [project?.slug, org?.slug, view, path]);
   useEffect(() => notePanel(Boolean(menu)), [menu]);
 
   useEffect(() => {
@@ -136,7 +138,7 @@ export function AppShell({
             </main>
           </div>
 
-          <ScopeSwitcher orgs={context.orgs} open={switcher} onClose={() => setSwitcher(false)} orgSlug={org.slug} projectSlug={capsProject?.slug} view={homeView(context)} />
+          <ScopeSwitcher orgs={context.orgs} open={switcher} onClose={() => setSwitcher(false)} orgSlug={org?.slug ?? ""} projectSlug={capsProject?.slug} view={homeView(context)} />
         </div>
       </OpenIncidentsContext.Provider>
     </TimeZoneProvider>

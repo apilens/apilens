@@ -2,50 +2,43 @@
 
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
-import { type CreateResult, type JoinResult, acceptInvitation, createOrganization, joinOrganization, saveName } from "@/app/(auth)/onboarding/welcome/actions";
+import { type CreateResult, type JoinResult, acceptInvitation, createOrganization, joinOrganization } from "@/app/(auth)/onboarding/welcome/actions";
+import { leaveFlow } from "@/lib/leave-flow";
+import { invitePath } from "@/lib/onboarding-invite";
 import { type SlugStatus, checkableSlug, createSlugChecker, slugify } from "@/lib/org-slug";
-import { checkName } from "@/lib/profile";
 import { plural, roleLabel } from "@/lib/scope";
 import { type WelcomeCard, suggestedOrgName } from "@/lib/welcome";
 import { ObIcon, ObShell } from "./ob";
 import "./welcome.css";
 
 const FAILED = "Something went wrong. Try again in a moment.";
-/** The pick that creates an organization; any other is a card's address. */
-const CREATE = "create";
 
-/** What a card's sub-lines say: who invited the user, or how big the organization is. */
-function CardLines({ card, domain }: { card: WelcomeCard; domain: string }) {
-  if (card.kind === "member") return <small>You’re already a member</small>;
-  if (card.kind === "invitation") {
-    return (
-      <small>
-        {card.invitedBy ? `Invited by ${card.invitedBy} · ` : ""}
-        {roleLabel(card.role)}
-      </small>
-    );
-  }
-  return (
-    <>
-      <small>
-        Your team is already here · {plural(card.memberCount, "member")} · {plural(card.projectCount, "project")}
-      </small>
-      {domain ? <small>Open to verified @{domain} emails</small> : null}
-    </>
-  );
+/** The line under an organization: who invited the user, or how big it is. */
+function cardHint(card: WelcomeCard): string {
+  if (card.kind === "member") return "You’re already a member";
+  if (card.kind === "invitation") return `${card.invitedBy ? `Invited by ${card.invitedBy} · ` : ""}${roleLabel(card.role)}`;
+  return `${plural(card.memberCount, "member")} · ${plural(card.projectCount, "project")}`;
 }
 
+const mark = (name: string, slug: string) => (name.trim()[0] ?? slug[0] ?? "?").toUpperCase();
+
 /**
- * The one onboarding screen: the user's name, then the organization their projects live in — an
- * invitation waiting for their address, an organization their verified email domain may join, one
- * they already belong to, or a new one, which is created with its first project. No step bar and
- * no Back: there is nowhere to go back to. `cards` are the organizations on offer in order
- * (`lib/welcome.ts`), `name` the name to start from, `domain` the user's verified email domain,
- * `host` the public UI host an address is shown under and `owned` the organization addresses the
- * user owns, so their own never reads as taken.
+ * The organization step, after sign-in. One job per case, never all at once:
+ *
+ *   - Invited: the invitations (not the domain matches). Joining is the primary action; "Create a
+ *     new organization instead" stays as the quiet one.
+ *   - The verified email domain matches organizations: join one, or "Create a new organization
+ *     instead" as the quiet action.
+ *   - Neither: name a new organization (created with its first project). The address follows the
+ *     name and shows as one line under it, editable on demand.
+ *
+ * The user is already signed in, so the app's own top bar (with the account menu) sits above it.
+ * The name is never asked here: the create-account form does. `cards` come in order from
+ * `lib/welcome.ts`.
  */
 export function Welcome({
   cards,
+  user,
   name: initialName,
   domain,
   host = "",
@@ -53,6 +46,8 @@ export function Welcome({
   preferred = "",
 }: {
   cards: WelcomeCard[];
+  /** The signed-in user, for the top bar's account menu. */
+  user: { name: string | null; email: string };
   name: string;
   domain: string;
   host?: string;
@@ -61,26 +56,28 @@ export function Welcome({
   preferred?: string;
 }) {
   const router = useRouter();
-  const [name, setName] = useState(initialName);
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [picked, setPicked] = useState(cards.find((c) => c.slug === preferred)?.slug ?? cards[0]?.slug ?? CREATE);
+  // Always set: the page sends an account without a name to the name step first.
+  const name = initialName;
+
+  const invited = cards.some((c) => c.kind === "invitation");
+  // Invited: only the invitations (and organizations already joined). Otherwise every offer.
+  const offers = invited ? cards.filter((c) => c.kind !== "domain") : cards;
+  const [creating, setCreating] = useState(offers.length === 0);
+  const [picked, setPicked] = useState(offers.find((c) => c.slug === preferred)?.slug ?? offers[0]?.slug ?? "");
+  // A card that went stale (accepted or revoked elsewhere) is gone from the reloaded list.
+  const card = offers.find((c) => c.slug === picked) ?? offers[0];
+
   const [typedOrg, setTypedOrg] = useState("");
   const [orgEdited, setOrgEdited] = useState(false);
   const [slug, setSlug] = useState("");
-  const [edited, setEdited] = useState(false);
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [editingSlug, setEditingSlug] = useState(false);
   const [checked, setChecked] = useState<{ slug: string; status: SlugStatus } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, startBusy] = useTransition();
 
-  // A card that was stale (accepted or revoked elsewhere) is gone from the reloaded list: fall
-  // back to the first one left rather than silently showing the create form instead.
-  const chosen = picked === CREATE || cards.some((c) => c.slug === picked) ? picked : (cards[0]?.slug ?? CREATE);
-  const card = cards.find((c) => c.slug === chosen);
-  const creating = !card;
-  // The organization name follows the full name until the user edits it: an email sign-up has no
-  // name to prefill from, so what they type here fills it in.
   const orgName = orgEdited ? typedOrg : suggestedOrgName(name);
-  const address = edited ? slug : slugify(orgName);
+  const address = slugEdited ? slug : slugify(orgName);
   const mine = owned.includes(address);
 
   const checker = useRef<ReturnType<typeof createSlugChecker> | null>(null);
@@ -97,47 +94,31 @@ export function Welcome({
   const status: SlugStatus =
     checked?.slug === address ? checked.status : creating && checkableSlug(address) && !mine ? { kind: "checking" } : { kind: "idle" };
   const taken = status.kind === "taken";
-  const named = checkName(name).ok;
   const longEnough = orgName.trim().length > 1;
+  const noAddress = creating && longEnough && !checkableSlug(address);
   const canCreate = longEnough && checkableSlug(address) && (mine || status.kind === "available" || status.kind === "unknown");
-  const ready = named && (creating ? canCreate : true);
-  // Why Create is off while the fields look fine: no organization name (a name like 张伟 suggests
-  // none, since its address would be the possessive alone) or one of a single character; or a name
-  // (Arabic, Cyrillic, CJK, emoji) that `slugify` leaves nothing of, so there is no address yet.
-  // Only once the user is under way, so a screen they have not touched yet says nothing.
-  const started = name.trim().length > 0 || orgEdited;
-  const needsName = creating && started && !longEnough;
-  const needsAddress = creating && longEnough && !checkableSlug(address);
+  const ready = creating ? canCreate : Boolean(card);
+  // A taken or unusable address opens the address field, with the API's suggestions.
+  const showSlug = editingSlug || taken || noAddress;
 
   const pickAddress = (s: string) => {
-    setEdited(true);
+    setSlugEdited(true);
     setSlug(s);
   };
-
-  const label = !card ? "Create organization" : card.kind === "member" ? `Continue to ${card.name}` : `Join ${card.name}`;
-  /** The first organization on offer to join; the "many organizations" line is about that one. */
-  const offered = cards.find((c) => c.kind !== "member");
 
   const submit = () =>
     startBusy(async () => {
       setProblem(null);
-      setNameError(null);
       const guard = async <T,>(run: () => Promise<T>, failed: T): Promise<T> =>
         run().catch((err: unknown) => {
           unstable_rethrow(err);
           return failed;
         });
 
-      const saved = await guard(() => saveName(name), { ok: false as const, error: FAILED });
-      if (!saved.ok) {
-        setNameError(saved.error);
-        return;
-      }
-
       const target = address;
       const result = await guard<JoinResult | CreateResult>(
         () =>
-          !card
+          creating || !card
             ? createOrganization(orgName, target)
             : card.kind === "invitation"
               ? acceptInvitation(card.id)
@@ -145,7 +126,8 @@ export function Welcome({
         { ok: false as const, error: FAILED },
       );
       if (result.ok) {
-        router.push(result.href);
+        // A new organization is empty: invite the team next, then land where the result says.
+        leaveFlow("org" in result ? invitePath(result.org, result.href) : result.href);
         return;
       }
       if ("suggestions" in result) {
@@ -158,204 +140,161 @@ export function Welcome({
       if (!creating) router.refresh();
     });
 
+  const one = offers.length === 1 ? offers[0] : undefined;
+  const title = creating
+    ? "Name your organization"
+    : invited
+      ? one
+        ? `Join ${one.name}`
+        : "Join your team"
+      : cards.some((c) => c.kind === "domain")
+        ? "Your team is already here"
+        : "Choose an organization";
+  const lead = creating
+    ? "It’s where your projects and your team live. You can invite people next."
+    : invited
+      ? one
+        ? "Join to see the same requests, traces and errors as your team."
+        : "You’ve been invited to these organizations. Pick one to start with."
+      : domain && cards.some((c) => c.kind === "domain")
+        ? `People from @${domain} already use APILens. Join them, or start your own.`
+        : "Pick the organization to continue with, or start your own.";
+  const label = creating ? "Create organization" : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
+
   return (
     <ObShell
-      eyebrow="02:14 AM"
-      headline={["One screen,", "then you’re in."]}
-      body="Your name and where your projects live. Everything else can wait until there is data to look at."
-      receipt={
+      user={user}
+      busy={busy}
+      title={title}
+      lead={lead}
+      actions={
         <>
-          project · <b>my-api</b> · production
+          <button type="button" className={`ah-btn ah-btn--primary ah-btn--lg${busy ? " is-loading" : ""}`} disabled={!ready || busy} aria-busy={busy || undefined} onClick={submit}>
+            {label}
+          </button>
+          {/* Joining is the suggested way in; starting a separate organization stays one click away. */}
+          {offers.length > 0 ? (
+            <button type="button" className="ah-btn ah-btn--ghost" onClick={() => setCreating((c) => !c)} disabled={busy}>
+              {creating ? "Join your team instead" : "Create a new organization instead"}
+            </button>
+          ) : null}
         </>
       }
-      wide
-      title="Welcome to APILens"
-      lead="Tell us your name and where your projects should live."
     >
-      <div className="ob-f">
-        <label className="ob-l" htmlFor="welcome-name">
-          Full name
-        </label>
-        <div className={`ob-in${nameError ? " bad" : ""}`}>
-          <input
-            id="welcome-name"
-            autoFocus
-            autoComplete="name"
-            placeholder="Ada Lovelace"
-            maxLength={120}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            aria-invalid={nameError ? true : undefined}
-            aria-describedby={nameError ? "welcome-name-err" : undefined}
-          />
-        </div>
-        {nameError ? (
-          <p id="welcome-name-err" className="ob-err" role="alert">
-            {nameError}
-          </p>
-        ) : null}
-      </div>
-
-      <div className="ob-picks wc-picks" role="radiogroup" aria-label="Organization">
-        {cards.map((c) => (
-          <button
-            key={c.slug}
-            type="button"
-            role="radio"
-            aria-checked={chosen === c.slug}
-            className={`ob-pick${chosen === c.slug ? " on" : ""}`}
-            data-testid="welcome-org"
-            onClick={() => setPicked(c.slug)}
-          >
-            <span className="rd" />
-            <span className="cp-orgmark wc-mark" aria-hidden="true">
-              {(c.name.trim()[0] ?? c.slug[0] ?? "?").toUpperCase()}
-            </span>
-            <span className="tx">
-              <b>{c.kind === "member" ? c.name : `Join ${c.name}`}</b>
-              <CardLines card={c} domain={domain} />
-            </span>
-          </button>
-        ))}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={creating}
-          className={`ob-pick${creating ? " on" : ""}`}
-          data-testid="welcome-create"
-          onClick={() => setPicked(CREATE)}
-        >
-          <span className="rd" />
-          <span className="wc-mark wc-mark--new" aria-hidden="true">
-            +
-          </span>
-          <span className="tx">
-            <b>Create a new organization</b>
-            <small>For a personal project or a different team</small>
-          </span>
-        </button>
-      </div>
-
       {creating ? (
-        <div className="wc-new">
+        <>
           <div className="ob-f">
-            <label className="ob-l" htmlFor="welcome-org">
+            <label className="ob-l" htmlFor="wc-org">
               Organization name
             </label>
-            <div className={`ob-in${needsName ? " bad" : ""}`}>
+            <div className="ob-in">
               <input
-                id="welcome-org"
+                id="wc-org"
                 autoComplete="organization"
+                autoFocus
                 maxLength={100}
+                placeholder="Acme"
                 value={orgName}
                 onChange={(e) => {
                   setOrgEdited(true);
                   setTypedOrg(e.target.value);
                 }}
-                aria-invalid={needsName || undefined}
-                aria-describedby={needsName ? "welcome-org-err" : undefined}
               />
             </div>
-            {needsName ? (
-              <p id="welcome-org-err" className="ob-err">
-                Enter a name of at least two characters.
-              </p>
-            ) : null}
           </div>
-          <div className="ob-f">
-            <label className="ob-l" htmlFor="welcome-slug">
-              Address<small>used in links and the CLI</small>
-            </label>
-            <div className={`ob-in${taken || needsAddress ? " bad" : ""}`}>
-              {host ? <span className="pre">{host}/org/</span> : null}
-              <input
-                id="welcome-slug"
-                value={address}
-                onChange={(e) => pickAddress(slugify(e.target.value))}
-                aria-invalid={taken || needsAddress}
-                aria-describedby={taken || needsAddress ? "welcome-slug-err" : undefined}
-              />
-              <span className="r" aria-live="polite">
-                {mine ? (
-                  <>
-                    <ObIcon name="done" />
-                    Yours
-                  </>
-                ) : status.kind === "available" ? (
-                  <>
-                    <ObIcon name="done" />
-                    Available
-                  </>
-                ) : status.kind === "checking" ? (
-                  <span className="wc-muted">Checking…</span>
-                ) : taken ? (
-                  <span className="wc-bad">Taken</span>
-                ) : null}
+
+          {showSlug ? (
+            <div className="ob-f">
+              <label className="ob-l" htmlFor="wc-slug">
+                Address
+              </label>
+              <div className={`ob-in${taken || noAddress ? " bad" : ""}`}>
+                {host ? <span className="pre">{host}/org/</span> : null}
+                <input id="wc-slug" value={address} onChange={(e) => pickAddress(slugify(e.target.value))} aria-invalid={taken || noAddress} aria-describedby="wc-slug-msg" />
+              </div>
+            </div>
+          ) : null}
+          {/* Only with something to say: an empty line here left a gap above the button. */}
+          {noAddress || taken || checkableSlug(address) ? (
+            <p id="wc-slug-msg" className="wc-addr" aria-live="polite">
+              {noAddress ? (
+                <span className="wc-bad">Enter an address: lower-case letters, digits and hyphens.</span>
+              ) : taken ? (
+                <span className="wc-bad">
+                  {status.raced ? "Someone just took that address." : "That address is taken."}
+                  {status.suggestions.length > 0 ? (
+                    <>
+                      {" "}
+                      Try{" "}
+                      {status.suggestions.map((s, i) => (
+                        <Fragment key={s}>
+                          {i > 0 ? ", " : null}
+                          <button type="button" className="cp-link" onClick={() => pickAddress(s)}>
+                            {s}
+                          </button>
+                        </Fragment>
+                      ))}
+                      .
+                    </>
+                  ) : null}
+                </span>
+              ) : checkableSlug(address) ? (
+                <>
+                  {showSlug ? null : (
+                    <span className="wc-url">
+                      {host}/org/<b>{address}</b>
+                    </span>
+                  )}
+                  {mine || status.kind === "available" ? (
+                    <span className="wc-ok">
+                      <ObIcon name="done" />
+                      {mine ? "Yours" : "Available"}
+                    </span>
+                  ) : status.kind === "checking" ? (
+                    <span className="wc-muted">Checking…</span>
+                  ) : null}
+                  {showSlug ? null : (
+                    <button type="button" className="cp-link" onClick={() => setEditingSlug(true)}>
+                      Edit
+                    </button>
+                  )}
+                </>
+              ) : null}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <div className="sx-choose" role="radiogroup" aria-label="Organization">
+          {offers.map((c) => (
+            <button
+              key={c.slug}
+              type="button"
+              role="radio"
+              aria-checked={card?.slug === c.slug}
+              className="sx-pick wc-pick"
+              data-testid="welcome-org"
+              onClick={() => setPicked(c.slug)}
+            >
+              <span className="cp-orgmark wc-mark" aria-hidden="true">
+                {mark(c.name, c.slug)}
               </span>
-            </div>
-            {needsAddress ? (
-              <p id="welcome-slug-err" className="ob-err">
-                Your organization name doesn’t give an address. Enter one: lower-case letters, digits and hyphens.
-              </p>
-            ) : null}
-            {taken ? (
-              <p id="welcome-slug-err" className="ob-err">
-                {status.raced ? "Someone just took that address." : "That address is taken."}{" "}
-                {status.suggestions.length > 0 ? (
-                  <>
-                    Try{" "}
-                    {status.suggestions.map((s, i) => (
-                      <Fragment key={s}>
-                        {i > 0 ? ", " : null}
-                        <button type="button" className="cp-link" onClick={() => pickAddress(s)}>
-                          {s}
-                        </button>
-                      </Fragment>
-                    ))}
-                    .
-                  </>
-                ) : (
-                  "Try adding your region or team."
-                )}
-              </p>
-            ) : null}
-          </div>
-          <div className="ob-note wc-note">
-            <ObIcon name="folder" />
-            <span>
-              We’ll create your first project, <b>my-api</b>, with a <b>production</b> environment. You can rename it or add
-              more later.
-            </span>
-          </div>
+              <span className="t">
+                <b>{c.name}</b>
+                <small>{cardHint(c)}</small>
+              </span>
+              <span className="wc-check" aria-hidden="true">
+                <ObIcon name="done" />
+              </span>
+            </button>
+          ))}
         </div>
-      ) : null}
+      )}
 
       {problem ? (
-        <div className="ob-notice ob-notice--error" role="alert">
-          <ObIcon name="info" />
-          <p>{problem}</p>
-        </div>
-      ) : null}
-
-      {offered ? (
-        <p className="ob-p wc-many">
-          One account can belong to many organizations. You can join {offered.name} now and create your own later, or the other way round.
+        <p className="ob-err" role="alert">
+          {problem}
         </p>
       ) : null}
-
-      {/* Inline, not the shell's footer: that pins to the panel's bottom, stranding the button. */}
-      <div className="wc-go">
-        <button
-          type="button"
-          className={`ah-btn ah-btn--primary${busy ? " is-loading" : ""}`}
-          disabled={!ready || busy}
-          aria-busy={busy || undefined}
-          onClick={submit}
-        >
-          {label}
-          <ObIcon name="next" />
-        </button>
-      </div>
     </ObShell>
   );
 }

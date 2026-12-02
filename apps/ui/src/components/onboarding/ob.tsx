@@ -1,6 +1,13 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/logo";
 import { LINKS, extLink } from "@/lib/links";
+import { emailInitials } from "@/lib/remembered-account";
+import { SetupBar } from "@/components/shell/top-bar";
+import type { User } from "@/lib/identity";
+import { Aura } from "./aura";
+import { FreshOnRestore } from "./fresh";
+import "./ob.css";
 
 // 16px onboarding icons from the design system's Flow previews (1.5 stroke, set by .ob-ic).
 const P = {
@@ -41,84 +48,124 @@ export function ObIcon({ name }: { name: ObIconName }) {
 }
 
 export interface ObProps {
-  /** Brand panel: mono eyebrow, headline lines, one human line, one receipt. */
-  eyebrow: string;
-  headline: string[];
-  body: string;
-  receipt: ReactNode;
-  /** Status icon over the heading. The plain auth screens have none, as Supabase's do not. */
-  badge?: ObIconName;
   title: string;
   lead: ReactNode;
-  /**
-   * A roomier column (520px) with the heading ranged left, for a setup form rather than a sign-in:
-   * several fields, or cards to choose between. Supabase does the same on New project.
-   */
-  wide?: boolean;
-  children: ReactNode;
+  /** The account the flow is acting on, shown under the lead (Google's account pill). */
+  account?: { email: string; changeHref?: string };
+  /** A request is in flight: the card's top edge runs an indeterminate bar. */
+  busy?: boolean;
+  /** The form, under the heading. */
+  children?: ReactNode;
+  /** Under the form: the primary button (full width) first, then at most one quiet action. */
+  actions?: ReactNode;
+  /** One line of small print under the form. */
   below?: ReactNode;
+  /** Signed in (the organization step): the app's own top bar with the account menu replaces the public links. */
+  user?: Pick<User, "name" | "email">;
+}
+
+/** The auth top bar: the logo on the left, the four public links on the right. */
+function AuthNav() {
+  return (
+    <header className="sx-nav">
+      <a className="sx-logo" href="/" aria-label="APILens">
+        <Logo height={28} />
+      </a>
+      <nav className="sx-links" aria-label="APILens">
+        <a {...extLink(LINKS.terms)}>Terms</a>
+        <a {...extLink(LINKS.privacy)}>Privacy</a>
+        <a {...extLink(LINKS.help)}>Support</a>
+        <a {...extLink(LINKS.contact)}>Contact</a>
+      </nav>
+    </header>
+  );
 }
 
 /**
- * The onboarding split layout, Supabase's shape: the form on the left and the brand panel (480px)
- * on the right, which is also the DOM order, so keyboard and screen-reader order reach the form and
- * its `h1` before the panel's `h2` and footer links. The logo sits at the form's top left; the
- * panel carries no second one. Below 1100px the panel is hidden and the form fills the window.
+ * The auth and onboarding frame: the top bar, then one 384px column on the page's own background.
+ * Everything in the column shares one left and one right edge: heading, field, a full-width
+ * primary button, and the quiet action under it as plain text on the same left edge. The
+ * product's own controls (`.ob-l`, `.ob-in`, `.ah-btn`) at its own scale. While `busy`, a bar
+ * runs along the top of the window.
  */
-export function ObShell({ eyebrow, headline, body, receipt, badge, title, lead, wide, children, below }: ObProps) {
+export function ObShell({ title, lead, account, busy, children, actions, below, user }: ObProps) {
   return (
-    <div className="ah ob2">
-      <main className="ob-fp">
-        <div className="ob-ftop">
-          <span className="ob-mlogo"><Logo height={34} /></span>
-          <div className="ob-tr">
-            <a className="ah-btn ah-btn--ghost ah-btn--sm" {...extLink(LINKS.docs)} title="Docs" aria-label="Docs">
-              <ObIcon name="book" />
-              Docs
-            </a>
-            <a className="ah-btn ah-btn--ghost ah-btn--sm" {...extLink(LINKS.help)} title="Help" aria-label="Help">
-              <ObIcon name="help" />
-              Help
-            </a>
-          </div>
-        </div>
-        <div className="ob-fbody">
-          <div className={`ob-col${wide ? " wide" : ""}`}>
-            {badge ? (
-              <div className="ob-badge">
-                <ObIcon name={badge} />
+    <div className={`ah sx${busy ? " is-busy" : ""}`}>
+      <Aura />
+      <FreshOnRestore />
+      <div className={`sx-bar${busy ? " on" : ""}`} aria-hidden="true" />
+      {user ? <SetupBar user={user} /> : <AuthNav />}
+      <main className="sx-stage">
+        <div className="sx-col">
+          <header className="sx-head">
+            <h1 className="sx-h">{title}</h1>
+            <p className="sx-p">{lead}</p>
+            {account ? (
+              <div className="sx-acct" data-testid="account-chip">
+                <span className="cp-av cp-av--sm" aria-hidden="true">
+                  {emailInitials(account.email)}
+                </span>
+                <span className="sx-acct-e">{account.email}</span>
+                {account.changeHref ? (
+                  <Link className="cp-link" href={account.changeHref}>
+                    Change
+                  </Link>
+                ) : null}
               </div>
             ) : null}
-            <h1 className="ob-h">{title}</h1>
-            <p className="ob-p">{lead}</p>
-            {children}
-            {below ? <p className="ob-p ob-below">{below}</p> : null}
-          </div>
+          </header>
+          <div className="sx-body">{children}</div>
+          {actions ? <div className="sx-actions">{actions}</div> : null}
+          {below ? <p className="sx-small">{below}</p> : null}
         </div>
       </main>
-
-      <aside className="ob-bp" aria-label="About APILens">
-        <div className="ob-bp-mid">
-          <div className="ob-eb">{eyebrow}</div>
-          <h2>
-            {headline.map((l, i) => (
-              <span key={i}>
-                {l}
-                {i < headline.length - 1 ? <br /> : null}
-              </span>
-            ))}
-          </h2>
-          <p>{body}</p>
-          <div className="ob-rc">{receipt}</div>
-        </div>
-        <div className="ob-bp-foot">
-          <span>© 2026 APILens</span>
-          <a {...extLink(LINKS.privacy)}>Privacy</a>
-          <a {...extLink(LINKS.terms)}>Terms</a>
-          <a {...extLink(LINKS.status)}>Status</a>
-        </div>
-      </aside>
     </div>
+  );
+}
+
+/** The frame while a route loads: skeleton bars where the heading and the form will be. */
+export function ObSkeleton() {
+  return (
+    <div className="ah sx">
+      <Aura />
+      <AuthNav />
+      <div className="sx-stage" aria-busy="true" aria-live="polite">
+        <p className="sx-sr">Loading</p>
+        <div className="sx-col">
+          <span className="sx-sk sx-sk--h" />
+          <span className="sx-sk sx-sk--p" />
+          <span className="sx-sk sx-sk--l" />
+          <span className="sx-sk sx-sk--f" />
+          <span className="sx-sk sx-sk--btn" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** "Try another way": the other ways in, one row each, shown only when asked for. */
+export function ObWays({ children }: { children: ReactNode }) {
+  return <div className="sx-ways">{children}</div>;
+}
+
+export function ObWay({ icon, label, hint, onClick, href, disabled }: { icon: ObIconName; label: string; hint?: string; onClick?: () => void; href?: string; disabled?: boolean }) {
+  const body = (
+    <>
+      <ObIcon name={icon} />
+      <span className="t">
+        <b>{label}</b>
+        {hint ? <small>{hint}</small> : null}
+      </span>
+    </>
+  );
+  return href ? (
+    <Link className="sx-way" href={href}>
+      {body}
+    </Link>
+  ) : (
+    <button type="button" className="sx-way" onClick={onClick} disabled={disabled}>
+      {body}
+    </button>
   );
 }
 
