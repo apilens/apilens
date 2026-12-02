@@ -275,7 +275,7 @@ function patchModule(mod: typeof http | typeof https): void {
  */
 export function instrumentHttpLlm(): void {
   const registry = llmRegistry();
-  if (registry.httpInstalled) {
+  if (registry.httpInstalled || registry.incompatible) {
     return;
   }
   registry.httpInstalled = true;

@@ -9,6 +9,7 @@ import "../src/node.js";
 
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
 import express from "express";
 import request from "supertest";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -217,7 +218,7 @@ describe("a fetch polyfill whose body has no getReader", () => {
       status: c.status,
       ok: c.status < 400,
       headers: new Headers({ "content-type": c.content_type }),
-      body: { pipe() {} },
+      body: Readable.from([Buffer.from(bytes)]),
       clone: make,
       arrayBuffer: async () => bytes.slice().buffer,
       text: async () => new TextDecoder().decode(bytes),
@@ -368,7 +369,7 @@ describe("ingest without /v1/llm-calls", () => {
 });
 
 describe("the fetch wrapper", () => {
-  it("keeps the original's own properties, name and length", () => {
+  it("keeps the original's own properties (not Next.js's markers), name and length", () => {
     const preconnect = (): void => undefined;
     const original = Object.assign(
       async function fetch(_input: unknown, _init?: unknown): Promise<Response> {
@@ -380,8 +381,9 @@ describe("the fetch wrapper", () => {
     Object.defineProperty(original, "name", { value: "fetch" });
     const wrapped = wrapFetch(original) as unknown as typeof original;
     expect(wrapped).not.toBe(original);
-    expect(wrapped.__nextPatched).toBe(true);
-    expect(wrapped._nextOriginalFetch).toBe("orig");
+    // Next.js reads these to find the fetch it patched: they stay off ours.
+    expect(wrapped.__nextPatched).toBeUndefined();
+    expect(wrapped._nextOriginalFetch).toBeUndefined();
     expect(wrapped.preconnect).toBe(preconnect);
     expect(wrapped.name).toBe("fetch");
     expect(wrapped.length).toBe(2);

@@ -12,7 +12,12 @@
  */
 
 import type { ApiLensClient } from "../client.js";
-import { type ContextStore, createContextStore } from "../runtime.js";
+import {
+  type ContextStore,
+  createContextStore,
+  hasAsyncContext,
+  SyncContextStore,
+} from "../runtime.js";
 import type { LlmScope } from "./context.js";
 
 /** Where finished calls go, and the per-client options that shape a call. */
@@ -23,7 +28,15 @@ export type Recorder = {
   injectStreamUsage: boolean;
 };
 
+/**
+ * Shape of the shared registry. A copy that finds another version (an SDK
+ * of another release in the same process) leaves it alone and keeps its own
+ * hooks off rather than misreading it.
+ */
+export const REGISTRY_VERSION = 1;
+
 export type LlmRegistry = {
+  version: number;
   settings: {
     enabled: boolean;
     /** Extra hosts (`host` or `host:port`, lower case) -> provider, from every client. */
@@ -33,29 +46,52 @@ export type LlmRegistry = {
   recorder?: Recorder;
   /** The attribution context every copy reads and writes. */
   store?: ContextStore<LlmScope>;
-  fetchInstalled: boolean;
+  /** False while `store` is the synchronous fallback (no `AsyncLocalStorage` reachable yet). */
+  storeAsync: boolean;
   httpInstalled: boolean;
+  /** Set on a copy's private registry when the shared one has another version. */
+  incompatible?: boolean;
 };
 
 const KEY = Symbol.for("apilens.llm");
 
-export function llmRegistry(): LlmRegistry {
-  const g = globalThis as { [KEY]?: LlmRegistry };
-  let registry = g[KEY];
-  if (!registry) {
-    registry = {
-      settings: { enabled: false, hosts: {} },
-      fetchInstalled: false,
-      httpInstalled: false,
-    };
-    g[KEY] = registry;
-  }
-  return registry;
+function fresh(): LlmRegistry {
+  return {
+    version: REGISTRY_VERSION,
+    settings: { enabled: false, hosts: {} },
+    storeAsync: false,
+    httpInstalled: false,
+  };
 }
 
-/** The shared attribution context, created on first use (after the Node builtins are registered). */
+let incompatible: LlmRegistry | undefined;
+
+export function llmRegistry(): LlmRegistry {
+  const g = globalThis as { [KEY]?: LlmRegistry };
+  const shared = g[KEY];
+  if (!shared) {
+    const registry = fresh();
+    g[KEY] = registry;
+    return registry;
+  }
+  if (typeof shared === "object" && shared.version === REGISTRY_VERSION) {
+    return shared;
+  }
+  incompatible ??= { ...fresh(), incompatible: true };
+  return incompatible;
+}
+
+/**
+ * The shared attribution context, created on first use. A synchronous
+ * fallback left by a copy that could not reach `AsyncLocalStorage` (a Hono
+ * entry point on Node before 20.16) is replaced as soon as a copy can.
+ */
 export function llmStore(): ContextStore<LlmScope> {
   const registry = llmRegistry();
-  registry.store ??= createContextStore<LlmScope>();
+  if (!registry.store || (!registry.storeAsync && hasAsyncContext())) {
+    const store = createContextStore<LlmScope>();
+    registry.store = store;
+    registry.storeAsync = !(store instanceof SyncContextStore);
+  }
   return registry.store;
 }

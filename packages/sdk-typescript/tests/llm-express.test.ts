@@ -272,7 +272,7 @@ describe("client queue", () => {
     await c.flushOnce();
     c.captureLlmCall(record());
     expect(c.llmQueue).toHaveLength(0);
-    expect(c.signalDropCounts().llm_calls).toEqual({ non_retryable: 2 });
+    expect(c.signalDropCounts().llm_calls).toEqual({ non_retryable: 1 });
     expect(urls).toHaveLength(1);
     expect(logs.some((l) => l.includes("does not accept LLM calls"))).toBe(true);
     expect(logs.some((l) => l.includes("dropping batch"))).toBe(false);

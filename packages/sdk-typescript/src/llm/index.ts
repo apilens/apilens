@@ -14,7 +14,10 @@ import type { ApiLensClient } from "../client.js";
 import { type Recorder, setRecorder } from "./context.js";
 import { installFetchHook } from "./fetch.js";
 import { instrumentHttpLlm } from "./http.js";
+import { llmRegistry } from "./registry.js";
 import { configureLlm } from "./settings.js";
+
+let incompatibleLogged = false;
 
 export { job, MAX_LLM_CALLS_PER_REQUEST, setAgent, setConversation } from "./context.js";
 
@@ -38,6 +41,18 @@ export function instrumentLlmCalls(
 ): Recorder | undefined {
   const config = client?.config;
   if (!config || config.captureLlmCalls === false) {
+    return undefined;
+  }
+  if (llmRegistry().incompatible) {
+    // Another release of the SDK in this process owns the shared state:
+    // its shape is not ours to read, so this copy captures nothing.
+    if (!incompatibleLogged) {
+      incompatibleLogged = true;
+      config.logger?.debug?.(
+        "API Lens: another version of the SDK in this process holds the LLM capture state; " +
+          "LLM calls are not captured by this copy",
+      );
+    }
     return undefined;
   }
   const recorder = setRecorder(

@@ -68,6 +68,14 @@ export function clearRecorder(): void {
   llmRegistry().recorder = undefined;
 }
 
+/** Called when `client` shuts down: calls outside a request stop going to it. */
+export function releaseRecorder(client: ApiLensClient): void {
+  const registry = llmRegistry();
+  if (registry.recorder?.client === client) {
+    registry.recorder = undefined;
+  }
+}
+
 function outsideRecorder(): Recorder | undefined {
   return llmRegistry().recorder;
 }
