@@ -1,0 +1,184 @@
+/* The auth frame (ob.tsx). One axis: a top bar on the page gutters, then a single 384px column
+   whose every child shares its left and right edge. One surface (the page background), the
+   product's own controls at their own scale (`.ob-l`, 40px `.ob-in`, `.ah-btn--lg`), and an
+   8px rhythm: 8 inside a group, 16 between controls, 32 between groups. */
+
+/* A shade deeper than the app's --bg in both themes, so the form's surfaces lift off it. */
+.sx { --sx-bg: color-mix(in srgb, var(--bg) 93%, black); position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100dvh; overflow-x: clip; background: var(--sx-bg); }
+.sx-nav, .sx-stage { position: relative; z-index: 1; }
+
+/* ── Aura (aura.tsx): the brand's 24px dot grid fading out from the middle, a pointer spotlight
+   that lights the grid near the cursor, and a slow accent glow behind the column that brightens
+   while the form has focus and quickens while a request runs. Tokens only; inert. ── */
+.sx-aura { position: fixed; inset: 0; z-index: 0; pointer-events: none; --mx: 50vw; --my: 30vh; }
+.sx-aura::before, .sx-aura::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(var(--sx-dot) 1.2px, transparent 1.2px); background-size: 24px 24px; background-position: center top; }
+.sx { --sx-dot: color-mix(in srgb, var(--ink) 9%, transparent); }
+.sx-aura::before { mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, black 10%, transparent 75%); -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, black 10%, transparent 75%); }
+.sx-aura::after { --sx-dot: color-mix(in srgb, var(--accent) 70%, transparent); opacity: 0; transition: opacity 0.6s; mask-image: radial-gradient(circle 180px at var(--mx) var(--my), black, transparent 100%); -webkit-mask-image: radial-gradient(circle 180px at var(--mx) var(--my), black, transparent 100%); }
+.sx-aura[data-lit]::after { opacity: 0.55; }
+.sx-glow { position: absolute; left: 50%; top: clamp(120px, 26vh, 300px); width: 720px; height: 480px; translate: -50% -50%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 26%, transparent), transparent); filter: blur(40px); opacity: 0.55; animation: sxBreathe 9s ease-in-out infinite; transition: opacity 0.6s; }
+@keyframes sxBreathe { 0%, 100% { transform: scale(1) translateX(0); } 50% { transform: scale(1.08) translateX(24px); } }
+.sx:has(.ob-in:focus-within, .ob-code6:focus-within, .sx-pick:hover) .sx-glow { opacity: 0.9; }
+.sx.is-busy .sx-glow { opacity: 1; animation-duration: 2.4s; }
+
+/* ── Top bar: logo on the left gutter, links on the right ── */
+.sx-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); height: 64px; padding: 0 32px; flex: none; }
+.sx-logo { display: inline-flex; align-items: center; text-decoration: none; }
+.sx-links { display: flex; align-items: center; gap: var(--space-6); }
+.sx-links a { font: 500 13px/20px var(--font-sans); color: var(--ink-muted); text-decoration: none; transition: color 0.15s; }
+.sx-links a:hover { color: var(--ink); }
+.sx-links a:focus-visible, .sx-logo:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; border-radius: var(--radius-sm); }
+
+/* ── Stage: the column at a fixed height (not centred, so errors never move the heading) ── */
+.sx-stage { flex: 1 0 auto; display: flex; justify-content: center; padding: clamp(48px, 16vh, 152px) 24px 96px; }
+.sx-col { width: min(384px, 100%); animation: sxIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes sxIn { from { opacity: 0; transform: translateY(6px); } }
+
+/* ── Heading group ── */
+.sx-head { margin-bottom: 32px; }
+.sx-h { margin: 0; font: 600 24px/32px var(--font-sans); letter-spacing: -0.02em; color: var(--ink); }
+.sx-p { margin: 8px 0 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
+.sx-p b { color: var(--ink); font-weight: 500; }
+.sx-acct { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-top: 16px; padding: 4px 12px 4px 4px; border: 1px solid var(--border); border-radius: var(--radius-pill); font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.sx-acct .cp-av { flex: none; }
+.sx-acct-e { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-acct .cp-link { flex: none; margin-left: 4px; font-size: 13px; font-weight: 500; }
+
+/* ── Form: the product's controls, edge to edge in the column ── */
+.sx-body > :first-child { margin-top: 0; }
+.sx .ob-f { margin-top: 0; }
+.sx .ob-f + .ob-f { margin-top: 16px; }
+.sx .ob-in { height: 40px; padding: 0 12px; font-size: 14px; }
+.sx .ob-in input { padding: 0; }
+.sx .ob-err { margin-top: 8px; }
+.sx .ob-hint, .sx .ob-note { margin-top: 8px; }
+.sx .ob-notice { margin: 0 0 16px; }
+/* Six boxes that fill the column exactly: both edges line up with the button under them. */
+.sx .ob-code6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 0; }
+.sx .ob-code6 span { width: auto; height: 56px; }
+
+/* ── Actions: the primary button full width, the quiet one as text on the left edge ── */
+.sx-actions { display: flex; flex-direction: column; align-items: stretch; gap: 16px; margin-top: 32px; }
+.sx-actions .ah-btn--primary { width: 100%; }
+.sx-actions .ah-btn--ghost { align-self: flex-start; height: auto; padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); color: var(--ink-muted); }
+.sx-actions .ah-btn--ghost:hover { background: none; color: var(--ink); }
+.sx-actions .ah-btn--ghost:active { scale: 1; }
+/* A form's own full-width button (recovery, magic-link pages) runs edge to edge too. */
+.sx .sx-body .au-btn-full { display: flex; width: 100%; height: 38px; margin-top: 24px; }
+.sx-small { margin: 24px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+
+/* ── Account chooser and "Try another way": one bordered list, each row is the button ── */
+.sx-choose, .sx-ways { display: grid; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; }
+.sx-pick, .sx-way { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 16px; border: 0; background: none; text-align: left; font: inherit; color: var(--ink); text-decoration: none; cursor: pointer; transition: background-color 0.15s; }
+.sx-pick + .sx-pick, .sx-way + .sx-way { border-top: 1px solid var(--border); }
+.sx-pick:hover:not(:disabled), .sx-way:hover:not(:disabled) { background: var(--surface-2); }
+.sx-pick:focus-visible, .sx-way:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.sx-pick:disabled { cursor: progress; }
+.sx-way:disabled { cursor: default; opacity: 0.55; }
+.sx-pick .t, .sx-way .t { flex: 1; min-width: 0; }
+.sx-pick b, .sx-way b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px/20px var(--font-sans); }
+.sx-pick small, .sx-way small { display: block; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.sx-pick-ic { display: grid; place-items: center; width: 28px; height: 28px; flex: none; color: var(--ink-muted); }
+.sx-way > .ob-ic { color: var(--ink-muted); }
+
+/* ── Busy: a hairline bar along the top of the window ── */
+.sx-bar { position: fixed; inset: 0 0 auto; z-index: 60; height: 2px; overflow: hidden; opacity: 0; transition: opacity 0.15s; pointer-events: none; }
+.sx-bar.on { opacity: 1; }
+.sx-bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; background: var(--accent); animation: sxBar 1.1s ease-in-out infinite; }
+@keyframes sxBar { to { left: 100%; } }
+
+/* ── Skeleton for (auth)/loading.tsx: the column's own shapes ── */
+.sx-sk { display: block; border-radius: var(--radius-sm); background: var(--surface-2); animation: obSk 1.4s ease-in-out infinite; }
+.sx-sk--h { width: 55%; height: 32px; }
+.sx-sk--p { width: 80%; height: 16px; margin-top: 12px; }
+.sx-sk--l { width: 28%; height: 12px; margin-top: 40px; }
+.sx-sk--f { height: 40px; margin-top: 12px; border-radius: 10px; }
+.sx-sk--btn { height: 38px; margin-top: 24px; border-radius: 9px; }
+.sx-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ── Phones: the same column on a 20px gutter, the bar on the same gutter ── */
+@media (max-width: 640px) {
+  .sx-nav { height: 56px; padding: 0 20px; }
+  .sx-links { gap: 16px; }
+  .sx-links a { font-size: 12.5px; }
+  .sx-stage { padding: 40px 20px 48px; }
+  .sx .ob-code6 { gap: 6px; }
+  .sx .ob-code6 span { height: 52px; }
+  .sx-actions .ah-btn--primary { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sx-glow { animation: none; transition: none; }
+  .sx-col { animation: none; }
+  .sx-bar::after { animation: none; left: 0; width: 100%; opacity: 0.5; }
+  .sx-sk { animation: none; }
+}
+
+/* Light theme: a lighter touch. The page only a shade under --bg, the glow quieter. */
+[data-theme="light"] .sx { --sx-bg: color-mix(in srgb, var(--bg) 96.5%, black); }
+[data-theme="light"] .sx-glow { opacity: 0.35; }
+[data-theme="light"] .sx:has(.ob-in:focus-within, .ob-code6:focus-within, .sx-pick:hover) .sx-glow { opacity: 0.6; }
+[data-theme="light"] .sx.is-busy .sx-glow { opacity: 0.7; }
+
+/* ── Type: headings in the wordmark's Space Grotesk, everything else in the product's Geist ── */
+/* Headings share the wordmark's face (Space Grotesk Bold, as on apilens.ai); body text stays Geist. */
+.sx-h { font: 700 28px/36px var(--f-display), var(--font-sans); letter-spacing: -0.02em; color: var(--ink); }
+.sx-p { color: var(--ink-soft); }
+.sx .ob-l { color: var(--ink); }
+
+/* ── Corners: one 6px radius for every control ── */
+.sx { --sx-r: 6px; }
+.sx .ob-in, .sx .ob-code6 span, .sx .sx-actions .ah-btn--primary, .sx .sx-body .au-btn-full, .sx-choose, .sx-ways { border-radius: var(--sx-r); }
+.sx-sk--f, .sx-sk--btn { border-radius: var(--sx-r); }
+
+/* ── Primary button: the plain accent fill with the product's hover; no rim, no sweep ── */
+.sx .sx-actions .ah-btn--primary, .sx .sx-body .ah-btn--primary.au-btn-full {
+  border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 500; box-shadow: none;
+  transition: background-color 0.15s, box-shadow 0.2s;
+}
+.sx .sx-actions .ah-btn--primary:hover:not(:disabled), .sx .sx-body .ah-btn--primary.au-btn-full:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink)); border-color: transparent;
+}
+.sx .sx-actions .ah-btn--primary:disabled:not(.is-loading), .sx .sx-actions .ah-btn--primary.is-disabled:not(.is-loading) {
+  opacity: 1; color: color-mix(in srgb, var(--on-accent) 70%, transparent); box-shadow: none;
+  background: color-mix(in srgb, var(--accent) 38%, var(--sx-bg)); border-color: transparent;
+}
+
+/* ── Life in the field: a glass surface, and an accent halo while typing ── */
+.sx .ob-in, .sx .ob-code6 span { background: color-mix(in srgb, var(--surface-1) 88%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.06); transition: border-color 0.2s, box-shadow 0.25s; }
+.sx .ob-in:focus-within, .sx .ob-code6:focus-within span.cur { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 28px -6px color-mix(in srgb, var(--accent) 60%, transparent); }
+.sx .ob-in.bad:focus-within { border-color: var(--error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 20%, transparent); }
+
+/* ── Life in the links: the action in accent, the question that leads to it quiet ── */
+.sx-actions .ah-btn--ghost { color: var(--accent-ink); }
+.sx-actions .ah-btn--ghost { gap: 4px; }
+.sx-actions .ah-btn--ghost .q { font-weight: 400; color: var(--ink-muted); }
+.sx-actions .ah-btn--ghost:hover { color: var(--accent-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.sx-actions .ah-btn--ghost:hover .q { text-decoration: none; display: inline-block; }
+
+/* ── The lists and the chip on the same glass ── */
+.sx-choose, .sx-ways, .sx-acct { background: color-mix(in srgb, var(--surface-1) 80%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.sx-pick:hover:not(:disabled), .sx-way:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+/* First and last name side by side, on the column's two edges. */
+.sx-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; margin-bottom: 16px; }
+.sx-row2 > .ob-f { min-width: 0; }
+.sx-row2 .ob-f + .ob-f { margin-top: 0; }
+.sx-row2-err { grid-column: 1 / -1; }
+
+/* The signed-in setup bar (shell/top-bar.tsx SetupBar) above the aura, at the app's bar height. */
+.sx .tb--setup { --tb-h: 48px; position: relative; z-index: 1; background: transparent; }
+
+/* Help under a field; and the chip input at the column's control scale. */
+.sx-help { margin: 8px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.sx .ii { min-height: 40px; border-radius: var(--sx-r); background: color-mix(in srgb, var(--surface-1) 88%, transparent); }
+.sx .ii:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 28px -6px color-mix(in srgb, var(--accent) 60%, transparent); }
+
+/* The code boxes show the active box and its blinking cursor only while the field has focus;
+   blurred, a cursor promised typing that went nowhere. (Typing anywhere refocuses it: code-keys.ts.) */
+.sx .ob-code6:not(:focus-within) span.cur { border-color: var(--border-strong); box-shadow: none; }
+.sx .ob-code6:not(:focus-within) span.cur::after { display: none; }
+.sx-resend { margin: 16px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.sx-resend .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }
+.sx-resend .t { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+
+.sx-row2:last-child { margin-bottom: 0; }

@@ -5,27 +5,14 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { NETWORK_MESSAGE, errorMessage, rateLimitMessage, startEmail } from "@/lib/email-start";
 import { emailInitials } from "@/lib/remembered-account";
-import { ObIcon, type ObIconName, ObShell, describedBy } from "./ob";
+import { ObIcon, ObShell, describedBy } from "./ob";
 
 const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
 
-/** The magic-link screens share the "check your inbox" brand panel. */
-function LinkShell({ badge, title, lead, children, below }: { badge: ObIconName; title: string; lead: ReactNode; children: ReactNode; below?: ReactNode }) {
+/** The magic-link screens: the shell, off the step track. */
+function LinkShell({ title, lead, children, below, busy }: { title: string; lead: ReactNode; children: ReactNode; below?: ReactNode; busy?: boolean }) {
   return (
-    <ObShell
-      eyebrow="02:19 AM"
-      headline={["Everyone has", "a theory. Nobody", "has proof."]}
-      body="“Was it the deploy?” “Is it the database?” “It works for me.”"
-      receipt={
-        <>
-          #incident · <b>47</b> messages · <b>0</b> answers
-        </>
-      }
-      badge={badge}
-      title={title}
-      lead={lead}
-      below={below}
-    >
+    <ObShell title={title} lead={lead} below={below} busy={busy}>
       {children}
     </ObShell>
   );
@@ -76,7 +63,7 @@ export function LinkProblem({ problem, email: initial, next }: { problem: "expir
   const expired = problem === "expired";
   return (
     <LinkShell
-      badge="link"
+      busy={sending}
       title={expired ? "Link expired" : "We couldn’t sign you in"}
       lead={
         expired
@@ -144,7 +131,6 @@ export function LinkProblem({ problem, email: initial, next }: { problem: "expir
 export function SignedInAs({ current, linkEmail, continueTo, switchTo }: { current: string; linkEmail?: string; continueTo: string; switchTo: string }) {
   return (
     <LinkShell
-      badge="user"
       title="You’re already signed in"
       lead={
         linkEmail ? (

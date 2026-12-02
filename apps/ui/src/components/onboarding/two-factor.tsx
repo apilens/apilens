@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { clearPending, settlePending } from "@/lib/last-signin";
 import { RECOVERY_PATH } from "@/lib/recovery-client";
+import { leaveFlow } from "@/lib/leave-flow";
 import {
   MAX_TWO_FACTOR_ATTEMPTS,
   TWO_FACTOR_NETWORK_MESSAGE,
@@ -17,7 +17,8 @@ import {
   twoFactorErrorMessage,
   wrongTwoFactorMessage,
 } from "@/lib/two-factor";
-import { ObIcon, ObShell } from "./ob";
+import { useCodeKeys } from "./code-keys";
+import { ObShell, ObWay, ObWays } from "./ob";
 
 type Mode = "totp" | "backup";
 
@@ -42,6 +43,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   const [wrong, setWrong] = useState(0);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [shake, setShake] = useState(false);
+  const [ways, setWays] = useState(false);
 
   const usingBackup = mode === "backup";
   const ready = !sending && (usingBackup ? isBackupCode(backup) : code.length === 6);
@@ -57,7 +59,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
       case "signed_in":
         // A soft navigation does not reload the root layout's recorder, so settle here.
         settlePending();
-        router.replace(res.next);
+        leaveFlow(res.next);
         return; // keep the loading state until the next page replaces this one
       case "too_many_attempts":
         clearPending();
@@ -85,9 +87,22 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     setProblem(res);
   };
 
+  /** The authenticator code's new value, from the input, a key typed elsewhere, or a paste. */
+  const enterTotp = (text: string) => {
+    if (sending) return;
+    const next = cleanTotp(text);
+    setCode(next);
+    if (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error") setProblem(null);
+    // A pasted or autofilled code submits itself.
+    if (next.length === 6 && code.length < 6) void submit({ code: next });
+  };
+  // Digits typed or a code pasted anywhere on the page go into the authenticator code.
+  useCodeKeys(totpInput, code, enterTotp, !ways && !usingBackup);
+
   const toggle = () => {
     const next: Mode = usingBackup ? "totp" : "backup";
     setMode(next);
+    setWays(false);
     setProblem(null);
     // Focus after the input for the new mode has rendered.
     requestAnimationFrame(() => (next === "backup" ? backupInput.current : totpInput.current)?.focus());
@@ -113,23 +128,56 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     </span>
   );
 
+  if (ways) {
+    return (
+      <ObShell
+        title="Choose how to sign in"
+        lead="Pick another way to confirm it’s you."
+        actions={
+          <button type="button" className="ah-btn ah-btn--ghost" onClick={() => setWays(false)}>
+            Back
+          </button>
+        }
+      >
+        <ObWays>
+          {usingBackup ? (
+            <ObWay icon="lock" label="Use your authenticator app" hint="The 6-digit code that changes every 30 seconds" onClick={toggle} />
+          ) : (
+            <ObWay icon="lock" label="Use a backup code" hint="One of the codes you saved when you turned on two-factor" onClick={toggle} />
+          )}
+          <ObWay icon="help" label="I lost my device" hint="Turn two-factor off after a 24-hour wait" href={RECOVERY_PATH} />
+          <ObWay icon="back" label="Start over" hint="Sign in with a different account" href="/sign-in" />
+        </ObWays>
+      </ObShell>
+    );
+  }
+
   return (
     <ObShell
-      eyebrow="02:19 AM"
-      headline={["One more step.", "Then you’re", "back on call."]}
-      body="A second factor keeps the dashboard yours, even when a password or inbox isn’t."
-      receipt={
-        <>
-          2fa · <b>totp</b> · 30 s window
-        </>
-      }
-      title="Two-factor authentication"
+      busy={sending}
+      title="2-step verification"
       lead={
         usingBackup ? (
           <>Enter one of the backup codes you saved when you turned on two-factor. Each code works once.</>
         ) : (
           <>Enter the 6-digit code from your authenticator app.</>
         )
+      }
+      actions={
+        <>
+          <button
+            type="button"
+            className={`ah-btn ah-btn--primary ah-btn--lg${!ready ? " is-disabled" : ""}${sending ? " is-loading" : ""}`}
+            onClick={() => submit()}
+            disabled={!ready}
+            aria-busy={sending || undefined}
+          >
+            Verify
+          </button>
+          <button type="button" className="ah-btn ah-btn--ghost" onClick={() => setWays(true)} disabled={sending}>
+            Try another way
+          </button>
+        </>
       }
     >
       {usingBackup ? (
@@ -172,13 +220,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           <input
             ref={totpInput}
             value={code}
-            onChange={(e) => {
-              const next = cleanTotp(e.target.value);
-              setCode(next);
-              if (clearable) setProblem(null);
-              // A pasted or autofilled code submits itself.
-              if (next.length === 6 && code.length < 6) void submit({ code: next });
-            }}
+            onChange={(e) => enterTotp(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
             name="code"
             inputMode="numeric"
@@ -204,40 +246,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
               </>
             ) : null}
           </p>
-        ) : (
-          <div className="ob-note">
-            <ObIcon name="info" />
-            <span>
-              {usingBackup
-                ? "Backup codes look like abcd-1234. Case and dashes don’t matter."
-                : "Open your authenticator app and use the current code for APILens."}
-            </span>
-          </div>
-        )}
-      </div>
-      <div className="au-go">
-        <button
-          type="button"
-          className={`ah-btn ah-btn--primary au-btn-full${!ready ? " is-disabled" : ""}${sending ? " is-loading" : ""}`}
-          onClick={() => submit()}
-          disabled={!ready}
-          aria-busy={sending || undefined}
-        >
-          Verify
-        </button>
-        <div className="au-row">
-          <button type="button" className="cp-link" onClick={toggle} disabled={sending}>
-            {usingBackup ? "Use your authenticator app" : "Use a backup code"}
-          </button>
-          <Link className="cp-link" href={RECOVERY_PATH}>
-            Lost your device?
-          </Link>
-        </div>
-        {/* Abandoning the second factor has to stay possible. */}
-        <Link className="cp-link au-pk" href="/sign-in">
-          <ObIcon name="back" />
-          Back to sign-in
-        </Link>
+        ) : null}
       </div>
     </ObShell>
   );

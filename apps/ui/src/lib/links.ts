@@ -1,7 +1,7 @@
 // Public links shown on the auth and onboarding shell (footer, top bar, sign-up fine print).
 // Defaults point at apilens.ai; self-hosted installs override any of them at build time with
-// APILENS_LINKS_TERMS, APILENS_LINKS_PRIVACY, APILENS_LINKS_STATUS, APILENS_LINKS_DOCS and
-// APILENS_LINKS_HELP (passed through to the client bundle by next.config.ts).
+// APILENS_LINKS_TERMS, APILENS_LINKS_PRIVACY, APILENS_LINKS_STATUS, APILENS_LINKS_DOCS,
+// APILENS_LINKS_HELP and APILENS_LINKS_CONTACT (passed through to the client bundle by next.config.ts).
 
 export interface PublicLinks {
   terms: string;
@@ -9,6 +9,7 @@ export interface PublicLinks {
   status: string;
   docs: string;
   help: string;
+  contact: string;
 }
 
 const pick = (value: string | undefined, fallback: string) => (value && value.trim() ? value.trim() : fallback);
@@ -20,6 +21,7 @@ export const LINKS: PublicLinks = {
   status: pick(process.env.APILENS_LINKS_STATUS, "https://status.apilens.ai"),
   docs: pick(process.env.APILENS_LINKS_DOCS, "https://apilens.ai/docs"),
   help: pick(process.env.APILENS_LINKS_HELP, "https://apilens.ai/help"),
+  contact: pick(process.env.APILENS_LINKS_CONTACT, "https://apilens.ai/contact"),
 };
 
 /** Anchor props for a public link: external URLs open in a new tab without a referrer. */

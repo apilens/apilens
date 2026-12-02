@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { namePath } from "@/lib/onboarding-invite";
 import { InviteLanding, InviteUnavailable } from "@/components/onboarding/invite";
 import { getContext, getSession } from "@/lib/auth/server";
 import { type InvitationPreview, contextFromHeaders, identity, isApiError } from "@/lib/identity";
@@ -30,7 +32,10 @@ export default async function Page({ params }: { params: Promise<Params> }) {
   }
 
   const session = await getSession();
-  const signedInAs = session.payload ? (await getContext(invitePath(token))).user.email : undefined;
+  const me = session.payload ? (await getContext(invitePath(token))).user : undefined;
+  // Signed in without a name (a new address that came in through sign-in): the name comes first.
+  if (me && !me.name?.trim()) redirect(namePath(invitePath(token)));
+  const signedInAs = me?.email;
   return (
     <InviteLanding
       token={token}

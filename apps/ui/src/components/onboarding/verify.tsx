@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_RETRY_AFTER, NETWORK_MESSAGE, errorMessage, startEmail } from "@/lib/email-start";
@@ -19,6 +18,11 @@ import {
 import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
+import { leaveFlow } from "@/lib/leave-flow";
+import { namePath } from "@/lib/onboarding-invite";
+import { takePendingName } from "@/lib/pending-name";
+import { saveNameIfMissing } from "@/app/(auth)/verify/actions";
+import { useCodeKeys } from "./code-keys";
 import { ObIcon, ObShell } from "./ob";
 
 type Problem =
@@ -57,7 +61,8 @@ export function Verify() {
   const router = useRouter();
   const params = useSearchParams();
   const email = params.get("email")?.trim() ?? "";
-  const signin = params.get("flow") !== "signup";
+  // The unified entry asks with `signup`; a magic-link problem page re-sends with `signin`.
+  const intent = params.get("flow") === "signin" ? "signin" : "signup";
   const asked = params.get("next") ?? undefined;
   const input = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState("");
@@ -67,14 +72,16 @@ export function Verify() {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [sent, setSent] = useState(false);
   const [shake, setShake] = useState(false);
+  // Signed in: the button says so while the next page loads.
+  const [done, setDone] = useState(false);
   // The resend cooldown starts where `/api/auth/email/start` said (`retry_after`, #313).
   const [left, setLeft] = useCountdown(secondsParam(params.get("retry_after")));
   // A verify rate limit (429 `rate_limited`) blocks checking codes until it runs out.
   const [wait, setWait] = useCountdown(0);
-  // Signing in, a passkey is the way out when the email is slow (read after mount: SSR has none).
+  // A passkey is the way out when the email is slow (read after mount: SSR has none).
   const [passkeys, setPasskeys] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
-  useEffect(() => setPasskeys(signin && passkeysSupported()), [signin]);
+  useEffect(() => setPasskeys(passkeysSupported()), []);
 
   // No address to check a code against: start over.
   useEffect(() => {
@@ -85,6 +92,10 @@ export function Verify() {
   useEffect(() => {
     if (problem?.kind === "rate_limited" && wait <= 0) setProblem(null);
   }, [problem, wait]);
+
+  // Digits typed or a code pasted anywhere on the page go into the code (see `enter` below).
+  const enterRef = useRef<(text: string) => void>(() => {});
+  useCodeKeys(input, code, (text) => enterRef.current(text));
 
   if (!email) return null;
 
@@ -103,8 +114,15 @@ export function Verify() {
       next: verifyNext(asked),
     });
     if (res.kind === "signed_in" || res.kind === "2fa_required") {
-      if (signin) recordEmailSignIn(res.kind, email);
-      router.replace(res.next);
+      recordEmailSignIn(res.kind, email);
+      if (res.kind === "signed_in") {
+        setDone(true);
+        // A new account: save the name typed on the create-account form (only if unset). One that
+        // came in through sign-in has none to save, so it is asked for first, on the name step.
+        const named = await saveNameIfMissing(takePendingName(email)).catch(() => true);
+        if (!named) return leaveFlow(namePath(res.next));
+      }
+      leaveFlow(res.next);
       return; // keep the loading state until the next page replaces this one
     }
     setSending(false);
@@ -135,7 +153,7 @@ export function Verify() {
     if (resending || left > 0) return;
     setResending(true);
     setSent(false);
-    const res = await startEmail({ email, intent: signin ? "signin" : "signup", next: asked });
+    const res = await startEmail({ email, intent, next: asked });
     setResending(false);
     switch (res.kind) {
       case "sent":
@@ -166,7 +184,7 @@ export function Verify() {
     if (res.ok) {
       rememberAccount(res.email ?? email, "passkey");
       rememberSignIn("passkey", res.email ?? email);
-      router.replace(res.next);
+      leaveFlow(res.next);
       return; // keep the loading state until the next page replaces this one
     }
     setPasskeyBusy(false);
@@ -198,26 +216,55 @@ export function Verify() {
   })();
   const offerResend = problem?.kind === "code_expired" || problem?.kind === "too_many_attempts";
 
+  /** The code field's new value, from the input, a key typed elsewhere, or a paste. */
+  const enter = (text: string) => {
+    if (locked || sending) return;
+    const next = text.replace(/\D/g, "").slice(0, 6);
+    setCode(next);
+    if (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error") setProblem(null);
+    // A pasted or autofilled code submits itself.
+    if (next.length === 6 && code.length < 6) void verify(next);
+  };
+  enterRef.current = enter;
+
   const cell = (i: number) => (
     <span key={i} className={i === code.length && !locked ? "cur" : undefined} aria-hidden="true">
       {code[i] ?? ""}
     </span>
   );
 
+  const changeHref = asked ? `/sign-in?${new URLSearchParams({ next: asked })}` : "/sign-in";
+
   return (
     <ObShell
-      eyebrow="02:19 AM"
-      headline={["Everyone has", "a theory. Nobody", "has proof."]}
-      body="“Was it the deploy?” “Is it the database?” “It works for me.”"
-      receipt={
+      busy={sending || resending || passkeyBusy}
+      account={{ email, changeHref }}
+      title="Almost there"
+      lead="Type the 6-digit code we just emailed you."
+      actions={
         <>
-          #incident · <b>47</b> messages · <b>0</b> answers
-        </>
-      }
-      title="Check your inbox"
-      lead={
-        <>
-          Enter the 6-digit code we sent to <b>{email}</b>.
+          <button
+            type="button"
+            className={`ah-btn ah-btn--primary ah-btn--lg${!ready && !done ? " is-disabled" : ""}${sending && !done ? " is-loading" : ""}`}
+            onClick={() => verify()}
+            disabled={!ready}
+            aria-busy={sending || undefined}
+          >
+            {done ? (
+              <>
+                <ObIcon name="done" />
+                Signed in
+              </>
+            ) : (
+              "Verify"
+            )}
+          </button>
+          {/* The one other way in: a new code and another address are already on screen. */}
+          {passkeys ? (
+            <button type="button" className="ah-btn ah-btn--ghost" onClick={passkey} disabled={sending || passkeyBusy} aria-busy={passkeyBusy || undefined}>
+              {passkeyBusy ? "Waiting for your passkey…" : "Use a passkey instead"}
+            </button>
+          ) : null}
         </>
       }
     >
@@ -230,13 +277,7 @@ export function Verify() {
         <input
           ref={input}
           value={code}
-          onChange={(e) => {
-            const next = e.target.value.replace(/\D/g, "").slice(0, 6);
-            setCode(next);
-            if (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error") setProblem(null);
-            // A pasted or autofilled code submits itself.
-            if (next.length === 6 && code.length < 6) void verify(next);
-          }}
+          onChange={(e) => enter(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && verify()}
           name="code"
           inputMode="numeric"
@@ -271,59 +312,22 @@ export function Verify() {
             ) : null}
           </p>
         ) : sent ? (
-          <div className="ob-note">
+          <p className="ob-note">
             <ObIcon name="done" />
-            <span>
-              We sent a new code to <b>{email}</b>.
-            </span>
-          </div>
-        ) : (
-          <div className="ob-note">
-            <ObIcon name="info" />
-            <span>The code lasts 10 minutes. Paste it and it fills every box.</span>
-          </div>
-        )}
-      </div>
-      <div className="au-go">
-        <button
-          type="button"
-          className={`ah-btn ah-btn--primary au-btn-full${!ready ? " is-disabled" : ""}${sending ? " is-loading" : ""}`}
-          onClick={() => verify()}
-          disabled={!ready}
-          aria-busy={sending || undefined}
-        >
-          Continue
-        </button>
-        <div className="au-row">
-          <span className="au-ask">
-            Didn&rsquo;t get it?{" "}
-            <button
-              type="button"
-              className="cp-link"
-              onClick={resend}
-              disabled={left > 0 || resending}
-              aria-busy={resending || undefined}
-            >
-              {left > 0 ? `Resend in ${countdown(left)}` : "Resend code"}
-            </button>
-          </span>
-          <Link className="cp-link" href={signin ? "/sign-in" : "/sign-up"}>
-            Use another email
-          </Link>
-        </div>
-        {passkeys ? (
-          <button
-            type="button"
-            className={`cp-link au-pk${passkeyBusy ? " is-loading" : ""}`}
-            onClick={passkey}
-            disabled={passkeyBusy || sending}
-            aria-busy={passkeyBusy || undefined}
-          >
-            <ObIcon name="finger" />
-            Use a passkey instead
-          </button>
+            <span>New code sent. Check your inbox.</span>
+          </p>
         ) : null}
       </div>
+      <p className="sx-resend" aria-live="off">
+        Didn’t get a code?{" "}
+        {left > 0 ? (
+          <span className="t">Resend in {countdown(left)}</span>
+        ) : (
+          <button type="button" className="cp-link" onClick={resend} disabled={resending} aria-busy={resending || undefined}>
+            {resending ? "Sending…" : "Resend code"}
+          </button>
+        )}
+      </p>
     </ObShell>
   );
 }

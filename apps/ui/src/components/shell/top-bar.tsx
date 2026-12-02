@@ -11,6 +11,7 @@ import { Icon } from "../icons";
 import { Logo } from "../logo";
 import { UserMenu } from "../user-menu";
 import { OrgSelector, ProjectSelector } from "./scope-selectors";
+import "./shell.css";
 
 /** One crumb of a detail page's trail: a parent page (`href`) or the page itself; `mono` for code. */
 export type Crumb = { label: string; href?: string; mono?: boolean };
@@ -53,7 +54,8 @@ export function TopBar({
 }: {
   user: User;
   orgs: ContextOrg[];
-  org: ContextOrg;
+  /** Missing only in account scope before the user has an organization (no org crumb there). */
+  org?: ContextOrg;
   project?: ContextProject;
   view: string;
   orgScope: boolean;
@@ -81,7 +83,7 @@ export function TopBar({
         <Logo variant="icon" />
       </Link>
       <nav className="tb-crumbs" aria-label="Scope">
-        {account ? null : (
+        {account || !org ? null : (
           <span className="tb-crumb tb-crumb--org">
             <Slash />
             <OrgSelector orgs={orgs} org={org} />
@@ -95,7 +97,7 @@ export function TopBar({
         ) : project && !orgScope && !account ? (
           <span className="tb-crumb tb-crumb--project">
             <Slash />
-            <ProjectSelector org={org} project={project} view={view} />
+            {org ? <ProjectSelector org={org} project={project} view={view} /> : null}
           </span>
         ) : null}
         {scoped
@@ -137,6 +139,34 @@ export function TopBar({
           <Icon name="help" />
         </a>
         <UserMenu user={user} current={account} placement="top" />
+      </div>
+    </header>
+  );
+}
+
+/**
+ * The top bar while a signed-in user sets up (the organization step, before any organization
+ * exists): the same bar as the app's, with home / `label` where the scope crumbs go, and docs and
+ * the account menu (account settings, appearance, sign out) on the right. No scope search: there
+ * is nothing to search yet.
+ */
+export function SetupBar({ user, label = "Set up" }: { user: Pick<User, "name" | "email">; label?: string }) {
+  return (
+    <header className="tb tb--bare tb--setup" aria-label="Top bar">
+      <Link href="/" className="tb-home" aria-label="APILens home">
+        <Logo variant="icon" />
+      </Link>
+      <nav className="tb-crumbs" aria-label="Scope">
+        <span className="tb-crumb tb-crumb--account">
+          <Slash />
+          <span className="tb-here">{label}</span>
+        </span>
+      </nav>
+      <div className="tb-right">
+        <a className="tb-icon" href={LINKS.docs} target="_blank" rel="noreferrer" aria-label="Documentation" data-tip="Docs">
+          <Icon name="help" />
+        </a>
+        <UserMenu user={user} placement="top" />
       </div>
     </header>
   );

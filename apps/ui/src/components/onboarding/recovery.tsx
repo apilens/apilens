@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import type { RecoveryView } from "@/lib/recovery";
+import { leaveFlow } from "@/lib/leave-flow";
 import {
   NETWORK_MESSAGE,
   RECOVERY_PATH,
@@ -17,19 +17,10 @@ import { ObIcon, type ObIconName, ObShell, describedBy } from "./ob";
 
 const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
 
-/** Every recovery screen shares one brand panel. */
-function RecoveryShell({ badge, title, lead, children, below }: { badge: ObIconName; title: string; lead: ReactNode; children?: ReactNode; below?: ReactNode }) {
+/** Every recovery screen: the shell, off the step track, with a way back to sign-in. */
+function RecoveryShell({ title, lead, children, below }: { title: string; lead: ReactNode; children?: ReactNode; below?: ReactNode }) {
   return (
     <ObShell
-      eyebrow="Lost device"
-      headline={["Locked out is", "temporary. Your", "account isn’t."]}
-      body="Recovery waits 24 hours before it turns two-factor off, so the real owner always has time to say no."
-      receipt={
-        <>
-          cooling-off · <b>24 h</b> · cancel any time
-        </>
-      }
-      badge={badge}
       title={title}
       lead={lead}
       below={
@@ -91,7 +82,6 @@ export function RecoveryRequest({ email: initial }: { email?: string }) {
   if (sent) {
     return (
       <RecoveryShell
-        badge="mail"
         title="Check your inbox"
         lead={
           <>
@@ -130,7 +120,6 @@ export function RecoveryRequest({ email: initial }: { email?: string }) {
 
   return (
     <RecoveryShell
-      badge="lock"
       title="Lost your device?"
       lead="Enter your account’s email. We’ll send instructions to turn off two-factor authentication after a 24-hour waiting period."
     >
@@ -184,31 +173,31 @@ function DeadLink({ view }: { view: DeadView }) {
   switch (view.kind) {
     case "confirmed":
       return (
-        <RecoveryShell badge="done" title="Recovery already completed" lead={<>This request (made {view.requestedAt}) already turned off two-factor authentication. Sign in, then set it up again.</>}>
+        <RecoveryShell title="Recovery already completed" lead={<>This request (made {view.requestedAt}) already turned off two-factor authentication. Sign in, then set it up again.</>}>
           <Actions primary={{ href: "/sign-in", label: "Sign in", icon: "next" }} />
         </RecoveryShell>
       );
     case "cancelled":
       return (
-        <RecoveryShell badge="lock" title="Recovery cancelled" lead={<>This request (made {view.requestedAt}) was cancelled or replaced by a newer one. Two-factor authentication is still on.</>}>
+        <RecoveryShell title="Recovery cancelled" lead={<>This request (made {view.requestedAt}) was cancelled or replaced by a newer one. Two-factor authentication is still on.</>}>
           <Actions primary={{ href: RECOVERY_PATH, label: "Start a new request", icon: "redo" }} />
         </RecoveryShell>
       );
     case "rate_limited":
       return (
-        <RecoveryShell badge="info" title="Slow down" lead={waitMessage(view.retryAfter)}>
+        <RecoveryShell title="Slow down" lead={waitMessage(view.retryAfter)}>
           <Actions primary={{ href: "", label: "Try again", icon: "redo" }} reload />
         </RecoveryShell>
       );
     case "error":
       return (
-        <RecoveryShell badge="info" title="We couldn’t load this request" lead="Something went wrong on our side. Your request is unchanged. Try again in a moment.">
+        <RecoveryShell title="We couldn’t load this request" lead="Something went wrong on our side. Your request is unchanged. Try again in a moment.">
           <Actions primary={{ href: "", label: "Try again", icon: "redo" }} reload />
         </RecoveryShell>
       );
     default:
       return (
-        <RecoveryShell badge="link" title="Link not valid" lead="This recovery link is unknown, was cancelled or was already used. Start a new request if you still can’t sign in.">
+        <RecoveryShell title="Link not valid" lead="This recovery link is unknown, was cancelled or was already used. Start a new request if you still can’t sign in.">
           <Actions primary={{ href: RECOVERY_PATH, label: "Start a new request", icon: "redo" }} />
         </RecoveryShell>
       );
@@ -268,7 +257,6 @@ export function RecoveryStatusPage({ view }: { view: RecoveryView }) {
 }
 
 function RecoveryLive({ view }: { view: LiveView }) {
-  const router = useRouter();
   const [target, setTarget] = useState(() => ({ seconds: view.kind === "pending" ? view.secondsLeft : 0 }));
   const left = useCountdown(target);
   const [busy, setBusy] = useState(false);
@@ -282,8 +270,7 @@ function RecoveryLive({ view }: { view: LiveView }) {
     setError(null);
     const res = await postRecovery("confirm", { token: view.token });
     if (res.kind === "ok") {
-      router.replace(res.next);
-      router.refresh();
+      leaveFlow(res.next);
       return;
     }
     setBusy(false);
@@ -300,7 +287,6 @@ function RecoveryLive({ view }: { view: LiveView }) {
 
   return (
     <RecoveryShell
-      badge={ready ? "lock" : "info"}
       title={ready ? "Recovery is ready" : "Recovery is pending"}
       lead={
         ready ? (
@@ -388,7 +374,6 @@ export function RecoveryCancelPage({ view }: { view: RecoveryView }) {
 
   return (
     <RecoveryShell
-      badge="lock"
       title="Cancel account recovery?"
       lead={
         <>
@@ -419,7 +404,7 @@ export function RecoveryCancelPage({ view }: { view: RecoveryView }) {
 
 function Cancelled() {
   return (
-    <RecoveryShell badge="done" title="Recovery cancelled" lead="Two-factor authentication stays on. Nothing about your account changed.">
+    <RecoveryShell title="Recovery cancelled" lead="Two-factor authentication stays on. Nothing about your account changed.">
       <Actions primary={{ href: "/sign-in", label: "Sign in", icon: "next" }} />
     </RecoveryShell>
   );

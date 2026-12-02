@@ -1,12 +1,9 @@
-// APILens brand kit logo as a lockup: the eagle and the wordmark are separate transparent
-// files (no tile), so the gap between them is set here instead of baked into one image.
-// Each is exported at several widths from the full-size kit artwork and chosen by srcSet,
-// so the browser never has to shrink one large file (that is what made edges look jagged).
-// Each file is drawn for one theme; both render and CSS shows the right one (app.css).
+// APILens logo as on apilens.ai: the eagle mark (a transparent image, exported at several widths
+// and chosen by srcSet, one file per theme; CSS shows the right one, app.css) beside the word
+// "APILens" set live in Space Grotesk Bold with tight tracking (`.brand-word`), not an image, so it
+// is crisp at any size and follows the theme's ink.
 
-const WORDMARK_RATIO = 1544 / 240;
 const EAGLE = [64, 96, 128, 192];
-const WORDMARK = [96, 144, 192, 288, 384];
 
 function Themed({ name, widths, w, h, alt = "" }: { name: string; widths: number[]; w: number; h: number; alt?: string }) {
   const set = (theme: string) => widths.map((x) => `/brand/${name}-${theme}-${x}.png ${x}w`).join(", ");
@@ -19,23 +16,27 @@ function Themed({ name, widths, w, h, alt = "" }: { name: string; widths: number
   );
 }
 
+/** The word, sized by its font size in px. */
+const Word = ({ size, label }: { size: number; label?: boolean }) => (
+  <span className="brand-word" style={{ fontSize: size }} {...(label ? { role: "img", "aria-label": "APILens" } : { "aria-hidden": true })}>
+    APILens
+  </span>
+);
+
 /**
- * - `wordmark`: the APILens text only (expanded sidebar). `height` is the text height.
- * - `icon`: the eagle only (collapsed rail).
- * - `lockup`: eagle + wordmark (auth screens). `height` is the eagle's height; the text is half of it.
+ * - `wordmark`: the word only (expanded sidebar). `height` is its font size.
+ * - `icon`: the eagle only (collapsed rail, top bar).
+ * - `lockup`: eagle + word (auth screens). `height` is the eagle's; the word is 0.64 of it (the
+ *   site's 28px mark to 18px text), 12px apart at that size.
  */
 export function Logo({ variant = "lockup", height }: { variant?: "wordmark" | "icon" | "lockup"; height?: number }) {
   if (variant === "icon") return <Themed name="eagle" widths={EAGLE} w={32} h={31} alt="APILens" />;
-  if (variant === "wordmark") {
-    const h = height ?? 18;
-    return <Themed name="wordmark" widths={WORDMARK} w={Math.round(h * WORDMARK_RATIO)} h={h} alt="APILens" />;
-  }
-  const eh = height ?? 30;
-  const wh = Math.round(eh / 2);
+  if (variant === "wordmark") return <Word size={height ?? 18} label />;
+  const eh = height ?? 28;
   return (
-    <span className="brand-lockup" role="img" aria-label="APILens" style={{ gap: Math.round(eh / 3) }}>
+    <span className="brand-lockup" role="img" aria-label="APILens" style={{ gap: Math.round(eh * 0.43) }}>
       <Themed name="eagle" widths={EAGLE} w={eh} h={Math.round(eh * 0.97)} />
-      <Themed name="wordmark" widths={WORDMARK} w={Math.round(wh * WORDMARK_RATIO)} h={wh} />
+      <Word size={Math.round(eh * 0.64)} />
     </span>
   );
 }
