@@ -118,7 +118,10 @@ func TestAIToolsAgents(t *testing.T) {
 	// A framework call still being linked shows on the overview, once per span.
 	held := pipeline.LlmPendingRow{LlmCallRow: call("t9", "planner", "r9", false), ParentSpanID: "p1", ReceivedAt: at}
 	moved := pipeline.LlmPendingRow{LlmCallRow: call("t8", "planner", "r8", false), ParentSpanID: "p1", ReceivedAt: at}
-	if err := ins.LlmPending(ctx, []pipeline.LlmPendingRow{held, held, moved}); err != nil {
+	// An exporter's retry of the same span, received the next day: one call.
+	retry := held
+	retry.ReceivedAt = at.Add(25 * time.Hour)
+	if err := ins.LlmPending(ctx, []pipeline.LlmPendingRow{held, retry, moved}); err != nil {
 		t.Fatal(err)
 	}
 	// The reconcile job marks a moved call with a newer version: it no longer counts.

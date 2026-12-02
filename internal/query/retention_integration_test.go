@@ -116,7 +116,7 @@ func TestRetention(t *testing.T) {
 		out := map[string]int{}
 		for _, s := range r.Signals {
 			out[s.Key] = s.PeriodDays
-			if s.Label == "" || s.Covers == "" || s.Configurable != (s.Key != "deploys" && s.Key != "instance_rollups_1m" && s.Key != "llm_calls_pending") {
+			if s.Label == "" || s.Covers == "" || s.Configurable != (s.Key != "deploys" && s.Key != "instance_rollups_1m" && s.Key != "llm_calls_pending" && s.Key != "llm_calls_dead") {
 				t.Errorf("signal %+v: want label, covers, configurable unless deploys", s)
 			}
 		}
@@ -126,7 +126,7 @@ func TestRetention(t *testing.T) {
 	// Defaults: the periods the schema was created with.
 	want := map[string]int{"requests": 90, "logs": 90, "spans": 90, "rollups_1m": 30, "rollups_1h": 400,
 		"resources": 30, "resources_1h": 400, "llm_calls": 90, "llm_rollups_1m": 30, "llm_rollups_1h": 400,
-		"llm_consumer_rollups_1h": 400, "llm_calls_pending": 7, "instance_rollups_1m": 30, "deploys": 400, "bodies": 90}
+		"llm_consumer_rollups_1h": 400, "llm_calls_pending": 9, "llm_calls_dead": 30, "instance_rollups_1m": 30, "deploys": 400, "bodies": 90}
 	if got := periods(); !maps.Equal(got, want) {
 		t.Fatalf("default retention = %v, want %v", got, want)
 	}

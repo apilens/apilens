@@ -9,14 +9,23 @@
 -- api_llm_calls is append-once, so its rollups never count a call twice.
 --
 -- Rows never leave by mutation. The table is a ReplacingMergeTree keyed by
--- the call's span: the job writes a newer version of a row (same
--- received_at, so the same partition) to count a failed attempt or, with
--- moved = 1, to mark it moved, dropped as a duplicate or dead-lettered, and
--- reads with FINAL. A late retry of the export (version 0) can never revive
--- a moved row. Moved rows go after a day; the 7-day TTL is a safety net (a
--- job down for a week). Both run on received_at, so a late span is not
--- dropped before the job has seen it. Its retention is fixed
--- (internal/retention: llm_calls_pending).
+-- the call's span and partitioned by the call's own day: the job writes a
+-- newer version of a row (same timestamp, so the same partition, as is an
+-- exporter's retry of the span) to count a failed attempt or, with
+-- moved = 1, to mark it moved or dropped, and reads with FINAL. A late
+-- retry of the export (version 0) can never revive a moved row.
+--
+-- Rows go only by whole partitions: the TTL is on the call's day, so a row
+-- and every version of it expire together (no row-level DELETE WHERE that
+-- could drop a mark and keep its original). Ingest refuses calls older than
+-- 7 days, the job moves (as 'none' if it must) any call older than 6 days
+-- and reads none older than 8, so nothing is dropped unprocessed unless the
+-- job is down for days; it meters what is left (internal/llmreconcile).
+-- Retention is fixed (internal/retention: llm_calls_pending).
+--
+-- api_llm_calls_dead keeps the calls the job proved it cannot store on
+-- their own (a poison row), with the error, for 30 days, instead of
+-- discarding them (internal/retention: llm_calls_dead).
 --
 -- root_endpoint on api_llm_calls is "METHOD /path" of the trace's root
 -- request when the call's own request is not the root (B7: service B's call
@@ -74,16 +83,33 @@ CREATE TABLE IF NOT EXISTS api_llm_calls_pending
     version                UInt64 DEFAULT 0
 )
 ENGINE = ReplacingMergeTree(version)
-PARTITION BY toDate(received_at)
+PARTITION BY toDate(timestamp)
 ORDER BY (project_id, trace_id, span_id)
-TTL toDateTime(received_at) + INTERVAL 7 DAY, toDateTime(received_at) + INTERVAL 1 DAY DELETE WHERE moved = 1;
+TTL toDate(timestamp) + INTERVAL 9 DAY
+SETTINGS ttl_only_drop_parts = 1;
+
+CREATE TABLE IF NOT EXISTS api_llm_calls_dead
+(
+    project_id   UUID,
+    app_id       UUID,
+    trace_id     String,
+    span_id      String,
+    timestamp    DateTime64(3, 'UTC'),
+    received_at  DateTime64(3, 'UTC'),
+    attempts     UInt8,
+    error        String,
+    call         String,
+    dead_at      DateTime64(3, 'UTC')
+)
+ENGINE = MergeTree
+PARTITION BY toDate(dead_at)
+ORDER BY (project_id, dead_at, trace_id, span_id)
+TTL toDateTime(dead_at) + INTERVAL 30 DAY
+SETTINGS ttl_only_drop_parts = 1;
 
 ALTER TABLE api_llm_calls ADD COLUMN IF NOT EXISTS root_endpoint String AFTER release;
 
--- The reconcile job looks stored calls up by provider response id (A16).
-ALTER TABLE api_llm_calls ADD INDEX IF NOT EXISTS idx_response_id response_id TYPE bloom_filter(0.01) GRANULARITY 4;
-
 -- +goose Down
-ALTER TABLE api_llm_calls DROP INDEX IF EXISTS idx_response_id;
 ALTER TABLE api_llm_calls DROP COLUMN IF EXISTS root_endpoint;
+DROP TABLE IF EXISTS api_llm_calls_dead;
 DROP TABLE IF EXISTS api_llm_calls_pending;

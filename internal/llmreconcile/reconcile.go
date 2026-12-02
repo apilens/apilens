@@ -6,50 +6,67 @@
 // calls it derives from them in api_llm_calls_pending. Every 60 s this job
 // reads the pending calls and links each one to the request it proves it
 // belongs to: the nearest request above it in the span tree, or a request
-// of the same app in its trace that was running when the call started. The
+// of the same app in its trace that was running when the call started. A
+// call made in another service is linked only through the span tree. The
 // call moves to api_llm_calls with that request's method, path and consumer
-// once the request has ended plus LinkGrace (so the SDK's own report of
-// the same call, flushed with the request, is stored first and the span is
-// dropped as its duplicate). A call with no proven request after 10
-// minutes moves as attribution 'none', with no consumer. root_endpoint
-// (B7) and a missing agent name come from the span tree only.
+// once the request has ended plus LinkGrace (so the SDK's own report of the
+// same call, flushed with the request, is stored first and the span is
+// dropped as its twin). A call with no proven request moves as attribution
+// 'none', with no consumer, Timeout after it ended (or after it arrived),
+// or up to OpenCap after it started while a span above it is still open.
+// root_endpoint (B7) and a missing agent name come from the span tree.
 //
-// Each call reaches api_llm_calls exactly once, so its rollups never count
-// it twice:
-//   - one runner: a Postgres advisory lock is held for the run, and the job
-//     kind is never retried, so runs never overlap;
-//   - a call already stored (the same trace and span, the same provider
-//     response id, or, against a call the SDK captured, the same model in
-//     the same trace within 50 ms) is dropped instead of copied (A16);
-//   - a moved call is marked in pending by a newer row version (the table
-//     is a ReplacingMergeTree read with FINAL), never by a mutation; a run
-//     that stored a call but not its mark drops it as a duplicate next time.
+// Each call reaches api_llm_calls exactly once:
+//   - one runner: a transaction-scoped Postgres advisory lock is held for the
+//     run (pg_try_advisory_xact_lock, so it also works behind PgBouncer in
+//     transaction mode), and the job kind is never retried;
+//   - every move, normal, timed out or aged, first reads the stored calls by
+//     the exact keys of the pending ones (trace and span; trace and response
+//     id) and, for a call the SDK captured without a shared id, the same
+//     model in the same trace within 50 ms, matched one to one (A16). A call
+//     stored by a run whose mark write failed is found that way and dropped;
+//   - a moved call is marked in pending by a newer row version (the table is
+//     a ReplacingMergeTree read with FINAL), never by a mutation.
 //
-// One tenant never stops the others: projects are processed one at a time,
-// a failure is counted on the project's rows and the run moves on; rows
-// that failed QuarantineAfter times move as 'none' without reads, and rows
-// that still cannot be written after DeadAfter attempts are dead-lettered
-// (marked, logged, counted). Reads are chunked and bounded per trace.
+// Transient failures never lose data. An error that is infrastructure (a
+// ClickHouse timeout, TOO_MANY_PARTS, a network or context error) ends the
+// run and counts nothing against the calls. Any other failure is bisected
+// down to single calls; a call that fails on its own, in a run where other
+// writes succeeded, counts one attempt. After PoisonAfter attempts it is
+// moved unattributed without its trace, or, if even that fails, kept in
+// api_llm_calls_dead with the error (logged and metered): the only path that
+// takes a call out of api_llm_calls.
 //
-// Throughput: pages of PageRows calls, read in sort-key order, until every
-// pending call was seen or RunBudget is spent (the rest waits a minute).
-// Each page costs a handful of reads per 500 traces; at a few hundred ms a
-// page that is roughly 10k calls per second, far above what the SDKs'
-// framework spans produce per install.
+// Fairness: projects with pending calls are served round-robin, ProjectPages
+// pages each per run, each resuming from its own cursor, until RunBudget;
+// no page starts with less than PageReserve left. Calls older than AgeOut
+// are moved (as 'none' if unlinked) before the pending TTL, and calls still
+// pending after a day are metered.
+//
+// Throughput: a page of PageRows calls costs a few reads per 500 traces;
+// at a few hundred ms per page that is roughly 10k calls per second.
 package llmreconcile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"slices"
+	"sync"
+	"syscall"
 	"time"
+
+	sqldriver "database/sql/driver"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
 
 	"github.com/apilens/apilens/internal/pipeline"
@@ -58,36 +75,60 @@ import (
 const (
 	// Interval is how often the job runs.
 	Interval = time.Minute
-	// Timeout is how long a call waits for a proven request before it is
-	// stored unattributed.
+	// Timeout is how long after a call ended (or arrived, if later) it waits
+	// for a proven request before it is stored unattributed.
 	Timeout = 10 * time.Minute
+	// OpenCap is how long after its start a call waits while a span above it
+	// has not been exported yet (a long or streaming request still running).
+	OpenCap = time.Hour
 	// Grace lets a call the SDK also reported land first.
 	Grace = 30 * time.Second
 	// LinkGrace is how long after its request ended a linked call is held,
 	// so the SDK's report of the same call (sent with the request) is stored
-	// first and the span is dropped as its duplicate.
+	// first and the span is dropped as its twin.
 	LinkGrace = time.Minute
 	// SameCallWindow is how close the SDK's report and a span of one call
 	// without a shared response id start (spec D7's fallback key).
 	SameCallWindow = 50 * time.Millisecond
-	// QuarantineAfter is how many failed attempts move a call as 'none'
-	// without reading its trace; DeadAfter how many dead-letter it.
-	QuarantineAfter = 3
-	DeadAfter       = 6
-	// PageRows pending calls are read at once; RunBudget bounds a run.
-	PageRows  = 5000
-	RunBudget = 45 * time.Second
+	// PoisonAfter is how many runs a call must fail on its own before it is
+	// moved without its trace, or dead-lettered.
+	PoisonAfter = 3
+	// AgeOut is the call age at which it moves whatever happens; ReadAge the
+	// oldest call read (the pending TTL drops a call's day at 9 days).
+	AgeOut  = 6 * 24 * time.Hour
+	ReadAge = 8 * 24 * time.Hour
+	// StaleAfter is how long a call may stay pending before it is metered.
+	StaleAfter = 24 * time.Hour
 
-	traceChunk     = 500  // trace or response ids per IN list
-	spanChunk      = 100  // traces per span read
-	spansPerTrace  = 2000 // spans read per trace
-	reqsPerTrace   = 50   // requests read per trace
-	storedPerTrace = 1000 // stored calls read per trace
-	traceWindow    = 6 * time.Hour
-	maxTreeDepth   = 256
+	keyChunk    = 500 // keys or trace ids per IN list
+	spanChunk   = 100 // traces per span read
+	traceWindow = 6 * time.Hour
+	treeDepth   = 256
 	// lockKey is the Postgres advisory lock of the job ("llmr").
 	lockKey = int64(0x6c6c6d72)
 )
+
+// Options tune a Reconciler; tests shrink them.
+type Options struct {
+	PageRows      int           // pending calls read per page
+	ProjectPages  int           // pages per project per run
+	MaxPages      int           // pages per run (0: no limit but time)
+	RunBudget     time.Duration // a run starts no page after this
+	PageReserve   time.Duration // nor with less than this left
+	QueryTimeout  time.Duration // per read
+	SpansPerTrace int           // spans read per trace
+	ReqsPerTrace  int           // requests read per trace
+	StoredPerKey  int           // SDK calls read per trace for the time fallback
+	// Projects, when set, limits the job to these projects (tests sharing
+	// one ClickHouse).
+	Projects []uuid.UUID
+}
+
+// DefaultOptions are the production limits.
+func DefaultOptions() Options {
+	return Options{PageRows: 5000, ProjectPages: 4, RunBudget: 40 * time.Second, PageReserve: 10 * time.Second,
+		QueryTimeout: 20 * time.Second, SpansPerTrace: 2000, ReqsPerTrace: 50, StoredPerKey: 2000}
+}
 
 // Args is the periodic reconcile job.
 type Args struct{}
@@ -101,22 +142,43 @@ func (Args) InsertOpts() river.InsertOpts { return river.InsertOpts{MaxAttempts:
 
 // Result counts what one run did.
 type Result struct {
-	Linked      int  // moved with a request
-	Unlinked    int  // moved as attribution 'none' (timed out or quarantined)
-	Duplicates  int  // dropped: already stored
-	Waiting     int  // left for a later run
-	Failed      int  // a read or write failed this run; counted on the rows
-	DeadLetters int  // given up on after DeadAfter attempts
-	Skipped     bool // another run holds the lock
+	Linked      int   // moved with a request
+	Unlinked    int   // moved as attribution 'none'
+	Aged        int   // of those, moved because they reached AgeOut
+	Duplicates  int   // dropped: already stored
+	Waiting     int   // left for a later run
+	Suspects    int   // calls that failed on their own this run
+	Attempts    int   // attempts counted against them
+	DeadLetters int   // kept in api_llm_calls_dead
+	Stale       int   // calls pending longer than StaleAfter
+	Skipped     bool  // another run holds the lock
+	Infra       error // the infrastructure failure that ended the run, if any
 }
 
-func (r *Result) add(o Result) {
-	r.Linked += o.Linked
-	r.Unlinked += o.Unlinked
-	r.Duplicates += o.Duplicates
-	r.Waiting += o.Waiting
-	r.Failed += o.Failed
-	r.DeadLetters += o.DeadLetters
+// Metrics are the job's Prometheus series.
+type Metrics struct {
+	moved  *prometheus.CounterVec
+	infra  prometheus.Counter
+	poison *prometheus.CounterVec
+	stale  prometheus.Gauge
+}
+
+// NewMetrics registers the job's series on reg (nil: unregistered).
+func NewMetrics(reg prometheus.Registerer) *Metrics {
+	m := &Metrics{
+		moved: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "apilens_llm_reconcile_calls_total",
+			Help: "Framework-span LLM calls the reconcile job handled, by outcome (linked, unlinked, aged, duplicate)."}, []string{"outcome"}),
+		infra: prometheus.NewCounter(prometheus.CounterOpts{Name: "apilens_llm_reconcile_infra_failures_total",
+			Help: "Reconcile runs ended early by an infrastructure failure; no call is counted against for them."}),
+		poison: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "apilens_llm_reconcile_poison_total",
+			Help: "Calls that failed on their own: attempt counted, moved without their trace, or dead-lettered."}, []string{"outcome"}),
+		stale: prometheus.NewGauge(prometheus.GaugeOpts{Name: "apilens_llm_reconcile_stale_calls",
+			Help: "Framework-span LLM calls pending for more than a day at the last run."}),
+	}
+	if reg != nil {
+		reg.MustRegister(m.moved, m.infra, m.poison, m.stale)
+	}
+	return m
 }
 
 // pendingRow is a pending call with its reconcile state.
@@ -126,21 +188,40 @@ type pendingRow struct {
 	version  uint64
 }
 
+func (p pendingRow) key() string { return p.TraceID + "/" + p.SpanID }
+
+// cursor is where a project's next page starts.
+type cursor struct{ trace, span string }
+
 // Reconciler moves pending calls.
 type Reconciler struct {
-	ch     driver.Conn
-	pool   *pgxpool.Pool // nil: no lock (tests)
-	logger *slog.Logger
-	now    func() time.Time
-	// Seams for tests: the trace reads and the call writes of a project.
-	load   func(ctx context.Context, project uuid.UUID, calls []pendingRow) (map[string]*trace, *storedCalls, error)
+	ch      driver.Conn
+	pool    *pgxpool.Pool // nil: no lock (tests)
+	logger  *slog.Logger
+	metrics *Metrics
+	opts    Options
+	now     func() time.Time
+
+	mu      sync.Mutex
+	rr      int                  // next project to serve, round-robin
+	cursors map[uuid.UUID]cursor // where each project's next page starts
+
+	// Seams for tests: the trace reads, the stored-call reads and the call
+	// writes of a set of calls, and the dead-letter write.
+	load   func(ctx context.Context, project uuid.UUID, calls []pendingRow) (map[string]*trace, error)
+	stored func(ctx context.Context, project uuid.UUID, calls []pendingRow) (*storedCalls, error)
 	insert func(ctx context.Context, project uuid.UUID, rows []pipeline.LlmCallRow) error
+	dead   func(ctx context.Context, rows []deadRow) error
 }
 
 // New returns a Reconciler over conn, locking through pool.
-func New(conn driver.Conn, pool *pgxpool.Pool, logger *slog.Logger) *Reconciler {
-	r := &Reconciler{ch: conn, pool: pool, logger: logger, now: time.Now}
-	r.load = r.loadTraces
+func New(conn driver.Conn, pool *pgxpool.Pool, logger *slog.Logger, metrics *Metrics) *Reconciler {
+	if metrics == nil {
+		metrics = NewMetrics(nil)
+	}
+	r := &Reconciler{ch: conn, pool: pool, logger: logger, metrics: metrics, opts: DefaultOptions(), now: time.Now,
+		cursors: map[uuid.UUID]cursor{}}
+	r.load, r.stored, r.dead = r.loadTraces, r.loadStored, r.writeDead
 	ins := pipeline.ClickHouseInserters(conn).LlmCalls
 	r.insert = func(ctx context.Context, _ uuid.UUID, rows []pipeline.LlmCallRow) error {
 		return insertByDay(ctx, ins, rows)
@@ -154,7 +235,15 @@ func (r *Reconciler) WithClock(now func() time.Time) *Reconciler {
 	return r
 }
 
-// insertByDay writes rows one day (partition of api_llm_calls) at a time.
+// WithOptions sets the limits (tests).
+func (r *Reconciler) WithOptions(o Options) *Reconciler {
+	r.opts = o
+	return r
+}
+
+// insertByDay writes rows one day (partition of api_llm_calls) at a time. A
+// failure after some days were written leaves them stored; the retry finds
+// them by their exact keys and drops them.
 func insertByDay(ctx context.Context, ins pipeline.Inserter[pipeline.LlmCallRow], rows []pipeline.LlmCallRow) error {
 	byDay := map[string][]pipeline.LlmCallRow{}
 	var days []string
@@ -173,51 +262,189 @@ func insertByDay(ctx context.Context, ins pipeline.Inserter[pipeline.LlmCallRow]
 	return nil
 }
 
+// infraCodes are ClickHouse error codes of the server or the network, not
+// of the data: they say nothing about the calls being written.
+var infraCodes = map[int32]bool{
+	3: true, 32: true, 159: true, 160: true, 164: true, 202: true, 209: true, 210: true, 236: true, 241: true,
+	242: true, 252: true, 319: true, 394: true, 425: true, 439: true, 999: true,
+}
+
+// isInfra reports whether err is a failure of the infrastructure rather
+// than of the calls.
+func isInfra(err error) bool {
+	var ex *clickhouse.Exception
+	var nerr net.Error
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded),
+		errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed),
+		errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE),
+		errors.Is(err, clickhouse.ErrAcquireConnTimeout), errors.Is(err, sqldriver.ErrBadConn):
+		return true
+	case errors.As(err, &ex):
+		return infraCodes[ex.Code]
+	case errors.As(err, &nerr):
+		return true
+	}
+	return false
+}
+
+// run is the state of one Run.
+type run struct {
+	r        *Reconciler
+	ctx      context.Context
+	now      time.Time
+	deadline time.Time
+	res      Result
+	marks    []mark
+	suspects []suspect
+	wrote    bool // some insert succeeded: the store is up
+	pages    int
+}
+
+type suspect struct {
+	row pendingRow
+	err error
+}
+
 // Run reconciles the calls pending now. It returns Skipped when another
-// run holds the lock.
+// run holds the lock, and Infra when an infrastructure failure ended it.
 func (r *Reconciler) Run(ctx context.Context) (Result, error) {
-	var res Result
 	if r.pool != nil {
-		conn, err := r.pool.Acquire(ctx)
+		tx, err := r.pool.Begin(ctx)
 		if err != nil {
-			return res, fmt.Errorf("llm reconcile lock: %w", err)
+			return Result{}, fmt.Errorf("llm reconcile lock: %w", err)
 		}
-		defer conn.Release()
+		// Ending the transaction releases the lock, whatever happens to ctx.
+		defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 		var ok bool
-		if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&ok); err != nil {
-			return res, fmt.Errorf("llm reconcile lock: %w", err)
+		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, lockKey).Scan(&ok); err != nil {
+			return Result{}, fmt.Errorf("llm reconcile lock: %w", err)
 		}
 		if !ok {
-			res.Skipped = true
-			return res, nil
+			return Result{Skipped: true}, nil
 		}
-		defer func() {
-			_, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey)
-		}()
 	}
 	now := r.now().UTC()
-	deadline := time.Now().Add(RunBudget)
-	ready := now.Add(-Grace).UnixMilli()
-	var cur struct {
-		project        uuid.UUID
-		trace, spanKey string
+	ru := &run{r: r, now: now, deadline: time.Now().Add(r.opts.RunBudget)}
+	var cancel context.CancelFunc
+	ru.ctx, cancel = context.WithDeadline(ctx, ru.deadline.Add(r.opts.PageReserve))
+	defer cancel()
+
+	projects, err := r.projects(ru)
+	if err != nil {
+		r.metrics.infra.Inc()
+		ru.res.Infra = err
+		return ru.res, nil
 	}
-	for time.Now().Before(deadline) {
-		page, err := r.readPending(ctx, ready, cur.project, cur.trace, cur.spanKey)
+	r.mu.Lock()
+	start := r.rr
+	r.mu.Unlock()
+	served := 0
+	for i := range projects {
+		if ru.res.Infra != nil || !ru.pageAllowed() {
+			break
+		}
+		p := projects[(start+i)%len(projects)]
+		ru.serveProject(p)
+		served++
+	}
+	r.mu.Lock()
+	if len(projects) > 0 {
+		r.rr = (start + served) % len(projects)
+	}
+	r.mu.Unlock()
+	ru.settleSuspects()
+	ru.writeMarks()
+	if ru.res.Infra != nil {
+		r.metrics.infra.Inc()
+		r.logger.WarnContext(ctx, "llm reconcile: infrastructure failure, run ended; no call counted against", "error", ru.res.Infra)
+	}
+	return ru.res, nil
+}
+
+// pageAllowed reports whether another page may start.
+func (ru *run) pageAllowed() bool {
+	if ru.r.opts.MaxPages > 0 && ru.pages >= ru.r.opts.MaxPages {
+		return false
+	}
+	return time.Until(ru.deadline) > 0 && ru.ctx.Err() == nil
+}
+
+func (ru *run) query() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ru.ctx, ru.r.opts.QueryTimeout)
+}
+
+// projects lists the projects with pending calls, in id order, and meters
+// the calls pending for more than StaleAfter.
+func (r *Reconciler) projects(ru *run) ([]uuid.UUID, error) {
+	qctx, cancel := ru.query()
+	defer cancel()
+	rows, err := r.ch.Query(qctx, `SELECT project_id, countIf(received_at < fromUnixTimestamp64Milli(?, 'UTC'))
+		FROM api_llm_calls_pending FINAL WHERE moved = 0 AND timestamp >= fromUnixTimestamp64Milli(?, 'UTC')
+		GROUP BY project_id ORDER BY project_id`, ru.now.Add(-StaleAfter).UnixMilli(), ru.now.Add(-ReadAge).UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("list pending projects: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []uuid.UUID
+	stale := uint64(0)
+	for rows.Next() {
+		var p uuid.UUID
+		var n uint64
+		if err := rows.Scan(&p, &n); err != nil {
+			return nil, err
+		}
+		if len(r.opts.Projects) > 0 && !slices.Contains(r.opts.Projects, p) {
+			continue
+		}
+		out = append(out, p)
+		stale += n
+	}
+	ru.res.Stale = int(stale) // #nosec G115 -- a count of rows
+	r.metrics.stale.Set(float64(stale))
+	if stale > 0 {
+		r.logger.WarnContext(ru.ctx, "llm reconcile: calls pending for more than a day", "calls", stale)
+	}
+	return out, rows.Err()
+}
+
+// serveProject processes up to ProjectPages pages of one project from its
+// cursor; at the end of its calls the cursor goes back to the start.
+func (ru *run) serveProject(project uuid.UUID) {
+	r := ru.r
+	for range r.opts.ProjectPages {
+		if ru.res.Infra != nil || !ru.pageAllowed() {
+			return
+		}
+		r.mu.Lock()
+		cur := r.cursors[project]
+		r.mu.Unlock()
+		page, err := r.readPending(ru, project, cur)
 		if err != nil {
-			return res, err
+			ru.res.Infra = err
+			return
 		}
-		if len(page) == 0 {
-			break
+		ru.pages++
+		if len(page) > 0 {
+			ru.process(page)
 		}
-		last := page[len(page)-1]
-		cur.project, cur.trace, cur.spanKey = last.ProjectID, last.TraceID, last.SpanID
-		res.add(r.reconcilePage(ctx, page, now))
-		if len(page) < PageRows {
-			break
+		if ru.res.Infra != nil {
+			return // retry this page next run
+		}
+		r.mu.Lock()
+		if len(page) < r.opts.PageRows {
+			delete(r.cursors, project)
+		} else {
+			last := page[len(page)-1]
+			r.cursors[project] = cursor{trace: last.TraceID, span: last.SpanID}
+		}
+		r.mu.Unlock()
+		if len(page) < r.opts.PageRows {
+			return
 		}
 	}
-	return res, nil
 }
 
 const pendingColumns = `project_id, app_id, environment, timestamp, trace_id, span_id, parent_span_id, response_id, provider,
@@ -227,12 +454,18 @@ const pendingColumns = `project_id, app_id, environment, timestamp, trace_id, sp
 	usage_estimated, duration_ms, ttft_ms, agent_name, conversation_id, tool_calls, capture_layer, sdk_name, release,
 	received_at`
 
-// readPending reads the next page of pending calls after the cursor, in
-// the table's sort order (no offsets: a page never skips or repeats rows).
-func (r *Reconciler) readPending(ctx context.Context, readyMs int64, project uuid.UUID, traceID, spanID string) ([]pendingRow, error) {
-	rows, err := r.ch.Query(ctx, `SELECT `+pendingColumns+`, attempts, version FROM api_llm_calls_pending FINAL
-		WHERE moved = 0 AND received_at <= fromUnixTimestamp64Milli(?, 'UTC') AND (project_id, trace_id, span_id) > (toUUID(?), ?, ?)
-		ORDER BY project_id, trace_id, span_id LIMIT ?`, readyMs, project.String(), traceID, spanID, PageRows)
+// pendingPageQuery reads one project's next page in sort-key order. The
+// cursor is spelled out so the primary key prunes (EXPLAIN in the tests).
+const pendingPageQuery = `SELECT ` + pendingColumns + `, attempts, version FROM api_llm_calls_pending FINAL
+	WHERE project_id = toUUID(?) AND (trace_id > ? OR (trace_id = ? AND span_id > ?))
+	AND moved = 0 AND received_at <= fromUnixTimestamp64Milli(?, 'UTC') AND timestamp >= fromUnixTimestamp64Milli(?, 'UTC')
+	ORDER BY trace_id, span_id LIMIT ?`
+
+func (r *Reconciler) readPending(ru *run, project uuid.UUID, cur cursor) ([]pendingRow, error) {
+	qctx, cancel := ru.query()
+	defer cancel()
+	rows, err := r.ch.Query(qctx, pendingPageQuery, project.String(), cur.trace, cur.trace, cur.span,
+		ru.now.Add(-Grace).UnixMilli(), ru.now.Add(-ReadAge).UnixMilli(), r.opts.PageRows)
 	if err != nil {
 		return nil, fmt.Errorf("read pending llm calls: %w", err)
 	}
@@ -259,32 +492,221 @@ func (r *Reconciler) readPending(ctx context.Context, readyMs int64, project uui
 	return out, rows.Err()
 }
 
-// reconcilePage processes a page one project at a time; a project's
-// failure is counted on its rows and never stops the others.
-func (r *Reconciler) reconcilePage(ctx context.Context, page []pendingRow, now time.Time) Result {
-	var res Result
-	var marks []mark
-	for start := 0; start < len(page); {
-		end := start
-		for end < len(page) && page[end].ProjectID == page[start].ProjectID {
-			end++
+// process moves what it can of calls (one project's), bisecting on a
+// failure that is not infrastructure until single calls are isolated.
+func (ru *run) process(calls []pendingRow) {
+	// Calls that already failed PoisonAfter times are settled on their own.
+	var fresh, poisoned []pendingRow
+	for _, c := range calls {
+		if c.attempts >= PoisonAfter-1 {
+			poisoned = append(poisoned, c)
+		} else {
+			fresh = append(fresh, c)
 		}
-		calls := page[start:end]
-		pr, pm, err := r.reconcileProject(ctx, calls, now)
-		if err != nil {
-			r.logger.WarnContext(ctx, "llm reconcile: project failed, counted on its calls",
-				"project", calls[0].ProjectID, "calls", len(calls), "error", err)
-			pr, pm = r.failed(calls, now)
+	}
+	ru.bisect(fresh, false)
+	for _, c := range poisoned {
+		if ru.res.Infra != nil {
+			return
 		}
-		res.add(pr)
-		marks = append(marks, pm...)
-		start = end
+		ru.bisect([]pendingRow{c}, false)
 	}
-	if err := r.writeMarks(ctx, marks); err != nil {
-		// The moves stand; the next run finds them stored and marks them then.
-		r.logger.WarnContext(ctx, "llm reconcile: marking pending calls failed", "calls", len(marks), "error", err)
+}
+
+func (ru *run) bisect(calls []pendingRow, quarantine bool) {
+	if len(calls) == 0 || ru.res.Infra != nil {
+		return
 	}
-	return res
+	if ru.ctx.Err() != nil {
+		ru.res.Infra = ru.ctx.Err()
+		return
+	}
+	res, marks, err := ru.tryMove(calls, quarantine)
+	if err == nil {
+		ru.add(res)
+		ru.marks = append(ru.marks, marks...)
+		return
+	}
+	if isInfra(err) {
+		ru.res.Infra = err
+		return
+	}
+	if len(calls) == 1 {
+		ru.suspects = append(ru.suspects, suspect{row: calls[0], err: err})
+		return
+	}
+	mid := len(calls) / 2
+	ru.bisect(calls[:mid], quarantine)
+	ru.bisect(calls[mid:], quarantine)
+}
+
+func (ru *run) add(o Result) {
+	ru.res.Linked += o.Linked
+	ru.res.Unlinked += o.Unlinked
+	ru.res.Aged += o.Aged
+	ru.res.Duplicates += o.Duplicates
+	ru.res.Waiting += o.Waiting
+	m := ru.r.metrics.moved
+	m.WithLabelValues("linked").Add(float64(o.Linked))
+	m.WithLabelValues("unlinked").Add(float64(o.Unlinked))
+	m.WithLabelValues("aged").Add(float64(o.Aged))
+	m.WithLabelValues("duplicate").Add(float64(o.Duplicates))
+}
+
+// settleSuspects counts an attempt against each call that failed on its
+// own, but only when the store took other writes this run (otherwise the
+// failure is the store's, not the call's). A call at PoisonAfter attempts
+// is moved unattributed without its trace; if that fails too it goes to
+// api_llm_calls_dead with its error.
+func (ru *run) settleSuspects() {
+	ru.res.Suspects = len(ru.suspects)
+	if len(ru.suspects) == 0 || ru.res.Infra != nil || !ru.wrote {
+		return
+	}
+	var dead []deadRow
+	for _, s := range ru.suspects {
+		n := s.row.attempts + 1
+		ru.res.Attempts++
+		ru.r.metrics.poison.WithLabelValues("attempt").Inc()
+		if n < PoisonAfter {
+			ru.marks = append(ru.marks, mark{row: s.row, attempts: n})
+			continue
+		}
+		// Last chance: alone and without its trace, through the same dedupe.
+		if ru.ctx.Err() == nil {
+			res, marks, err := ru.tryMove([]pendingRow{s.row}, true)
+			if err == nil {
+				ru.add(res)
+				ru.marks = append(ru.marks, marks...)
+				ru.r.metrics.poison.WithLabelValues("moved_unattributed").Inc()
+				continue
+			}
+			if isInfra(err) {
+				ru.marks = append(ru.marks, mark{row: s.row, attempts: n})
+				continue
+			}
+			s.err = err
+		}
+		dead = append(dead, deadRow{row: s.row, attempts: n, err: s.err.Error()})
+	}
+	if len(dead) == 0 {
+		return
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ru.ctx), ru.r.opts.QueryTimeout)
+	defer cancel()
+	if err := ru.r.dead(wctx, dead); err != nil {
+		// Kept pending at PoisonAfter attempts: the next run tries again.
+		ru.r.logger.Error("llm reconcile: dead-letter write failed, calls stay pending", "calls", len(dead), "error", err)
+		for _, d := range dead {
+			ru.marks = append(ru.marks, mark{row: d.row, attempts: d.attempts})
+		}
+		return
+	}
+	for _, d := range dead {
+		ru.res.DeadLetters++
+		ru.r.metrics.poison.WithLabelValues("dead_letter").Inc()
+		ru.r.logger.Error("llm reconcile: call kept in api_llm_calls_dead", "project", d.row.ProjectID,
+			"trace_id", d.row.TraceID, "span_id", d.row.SpanID, "attempts", d.attempts, "error", d.err)
+		ru.marks = append(ru.marks, mark{row: d.row, attempts: d.attempts, moved: true})
+	}
+}
+
+// tryMove decides calls and inserts their moves. quarantine moves them
+// unattributed without reading their traces (still through the dedupe).
+func (ru *run) tryMove(calls []pendingRow, quarantine bool) (Result, []mark, error) {
+	var (
+		res   Result
+		marks []mark
+		move  []pipeline.LlmCallRow
+	)
+	project := calls[0].ProjectID
+	qctx, cancel := ru.query()
+	defer cancel()
+	have, err := ru.r.stored(qctx, project, calls)
+	if err != nil {
+		return Result{}, nil, err
+	}
+	var traces map[string]*trace
+	if !quarantine {
+		if traces, err = ru.r.load(qctx, project, calls); err != nil {
+			return Result{}, nil, err
+		}
+	}
+	// Reports with a provider response id first: of two reports of one call,
+	// the one that names the response is kept.
+	ordered := slices.Clone(calls)
+	slices.SortStableFunc(ordered, func(a, b pendingRow) int {
+		if (a.ResponseID == "") != (b.ResponseID == "") {
+			if a.ResponseID != "" {
+				return -1
+			}
+			return 1
+		}
+		return a.Timestamp.Compare(b.Timestamp)
+	})
+	for _, c := range ordered {
+		if have.contains(c.LlmPendingRow) {
+			res.Duplicates++
+			marks = append(marks, mark{row: c, attempts: c.attempts, moved: true})
+			continue
+		}
+		var (
+			row    pipeline.LlmCallRow
+			linked bool
+		)
+		aged := ru.now.Sub(c.Timestamp) >= AgeOut
+		if quarantine {
+			row = c.LlmCallRow
+			row.Attribution = "none"
+		} else {
+			var req request
+			var open bool
+			row, req, linked, open = link(c.LlmPendingRow, traces[c.TraceID])
+			if !aged && !ready(c, req, linked, open, ru.now) {
+				res.Waiting++
+				continue
+			}
+		}
+		if linked {
+			res.Linked++
+		} else {
+			res.Unlinked++
+		}
+		if aged {
+			res.Aged++
+		}
+		move = append(move, row)
+		marks = append(marks, mark{row: c, attempts: c.attempts, moved: true})
+		have.add(stored{traceID: c.TraceID, spanID: c.SpanID, responseID: c.ResponseID, requestModel: c.RequestModel,
+			responseModel: c.ResponseModel, layer: c.CaptureLayer, at: c.Timestamp})
+	}
+	if len(move) > 0 {
+		if err := ru.r.insert(qctx, project, move); err != nil {
+			return Result{}, nil, fmt.Errorf("insert reconciled llm calls: %w", err)
+		}
+		ru.wrote = true
+	}
+	return res, marks, nil
+}
+
+// ready reports whether a call may move now: a linked call a minute after
+// its request ended; an unlinked one Timeout after it ended or arrived
+// (whichever is later), or, while a span above it is still open, up to
+// OpenCap after it started.
+func ready(c pendingRow, req request, linked, open bool, now time.Time) bool {
+	if linked {
+		return !now.Before(req.end().Add(LinkGrace))
+	}
+	ended := c.Timestamp.Add(time.Duration(c.DurationMs * float64(time.Millisecond)))
+	done := c.ReceivedAt
+	if ended.After(done) {
+		done = ended
+	}
+	deadline := done.Add(Timeout)
+	if open && c.Timestamp.Add(OpenCap).After(deadline) {
+		deadline = c.Timestamp.Add(OpenCap)
+	}
+	return !now.Before(deadline)
 }
 
 // mark is a new version of a pending row: an attempt counted, or moved.
@@ -294,141 +716,79 @@ type mark struct {
 	moved    bool
 }
 
-// failed counts a failed attempt on each call, dead-lettering those that
-// reached DeadAfter.
-func (r *Reconciler) failed(calls []pendingRow, now time.Time) (Result, []mark) {
-	var res Result
-	marks := make([]mark, 0, len(calls))
-	for _, c := range calls {
-		res.Failed++
-		n := c.attempts + 1
-		if n >= DeadAfter {
-			res.DeadLetters++
-			r.logger.Error("llm reconcile: call dead-lettered after repeated failures",
-				"project", c.ProjectID, "trace_id", c.TraceID, "span_id", c.SpanID, "attempts", n)
-			marks = append(marks, mark{row: c, attempts: n, moved: true})
-			continue
-		}
-		marks = append(marks, mark{row: c, attempts: n})
-	}
-	return res, marks
-}
-
-// reconcileProject decides and moves one project's calls of the page.
-func (r *Reconciler) reconcileProject(ctx context.Context, calls []pendingRow, now time.Time) (Result, []mark, error) {
-	var (
-		res   Result
-		marks []mark
-		move  []pipeline.LlmCallRow
-		fresh []pendingRow
-	)
-	// Calls that kept failing move unattributed without reading their trace.
-	for _, c := range calls {
-		if c.attempts >= QuarantineAfter {
-			row := c.LlmCallRow
-			row.Attribution = "none"
-			move = append(move, row)
-			marks = append(marks, mark{row: c, attempts: c.attempts, moved: true})
-			res.Unlinked++
-			continue
-		}
-		fresh = append(fresh, c)
-	}
-	if len(fresh) > 0 {
-		traces, have, err := r.load(ctx, calls[0].ProjectID, fresh)
-		if err != nil {
-			return Result{}, nil, err
-		}
-		// Reports with a provider response id first: of two reports of one
-		// call, the one that names the response is kept.
-		slices.SortStableFunc(fresh, func(a, b pendingRow) int {
-			if (a.ResponseID == "") != (b.ResponseID == "") {
-				if a.ResponseID != "" {
-					return -1
-				}
-				return 1
-			}
-			return a.Timestamp.Compare(b.Timestamp)
-		})
-		for _, c := range fresh {
-			if have.contains(c.LlmPendingRow) {
-				res.Duplicates++
-				marks = append(marks, mark{row: c, attempts: c.attempts, moved: true})
-				continue
-			}
-			row, req, linked := link(c.LlmPendingRow, traces[c.TraceID])
-			timedOut := now.Sub(c.ReceivedAt) >= Timeout
-			switch {
-			case linked && now.Before(req.end().Add(LinkGrace)) && !timedOut:
-				res.Waiting++ // the SDK's report of it may still be on its way
-				continue
-			case !linked && !timedOut:
-				res.Waiting++
-				continue
-			case linked:
-				res.Linked++
-			default:
-				res.Unlinked++
-			}
-			move = append(move, row)
-			marks = append(marks, mark{row: c, attempts: c.attempts, moved: true})
-			have.add(stored{traceID: c.TraceID, spanID: c.SpanID, responseID: c.ResponseID, requestModel: c.RequestModel,
-				responseModel: c.ResponseModel, layer: c.CaptureLayer, at: c.Timestamp})
-		}
-	}
-	if len(move) > 0 {
-		if err := r.insert(ctx, calls[0].ProjectID, move); err != nil {
-			return Result{}, nil, fmt.Errorf("insert reconciled llm calls: %w", err)
-		}
-	}
-	return res, marks, nil
-}
-
 const markColumns = pendingColumns + `, attempts, moved, version`
 
-// writeMarks writes the new versions of the rows, one day (partition) at a
-// time. A version is the run's clock in ms, above the row's last one.
-func (r *Reconciler) writeMarks(ctx context.Context, marks []mark) error {
-	if len(marks) == 0 {
-		return nil
+// writeMarks writes the run's marks, one day (partition) at a time, with
+// their own deadline so a cancelled run still records its progress. A lost
+// mark is harmless: the next run finds the call stored and marks it then.
+func (ru *run) writeMarks() {
+	if len(ru.marks) == 0 {
+		return
 	}
-	version := uint64(r.now().UnixMilli()) // #nosec G115 -- a clock after 1970
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ru.ctx), ru.r.opts.QueryTimeout)
+	defer cancel()
+	version := uint64(ru.r.now().UnixMilli()) // #nosec G115 -- a clock after 1970
 	byDay := map[string][]mark{}
 	var days []string
-	for _, m := range marks {
-		d := m.row.ReceivedAt.Format(time.DateOnly)
+	for _, m := range ru.marks {
+		d := m.row.Timestamp.Format(time.DateOnly)
 		if _, ok := byDay[d]; !ok {
 			days = append(days, d)
 		}
 		byDay[d] = append(byDay[d], m)
 	}
-	var errs []error
 	for _, d := range days {
-		batch, err := r.ch.PrepareBatch(ctx, `INSERT INTO api_llm_calls_pending (`+markColumns+`)`)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		for _, m := range byDay[d] {
-			p := m.row
-			v := max(version, p.version+1)
-			if err := batch.Append(p.ProjectID, p.AppID, p.Environment, p.Timestamp, p.TraceID, p.SpanID, p.ParentSpanID,
-				p.ResponseID, p.Provider, p.RequestModel, p.ResponseModel, p.Operation, p.PricingTier, p.ServiceTier,
-				p.InputTokens, p.CacheRead, p.CacheWrite5m, p.CacheWrite1h, p.OutputTokens, p.ReasoningTokens,
-				p.AudioIn, p.AudioOut, p.ImageIn, p.Units, p.UnitKind, p.ProviderCostNUSD, p.Status, p.ErrorType,
-				p.FinishReason, p.Attempt, boolUInt8(p.Streaming), boolUInt8(p.UsageEstimated), p.DurationMs, p.TTFTMs,
-				p.AgentName, p.ConversationID, nonNil(p.ToolCalls), p.CaptureLayer, p.SDKName, p.Release, p.ReceivedAt,
-				m.attempts, boolUInt8(m.moved), v); err != nil {
-				_ = batch.Abort()
-				errs = append(errs, err)
-				break
-			}
-		}
-		if err := batch.Send(); err != nil {
-			errs = append(errs, err)
+		if err := ru.r.writeMarkBatch(ctx, byDay[d], version); err != nil {
+			ru.r.logger.WarnContext(ctx, "llm reconcile: marking pending calls failed; the next run re-checks them",
+				"calls", len(byDay[d]), "error", err)
 		}
 	}
-	return errors.Join(errs...)
+}
+
+func (r *Reconciler) writeMarkBatch(ctx context.Context, marks []mark, version uint64) error {
+	batch, err := r.ch.PrepareBatch(ctx, `INSERT INTO api_llm_calls_pending (`+markColumns+`)`)
+	if err != nil {
+		return err
+	}
+	for _, m := range marks {
+		p := m.row
+		if err := batch.Append(p.ProjectID, p.AppID, p.Environment, p.Timestamp, p.TraceID, p.SpanID, p.ParentSpanID,
+			p.ResponseID, p.Provider, p.RequestModel, p.ResponseModel, p.Operation, p.PricingTier, p.ServiceTier,
+			p.InputTokens, p.CacheRead, p.CacheWrite5m, p.CacheWrite1h, p.OutputTokens, p.ReasoningTokens,
+			p.AudioIn, p.AudioOut, p.ImageIn, p.Units, p.UnitKind, p.ProviderCostNUSD, p.Status, p.ErrorType,
+			p.FinishReason, p.Attempt, boolUInt8(p.Streaming), boolUInt8(p.UsageEstimated), p.DurationMs, p.TTFTMs,
+			p.AgentName, p.ConversationID, nonNil(p.ToolCalls), p.CaptureLayer, p.SDKName, p.Release, p.ReceivedAt,
+			m.attempts, boolUInt8(m.moved), max(version, p.version+1)); err != nil {
+			_ = batch.Abort()
+			return err
+		}
+	}
+	return batch.Send()
+}
+
+// deadRow is a call the job could not store on its own.
+type deadRow struct {
+	row      pendingRow
+	attempts uint8
+	err      string
+}
+
+func (r *Reconciler) writeDead(ctx context.Context, rows []deadRow) error {
+	batch, err := r.ch.PrepareBatch(ctx, `INSERT INTO api_llm_calls_dead (project_id, app_id, trace_id, span_id, timestamp,
+		received_at, attempts, error, call, dead_at)`)
+	if err != nil {
+		return err
+	}
+	now := r.now().UTC()
+	for _, d := range rows {
+		body, _ := json.Marshal(d.row.LlmPendingRow)
+		if err := batch.Append(d.row.ProjectID, d.row.AppID, d.row.TraceID, d.row.SpanID, d.row.Timestamp, d.row.ReceivedAt,
+			d.attempts, d.err, string(body), now); err != nil {
+			_ = batch.Abort()
+			return err
+		}
+	}
+	return batch.Send()
 }
 
 func boolUInt8(b bool) uint8 {
@@ -462,42 +822,37 @@ func (q request) end() time.Time {
 // span is what the tree walk reads of a stored span.
 type span struct{ parent, kind, agent string }
 
-// stored is a call already in api_llm_calls, for dedupe.
-type stored struct {
-	traceID, spanID, responseID, requestModel, responseModel, layer string
-	at                                                              time.Time
-}
-
-// trace is one project's view of one trace.
+// trace is one project's view of one trace. A read cut at its per-trace cap
+// sets the matching truncated flag: links then rest on the span tree alone.
 type trace struct {
-	requests []request          // by start
-	bySpan   map[string]request // request span id -> request
-	spans    map[string]span    // span id -> span
+	requests       []request          // by start
+	bySpan         map[string]request // request span id -> request
+	spans          map[string]span    // span id -> span
+	reqsTruncated  bool
+	spansTruncated bool
 }
 
 // link attributes a call to the request it provably belongs to: the
-// nearest request above it in the span tree, else a request of the same app
-// in the trace that was running when the call started (the latest such).
-// Anything else (another app's request, or one that was not running then,
-// such as a trace id reused by another consumer) proves nothing: the call
-// stays unlinked and never gets a consumer. root_endpoint and the agent
-// name come from the span tree only.
-func link(c pipeline.LlmPendingRow, t *trace) (pipeline.LlmCallRow, request, bool) {
-	row := c.LlmCallRow
+// nearest request above it in the span tree, else (when every request of
+// the trace was read) a request of the same app that was running when the
+// call started (the latest such). Anything else proves nothing: the call
+// stays unlinked and never gets a consumer. open reports a span above the
+// call that is not stored yet (its request may still be running).
+func link(c pipeline.LlmPendingRow, t *trace) (row pipeline.LlmCallRow, req request, linked, open bool) {
+	row = c.LlmCallRow
 	row.Attribution = "none"
 	if t == nil {
-		return row, request{}, false
+		return row, request{}, false, c.ParentSpanID != ""
 	}
 	if row.AgentName == "" {
 		row.AgentName = t.agentAbove(c.ParentSpanID)
 	}
-	req, viaTree := t.requestAbove(c.ParentSpanID)
-	ok := viaTree
-	if !ok {
-		req, ok = t.running(c.AppID, c.Timestamp)
+	req, linked, open = t.requestAbove(c.ParentSpanID)
+	if !linked && !t.reqsTruncated {
+		req, linked = t.running(c.AppID, c.Timestamp)
 	}
-	if !ok {
-		return row, request{}, false
+	if !linked {
+		return row, request{}, false, open
 	}
 	row.Attribution = "request"
 	if req.appID != c.AppID {
@@ -508,31 +863,33 @@ func link(c pipeline.LlmPendingRow, t *trace) (pipeline.LlmCallRow, request, boo
 	if root, ok := t.rootAbove(req); ok {
 		row.RootEndpoint = root.endpoint()
 	}
-	return row, req, true
+	return row, req, true, open
 }
 
-// walk visits the span ids from id up to the root, bounded against cycles.
-func (t *trace) walk(id string, visit func(id string) bool) {
-	for range maxTreeDepth {
+// walk visits the span ids from id up to the root, bounded against cycles;
+// it reports whether it stopped at a span that is not stored.
+func (t *trace) walk(id string, visit func(id string) bool) (missing bool) {
+	for range treeDepth {
 		if id == "" || visit(id) {
-			return
+			return false
 		}
 		sp, ok := t.spans[id]
 		if !ok {
-			return
+			return true
 		}
 		id = sp.parent
 	}
+	return false
 }
 
-func (t *trace) requestAbove(id string) (request, bool) {
+func (t *trace) requestAbove(id string) (request, bool, bool) {
 	var found request
 	ok := false
-	t.walk(id, func(id string) bool {
+	missing := t.walk(id, func(id string) bool {
 		found, ok = t.bySpan[id]
 		return ok
 	})
-	return found, ok
+	return found, ok, missing && !ok
 }
 
 func (t *trace) agentAbove(id string) string {
@@ -579,53 +936,71 @@ func (t *trace) rootAbove(req request) (request, bool) {
 	return top, found
 }
 
-// storedCalls indexes the calls already in api_llm_calls.
+// stored is a call already in api_llm_calls, for dedupe.
+type stored struct {
+	traceID, spanID, responseID, requestModel, responseModel, layer string
+	at                                                              time.Time
+	paired                                                          bool // matched one pending call by time
+}
+
+// storedCalls indexes the calls already in api_llm_calls (and those moved
+// earlier in the same decision).
 type storedCalls struct {
-	keys      map[string]bool
-	responses map[string]bool
-	byTrace   map[string][]stored
+	keys    map[string]bool      // trace/span
+	resps   map[string]bool      // trace/response id
+	byTrace map[string][]*stored // calls of other layers, for the time fallback
 }
 
 func newStoredCalls() *storedCalls {
-	return &storedCalls{keys: map[string]bool{}, responses: map[string]bool{}, byTrace: map[string][]stored{}}
+	return &storedCalls{keys: map[string]bool{}, resps: map[string]bool{}, byTrace: map[string][]*stored{}}
 }
 
 func (s *storedCalls) add(c stored) {
-	s.keys[c.traceID+c.spanID] = true
+	s.keys[c.traceID+"/"+c.spanID] = true
 	if c.responseID != "" {
-		s.responses[c.responseID] = true
+		s.resps[c.traceID+"/"+c.responseID] = true
 	}
-	s.byTrace[c.traceID] = append(s.byTrace[c.traceID], c)
+	if c.layer != "otel" {
+		s.byTrace[c.traceID] = append(s.byTrace[c.traceID], &c)
+	}
 }
 
 // contains reports whether the call is stored already: the same span, the
-// same provider response, or a call another layer (the SDK's client or
-// HTTP capture) recorded with the same model in the same trace starting
-// within SameCallWindow, when the two do not name different responses. Two
-// framework calls are never matched by time: parallel calls are real.
+// same provider response in the same trace (a self-hosted server reuses ids
+// across traces), or a call another layer (the SDK's client or HTTP
+// capture) recorded with the same model in the same trace within
+// SameCallWindow, when the two do not name different responses. A time
+// match consumes the stored call, so N parallel calls pair one to one; two
+// framework calls are never matched by time.
 func (s *storedCalls) contains(c pipeline.LlmPendingRow) bool {
-	if s.keys[c.TraceID+c.SpanID] || (c.ResponseID != "" && s.responses[c.ResponseID]) {
+	if s.keys[c.TraceID+"/"+c.SpanID] || (c.ResponseID != "" && s.resps[c.TraceID+"/"+c.ResponseID]) {
 		return true
 	}
+	if c.CaptureLayer != "otel" {
+		return false
+	}
+	var best *stored
+	var bestD time.Duration
 	for _, o := range s.byTrace[c.TraceID] {
-		if o.layer == c.CaptureLayer || o.layer == "otel" {
-			continue
-		}
-		if c.ResponseID != "" && o.responseID != "" && c.ResponseID != o.responseID {
+		if o.paired || (c.ResponseID != "" && o.responseID != "" && c.ResponseID != o.responseID) || !sameModel(c, o) {
 			continue
 		}
 		d := c.Timestamp.Sub(o.at)
 		if d < 0 {
 			d = -d
 		}
-		if d <= SameCallWindow && sameModel(c, o) {
-			return true
+		if d <= SameCallWindow && (best == nil || d < bestD) {
+			best, bestD = o, d
 		}
 	}
-	return false
+	if best == nil {
+		return false
+	}
+	best.paired = true
+	return true
 }
 
-func sameModel(c pipeline.LlmPendingRow, o stored) bool {
+func sameModel(c pipeline.LlmPendingRow, o *stored) bool {
 	for _, a := range []string{c.RequestModel, c.ResponseModel} {
 		if a != "" && (a == o.requestModel || a == o.responseModel) {
 			return true
@@ -634,8 +1009,8 @@ func sameModel(c pipeline.LlmPendingRow, o stored) bool {
 	return false
 }
 
-func chunks(ids []string, n int) [][]string {
-	var out [][]string
+func chunks[T any](ids []T, n int) [][]T {
+	var out [][]T
 	for len(ids) > n {
 		out = append(out, ids[:n])
 		ids = ids[n:]
@@ -646,23 +1021,10 @@ func chunks(ids []string, n int) [][]string {
 	return out
 }
 
-// loadTraces reads, for one project's pending calls, their traces' requests
-// and spans and the calls of those traces (or responses) already stored.
-// Id lists are deduplicated and chunked, and every read is bounded per
-// trace, so one huge trace cannot fail the page.
-func (r *Reconciler) loadTraces(ctx context.Context, project uuid.UUID, calls []pendingRow) (map[string]*trace, *storedCalls, error) {
-	var traceIDs, responses []string
-	tset, rset := map[string]bool{}, map[string]bool{}
+// window is the time range the reads of calls cover (for partition pruning).
+func window(calls []pendingRow) (int64, int64) {
 	from, to := calls[0].Timestamp, calls[0].Timestamp
 	for _, c := range calls {
-		if !tset[c.TraceID] {
-			tset[c.TraceID] = true
-			traceIDs = append(traceIDs, c.TraceID)
-		}
-		if c.ResponseID != "" && !rset[c.ResponseID] {
-			rset[c.ResponseID] = true
-			responses = append(responses, c.ResponseID)
-		}
 		if c.Timestamp.Before(from) {
 			from = c.Timestamp
 		}
@@ -670,12 +1032,96 @@ func (r *Reconciler) loadTraces(ctx context.Context, project uuid.UUID, calls []
 			to = c.Timestamp
 		}
 	}
-	fromMs, toMs := from.Add(-traceWindow).UnixMilli(), to.Add(traceWindow).UnixMilli()
-	// Every row counts: a cut read would link a call to the wrong request or
-	// store a duplicate, so a read past the cap fails (and is counted).
-	qctx := clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
+	return from.Add(-traceWindow).UnixMilli(), to.Add(traceWindow).UnixMilli()
+}
+
+// strictCtx fails a read past the row cap instead of cutting it.
+func strictCtx(ctx context.Context) context.Context {
+	return clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
 		"max_execution_time": 30, "max_result_rows": 500_000, "result_overflow_mode": "throw",
 	}))
+}
+
+// loadStored reads the stored calls the pending ones could be: by their
+// exact keys (trace and span; trace and response id), and the calls other
+// layers recorded in their traces for the time fallback, ordered and capped
+// per trace. A trace whose read was cut is re-read around each pending call
+// (SameCallWindow), so absence is never concluded from a cut read.
+func (r *Reconciler) loadStored(ctx context.Context, project uuid.UUID, calls []pendingRow) (*storedCalls, error) {
+	ctx = strictCtx(ctx)
+	have := newStoredCalls()
+	fromMs, toMs := window(calls)
+	scan := func(q string, args ...any) (map[string]int, error) {
+		rows, err := r.ch.Query(ctx, q, args...)
+		if err != nil {
+			return nil, fmt.Errorf("read stored llm calls: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		perTrace := map[string]int{}
+		for rows.Next() {
+			var s stored
+			if err := rows.Scan(&s.traceID, &s.spanID, &s.responseID, &s.requestModel, &s.responseModel, &s.layer, &s.at); err != nil {
+				return nil, fmt.Errorf("scan stored llm call: %w", err)
+			}
+			s.at = s.at.UTC()
+			have.add(s)
+			perTrace[s.traceID]++
+		}
+		return perTrace, rows.Err()
+	}
+	const cols = `SELECT trace_id, span_id, response_id, request_model, response_model, capture_layer, timestamp FROM api_llm_calls
+		WHERE project_id = ? AND timestamp >= fromUnixTimestamp64Milli(?, 'UTC') AND timestamp < fromUnixTimestamp64Milli(?, 'UTC') AND `
+	for _, part := range chunks(calls, keyChunk) {
+		traces, spanKeys, respKeys := []string{}, []string{}, []string{""}
+		seen := map[string]bool{}
+		for _, c := range part {
+			if !seen[c.TraceID] {
+				seen[c.TraceID] = true
+				traces = append(traces, c.TraceID)
+			}
+			spanKeys = append(spanKeys, c.key())
+			if c.ResponseID != "" {
+				respKeys = append(respKeys, c.TraceID+"/"+c.ResponseID)
+			}
+		}
+		if _, err := scan(cols+`trace_id IN ? AND (concat(trace_id, '/', span_id) IN ?
+			OR (response_id != '' AND concat(trace_id, '/', response_id) IN ?))`,
+			project, fromMs, toMs, traces, spanKeys, respKeys); err != nil {
+			return nil, err
+		}
+		perTrace, err := scan(cols+`trace_id IN ? AND capture_layer != 'otel'
+			ORDER BY trace_id, timestamp, span_id LIMIT ? BY trace_id`, project, fromMs, toMs, traces, r.opts.StoredPerKey)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range part {
+			if perTrace[c.TraceID] < r.opts.StoredPerKey {
+				continue
+			}
+			// Cut: read exactly the calls around this one.
+			from := c.Timestamp.Add(-SameCallWindow).UnixMilli()
+			to := c.Timestamp.Add(SameCallWindow).UnixMilli() + 1
+			if _, err := scan(cols+`trace_id = ? AND capture_layer != 'otel'`, project, from, to, c.TraceID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return have, nil
+}
+
+// loadTraces reads the requests and spans of the calls' traces, ordered and
+// capped per trace (a cut read marks the trace truncated).
+func (r *Reconciler) loadTraces(ctx context.Context, project uuid.UUID, calls []pendingRow) (map[string]*trace, error) {
+	ctx = strictCtx(ctx)
+	var traceIDs []string
+	seen := map[string]bool{}
+	for _, c := range calls {
+		if !seen[c.TraceID] {
+			seen[c.TraceID] = true
+			traceIDs = append(traceIDs, c.TraceID)
+		}
+	}
+	fromMs, toMs := window(calls)
 	traces := map[string]*trace{}
 	get := func(id string) *trace {
 		t, ok := traces[id]
@@ -685,14 +1131,14 @@ func (r *Reconciler) loadTraces(ctx context.Context, project uuid.UUID, calls []
 		}
 		return t
 	}
-	for _, ids := range chunks(traceIDs, traceChunk) {
-		rows, err := r.ch.Query(qctx, `SELECT trace_id, span_id, app_id, method, path, consumer_id, consumer_name,
+	for _, ids := range chunks(traceIDs, keyChunk) {
+		rows, err := r.ch.Query(ctx, `SELECT trace_id, span_id, app_id, method, path, consumer_id, consumer_name,
 			toString(consumer_group), timestamp, response_time_ms FROM api_requests
 			WHERE project_id = ? AND trace_id IN ? AND timestamp >= fromUnixTimestamp64Milli(?, 'UTC')
 			AND timestamp < fromUnixTimestamp64Milli(?, 'UTC')
-			ORDER BY trace_id, timestamp LIMIT ? BY trace_id`, project, ids, fromMs, toMs, reqsPerTrace)
+			ORDER BY trace_id, timestamp, span_id LIMIT ? BY trace_id`, project, ids, fromMs, toMs, r.opts.ReqsPerTrace)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read requests: %w", err)
+			return nil, fmt.Errorf("read requests: %w", err)
 		}
 		for rows.Next() {
 			var (
@@ -702,7 +1148,7 @@ func (r *Reconciler) loadTraces(ctx context.Context, project uuid.UUID, calls []
 			if err := rows.Scan(&traceID, &q.spanID, &q.appID, &q.method, &q.path, &q.consumerID, &q.consumerName,
 				&q.consumerGroup, &q.at, &q.durationMs); err != nil {
 				_ = rows.Close()
-				return nil, nil, fmt.Errorf("scan request: %w", err)
+				return nil, fmt.Errorf("scan request: %w", err)
 			}
 			q.at = q.at.UTC()
 			t := get(traceID)
@@ -713,72 +1159,46 @@ func (r *Reconciler) loadTraces(ctx context.Context, project uuid.UUID, calls []
 		}
 		_ = rows.Close()
 		if err := rows.Err(); err != nil {
-			return nil, nil, fmt.Errorf("read requests: %w", err)
+			return nil, fmt.Errorf("read requests: %w", err)
 		}
 	}
 	for _, ids := range chunks(traceIDs, spanChunk) {
-		rows, err := r.ch.Query(qctx, `SELECT trace_id, span_id, parent_span_id, attributes['apilens.ai.kind'],
+		rows, err := r.ch.Query(ctx, `SELECT trace_id, span_id, parent_span_id, attributes['apilens.ai.kind'],
 			attributes['apilens.ai.agent'] FROM api_spans
 			WHERE project_id = ? AND trace_id IN ? AND timestamp >= fromUnixTimestamp64Milli(?, 'UTC')
 			AND timestamp < fromUnixTimestamp64Milli(?, 'UTC')
-			LIMIT ? BY trace_id`, project, ids, fromMs, toMs, spansPerTrace)
+			ORDER BY trace_id, timestamp, span_id LIMIT ? BY trace_id`, project, ids, fromMs, toMs, r.opts.SpansPerTrace)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read spans: %w", err)
+			return nil, fmt.Errorf("read spans: %w", err)
 		}
+		counts := map[string]int{}
 		for rows.Next() {
 			var traceID, spanID string
 			var sp span
 			if err := rows.Scan(&traceID, &spanID, &sp.parent, &sp.kind, &sp.agent); err != nil {
 				_ = rows.Close()
-				return nil, nil, fmt.Errorf("scan span: %w", err)
+				return nil, fmt.Errorf("scan span: %w", err)
 			}
 			get(traceID).spans[spanID] = sp
+			counts[traceID]++
 		}
 		_ = rows.Close()
 		if err := rows.Err(); err != nil {
-			return nil, nil, fmt.Errorf("read spans: %w", err)
+			return nil, fmt.Errorf("read spans: %w", err)
 		}
-	}
-	have := newStoredCalls()
-	readStored := func(cond string, ids []string, perTrace bool) error {
-		q := `SELECT trace_id, span_id, response_id, request_model, response_model, capture_layer, timestamp
-			FROM api_llm_calls WHERE project_id = ? AND timestamp >= fromUnixTimestamp64Milli(?, 'UTC')
-			AND timestamp < fromUnixTimestamp64Milli(?, 'UTC') AND ` + cond
-		args := []any{project, fromMs, toMs, ids}
-		if perTrace {
-			q += ` LIMIT ? BY trace_id`
-			args = append(args, storedPerTrace)
-		}
-		rows, err := r.ch.Query(qctx, q, args...)
-		if err != nil {
-			return fmt.Errorf("read stored llm calls: %w", err)
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var s stored
-			if err := rows.Scan(&s.traceID, &s.spanID, &s.responseID, &s.requestModel, &s.responseModel, &s.layer, &s.at); err != nil {
-				return fmt.Errorf("scan stored llm call: %w", err)
+		for id, n := range counts {
+			if n >= r.opts.SpansPerTrace {
+				get(id).spansTruncated = true
 			}
-			s.at = s.at.UTC()
-			have.add(s)
-		}
-		return rows.Err()
-	}
-	for _, ids := range chunks(traceIDs, traceChunk) {
-		if err := readStored(`trace_id IN ?`, ids, true); err != nil {
-			return nil, nil, err
-		}
-	}
-	// By response id, for an SDK report on another trace (idx_response_id).
-	for _, ids := range chunks(responses, traceChunk) {
-		if err := readStored(`response_id IN ?`, ids, false); err != nil {
-			return nil, nil, err
 		}
 	}
 	for _, t := range traces {
 		slices.SortStableFunc(t.requests, func(a, b request) int { return a.at.Compare(b.at) })
+		if len(t.requests) >= r.opts.ReqsPerTrace {
+			t.reqsTruncated = true
+		}
 	}
-	return traces, have, nil
+	return traces, nil
 }
 
 // Worker works Args.
@@ -796,12 +1216,13 @@ func NewWorker(r *Reconciler, logger *slog.Logger) *Worker {
 // Timeout keeps one run inside its period.
 func (*Worker) Timeout(*river.Job[Args]) time.Duration { return Interval }
 
-// Work reconciles the pending calls.
+// Work reconciles the pending calls. An infrastructure failure is logged
+// and metered, not returned: the next period's run is the retry.
 func (w *Worker) Work(ctx context.Context, _ *river.Job[Args]) error {
 	res, err := w.r.Run(ctx)
-	if res.Linked+res.Unlinked+res.Duplicates+res.Failed > 0 {
-		w.logger.DebugContext(ctx, "llm calls reconciled", "linked", res.Linked, "unlinked", res.Unlinked,
-			"duplicates", res.Duplicates, "waiting", res.Waiting, "failed", res.Failed, "dead_letters", res.DeadLetters)
+	if res.Linked+res.Unlinked+res.Duplicates+res.Suspects > 0 {
+		w.logger.DebugContext(ctx, "llm calls reconciled", "linked", res.Linked, "unlinked", res.Unlinked, "aged", res.Aged,
+			"duplicates", res.Duplicates, "waiting", res.Waiting, "suspects", res.Suspects, "dead_letters", res.DeadLetters)
 	}
 	return err
 }

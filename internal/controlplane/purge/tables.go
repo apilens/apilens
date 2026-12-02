@@ -27,4 +27,5 @@ var ClickHouseTables = []string{
 	"api_llm_1h",            // per-hour rollups
 	"api_llm_consumer_1h",   // per-consumer hourly rollups
 	"api_llm_calls_pending", // framework-span calls not yet linked to a request
+	"api_llm_calls_dead",    // framework-span calls that could not be stored
 }
