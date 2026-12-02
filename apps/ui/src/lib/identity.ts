@@ -2419,6 +2419,7 @@ export type RetentionSignalKey =
   | "llm_rollups_1h"
   | "llm_consumer_rollups_1h"
   | "llm_calls_pending"
+  | "llm_calls_dead"
   | "instance_rollups_1m"
   | "deploys"
   | "bodies";
