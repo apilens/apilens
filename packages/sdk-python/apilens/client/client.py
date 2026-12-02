@@ -28,10 +28,10 @@ from ._sanitize import mask_log_attributes, mask_log_text
 from ._stats import ClientStats
 from .models import LlmCallRecord, LogRecord, RequestRecord, SpanRecord
 
+logger = logging.getLogger("apilens")
 
 # How long LLM call capture pauses after ingest answers /llm-calls with 404.
 LLM_UNSUPPORTED_PAUSE_S = 600
-logger = logging.getLogger("apilens")
 
 # Drop reasons reported by ``ApiLensClient.drop_counts()``.
 DROP_QUEUE_FULL = "queue_full"  # record-count cap (max_queue_size) hit
