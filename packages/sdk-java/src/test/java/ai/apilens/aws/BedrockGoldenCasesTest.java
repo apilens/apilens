@@ -1,7 +1,7 @@
 package ai.apilens.aws;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.apilens.llm.ApiLensLlm;
 import ai.apilens.llm.LlmGoldenCasesTest;
@@ -57,7 +57,7 @@ class BedrockGoldenCasesTest {
   @TestFactory
   Stream<DynamicTest> everyBedrockGoldenCase() throws IOException {
     JsonNode cases = JSON.readTree(Files.readAllBytes(CASES)).path("bedrock_cases");
-    assumeTrue(cases.isArray() && cases.size() > 0, "cases.json has no bedrock_cases yet");
+    assertTrue(cases.isArray() && cases.size() > 0, "cases.json has no bedrock_cases");
     List<DynamicTest> tests = new ArrayList<>();
     for (JsonNode c : cases) {
       tests.add(DynamicTest.dynamicTest(c.path("name").asText(), () -> run(c)));
