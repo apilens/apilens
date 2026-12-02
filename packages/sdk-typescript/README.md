@@ -504,9 +504,12 @@ on Node's `http`/`https`, so `openai`, `@anthropic-ai/sdk`, `@google/genai`,
 libraries built on them are covered with no code. Prompts and completions are
 never read, and calls are never sampled.
 
-The adapters turn it on. Import the SDK before your code builds its provider
-clients (the OpenAI and Anthropic SDKs keep the `fetch` they find at
-construction). Outside a web request:
+The adapters turn it on. Importing the SDK wraps `globalThis.fetch` (once per
+process, whichever entry point you import; it passes calls straight through
+until capture is on, and `APILENS_CAPTURE_LLM_CALLS=false` leaves `fetch`
+alone). Import the SDK before your code builds its provider clients: the OpenAI
+and Anthropic SDKs keep the `fetch` they find at construction. Outside a web
+request:
 
 ```ts
 import { instrumentLlmCalls, job, setConversation } from "apilens-js-sdk";
@@ -515,8 +518,18 @@ instrumentLlmCalls(client, { appId: "worker" });
 
 await job("nightly_digest", () => summariseEverything()); // attribute to a background job
 
-setConversation("chat-123"); // group a chat session or agent run
+await job("chat", async () => {
+  setConversation("chat-123"); // group a chat session or agent run
+  await answer();
+});
 ```
+
+`setConversation()` and `setAgent()` apply to the current request or `job()`;
+outside both they do nothing. Each request's calls go to the client of the
+middleware that captured it; calls outside a request go to the last client
+instrumented. `llmHosts` add up across clients; `injectStreamUsage` is per
+client. If ingest answers `/v1/llm-calls` with 404 (a server without AI-call
+support), LLM calls pause for 10 minutes and are then tried again.
 
 A consumer set after the call still counts, and a call that finishes after the
 response (a stream read later, background work) stays with its request, flagged

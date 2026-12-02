@@ -15,7 +15,10 @@
   `setConversation()`, `setAgent()` and `instrumentLlmCalls()`; new options
   `captureLlmCalls` (`APILENS_CAPTURE_LLM_CALLS`), `llmHosts`,
   `injectStreamUsage` (`APILENS_INJECT_STREAM_USAGE`) and `llmCallsPath`. An
-  ingest server without `/v1/llm-calls` (404) turns it off quietly. Heartbeat
+  ingest server without `/v1/llm-calls` (404) pauses it for 10 minutes, then
+  it is tried again. The hooks, settings and attribution context are shared by
+  every bundled entry point, so importing the root and an adapter records a
+  call once. Heartbeat
   drop reports gain an `llm_calls` signal.
 - Runtime resources (M7): every heartbeat carries `identity` (host, container
   id, Kubernetes pod / namespace / node, platform, region, process start) and

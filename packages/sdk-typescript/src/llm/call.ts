@@ -14,8 +14,10 @@ import type { ApiLensLlmCallRecord } from "../types.js";
 import { captureOrigin, dispatch, type Origin } from "./context.js";
 import { EventStreamReader } from "./eventstream.js";
 import {
+  awsErrorCode,
   BEDROCK_CONVERSE,
   BEDROCK_INVOKE,
+  errorCode,
   errorType,
   feedBedrockConverseEvent,
   feedBedrockInvokeChunk,
@@ -82,6 +84,7 @@ export class LlmCall {
   // Bedrock: the request id is the response id; InvokeModel reports tokens in headers.
   private headerResponseId = "";
   private headerUsage?: { input: number; output: number };
+  private headerErrorType = "";
   // The stream said it was done ([DONE], a finish reason): a cancel after
   // that is the client library finishing up, not an abort.
   private sawEnd = false;
@@ -128,6 +131,7 @@ export class LlmCall {
       }
       if (this.target.api === BEDROCK_CONVERSE || this.target.api === BEDROCK_INVOKE) {
         this.headerResponseId = String(header("x-amzn-requestid") || "");
+        this.headerErrorType = awsErrorCode(header("x-amzn-errortype"));
         const input = header("x-amzn-bedrock-input-token-count");
         if (input) {
           this.headerUsage = {
@@ -246,7 +250,9 @@ export class LlmCall {
       const kind = message.headers[":message-type"] || "event";
       if (kind === "exception" || kind === "error") {
         this.usage.errorType =
-          message.headers[":exception-type"] || message.headers[":error-code"] || "stream_error";
+          errorCode(message.headers[":exception-type"]) ||
+          errorCode(message.headers[":error-code"]) ||
+          "stream_error";
         continue;
       }
       const eventType = message.headers[":event-type"] || "";
@@ -321,7 +327,7 @@ export class LlmCall {
     }
     let u = this.usage;
     if (this.statusCode >= 400) {
-      u.errorType = u.errorType || errorType(this.statusCode, body);
+      u.errorType = u.errorType || this.headerErrorType || errorType(this.statusCode, body);
     } else if (body && !this.tooBig) {
       try {
         u = this.usage = parseBody(this.target.api, JSON.parse(textDecoder.decode(body)));
@@ -418,7 +424,7 @@ export class LlmCall {
 /** The error's class name (never its message, which may quote the request). */
 function errorName(error: unknown): string {
   const name = error instanceof Error ? error.name || error.constructor?.name : "";
-  return String(name || "Error").slice(0, 128);
+  return errorCode(name) || "Error";
 }
 
 /** Whether `error` is the app cancelling the call (an `AbortSignal`). */

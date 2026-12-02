@@ -17,9 +17,11 @@
  */
 
 import type { ApiLensClient } from "../client.js";
-import { type ContextStore, createContextStore } from "../runtime.js";
 import { currentTraceContext } from "../trace.js";
 import type { ApiLensLlmCallRecord, ApiLensLlmUsage } from "../types.js";
+import { llmRegistry, llmStore, type Recorder } from "./registry.js";
+
+export type { Recorder } from "./registry.js";
 
 export const MAX_LLM_CALLS_PER_REQUEST = 500;
 /**
@@ -41,22 +43,33 @@ const TOKEN_FIELDS: ReadonlyArray<keyof ApiLensLlmUsage> = [
   "image_in",
 ];
 
-type Recorder = { client: ApiLensClient; appId: string; environment: string };
-
-let recorder: Recorder | undefined;
-
-/** Where finished calls go: `client`, as `appId` in `environment` outside a request. */
-export function setRecorder(client: ApiLensClient, appId: string, environment: string): void {
-  recorder = { client, appId, environment };
+/**
+ * Where calls outside a request go: `client`, as `appId` in `environment`
+ * (the last client instrumented). A request's calls go to the client of the
+ * middleware that captured it (`beginRequestScope`). Returns the recorder.
+ */
+export function setRecorder(
+  client: ApiLensClient,
+  appId: string,
+  environment: string,
+  injectStreamUsage = false,
+): Recorder {
+  const rec: Recorder = { client, appId, environment, injectStreamUsage };
+  llmRegistry().recorder = rec;
+  return rec;
 }
 
-/** The current recorder; undefined before `instrumentLlmCalls` or after `clearRecorder`. */
+/** The recorder of the current request, else the process-wide one. */
 export function currentRecorder(): Recorder | undefined {
-  return recorder;
+  return llmStore().getStore()?.request?.recorder ?? llmRegistry().recorder;
 }
 
 export function clearRecorder(): void {
-  recorder = undefined;
+  llmRegistry().recorder = undefined;
+}
+
+function outsideRecorder(): Recorder | undefined {
+  return llmRegistry().recorder;
 }
 
 /** What a request is stamped with once it is recorded. */
@@ -84,7 +97,11 @@ export class RequestLlm {
   /** Started with the first held call; see `UNRECORDED_REQUEST_MS`. */
   timer?: ReturnType<typeof setTimeout>;
 
-  constructor(readonly traceId: string) {}
+  constructor(
+    readonly traceId: string,
+    /** The client of the middleware that captured the request. */
+    readonly recorder?: Recorder,
+  ) {}
 }
 
 /** The attribution context code runs in. */
@@ -97,29 +114,30 @@ export type LlmScope = {
   capturing?: boolean;
 };
 
-// Outside any request or job: `setConversation` / `setAgent` at the top of a
-// script set these for the calls that follow.
-const rootScope: LlmScope = { job: "", conversation: "", agent: "" };
+// Outside any request or job. Never written: a conversation or agent set
+// there would leak into every request that follows.
+const ROOT_SCOPE: Readonly<LlmScope> = Object.freeze({ job: "", conversation: "", agent: "" });
 
-let scopeStore: ContextStore<LlmScope> | undefined;
-
-/** Created on first use, once the Node adapters have registered the builtins. */
-function storage(): ContextStore<LlmScope> {
-  scopeStore ??= createContextStore<LlmScope>();
-  return scopeStore;
-}
-
-export function currentScope(): LlmScope {
-  return storage().getStore() ?? rootScope;
+export function currentScope(): Readonly<LlmScope> {
+  return llmStore().getStore() ?? ROOT_SCOPE;
 }
 
 export function runWithScope<T>(scope: LlmScope, fn: () => T): T {
-  return storage().run(scope, fn);
+  return llmStore().run(scope, fn);
 }
 
-/** The scope a request runs in; see `RequestCapture`. */
-export function beginRequestScope(traceId: string): LlmScope {
-  return { ...currentScope(), request: new RequestLlm(traceId), capturing: false };
+/**
+ * The scope a request runs in (see `RequestCapture`): fresh, so nothing of
+ * another request or job carries over; its calls go to `recorder`.
+ */
+export function beginRequestScope(traceId: string, recorder?: Recorder): LlmScope {
+  return {
+    request: new RequestLlm(traceId, recorder),
+    job: "",
+    conversation: "",
+    agent: "",
+    capturing: false,
+  };
 }
 
 function startUnrecordedTimer(request: RequestLlm): void {
@@ -173,15 +191,22 @@ export function job<T>(name: string, fn: () => T): T {
 /**
  * Group the LLM calls of the current request or job (a chat session, an
  * agent run) into one conversation, across requests. Applies to calls
- * started after it.
+ * started after it. Outside a request or `job()` it does nothing: wrap
+ * worker code in `job()` first.
  */
 export function setConversation(conversationId: string): void {
-  currentScope().conversation = clean(conversationId, 256);
+  const scope = llmStore().getStore();
+  if (scope) {
+    scope.conversation = clean(conversationId, 256);
+  }
 }
 
-/** Name the agent making the LLM calls of the current request or job. */
+/** Name the agent making the LLM calls of the current request or job (a no-op outside one). */
 export function setAgent(name: string): void {
-  currentScope().agent = clean(name, 128);
+  const scope = llmStore().getStore();
+  if (scope) {
+    scope.agent = clean(name, 128);
+  }
 }
 
 /**
@@ -210,7 +235,7 @@ export function captureOrigin(): Origin {
 
 /** Route one finished call: hold it for its request, or send it. */
 export function dispatch(record: ApiLensLlmCallRecord, origin: Origin): void {
-  const rec = recorder;
+  const rec = origin.request?.recorder ?? outsideRecorder();
   if (!rec) {
     return;
   }
@@ -307,7 +332,7 @@ function addOverflow(request: RequestLlm, record: ApiLensLlmCallRecord, origin: 
  * `RequestCapture.finish`.
  */
 export function stampRequest(request: RequestLlm, stamp: Omit<Stamp, "attribution">): void {
-  const rec = recorder;
+  const rec = request.recorder ?? outsideRecorder();
   if (request.stamp || !rec) {
     return;
   }
@@ -339,7 +364,7 @@ function applyStamp(record: ApiLensLlmCallRecord, stamp: Stamp): void {
  * than being lost; later calls of it too.
  */
 export function flushUnstamped(request: RequestLlm): void {
-  const rec = recorder;
+  const rec = request.recorder ?? outsideRecorder();
   if (request.stamp || !rec) {
     return;
   }

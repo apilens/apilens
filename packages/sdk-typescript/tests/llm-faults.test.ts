@@ -10,9 +10,14 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+// How often a throwing parser was reached: a case that never reaches one
+// would prove nothing.
+const reached = vi.hoisted(() => ({ count: 0 }));
+
 vi.mock("../src/llm/providers.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/llm/providers.js")>();
   const boom = (): never => {
+    reached.count += 1;
     throw new Error("parser bug");
   };
   return { ...original, parseBody: boom, feedEvent: boom, errorType: boom };
@@ -23,10 +28,11 @@ import { setRecorder } from "../src/llm/context.js";
 import { wrapFetch } from "../src/llm/fetch.js";
 import { instrumentHttpLlm } from "../src/llm/http.js";
 import { configureLlm } from "../src/llm/settings.js";
-import { CASES, caseBody, caseResponse, resetLlm, useStub } from "./llm-helpers.js";
+import { CASES, caseBody, caseResponse, resetLlm, useStub, waitFor } from "./llm-helpers.js";
 
 afterEach(() => {
   resetLlm();
+  reached.count = 0;
 });
 
 describe("faults in the capture never break the app's call", () => {
@@ -39,6 +45,8 @@ describe("faults in the capture never break the app's call", () => {
     });
     expect(response.status).toBe(c.status);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(caseBody(c));
+    // A whole body is parsed from a clone, after the app's read.
+    await waitFor(() => reached.count > 0);
   });
 
   it("http: the app reads the whole response", async () => {
@@ -68,15 +76,18 @@ describe("faults in the capture never break the app's call", () => {
         req.end(JSON.stringify(c.request));
       });
       expect(new Uint8Array(body)).toEqual(caseBody(c));
+      expect(reached.count).toBeGreaterThan(0);
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
   });
 
   it("a client that throws while queueing does not reach the app", async () => {
+    let thrown = 0;
     const throwing = {
       config: { environment: "test", projectSlug: "" },
       captureLlmCall: () => {
+        thrown += 1;
         throw new Error("queue bug");
       },
     } as unknown as ApiLensClient;
@@ -86,5 +97,6 @@ describe("faults in the capture never break the app's call", () => {
     const llmFetch = wrapFetch(async () => caseResponse(c));
     const response = await llmFetch(`https://${c.host}${c.path}`, { method: "POST", body: "{}" });
     expect(await response.json()).toEqual(c.body);
+    await waitFor(() => thrown === 1);
   });
 });

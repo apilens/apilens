@@ -334,6 +334,29 @@ function has(data: Json, key: string): boolean {
   return Object.hasOwn(data, key);
 }
 
+/**
+ * `value` when it looks like an error code (letters, digits, `_.:-`, at most
+ * 64 characters), else "". Every error type the SDK sends goes through it:
+ * a free-form message may quote the request.
+ */
+export function errorCode(value: unknown): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  return ERROR_CODE_RE.test(text) ? text : "";
+}
+
+/**
+ * An AWS error type as a code: `com.amazon.coral.validate#ValidationException`
+ * (a body's `__type`) and `ValidationException:http://internal...` (the
+ * `x-amzn-errortype` header) are both `ValidationException`.
+ */
+export function awsErrorCode(value: unknown): string {
+  if (typeof value !== "string") {
+    return "";
+  }
+  const name = value.slice(value.lastIndexOf("#") + 1).split(":", 1)[0];
+  return errorCode(name);
+}
+
 export function addTool(u: Usage, name: unknown): void {
   if (
     typeof name === "string" &&
@@ -515,7 +538,7 @@ export function feedAnthropicEvent(u: Usage, event: Json): boolean {
     }
     return true;
   } else if (kind === "error") {
-    u.errorType = str(obj(event.error).type) || "stream_error";
+    u.errorType = errorCode(obj(event.error).type) || "stream_error";
   }
   return false;
 }
@@ -590,6 +613,13 @@ export function parseBedrockConverse(u: Usage, data: Json): void {
 export function feedBedrockConverseEvent(u: Usage, event: Json): boolean {
   const start = obj(obj(event.contentBlockStart).start);
   addTool(u, obj(start.toolUse).name);
+  // Generated text, counted so a stream cut before its metadata is estimated.
+  const delta = obj(obj(event.contentBlockDelta).delta);
+  for (const text of [delta.text, obj(delta.reasoningContent).text, obj(delta.toolUse).input]) {
+    if (typeof text === "string") {
+      u.outputChars += text.length;
+    }
+  }
   if (isObject(event.messageStop)) {
     u.finishReason = str(event.messageStop.stopReason) || u.finishReason;
   }
@@ -609,6 +639,11 @@ export function feedBedrockInvokeChunk(u: Usage, data: Json): void {
     u.hasUsage = true;
     u.input = int(metrics.inputTokenCount);
     u.output = int(metrics.outputTokenCount);
+  }
+  for (const text of [obj(data.delta).text, data.completion, data.generation, data.outputText]) {
+    if (typeof text === "string") {
+      u.outputChars += text.length;
+    }
   }
   const reason = data.stop_reason || obj(data.delta).stop_reason || data.stopReason;
   if (typeof reason === "string" && reason) {
@@ -752,12 +787,12 @@ export function feedEvent(u: Usage, api: string, eventName: string, data: unknow
         return true;
       }
     } else if (kind === "error") {
-      u.errorType = str(data.code) || "stream_error";
+      u.errorType = errorCode(data.code) || "stream_error";
     }
     return false;
   }
   if (has(data, "error") && (api === OPENAI_CHAT || api === OPENAI_COMPLETIONS) && !data.choices) {
-    u.errorType = str(obj(data.error).type) || "stream_error";
+    u.errorType = errorCode(obj(data.error).type) || "stream_error";
     return false;
   }
   return parseOne(u, api, data);
@@ -777,10 +812,15 @@ export function errorType(status: number, body: Uint8Array | undefined): string 
     }
     const err = isObject(data) ? data.error : undefined;
     if (isObject(err)) {
-      const name = str(err.type) || str(err.code) || str(err.status);
-      if (ERROR_CODE_RE.test(name)) {
+      const name = errorCode(str(err.type) || str(err.code) || str(err.status));
+      if (name) {
         return name;
       }
+    }
+    // AWS (Bedrock): {"__type": "com.amazon.coral.validate#ValidationException"}.
+    const aws = isObject(data) ? awsErrorCode(data.__type) : "";
+    if (aws) {
+      return aws;
     }
     // A free-form error message may quote the request: never sent.
   }

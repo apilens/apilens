@@ -346,14 +346,16 @@ export type ApiLensClientConfig = {
   /**
    * Extra hosts to read as LLM calls, e.g. `{ "llm-gateway.internal:4000":
    * "litellm" }` (a gateway, a self-hosted model server). The path picks the
-   * API shape (`/chat/completions`, `/messages`, ...).
+   * API shape (`/chat/completions`, `/messages`, ...). Process-wide: the
+   * hosts of every client add up.
    */
   llmHosts?: Record<string, string>;
   /**
    * Add `stream_options.include_usage` to OpenAI-compatible streamed chat
    * requests sent with `fetch` that do not ask for it, so their usage is
    * exact rather than estimated (default false: the extra final chunk has no
-   * `choices`, which breaks code that indexes `chunk.choices[0]`).
+   * `choices`, which breaks code that indexes `chunk.choices[0]`). Per
+   * client: a request uses the setting of the middleware that captured it.
    * `APILENS_INJECT_STREAM_USAGE`.
    */
   injectStreamUsage?: boolean;

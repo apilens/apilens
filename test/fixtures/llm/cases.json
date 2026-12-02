@@ -239,5 +239,42 @@
       "body": {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}},
       "expect": {"status": "error", "error_type": "overloaded_error", "usage": {}}
     }
+  ],
+  "bedrock_about": "Amazon Bedrock runtime cases, kept apart from 'cases' because the Python SDK reads Bedrock on botocore rather than on its HTTP client. Same shape as 'cases', plus: 'response_headers' (sent with the response); 'eventstream', the frames of an application/vnd.amazon.eventstream body, each {headers (string-valued: ':message-type', ':event-type'), payload (JSON)}; 'abort': true means the app stops reading (closes the stream) after the listed frames, before the stream ends. 'usage_includes' pins only the listed buckets. A stream that reports no usage is estimated at 4 characters of generated text per token, rounded up; the input estimate depends on the request's serialised size, so cases pin only a minimum for it ('usage_min').",
+  "bedrock_cases": [
+    {
+      "name": "bedrock converse validation error",
+      "host": "bedrock-runtime.us-east-1.amazonaws.com",
+      "path": "/model/anthropic.claude-3-haiku-20240307-v1%3A0/converse",
+      "request": {"messages": [{"role": "user", "content": [{"text": "hi"}]}]},
+      "status": 400,
+      "content_type": "application/json",
+      "response_headers": {"x-amzn-errortype": "ValidationException:http://internal.amazon.com/coral/com.amazon.bedrock/", "x-amzn-requestid": "req-err-1"},
+      "body": {"__type": "com.amazon.coral.validate#ValidationException", "message": "Malformed input request: the prompt quoted here must never be sent"},
+      "expect": {"provider": "bedrock", "request_model": "anthropic.claude-3-haiku-20240307-v1:0", "status": "error", "error_type": "ValidationException", "usage": {}}
+    },
+    {
+      "name": "bedrock converse error type from the body when the header is absent",
+      "host": "bedrock-runtime.us-east-1.amazonaws.com",
+      "path": "/model/anthropic.claude-3-haiku-20240307-v1%3A0/converse",
+      "request": {"messages": []},
+      "status": 429,
+      "content_type": "application/json",
+      "response_headers": {},
+      "body": {"__type": "com.amazon.coral.availability#ThrottlingException:http://internal.amazon.com/coral/", "message": "Too many requests"},
+      "expect": {"status": "error", "error_type": "ThrottlingException", "usage": {}}
+    },
+    {
+      "name": "bedrock converse-stream aborted before its metadata",
+      "host": "bedrock-runtime.us-east-1.amazonaws.com",
+      "path": "/model/amazon.nova-lite-v1%3A0/converse-stream",
+      "request": {"messages": [{"role": "user", "content": [{"text": "say hello"}]}]},
+      "status": 200,
+      "content_type": "application/vnd.amazon.eventstream",
+      "response_headers": {"x-amzn-requestid": "req-abort-1"},
+      "eventstream": [{"headers": {":message-type": "event", ":event-type": "messageStart"}, "payload": {"role": "assistant"}}, {"headers": {":message-type": "event", ":event-type": "contentBlockDelta"}, "payload": {"contentBlockIndex": 0, "delta": {"text": "Hello, "}}}, {"headers": {":message-type": "event", ":event-type": "contentBlockDelta"}, "payload": {"contentBlockIndex": 0, "delta": {"text": "world"}}}],
+      "abort": true,
+      "expect": {"provider": "bedrock", "request_model": "amazon.nova-lite-v1:0", "response_id": "req-abort-1", "finish_reason": "aborted", "streaming": true, "has_ttft": true, "usage_estimated": true, "status": "ok", "usage_includes": {"output": 3}, "usage_min": {"input": 1}}
+    }
   ]
 }

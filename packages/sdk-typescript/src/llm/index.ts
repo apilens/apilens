@@ -11,7 +11,7 @@
  */
 
 import type { ApiLensClient } from "../client.js";
-import { setRecorder } from "./context.js";
+import { type Recorder, setRecorder } from "./context.js";
 import { installFetchHook } from "./fetch.js";
 import { instrumentHttpLlm } from "./http.js";
 import { configureLlm } from "./settings.js";
@@ -24,26 +24,31 @@ export { job, MAX_LLM_CALLS_PER_REQUEST, setAgent, setConversation } from "./con
 installFetchHook();
 
 /**
- * Capture the LLM calls this process makes, sent with `client` (calls
- * outside a request as `appId` in `environment`). Idempotent; the framework
- * middlewares call it. A no-op when the client's `captureLlmCalls` is off
+ * Capture the LLM calls this process makes. Calls outside a request go to
+ * `client` as `appId` in `environment` (the last client instrumented wins
+ * for those); a request's calls go to the client of the middleware that
+ * captured it. `llmHosts` add up across clients; `injectStreamUsage` is per
+ * client. Idempotent; the framework middlewares call it. Returns the
+ * recorder, or undefined when the client's `captureLlmCalls` is off
  * (`APILENS_CAPTURE_LLM_CALLS=false`).
  */
 export function instrumentLlmCalls(
   client: ApiLensClient,
   options: { appId?: string; environment?: string } = {},
-): void {
+): Recorder | undefined {
   const config = client?.config;
   if (!config || config.captureLlmCalls === false) {
-    return;
+    return undefined;
   }
-  setRecorder(client, options.appId ?? config.appId, options.environment || config.environment);
-  configureLlm({
-    enabled: true,
-    hosts: config.llmHosts,
-    injectStreamUsage: config.injectStreamUsage,
-  });
+  const recorder = setRecorder(
+    client,
+    options.appId ?? config.appId,
+    options.environment || config.environment,
+    config.injectStreamUsage === true,
+  );
+  configureLlm({ enabled: true, hosts: config.llmHosts });
   // Explicit `captureLlmCalls: true` wins over the env var, as everywhere.
   installFetchHook(false);
   instrumentHttpLlm();
+  return recorder;
 }

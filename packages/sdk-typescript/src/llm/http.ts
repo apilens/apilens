@@ -23,12 +23,14 @@ import { currentTraceContext, parseTraceparent } from "../trace.js";
 import { concat, isAbort, LlmCall } from "./call.js";
 import { currentScope } from "./context.js";
 import { matchTarget, parseRequest, type Target } from "./providers.js";
+import { llmRegistry } from "./registry.js";
 import { llmSettings } from "./settings.js";
 
 type RequestFn = (...args: unknown[]) => http.ClientRequest;
 
-// Per module instance, as in fetch.ts.
-const WRAPPED = Symbol("apilens.llm.http");
+// Marks a wrapper, for every bundled copy of the SDK: `http` is patched once
+// per process (see registry.ts), so a call is read once.
+const WRAPPED = Symbol.for("apilens.llm.http");
 // Request bytes kept for reading the model and stream flag (parseRequest
 // reads only the head of a larger body).
 const KEEP_REQUEST_BYTES = 1024 * 1024 + 1;
@@ -40,8 +42,11 @@ function header(value: unknown): string {
   return Array.isArray(value) ? value.map(String).join(", ") : String(value);
 }
 
-/** Copies what the app writes as the request body. */
-class BodyCopy {
+/**
+ * Copies what the app writes as the request body, until the response
+ * arrives and `take()` hands it over (and drops it).
+ */
+export class BodyCopy {
   private parts: Uint8Array[] = [];
   private kept = 0;
   size = 0;
@@ -66,8 +71,12 @@ class BodyCopy {
     }
   }
 
-  bytes(): Uint8Array | undefined {
-    return this.parts.length > 0 ? concat(this.parts) : undefined;
+  /** The bytes copied so far, once: later writes are only counted. */
+  take(): Uint8Array | undefined {
+    const parts = this.parts;
+    this.parts = [];
+    this.kept = Number.POSITIVE_INFINITY;
+    return parts.length > 0 ? concat(parts) : undefined;
   }
 }
 
@@ -208,7 +217,7 @@ function observeRequest(req: http.ClientRequest): void {
       if (event === "response" && !responded) {
         responded = true;
         // What the request body said: model, stream, service tier.
-        const info = parseRequest(target, body.bytes());
+        const info = parseRequest(target, body.take());
         info.promptChars = body.size;
         Object.assign(call.request, info);
         call.streaming = call.streaming || info.stream;
@@ -260,17 +269,16 @@ function patchModule(mod: typeof http | typeof https): void {
   (mod as { get: unknown }).get = get;
 }
 
-let httpInstrumented = false;
-
 /**
  * Read LLM calls made with `http`/`https` `request`/`get`. Idempotent; never
  * throws; a no-op on a runtime without `node:http`.
  */
 export function instrumentHttpLlm(): void {
-  if (httpInstrumented) {
+  const registry = llmRegistry();
+  if (registry.httpInstalled) {
     return;
   }
-  httpInstrumented = true;
+  registry.httpInstalled = true;
   try {
     const httpModule = builtin<typeof http>("http");
     const httpsModule = builtin<typeof https>("https");

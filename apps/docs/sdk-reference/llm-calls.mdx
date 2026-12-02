@@ -23,7 +23,7 @@ Prompts and completions are never read. Calls are never sampled: every call is s
     Turn it off with `capture_llm_calls=False` on `ApiLensConfig` or `APILENS_CAPTURE_LLM_CALLS=false`.
   </Tab>
   <Tab title="TypeScript">
-    Nothing to do: the Express, Fastify, NestJS, Koa and Hono adapters capture LLM calls by default. Import the SDK before your code builds its provider clients (the OpenAI and Anthropic SDKs keep the `fetch` they find when you call `new OpenAI()`); an import at the top of your entry file is enough. Code that runs outside a web request, a worker or a script, turns it on with the client it already has:
+    Nothing to do: the Express, Fastify, NestJS, Koa and Hono adapters capture LLM calls by default. Importing the SDK wraps `globalThis.fetch`, once per process whichever entry points you import; the wrapper passes calls straight through until capture is on, keeps the original's own properties, and is not installed at all with `APILENS_CAPTURE_LLM_CALLS=false`. Import the SDK before your code builds its provider clients (the OpenAI and Anthropic SDKs keep the `fetch` they find when you call `new OpenAI()`); an import at the top of your entry file is enough. Code that runs outside a web request, a worker or a script, turns it on with the client it already has:
 
     ```ts
     import { ApiLensClient, instrumentLlmCalls } from "apilens-js-sdk";
@@ -105,7 +105,7 @@ Cost is not computed by the SDK: APILens prices the tokens with its model catalo
 | In `with apilens.job("nightly_digest"):` or under `@apilens.job(...)`; in TypeScript `await job("nightly_digest", () => ...)` | the job, shown as *Background · nightly_digest* |
 | Anywhere else | nothing (*unattributed*) |
 
-`apilens.set_conversation("chat-123")` (`setConversation` in TypeScript) groups the calls of a chat session or an agent run across requests; `apilens.set_agent("support-bot")` (`setAgent`) names the agent.
+`apilens.set_conversation("chat-123")` (`setConversation` in TypeScript) groups the calls of a chat session or an agent run across requests; `apilens.set_agent("support-bot")` (`setAgent`) names the agent. In TypeScript both apply to the current request or `job()` and do nothing outside one, so a value never leaks into other requests.
 
 The TypeScript SDK does not carry attribution into queued jobs (BullMQ) yet: wrap the worker's handler in `job(name, ...)` so its calls are attributed to the job.
 
