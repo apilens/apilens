@@ -15,7 +15,7 @@ import weakref
 from typing import Any
 
 from ..trace import current_trace_id, generate_span_id
-from . import _context, _http
+from . import _context, _http, _providers
 from ._call import LlmCall
 from ._providers import RequestInfo, Target, Usage, _add_tool
 
@@ -71,7 +71,9 @@ def _begin(operation: str, params: Any) -> LlmCall | None:
         streaming = operation.endswith("Stream")
         target = Target(provider="bedrock", api="bedrock", operation=_OPERATIONS[operation])
         trace_id = current_trace_id()
-        return LlmCall(target, RequestInfo(model=model, stream=streaming),
+        # The serialised prompt's size, for estimating input tokens when a stream reports none.
+        prompt = json.dumps({k: (params or {}).get(k) for k in ("system", "messages")}, default=str)
+        return LlmCall(target, RequestInfo(model=model, stream=streaming, prompt_chars=len(prompt)),
                        trace_id=trace_id, span_id=generate_span_id() if trace_id else "")
     except Exception:
         return None
@@ -79,15 +81,21 @@ def _begin(operation: str, params: Any) -> LlmCall | None:
 
 def _fail(call: LlmCall, exc: BaseException) -> None:
     try:
-        code = getattr(exc, "response", {}).get("Error", {}).get("Code", "")
+        code = _error_code(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
         if code:
-            call.usage.error_type = str(code)[:128]
+            call.usage.error_type = code
             call.status_code = int(getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode") or 400)
             call.finish()
             return
     except Exception:
         pass
     call.finish(error=exc)
+
+
+def _error_code(raw: Any) -> str:
+    """AWS's error code (``ns#ThrottlingException:http://...`` cut to its name), or "" when it is not code-like."""
+    name = str(raw or "").split("#")[-1].split(":")[0]
+    return name if _providers.ERROR_CODE_RE.match(name) else ""
 
 
 def converse_usage(u: Usage, usage: dict) -> None:

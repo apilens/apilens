@@ -74,7 +74,7 @@ _FULL_PARSE_BYTES = 1024 * 1024
 _MODEL_RE = re.compile(r'"model"\s*:\s*"([^"]{1,200})"')
 _STREAM_RE = re.compile(r'"stream"\s*:\s*true')
 # What an error type may look like (a code, not a message that could quote the request).
-_ERROR_CODE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+ERROR_CODE_RE = _ERROR_CODE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 _GEMINI_MODEL_RE = re.compile(r"/models/([^/:]+):(\w+)")
 _AZURE_DEPLOYMENT_RE = re.compile(r"/deployments/([^/]+)/")
 

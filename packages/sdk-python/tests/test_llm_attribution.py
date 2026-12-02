@@ -411,3 +411,91 @@ def test_overflow_row_drops_a_partial_gateway_cost():
         _add_overflow(buf, mk(cost), Origin())
     [(row, _origin)] = buf.overflow.values()
     assert row.provider_cost_usd is None and row.input_tokens == 15
+
+
+# ── Bedrock golden cases (test/fixtures/llm/cases.json "bedrock_cases"), parsed by botocore ──
+
+BEDROCK_CASES = json.loads((Path(__file__).resolve().parents[3] / "test" / "fixtures" / "llm" / "cases.json").read_text())["bedrock_cases"]
+
+
+def _eventstream(frames: list) -> bytes:
+    """The frames as an application/vnd.amazon.eventstream body (string headers only)."""
+    import binascii
+    import struct
+
+    out = b""
+    for f in frames:
+        headers = b""
+        for name, value in f["headers"].items():
+            n, v = name.encode(), str(value).encode()
+            headers += struct.pack(">B", len(n)) + n + b"\x07" + struct.pack(">H", len(v)) + v
+        payload = json.dumps(f["payload"]).encode()
+        total = 12 + len(headers) + len(payload) + 4
+        prelude = struct.pack(">II", total, len(headers))
+        prelude += struct.pack(">I", binascii.crc32(prelude) & 0xFFFFFFFF)
+        msg = prelude + headers + payload
+        out += msg + struct.pack(">I", binascii.crc32(msg) & 0xFFFFFFFF)
+    return out
+
+
+@pytest.mark.parametrize("case", BEDROCK_CASES, ids=[c["name"] for c in BEDROCK_CASES])
+def test_bedrock_golden_cases(case):
+    boto3 = pytest.importorskip("boto3")
+    from botocore.awsrequest import AWSResponse
+    from botocore.exceptions import ClientError
+    from test_llm_calls import _check
+
+    from apilens.client.llm import instrument_llm_calls
+
+    client = Client()
+    instrument_llm_calls(client, app_id="svc")
+    bedrock = boto3.client("bedrock-runtime", region_name="us-east-1", aws_access_key_id="x", aws_secret_access_key="y")
+    stream = "eventstream" in case
+    body = _eventstream(case["eventstream"]) if stream else json.dumps(case["body"]).encode()
+
+    class Raw:
+        def __init__(self, data: bytes) -> None:
+            self._data = data
+
+        def stream(self, *a, **k):
+            yield self._data
+
+        def read(self, *a, **k):
+            data, self._data = self._data, b""
+            return data
+
+        def close(self) -> None:
+            self._data = b""
+
+    def send(request, **_):
+        headers = {"content-type": case["content_type"], **case.get("response_headers", {})}
+        return AWSResponse(request.url, case["status"], headers, Raw(body))
+
+    bedrock.meta.events.register("before-send.bedrock-runtime.*", send)
+    model = case["path"].split("/model/")[1].split("/")[0].replace("%3A", ":")
+    if stream:
+        response = bedrock.converse_stream(modelId=model, messages=case["request"]["messages"])
+        events = iter(response["stream"])
+        for _ in case["eventstream"]:
+            next(events)
+        if case.get("abort"):
+            response["stream"].close()
+    else:
+        with pytest.raises(ClientError):
+            bedrock.converse(modelId=model, messages=case["request"]["messages"])
+    assert len(client.llm_calls) == 1
+    record = client.llm_calls[0]
+    expect = dict(case["expect"])
+    usage = expect.pop("usage_includes", None)
+    _check(record, expect)
+    for bucket, want in (usage or {}).items():
+        assert getattr(record, f"{bucket}_tokens") == want, (bucket, record)
+
+
+def test_bedrock_error_codes_are_cut_to_their_name():
+    from apilens.client.llm._bedrock import _error_code
+
+    assert _error_code("com.amazon.coral.availability#ThrottlingException:http://internal.amazon.com/coral/") == "ThrottlingException"
+    assert _error_code("ValidationException") == "ValidationException"
+    assert _error_code("Malformed input: the prompt quoted here") == ""
+    assert _error_code(None) == ""
