@@ -131,7 +131,7 @@ export function AiCallsView({
 }
 
 /** A call's drawer (P5.4): what made it and for whom, the request to open (AI → API), and the call itself. */
-function CallDrawerView({ project, q, drawer }: { project: string; q: AiQuery; drawer: CallDrawer }) {
+export function CallDrawerView({ project, q, drawer }: { project: string; q: AiQuery; drawer: CallDrawer }) {
   const close = aiHref(project, { ...q, call: "" });
   if (drawer.kind !== "ok") {
     return (

@@ -54,3 +54,49 @@
 .ai .ai-calls td:first-child a { text-decoration: none; }
 .ai .ai-calls td:first-child a:hover { text-decoration: underline; }
 .ai-more { margin: 8px 16px; }
+
+/* The Sessions tab: a session's turns as a thread, the summary beside them. */
+.ai-kind { display: inline-block; padding: 0 6px; border-radius: 4px; font: 500 11px/18px var(--font-sans); background: var(--surface-2); color: var(--ink-muted); }
+.ai-kind--conversation { color: var(--ink); }
+.ai-back { display: inline-block; margin: 0 0 8px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); text-decoration: none; }
+.ai-back:hover { color: var(--ink); }
+.ai-session__head { margin: 0 0 16px; }
+.ai-session__head h2 { margin: 0 0 4px; font: 500 15px/22px var(--font-sans); color: var(--ink); }
+.ai-session { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; align-items: start; padding-bottom: 32px; }
+.ai-session__side { position: sticky; top: 16px; display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); }
+.ai-tools { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font: 400 12px/18px var(--font-sans); }
+.ai-tools li { display: flex; justify-content: space-between; gap: 8px; }
+.ai-thread { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.ai-turn { padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); }
+.ai-turn.is-loop { border-color: var(--warn); }
+.ai-turn__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.ai-turn__n { font-weight: 600; }
+.ai-turn__req { margin-left: auto; color: var(--ink); }
+.ai-loop { padding: 0 6px; border-radius: 4px; font: 500 11px/18px var(--font-sans); color: var(--warn); border: 1px solid currentColor; }
+.ai-loop-text { color: var(--warn); }
+.ai-bar { position: relative; height: 8px; margin: 10px 0 4px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.ai-bar i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+i.ai-bar__model { background: var(--ink); }
+i.ai-bar__model.is-error { background: var(--error); }
+i.ai-bar__tool { background: var(--ink-muted); opacity: .45; }
+.ai-bar__legend { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font: 400 11px/16px var(--font-sans); }
+.ai-bar__legend i { position: static; display: inline-block; width: 10px; height: 6px; border-radius: 2px; }
+.ai-steps { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.ai-step { position: relative; padding: 6px 0 6px 28px; border-left: 1px solid var(--border); margin-left: 9px; }
+.ai-step:last-child { border-left-color: transparent; }
+.ai-step__line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font: 400 12px/18px var(--font-sans); }
+.ai-step__n { position: absolute; left: -10px; top: 6px; display: grid; place-items: center; width: 19px; height: 19px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface-1); font: 500 10px/1 var(--font-sans); color: var(--ink-muted); }
+.ai-step.is-error .ai-step__n { border-color: var(--error); color: var(--error); }
+.ai-step__tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+.ai-step__tools li { padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 11px; line-height: 18px; background: var(--surface-2); }
+.ai-step__work { margin: 4px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink); }
+.ai-step__work summary { cursor: pointer; }
+.ai-step__work ul { margin: 4px 0 0 16px; padding: 0; }
+@media (max-width: 960px) {
+  .ai-session { grid-template-columns: minmax(0, 1fr); }
+  .ai-session__side { position: static; order: -1; }
+}
+/* The sessions list stays one line a row; its tools cell truncates so the numbers stay in view. */
+.ai .ai-sessions td, .ai .ai-sessions th { white-space: nowrap; }
+.ai .ai-sessions td.ai-sessions__tools { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.ai-retry { padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font: 500 11px/18px var(--font-sans); color: var(--ink-muted); }

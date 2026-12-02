@@ -6,7 +6,7 @@ import type { AiCall, AiCallRow, AiOverview, QueryRange } from "./identity";
 import { projectHref } from "./routes";
 import { envParam } from "./scope-defaults";
 
-export type AiTab = "overview" | "calls" | "models";
+export type AiTab = "overview" | "calls" | "sessions" | "models";
 export type AiStatus = "" | "ok" | "error";
 export type AiAttribution = "" | "request" | "job" | "propagated" | "none";
 
@@ -32,6 +32,10 @@ export interface AiQuery {
   estimated: boolean;
   /** The call whose drawer is open (its opaque id), or "". */
   call: string;
+  /** The Sessions tab: the open session (its key), and the list's agent and tool filters. */
+  session: string;
+  agent: string;
+  tool: string;
 }
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -53,7 +57,7 @@ export function parseAiQuery(params: SearchParams): AiQuery {
     to,
     env,
     app,
-    tab: tab === "calls" || tab === "models" ? tab : "overview",
+    tab: tab === "calls" || tab === "sessions" || tab === "models" ? tab : "overview",
     method,
     path,
     consumer: text(params.consumer),
@@ -63,6 +67,9 @@ export function parseAiQuery(params: SearchParams): AiQuery {
     attribution: attribution === "request" || attribution === "job" || attribution === "propagated" || attribution === "none" ? attribution : "",
     estimated: first(params.estimated) === "true",
     call: text(params.call, 1024),
+    session: text(params.session, 1100),
+    agent: text(params.agent),
+    tool: text(params.tool),
   };
 }
 
@@ -113,6 +120,11 @@ export function aiHref(project: string, q: Partial<AiQuery>): string {
     else if (typeof v === "string" && v) p.set(k, v);
   }
   if (q.call) p.set("call", q.call);
+  if (q.tab === "sessions") {
+    if (q.agent) p.set("agent", q.agent);
+    if (q.tool) p.set("tool", q.tool);
+    if (q.session) p.set("session", q.session);
+  }
   const s = p.toString();
   return `${projectHref(project, "ai")}${s ? `?${s}` : ""}`;
 }
@@ -177,4 +189,63 @@ export function unpricedNote(unpriced: AiOverview["unpriced"], calls: number): s
   const listed = shown.map((u) => `${u.model} (${u.calls})`);
   const more = shown.reduce((n, u) => n + u.calls, 0) < calls ? (listed.length ? ", and others" : "") : "";
   return `${calls} ${calls === 1 ? "call" : "calls"} to models without a known price ${calls === 1 ? "is" : "are"} not in any cost: ${listed.join(", ") || "models not listed"}${more}.`;
+}
+
+/** The Sessions tab under the page's scope: the list (narrowed by `filters`) or, with `session`, one session's thread. */
+export function sessionsHref(project: string, q: AiQuery, patch: Partial<Pick<AiQuery, "session" | "agent" | "tool" | "consumer">> = {}): string {
+  return aiHref(project, { range: q.range, from: q.from, to: q.to, env: q.env, app: q.app, tab: "sessions", agent: q.agent, tool: q.tool, ...patch });
+}
+
+/** The Sessions list's reads: its filters as `GET /ai/sessions` takes them (empty ones left out). */
+export function sessionsParams(q: AiQuery): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (q.agent) out.agent = q.agent;
+  if (q.tool) out.tool = q.tool;
+  if (q.consumer) out.consumer = q.consumer;
+  return out;
+}
+
+/** What a session is called (beside its Chat or Run badge): its conversation id, or for a run what ran it, else its trace's first 8 characters. */
+export function sessionTitle(s: { kind: "conversation" | "run"; conversation_id: string; key: string }, made?: string): string {
+  if (s.kind === "conversation") return s.conversation_id;
+  return made || s.key.slice(2, 10);
+}
+
+/** A tool and how often it was asked for: `search_docs` or `search_docs ×3`. */
+export const toolLabel = (t: { name: string; calls: number }) => (t.calls > 1 ? `${t.name} ×${t.calls}` : t.name);
+
+/** Where a stretch of a turn sits on its timing bar, as percentages of the turn (clamped to the bar). */
+export function barSpan(turnStart: number, turnMs: number, at: number, ms: number): { left: number; width: number } {
+  if (!(turnMs > 0)) return { left: 0, width: 0 };
+  const left = Math.min(100, Math.max(0, ((at - turnStart) / turnMs) * 100));
+  const width = Math.min(100 - left, Math.max(0, (ms / turnMs) * 100));
+  return { left, width };
+}
+
+/** Why a turn may be looping, in words: `search_docs asked for in 4 steps in a row`, or its step count. */
+export function loopReason(t: { loop: boolean; loop_tool: string; loop_run: number; steps: unknown[] }): string {
+  if (!t.loop) return "";
+  if (t.loop_tool) return `${t.loop_tool} asked for in ${t.loop_run} steps in a row`;
+  return `${t.steps.length} model steps in one turn`;
+}
+
+/** Where a turn's time went: in model calls, in the tools' spans, and the rest (the app's own work, queues, waits). */
+export function turnTimes(t: { duration_ms: number; model_ms: number; steps: { work: { duration_ms: number } }[] }): { model: number; tools: number; other: number } {
+  const tools = t.steps.reduce((n, s) => n + s.work.duration_ms, 0);
+  const total = Math.max(t.duration_ms, t.model_ms + tools);
+  return { model: t.model_ms, tools, other: Math.max(0, total - t.model_ms - tools) };
+}
+
+/**
+ * The step a step retries, as its 1-based number, or 0: the step before it failed, did no tool
+ * work, and asked with about the same input (within 5%), so this one is the same request again.
+ */
+export function retryOf(steps: { call: { status: string; usage: { input: number; cache_read: number } } ; work: { spans: number } }[], i: number): number {
+  if (i === 0) return 0;
+  const prev = steps[i - 1];
+  const cur = steps[i];
+  if (prev.call.status !== "error" || prev.work.spans > 0) return 0;
+  const a = prev.call.usage.input + prev.call.usage.cache_read;
+  const b = cur.call.usage.input + cur.call.usage.cache_read;
+  return a > 0 && Math.abs(a - b) <= a * 0.05 ? i : 0;
 }
