@@ -24,6 +24,7 @@ import { type SignInMethods, altMethods } from "@/lib/sign-in-methods";
 import { SIGN_IN_NOTICES, type SignInNotice } from "@/lib/sign-in-notice";
 import { type SignInMethod, clearPending, forgetSignIn, lastSignIn, markPending, rememberSignIn } from "@/lib/last-signin";
 import { ssoRequiredMatch } from "@/lib/sso";
+import type { InvitedHint } from "@/lib/invited-hint";
 import { ObIcon, ObShell, describedBy } from "./ob";
 import { SignInNoticeBanner } from "./sign-in-notice";
 import { SSOButton, SSOLink, useSSOLookup } from "./sso";
@@ -79,10 +80,13 @@ export function SignIn({
   methods,
   next,
   notice,
+  invited,
 }: {
   methods: SignInMethods;
   next?: string;
   notice?: SignInNotice | null;
+  /** Who the invitation in `next` is for, resolved on the server (lib/invited-hint.ts). */
+  invited?: InvitedHint;
 }) {
   const router = useRouter();
   // Read after mount: the server render (and a blocked store) shows the email field.
@@ -331,7 +335,16 @@ export function SignIn({
         </>
       }
       title="Welcome back"
-      lead="Sign in to APILens."
+      lead={
+        invited ? (
+          <>
+            Joining <b>{invited.orgName}</b>. Use the address the invitation went to:{" "}
+            <b className="ah-mono">{invited.emailMasked}</b>.
+          </>
+        ) : (
+          "Sign in to APILens."
+        )
+      }
       below={
         <>
           New to APILens? <Link className="cp-link" href="/sign-up">Create an account</Link>

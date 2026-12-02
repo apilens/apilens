@@ -7,6 +7,7 @@ import { NETWORK_MESSAGE, errorMessage, rateLimitMessage, startEmail } from "@/l
 import { LINKS, extLink } from "@/lib/links";
 import { type SignInMethods, altMethods } from "@/lib/sign-in-methods";
 import { ssoRequiredMatch } from "@/lib/sso";
+import type { InvitedHint } from "@/lib/invited-hint";
 import { ObIcon, ObShell, describedBy } from "./ob";
 import { SSOButton, SSOLink, useSSOLookup } from "./sso";
 
@@ -28,7 +29,7 @@ type Problem =
  * replaces Continue with "Continue with <org> SSO" (no code is sent); SSO that is offered but not
  * enforced adds that button under Continue.
  */
-export function SignUp({ methods, next }: { methods: SignInMethods; next?: string }) {
+export function SignUp({ methods, next, invited }: { methods: SignInMethods; next?: string; invited?: InvitedHint }) {
   const router = useRouter();
   const alts = altMethods(methods, { email: false });
   const [email, setEmail] = useState("");
@@ -119,7 +120,16 @@ export function SignUp({ methods, next }: { methods: SignInMethods; next?: strin
         </>
       }
       title="Create your APILens account"
-      lead="Free for 3 services. No card needed."
+      lead={
+        invited ? (
+          <>
+            Joining <b>{invited.orgName}</b>. Use the address the invitation went to:{" "}
+            <b className="ah-mono">{invited.emailMasked}</b>.
+          </>
+        ) : (
+          "Free for 3 services. No card needed."
+        )
+      }
       below={
         <>
           Already have an account? <Link className="cp-link" href="/sign-in">Sign in</Link> · <a className="cp-link" {...extLink(LINKS.terms)}>Terms</a> · <a className="cp-link" {...extLink(LINKS.privacy)}>Privacy</a>
