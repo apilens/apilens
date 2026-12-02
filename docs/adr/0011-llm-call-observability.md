@@ -31,7 +31,11 @@
   - One call may be seen by our client patch, a customer's OpenInference/OpenLLMetry instrumentor and LiteLLM callbacks. The edge stores the first report of a `response_id` and drops repeats within about 10 minutes. A dropped repeat still counts as accepted, because the call is stored.
   - Keys are a 16-byte digest of project and id, reserved at check time and released if the write fails, so a retried batch is not dropped. Each generation holds at most 500k keys, and 100k per project, so one project cannot flush the others' window.
   - It is per ingest process and best effort: a repeat landing on another replica is stored twice.
-- **Retention signals** `llm_calls` (90 d), `llm_rollups_1m` (30 d), `llm_rollups_1h` (400 d) and `llm_consumer_rollups_1h` (400 d), configured and applied like the others. Project purge deletes all four tables.
+- **Framework spans become calls at ingest, then wait to be linked** (plan P7).
+  - Before span attributes are flattened, ingest (`internal/ingest/genai.go`) maps GenAI spans of the OTel `gen_ai.*`, OpenInference, OpenLLMetry, Vercel AI SDK and Spring AI conventions to call rows (capture layer `otel`). Only leaf generation spans count tokens; agent, tool and chain spans are structure, kept as `apilens.ai.*` attributes on the stored span.
+  - Those rows land in `api_llm_calls_pending`. A 60 s River job (`internal/llmreconcile`) links each to its request through the trace (nearest request above it in the span tree, else the trace's request from the same app), fills `root_endpoint` from the trace's root request, and moves it to `api_llm_calls` once. After 10 minutes without a request it moves with attribution `none`.
+  - A call already stored (same span, same response id, or the same model in the same trace within 50 ms) is dropped instead, so the SDK's own report and an instrumentor's are one row.
+- **Retention signals** `llm_calls` (90 d), `llm_rollups_1m` (30 d), `llm_rollups_1h` (400 d) and `llm_consumer_rollups_1h` (400 d), configured and applied like the others. Project purge deletes all four tables and `api_llm_calls_pending` (fixed 7-day safety TTL, signal `llm_calls_pending`).
 
 **Limits accepted for now.**
 - `pricing_tier` is decided at ingest from the call's input size, and the rollups do not keep that size. A context tier added to the catalog later reprices only new calls; older long-context calls of that model stay at the base rate. Rates still reprice history; tier membership does not.
