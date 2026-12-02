@@ -72,6 +72,21 @@
             ]
           },
           {
+            "group": "AI Frameworks",
+            "pages": [
+              "ai-frameworks/overview",
+              "ai-frameworks/pydantic-ai",
+              "ai-frameworks/openai-agents",
+              "ai-frameworks/langchain",
+              "ai-frameworks/llamaindex",
+              "ai-frameworks/crewai",
+              "ai-frameworks/vercel-ai-sdk",
+              "ai-frameworks/mastra",
+              "ai-frameworks/spring-ai",
+              "ai-frameworks/langchain4j"
+            ]
+          },
+          {
             "group": "Rollout Kit",
             "pages": [
               "guides/third-party-rollout",

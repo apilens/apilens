@@ -1,0 +1,33 @@
+---
+title: "OpenAI Agents SDK"
+description: "Agents, model calls and tools of the OpenAI Agents SDK, through a trace processor that turns its traces into OpenTelemetry spans."
+---
+
+The OpenAI Agents SDK has its own tracing, which a trace processor (`add_trace_processor`) can forward. OpenInference's instrumentor registers such a processor and turns agent, generation and function spans into OpenInference spans (`openinference.span.kind` `AGENT`, `LLM`, `TOOL`).
+
+## Setup
+
+Install the SDK and add its middleware to your app, then:
+
+```bash
+pip install openinference-instrumentation-openai-agents
+```
+
+```python
+import os
+from apilens import ApiLensClient, ApiLensConfig, install_apilens_exporter
+from openinference.instrumentation.openai_agents import OpenAIAgentsInstrumentor
+
+client = ApiLensClient(ApiLensConfig(api_key=os.environ["APILENS_API_KEY"]))
+provider = install_apilens_exporter(client, app_id="agents-api", service_name="agents-api", environment="production")
+
+OpenAIAgentsInstrumentor().instrument(tracer_provider=provider)  # calls add_trace_processor for you
+```
+
+To stop sending traces to OpenAI as well, call `agents.set_trace_processors([])` before instrumenting; the instrumentor adds its own processor after.
+
+## What shows up
+
+- Each model response is an AI call, with the name of the agent that made it.
+- Function tools and handoffs to tools are listed in **Tools & agents**.
+- Agent spans are structure: their usage is not counted.
