@@ -30,7 +30,8 @@ func TestValidateUpdate(t *testing.T) {
 	domains := func(v ...string) *[]string { return &v }
 
 	p, err := s.validate(Update{Name: str("  Acme  "), AllowedDomains: domains("acme.com", "acme.io", "acme.com")})
-	if err != nil || *p.Name != "Acme" || !slices.Equal(p.AllowedDomains, []string{"acme.com", "acme.io"}) || p.DomainJoin != nil {
+	// DomainJoin is forced off: verified-domain join is gone, whatever a stale row holds.
+	if err != nil || *p.Name != "Acme" || !slices.Equal(p.AllowedDomains, []string{"acme.com", "acme.io"}) || p.DomainJoin == nil || *p.DomainJoin {
 		t.Fatalf("params = %+v (%v)", p, err)
 	}
 	p, err = s.validate(Update{AllowedDomains: domains()})
@@ -67,30 +68,6 @@ func TestCanManage(t *testing.T) {
 	for role, want := range map[string]bool{"owner": true, "admin": true, "member": false, "viewer": false, "": false} {
 		if CanManage(role) != want {
 			t.Errorf("CanManage(%q) = %v", role, !want)
-		}
-	}
-}
-
-func TestJoinDomain(t *testing.T) {
-	for email, want := range map[string]string{
-		"ada@acme.com":        "acme.com",
-		"Ada@EU.Acme.co.uk":   "eu.acme.co.uk",
-		"a@b@acme.io":         "acme.io",
-		"ada@gmail.com":       "",
-		"ada@outlook.com":     "",
-		"ada@googlemail.com":  "",
-		"ada@yahoo.co.uk":     "",
-		"ada@acme":            "",
-		"ada":                 "",
-		"ada@":                "",
-		"ada@acme.com.":       "acme.com",
-		"ada@[203.0.113.7]":   "",
-		"ada@proton.me":       "",
-		"ada@example.com":     "example.com",
-		"ada@sub.example.com": "sub.example.com",
-	} {
-		if got := JoinDomain(email); got != want {
-			t.Errorf("JoinDomain(%q) = %q, want %q", email, got, want)
 		}
 	}
 }
