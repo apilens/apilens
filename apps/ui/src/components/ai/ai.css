@@ -49,6 +49,8 @@
 .ai-model__eps { display: grid; gap: 4px; margin: 8px 0 4px 16px; padding: 0; list-style: none; font: 400 12px/16px var(--font-sans); }
 .ai-model__eps li { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .ai .ai-models td { vertical-align: top; padding-top: 7px; padding-bottom: 7px; height: auto; }
+/* Tools & agents: a failure or p50 line under a number, so rows grow as Models rows do. */
+.ai .ai-agents td, .ai .ai-toolstats td { height: auto; padding-top: 7px; padding-bottom: 7px; }
 /* A call is one line: the table scrolls sideways before a cell wraps. */
 .ai .ai-calls td, .ai .ai-calls th { white-space: nowrap; }
 .ai .ai-calls td:first-child a { text-decoration: none; }

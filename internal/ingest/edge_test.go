@@ -74,19 +74,21 @@ func staticResolve(c catalog.Caller, idents []string, known map[string]uuid.UUID
 type fakeSink struct {
 	mu        sync.Mutex
 	err       error
+	errs      map[string]error // per method ("spans", "pending", ...), checked after err
 	requests  []pipeline.RequestRow
 	logs      []pipeline.LogRow
 	spans     []pipeline.SpanRow
 	deploys   []pipeline.DeployRow
 	resources []pipeline.ResourceRow
 	llmCalls  []pipeline.LlmCallRow
+	pending   []pipeline.LlmPendingRow
 }
 
 func (s *fakeSink) SubmitRequests(_ context.Context, rows []pipeline.RequestRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return s.err
+	if err := s.fail("requests"); err != nil {
+		return err
 	}
 	s.requests = append(s.requests, rows...)
 	return nil
@@ -95,8 +97,8 @@ func (s *fakeSink) SubmitRequests(_ context.Context, rows []pipeline.RequestRow)
 func (s *fakeSink) SubmitLogs(_ context.Context, rows []pipeline.LogRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return s.err
+	if err := s.fail("logs"); err != nil {
+		return err
 	}
 	s.logs = append(s.logs, rows...)
 	return nil
@@ -105,8 +107,8 @@ func (s *fakeSink) SubmitLogs(_ context.Context, rows []pipeline.LogRow) error {
 func (s *fakeSink) SubmitSpans(_ context.Context, rows []pipeline.SpanRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return s.err
+	if err := s.fail("spans"); err != nil {
+		return err
 	}
 	s.spans = append(s.spans, rows...)
 	return nil
@@ -115,8 +117,8 @@ func (s *fakeSink) SubmitSpans(_ context.Context, rows []pipeline.SpanRow) error
 func (s *fakeSink) SubmitDeploys(_ context.Context, rows []pipeline.DeployRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return s.err
+	if err := s.fail("deploys"); err != nil {
+		return err
 	}
 	s.deploys = append(s.deploys, rows...)
 	return nil
@@ -125,8 +127,8 @@ func (s *fakeSink) SubmitDeploys(_ context.Context, rows []pipeline.DeployRow) e
 func (s *fakeSink) SubmitResources(_ context.Context, rows []pipeline.ResourceRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return s.err
+	if err := s.fail("resources"); err != nil {
+		return err
 	}
 	s.resources = append(s.resources, rows...)
 	return nil
@@ -135,11 +137,28 @@ func (s *fakeSink) SubmitResources(_ context.Context, rows []pipeline.ResourceRo
 func (s *fakeSink) SubmitLlmCalls(_ context.Context, rows []pipeline.LlmCallRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return s.err
+	if err := s.fail("llm_calls"); err != nil {
+		return err
 	}
 	s.llmCalls = append(s.llmCalls, rows...)
 	return nil
+}
+
+func (s *fakeSink) SubmitLlmPending(_ context.Context, rows []pipeline.LlmPendingRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fail("pending"); err != nil {
+		return err
+	}
+	s.pending = append(s.pending, rows...)
+	return nil
+}
+
+func (s *fakeSink) fail(method string) error {
+	if s.err != nil {
+		return s.err
+	}
+	return s.errs[method]
 }
 
 func newEdge(t *testing.T, v Verifier, sink *fakeSink) http.Handler {

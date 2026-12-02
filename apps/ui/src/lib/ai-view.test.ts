@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CALL_OFFSET, aiHref, callsHref, callsParams, drawerOf, filterChips, madeBy, pageableCalls, parseAiQuery, unlinkedNote, unpricedNote } from "./ai-view";
-import { barSpan, loopReason, retryOf, sessionTitle, sessionsHref, sessionsParams, toolLabel, turnTimes } from "./ai-view";
+import { MAX_CALL_OFFSET, aiHref, callsHref, callsParams, drawerOf, filterChips, madeBy, pageableCalls, parseAiQuery, pendingNote, unlinkedNote, unpricedNote } from "./ai-view";
+import { agentHasSessions, barSpan, failureText, loopReason, toolHasSessions, retryOf, sessionTitle, sessionsHref, sessionsParams, toolLabel, turnTimes } from "./ai-view";
 
 describe("parseAiQuery and aiHref", () => {
   it("reads range, window, env and app, and writes them back", () => {
@@ -145,5 +145,41 @@ describe("a turn's loop, time and retries", () => {
     // A failed step whose tools ran first, or a very different input, is not retried.
     expect(retryOf([step("error", 8600, 2), step("ok", 8600)], 1)).toBe(0);
     expect(retryOf([step("error", 8600), step("ok", 12_000)], 1)).toBe(0);
+  });
+});
+
+describe("the Tools & agents tab", () => {
+  it("is a tab of its own in the URL", () => {
+    const q = parseAiQuery({ tab: "tools", range: "24h" });
+    expect(q.tab).toBe("tools");
+    expect(aiHref("shop", { range: "24h", tab: "tools" })).toBe("/project/shop/ai?range=24h&tab=tools");
+  });
+  it("links an agent and a tool to the Sessions they ran in", () => {
+    const q = parseAiQuery({ tab: "tools", range: "24h" });
+    expect(sessionsHref("shop", q, { agent: "researcher", tool: "", session: "" })).toBe("/project/shop/ai?range=24h&env=all&tab=sessions&agent=researcher");
+    expect(sessionsHref("shop", q, { tool: "search_web", agent: "", session: "" })).toBe("/project/shop/ai?range=24h&env=all&tab=sessions&tool=search_web");
+  });
+  it("says failures with their share", () => {
+    expect(failureText(0, 10)).toBe("0");
+    expect(failureText(2, 42)).toBe("2 of 42 (5%)");
+    expect(failureText(1, 400)).toBe("1 of 400 (<1%)");
+    expect(failureText(3, 0)).toBe("3");
+  });
+});
+
+describe("pendingNote", () => {
+  it("says how many framework calls are still being linked, or nothing", () => {
+    expect(pendingNote(0)).toBe("");
+    expect(pendingNote(1)).toBe("1 call from framework spans is still being linked to its request; it joins these figures within a few minutes.");
+    expect(pendingNote(1200)).toBe("1,200 calls from framework spans are still being linked to their requests; they join these figures within a few minutes.");
+  });
+});
+
+describe("Tools & agents links to Sessions", () => {
+  it("links an agent only when it has model calls, a tool only when a model asked for it by name", () => {
+    expect(agentHasSessions({ calls: 3 })).toBe(true);
+    expect(agentHasSessions({ calls: 0 })).toBe(false);
+    expect(toolHasSessions({ asked_calls: 2 })).toBe(true);
+    expect(toolHasSessions({ asked_calls: 0 })).toBe(false);
   });
 });

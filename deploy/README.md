@@ -57,7 +57,7 @@ Published ports: the API on 8080 and the dashboard on 3000. Postgres, ClickHouse
 
 ### Services and URLs
 
-`apilens` runs `-target=all`: every role in one process on port 8080, namely `edge` (ingest: `/v1`, `/otlp`), `query` and `api` (the dashboard API under `/api/v1`) and `identity` (`/api/v1/auth/*`). `web` is the dashboard; it calls `apilens` server-side over the compose network, so browsers only ever talk to port 3000 for the UI.
+`apilens` runs `-target=all`: every role in one process on port 8080, namely `edge` (ingest: `/v1`, `/otlp`), `query` and `api` (the dashboard API under `/api/v1`) and `identity` (`/api/v1/auth/*`). It also runs the background jobs over ClickHouse that only `all` runs today: alerts, exports, project purge and the AI call reconcile job. `web` is the dashboard; it calls `apilens` server-side over the compose network, so browsers only ever talk to port 3000 for the UI.
 
 | Variable | Default | Used by | Meaning |
 |---|---|---|---|

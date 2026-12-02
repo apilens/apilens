@@ -1,0 +1,45 @@
+---
+title: "Vercel AI SDK"
+description: "generateText, streamText, tool calls and embeddings of the Vercel AI SDK, from its built-in telemetry."
+---
+
+The AI SDK records OpenTelemetry spans when telemetry is enabled on a call: an outer `ai.generateText` (or `ai.streamText`, `ai.generateObject`, `ai.embed`) span, a `doGenerate` / `doStream` span per model call with `ai.usage.*` and `gen_ai.*` attributes, and an `ai.toolCall` span per tool. Both the legacy `ai.*` attributes and the `@ai-sdk/otel` GenAI spans are read.
+
+## Setup
+
+Install the SDK and add its adapter to your app (see [Express](/setup-guides/express)). Then register the APILens span processor on your tracer provider, so the AI SDK's spans are attributed to the request in-process:
+
+```ts
+import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { ApiLensGenAiSpanProcessor } from "apilens-js-sdk";
+
+const provider = new NodeTracerProvider({
+  spanProcessors: [new ApiLensGenAiSpanProcessor()],
+});
+provider.register();
+```
+
+Then turn telemetry on per call:
+
+```ts
+import { generateText } from "ai";
+import { openai } from "@ai-sdk/openai";
+
+const { text } = await generateText({
+  model: openai("gpt-4o"),
+  prompt,
+  experimental_telemetry: { isEnabled: true, functionId: "summarize" },
+});
+```
+
+`@opentelemetry/sdk-trace-node` is an optional dependency: the processor is only loaded when you import it.
+
+## What shows up
+
+- Each `doGenerate` / `doStream` span is an AI call (streams with time to first token); `doEmbed` spans are embeddings calls.
+- The outer `ai.generateText` span carries the total usage of all steps and is not counted again.
+- `ai.toolCall` spans are listed in **Tools & agents**.
+
+<Note>
+On Next.js with `@vercel/otel`, pass the processor to `registerOTel({ spanProcessors: [new ApiLensGenAiSpanProcessor()] })`.
+</Note>

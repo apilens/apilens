@@ -20,6 +20,7 @@ const answer = <T,>(v: T | null | 404): T | null => (v === null || v === 404 ? n
 async function load(project: string, q: AiQuery, params: SearchParams, next: string): Promise<AiData> {
   const api = identity();
   const scope = { range: q.range, ...(q.env ? { env: q.env } : {}), ...(q.app ? { app: q.app } : {}), ...(q.from && q.to ? { from: q.from, to: q.to } : {}) };
+  if (q.tab === "tools") return { tab: "tools", tools: answer(await read(next, (o) => api.aiToolsAgents(project, scope, o))) };
   if (q.tab === "models") return { tab: "models", models: answer(await read(next, (o) => api.aiModels(project, scope, o))) };
   if (q.tab === "sessions" && q.session) {
     const [session, call] = await Promise.all([
@@ -53,8 +54,8 @@ async function load(project: string, q: AiQuery, params: SearchParams, next: str
 }
 
 // The AI view (ADR 0011, P5): what the project's LLM calls cost (Overview), the calls one by one
-// with each call's drawer (Calls) and each model (Models). The sidebar offers it once the project
-// has a call (useAiPresence).
+// with each call's drawer (Calls), each model (Models) and the agents and tools frameworks
+// reported (Tools & agents). The sidebar offers it once the project has a call (useAiPresence).
 export default async function AiPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<SearchParams> }) {
   const { project } = await params;
   const raw = await searchParams;

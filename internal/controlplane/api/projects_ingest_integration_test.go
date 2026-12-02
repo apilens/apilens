@@ -40,6 +40,9 @@ func (s *recordingSink) SubmitResources(context.Context, []pipeline.ResourceRow)
 	return nil
 }
 func (s *recordingSink) SubmitLlmCalls(context.Context, []pipeline.LlmCallRow) error { return nil }
+func (s *recordingSink) SubmitLlmPending(context.Context, []pipeline.LlmPendingRow) error {
+	return nil
+}
 
 // A project created through the API accepts events straight away with the
 // project's ingest key and app_id = the project slug, as the onboarding

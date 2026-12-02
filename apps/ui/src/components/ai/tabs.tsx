@@ -6,9 +6,10 @@ const TABS: { tab: AiTab; label: string }[] = [
   { tab: "calls", label: "Calls" },
   { tab: "sessions", label: "Sessions" },
   { tab: "models", label: "Models" },
+  { tab: "tools", label: "Tools & agents" },
 ];
 
-/** The AI view's pages under its scope: Overview, Calls (with its filters) and Models. Links, so each is a URL. */
+/** The AI view's pages under its scope: Overview, Calls (with its filters), Sessions, Models and Tools & agents. Links, so each is a URL. */
 export function AiTabs({ project, query: q }: { project: string; query: AiQuery }) {
   return (
     <nav className="ai-tabs" aria-label="AI">

@@ -177,24 +177,17 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 		row := llmCallRow(rec)
 		row.ProjectID, row.AppID = p.ProjectID, appID
 		row.Path = short(redactor.RawPath(rec.Path))
-		if cat != nil {
-			inputTotal := row.InputTokens + row.CacheRead + row.CacheWrite5m + row.CacheWrite1h
-			model := row.ResponseModel
-			if model == "" {
-				model = row.RequestModel
-			}
-			row.PricingTier = cat.PricingTier(row.Provider, model, row.Operation, inputTotal)
-		}
+		row.PricingTier = llmPricingTier(cat, row)
 		rows = append(rows, row)
 	}
 	// The same call reported twice (the SDK and a framework instrumentor) is
 	// stored once. Keys are reserved now and released if the write fails, so
 	// a retry is not taken for a duplicate.
-	ids := make([]string, len(rows))
+	keys := make([][]string, len(rows))
 	for i := range rows {
-		ids[i] = rows[i].ResponseID
+		keys[i] = llmCallKeys(rows[i].TraceID, rows[i].SpanID, rows[i].ResponseID)
 	}
-	dup, reserved := e.llmSeen.reserve(p.ProjectID, ids, now)
+	dup, reserved := e.llmSeen.reserveCalls(p.ProjectID, keys, now)
 	fresh := rows[:0:0]
 	for i, row := range rows {
 		if dup[i] {
@@ -230,6 +223,20 @@ func (e *Edge) llmCatalog() *llmprice.Catalog {
 		return nil
 	}
 	return cat
+}
+
+// llmPricingTier is the call's context-length price tier (C3), from its
+// whole input; "" without a catalog. Both the SDK path and framework spans
+// use it.
+func llmPricingTier(cat *llmprice.Catalog, row pipeline.LlmCallRow) string {
+	if cat == nil {
+		return ""
+	}
+	model := row.ResponseModel
+	if model == "" {
+		model = row.RequestModel
+	}
+	return cat.PricingTier(row.Provider, model, row.Operation, row.InputTokens+row.CacheRead+row.CacheWrite5m+row.CacheWrite1h)
 }
 
 // llmCallRow normalises a record. Project, app, path and pricing tier are
@@ -379,30 +386,65 @@ func llmDedupeKey(project uuid.UUID, responseID string) llmKey {
 // reserve reports which ids were seen already (dup[i]) and remembers the
 // rest, also within the batch. reserved is what release undoes.
 func (d *llmDedupe) reserve(project uuid.UUID, ids []string, now time.Time) (dup []bool, reserved []llmKey) {
+	keys := make([][]string, len(ids))
+	for i, id := range ids {
+		if id != "" {
+			keys[i] = []string{id}
+		}
+	}
+	return d.reserveCalls(project, keys, now)
+}
+
+// llmCallKeys are the identities one call is remembered by: its provider
+// response id within its trace (a self-hosted server such as Ollama reuses
+// ids, so an id alone across traces proves nothing) and its trace and span.
+func llmCallKeys(traceID, spanID, responseID string) []string {
+	var keys []string
+	if responseID != "" {
+		keys = append(keys, "r:"+traceID+"/"+responseID)
+	}
+	if traceID != "" && spanID != "" {
+		keys = append(keys, "s:"+traceID+"/"+spanID)
+	}
+	return keys
+}
+
+// reserveCalls reports, per call, whether any of its keys was seen already
+// (dup[i]); a new call's keys are remembered (reserved). Calls are checked
+// in order, so a repeat within the batch is a duplicate too.
+func (d *llmDedupe) reserveCalls(project uuid.UUID, keys [][]string, now time.Time) (dup []bool, reserved []llmKey) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.rotate(now)
-	dup = make([]bool, len(ids))
-	for i, id := range ids {
-		if id == "" {
+	dup = make([]bool, len(keys))
+	for i, ks := range keys {
+		for _, id := range ks {
+			k := llmDedupeKey(project, id)
+			_, inCur := d.cur[k]
+			_, inPrev := d.prev[k]
+			if inCur || inPrev {
+				dup[i] = true
+				break
+			}
+		}
+		if dup[i] {
 			continue
 		}
-		k := llmDedupeKey(project, id)
-		_, inCur := d.cur[k]
-		_, inPrev := d.prev[k]
-		if inCur || inPrev {
-			dup[i] = true
-			continue
+		for _, id := range ks {
+			if d.perProj[project] >= llmDedupeProject {
+				break
+			}
+			if len(d.cur) >= llmDedupeEntries {
+				d.shift(now)
+			}
+			k := llmDedupeKey(project, id)
+			if _, ok := d.cur[k]; ok {
+				continue
+			}
+			d.cur[k] = struct{}{}
+			d.perProj[project]++
+			reserved = append(reserved, k)
 		}
-		if d.perProj[project] >= llmDedupeProject {
-			continue
-		}
-		if len(d.cur) >= llmDedupeEntries {
-			d.shift(now)
-		}
-		d.cur[k] = struct{}{}
-		d.perProj[project]++
-		reserved = append(reserved, k)
 	}
 	return dup, reserved
 }

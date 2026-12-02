@@ -23,8 +23,11 @@ imagePullSecrets: []
 
 # One Deployment per enabled role. Implemented in this release: all, edge,
 # identity, api. `all` already runs every implemented role; enable `identity`
-# and `api` (with `all` disabled) to scale sign-in and the control-plane API
-# separately from `edge`.
+# and `api` to scale sign-in and the control-plane API separately from `edge`.
+# Keep at least one `all` replica even then: the ClickHouse background jobs
+# (alerts, exports, project purge, AI call reconcile `llm.reconcile`) and the
+# dashboard read path run only in `all` until the worker role ships (README:
+# Splitting roles).
 roles:
   all:
     enabled: true

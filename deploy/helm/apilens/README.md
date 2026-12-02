@@ -110,6 +110,8 @@ ingress:
 
 The web UI then calls the `identity` Service, and the ingress sends `/api/v1/auth/*` (including SSO callbacks) to it. The dashboard read path (`query` role) is not split out by the chart yet and still runs only inside `all`.
 
+> **Keep one `all` replica in a split install.** The background jobs that read or write ClickHouse run only in the `all` role until the `worker` role ships: alert evaluation, request log exports, the deleted-project purge and the AI call reconcile job (`llm.reconcile`, which links calls reported as framework spans to their requests every minute). Without an `all` replica, alerts never fire, exports never finish, deleted projects are never purged, and framework AI calls stay "still being linked" (they are dropped from `api_llm_calls_pending` after 7 days). One `all` replica is enough: the jobs take turns through Postgres.
+
 
 ## Running the datastores
 

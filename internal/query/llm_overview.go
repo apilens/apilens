@@ -75,6 +75,7 @@ type aiOverviewOutput struct {
 		Unlinked      AISpend           `json:"unlinked" doc:"Calls not made while serving an endpoint: background jobs, and work handed off without its route."`
 		Consumers     []aiConsumerSpend `json:"consumers" doc:"Identified consumers by cost, then calls (at most 10), among the 500 with the most tokens."`
 		Unpriced      []aiUnpricedModel `json:"unpriced" doc:"Models with calls the price catalog cannot price, most calls first (at most 10; totals.unpriced_calls counts them all); their calls are in no cost."`
+		Pending       uint64            `json:"pending" doc:"Calls frameworks reported as spans in the window that are still being linked to their request (D8; about a minute after their request ends, at most 10 minutes); they are in no total yet."`
 	}
 }
 
@@ -201,6 +202,13 @@ func (s *Service) aiOverview(ctx context.Context, in *aiOverviewInput) (*aiOverv
 			}
 			c.add(sp)
 		}))
+	})
+	g.Go(func() error {
+		// The latest version of each call (FINAL: a retried export is one row,
+		// and a call the reconcile job moved is marked moved), not yet moved.
+		err := s.ch.QueryRow(gctx, `SELECT count() FROM api_llm_calls_pending FINAL WHERE `+where+
+			` AND moved = 0 AND timestamp >= ? AND timestamp < ?`, append(append([]any{}, args...), w.from, w.to)...).Scan(&b.Pending)
+		return wrapErr("ai overview pending", err)
 	})
 	if err := g.Wait(); err != nil {
 		return nil, err

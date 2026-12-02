@@ -241,11 +241,190 @@ export function captureOrigin(): Origin {
   };
 }
 
+/*
+ * Cross-layer dedupe (D7, A16). One call can be seen twice in-process: by
+ * the client patch or the `fetch` hook (layer "client"/"http") and by a
+ * framework's OpenTelemetry span (layer "otel", `otel.ts`). Every dispatched
+ * call is remembered for `RECENT_TTL_MS` under its trace ids, so the record
+ * outlives the request stamp: a stream read after the response, a call
+ * outside any request and both orders are all covered.
+ *
+ * Twins match on the provider response id, or, when either lacks one, on the
+ * same model started within `SAME_CALL_MS`. Only calls of opposite layers
+ * match: two OTel spans (or two client records) are never merged, so
+ * parallel calls of one model stay apart.
+ *
+ * Whichever of the two arrives second is dropped, with one exception: when
+ * the span ended first and its record is still held on an unstamped request,
+ * the client record replaces it (it carries the provider's own usage and the
+ * in-process timing). A span already sent cannot be taken back, so then the
+ * client record is the one dropped: either way the call is sent once.
+ *
+ * Twins pair one to one: a remembered call matched once is `paired` and never
+ * matches again, and among unpaired candidates the closest start wins. So N
+ * parallel calls of one model (an `embedMany` fan-out) and their N spans make
+ * N calls, and a client call whose span is missing is never dropped.
+ */
+const RECENT_TTL_MS = 2 * 60_000;
+const RECENT_MAX_TRACES = 2000;
+const RECENT_MAX_PER_TRACE = 64;
+const SAME_CALL_MS = 50;
+
+type RecentCall = {
+  otel: boolean;
+  /** Matched to its twin of the other layer already. */
+  paired?: boolean;
+  record: ApiLensLlmCallRecord;
+  request?: RequestLlm;
+  start: number;
+};
+
+/** @internal The recent calls of one trace. */
+export type RecentCalls = { expires: number; calls: RecentCall[] };
+
+function recentStore(): Map<string, RecentCalls> {
+  const registry = llmRegistry();
+  registry.recent ??= new Map();
+  return registry.recent;
+}
+
+/** @internal Forget every remembered call (tests). */
+export function clearRecentLlmCalls(): void {
+  llmRegistry().recent?.clear();
+}
+
+function traceKeys(record: ApiLensLlmCallRecord, origin: Origin): string[] {
+  const keys = new Set<string>();
+  for (const k of [record.trace_id, origin.traceId, origin.request?.traceId]) {
+    if (k) {
+      keys.add(k);
+    }
+  }
+  return [...keys];
+}
+
+function sameCall(a: ApiLensLlmCallRecord, aStart: number, b: RecentCall): boolean {
+  if (a.response_id && b.record.response_id) {
+    return a.response_id === b.record.response_id;
+  }
+  if (!Number.isFinite(aStart) || Math.abs(aStart - b.start) > SAME_CALL_MS) {
+    return false;
+  }
+  const models = new Set([a.request_model, a.response_model].filter(Boolean));
+  return models.has(b.record.request_model) || models.has(b.record.response_model);
+}
+
+function findTwin(
+  keys: string[],
+  record: ApiLensLlmCallRecord,
+  start: number,
+  otel: boolean,
+  now: number,
+): RecentCall | undefined {
+  const store = recentStore();
+  for (const key of keys) {
+    const entry = store.get(key);
+    if (!entry) {
+      continue;
+    }
+    if (entry.expires < now) {
+      store.delete(key);
+      continue;
+    }
+    let best: RecentCall | undefined;
+    for (const c of entry.calls) {
+      if (c.paired || c.otel === otel || !sameCall(record, start, c)) {
+        continue;
+      }
+      if (record.response_id && c.record.response_id) {
+        return c; // an exact id match beats any time match
+      }
+      if (!best || Math.abs(c.start - start) < Math.abs(best.start - start)) {
+        best = c;
+      }
+    }
+    if (best) {
+      return best;
+    }
+  }
+  return undefined;
+}
+
+function remember(keys: string[], call: RecentCall, now: number): void {
+  const store = recentStore();
+  for (const key of keys) {
+    let entry = store.get(key);
+    if (!entry || entry.expires < now) {
+      store.delete(key);
+      while (store.size >= RECENT_MAX_TRACES) {
+        const oldest = store.keys().next().value;
+        if (oldest === undefined) {
+          break;
+        }
+        store.delete(oldest);
+      }
+      entry = { expires: 0, calls: [] };
+      store.set(key, entry);
+    }
+    entry.expires = now + RECENT_TTL_MS;
+    if (entry.calls.length >= RECENT_MAX_PER_TRACE) {
+      entry.calls.shift();
+    }
+    entry.calls.push(call);
+  }
+}
+
+/** Takes a held OTel record off its unstamped request; false when it was already sent. */
+function unhold(twin: RecentCall): boolean {
+  const request = twin.request;
+  if (!request || request.stamp) {
+    return false;
+  }
+  const i = request.held.findIndex(([r]) => r === twin.record);
+  if (i < 0) {
+    return false;
+  }
+  request.held.splice(i, 1);
+  request.count -= 1;
+  return true;
+}
+
+/**
+ * The cross-layer dedupe (see above): false when `record` is a twin already
+ * dispatched and must not be sent.
+ */
+function firstOfTwins(record: ApiLensLlmCallRecord, origin: Origin): boolean {
+  const otel = record.capture_layer === "otel";
+  const keys = traceKeys(record, origin);
+  if (keys.length === 0) {
+    return true;
+  }
+  const now = Date.now();
+  const start = Date.parse(record.timestamp);
+  const twin = findTwin(keys, record, start, otel, now);
+  if (twin) {
+    twin.paired = true;
+    if (otel || !unhold(twin)) {
+      return false;
+    }
+  }
+  // A client record that replaced its held span is already paired.
+  remember(keys, { otel, record, request: origin.request, start, paired: Boolean(twin) }, now);
+  return true;
+}
+
 /** Route one finished call: hold it for its request, or send it. */
 export function dispatch(record: ApiLensLlmCallRecord, origin: Origin): void {
   const rec = origin.request?.recorder ?? outsideRecorder();
   if (!rec) {
     return;
+  }
+  try {
+    if (!firstOfTwins(record, origin)) {
+      return;
+    }
+  } catch {
+    // The dedupe is best effort: the call still goes out.
   }
   record.conversation_id = record.conversation_id || origin.conversation;
   record.agent_name = record.agent_name || origin.agent;

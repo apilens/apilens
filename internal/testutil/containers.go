@@ -109,6 +109,31 @@ func ClickHouse(t *testing.T) config.ClickHouseConfig {
 	}
 }
 
+// ClickHouseShared starts ClickHouse for a whole package (from TestMain or
+// a sync.Once); stop terminates it.
+func ClickHouseShared(ctx context.Context) (config.ClickHouseConfig, func(), error) {
+	c, err := tcclickhouse.Run(ctx, ClickHouseImage,
+		tcclickhouse.WithUsername("apilens"), tcclickhouse.WithPassword("apilens"), tcclickhouse.WithDatabase("apilens"))
+	stop := func() {
+		if c != nil {
+			_ = c.Terminate(context.Background())
+		}
+	}
+	if err != nil {
+		stop()
+		return config.ClickHouseConfig{}, nil, err
+	}
+	host, err := c.ConnectionHost(ctx)
+	if err != nil {
+		stop()
+		return config.ClickHouseConfig{}, nil, err
+	}
+	return config.ClickHouseConfig{
+		Addr: []string{host}, Database: "apilens", Username: "apilens", Password: "apilens",
+		MaxOpenConns: 8, DialTimeout: 10 * time.Second,
+	}, stop, nil
+}
+
 // Valkey starts Valkey and returns its config.
 func Valkey(t *testing.T) config.ValkeyConfig {
 	t.Helper()

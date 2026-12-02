@@ -53,6 +53,7 @@ import (
 	"github.com/apilens/apilens/internal/identity/token"
 	"github.com/apilens/apilens/internal/identity/twofactor"
 	"github.com/apilens/apilens/internal/ingest"
+	"github.com/apilens/apilens/internal/llmreconcile"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/cache"
@@ -90,6 +91,7 @@ const (
 	modAlerts     = "alerts"
 	modExports    = "exports"
 	modPurge      = "purge"
+	modLlmLink    = "llm-reconcile"
 )
 
 // PlannedTargets are roles of the target architecture that later milestones
@@ -185,8 +187,12 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	// SpiceDB; like exports it runs in the all-in-one process until the M4
 	// worker role exists.
 	m.Register(modPurge, a.initPurge, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modValkey, modJobs))
+	// Linking framework-span LLM calls to their requests (ADR 0011, P7.3) is
+	// a periodic job over ClickHouse; like purge it runs in the all-in-one
+	// process until the M4 worker role exists.
+	m.Register(modLlmLink, a.initLlmReconcile, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink))
 	return a
 }
 
@@ -417,6 +423,15 @@ func (a *App) initPurge(context.Context) (modules.Service, error) {
 	purger := newPurger(a.pool, a.chConn, a.valkey, store, a.cfg, a.logger)
 	jobs.Register(a.workers, purge.NewWorker(purger, a.logger))
 	a.workers.Periodic(purge.Interval, purge.Args{})
+	return nil, nil
+}
+
+// initLlmReconcile registers the 60 s job that moves LLM calls reported as
+// framework spans from api_llm_calls_pending to api_llm_calls with their
+// request's endpoint and consumer.
+func (a *App) initLlmReconcile(context.Context) (modules.Service, error) {
+	jobs.Register(a.workers, llmreconcile.NewWorker(llmreconcile.New(a.chConn, a.pool, a.logger, llmreconcile.NewMetrics(a.registry)), a.logger))
+	a.workers.Periodic(llmreconcile.Interval, llmreconcile.Args{})
 	return nil, nil
 }
 

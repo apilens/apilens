@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { type AiQuery, aiHref, callsHref, unpricedNote } from "@/lib/ai-view";
+import { type AiQuery, aiHref, callsHref, pendingNote, unpricedNote } from "@/lib/ai-view";
 import { consumerLabel, consumersHref, formatCount } from "@/lib/consumers";
 import { formatPercent, ratio } from "@/lib/format";
 import type { AiOverview, AiSpend } from "@/lib/identity";
@@ -18,10 +18,11 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
   const scope = scopeText(q);
   if (overview === null) return <ErrorState text="AI spend couldn’t be loaded just now." href={aiHref(project, q)} />;
   const t = overview.totals;
+  const pending = pendingNote(overview.pending);
   if (t.calls === 0) {
     return (
       <p className="tr-empty" role="status">
-        No AI calls in {scope}.
+        No AI calls in {scope}.{pending ? ` ${pending}` : ""}
       </p>
     );
   }
@@ -38,6 +39,7 @@ export function AiOverviewView({ project, query: q, overview }: { project: strin
           <Stat label="First token p95" value={latency(overview.ttft_p95_ms)} aside={overview.ttft_p95_ms === null ? "no streamed calls" : "streamed calls"} />
         </dl>
         {note ? <p className="ai-note">{note}</p> : null}
+        {pending ? <p className="ai-note">{pending}</p> : null}
       </section>
 
       <Table title="Models" meta={`by cost in ${scope}`} head={["Model", "Calls", "Tokens in", "Tokens out", "Failed", "Spend"]}>

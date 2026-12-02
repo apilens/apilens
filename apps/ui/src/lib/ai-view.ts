@@ -6,7 +6,7 @@ import type { AiCall, AiCallRow, AiOverview, QueryRange } from "./identity";
 import { projectHref } from "./routes";
 import { envParam } from "./scope-defaults";
 
-export type AiTab = "overview" | "calls" | "sessions" | "models";
+export type AiTab = "overview" | "calls" | "sessions" | "models" | "tools";
 export type AiStatus = "" | "ok" | "error";
 export type AiAttribution = "" | "request" | "job" | "propagated" | "none";
 
@@ -57,7 +57,7 @@ export function parseAiQuery(params: SearchParams): AiQuery {
     to,
     env,
     app,
-    tab: tab === "calls" || tab === "sessions" || tab === "models" ? tab : "overview",
+    tab: tab === "calls" || tab === "sessions" || tab === "models" || tab === "tools" ? tab : "overview",
     method,
     path,
     consumer: text(params.consumer),
@@ -191,6 +191,15 @@ export function unpricedNote(unpriced: AiOverview["unpriced"], calls: number): s
   return `${calls} ${calls === 1 ? "call" : "calls"} to models without a known price ${calls === 1 ? "is" : "are"} not in any cost: ${listed.join(", ") || "models not listed"}${more}.`;
 }
 
+/** The note for calls framework spans reported that are not linked to their request yet (D8), or "". */
+export function pendingNote(pending: number): string {
+  if (!pending) return "";
+  const n = pending.toLocaleString("en-US");
+  return pending === 1
+    ? "1 call from framework spans is still being linked to its request; it joins these figures within a few minutes."
+    : `${n} calls from framework spans are still being linked to their requests; they join these figures within a few minutes.`;
+}
+
 /** The Sessions tab under the page's scope: the list (narrowed by `filters`) or, with `session`, one session's thread. */
 export function sessionsHref(project: string, q: AiQuery, patch: Partial<Pick<AiQuery, "session" | "agent" | "tool" | "consumer">> = {}): string {
   return aiHref(project, { range: q.range, from: q.from, to: q.to, env: q.env, app: q.app, tab: "sessions", agent: q.agent, tool: q.tool, ...patch });
@@ -248,4 +257,22 @@ export function retryOf(steps: { call: { status: string; usage: { input: number;
   const a = prev.call.usage.input + prev.call.usage.cache_read;
   const b = cur.call.usage.input + cur.call.usage.cache_read;
   return a > 0 && Math.abs(a - b) <= a * 0.05 ? i : 0;
+}
+
+/** Whether an agent row links to Sessions: the list's agent filter matches model calls with its name. */
+export function agentHasSessions(a: { calls: number }): boolean {
+  return a.calls > 0;
+}
+
+/** Whether a tool row links to Sessions: the list's tool filter matches the tools models asked for by name. */
+export function toolHasSessions(t: { asked_calls: number }): boolean {
+  return t.asked_calls > 0;
+}
+
+/** A tool's or agent's failures beside its total, for the Tools & agents tab: `2 of 42 (5%)`, `<1%` under one percent, `0` with none. */
+export function failureText(failures: number, total: number): string {
+  if (failures <= 0) return "0";
+  if (total <= 0) return String(failures);
+  const pct = (failures / total) * 100;
+  return `${failures} of ${total} (${pct < 1 ? "<1" : Math.round(pct)}%)`;
 }

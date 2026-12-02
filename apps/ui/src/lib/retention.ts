@@ -107,6 +107,10 @@ export function afterRetention(
       return "Deleted. AI charts show nothing older.";
     case "llm_consumer_rollups_1h":
       return "Deleted. AI spend by consumer shows nothing older.";
+    case "llm_calls_pending":
+      return "Deleted before they were linked: those AI calls are lost.";
+    case "llm_calls_dead":
+      return "Deleted. Those AI calls could not be stored and are gone.";
     case "instance_rollups_1m":
       return "Deleted. The instances table shows no request metrics older.";
     case "deploys":

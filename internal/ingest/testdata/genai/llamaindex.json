@@ -1,0 +1,28 @@
+{
+  "framework": "LlamaIndex",
+  "convention": "OpenInference (openinference-instrumentation-llama-index), a RAG query",
+  "source": "https://github.com/Arize-ai/openinference/tree/main/python/instrumentation/openinference-instrumentation-llama-index",
+  "scope": "openinference.instrumentation.llama_index",
+  "spans": [
+    {"id": "d100000000000001", "name": "RetrieverQueryEngine.query", "kind": "internal", "start_ms": 0, "duration_ms": 2600,
+     "attributes": {"openinference.span.kind": "CHAIN", "input.value": "What did the author do growing up?"}},
+    {"id": "d100000000000002", "parent": "d100000000000001", "name": "VectorIndexRetriever.retrieve", "kind": "internal", "start_ms": 2, "duration_ms": 300,
+     "attributes": {"openinference.span.kind": "RETRIEVER", "retrieval.documents.0.document.score": 0.82}},
+    {"id": "d100000000000003", "parent": "d100000000000002", "name": "OpenAIEmbedding.get_query_embedding", "kind": "internal", "start_ms": 4, "duration_ms": 180,
+     "attributes": {"openinference.span.kind": "EMBEDDING", "embedding.model_name": "text-embedding-3-small", "llm.token_count.prompt": 9}},
+    {"id": "d100000000000004", "parent": "d100000000000001", "name": "CompactAndRefine.synthesize", "kind": "internal", "start_ms": 310, "duration_ms": 2280,
+     "attributes": {"openinference.span.kind": "CHAIN"}},
+    {"id": "d100000000000005", "parent": "d100000000000004", "name": "OpenAI.chat", "kind": "internal", "start_ms": 320, "duration_ms": 2250,
+     "attributes": {"openinference.span.kind": "LLM", "llm.system": "openai", "llm.provider": "openai", "llm.model_name": "gpt-4o-mini",
+       "llm.token_count.prompt": 2100, "llm.token_count.completion": 180, "llm.token_count.total": 2280}}
+  ],
+  "calls": [
+    {"span": "d100000000000003", "provider": "openai", "request_model": "text-embedding-3-small", "operation": "embeddings", "input": 9},
+    {"span": "d100000000000005", "provider": "openai", "request_model": "gpt-4o-mini", "response_model": "gpt-4o-mini", "operation": "chat",
+     "input": 2100, "output": 180}
+  ],
+  "tags": {
+    "d100000000000003": {"apilens.ai.kind": "generation"},
+    "d100000000000005": {"apilens.ai.kind": "generation"}
+  }
+}
