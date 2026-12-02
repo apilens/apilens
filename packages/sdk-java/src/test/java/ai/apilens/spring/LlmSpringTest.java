@@ -258,6 +258,70 @@ class LlmSpringTest {
     }
   }
 
+  @Test
+  void anAsyncRequestWhoseCaptureFailsStillSendsItsCalls() throws Exception {
+    ApiLensSpringOptions options = ApiLensSpringOptions.builder().build();
+    ApiLensConsumerResolver broken = (request, response) -> {
+      throw new IllegalStateException("resolver bug");
+    };
+    ApiLensSpringFilter filter = new ApiLensSpringFilter(client, options, broken);
+    RestTemplate rest = restTemplate(options);
+    ExecutorService pool = ai.apilens.llm.ApiLensExecutors.wrap(Executors.newSingleThreadExecutor());
+    java.util.concurrent.CountDownLatch called = new java.util.concurrent.CountDownLatch(1);
+    try {
+      SseController controller = new SseController(() -> pool.execute(() -> {
+        rest.postForObject(provider.url("/v1/chat/completions"), CHAT_REQUEST, String.class);
+        called.countDown();
+      }));
+      org.springframework.test.web.servlet.MockMvc mvc =
+          org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).addFilters(filter).build();
+      org.springframework.test.web.servlet.MvcResult result = mvc.perform(
+          org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/events")).andReturn();
+      assertTrue(called.await(5, TimeUnit.SECONDS));
+      controller.emitter.complete();
+      result.getAsyncResult(5000);
+      mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch(result));
+      LlmTestSupport.awaitCalls(client, 1);
+      // Not lost: sent unattributed, as any call of a request that was not captured.
+      assertEquals("none", client.only().get("attribution"));
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
+  void anExecutorTheClientDependsOnDoesNotMakeACircle() {
+    // The post-processor must not look the client up while the executor is being created.
+    try (AnnotationConfigApplicationContext context = context(Map.of(), ClientNeedsExecutorConfig.class)) {
+      assertInstanceOf(ApiLensLlmAutoConfiguration.ApiLensTaskDecorator.class,
+          decorator(context.getBean(ThreadPoolTaskExecutor.class)));
+    }
+  }
+
+  @Test
+  void theDecoratorOnlyRunsTheAppsOneWhileCaptureIsOff() {
+    ApiLensLlm.uninstrument();
+    Runnable task = () -> { };
+    Runnable appDecorated = () -> { };
+    TaskDecorator decorator = new ApiLensLlmAutoConfiguration.ApiLensTaskDecorator(runnable -> appDecorated);
+    assertSame(appDecorated, decorator.decorate(task));
+  }
+
+  @ImportAutoConfiguration({
+      ApiLensAutoConfiguration.class, ApiLensHttpClientAutoConfiguration.class, ApiLensLlmAutoConfiguration.class})
+  static class ClientNeedsExecutorConfig {
+    @Bean
+    ThreadPoolTaskExecutor applicationTaskExecutor() {
+      return new ThreadPoolTaskExecutor();
+    }
+
+    @Bean(destroyMethod = "shutdown")
+    ApiLensClient apiLensClient(ThreadPoolTaskExecutor executor) {
+      return new ApiLensClient(ai.apilens.ApiLensConfig.builder().apiKey("k").baseUrl("http://127.0.0.1:9/v1")
+          .sendHeartbeat(false).sendMetadata(false).captureResources(false).registerShutdownHook(false).build());
+    }
+  }
+
   @org.springframework.web.bind.annotation.RestController
   static class SseController {
     private final Runnable onRequest;

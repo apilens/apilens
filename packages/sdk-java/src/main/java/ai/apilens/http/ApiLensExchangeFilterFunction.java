@@ -93,6 +93,13 @@ public final class ApiLensExchangeFilterFunction implements ExchangeFilterFuncti
    * {@code exchange}, subscribed with nested capture off on the subscribing thread: a connector
    * over a wrapped {@code java.net.http.HttpClient} sends from inside the subscription and must not
    * record the call a second time.
+   *
+   * <p>Limit: the guard is a thread-local, so it holds only while the connector sends during the
+   * subscribe call itself (Spring's {@code JdkClientHttpConnector} does for an in-memory body). If
+   * the send happens later on another thread (a body written asynchronously), the wrapped client
+   * records the same request too; both rows share the provider's response id, which ingest
+   * deduplicates (best effort, per ingest replica). Marking the request instead is not possible
+   * without a header that would also reach providers on other connectors.
    */
   private static Mono<ClientResponse> capturing(Mono<ClientResponse> exchange) {
     return Mono.fromDirect(subscriber -> {

@@ -373,6 +373,50 @@ class LlmHttpCaptureTest {
   }
 
   @Test
+  void okHttpRequestBodyThatClosesItsSinkStillWorksSyncAndEnqueued() throws Exception {
+    // Jackson's writeValue(OutputStream) closes the stream it is given (AUTO_CLOSE_TARGET).
+    provider.reply(Reply.json(200, CHAT_RESPONSE));
+    OkHttpClient ok = new OkHttpClient.Builder().addInterceptor(new ApiLensOkHttpInterceptor(tracing)).build();
+    RequestBody closing = new RequestBody() {
+      @Override
+      public MediaType contentType() {
+        return MediaType.get("application/json");
+      }
+
+      @Override
+      public void writeTo(okio.BufferedSink sink) throws java.io.IOException {
+        new com.fasterxml.jackson.databind.ObjectMapper().writeValue(sink.outputStream(),
+            new com.fasterxml.jackson.databind.ObjectMapper().readTree(CHAT_REQUEST));
+      }
+    };
+    try (Response response = ok.newCall(new Request.Builder().url(chatUrl()).post(closing).build()).execute()) {
+      assertEquals(CHAT_RESPONSE, response.body().string());
+    }
+    assertEquals(CHAT_REQUEST, provider.requestBodies().get(0));
+    assertEquals("gpt-4o", client.only().get("request_model"));
+
+    client.clear();
+    java.util.concurrent.CompletableFuture<String> enqueued = new java.util.concurrent.CompletableFuture<>();
+    ok.newCall(new Request.Builder().url(chatUrl()).post(closing).build()).enqueue(new okhttp3.Callback() {
+      @Override
+      public void onFailure(okhttp3.Call call, java.io.IOException e) {
+        enqueued.completeExceptionally(e);
+      }
+
+      @Override
+      public void onResponse(okhttp3.Call call, Response response) throws java.io.IOException {
+        try (response) {
+          enqueued.complete(response.body().string());
+        }
+      }
+    });
+    assertEquals(CHAT_RESPONSE, enqueued.get(5, java.util.concurrent.TimeUnit.SECONDS));
+    assertEquals(CHAT_REQUEST, provider.requestBodies().get(1));
+    LlmTestSupport.awaitCalls(client, 1);
+    assertEquals("gpt-4o", client.only().get("request_model"));
+  }
+
+  @Test
   void webClientOverAWrappedJavaHttpClientRecordsTheCallOnce() throws Exception {
     provider.reply(Reply.json(200, CHAT_RESPONSE));
     HttpClient http = ApiLensHttpClient.wrap(HttpClient.newHttpClient(), tracing);

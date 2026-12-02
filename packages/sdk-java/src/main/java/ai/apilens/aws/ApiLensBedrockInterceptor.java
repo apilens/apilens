@@ -36,7 +36,9 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
   /**
    * The execution attributes, created on first use: the AWS SDK refuses a second attribute of the
    * same name (this class loaded by two class loaders), and that must never break an AWS client.
-   * Names are unique per class loader; if creation still fails the interceptor does nothing.
+   * Each load takes a random UUID suffix, so names never collide; the AWS SDK keeps every name it
+   * has seen, so one pair of names accumulates per redeploy in a long-lived JVM (an app server),
+   * a few dozen bytes each. If creation still fails the interceptor does nothing.
    */
   private static final class Attributes {
     final ExecutionAttribute<LlmCall> call;
@@ -59,8 +61,7 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
     synchronized (ApiLensBedrockInterceptor.class) {
       if (attributes == null && !unavailable) {
         try {
-          attributes = new Attributes("@" + Integer.toHexString(
-              System.identityHashCode(ApiLensBedrockInterceptor.class.getClassLoader())));
+          attributes = new Attributes("-" + java.util.UUID.randomUUID());
         } catch (RuntimeException | LinkageError ex) {
           unavailable = true;
         }
@@ -125,8 +126,20 @@ public final class ApiLensBedrockInterceptor implements ExecutionInterceptor {
     }
   }
 
-  /** The request body's size, from what the SDK already knows; the body itself is never read. */
+  /**
+   * Largest request body whose size stands in for the prompt when a stream reports no usage. A
+   * bigger one carries images or documents (base64) the body is not read for: its input is not
+   * estimated at all rather than at thousands of phantom tokens.
+   */
+  static final long MAX_ESTIMATED_REQUEST_BYTES = 32 * 1024;
+
+  /** The request body's size, from what the SDK already knows (the body itself is never read); 0 above the estimate cap. */
   private static long requestSize(Context.BeforeTransmission context, SdkHttpRequest request) {
+    long size = declaredSize(context, request);
+    return size > MAX_ESTIMATED_REQUEST_BYTES ? 0 : size;
+  }
+
+  private static long declaredSize(Context.BeforeTransmission context, SdkHttpRequest request) {
     try {
       Optional<String> header = request.firstMatchingHeader("Content-Length");
       if (header.isPresent()) {

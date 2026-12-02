@@ -60,10 +60,15 @@ public class ApiLensLlmAutoConfiguration {
     }
   }
 
-  /** True when the context has a client that captures LLM calls (env kill switch included). */
-  private static boolean capturing(ObjectProvider<ApiLensClient> client) {
-    ApiLensClient value = client.getIfAvailable();
-    return value != null && value.config().captureLlmCalls();
+  /**
+   * False when env {@code APILENS_CAPTURE_LLM_CALLS} turns capture off. Read from the environment,
+   * not from the client bean: a post-processor that looked the client up would create it while an
+   * executor or HTTP client bean is being created (a circular-creation risk).
+   */
+  static boolean envAllowsCapture() {
+    String raw = System.getenv(ai.apilens.ApiLensConfig.ENV_CAPTURE_LLM_CALLS);
+    String value = raw == null ? "" : raw.trim().toLowerCase(java.util.Locale.ROOT);
+    return !(value.equals("false") || value.equals("0") || value.equals("no") || value.equals("off"));
   }
 
   /**
@@ -71,7 +76,8 @@ public class ApiLensLlmAutoConfiguration {
    * ThreadPoolTaskScheduler} and {@code SimpleAsyncTaskExecutor} bean before it initialises,
    * around whatever decorator the executor already has. No {@code TaskDecorator} bean is
    * published: Spring Boot applies a decorator bean only when it is the only one, so a second
-   * one would silently drop the application's.
+   * one would silently drop the application's. Whether capture is on is decided when a task is
+   * decorated, never by looking the client up here.
    */
   @Configuration(proxyBeanMethods = false)
   @ConditionalOnBean(ApiLensClient.class)
@@ -80,12 +86,12 @@ public class ApiLensLlmAutoConfiguration {
       matchIfMissing = true)
   static class Executors {
     @Bean
-    static BeanPostProcessor apiLensTaskDecoratorPostProcessor(ObjectProvider<ApiLensClient> client) {
+    static BeanPostProcessor apiLensTaskDecoratorPostProcessor() {
       return new BeanPostProcessor() {
         @Override
         public Object postProcessBeforeInitialization(Object bean, String beanName) {
           if ((bean instanceof ThreadPoolTaskExecutor || bean instanceof ThreadPoolTaskScheduler
-              || bean instanceof SimpleAsyncTaskExecutor) && capturing(client)) {
+              || bean instanceof SimpleAsyncTaskExecutor) && envAllowsCapture()) {
             compose(bean);
           }
           return bean;
@@ -118,7 +124,10 @@ public class ApiLensLlmAutoConfiguration {
     }
   }
 
-  /** The application's decorator (if any), with the LLM attribution of the submitting thread around it. */
+  /**
+   * The application's decorator (if any), with the LLM attribution of the submitting thread around
+   * it while LLM capture is on (checked per task); otherwise only the application's.
+   */
   public static final class ApiLensTaskDecorator implements TaskDecorator {
     private final TaskDecorator delegate;
 
@@ -128,7 +137,8 @@ public class ApiLensLlmAutoConfiguration {
 
     @Override
     public Runnable decorate(Runnable runnable) {
-      return ApiLensExecutors.wrap(delegate == null ? runnable : delegate.decorate(runnable));
+      Runnable decorated = delegate == null ? runnable : delegate.decorate(runnable);
+      return ApiLensLlm.isInstrumented() ? ApiLensExecutors.wrap(decorated) : decorated;
     }
   }
 
@@ -144,13 +154,13 @@ public class ApiLensLlmAutoConfiguration {
   @ConditionalOnProperty(prefix = "apilens", name = "capture-llm-calls", matchIfMissing = true)
   static class OkHttp {
     @Bean
-    static BeanPostProcessor apiLensOkHttpClientPostProcessor(ObjectProvider<ApiLensClient> client) {
+    static BeanPostProcessor apiLensOkHttpClientPostProcessor() {
       return new BeanPostProcessor() {
         @Override
         public Object postProcessAfterInitialization(Object bean, String beanName) {
           if (bean instanceof okhttp3.OkHttpClient ok && bean.getClass() == okhttp3.OkHttpClient.class
               && ok.interceptors().stream().noneMatch(ApiLensOkHttpInterceptor.class::isInstance)
-              && capturing(client)) {
+              && envAllowsCapture()) {
             return ok.newBuilder().addInterceptor(new ApiLensOkHttpInterceptor()).build();
           }
           return bean;

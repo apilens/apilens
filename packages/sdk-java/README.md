@@ -1006,6 +1006,25 @@ the OpenAI SDK a wrapped dispatcher executor
 (`.dispatcherExecutorService(ApiLensExecutors.wrap(Executors.newCachedThreadPool()))`)
 so its async calls keep their request.
 
+**Executors the auto-configuration does not reach.** It decorates
+`ThreadPoolTaskExecutor`, `ThreadPoolTaskScheduler` and `SimpleAsyncTaskExecutor`
+*beans* before they initialise. Not covered, so wrap them yourself with
+`ApiLensExecutors.wrap(...)`:
+
+- executors that are not beans (`Executors.newFixedThreadPool(...)` in your code,
+  a library's own pool);
+- a `ThreadPoolTaskExecutor` whose decorator is set (or that is initialised) by
+  hand after Spring created it;
+- `ConcurrentTaskExecutor` and other adapters: wrap the executor they adapt,
+  `new ConcurrentTaskExecutor(ApiLensExecutors.wrap(pool))`;
+- `CompletableFuture.supplyAsync(...)` without an executor (the common pool): pass
+  `ApiLensExecutors.wrap(...)` as its executor.
+
+A WebClient on `JdkClientHttpConnector` over a wrapped `HttpClient` records each
+call once while the connector sends during subscription (the usual case). A send
+that happens later on another thread is recorded by both; the two rows share the
+provider's response id and ingest deduplicates them.
+
 `ApiLens.setConversation("chat-123")` and `ApiLens.setAgent("support-bot")`
 group and name the calls of a request or of a job scope (elsewhere they do nothing, so
 nothing sticks to a pooled thread) (in WebFlux pass the request's
