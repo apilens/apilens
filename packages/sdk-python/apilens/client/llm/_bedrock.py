@@ -71,12 +71,28 @@ def _begin(operation: str, params: Any) -> LlmCall | None:
         streaming = operation.endswith("Stream")
         target = Target(provider="bedrock", api="bedrock", operation=_OPERATIONS[operation])
         trace_id = current_trace_id()
-        # The serialised prompt's size, for estimating input tokens when a stream reports none.
-        prompt = json.dumps({k: (params or {}).get(k) for k in ("system", "messages")}, default=str)
-        return LlmCall(target, RequestInfo(model=model, stream=streaming, prompt_chars=len(prompt)),
+        return LlmCall(target, RequestInfo(model=model, stream=streaming, prompt_chars=_text_chars(params)),
                        trace_id=trace_id, span_id=generate_span_id() if trace_id else "")
     except Exception:
         return None
+
+
+def _text_chars(params: Any) -> int:
+    """The characters of the prompt's text parts, for estimating input tokens when a stream
+    reports none. Images and documents are not text: counting their bytes would estimate
+    millions of tokens. Never raises; a shape it cannot walk counts 0."""
+    try:
+        total = 0
+        for block in (params or {}).get("system") or []:
+            if isinstance(block, dict) and isinstance(block.get("text"), str):
+                total += len(block["text"])
+        for message in (params or {}).get("messages") or []:
+            for block in (message.get("content") if isinstance(message, dict) else None) or []:
+                if isinstance(block, dict) and isinstance(block.get("text"), str):
+                    total += len(block["text"])
+        return total
+    except Exception:
+        return 0
 
 
 def _fail(call: LlmCall, exc: BaseException) -> None:

@@ -499,3 +499,21 @@ def test_bedrock_error_codes_are_cut_to_their_name():
     assert _error_code("ValidationException") == "ValidationException"
     assert _error_code("Malformed input: the prompt quoted here") == ""
     assert _error_code(None) == ""
+
+
+def test_bedrock_input_estimate_counts_text_only():
+    from apilens.client.llm import _bedrock
+
+    image = {"image": {"format": "png", "source": {"bytes": b"\x89PNG" * 250_000}}}
+    params = {
+        "modelId": "amazon.nova-lite-v1:0",
+        "system": [{"text": "be brief"}],
+        "messages": [{"role": "user", "content": [{"text": "describe this"}, image]}],
+    }
+    call = _bedrock._begin("ConverseStream", params)
+    # Only the text parts, never the image's megabyte.
+    assert call is not None and call.request.prompt_chars == len("be brief") + len("describe this")
+    # A structure that cannot be walked still starts the call.
+    loop: list = []
+    loop.append(loop)
+    assert _bedrock._begin("Converse", {"modelId": "m", "messages": loop}) is not None

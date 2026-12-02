@@ -600,6 +600,7 @@ class ApiLensClient:
         # answers /llm-calls with 404 (a server older than ADR 0011, or a proxy
         # mid-deploy), so batches stop failing; asked again after the pause.
         self._llm_paused_until = 0.0
+        self._llm_paused_once = False
         # Estimated size of each queued record, kept in a parallel deque per
         # queue (keyed by id(queue)) so a pop releases exactly what was charged.
         self._sizes: dict[int, deque[int]] = {
@@ -1467,10 +1468,13 @@ class ApiLensClient:
         not yet deployed): pause LLM call capture for LLM_UNSUPPORTED_PAUSE_S
         rather than failing a batch every flush, then ask again."""
         with self._lock:
+            first = not self._llm_paused_once
+            self._llm_paused_once = True
             self._llm_paused_until = time.monotonic() + LLM_UNSUPPORTED_PAUSE_S
             left = [self._popleft_locked(self._llm_queue) for _ in range(len(self._llm_queue))]
             self._drops[DROP_NON_RETRYABLE] += len(entries) + len(left)
-        logger.info(
+        # Said once at INFO; each later re-probe that still finds no /llm-calls at DEBUG.
+        (logger.info if first else logger.debug)(
             "API Lens: this ingest server does not accept LLM calls (POST %s returned 404); "
             "LLM call capture is paused for %d minutes, then tried again",
             self.config.llm_calls_path,
