@@ -177,14 +177,7 @@ func (e *Edge) handleLlmCalls(w http.ResponseWriter, r *http.Request) {
 		row := llmCallRow(rec)
 		row.ProjectID, row.AppID = p.ProjectID, appID
 		row.Path = short(redactor.RawPath(rec.Path))
-		if cat != nil {
-			inputTotal := row.InputTokens + row.CacheRead + row.CacheWrite5m + row.CacheWrite1h
-			model := row.ResponseModel
-			if model == "" {
-				model = row.RequestModel
-			}
-			row.PricingTier = cat.PricingTier(row.Provider, model, row.Operation, inputTotal)
-		}
+		row.PricingTier = llmPricingTier(cat, row)
 		rows = append(rows, row)
 	}
 	// The same call reported twice (the SDK and a framework instrumentor) is
@@ -230,6 +223,20 @@ func (e *Edge) llmCatalog() *llmprice.Catalog {
 		return nil
 	}
 	return cat
+}
+
+// llmPricingTier is the call's context-length price tier (C3), from its
+// whole input; "" without a catalog. Both the SDK path and framework spans
+// use it.
+func llmPricingTier(cat *llmprice.Catalog, row pipeline.LlmCallRow) string {
+	if cat == nil {
+		return ""
+	}
+	model := row.ResponseModel
+	if model == "" {
+		model = row.RequestModel
+	}
+	return cat.PricingTier(row.Provider, model, row.Operation, row.InputTokens+row.CacheRead+row.CacheWrite5m+row.CacheWrite1h)
 }
 
 // llmCallRow normalises a record. Project, app, path and pricing tier are

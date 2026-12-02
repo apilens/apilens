@@ -3,7 +3,11 @@ package ingest
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +19,10 @@ import (
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 
+	promtestutil "github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/platform/config"
 )
 
 // A recorded framework export (testdata/genai/*.json): the spans one
@@ -289,7 +296,25 @@ func TestGenAIConventions(t *testing.T) {
 		{"vercel embedMany", map[string]string{
 			"ai.operationId": "ai.embedMany.doEmbed", "ai.model.provider": "openai.embedding", "ai.model.id": "text-embedding-3-large",
 			"ai.usage.tokens": "64",
-		}, genaiWant{Provider: "openai", RequestModel: "text-embedding-3-large", Operation: "embeddings"}},
+		}, genaiWant{Provider: "openai", RequestModel: "text-embedding-3-large", Operation: "embeddings", Input: 64}},
+		// AI SDK v5 anthropic provider: inputTokens = usage.input_tokens, which excludes cache
+		// reads and writes (vercel/ai release-v5.0, packages/anthropic/src/anthropic-messages-language-model.ts).
+		{"vercel anthropic input excludes cache", map[string]string{
+			"ai.operationId": "ai.generateText.doGenerate", "ai.model.provider": "anthropic.messages", "ai.model.id": "claude-sonnet-4-5",
+			"gen_ai.usage.input_tokens": "120", "ai.usage.inputTokens": "120", "ai.usage.cachedInputTokens": "4000", "ai.usage.outputTokens": "80",
+		}, genaiWant{Provider: "anthropic", RequestModel: "claude-sonnet-4-5", Operation: "chat", Input: 120, CacheRead: 4000, Output: 80}},
+		// AI SDK v5 google provider: inputTokens = promptTokenCount (includes cachedContentTokenCount),
+		// outputTokens = candidatesTokenCount (excludes thoughtsTokenCount): Gemini UsageMetadata docs,
+		// https://ai.google.dev/api/generate-content#UsageMetadata, and packages/google in vercel/ai.
+		{"vercel gemini output excludes thoughts", map[string]string{
+			"ai.operationId": "ai.generateText.doGenerate", "ai.model.provider": "google.generative-ai", "ai.model.id": "gemini-2.5-flash",
+			"ai.usage.inputTokens": "3000", "ai.usage.cachedInputTokens": "2048", "ai.usage.outputTokens": "200", "ai.usage.reasoningTokens": "900",
+		}, genaiWant{Provider: "gemini", RequestModel: "gemini-2.5-flash", Operation: "chat", Input: 952, CacheRead: 2048, Output: 200, Reasoning: 900}},
+		// OpenLLMetry's Gemini instrumentation reports completion_tokens = candidatesTokenCount.
+		{"openllmetry gemini legacy keys keep output", map[string]string{
+			"llm.request.type": "chat", "gen_ai.system": "Google", "gen_ai.request.model": "gemini-2.5-pro",
+			"gen_ai.usage.prompt_tokens": "500", "gen_ai.usage.completion_tokens": "60", "gen_ai.usage.reasoning_tokens": "300",
+		}, genaiWant{Provider: "gemini", RequestModel: "gemini-2.5-pro", Operation: "chat", Input: 500, Output: 60, Reasoning: 300}},
 		{"azure provider and failed call", map[string]string{
 			"gen_ai.operation.name": "chat", "gen_ai.provider.name": "azure.ai.openai", "gen_ai.request.model": "my-gpt4o-deployment",
 			"gen_ai.response.model": "gpt-4o-2024-11-20", "error.type": "429",
@@ -456,5 +481,99 @@ func TestGenAIDedupeAgainstSDK(t *testing.T) {
 	}
 	if len(sink.llmCalls) != 2 {
 		t.Fatalf("direct = %d, want 2", len(sink.llmCalls))
+	}
+}
+
+// testEdge is newEdge with the Edge itself, for its metrics.
+func testEdge(t *testing.T, sink *fakeSink) (*Edge, http.Handler) {
+	t.Helper()
+	cfg := config.IngestConfig{MaxBodyBytes: 1 << 20, MaxRecordsPerRequest: 1000}
+	e := New(fakeVerifier{}, fakeApps{}, sink, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	e.now = func() time.Time { return fixedNow }
+	mux := http.NewServeMux()
+	e.Register(mux)
+	return e, mux
+}
+
+func chatSpan(t *testing.T, id string, start time.Time, extra ...*commonpb.KeyValue) *tracepb.Span {
+	t.Helper()
+	ns := uint64(start.UnixNano()) // #nosec G115 -- test clock
+	return &tracepb.Span{TraceId: mustHex(t, fixtureTrace), SpanId: mustHex(t, id), Name: "chat gpt-4o",
+		StartTimeUnixNano: ns, EndTimeUnixNano: ns + 1e6, Attributes: append([]*commonpb.KeyValue{
+			str("gen_ai.operation.name", "chat"), str("gen_ai.system", "openai"), str("gen_ai.request.model", "gpt-4o"),
+			num("gen_ai.usage.input_tokens", 10), num("gen_ai.usage.output_tokens", 2)}, extra...)}
+}
+
+func export(spans ...*tracepb.Span) *coltrace.ExportTraceServiceRequest {
+	return &coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{Resource: resource("storefront"),
+		ScopeSpans: []*tracepb.ScopeSpans{{Spans: spans}}}}}
+}
+
+// TestGenAIOldSpansNotHeld: the SDK path refuses calls older than 7 days
+// (they would land in old partitions and rollups); a framework span that
+// old is still stored as a span but never becomes a call.
+func TestGenAIOldSpansNotHeld(t *testing.T) {
+	sink := &fakeSink{}
+	e, h := testEdge(t, sink)
+	req := export(chatSpan(t, "2000000000000001", fixedNow.AddDate(-3, 0, 0)), chatSpan(t, "2000000000000002", fixedNow.Add(-8*24*time.Hour)),
+		chatSpan(t, "2000000000000003", fixedNow.Add(-time.Hour)))
+	if rec := otlpPost(t, h, "/otlp/v1/traces", req); rec.Code != 200 {
+		t.Fatalf("code = %d", rec.Code)
+	}
+	if len(sink.spans) != 3 || len(sink.pending) != 1 || sink.pending[0].SpanID != "2000000000000003" {
+		t.Fatalf("spans = %d, pending = %+v", len(sink.spans), sink.pending)
+	}
+	if got := promtestutil.ToFloat64(e.llmOtelDropped); got != 2 {
+		t.Fatalf("dropped = %v, want 2", got)
+	}
+}
+
+// TestGenAICaps: a framework's time to first token is capped like its
+// duration, and only the attributes the mapper reads are copied, each cut.
+func TestGenAICaps(t *testing.T) {
+	sink := &fakeSink{}
+	_, h := testEdge(t, sink)
+	big := strings.Repeat("x", 100_000)
+	req := export(chatSpan(t, "3000000000000001", fixedNow.Add(-time.Minute), str("ai.response.msToFirstChunk", "1e12"),
+		str("llm.input_messages.0.message.content", big), str("gen_ai.response.id", big)))
+	if rec := otlpPost(t, h, "/otlp/v1/traces", req); rec.Code != 200 {
+		t.Fatalf("code = %d", rec.Code)
+	}
+	c := sink.pending[0]
+	if c.TTFTMs == nil || *c.TTFTMs != maxLlmDurationMs {
+		t.Fatalf("ttft = %v, want capped at %v", c.TTFTMs, maxLlmDurationMs)
+	}
+	attrs := genaiOTLPAttrs(req.ResourceSpans[0].ScopeSpans[0].Spans[0].GetAttributes())
+	if _, ok := attrs["llm.input_messages.0.message.content"]; ok {
+		t.Fatal("prompt content copied")
+	}
+	if len(attrs["gen_ai.response.id"]) > maxGenaiValueChars {
+		t.Fatalf("value not cut: %d", len(attrs["gen_ai.response.id"]))
+	}
+}
+
+// TestGenAIPendingFailureStoresNothing: when the pending calls cannot be
+// stored, the export fails before its spans are, on both receivers, so a
+// retry stores every span once and the counts stay consistent.
+func TestGenAIPendingFailureStoresNothing(t *testing.T) {
+	sink := &fakeSink{errs: map[string]error{"pending": errors.New("down")}}
+	_, h := testEdge(t, sink)
+	if rec := otlpPost(t, h, "/otlp/v1/traces", export(chatSpan(t, "4000000000000001", fixedNow.Add(-time.Minute)))); rec.Code < 500 {
+		t.Fatalf("otlp code = %d, want a retryable failure", rec.Code)
+	}
+	body := `{"spans":[{"project_slug":"shop","app_id":"storefront","timestamp":"2026-10-22T11:59:00Z","trace_id":"` + fixtureTrace +
+		`","span_id":"00f067aa0ba902b7","name":"chat","kind":"client","duration_ms":8,"status":"ok","attributes":{"gen_ai.operation.name":"chat",
+		"gen_ai.system":"openai","gen_ai.request.model":"gpt-4o","gen_ai.usage.input_tokens":1}}]}`
+	if rec := post(t, h, "/v1/traces", body, nil); rec.Code < 500 {
+		t.Fatalf("json code = %d, want a retryable failure", rec.Code)
+	}
+	if len(sink.spans) != 0 || len(sink.pending) != 0 {
+		t.Fatalf("stored spans = %d, pending = %d; want nothing", len(sink.spans), len(sink.pending))
+	}
+	// A span export without GenAI spans never touches the pending sink.
+	plain := &tracepb.Span{TraceId: mustHex(t, fixtureTrace), SpanId: mustHex(t, "4000000000000002"), Name: "SELECT",
+		StartTimeUnixNano: uint64(fixedNow.Add(-time.Minute).UnixNano()), EndTimeUnixNano: uint64(fixedNow.UnixNano())} // #nosec G115
+	if rec := otlpPost(t, h, "/otlp/v1/traces", export(plain)); rec.Code != 200 || len(sink.spans) != 1 {
+		t.Fatalf("plain export = %d, spans %d", rec.Code, len(sink.spans))
 	}
 }

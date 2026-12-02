@@ -63,6 +63,9 @@ type genaiSpan struct {
 	attrs                                  map[string]string
 }
 
+// maxGenaiValueChars caps each attribute value the normaliser copies.
+const maxGenaiValueChars = 4096
+
 // genaiPrefixes are the attribute prefixes of the conventions; a span with
 // none of them is not looked at.
 var genaiPrefixes = []string{"gen_ai.", "llm.", "ai.", "openinference.", "traceloop.", "spring.ai."}
@@ -76,8 +79,50 @@ func genaiKey(key string) bool {
 	return false
 }
 
-// genaiOTLPAttrs is every attribute of an OTLP span as text (arrays as JSON),
-// uncapped, or nil when the span has no GenAI attribute.
+// genaiReads are the attributes the normaliser reads besides the token
+// keys; only these (and the OpenInference tool-call names) are copied, so a
+// span's prompts and large payloads never are.
+var genaiReads = []string{
+	"gen_ai.operation.name", "openinference.span.kind", "traceloop.span.kind", "spring.ai.kind", "ai.operationId",
+	"llm.request.type", "gen_ai.provider.name", "gen_ai.system", "llm.provider", "llm.system", "ai.model.provider",
+	"gen_ai.request.model", "gen_ai.response.model", "llm.request.model", "llm.response.model", "llm.model_name",
+	"embedding.model_name", "ai.model.id", "ai.response.model", "gen_ai.response.id", "ai.response.id",
+	"gen_ai.response.finish_reasons", "ai.response.finishReason", "llm.response.finish_reason", "ai.response.toolCalls",
+	"gen_ai.agent.name", "agent.name", "crewai.agent.role", "traceloop.entity.name", "gen_ai.tool.name", "tool.name",
+	"ai.toolCall.name", "spring.ai.tool.definition.name", "gen_ai.openai.response.service_tier",
+	"gen_ai.openai.request.service_tier", "llm.is_streaming", "gen_ai.request.stream", "error.type",
+	"ai.response.msToFirstChunk", "gen_ai.conversation.id", "session.id",
+}
+
+// maxGenaiToolCallKeys bounds the OpenInference tool-call names copied.
+const maxGenaiToolCallKeys = maxLlmToolCalls * 2
+
+var genaiReadSet = func() map[string]bool {
+	m := map[string]bool{}
+	for _, keys := range [][]string{genaiReads, inputKeys, outputKeys, cacheReadKeys, cacheWriteKeys, reasoningKeys, audioInKeys, audioOutKeys} {
+		for _, k := range keys {
+			m[k] = true
+		}
+	}
+	return m
+}()
+
+// genaiCopies reports whether the normaliser reads key; toolCalls counts
+// the tool-call name keys taken so far.
+func genaiCopies(key string, toolCalls *int) bool {
+	if genaiReadSet[key] {
+		return true
+	}
+	if strings.HasPrefix(key, "llm.output_messages.") && strings.HasSuffix(key, ".tool_call.function.name") && *toolCalls < maxGenaiToolCallKeys {
+		*toolCalls++
+		return true
+	}
+	return false
+}
+
+// genaiOTLPAttrs is the attributes of an OTLP span the normaliser reads, as
+// text (arrays as JSON), each cut to maxGenaiValueChars; nil when the span
+// has no GenAI attribute.
 func genaiOTLPAttrs(kvs []*commonpb.KeyValue) map[string]string {
 	found := false
 	for _, kv := range kvs {
@@ -89,22 +134,23 @@ func genaiOTLPAttrs(kvs []*commonpb.KeyValue) map[string]string {
 	if !found {
 		return nil
 	}
-	out := make(map[string]string, len(kvs))
+	out := map[string]string{}
+	tools := 0
 	for _, kv := range kvs {
-		if isPayloadAttribute(kv.GetKey()) {
+		if !genaiCopies(kv.GetKey(), &tools) {
 			continue
 		}
 		v := kv.GetValue()
 		if arr := v.GetArrayValue(); arr != nil {
-			vals := make([]string, 0, len(arr.GetValues()))
-			for _, e := range arr.GetValues() {
-				vals = append(vals, anyString(e))
+			vals := make([]string, 0, min(len(arr.GetValues()), maxLlmToolCalls))
+			for _, e := range arr.GetValues()[:min(len(arr.GetValues()), maxLlmToolCalls)] {
+				vals = append(vals, truncate(anyString(e), maxLlmLabelChars))
 			}
 			b, _ := json.Marshal(vals)
-			out[kv.GetKey()] = string(b)
+			out[kv.GetKey()] = truncate(string(b), maxGenaiValueChars)
 			continue
 		}
-		out[kv.GetKey()] = anyString(v)
+		out[kv.GetKey()] = truncate(anyString(v), maxGenaiValueChars)
 	}
 	return out
 }
@@ -121,13 +167,17 @@ func genaiJSONAttrs(in map[string]json.RawMessage) map[string]string {
 	if !found {
 		return nil
 	}
-	out := make(map[string]string, len(in))
+	out := map[string]string{}
+	tools := 0
 	for k, raw := range in {
-		if t := firstNonSpace(raw); t == '{' || t == '[' {
-			out[k] = string(raw)
+		if !genaiCopies(k, &tools) {
 			continue
 		}
-		out[k] = rawToString(raw)
+		if t := firstNonSpace(raw); t == '{' || t == '[' {
+			out[k] = truncate(string(raw), maxGenaiValueChars)
+			continue
+		}
+		out[k] = truncate(rawToString(raw), maxGenaiValueChars)
 	}
 	return out
 }
@@ -143,6 +193,12 @@ func (sp genaiSpan) get(keys ...string) string {
 
 // tokens reads the first of keys holding a count; ok is false when none does.
 func (sp genaiSpan) tokens(keys ...string) (int64, bool) {
+	n, key := sp.tokensKey(keys...)
+	return n, key != ""
+}
+
+// tokensKey is tokens with the key it read ("" when none).
+func (sp genaiSpan) tokensKey(keys ...string) (int64, string) {
 	for _, k := range keys {
 		v := strings.TrimSpace(sp.attrs[k])
 		if v == "" {
@@ -152,9 +208,9 @@ func (sp genaiSpan) tokens(keys ...string) (int64, bool) {
 		if err != nil || math.IsNaN(f) || f < 0 {
 			continue
 		}
-		return int64(math.Min(f, maxLlmTokens)), true
+		return int64(math.Min(f, maxLlmTokens)), k
 	}
-	return 0, false
+	return 0, ""
 }
 
 var (
@@ -171,8 +227,9 @@ var (
 		"ai.generateText": true, "ai.streamText": true, "ai.generateObject": true, "ai.streamObject": true,
 		"ai.embed": true, "ai.embedMany": true,
 	}
+	// ai.usage.tokens is the input of the Vercel embed spans.
 	inputKeys = []string{"gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens", "llm.usage.prompt_tokens",
-		"llm.token_count.prompt", "ai.usage.inputTokens", "ai.usage.promptTokens"}
+		"llm.token_count.prompt", "ai.usage.inputTokens", "ai.usage.promptTokens", "ai.usage.tokens"}
 	outputKeys = []string{"gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens", "llm.usage.completion_tokens",
 		"llm.token_count.completion", "ai.usage.outputTokens", "ai.usage.completionTokens"}
 	cacheReadKeys = []string{"gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_read_input_tokens",
@@ -399,30 +456,39 @@ func truthy(v string) bool {
 // Project, app, environment, release and pricing tier are set by the caller.
 func genaiCall(sp genaiSpan, op string) pipeline.LlmCallRow {
 	in, _ := sp.tokens(inputKeys...)
-	out, _ := sp.tokens(outputKeys...)
+	out, outKey := sp.tokensKey(outputKeys...)
 	cacheRead, _ := sp.tokens(cacheReadKeys...)
 	cacheWrite, _ := sp.tokens(cacheWriteKeys...)
 	reasoning, _ := sp.tokens(reasoningKeys...)
 	audioIn, _ := sp.tokens(audioInKeys...)
 	audioOut, _ := sp.tokens(audioOutKeys...)
+	provider := sp.provider()
+	subIn, subOut := cacheRead+cacheWrite+audioIn, reasoning+audioOut
+	inTotal, outTotal := genaiTotals(sp, provider, outKey)
+	if !inTotal {
+		subIn = audioIn
+	}
+	if !outTotal {
+		subOut = audioOut
+	}
 	row := pipeline.LlmCallRow{
 		Timestamp:       sp.start,
 		TraceID:         sp.traceID,
 		SpanID:          sp.spanID,
 		ResponseID:      llmLabel(sp.get("gen_ai.response.id", "ai.response.id")),
 		Attribution:     "none",
-		Provider:        sp.provider(),
+		Provider:        provider,
 		RequestModel:    llmLabel(sp.get("gen_ai.request.model", "llm.request.model", "ai.model.id", "llm.model_name", "embedding.model_name")),
 		ResponseModel:   llmLabel(sp.get("gen_ai.response.model", "ai.response.model", "llm.response.model", "llm.model_name")),
 		Operation:       op,
 		ServiceTier:     llmprice.ServiceTier(sp.get("gen_ai.openai.response.service_tier", "gen_ai.openai.request.service_tier")),
-		InputTokens:     uint64(max(0, in-cacheRead-cacheWrite-audioIn)), // #nosec G115 -- clamped non-negative
-		CacheRead:       uint64(cacheRead),                               // #nosec G115
-		CacheWrite5m:    uint64(cacheWrite),                              // #nosec G115
-		OutputTokens:    uint64(max(0, out-reasoning-audioOut)),          // #nosec G115
-		ReasoningTokens: uint64(reasoning),                               // #nosec G115
-		AudioIn:         uint64(audioIn),                                 // #nosec G115
-		AudioOut:        uint64(audioOut),                                // #nosec G115
+		InputTokens:     uint64(max(0, in-subIn)),   // #nosec G115 -- clamped non-negative; see genaiTotals
+		CacheRead:       uint64(cacheRead),          // #nosec G115
+		CacheWrite5m:    uint64(cacheWrite),         // #nosec G115
+		OutputTokens:    uint64(max(0, out-subOut)), // #nosec G115
+		ReasoningTokens: uint64(reasoning),          // #nosec G115
+		AudioIn:         uint64(audioIn),            // #nosec G115
+		AudioOut:        uint64(audioOut),           // #nosec G115
 		Status:          "ok",
 		FinishReason:    strings.ToLower(llmLabel(sp.finishReason())),
 		Attempt:         1,
@@ -444,6 +510,7 @@ func genaiCall(sp genaiSpan, op string) pipeline.LlmCallRow {
 	}
 	if v := sp.get("ai.response.msToFirstChunk"); v != "" {
 		if f, err := strconv.ParseFloat(v, 64); err == nil && f >= 0 && !math.IsNaN(f) {
+			f = min(f, maxLlmDurationMs)
 			row.TTFTMs = &f
 		}
 	}
@@ -559,21 +626,51 @@ func (e *Edge) genaiPending(_ context.Context, project uuid.UUID, rows []pipelin
 	cat := e.llmCatalog()
 	out := make([]pipeline.LlmPendingRow, 0, len(res.calls))
 	for n, call := range res.calls {
+		// The SDK path's limits: a late call would land in old partitions
+		// and rollups (the span itself is still stored).
+		if !validTimestamp(call.Timestamp, now) || now.Sub(call.Timestamp) > llmMaxAge {
+			e.llmOtelDropped.Inc()
+			continue
+		}
 		if e.llmSeen.seen(project, call.ResponseID, now) {
 			e.llmDuplicates.Inc()
 			continue
 		}
 		span := rows[res.idx[n]]
 		call.ProjectID, call.AppID, call.Environment, call.Release = project, span.AppID, span.Environment, span.Release
-		if cat != nil {
-			model := call.ResponseModel
-			if model == "" {
-				model = call.RequestModel
-			}
-			call.PricingTier = cat.PricingTier(call.Provider, model, call.Operation,
-				call.InputTokens+call.CacheRead+call.CacheWrite5m+call.CacheWrite1h)
-		}
+		call.PricingTier = llmPricingTier(cat, call)
 		out = append(out, pipeline.LlmPendingRow{LlmCallRow: call, ParentSpanID: spans[res.idx[n]].parentID, ReceivedAt: now})
 	}
 	return out
+}
+
+// genaiTotals reports whether the span's input total includes its cache
+// reads and writes, and whether its output total includes its reasoning
+// tokens, so the buckets can be taken apart without overlap (D5):
+//
+//   - OTel GenAI semconv (gen_ai.usage.input_tokens / output_tokens): the
+//     cache_read, cache_creation and reasoning counts SHOULD be included in
+//     the totals (semconv gen-ai registry), whatever the provider.
+//   - Vercel AI SDK (ai.operationId; its gen_ai.usage.* mirror ai.usage.*):
+//     the v5 anthropic provider's inputTokens is usage.input_tokens, which
+//     excludes cache reads and writes (vercel/ai release-v5.0,
+//     packages/anthropic/src/anthropic-messages-language-model.ts); the
+//     google provider's inputTokens is promptTokenCount (includes cached
+//     content) and outputTokens candidatesTokenCount, which excludes
+//     thoughtsTokenCount (packages/google; Gemini UsageMetadata docs,
+//     https://ai.google.dev/api/generate-content#UsageMetadata). Other
+//     providers report OpenAI-style totals (prompt_tokens includes cached,
+//     completion_tokens includes reasoning).
+//   - Legacy keys (OpenLLMetry, llm.usage.*): totals, except Gemini, whose
+//     completion count is candidatesTokenCount (no thoughts).
+//   - OpenInference: prompt/completion details are breakdowns of the totals.
+func genaiTotals(sp genaiSpan, provider, outKey string) (inTotal, outTotal bool) {
+	gemini := provider == "gemini" || provider == "vertex_ai"
+	if sp.get("ai.operationId") != "" {
+		return provider != "anthropic", !gemini
+	}
+	if gemini && outKey != "" && outKey != "gen_ai.usage.output_tokens" && !strings.HasPrefix(outKey, "llm.token_count.") {
+		return true, false
+	}
+	return true, true
 }

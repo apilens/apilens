@@ -88,8 +88,11 @@ type Edge struct {
 	appsCreated prometheus.Counter
 	// llmDuplicates counts LLM calls dropped as already stored (same response id).
 	llmDuplicates prometheus.Counter
-	quotaLog      atomic.Int64 // unix nanos of the last "quota unavailable" log line
-	statsLog      atomic.Int64 // unix nanos of the last "stats unavailable" log line
+	// llmOtelDropped counts calls derived from framework spans that are not
+	// held because they started more than 7 days ago (llmMaxAge).
+	llmOtelDropped prometheus.Counter
+	quotaLog       atomic.Int64 // unix nanos of the last "quota unavailable" log line
+	statsLog       atomic.Int64 // unix nanos of the last "stats unavailable" log line
 }
 
 // New builds the edge. reg may be nil.
@@ -120,6 +123,9 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		llmDuplicates: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_llm_duplicates_total", Help: "LLM calls not stored again because a call with the same provider response id was stored recently; counted as accepted.",
 		}),
+		llmOtelDropped: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "apilens_ingest_llm_otel_dropped_total", Help: "LLM calls derived from framework spans that were not kept because they started more than 7 days ago; the spans are still stored.",
+		}),
 	}
 	for _, r := range catalog.Reasons {
 		e.appRejected.WithLabelValues(r)
@@ -133,7 +139,7 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		e.masked.WithLabelValues(s)
 	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.appRejected, e.appsCreated, e.llmDuplicates)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.appRejected, e.appsCreated, e.llmDuplicates, e.llmOtelDropped)
 	}
 	return e
 }

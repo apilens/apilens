@@ -436,6 +436,18 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 	}
 	// GenAI spans (an SDK's OTel bridge) become LLM calls waiting to be linked (P7).
 	pending := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
+	// Held before the spans are stored: a failure fails the batch with
+	// nothing stored, so the SDK's retry stores everything once.
+	if len(pending) > 0 {
+		if err := e.sink.SubmitLlmPending(r.Context(), pending); err != nil {
+			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
+			for _, row := range rows {
+				t.reject(row.AppID, ReasonStorageUnavailable, 1)
+			}
+			e.fail(w, signal, e.submitError(err))
+			return
+		}
+	}
 	if err := e.sink.SubmitSpans(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 		for _, row := range rows {
@@ -443,12 +455,6 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 		}
 		e.fail(w, signal, e.submitError(err))
 		return
-	}
-	if len(pending) > 0 {
-		if err := e.sink.SubmitLlmPending(r.Context(), pending); err != nil {
-			e.fail(w, signal, e.submitError(err))
-			return
-		}
 	}
 	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
