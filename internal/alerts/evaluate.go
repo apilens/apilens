@@ -313,17 +313,10 @@ func (e *Evaluator) EvaluateAndRecord(ctx context.Context, r Rule, now time.Time
 		err = pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
 			var err error
 			t, err = recordEvaluation(ctx, db.New(tx), r, res, now)
-			if err != nil || t.Event == nil || e.jobs == nil {
+			if err != nil || t.Incident == nil || e.jobs == nil {
 				return err
 			}
-			kind := NotifyTriggered
-			if t.Action == ActionResolve {
-				kind = NotifyResolved
-			}
-			if _, err := e.jobs.InsertTx(ctx, tx, NotifyArgs{EventID: t.Event.ID, Notification: kind}, nil); err != nil {
-				return fmt.Errorf("alerts: enqueue notification: %w", err)
-			}
-			return nil
+			return notifyIncident(ctx, db.New(tx), e.jobs, tx, *t.Incident)
 		})
 		if err == nil && t.Event != nil {
 			e.events.WithLabelValues(t.Action.String()).Inc()

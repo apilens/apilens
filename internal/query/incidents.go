@@ -90,7 +90,7 @@ type TimelineActor struct {
 type TimelineEntry struct {
 	ID      int64          `json:"id"`
 	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, reopened, assigned, commented or title_edited."`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, reopened, assigned, commented, title_edited, notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification)."`
 	Actor   TimelineActor  `json:"actor"`
 	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
 }

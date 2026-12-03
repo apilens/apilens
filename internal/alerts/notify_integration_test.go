@@ -16,14 +16,15 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/email"
+	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/jobs"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
 // TestNotifyPostgres runs the notification jobs over real Postgres and
-// River: the event query, unique notify jobs, the per-channel fan-out and
-// the email channel's email.send jobs with notified_at.
+// River: the Incident query, unique notify jobs, the per-channel fan-out and
+// the email channel's email.send jobs with its Timeline entry.
 func TestNotifyPostgres(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
@@ -69,10 +70,19 @@ func TestNotifyPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev, err := q.OpenAlertEvent(ctx, db.OpenAlertEventParams{ID: uuid.New(), RuleID: rule.ID, Value: 0.2, StartedAt: time.Now().UTC().Truncate(time.Second)})
+	started := time.Now().UTC().Truncate(time.Second)
+	ev, err := q.OpenAlertEvent(ctx, db.OpenAlertEventParams{ID: uuid.New(), RuleID: rule.ID, Value: 0.2, StartedAt: started})
 	if err != nil {
 		t.Fatal(err)
 	}
+	inc, err := incidents.Open(ctx, q, incidents.Alert{
+		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceRule, ID: rule.ID, Name: rule.Name},
+		ProjectID: seed.ProjectID, AppID: seed.AppID, AppName: "Storefront", Environment: "production", StartedAt: started,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := NotifyArgs{EventID: inc.ID, Notification: NotifyOpened, At: started}
 
 	count := func(kind string) int {
 		t.Helper()
@@ -86,7 +96,7 @@ func TestNotifyPostgres(t *testing.T) {
 	// A retried evaluation inserts the notify job again: River keeps one.
 	for range 2 {
 		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			_, err := jc.InsertTx(ctx, tx, NotifyArgs{EventID: ev.ID, Notification: NotifyTriggered}, nil)
+			_, err := jc.InsertTx(ctx, tx, opened, nil)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -98,7 +108,7 @@ func TestNotifyPostgres(t *testing.T) {
 
 	n := NewNotifier(pool, jc, NotifierOptions{PublicUIURL: "https://app.example.com", Sealer: sealer}, testutil.Logger(t), nil)
 	for range 2 {
-		got, err := n.FanOut(ctx, NotifyArgs{EventID: ev.ID, Notification: NotifyTriggered})
+		got, err := n.FanOut(ctx, opened)
 		if err != nil || got != 2 {
 			t.Fatalf("FanOut = %d, %v; want 2", got, err)
 		}
@@ -107,19 +117,26 @@ func TestNotifyPostgres(t *testing.T) {
 		t.Fatalf("deliver jobs = %d, want 2 (unique per channel)", c)
 	}
 
-	sent, err := n.Deliver(ctx, DeliverArgs{EventID: ev.ID, ChannelID: mail, Notification: NotifyTriggered})
+	sent, err := n.Deliver(ctx, DeliverArgs{EventID: inc.ID, ChannelID: mail, Notification: NotifyOpened, At: started})
 	if err != nil || !sent {
 		t.Fatalf("Deliver = %v, %v", sent, err)
 	}
 	if c := count("email.send"); c != 2 {
 		t.Fatalf("email jobs = %d, want 2", c)
 	}
-	row, err := q.GetAlertEventNotification(ctx, ev.ID)
+	row, err := q.GetIncidentNotification(ctx, inc.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.NotifiedAt == nil || row.ProjectSlug != "shop" || row.AppName == "" || row.RuleName != "Checkout errors" {
+	if row.ProjectSlug != "shop" || row.Ref != 1 || len(row.ChannelIds) != 2 {
 		t.Errorf("row = %+v", row)
+	}
+	tl, err := q.ListIncidentTimeline(ctx, inc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := tl[len(tl)-1]; last.Kind != string(incidents.TimelineNotificationSent) || last.ActorKind != "system" {
+		t.Errorf("last timeline entry = %+v, want a notification_sent by the system", last)
 	}
 
 	// Deleting the channel drops it from the rule: nothing more is sent.
@@ -133,7 +150,7 @@ func TestNotifyPostgres(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if sent, err := n.Deliver(ctx, DeliverArgs{EventID: ev.ID, ChannelID: mail, Notification: NotifyResolved}); sent || err != nil {
+	if sent, err := n.Deliver(ctx, DeliverArgs{EventID: inc.ID, ChannelID: mail, Notification: NotifyResolved, At: started.Add(time.Hour)}); sent || err != nil {
 		t.Errorf("deleted channel: %v, %v", sent, err)
 	}
 }

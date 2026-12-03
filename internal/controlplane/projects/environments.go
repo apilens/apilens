@@ -61,10 +61,13 @@ type Environment struct {
 	Color        *string // nil: no colour
 	Position     int
 	HiddenAt     *time.Time // nil: visible
-	Source       string     // SourceSDK or SourceDashboard
-	FirstSeenAt  *time.Time // nil: no data seen yet
-	LastSeenAt   *time.Time
-	CreatedAt    time.Time
+	// IncidentNotifications is the switch that lets a non-production
+	// environment's Incidents notify; production environments always do.
+	IncidentNotifications bool
+	Source                string     // SourceSDK or SourceDashboard
+	FirstSeenAt           *time.Time // nil: no data seen yet
+	LastSeenAt            *time.Time
+	CreatedAt             time.Time
 	// HasData is whether data for the environment was seen within the data
 	// retention (LastSeenAt).
 	HasData bool
@@ -88,6 +91,9 @@ type EnvironmentUpdate struct {
 	// Color is one of Colors, or ColorNone to clear it.
 	Color  *string
 	Hidden *bool
+	// IncidentNotifications turns the notifications of a non-production
+	// environment's Incidents on or off.
+	IncidentNotifications *bool
 	// Position moves the environment to that index of the project's order
 	// (clamped to the order's bounds); the others keep their relative order.
 	Position *int
@@ -135,7 +141,7 @@ func (s *Service) UpdateEnvironment(ctx context.Context, user, id uuid.UUID, nam
 		}
 		e := cur[i]
 		prev, next := map[string]any{}, map[string]any{}
-		prod, color, hidden := e.IsProduction, e.Color, e.HiddenAt
+		prod, color, hidden, notify := e.IsProduction, e.Color, e.HiddenAt, e.IncidentNotifications
 		if u.IsProduction != nil && *u.IsProduction != prod {
 			prev["is_production"], next["is_production"] = prod, *u.IsProduction
 			prod = *u.IsProduction
@@ -158,9 +164,13 @@ func (s *Service) UpdateEnvironment(ctx context.Context, user, id uuid.UUID, nam
 				hidden = &now
 			}
 		}
+		if u.IncidentNotifications != nil && *u.IncidentNotifications != notify {
+			prev["incident_notifications"], next["incident_notifications"] = notify, *u.IncidentNotifications
+			notify = *u.IncidentNotifications
+		}
 		if len(next) > 0 {
 			if _, err := q.UpdateEnvironmentSettings(ctx, db.UpdateEnvironmentSettingsParams{
-				ProjectID: id, Name: name, IsProduction: prod, Color: color, HiddenAt: hidden,
+				ProjectID: id, Name: name, IsProduction: prod, Color: color, HiddenAt: hidden, IncidentNotifications: notify,
 			}); err != nil {
 				return nil, fmt.Errorf("projects: update environment: %w", err)
 			}
@@ -300,7 +310,7 @@ func (s *Service) environmentDetails(ctx context.Context, q *db.Queries, id uuid
 		out = append(out, Environment{
 			Name: r.Name, IsProduction: r.IsProduction, Color: r.Color, Position: int(r.Position),
 			HiddenAt: r.HiddenAt, Source: r.Source, FirstSeenAt: r.FirstSeenAt, LastSeenAt: r.LastSeenAt,
-			CreatedAt: r.CreatedAt, HasData: r.LastSeenAt != nil && r.LastSeenAt.After(since),
+			IncidentNotifications: r.IncidentNotifications, CreatedAt: r.CreatedAt, HasData: r.LastSeenAt != nil && r.LastSeenAt.After(since),
 			APIKeys: int(r.ApiKeys), HealthChecks: int(r.HealthChecks),
 		})
 	}

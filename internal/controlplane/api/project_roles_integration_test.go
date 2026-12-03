@@ -137,6 +137,9 @@ func TestProjectOperationsFollowProjectRoles(t *testing.T) {
 		{"remove-environment", func(u uuid.UUID) *httptest.ResponseRecorder {
 			return f.api.Delete(shop+"/environments/qa", as(u))
 		}, want{ok, ok, refused, hidden}},
+		{"update-environment-incident-notifications", func(u uuid.UUID) *httptest.ResponseRecorder {
+			return f.api.Patch(shop+"/environments/staging", as(u), map[string]any{"incident_notifications": true})
+		}, want{ok, refused, refused, hidden}},
 		{"get-privacy-policy", func(u uuid.UUID) *httptest.ResponseRecorder {
 			return f.api.Get(shop+"/privacy-policy", as(u))
 		}, want{ok, ok, ok, hidden}},

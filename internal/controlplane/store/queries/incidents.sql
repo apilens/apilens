@@ -138,6 +138,30 @@ SELECT * FROM incident_timeline
 WHERE incident_id = @incident_id
 ORDER BY id;
 
+-- name: GetIncidentNotification :one
+-- What a notification about an Incident says: the Incident, its project's
+-- slug, and the channels it goes to: the notification channels of the rules
+-- of its Alerts, which still exist. Returns pgx.ErrNoRows when the Incident
+-- is gone.
+SELECT i.id, i.project_id, i.ref, i.title, i.state, i.severity, i.environment, i.app_ids,
+       i.started_at, i.resolved_at, i.updated_at, p.slug AS project_slug,
+       ARRAY(SELECT DISTINCT c FROM alert_events e
+             JOIN alert_rules r ON r.id = e.rule_id
+             CROSS JOIN LATERAL unnest(r.channel_ids) AS c
+             WHERE e.incident_id = i.id ORDER BY c)::uuid[] AS channel_ids
+FROM incidents i
+JOIN projects p ON p.id = i.project_id
+WHERE i.id = @id;
+
+-- name: GetIncidentEnvironmentNotifies :one
+-- Whether an Incident's environment is notified: it is production, or its
+-- incident notification switch is on. An environment the project does not
+-- list counts as production.
+SELECT (e.name IS NULL OR e.is_production OR e.incident_notifications)::boolean AS notifies
+FROM incidents i
+LEFT JOIN environments e ON e.project_id = i.project_id AND e.name = i.environment
+WHERE i.id = @id;
+
 -- name: ListAppNames :many
 -- The names of a project's apps among ids.
 SELECT id, name FROM apps

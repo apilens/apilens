@@ -7440,6 +7440,10 @@
               "null"
             ]
           },
+          "incident_notifications": {
+            "description": "Whether Incidents of this environment notify while it is not production: off by default, so a staging Incident is recorded but sends nothing. Production environments always notify.",
+            "type": "boolean"
+          },
           "is_production": {
             "description": "Whether the environment serves real users. Environments named production or prod start as production.",
             "type": "boolean"
@@ -7476,6 +7480,7 @@
           "position",
           "hidden",
           "hidden_at",
+          "incident_notifications",
           "source",
           "first_seen_at",
           "last_seen_at",
@@ -17372,7 +17377,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, reopened, assigned, commented or title_edited.",
+            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, reopened, assigned, commented, title_edited, notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification).",
             "type": "string"
           },
           "payload": {
@@ -18071,6 +18076,10 @@
           },
           "hidden": {
             "description": "Hide or show the environment. Hidden environments still ingest.",
+            "type": "boolean"
+          },
+          "incident_notifications": {
+            "description": "Turn the notifications of this environment's Incidents on or off while it is not production. Needs project admin (manage_alerts), not only edit.",
             "type": "boolean"
           },
           "is_production": {
@@ -36779,7 +36788,7 @@
         ]
       },
       "patch": {
-        "description": "Changes an environment's production flag, colour, hidden state or position and returns it. An environment the project does not have answers `not_found`. A change emits `environment.updated` with the previous and next values. Needs `edit` on the project (project admins and editors; 403 `forbidden` for viewers). A project that does not exist or the user cannot view answers `not_found` (404), so the cases cannot be told apart; `authz_unavailable` (503) when permissions cannot be checked.",
+        "description": "Changes an environment's production flag, colour, hidden state, Incident notifications switch or position and returns it. An environment the project does not have answers `not_found`. A change emits `environment.updated` with the previous and next values. Needs `edit` on the project (project admins and editors; 403 `forbidden` for viewers). Changing `incident_notifications` needs `manage_alerts` (project admins, organization owners and admins; 403 `forbidden` for editors and viewers). A project that does not exist or the user cannot view answers `not_found` (404), so the cases cannot be told apart; `authz_unavailable` (503) when permissions cannot be checked.",
         "operationId": "update-project-environment",
         "parameters": [
           {

@@ -153,11 +153,6 @@ type Querier interface {
 	// An active project of an active organization by id; no row when either is
 	// missing. Callers have authorized the user on it (authz guard).
 	GetActiveProject(ctx context.Context, id uuid.UUID) (GetActiveProjectRow, error)
-	// What a notification about an event says: the event, its rule, app and
-	// project, and the rule's latest evaluated value (NULL before the first or
-	// when the window had no data). Returns pgx.ErrNoRows when the event (or its
-	// rule) was deleted.
-	GetAlertEventNotification(ctx context.Context, id uuid.UUID) (GetAlertEventNotificationRow, error)
 	// One rule of a project. Returns pgx.ErrNoRows when the project has no such
 	// rule.
 	GetAlertRule(ctx context.Context, arg GetAlertRuleParams) (AlertRule, error)
@@ -189,6 +184,15 @@ type Querier interface {
 	// One Incident of a project by its number. Returns pgx.ErrNoRows when the
 	// project has none.
 	GetIncidentByRef(ctx context.Context, arg GetIncidentByRefParams) (Incident, error)
+	// Whether an Incident's environment is notified: it is production, or its
+	// incident notification switch is on. An environment the project does not
+	// list counts as production.
+	GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UUID) (bool, error)
+	// What a notification about an Incident says: the Incident, its project's
+	// slug, and the channels it goes to: the notification channels of the rules
+	// of its Alerts, which still exist. Returns pgx.ErrNoRows when the Incident
+	// is gone.
+	GetIncidentNotification(ctx context.Context, id uuid.UUID) (GetIncidentNotificationRow, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
 	// As GetInvitationByTokenHash, by id.
 	GetInvitationByID(ctx context.Context, id uuid.UUID) (GetInvitationByIDRow, error)

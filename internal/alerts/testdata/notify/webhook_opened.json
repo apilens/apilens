@@ -1,0 +1,48 @@
+{
+  "method": "POST",
+  "path": "/hooks/apilens",
+  "headers": {
+    "Content-Type": "application/json",
+    "User-Agent": "APILens-Alerts/1",
+    "X-APILens-Delivery": "eed62e7c-605f-5da6-9515-20efc685c280",
+    "X-APILens-Event": "incident.opened",
+    "X-APILens-Signature": "v1=a19ef501873e06aa5c4024afb1f3c9332d1c76c862743eca1571afc810c607ce",
+    "X-APILens-Timestamp": "1793786760"
+  },
+  "body": {
+    "type": "incident.opened",
+    "incident": {
+      "id": "0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41",
+      "reference": "INC-42",
+      "title": "Checkout <5xx> rate & more on storefront · production",
+      "state": "open",
+      "severity": "high",
+      "environment": "production",
+      "apps": [
+        {
+          "id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
+          "name": "storefront"
+        }
+      ],
+      "started_at": "2026-11-04T09:30:00Z",
+      "resolved_at": null,
+      "updated_at": "2026-11-04T09:30:00Z",
+      "url": "https://app.example.com/project/shop/incidents/42"
+    },
+    "alerts": [
+      {
+        "id": "3c6f0a8e-9d2b-4c71-a5e4-7b1d2f903a66",
+        "source": {
+          "kind": "rule",
+          "id": "5d1e0c44-2f6b-4a8e-b0a3-91c7e2d4f600",
+          "name": "Checkout <5xx> rate & more"
+        },
+        "state": "resolved",
+        "value": 0.125,
+        "started_at": "2026-11-04T09:30:00Z",
+        "ended_at": "2026-11-04T10:05:00Z"
+      }
+    ],
+    "project": "shop"
+  }
+}

@@ -1760,7 +1760,19 @@ export interface IncidentAlert {
   ended_at: string | null;
 }
 
-export type TimelineKind = "opened" | "alert_joined" | "alert_resolved" | "resolved" | "acknowledged" | "reopened" | "assigned" | "commented" | "title_edited";
+export type TimelineKind =
+  | "opened"
+  | "alert_joined"
+  | "alert_resolved"
+  | "resolved"
+  | "acknowledged"
+  | "reopened"
+  | "assigned"
+  | "commented"
+  | "title_edited"
+  | "notification_sent"
+  | "notification_failed"
+  | "not_notified";
 
 export interface TimelineEntry {
   id: number;
@@ -2559,6 +2571,8 @@ export interface Environment {
   /** Hidden environments still ingest; pickers leave them out by default. */
   hidden: boolean;
   hidden_at: string | null;
+  /** Whether Incidents of a non-production environment notify; production ones always do. */
+  incident_notifications: boolean;
   /** `sdk` when ingest registered it, `dashboard` when someone added it. */
   source: "sdk" | "dashboard";
   first_seen_at: string | null;
@@ -2585,6 +2599,8 @@ export interface UpdateEnvironmentRequest {
   is_production?: boolean;
   color?: EnvironmentColor | "none";
   hidden?: boolean;
+  /** Needs `alerts.manage` (project admins), not just `project.update`. */
+  incident_notifications?: boolean;
   /** Past the end moves it last. */
   position?: number;
 }

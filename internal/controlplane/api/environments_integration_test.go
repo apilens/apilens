@@ -149,3 +149,54 @@ func TestEnvironmentSettings(t *testing.T) {
 		t.Fatalf("delete hidden in use: %d", resp.Code)
 	}
 }
+
+// TestEnvironmentIncidentNotifications covers the per-environment switch for
+// Incident notifications: off by default, changed by project admins (the
+// editor case is in TestProjectOperationsFollowProjectRoles).
+func TestEnvironmentIncidentNotifications(t *testing.T) {
+	f := setupProjects(t)
+	owner := f.user(t, "ein-owner@example.com")
+	viewer := f.user(t, "ein-viewer@example.com")
+	f.mustCreate(t, owner, "Acme", "acme")
+	f.join(t, "acme", viewer, "viewer")
+	f.mustCreateProject(t, owner, "acme", "Web", "web", "staging", "production")
+	envs := ProjectsPath + "/web/environments"
+	switchOf := func(env string) bool {
+		t.Helper()
+		resp := f.api.Get(envs, as(viewer))
+		if resp.Code != http.StatusOK {
+			t.Fatalf("list: %d %s", resp.Code, resp.Body)
+		}
+		for _, e := range decode[struct {
+			Environments []Environment `json:"environments"`
+		}](t, resp).Environments {
+			if e.Name == env {
+				return e.IncidentNotifications
+			}
+		}
+		t.Fatalf("no environment %s", env)
+		return false
+	}
+
+	if switchOf("staging") {
+		t.Fatal("staging starts with Incident notifications on")
+	}
+	if resp := f.api.Patch(envs+"/staging", as(viewer), map[string]any{"incident_notifications": true}); resp.Code != http.StatusForbidden {
+		t.Fatalf("viewer switch: %d %s", resp.Code, resp.Body)
+	}
+	if switchOf("staging") {
+		t.Fatal("a refused change turned the switch on")
+	}
+
+	resp := f.api.Patch(envs+"/staging", as(owner), map[string]any{"incident_notifications": true})
+	if e := decode[Environment](t, resp); resp.Code != http.StatusOK || !e.IncidentNotifications {
+		t.Fatalf("admin switch on: %d %s", resp.Code, resp.Body)
+	}
+	if !switchOf("staging") || switchOf("production") {
+		t.Fatal("the switch is per environment")
+	}
+	// Setting it to what it is changes nothing.
+	if resp := f.api.Patch(envs+"/staging", as(owner), map[string]any{"incident_notifications": true}); resp.Code != http.StatusOK || !decode[Environment](t, resp).IncidentNotifications {
+		t.Fatalf("repeat: %d %s", resp.Code, resp.Body)
+	}
+}

@@ -365,7 +365,7 @@ func TestAlertsAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := incidents.AlertResolved(ctx, q, ended, incidents.ActorRule); err != nil {
+		if _, err := incidents.AlertResolved(ctx, q, ended, incidents.ActorRule); err != nil {
 			t.Fatal(err)
 		}
 	}

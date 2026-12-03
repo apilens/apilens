@@ -47,6 +47,13 @@ const (
 	TimelineAlertJoined   TimelineKind = "alert_joined"
 	TimelineAlertResolved TimelineKind = "alert_resolved"
 	TimelineResolved      TimelineKind = "resolved"
+
+	// A notification of the Incident was delivered to, or failed on, one
+	// channel; or was not sent because its environment is not production
+	// and has its Incident notifications off.
+	TimelineNotificationSent   TimelineKind = "notification_sent"
+	TimelineNotificationFailed TimelineKind = "notification_failed"
+	TimelineNotNotified        TimelineKind = "not_notified"
 )
 
 // ActorKind is who did it (incident_timeline.actor_kind).
@@ -161,10 +168,10 @@ func Open(ctx context.Context, s Store, a Alert) (db.Incident, error) {
 // "Alert resolved" entry, and once none of the Incident's Alerts is still
 // triggered, the Incident resolves with a "resolved" entry. actor is who
 // resolved it: the Alert's source (rule) or the system. An Alert without an
-// Incident is left alone.
-func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor ActorKind) error {
+// Incident is left alone. It reports whether the Incident resolved.
+func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor ActorKind) (bool, error) {
 	if alert.IncidentID == nil || alert.EndedAt == nil {
-		return nil
+		return false, nil
 	}
 	at := *alert.EndedAt
 	source := payloadSource{Kind: SourceRule, Name: alert.SourceName}
@@ -173,7 +180,7 @@ func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor Acto
 	}
 	payload, err := json.Marshal(alertPayload{AlertID: alert.ID, Source: source})
 	if err != nil {
-		return err
+		return false, err
 	}
 	label := alert.SourceName
 	if actor == ActorSystem {
@@ -183,25 +190,25 @@ func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor Acto
 		IncidentID: *alert.IncidentID, At: at, Kind: string(TimelineAlertResolved), ActorKind: string(actor),
 		ActorLabel: label, Payload: payload,
 	}); err != nil {
-		return fmt.Errorf("incidents: timeline: %w", err)
+		return false, fmt.Errorf("incidents: timeline: %w", err)
 	}
 	firing, err := s.CountTriggeredIncidentAlerts(ctx, alert.IncidentID)
 	if err != nil {
-		return fmt.Errorf("incidents: count firing alerts: %w", err)
+		return false, fmt.Errorf("incidents: count firing alerts: %w", err)
 	}
 	if firing > 0 {
-		return nil
+		return false, nil
 	}
 	if _, err := s.ResolveIncident(ctx, db.ResolveIncidentParams{ID: *alert.IncidentID, ResolvedAt: at}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+			return false, nil
 		}
-		return fmt.Errorf("incidents: resolve: %w", err)
+		return false, fmt.Errorf("incidents: resolve: %w", err)
 	}
 	if _, err := s.AddIncidentTimelineEntry(ctx, db.AddIncidentTimelineEntryParams{
 		IncidentID: *alert.IncidentID, At: at, Kind: string(TimelineResolved), ActorKind: string(ActorSystem), Payload: []byte(`{}`),
 	}); err != nil {
-		return fmt.Errorf("incidents: timeline: %w", err)
+		return false, fmt.Errorf("incidents: timeline: %w", err)
 	}
-	return nil
+	return true, nil
 }

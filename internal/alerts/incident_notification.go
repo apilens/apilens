@@ -1,0 +1,281 @@
+package alerts
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/incidents"
+)
+
+// The notifications an Incident sends besides "resolved" (NotifyResolved):
+// when it opens and when it reopens. A notification whose kind is one of
+// these three (see Kind.IsIncident) is about an Incident, and the job's
+// EventID is the Incident's id.
+const (
+	NotifyOpened   NotificationKind = "opened"
+	NotifyReopened NotificationKind = "reopened"
+)
+
+// IsIncident reports whether the kind announces an Incident transition.
+func (k NotificationKind) IsIncident() bool {
+	return k == NotifyOpened || k == NotifyReopened
+}
+
+// IncidentDetails is what a notification says about an Incident.
+type IncidentDetails struct {
+	Ref      int32
+	Title    string
+	State    string // open, or resolved for a resolved notification
+	Severity string
+	Apps     []IncidentApp
+	// UpdatedAt is when the Incident last changed.
+	UpdatedAt time.Time
+	// AsOf is when the notified transition happened; an unresolved
+	// Incident's duration runs to it.
+	AsOf   time.Time
+	Alerts []IncidentAlert
+}
+
+// IncidentApp is an app an Incident covers.
+type IncidentApp struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// IncidentAlert is one of an Incident's Alerts.
+type IncidentAlert struct {
+	ID         uuid.UUID
+	SourceKind incidents.SourceKind
+	SourceID   *uuid.UUID // nil once the source is deleted
+	SourceName string
+	State      string
+	Value      float64
+	StartedAt  time.Time
+	EndedAt    *time.Time
+}
+
+// IncidentNotificationFromRow builds the notification of kind (NotifyOpened,
+// NotifyResolved or NotifyReopened) about the Incident in row at asOf. apps
+// are the names of the Incident's apps and alerts its Alerts.
+func IncidentNotificationFromRow(kind NotificationKind, row db.GetIncidentNotificationRow, apps []db.ListAppNamesRow,
+	alerts []db.ListIncidentAlertsRow, asOf time.Time, uiURL string) Notification {
+	state := "open"
+	if kind == NotifyResolved {
+		state = "resolved"
+	}
+	d := &IncidentDetails{
+		Ref: row.Ref, Title: row.Title, State: state, Severity: row.Severity,
+		UpdatedAt: row.UpdatedAt.UTC(), AsOf: asOf.UTC(),
+	}
+	byID := map[uuid.UUID]string{}
+	for _, a := range apps {
+		byID[a.ID] = a.Name
+	}
+	for _, id := range row.AppIds {
+		if name, ok := byID[id]; ok {
+			d.Apps = append(d.Apps, IncidentApp{ID: id, Name: name})
+		}
+	}
+	for _, a := range alerts {
+		al := IncidentAlert{
+			ID: a.ID, SourceKind: incidents.SourceRule, SourceID: a.RuleID, SourceName: a.SourceName,
+			State: a.State, Value: a.Value, StartedAt: a.StartedAt.UTC(),
+		}
+		if a.EndedAt != nil {
+			t := a.EndedAt.UTC()
+			al.EndedAt = &t
+		}
+		d.Alerts = append(d.Alerts, al)
+	}
+	n := Notification{
+		Kind: kind, EventID: row.ID, ProjectSlug: row.ProjectSlug, Environment: row.Environment,
+		StartedAt: row.StartedAt.UTC(), URL: IncidentPageURL(uiURL, row.ProjectSlug, row.Ref), Incident: d,
+	}
+	if kind == NotifyResolved && row.ResolvedAt != nil {
+		t := row.ResolvedAt.UTC()
+		n.EndedAt = &t
+	}
+	return n
+}
+
+// IncidentPageURL is the UI page of an Incident.
+func IncidentPageURL(uiURL, projectSlug string, ref int32) string {
+	return strings.TrimSuffix(uiURL, "/") + "/project/" + url.PathEscape(projectSlug) + "/incidents/" + strconv.Itoa(int(ref))
+}
+
+func (n Notification) incidentReference() string { return incidents.Reference(n.Incident.Ref) }
+
+// incidentEvent is what happened to the Incident, for people.
+func (n Notification) incidentEvent() string {
+	switch n.Kind {
+	case NotifyResolved:
+		return "resolved"
+	case NotifyReopened:
+		return "reopened"
+	}
+	return "opened"
+}
+
+func (n Notification) incidentApps() string {
+	names := make([]string, len(n.Incident.Apps))
+	for i, a := range n.Incident.Apps {
+		names[i] = a.Name
+	}
+	return strings.Join(names, ", ")
+}
+
+// incidentDuration is how long the Incident ran: to its resolution, or for
+// an unresolved one to the notified transition.
+func (n Notification) incidentDuration() string {
+	end := n.Incident.AsOf
+	if n.EndedAt != nil {
+		end = *n.EndedAt
+	}
+	return formatDuration(max(end.Sub(n.StartedAt), 0).Truncate(time.Second))
+}
+
+func (n Notification) incidentTitle() string {
+	return n.incidentReference() + " " + n.incidentEvent() + ": " + n.Incident.Title
+}
+
+func (n Notification) incidentSummary() string {
+	lead := fmt.Sprintf("%s severity in %s", capitalize(n.Incident.Severity), n.Environment)
+	if apps := n.incidentApps(); apps != "" {
+		lead += " on " + apps
+	}
+	if n.Kind == NotifyResolved {
+		return fmt.Sprintf("%s. It lasted %s.", lead, n.incidentDuration())
+	}
+	if n.Kind == NotifyReopened {
+		return fmt.Sprintf("%s. It reopened after it had resolved and has run for %s.", lead, n.incidentDuration())
+	}
+	return fmt.Sprintf("%s. It has been open for %s.", lead, n.incidentDuration())
+}
+
+func (n Notification) incidentFacts() []fact {
+	f := []fact{
+		{"Severity", capitalize(n.Incident.Severity)},
+		{"State", capitalize(n.Incident.State)},
+		{"Environment", n.Environment},
+	}
+	if apps := n.incidentApps(); apps != "" {
+		f = append(f, fact{"Apps", apps})
+	}
+	f = append(f, fact{"Duration", n.incidentDuration()}, fact{"Started", n.StartedAt.Format(time.RFC1123)})
+	if n.EndedAt != nil {
+		f = append(f, fact{"Resolved", n.EndedAt.Format(time.RFC1123)})
+	}
+	return f
+}
+
+func (n Notification) incidentEmailData() map[string]any {
+	d := map[string]any{
+		"reference":   n.incidentReference(),
+		"event":       n.incidentEvent(),
+		"title":       n.Incident.Title,
+		"severity":    capitalize(n.Incident.Severity),
+		"state":       capitalize(n.Incident.State),
+		"environment": n.Environment,
+		"apps":        n.incidentApps(),
+		"duration":    n.incidentDuration(),
+		"started_at":  n.StartedAt.Format(time.RFC3339),
+		"project":     n.ProjectSlug,
+		"ref":         strconv.Itoa(int(n.Incident.Ref)),
+		"ended_at":    "",
+	}
+	if n.EndedAt != nil {
+		d["ended_at"] = n.EndedAt.Format(time.RFC3339)
+	}
+	return d
+}
+
+// WebhookIncident is the JSON body of an Incident's webhook delivery.
+type WebhookIncident struct {
+	// Type is incident.opened, incident.updated (the Incident reopened) or
+	// incident.resolved.
+	Type     string          `json:"type"`
+	Incident webhookIncident `json:"incident"`
+	Alerts   []webhookAlert  `json:"alerts"`
+	// Project is the project's slug.
+	Project string `json:"project"`
+}
+
+type webhookIncident struct {
+	ID          uuid.UUID    `json:"id"`
+	Reference   string       `json:"reference"`
+	Title       string       `json:"title"`
+	State       string       `json:"state"`
+	Severity    string       `json:"severity"`
+	Environment string       `json:"environment"`
+	Apps        []webhookApp `json:"apps"`
+	StartedAt   time.Time    `json:"started_at"`
+	ResolvedAt  *time.Time   `json:"resolved_at"`
+	UpdatedAt   time.Time    `json:"updated_at"`
+	URL         string       `json:"url"`
+}
+
+type webhookApp struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+type webhookAlert struct {
+	ID        uuid.UUID   `json:"id"`
+	Source    alertSource `json:"source"`
+	State     string      `json:"state"`
+	Value     float64     `json:"value"`
+	StartedAt time.Time   `json:"started_at"`
+	EndedAt   *time.Time  `json:"ended_at"`
+}
+
+type alertSource struct {
+	Kind incidents.SourceKind `json:"kind"`
+	ID   *uuid.UUID           `json:"id"`
+	Name string               `json:"name"`
+}
+
+func (n Notification) incidentWebhookType() string {
+	switch n.Kind {
+	case NotifyResolved:
+		return "incident.resolved"
+	case NotifyReopened:
+		return "incident.updated"
+	}
+	return "incident.opened"
+}
+
+func (n Notification) incidentWebhookPayload() ([]byte, error) {
+	inc := n.Incident
+	ev := WebhookIncident{
+		Type: n.incidentWebhookType(), Project: n.ProjectSlug,
+		Incident: webhookIncident{
+			ID: n.EventID, Reference: n.incidentReference(), Title: inc.Title, State: inc.State, Severity: inc.Severity,
+			Environment: n.Environment, Apps: make([]webhookApp, 0, len(inc.Apps)), StartedAt: n.StartedAt,
+			ResolvedAt: n.EndedAt, UpdatedAt: inc.UpdatedAt, URL: n.URL,
+		},
+		Alerts: make([]webhookAlert, 0, len(inc.Alerts)),
+	}
+	for _, a := range inc.Apps {
+		ev.Incident.Apps = append(ev.Incident.Apps, webhookApp{ID: a.ID, Name: a.Name})
+	}
+	for _, a := range inc.Alerts {
+		ev.Alerts = append(ev.Alerts, webhookAlert{
+			ID: a.ID, Source: alertSource{Kind: a.SourceKind, ID: a.SourceID, Name: a.SourceName},
+			State: a.State, Value: a.Value, StartedAt: a.StartedAt, EndedAt: a.EndedAt,
+		})
+	}
+	return marshalJSON(ev)
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}

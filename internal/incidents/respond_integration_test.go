@@ -86,7 +86,7 @@ func TestRespond(t *testing.T) {
 		if _, err := pool.Exec(ctx, `UPDATE alert_events SET state = 'resolved', ended_at = $2 WHERE id = $1`, alert, ended); err != nil {
 			t.Fatal(err)
 		}
-		err := incidents.AlertResolved(ctx, q, db.AlertEvent{ID: alert, IncidentID: &inc.ID, EndedAt: &ended, SourceName: "Checkout 5xx"}, incidents.ActorRule)
+		_, err := incidents.AlertResolved(ctx, q, db.AlertEvent{ID: alert, IncidentID: &inc.ID, EndedAt: &ended, SourceName: "Checkout 5xx"}, incidents.ActorRule)
 		if err != nil {
 			t.Fatal(err)
 		}

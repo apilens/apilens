@@ -184,8 +184,7 @@ func TestUptimePostgres(t *testing.T) {
 		t.Errorf("notify jobs for staging after unmute = %d, want 0", n)
 	}
 
-	// A threshold event's notification is unaffected by the uptime path.
-	if _, err := q.GetAlertEventNotification(ctx, ev.ID); err == nil {
-		t.Error("uptime event returned as a rule's event")
+	if _, err := q.GetIncidentNotification(ctx, ev.ID); err == nil {
+		t.Error("uptime event returned as an Incident")
 	}
 }

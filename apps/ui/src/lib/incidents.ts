@@ -8,6 +8,8 @@ export function incidentRef(segment: string | undefined): number | null {
   return segment && /^[1-9]\d{0,9}$/.test(segment) ? Number(segment) : null;
 }
 
+const channelName = (e: TimelineEntry) => (typeof e.payload.channel_name === "string" && e.payload.channel_name ? e.payload.channel_name : "a channel");
+
 /** What a Timeline entry says happened. */
 export function timelineText(e: TimelineEntry): string {
   const source = (e.payload.source as { name?: unknown } | undefined)?.name;
@@ -35,6 +37,12 @@ export function timelineText(e: TimelineEntry): string {
       return String(e.payload.body ?? "");
     case "title_edited":
       return `Title changed to ${String(e.payload.title ?? "")}`;
+    case "notification_sent":
+      return `Notified ${channelName(e)}`;
+    case "notification_failed":
+      return `Notification to ${channelName(e)} failed`;
+    case "not_notified":
+      return "Not notified: non-production";
   }
 }
 

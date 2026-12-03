@@ -14,48 +14,44 @@
             {
               "title": "View incident",
               "type": "Action.OpenUrl",
-              "url": "https://app.example.com/shop/incidents?event=0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41"
+              "url": "https://app.example.com/project/shop/incidents/42"
             }
           ],
           "body": [
             {
               "color": "Good",
               "size": "Large",
-              "text": "Resolved: Checkout <5xx> rate & more",
+              "text": "INC-42 resolved: Checkout <5xx> rate & more on storefront · production",
               "type": "TextBlock",
               "weight": "Bolder",
               "wrap": true
             },
             {
-              "text": "Error rate (4xx + 5xx) on storefront (production) is no longer > 5% over the last 5 minutes.",
+              "text": "High severity in production on storefront. It lasted 35 minutes.",
               "type": "TextBlock",
               "wrap": true
             },
             {
               "facts": [
                 {
-                  "title": "App",
-                  "value": "storefront"
+                  "title": "Severity",
+                  "value": "High"
+                },
+                {
+                  "title": "State",
+                  "value": "Resolved"
                 },
                 {
                   "title": "Environment",
                   "value": "production"
                 },
                 {
-                  "title": "Metric",
-                  "value": "Error rate (4xx + 5xx)"
+                  "title": "Apps",
+                  "value": "storefront"
                 },
                 {
-                  "title": "Latest value",
-                  "value": "1.2%"
-                },
-                {
-                  "title": "Threshold",
-                  "value": "> 5%"
-                },
-                {
-                  "title": "Window",
-                  "value": "5 minutes"
+                  "title": "Duration",
+                  "value": "35 minutes"
                 },
                 {
                   "title": "Started",

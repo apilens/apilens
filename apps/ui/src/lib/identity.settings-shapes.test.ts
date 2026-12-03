@@ -63,6 +63,7 @@ const environment: Required<Environment> = {
   position: 0,
   hidden: false,
   hidden_at: null,
+  incident_notifications: false,
   source: "sdk",
   first_seen_at: T,
   last_seen_at: T,
@@ -73,7 +74,7 @@ const environment: Required<Environment> = {
   deletable: false,
 };
 const environments: Required<EnvironmentsList> = { environments: [environment], max_environments: 20 };
-const envUpdate: Required<UpdateEnvironmentRequest> = { is_production: false, color: "none", hidden: true, position: 1 };
+const envUpdate: Required<UpdateEnvironmentRequest> = { is_production: false, color: "none", hidden: true, incident_notifications: true, position: 1 };
 const signal: Required<RetentionSignal> = { key: "requests", label: "Requests", period_days: 90, covers: "Individual requests", configurable: true };
 const retention: Required<Retention> = { signals: [signal] };
 const counts: Required<UsageCounts> = { accepted: 1, rejected: 0, truncated: 0, masked: 0, rejected_by_reason: [] };
