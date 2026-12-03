@@ -388,6 +388,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// Exception logs make OTLP exceptions show in Errors like the SDKs' own.
 	// They derive from accepted spans and are not counted as records.
 	if len(excLogs) > 0 {
+		stampFingerprints(excLogs)
 		if err := e.sink.SubmitLogs(r.Context(), excLogs); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return
@@ -694,6 +695,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(rows) > 0 {
+		stampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {

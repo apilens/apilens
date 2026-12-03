@@ -77,6 +77,10 @@ type LogRow struct {
 	Attributes     map[string]string
 	Release        string
 	Commit         string
+	// Fingerprint groups the occurrences of one exception (internal/fingerprint),
+	// set at ingest on exception logs only; FingerprintVersion is 0 without one.
+	Fingerprint        string
+	FingerprintVersion uint8
 }
 
 // SpanRow is one span (table api_spans).
