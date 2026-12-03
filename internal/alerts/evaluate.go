@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/incidents"
 )
 
 // EvaluateInterval is how often the evaluation job runs. Each run evaluates
@@ -301,6 +302,48 @@ func (e *Evaluator) apdexThresholds(ctx context.Context, project, app uuid.UUID)
 	return t, nil
 }
 
+// record writes the result of evaluating r at now and the Incident
+// notification it causes in one transaction.
+func (e *Evaluator) record(ctx context.Context, r Rule, res Result, now time.Time) (Transition, error) {
+	var t Transition
+	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		var err error
+		t, err = recordEvaluation(ctx, db.New(tx), r, res, now)
+		if err != nil || t.Incident == nil || e.jobs == nil {
+			return err
+		}
+		return notifyIncident(ctx, db.New(tx), e.jobs, tx, *t.Incident)
+	})
+	if err == nil && t.Event != nil {
+		e.events.WithLabelValues(t.Action.String()).Inc()
+	}
+	return t, err
+}
+
+// ResolveQuietIncidents resolves the Incidents whose Alerts have all been
+// clear for incidents.AutoResolveAfter at now, each with its "resolved"
+// notification, and returns how many it resolved.
+func (e *Evaluator) ResolveQuietIncidents(ctx context.Context, now time.Time) (int, error) {
+	n := 0
+	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		resolved, err := incidents.ResolveQuiet(ctx, db.New(tx), now)
+		if err != nil {
+			return err
+		}
+		n = len(resolved)
+		if e.jobs == nil {
+			return nil
+		}
+		for _, inc := range resolved {
+			if err := notifyIncident(ctx, db.New(tx), e.jobs, tx, IncidentChange{ID: inc.ID, Kind: NotifyResolved, At: now}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return n, err
+}
+
 // EvaluateAndRecord evaluates r at now, steps its trigger/resolve state
 // and records the result, the new state and any event it opens or resolves
 // in one transaction (see Step and recordEvaluation). Recording the same
@@ -310,17 +353,7 @@ func (e *Evaluator) EvaluateAndRecord(ctx context.Context, r Rule, now time.Time
 	var t Transition
 	res, err := e.Evaluate(ctx, r, now)
 	if err == nil {
-		err = pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-			var err error
-			t, err = recordEvaluation(ctx, db.New(tx), r, res, now)
-			if err != nil || t.Incident == nil || e.jobs == nil {
-				return err
-			}
-			return notifyIncident(ctx, db.New(tx), e.jobs, tx, *t.Incident)
-		})
-		if err == nil && t.Event != nil {
-			e.events.WithLabelValues(t.Action.String()).Inc()
-		}
+		t, err = e.record(ctx, r, res, now)
 	}
 	e.duration.WithLabelValues(string(r.Metric)).Observe(time.Since(start).Seconds())
 	switch {
@@ -380,6 +413,11 @@ func (e *Evaluator) RunDue(ctx context.Context, now time.Time) (int, error) {
 	}
 	err = g.Wait()
 	close(evaluated)
+	if err == nil {
+		if _, sweepErr := e.ResolveQuietIncidents(ctx, now); sweepErr != nil {
+			e.logger.WarnContext(ctx, "alerts: resolving quiet incidents failed", "error", sweepErr)
+		}
+	}
 	if err != nil && errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		err = nil
 	}

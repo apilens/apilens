@@ -169,21 +169,21 @@ var errRuleGone = errors.New("alerts: rule deleted")
 
 // openIncident opens the Incident of a rule's newly opened event and points
 // the event at it.
-func openIncident(ctx context.Context, s TxStore, ruleID uuid.UUID, ev *db.AlertEvent) error {
+func openIncident(ctx context.Context, s TxStore, ruleID uuid.UUID, ev *db.AlertEvent, at time.Time) (incidents.Placement, error) {
 	scope, err := s.GetRuleIncidentScope(ctx, ruleID)
 	if err != nil {
-		return fmt.Errorf("alerts: incident scope: %w", err)
+		return 0, fmt.Errorf("alerts: incident scope: %w", err)
 	}
-	inc, err := incidents.Open(ctx, s, incidents.Alert{
+	inc, placed, err := incidents.Place(ctx, s, incidents.Alert{
 		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceRule, ID: ruleID, Name: scope.RuleName},
 		ProjectID: scope.ProjectID, AppID: scope.AppID, AppName: scope.AppName,
-		Environment: scope.Environment, StartedAt: ev.StartedAt,
+		Environment: scope.Environment, StartedAt: ev.StartedAt, At: at,
 	})
 	if err != nil {
-		return fmt.Errorf("alerts: open incident: %w", err)
+		return 0, fmt.Errorf("alerts: place alert: %w", err)
 	}
 	ev.IncidentID, ev.SourceName = &inc.ID, scope.RuleName
-	return nil
+	return placed, nil
 }
 
 // recordEvaluation steps r's state with res and writes the new state and
@@ -236,10 +236,16 @@ func recordEvaluation(ctx context.Context, s TxStore, r Rule, res Result, now ti
 			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: open event: %w", err)
 			}
-			if err := openIncident(ctx, s, r.ID, &ev); err != nil {
+			placed, err := openIncident(ctx, s, r.ID, &ev, now)
+			if err != nil {
 				return Transition{}, err
 			}
-			t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyOpened, At: now}
+			switch placed {
+			case incidents.Opened:
+				t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyOpened, At: now}
+			case incidents.Reopened:
+				t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyReopened, At: now}
+			}
 		case err != nil:
 			return Transition{}, fmt.Errorf("alerts: open event: %w", err)
 		}
@@ -263,12 +269,8 @@ func recordEvaluation(ctx context.Context, s TxStore, r Rule, res Result, now ti
 			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: resolve event: %w", err)
 			}
-			resolved, err := incidents.AlertResolved(ctx, s, ev, incidents.ActorRule)
-			if err != nil {
-				return Transition{}, fmt.Errorf("alerts: resolve incident: %w", err)
-			}
-			if resolved {
-				t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyResolved, At: now}
+			if err := incidents.AlertResolved(ctx, s, ev, incidents.ActorRule); err != nil {
+				return Transition{}, fmt.Errorf("alerts: resolve alert in incident: %w", err)
 			}
 			t.Event = &ev
 		}

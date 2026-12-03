@@ -16,7 +16,7 @@ const acknowledgeIncident = `-- name: AcknowledgeIncident :one
 UPDATE incidents
 SET state = 'acknowledged', updated_at = now()
 WHERE id = $1 AND state = 'open'
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
 `
 
 // Acknowledges an open Incident. Returns pgx.ErrNoRows when it is not open.
@@ -41,6 +41,9 @@ func (q *Queries) AcknowledgeIncident(ctx context.Context, id uuid.UUID) (Incide
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
 	)
 	return i, err
 }
@@ -113,21 +116,22 @@ func (q *Queries) CountTriggeredIncidentAlerts(ctx context.Context, incidentID *
 
 const createIncident = `-- name: CreateIncident :one
 INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, severity, cause_key,
-                       started_at, last_alert_at)
+                       started_at, last_alert_at, recurrence_of)
 VALUES ($1, $2, $3, $4, $5, $6, 'medium', $7,
-        $8, $8)
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+        $8, $8, $9)
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
 `
 
 type CreateIncidentParams struct {
-	ID          uuid.UUID
-	ProjectID   uuid.UUID
-	Ref         int32
-	Environment string
-	AppIds      []uuid.UUID
-	Title       string
-	CauseKey    string
-	StartedAt   time.Time
+	ID           uuid.UUID
+	ProjectID    uuid.UUID
+	Ref          int32
+	Environment  string
+	AppIds       []uuid.UUID
+	Title        string
+	CauseKey     string
+	StartedAt    time.Time
+	RecurrenceOf *uuid.UUID
 }
 
 func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) (Incident, error) {
@@ -140,6 +144,7 @@ func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) 
 		arg.Title,
 		arg.CauseKey,
 		arg.StartedAt,
+		arg.RecurrenceOf,
 	)
 	var i Incident
 	err := row.Scan(
@@ -160,12 +165,158 @@ func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
+	)
+	return i, err
+}
+
+const findJoinableIncident = `-- name: FindJoinableIncident :one
+SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of FROM incidents
+WHERE project_id = $1 AND environment = $2
+  AND app_ids = ARRAY[$3::uuid] AND state <> 'resolved'
+  AND (started_at >= $4::timestamptz OR last_alert_at >= $4::timestamptz OR cause_key = $5::text)
+ORDER BY (cause_key = $5::text) DESC, last_alert_at DESC, id
+LIMIT 1
+FOR UPDATE
+`
+
+type FindJoinableIncidentParams struct {
+	ProjectID   uuid.UUID
+	Environment string
+	AppID       uuid.UUID
+	Since       time.Time
+	CauseKey    string
+}
+
+// The unresolved Incident of this project, environment and app that an Alert
+// joins: it started or had an Alert trigger since @since, or has the same
+// cause. The same cause first, then the latest. Returns pgx.ErrNoRows when
+// there is none.
+func (q *Queries) FindJoinableIncident(ctx context.Context, arg FindJoinableIncidentParams) (Incident, error) {
+	row := q.db.QueryRow(ctx, findJoinableIncident,
+		arg.ProjectID,
+		arg.Environment,
+		arg.AppID,
+		arg.Since,
+		arg.CauseKey,
+	)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
+	)
+	return i, err
+}
+
+const findRecurrenceOrigin = `-- name: FindRecurrenceOrigin :one
+SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of FROM incidents
+WHERE project_id = $1 AND cause_key = $2 AND state = 'resolved'
+ORDER BY resolved_at DESC, id
+LIMIT 1
+`
+
+type FindRecurrenceOriginParams struct {
+	ProjectID uuid.UUID
+	CauseKey  string
+}
+
+// The latest resolved Incident with this cause: what a new Incident is a
+// Recurrence of. Returns pgx.ErrNoRows when there is none.
+func (q *Queries) FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOriginParams) (Incident, error) {
+	row := q.db.QueryRow(ctx, findRecurrenceOrigin, arg.ProjectID, arg.CauseKey)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
+	)
+	return i, err
+}
+
+const findReopenableIncident = `-- name: FindReopenableIncident :one
+SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of FROM incidents
+WHERE project_id = $1 AND cause_key = $2 AND state = 'resolved'
+  AND resolved_at >= $3::timestamptz
+ORDER BY resolved_at DESC, id
+LIMIT 1
+FOR UPDATE
+`
+
+type FindReopenableIncidentParams struct {
+	ProjectID uuid.UUID
+	CauseKey  string
+	Since     time.Time
+}
+
+// The latest Incident with this cause that resolved at or after @since.
+// Returns pgx.ErrNoRows when there is none.
+func (q *Queries) FindReopenableIncident(ctx context.Context, arg FindReopenableIncidentParams) (Incident, error) {
+	row := q.db.QueryRow(ctx, findReopenableIncident, arg.ProjectID, arg.CauseKey, arg.Since)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
 	)
 	return i, err
 }
 
 const getIncidentByRef = `-- name: GetIncidentByRef :one
-SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id FROM incidents
+SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of FROM incidents
 WHERE project_id = $1 AND ref = $2
 `
 
@@ -197,6 +348,9 @@ func (q *Queries) GetIncidentByRef(ctx context.Context, arg GetIncidentByRefPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
 	)
 	return i, err
 }
@@ -216,6 +370,23 @@ func (q *Queries) GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UU
 	var notifies bool
 	err := row.Scan(&notifies)
 	return notifies, err
+}
+
+const getIncidentLink = `-- name: GetIncidentLink :one
+SELECT id, ref FROM incidents WHERE id = $1
+`
+
+type GetIncidentLinkRow struct {
+	ID  uuid.UUID
+	Ref int32
+}
+
+// An Incident's id and number: what a link to it needs.
+func (q *Queries) GetIncidentLink(ctx context.Context, id uuid.UUID) (GetIncidentLinkRow, error) {
+	row := q.db.QueryRow(ctx, getIncidentLink, id)
+	var i GetIncidentLinkRow
+	err := row.Scan(&i.ID, &i.Ref)
+	return i, err
 }
 
 const getIncidentNotification = `-- name: GetIncidentNotification :one
@@ -297,6 +468,47 @@ func (q *Queries) GetRuleIncidentScope(ctx context.Context, ruleID uuid.UUID) (G
 		&i.Environment,
 		&i.RuleName,
 		&i.AppName,
+	)
+	return i, err
+}
+
+const joinIncident = `-- name: JoinIncident :one
+UPDATE incidents
+SET last_alert_at = greatest(last_alert_at, $1::timestamptz), clear_since = NULL, updated_at = now()
+WHERE id = $2
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
+`
+
+type JoinIncidentParams struct {
+	At time.Time
+	ID uuid.UUID
+}
+
+// An Alert joins the Incident: it fires, so the Incident is no longer clear.
+func (q *Queries) JoinIncident(ctx context.Context, arg JoinIncidentParams) (Incident, error) {
+	row := q.db.QueryRow(ctx, joinIncident, arg.At, arg.ID)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
 	)
 	return i, err
 }
@@ -388,6 +600,38 @@ func (q *Queries) ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID)
 	return items, nil
 }
 
+const listIncidentRecurrences = `-- name: ListIncidentRecurrences :many
+SELECT id, ref FROM incidents
+WHERE recurrence_of = $1
+ORDER BY started_at, id
+`
+
+type ListIncidentRecurrencesRow struct {
+	ID  uuid.UUID
+	Ref int32
+}
+
+// The Incidents that are Recurrences of this one, oldest first.
+func (q *Queries) ListIncidentRecurrences(ctx context.Context, id *uuid.UUID) ([]ListIncidentRecurrencesRow, error) {
+	rows, err := q.db.Query(ctx, listIncidentRecurrences, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIncidentRecurrencesRow{}
+	for rows.Next() {
+		var i ListIncidentRecurrencesRow
+		if err := rows.Scan(&i.ID, &i.Ref); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIncidentTimeline = `-- name: ListIncidentTimeline :many
 SELECT id, incident_id, at, kind, actor_kind, actor_user_id, actor_label, payload FROM incident_timeline
 WHERE incident_id = $1
@@ -425,7 +669,7 @@ func (q *Queries) ListIncidentTimeline(ctx context.Context, incidentID uuid.UUID
 }
 
 const listIncidents = `-- name: ListIncidents :many
-SELECT i.id, i.project_id, i.ref, i.environment, i.app_ids, i.title, i.title_edited, i.state, i.severity, i.severity_overridden, i.cause_key, i.started_at, i.resolved_at, i.last_alert_at, i.created_at, i.updated_at, i.assignee_id FROM incidents i
+SELECT i.id, i.project_id, i.ref, i.environment, i.app_ids, i.title, i.title_edited, i.state, i.severity, i.severity_overridden, i.cause_key, i.started_at, i.resolved_at, i.last_alert_at, i.created_at, i.updated_at, i.assignee_id, i.clear_since, i.reopen_count, i.recurrence_of FROM incidents i
 WHERE i.project_id = $1
   AND (cardinality($2::text[]) = 0 OR i.state = ANY($2::text[]))
   AND ($3::text IS NULL OR i.environment = $3::text)
@@ -507,6 +751,9 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.AssigneeID,
+			&i.ClearSince,
+			&i.ReopenCount,
+			&i.RecurrenceOf,
 		); err != nil {
 			return nil, err
 		}
@@ -516,6 +763,17 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockIncidentGrouping = `-- name: LockIncidentGrouping :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// Serialises the Alerts that group in one project, environment and app: run
+// first in the transaction that places an Alert.
+func (q *Queries) LockIncidentGrouping(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockIncidentGrouping, key)
+	return err
 }
 
 const nextIncidentRef = `-- name: NextIncidentRef :one
@@ -540,9 +798,9 @@ func (q *Queries) NextIncidentRef(ctx context.Context, projectID uuid.UUID) (int
 
 const reopenIncident = `-- name: ReopenIncident :one
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, updated_at = now()
+SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1, updated_at = now()
 WHERE id = $1 AND state = 'resolved'
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
 `
 
 // Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
@@ -567,6 +825,51 @@ func (q *Queries) ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
+	)
+	return i, err
+}
+
+const reopenIncidentForAlert = `-- name: ReopenIncidentForAlert :one
+UPDATE incidents
+SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1,
+    last_alert_at = greatest(last_alert_at, $1::timestamptz), updated_at = now()
+WHERE id = $2 AND state = 'resolved'
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
+`
+
+type ReopenIncidentForAlertParams struct {
+	At time.Time
+	ID uuid.UUID
+}
+
+// The same cause fires again after the Incident resolved.
+func (q *Queries) ReopenIncidentForAlert(ctx context.Context, arg ReopenIncidentForAlertParams) (Incident, error) {
+	row := q.db.QueryRow(ctx, reopenIncidentForAlert, arg.At, arg.ID)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
 	)
 	return i, err
 }
@@ -577,7 +880,7 @@ SET state       = 'resolved',
     resolved_at = $1::timestamptz,
     updated_at  = now()
 WHERE id = $2 AND state <> 'resolved'
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
 `
 
 type ResolveIncidentParams struct {
@@ -607,8 +910,67 @@ func (q *Queries) ResolveIncident(ctx context.Context, arg ResolveIncidentParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
 	)
 	return i, err
+}
+
+const resolveQuietIncidents = `-- name: ResolveQuietIncidents :many
+UPDATE incidents i
+SET state = 'resolved', resolved_at = $1::timestamptz, clear_since = NULL, updated_at = now()
+WHERE i.state <> 'resolved' AND i.clear_since <= $2::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.incident_id = i.id AND e.state = 'triggered')
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
+`
+
+type ResolveQuietIncidentsParams struct {
+	ResolvedAt  time.Time
+	ClearBefore time.Time
+}
+
+// Resolves the unresolved Incidents that have had no firing Alert since
+// @clear_before.
+func (q *Queries) ResolveQuietIncidents(ctx context.Context, arg ResolveQuietIncidentsParams) ([]Incident, error) {
+	rows, err := q.db.Query(ctx, resolveQuietIncidents, arg.ResolvedAt, arg.ClearBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Incident{}
+	for rows.Next() {
+		var i Incident
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Ref,
+			&i.Environment,
+			&i.AppIds,
+			&i.Title,
+			&i.TitleEdited,
+			&i.State,
+			&i.Severity,
+			&i.SeverityOverridden,
+			&i.CauseKey,
+			&i.StartedAt,
+			&i.ResolvedAt,
+			&i.LastAlertAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AssigneeID,
+			&i.ClearSince,
+			&i.ReopenCount,
+			&i.RecurrenceOf,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setAlertEventIncident = `-- name: SetAlertEventIncident :exec
@@ -632,7 +994,7 @@ const setGeneratedIncidentTitle = `-- name: SetGeneratedIncidentTitle :one
 UPDATE incidents
 SET title = $1, updated_at = now()
 WHERE id = $2 AND NOT title_edited
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
 `
 
 type SetGeneratedIncidentTitleParams struct {
@@ -662,6 +1024,9 @@ func (q *Queries) SetGeneratedIncidentTitle(ctx context.Context, arg SetGenerate
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
 	)
 	return i, err
 }
@@ -670,7 +1035,7 @@ const setIncidentAssignee = `-- name: SetIncidentAssignee :one
 UPDATE incidents
 SET assignee_id = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
 `
 
 type SetIncidentAssigneeParams struct {
@@ -700,15 +1065,35 @@ func (q *Queries) SetIncidentAssignee(ctx context.Context, arg SetIncidentAssign
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
 	)
 	return i, err
+}
+
+const setIncidentClearSince = `-- name: SetIncidentClearSince :exec
+UPDATE incidents
+SET clear_since = $1::timestamptz, updated_at = now()
+WHERE id = $2 AND state <> 'resolved'
+`
+
+type SetIncidentClearSinceParams struct {
+	ClearSince time.Time
+	ID         uuid.UUID
+}
+
+// Records when the last Alert of an unresolved Incident cleared.
+func (q *Queries) SetIncidentClearSince(ctx context.Context, arg SetIncidentClearSinceParams) error {
+	_, err := q.db.Exec(ctx, setIncidentClearSince, arg.ClearSince, arg.ID)
+	return err
 }
 
 const setIncidentTitle = `-- name: SetIncidentTitle :one
 UPDATE incidents
 SET title = $1, title_edited = true, updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of
 `
 
 type SetIncidentTitleParams struct {
@@ -738,6 +1123,9 @@ func (q *Queries) SetIncidentTitle(ctx context.Context, arg SetIncidentTitlePara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AssigneeID,
+		&i.ClearSince,
+		&i.ReopenCount,
+		&i.RecurrenceOf,
 	)
 	return i, err
 }

@@ -90,7 +90,7 @@ type TimelineActor struct {
 type TimelineEntry struct {
 	ID      int64          `json:"id"`
 	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, reopened, assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification)."`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification)."`
 	Actor   TimelineActor  `json:"actor"`
 	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
 }
@@ -101,13 +101,23 @@ type IncidentAssignee struct {
 	Name   string `json:"name" doc:"The member's name, or their email when they have none."`
 }
 
+// IncidentLink points at another Incident of the project.
+type IncidentLink struct {
+	ID        string `json:"id" format:"uuid"`
+	Ref       int32  `json:"ref"`
+	Reference string `json:"reference" example:"INC-42"`
+}
+
 // IncidentDetail is one Incident with its Alerts and Timeline.
 type IncidentDetail struct {
 	IncidentSummary
-	Assignee *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
-	Alerts   []IncidentAlert `json:"alerts" doc:"Oldest first."`
-	Timeline []TimelineEntry `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
-	Links    []ExternalLink  `json:"links" doc:"URLs people linked to the Incident, oldest first."`
+	ReopenCount  int32             `json:"reopen_count" doc:"How many times the Incident reopened."`
+	RecurrenceOf *IncidentLink     `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
+	Recurrences  []IncidentLink    `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
+	Assignee     *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
+	Alerts       []IncidentAlert   `json:"alerts" doc:"Oldest first."`
+	Timeline     []TimelineEntry   `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
+	Links        []ExternalLink    `json:"links" doc:"URLs people linked to the Incident, oldest first."`
 }
 
 type listIncidentsInput struct {
@@ -360,6 +370,22 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 
 	out := &incidentOutput{}
 	out.Body.IncidentSummary = incidentSummary(inc, names)
+	out.Body.ReopenCount = inc.ReopenCount
+	if inc.RecurrenceOf != nil {
+		origin, err := q.GetIncidentLink(ctx, *inc.RecurrenceOf)
+		if err != nil {
+			return nil, internalError("get recurrence origin", err)
+		}
+		out.Body.RecurrenceOf = &IncidentLink{ID: origin.ID.String(), Ref: origin.Ref, Reference: incidents.Reference(origin.Ref)}
+	}
+	later, err := q.ListIncidentRecurrences(ctx, &inc.ID)
+	if err != nil {
+		return nil, internalError("list incident recurrences", err)
+	}
+	out.Body.Recurrences = make([]IncidentLink, 0, len(later))
+	for _, l := range later {
+		out.Body.Recurrences = append(out.Body.Recurrences, IncidentLink{ID: l.ID.String(), Ref: l.Ref, Reference: incidents.Reference(l.Ref)})
+	}
 	out.Body.Links = links
 	if inc.AssigneeID != nil {
 		display, err := q.GetNotifyActor(ctx, *inc.AssigneeID)
