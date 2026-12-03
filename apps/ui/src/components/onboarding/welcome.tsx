@@ -5,7 +5,7 @@ import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { type CreateResult, type JoinResult, acceptInvitation, createOrganization, joinOrganization } from "@/app/(auth)/onboarding/welcome/actions";
 import { leaveFlow } from "@/lib/leave-flow";
 import { invitePath } from "@/lib/onboarding-invite";
-import { type SlugStatus, checkableSlug, createSlugChecker, slugify } from "@/lib/org-slug";
+import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
 import { plural, roleLabel } from "@/lib/scope";
 import { type WelcomeCard, suggestedOrgName } from "@/lib/welcome";
 import { ObIcon, ObShell } from "./ob";
@@ -73,6 +73,12 @@ export function Welcome({
   const [slugEdited, setSlugEdited] = useState(false);
   const [editingSlug, setEditingSlug] = useState(false);
   const [checked, setChecked] = useState<{ slug: string; status: SlugStatus } | null>(null);
+  // The last taken answer's suggestions, kept so the user can switch between them after picking one.
+  const [offered, setOffered] = useState<string[]>([]);
+  const noteChecked = (slug: string, status: SlugStatus) => {
+    setChecked({ slug, status });
+    if (status.kind === "taken" && status.suggestions.length > 0) setOffered(status.suggestions);
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, startBusy] = useTransition();
 
@@ -82,7 +88,7 @@ export function Welcome({
 
   const checker = useRef<ReturnType<typeof createSlugChecker> | null>(null);
   useEffect(() => {
-    const c = createSlugChecker({ onResult: (s, status) => setChecked({ slug: s, status }) });
+    const c = createSlugChecker({ onResult: noteChecked });
     checker.current = c;
     return () => c.cancel();
   }, []);
@@ -94,6 +100,7 @@ export function Welcome({
   const status: SlugStatus =
     checked?.slug === address ? checked.status : creating && checkableSlug(address) && !mine ? { kind: "checking" } : { kind: "idle" };
   const taken = status.kind === "taken";
+  const freeAddresses = offeredSuggestions(offered, address, status);
   const longEnough = orgName.trim().length > 1;
   const noAddress = creating && longEnough && !checkableSlug(address);
   const canCreate = longEnough && checkableSlug(address) && (mine || status.kind === "available" || status.kind === "unknown");
@@ -132,7 +139,7 @@ export function Welcome({
       }
       if ("suggestions" in result) {
         // Taken between the check and the click: say so on the field, with the API's suggestions.
-        setChecked({ slug: target, status: { kind: "taken", suggestions: result.suggestions, raced: true } });
+        noteChecked(target, { kind: "taken", suggestions: result.suggestions, raced: true });
         return;
       }
       setProblem(result.error);
@@ -197,6 +204,8 @@ export function Welcome({
                 value={orgName}
                 onChange={(e) => {
                   setOrgEdited(true);
+                  // A picked suggestion belonged to the old name: the address follows the name again.
+                  if (offered.includes(slug)) setSlugEdited(false);
                   setTypedOrg(e.target.value);
                 }}
               />
@@ -258,6 +267,15 @@ export function Welcome({
                       Edit
                     </button>
                   )}
+                  {freeAddresses.length > 0 ? (
+                    <span className="cp-chips">
+                      {freeAddresses.map((s) => (
+                        <button key={s} type="button" className={`cp-chip${s === address ? " on" : ""}`} aria-pressed={s === address} onClick={() => pickAddress(s)}>
+                          {s}
+                        </button>
+                      ))}
+                    </span>
+                  ) : null}
                 </>
               ) : null}
             </p>

@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -192,24 +191,31 @@ func (s *Service) Available(ctx context.Context, slug string) (bool, []string, e
 }
 
 // Suggest returns up to MaxSuggestions valid, unreserved slugs derived from
-// slug that no active organization uses: slug-2, slug-3, … first, then
+// slug that no active organization uses: slug-hq, slug-team, … first, then
 // random suffixes. A suggestion can still be taken by the time it is used;
 // Create answers that with fresh suggestions.
 func (s *Service) Suggest(ctx context.Context, slug string) ([]string, error) {
-	out, err := SuggestSlugs(ctx, slug, db.New(s.pool).TakenOrganizationSlugs)
+	out, err := SuggestSlugs(ctx, slug, orgWords, db.New(s.pool).TakenOrganizationSlugs)
 	if err != nil {
 		return nil, fmt.Errorf("orgs: suggest slugs: %w", err)
 	}
 	return out, nil
 }
 
+// orgWords and ProjectWords are the endings SuggestSlugs tries, in order, for
+// a taken organization and project slug: acme-hq, checkout-api.
+var (
+	orgWords     = []string{"hq", "team", "labs", "co", "group", "dev"}
+	ProjectWords = []string{"api", "service", "app", "core", "backend", "web"}
+)
+
 // SuggestSlugs returns up to MaxSuggestions valid, unreserved slugs derived
-// from slug that used does not report as taken: slug-2, slug-3, … first,
-// then random suffixes. used returns which of the candidates are in use.
-// Projects share it with organizations.
-func SuggestSlugs(ctx context.Context, slug string, used func(context.Context, []string) ([]string, error)) ([]string, error) {
+// from slug that used does not report as taken: slug-word for each of words
+// first, then random suffixes. used returns which of the candidates are in
+// use. Projects share it with organizations.
+func SuggestSlugs(ctx context.Context, slug string, words []string, used func(context.Context, []string) ([]string, error)) ([]string, error) {
 	out := []string{}
-	for _, candidates := range [][]string{numbered(slug), randomized(slug)} {
+	for _, candidates := range [][]string{worded(slug, words), randomized(slug)} {
 		taken, err := used(ctx, candidates)
 		if err != nil {
 			return nil, err
@@ -226,12 +232,15 @@ func SuggestSlugs(ctx context.Context, slug string, used func(context.Context, [
 	return out, nil
 }
 
-// numbered returns slug-2 … slug-9, the base cut so each fits MaxSlugLen.
-func numbered(slug string) []string {
-	base := stem(slug, 2)
-	out := make([]string, 0, 8)
-	for n := 2; n <= 9; n++ {
-		out = append(out, base+"-"+strconv.Itoa(n))
+// worded returns slug-word for each word slug does not already end with
+// (never acme-hq-hq), the base cut so each fits MaxSlugLen.
+func worded(slug string, words []string) []string {
+	out := make([]string, 0, len(words))
+	for _, w := range words {
+		if slug == w || strings.HasSuffix(slug, "-"+w) {
+			continue
+		}
+		out = append(out, stem(slug, len(w))+"-"+w)
 	}
 	return out
 }

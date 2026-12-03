@@ -309,7 +309,7 @@ func (s *Service) Available(ctx context.Context, slug string) (bool, []string, e
 // from slug that no active project uses and no rename reserves.
 func (s *Service) Suggest(ctx context.Context, slug string) ([]string, error) {
 	q := db.New(s.pool)
-	out, err := orgs.SuggestSlugs(ctx, slug, func(ctx context.Context, slugs []string) ([]string, error) {
+	out, err := orgs.SuggestSlugs(ctx, slug, orgs.ProjectWords, func(ctx context.Context, slugs []string) ([]string, error) {
 		return q.TakenProjectSlugs(ctx, db.TakenProjectSlugsParams{Slugs: slugs, ReservedAfter: reservedAfter()})
 	})
 	if err != nil {

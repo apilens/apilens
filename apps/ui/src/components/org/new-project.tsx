@@ -9,6 +9,7 @@ import {
   type SlugStatus,
   checkableSlug,
   createSlugChecker,
+offeredSuggestions,
   slugify,
 } from "@/lib/org-slug";
 import { DEFAULT_ENVIRONMENTS, type CreateProjectResult, addEnvironments, createProjectError, envError } from "@/lib/project-create";
@@ -36,13 +37,19 @@ export function NewProject({ org, orgs }: { org: string; orgs: readonly { slug: 
   const [envText, setEnvText] = useState("");
   const [envProblem, setEnvProblem] = useState<string | null>(null);
   const [checked, setChecked] = useState<{ slug: string; status: SlugStatus } | null>(null);
+  // The last taken answer's suggestions, kept so the user can switch between them after picking one.
+  const [offered, setOffered] = useState<string[]>([]);
+  const noteChecked = (slug: string, status: SlugStatus) => {
+    setChecked({ slug, status });
+    if (status.kind === "taken" && status.suggestions.length > 0) setOffered(status.suggestions);
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const [creating, startCreating] = useTransition();
   const address = edited ? slug : slugify(name);
 
   const checker = useRef<ReturnType<typeof createSlugChecker> | null>(null);
   useEffect(() => {
-    const c = createSlugChecker({ onResult: (s, status) => setChecked({ slug: s, status }), path: PROJECT_SLUG_CHECK_PATH });
+    const c = createSlugChecker({ onResult: noteChecked, path: PROJECT_SLUG_CHECK_PATH });
     checker.current = c;
     return () => c.cancel();
   }, []);
@@ -52,6 +59,7 @@ export function NewProject({ org, orgs }: { org: string; orgs: readonly { slug: 
 
   const status: SlugStatus = checked?.slug === address ? checked.status : checkableSlug(address) ? { kind: "checking" } : { kind: "idle" };
   const taken = status.kind === "taken";
+  const offers = offeredSuggestions(offered, address, status);
   const ok =
     name.trim().length > 1 && checkableSlug(address) && envs.length > 0 && (status.kind === "available" || status.kind === "unknown");
 
@@ -73,7 +81,7 @@ export function NewProject({ org, orgs }: { org: string; orgs: readonly { slug: 
         return;
       }
       if ("suggestions" in res) {
-        setChecked({ slug: target, status: { kind: "taken", suggestions: res.suggestions, raced: true } });
+        noteChecked(target, { kind: "taken", suggestions: res.suggestions, raced: true });
         return;
       }
       setProblem(res.error);
@@ -122,7 +130,11 @@ export function NewProject({ org, orgs }: { org: string; orgs: readonly { slug: 
                 id="new-project-name"
                 autoFocus
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  // A picked suggestion belonged to the old name: the address follows the name again.
+                  if (offered.includes(slug)) setEdited(false);
+                }}
                 placeholder="payments-service"
                 maxLength={100}
                 aria-describedby="new-project-address"
@@ -162,23 +174,26 @@ export function NewProject({ org, orgs }: { org: string; orgs: readonly { slug: 
             <p id="new-project-address" className="org-hint">
               The SDK sends it with every request. Addresses are unique across APILens.
             </p>
-            {taken && status.suggestions.length > 0 ? (
-              <p className="org-hint">
-                Free:{" "}
-                {status.suggestions.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className="cp-link"
-                    onClick={() => {
-                      setEdited(true);
-                      setSlug(s);
-                    }}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </p>
+            {offers.length > 0 ? (
+              <div className="org-hint cp-row">
+                <span>Free:</span>
+                <span className="cp-chips">
+                  {offers.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className={`cp-chip${s === address ? " on" : ""}`}
+                      aria-pressed={s === address}
+                      onClick={() => {
+                        setEdited(true);
+                        setSlug(s);
+                      }}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </span>
+              </div>
             ) : null}
           </div>
           <div className="ob-f">

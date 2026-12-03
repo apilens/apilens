@@ -5,7 +5,16 @@ import type { JoinableOrg, MyInvitation, UserContext } from "./identity";
 import { slugify } from "./org-slug";
 
 /** The project created with a new organization; its ingest key is minted by the first-run guide. */
-export const FIRST_PROJECT = { name: "my-api", slug: "my-api", environments: ["production"] } as const;
+export const FIRST_PROJECT = { name: "my-api", environments: ["production"] } as const;
+
+/**
+ * The first project's address, from its organization's: `acme-api` for `acme`. Project addresses
+ * are unique per deployment, so a fixed one (`my-api`) was free for the first sign-up only.
+ */
+export function firstProjectSlug(orgSlug: string): string {
+  if (orgSlug.endsWith("-api")) return orgSlug;
+  return `${orgSlug.slice(0, 59).replace(/-+$/, "")}-api`;
+}
 
 /**
  * The organization name Welcome prefills: "Ada's org" from "Ada Lovelace", "" without a name and
