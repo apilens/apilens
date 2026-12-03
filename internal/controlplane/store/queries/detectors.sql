@@ -40,16 +40,17 @@ WHERE project_id = @project_id AND detector = @detector::text AND app_id = @app_
 -- so this fails with a unique violation (alert_events_detector_open) while
 -- one is open.
 INSERT INTO alert_events (id, kind, project_id, app_id, environment, endpoint, detector, value, baseline,
-                          started_at, source_name)
+                          started_at, source_name, fingerprint)
 VALUES (@id, 'detector', @project_id, @app_id, @environment, sqlc.narg(endpoint), @detector, @value, @baseline,
-        @started_at, @source_name)
+        @started_at, @source_name, sqlc.narg(fingerprint))
 RETURNING *;
 
 -- name: GetOpenDetectorAlertEvent :one
 -- A scope's open Alert; pgx.ErrNoRows when none is open.
 SELECT * FROM alert_events
 WHERE kind = 'detector' AND project_id = @project_id AND detector = @detector::text AND app_id = @app_id
-  AND environment = @environment AND coalesce(endpoint, '') = @scope_key::text AND state = 'triggered';
+  AND environment = @environment AND coalesce(endpoint, '') = @endpoint::text
+  AND coalesce(fingerprint, '') = @fingerprint::text AND state = 'triggered';
 
 -- name: ListDetectorSettings :many
 -- A project's Detector switches; a Detector without a row is on.

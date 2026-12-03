@@ -138,6 +138,10 @@ type Alert struct {
 	// Endpoint is the endpoint of a Detector's Alert; "" for the app level
 	// and for a rule's.
 	Endpoint string
+	// Fingerprint and IssueTitle name the Issue of an Issue Detector's Alert:
+	// it groups by the Fingerprint and the Incident is titled after the Issue.
+	Fingerprint string
+	IssueTitle  string
 	// StartedAt is when the Alert's breach began.
 	StartedAt time.Time
 	// At is when the Alert triggered; it is StartedAt when zero.
@@ -201,6 +205,9 @@ const UptimeSourceName = "No heartbeats"
 
 // causeKey names what grouped an Incident until it has a Cause.
 func causeKey(a Alert) string {
+	if a.Fingerprint != "" {
+		return "fp:" + a.Fingerprint
+	}
 	source := a.Source.ID.String()
 	if a.Source.Kind == SourceDetector {
 		source = a.Source.Key
@@ -211,6 +218,9 @@ func causeKey(a Alert) string {
 // title is the generated title: the source, narrowed to the endpoint when the
 // Alert has one.
 func title(a Alert) string {
+	if a.IssueTitle != "" {
+		return Title(a.IssueTitle, a.AppName, a.Environment)
+	}
 	name := a.Source.Name
 	if a.Endpoint != "" {
 		name = strings.TrimSpace(name) + " · " + a.Endpoint
