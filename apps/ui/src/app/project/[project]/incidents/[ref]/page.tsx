@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { ErrorState } from "@/components/states";
 import { IncidentView } from "@/components/incidents/incidents";
+import { IncidentsMenu } from "@/components/shell/section-menu";
 import { getContext } from "@/lib/auth/server";
 import { incidentHref, incidentsHref } from "@/lib/alerts";
 import { identity } from "@/lib/identity";
@@ -25,7 +26,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ proje
   const incident = await read(next, (o) => identity().getIncident(project, ref, o));
   if (incident === 404) notFound();
   return (
-    <AppShell context={context} project={project} view="incidents" trail={[{ label: "Incidents", href: incidentsHref(project) }, { label: `INC-${ref}`, mono: true }]}>
+    <AppShell context={context} project={project} view="incidents" menu={<IncidentsMenu project={project} />} trail={[{ label: "Incidents", href: incidentsHref(project) }, { label: `INC-${ref}`, mono: true }]}>
       {incident === null ? (
         <div className="page">
           <ErrorState text="We couldn’t load this incident just now." href={next} />

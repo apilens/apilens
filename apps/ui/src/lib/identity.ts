@@ -3590,7 +3590,7 @@ export function createClient(config: ClientConfig) {
       request<{ events: AlertEvent[] | null; next_cursor: string }>("GET", `/projects/${seg(projectSlug)}/alerts/events`, { ...o, query: q }),
     listIncidents: (
       projectSlug: string,
-      q: { state?: IncidentState[]; environment?: string; app?: string; from?: string; to?: string; limit?: number; cursor?: string },
+      q: { state?: IncidentState[]; environment?: string; app?: string; rule?: string; from?: string; to?: string; limit?: number; cursor?: string },
       o: Authed,
     ) => request<IncidentList>("GET", `/projects/${seg(projectSlug)}/incidents`, { ...o, query: q }),
     incidentOpenCount: (projectSlug: string, o: Authed) =>

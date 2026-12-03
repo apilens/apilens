@@ -229,7 +229,7 @@
 //   POST /api/v1/projects/shop/alerts/channels/{id}/test    a test send: 200 {sent}, or 502 for a channel
 //                                                  whose config URL contains "gone" (HTTP 410 in the detail)
 //   GET  /api/v1/projects/shop/alerts/events?rule_id=&limit=&cursor=  events newest first, paged
-//   GET  /api/v1/projects/{slug}/incidents         Incidents, one per alert event (INC-n), unresolved first,
+//   GET  /api/v1/projects/{slug}/incidents         (?rule= the rule's own) Incidents, one per alert event (INC-n), unresolved first,
 //                                                  ?state=&environment=&app= (empty for created projects);
 //                                                  alert writes answer 403 without alerts.manage
 //   GET  /api/v1/projects/{slug}/incidents/open-count   {open}
@@ -4636,7 +4636,7 @@ let alertEvents: FakeEvent[] = [];
 /** The last Incident number handed out: every alert opens its own Incident (INC-1, INC-2, ...). */
 let incidentRef = 0;
 
-const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate"]);
+const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate", "cpu_throttled_ratio", "ai_error_rate"]);
 const ALERT_METRICS = new Set([
   "traffic",
   "errors",
@@ -4650,6 +4650,17 @@ const ALERT_METRICS = new Set([
   "p95",
   "apdex",
   "unique_consumers",
+  "cpu_pct_of_limit",
+  "memory_pct_of_limit",
+  "cpu_throttled_ratio",
+  "event_loop_p99_ms",
+  "gc_pause_pct",
+  "oom_kills",
+  "restarts",
+  "ai_spend_usd",
+  "ai_calls_per_request",
+  "ai_error_rate",
+  "ai_ttft_p95",
 ]);
 const ALERT_CONDITIONS = new Set(["gt", "gte", "lt", "lte"]);
 
@@ -4809,8 +4820,10 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     const states = url.searchParams.getAll("state");
     const env = url.searchParams.get("environment");
     const app = url.searchParams.get("app");
+    const rule = url.searchParams.get("rule");
+    const ofRule = new Set(alertEvents.filter((e) => e.rule_id === rule).map((e) => e.id));
     const listed = incidents
-      .filter((i) => (!states.length || states.includes(i.state)) && (!env || i.environment === env) && (!app || i.apps.some((a) => a.id === app)))
+      .filter((i) => (!states.length || states.includes(i.state)) && (!env || i.environment === env) && (!app || i.apps.some((a) => a.id === app)) && (!rule || ofRule.has(i.id)))
       .sort((a, b) => Number(a.state === "resolved") - Number(b.state === "resolved") || b.started_at.localeCompare(a.started_at));
     return send(res, 200, { incidents: listed, next_cursor: "" }), true;
   }

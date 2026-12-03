@@ -1,6 +1,6 @@
 // Nav sections and cross-links (#998) against the fake identity (e2e-fake/fake-identity.ts): the
 // rail splits its pages into Monitor / Catalog / Configure with separators, the top bar names the
-// page and the open incidents on a phone, and Alert rules links to the alert channels.
+// page and the open incidents on a phone, and Alert rules links to the Notification channels.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
@@ -77,9 +77,10 @@ test("while Incidents is coming soon, no badge and no open-incident count is ask
   expect(asked).toBe(0);
 });
 
-test("Alert rules links to the alert channels", async ({ page }) => {
+test("Alert rules links to the Notification channels", async ({ page }) => {
+  await release({ incidents: true, notification_channels: true });
   await signIn(page, "/project/shop/incidents/rules");
-  await page.locator("header.ph").getByRole("link", { name: "Alert channels" }).click();
+  await page.locator("header.ph").getByRole("link", { name: "Notification channels" }).click();
   await page.waitForURL((url) => url.pathname === "/project/shop/settings/alerts");
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Alert channels" })).toBeVisible();
+  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Notification channels" })).toBeVisible();
 });
