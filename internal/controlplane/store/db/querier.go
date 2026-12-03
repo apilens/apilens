@@ -17,6 +17,7 @@ type Querier interface {
 	// the membership in the same transaction.
 	AcceptInvitation(ctx context.Context, id uuid.UUID) (Invitation, error)
 	AcknowledgeApp(ctx context.Context, id uuid.UUID) error
+	AddIncidentTimelineEntry(ctx context.Context, arg AddIncidentTimelineEntryParams) (IncidentTimeline, error)
 	ArchiveApp(ctx context.Context, id uuid.UUID) error
 	// Records an organization's switch-off on every one of its projects, deleted
 	// ones included (they can be restored with their content), and returns them
@@ -37,6 +38,8 @@ type Querier interface {
 	// ended by the same heartbeat (same container_id and at) counted once.
 	CountAppInstanceRestarts(ctx context.Context, arg CountAppInstanceRestartsParams) (int64, error)
 	CountLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) (int64, error)
+	// Unresolved Incidents of a project: the sidebar badge.
+	CountOpenIncidents(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// Owners whose account is not deleted: a deleted owner cannot act for the
 	// organization, so it does not count towards the last-owner rule.
 	CountOrgOwners(ctx context.Context, orgID uuid.UUID) (int64, error)
@@ -51,6 +54,8 @@ type Querier interface {
 	CountSDKAppsSince(ctx context.Context, arg CountSDKAppsSinceParams) (int64, error)
 	// Environments ingest registered in the project since @since.
 	CountSDKEnvironmentsSince(ctx context.Context, arg CountSDKEnvironmentsSinceParams) (int64, error)
+	// How many of an Incident's Alerts are still triggered.
+	CountTriggeredIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) (int64, error)
 	// Inserts a key and returns it with its creator.
 	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (CreateAPIKeyRow, error)
 	// Alert rules.
@@ -62,6 +67,7 @@ type Querier interface {
 	// Active HTTP health checks (internal/alerts: the alerts.health_checks job;
 	// internal/query: the health check operations).
 	CreateHealthCheck(ctx context.Context, arg CreateHealthCheckParams) (HealthCheck, error)
+	CreateIncident(ctx context.Context, arg CreateIncidentParams) (Incident, error)
 	// token_hash is the SHA-256 of the emailed token, never the token itself.
 	// An invitation is pending while accepted_at IS NULL AND revoked_at IS NULL.
 	// Fails on invitations_org_email_pending if the address already has a
@@ -88,7 +94,8 @@ type Querier interface {
 	CreateProject(ctx context.Context, arg CreateProjectParams) (CreateProjectRow, error)
 	CreateRequestExport(ctx context.Context, arg CreateRequestExportParams) (RequestExport, error)
 	CreateSavedView(ctx context.Context, arg CreateSavedViewParams) (SavedView, error)
-	// Deletes a rule and, by cascade, its events.
+	// Deletes a rule. Its events stay (alert_events.rule_id goes NULL) so past
+	// Incidents keep their Alerts; resolve any open one first.
 	DeleteAlertRule(ctx context.Context, arg DeleteAlertRuleParams) (int64, error)
 	DeleteApp(ctx context.Context, id uuid.UUID) error
 	DeleteAppAlias(ctx context.Context, arg DeleteAppAliasParams) error
@@ -177,6 +184,9 @@ type Querier interface {
 	// it goes to, which are every notification channel of the project. Returns
 	// pgx.ErrNoRows when the event is not a health check event or was deleted.
 	GetHealthCheckEventNotification(ctx context.Context, id uuid.UUID) (GetHealthCheckEventNotificationRow, error)
+	// One Incident of a project by its number. Returns pgx.ErrNoRows when the
+	// project has none.
+	GetIncidentByRef(ctx context.Context, arg GetIncidentByRefParams) (Incident, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
 	// As GetInvitationByTokenHash, by id.
 	GetInvitationByID(ctx context.Context, id uuid.UUID) (GetInvitationByIDRow, error)
@@ -236,6 +246,9 @@ type Querier interface {
 	GetPurgeCandidate(ctx context.Context, id uuid.UUID) (GetPurgeCandidateRow, error)
 	GetRecentlyDeletedApp(ctx context.Context, arg GetRecentlyDeletedAppParams) (GetRecentlyDeletedAppRow, error)
 	GetRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
+	// What an Incident opened by a rule's Alert is scoped to and named after.
+	// Returns pgx.ErrNoRows when the rule was deleted.
+	GetRuleIncidentScope(ctx context.Context, ruleID uuid.UUID) (GetRuleIncidentScopeRow, error)
 	GetSavedView(ctx context.Context, arg GetSavedViewParams) (SavedView, error)
 	// An active app of an active project, with the project slug that authorizing
 	// a settings change on it needs.
@@ -265,12 +278,6 @@ type Querier interface {
 	// Pass the last row's started_at and id as the cursor to page; NULLs start
 	// from the newest. rule_id and state narrow the feed when set.
 	ListAlertEvents(ctx context.Context, arg ListAlertEventsParams) ([]ListAlertEventsRow, error)
-	// A project's events grouped by rule: one row per rule of an active app
-	// with an event started at or after since, or one still open, with how
-	// many such events it has, its latest event and its trigger/resolve status
-	// ('ok' before the first evaluation). Rules with an open event come first,
-	// then by their latest event, newest first.
-	ListAlertIncidents(ctx context.Context, arg ListAlertIncidentsParams) ([]ListAlertIncidentsRow, error)
 	// Alert rule evaluation state.
 	// The latest evaluation of every evaluated rule of a project.
 	ListAlertRuleStates(ctx context.Context, projectID uuid.UUID) ([]AlertRuleState, error)
@@ -287,6 +294,8 @@ type Querier interface {
 	// The latest metadata report of an active app per environment, without the
 	// route list: what the app settings page shows next to the capture policy.
 	ListAppMetadata(ctx context.Context, appID uuid.UUID) ([]ListAppMetadataRow, error)
+	// The names of a project's apps among ids.
+	ListAppNames(ctx context.Context, arg ListAppNamesParams) ([]ListAppNamesRow, error)
 	// When any key last sent records for each app of the project.
 	ListAppsLastSeen(ctx context.Context, projectID uuid.UUID) ([]ListAppsLastSeenRow, error)
 	// Every enabled rule of an active app of an active project: what the
@@ -300,6 +309,16 @@ type Querier interface {
 	// Every enabled check of an active app of an active project: what the job
 	// probes.
 	ListHealthChecksToRun(ctx context.Context) ([]ListHealthChecksToRunRow, error)
+	// An Incident's Alerts, oldest first, with the app of the rule that raised
+	// each (NULL once the rule is deleted).
+	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
+	// An Incident's Timeline, oldest first.
+	ListIncidentTimeline(ctx context.Context, incidentID uuid.UUID) ([]IncidentTimeline, error)
+	// A project's Incidents: unresolved first, then by Severity, then newest
+	// first. The range keeps Incidents active in it (started by to, not resolved
+	// before from). Pass the last row's sort key as the after_* cursor to page;
+	// a NULL after_id starts from the top.
+	ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]Incident, error)
 	// The grants of the invitations with their active projects, by project
 	// name; grants on deleted projects are left out.
 	ListInvitationProjectGrants(ctx context.Context, invitationIds []uuid.UUID) ([]ListInvitationProjectGrantsRow, error)
@@ -530,6 +549,12 @@ type Querier interface {
 	MarkOutboxProcessed(ctx context.Context, id int64) error
 	// Archives the source app and records which app it was merged into.
 	MergeApp(ctx context.Context, arg MergeAppParams) error
+	// Incidents (ADR 0012, 0015): what a person responds to. Alerts (alert_events)
+	// join an Incident through alert_events.incident_id; the Timeline is
+	// append-only, so only INSERT and SELECT are defined for it.
+	// The next reference number of a project. Run in the transaction that opens
+	// the Incident: concurrent openings of one project queue on the counter row.
+	NextIncidentRef(ctx context.Context, projectID uuid.UUID) (int32, error)
 	// Wakes the relay. A NOTIFY sent inside a transaction is delivered on commit
 	// only, and never on rollback.
 	NotifyOutbox(ctx context.Context) error
@@ -587,6 +612,10 @@ type Querier interface {
 	PurgeProjectEndpointSettings(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectEnvironments(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectHealthChecks(ctx context.Context, projectID uuid.UUID) (int64, error)
+	PurgeProjectIncidentRefs(ctx context.Context, projectID uuid.UUID) (int64, error)
+	// The Timeline goes with its Incidents (ON DELETE CASCADE). Run after
+	// PurgeProjectAlertEvents, which holds the Alerts pointing at them.
+	PurgeProjectIncidents(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectInvitationGrants(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectMembers(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectNotificationChannels(ctx context.Context, projectID uuid.UUID) (int64, error)
@@ -620,6 +649,8 @@ type Querier interface {
 	ReservePurgedProjectSlug(ctx context.Context, arg ReservePurgedProjectSlugParams) error
 	// Resolves an open event. Returns pgx.ErrNoRows when it is not open.
 	ResolveAlertEvent(ctx context.Context, arg ResolveAlertEventParams) (AlertEvent, error)
+	// Resolves an unresolved Incident. Returns pgx.ErrNoRows when it already is.
+	ResolveIncident(ctx context.Context, arg ResolveIncidentParams) (Incident, error)
 	// Resolves a project slug (globally unique among active projects) to its
 	// id, its active organization and its current (canonical) slug, for
 	// authorization of /…/{project} paths. A slug no active project uses falls
@@ -646,6 +677,7 @@ type Querier interface {
 	// Soft-deletes the project and schedules its purge grace_seconds from now
 	// (0: at once). The slug stays reserved until the purge (projects_slug_reserved).
 	ScheduleProjectDeletion(ctx context.Context, arg ScheduleProjectDeletionParams) (ScheduleProjectDeletionRow, error)
+	SetAlertEventIncident(ctx context.Context, arg SetAlertEventIncidentParams) error
 	SetAppDefault(ctx context.Context, id uuid.UUID) error
 	// Gives each named environment its index in names as its position.
 	SetEnvironmentPositions(ctx context.Context, arg SetEnvironmentPositionsParams) error

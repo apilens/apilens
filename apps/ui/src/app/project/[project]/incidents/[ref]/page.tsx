@@ -1,0 +1,38 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { AppShell } from "@/components/app-shell";
+import { ErrorState } from "@/components/states";
+import { IncidentView } from "@/components/incidents/incidents";
+import { getContext } from "@/lib/auth/server";
+import { incidentHref, incidentsHref } from "@/lib/alerts";
+import { identity } from "@/lib/identity";
+import { incidentRef } from "@/lib/incidents";
+import { findProject, released } from "@/lib/scope";
+import { read } from "@/lib/server-read";
+import { resolveTimeZone } from "@/lib/time-zone";
+
+export const metadata: Metadata = { title: "Incident" };
+
+// One Incident with its Alerts and Timeline; 404 until this install has released Incidents
+// (sections.incidents), for a number the project has no Incident for, and for a project the user
+// cannot see.
+export default async function IncidentPage({ params }: { params: Promise<{ project: string; ref: string }> }) {
+  const { project, ref: segment } = await params;
+  const ref = incidentRef(segment);
+  const next = ref === null ? incidentsHref(project) : incidentHref(project, ref);
+  const context = await getContext(next);
+  if (ref === null || !findProject(context, project) || !released(context, "incidents")) notFound();
+  const incident = await read(next, (o) => identity().getIncident(project, ref, o));
+  if (incident === 404) notFound();
+  return (
+    <AppShell context={context} project={project} view="incidents" trail={[{ label: "Incidents", href: incidentsHref(project) }, { label: `INC-${ref}`, mono: true }]}>
+      {incident === null ? (
+        <div className="page">
+          <ErrorState text="We couldn’t load this incident just now." href={next} />
+        </div>
+      ) : (
+        <IncidentView project={project} incident={incident} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
+      )}
+    </AppShell>
+  );
+}

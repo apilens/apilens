@@ -10,8 +10,6 @@ import type {
   AlertStatus,
   ChannelConfig,
   ChannelType,
-  Incident,
-  IncidentsRange,
 } from "./identity";
 import type { PageOptions } from "./pagination";
 import { formatAgo } from "./first-data";
@@ -24,9 +22,8 @@ import { projectHref } from "./routes";
 export const CHANNELS_SECTION = "alerts";
 
 const base = (project: string) => projectHref(project);
-export const incidentsHref = (project: string, range?: IncidentsRange) =>
-  `${base(project)}/incidents${range && range !== INCIDENTS_RANGE ? `?range=${range}` : ""}`;
-export const incidentHref = (project: string, ruleId: string) => `${base(project)}/incidents/${encodeURIComponent(ruleId)}`;
+export const incidentsHref = (project: string) => `${base(project)}/incidents`;
+export const incidentHref = (project: string, ref: number) => `${base(project)}/incidents/${ref}`;
 export const rulesHref = (project: string) => `${base(project)}/incidents/rules`;
 export const newRuleHref = (project: string) => `${base(project)}/incidents/rules/new`;
 export const ruleHref = (project: string, id: string) => `${base(project)}/incidents/rules/${encodeURIComponent(id)}`;
@@ -43,23 +40,6 @@ export const OPEN_PAGING: PageOptions = { keys: { page: "opage", per: "oper" } }
 export const RESOLVED_PAGING: PageOptions = {};
 /** How many of a rule's incidents one page of its timeline shows. */
 export const EVENTS_PAGE = 25;
-
-export const INCIDENTS_RANGE: IncidentsRange = "7d";
-export const INCIDENTS_RANGES: { value: IncidentsRange; label: string }[] = [
-  { value: "24h", label: "24 hours" },
-  { value: "7d", label: "7 days" },
-  { value: "30d", label: "30 days" },
-];
-
-/** The `?range=` of the incidents page, or the default. */
-export function incidentsRange(value: unknown): IncidentsRange {
-  return INCIDENTS_RANGES.some((r) => r.value === value) ? (value as IncidentsRange) : INCIDENTS_RANGE;
-}
-
-/** How many incidents are open: the sidebar's badge. */
-export function openCount(incidents: readonly Pick<Incident, "open">[] | null | undefined): number {
-  return (incidents ?? []).filter((i) => i.open).length;
-}
 
 /** The badge text: nothing at zero, `99+` past 99. */
 export function badgeText(open: number): string {

@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import type { IncidentSummary, TimelineEntry } from "./identity";
+import { actorText, incidentDuration, incidentRef, timelineText } from "./incidents";
+
+const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
+  id: 1,
+  at: "2026-12-01T09:00:00Z",
+  kind: "opened",
+  actor: { kind: "rule", user_id: null, label: "Checkout 5xx" },
+  payload: {},
+  ...over,
+});
+
+describe("incidents", () => {
+  it("reads the number out of a route segment", () => {
+    expect(incidentRef("42")).toBe(42);
+    expect(incidentRef("INC-42")).toBeNull();
+    expect(incidentRef("0")).toBeNull();
+    expect(incidentRef("4.5")).toBeNull();
+    expect(incidentRef(undefined)).toBeNull();
+  });
+
+  it("describes each timeline entry", () => {
+    expect(timelineText(entry({ kind: "opened" }))).toBe("Incident opened");
+    expect(timelineText(entry({ kind: "alert_joined", payload: { alert_id: "a", source: { kind: "rule", id: "r", name: "Checkout 5xx" } } }))).toBe("Alert joined: Checkout 5xx");
+    expect(timelineText(entry({ kind: "alert_resolved", payload: { source: { name: "Checkout 5xx" } } }))).toBe("Alert resolved: Checkout 5xx");
+    expect(timelineText(entry({ kind: "alert_joined", payload: {} }))).toBe("Alert joined");
+    expect(timelineText(entry({ kind: "resolved" }))).toBe("Incident resolved");
+  });
+
+  it("names who did it", () => {
+    expect(actorText(entry({}))).toBe("Rule: Checkout 5xx");
+    expect(actorText(entry({ actor: { kind: "system", user_id: null, label: "" } }))).toBe("APILens");
+    expect(actorText(entry({ actor: { kind: "user", user_id: "u", label: "Ada" } }))).toBe("Ada");
+  });
+
+  it("measures how long an incident lasted or has lasted so far", () => {
+    const open = { started_at: "2026-12-01T09:00:00Z", resolved_at: null } as IncidentSummary;
+    const done = { started_at: "2026-12-01T09:00:00Z", resolved_at: "2026-12-01T09:10:00Z" } as IncidentSummary;
+    expect(incidentDuration(open, Date.parse("2026-12-01T09:05:00Z"))).toBe(300);
+    expect(incidentDuration(done, Date.parse("2026-12-02T00:00:00Z"))).toBe(600);
+    expect(incidentDuration(open, Date.parse("2026-12-01T08:00:00Z"))).toBe(0);
+  });
+});

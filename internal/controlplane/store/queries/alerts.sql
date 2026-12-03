@@ -103,7 +103,8 @@ WHERE project_id = @project_id AND id = @id
 RETURNING *;
 
 -- name: DeleteAlertRule :execrows
--- Deletes a rule and, by cascade, its events.
+-- Deletes a rule. Its events stay (alert_events.rule_id goes NULL) so past
+-- Incidents keep their Alerts; resolve any open one first.
 DELETE FROM alert_rules
 WHERE project_id = @project_id AND id = @id;
 
@@ -165,36 +166,6 @@ WHERE r.project_id = @project_id
   AND (sqlc.narg(before_started_at)::timestamptz IS NULL
        OR (e.started_at, e.id) < (sqlc.narg(before_started_at)::timestamptz, sqlc.narg(before_id)::uuid))
 ORDER BY e.started_at DESC, e.id DESC
-LIMIT @row_limit;
-
--- name: ListAlertIncidents :many
--- A project's events grouped by rule: one row per rule of an active app
--- with an event started at or after since, or one still open, with how
--- many such events it has, its latest event and its trigger/resolve status
--- ('ok' before the first evaluation). Rules with an open event come first,
--- then by their latest event, newest first.
-SELECT r.id AS rule_id, r.name AS rule_name, r.app_id, r.environment, r.metric, r.condition, r.threshold,
-       COALESCE(s.status, 'ok')::text AS status,
-       g.events, g.first_started_at::timestamptz AS first_started_at,
-       l.id AS latest_event_id, l.state AS latest_state, l.value AS latest_value,
-       l.started_at AS latest_started_at, l.ended_at AS latest_ended_at, l.notified_at AS latest_notified_at
-FROM alert_rules r
-JOIN apps a ON a.id = r.app_id AND a.deleted_at IS NULL
-JOIN LATERAL (
-    SELECT count(*) AS events, min(e.started_at) AS first_started_at
-    FROM alert_events e
-    WHERE e.rule_id = r.id AND (e.started_at >= @since::timestamptz OR e.state = 'triggered')
-) g ON g.events > 0
-JOIN LATERAL (
-    SELECT e.id, e.state, e.value, e.started_at, e.ended_at, e.notified_at
-    FROM alert_events e
-    WHERE e.rule_id = r.id
-    ORDER BY e.started_at DESC, e.id DESC
-    LIMIT 1
-) l ON true
-LEFT JOIN alert_rule_state s ON s.rule_id = r.id
-WHERE r.project_id = @project_id
-ORDER BY (l.state = 'triggered') DESC, l.started_at DESC, r.id
 LIMIT @row_limit;
 
 -- Alert rule evaluation state.

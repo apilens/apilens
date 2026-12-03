@@ -11,8 +11,8 @@ import {
   formatMetric,
   formatSpan,
   incidentCount,
+  incidentHref,
   incidentsHref,
-  incidentsRange,
   isCron,
   isHookUrl,
   isAiMetric,
@@ -21,7 +21,6 @@ import {
   metricGroup,
   newChannelDraft,
   newRuleDraft,
-  openCount,
   ruleDraftOf,
   ruleSummary,
   scheduleText,
@@ -57,20 +56,15 @@ const RULE: AlertRule = {
 };
 
 describe("incidents", () => {
-  it("counts open incidents for the badge", () => {
-    expect(openCount([{ open: true }, { open: false }, { open: true }])).toBe(2);
-    expect(openCount(null)).toBe(0);
+  it("shows the open count as the badge", () => {
     expect(badgeText(0)).toBe("");
     expect(badgeText(3)).toBe("3");
     expect(badgeText(250)).toBe("99+");
   });
 
-  it("reads the range from the URL", () => {
-    expect(incidentsRange("24h")).toBe("24h");
-    expect(incidentsRange("1y")).toBe("7d");
-    expect(incidentsRange(undefined)).toBe("7d");
+  it("links to the list and to an incident by its number", () => {
     expect(incidentsHref("shop")).toBe("/project/shop/incidents");
-    expect(incidentsHref("shop", "30d")).toBe("/project/shop/incidents?range=30d");
+    expect(incidentHref("shop", 42)).toBe("/project/shop/incidents/42");
   });
 
   it("formats spans and durations", () => {

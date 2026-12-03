@@ -23,13 +23,13 @@ import (
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/audit"
 	idkeys "github.com/apilens/apilens/internal/identity/keys"
+	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
 )
 
 // Alerts: a project's threshold alert rules, the notification channels they
-// notify, the events (incidents) they raise and the incidents feed (events
-// grouped by rule). Everyone who can view the project (and its read key)
+// notify and the events (Alerts) they raise. Everyone who can view the project (and its read key)
 // reads them; project admins (manage_alerts: project admins, organization
 // owners and admins) create, change and delete rules and channels and send
 // test notifications. A channel's config (recipients, webhook URLs, signing
@@ -44,7 +44,6 @@ const (
 	AlertChannelPath     = AlertChannelsPath + "/{id}"
 	AlertChannelTestPath = AlertChannelPath + "/test"
 	AlertEventsPath      = server.APIPrefix + "/projects/{" + authz.ParamProject + "}/alerts/events"
-	IncidentsPath        = server.APIPrefix + "/projects/{" + authz.ParamProject + "}/incidents"
 )
 
 // Limits of alert rules and channels.
@@ -195,22 +194,6 @@ type AlertEvent struct {
 	NotifiedAt  *time.Time `json:"notified_at" required:"true" nullable:"true" doc:"When the first notification went out; null until then."`
 }
 
-// Incident is a rule's events in the incidents feed.
-type Incident struct {
-	RuleID         string     `json:"rule_id" format:"uuid"`
-	RuleName       string     `json:"rule_name"`
-	AppID          string     `json:"app_id" format:"uuid"`
-	Environment    string     `json:"environment"`
-	Metric         string     `json:"metric"`
-	Condition      string     `json:"condition"`
-	Threshold      float64    `json:"threshold"`
-	Status         string     `json:"status" enum:"ok,pending,triggered,resolving" doc:"The rule's trigger/resolve state now."`
-	Open           bool       `json:"open" doc:"Whether the latest event is still triggered."`
-	Events         int64      `json:"events" doc:"Events of the rule started in the range, plus one still open from before it."`
-	FirstStartedAt time.Time  `json:"first_started_at"`
-	Latest         AlertEvent `json:"latest" doc:"The rule's latest event."`
-}
-
 // ---------------------------------------------------------------- inputs
 
 type projectPathInput struct {
@@ -259,12 +242,6 @@ type listAlertEventsInput struct {
 	Cursor  string `query:"cursor" maxLength:"256" doc:"next_cursor of the previous page; omitted means the first page."`
 }
 
-type listIncidentsInput struct {
-	Project string `path:"project" maxLength:"63" doc:"Project slug."`
-	Range   string `query:"range" enum:"24h,7d,30d" default:"7d" doc:"Count the events started in this range ending now; open events always count."`
-	Limit   int    `query:"limit" minimum:"1" maximum:"200" default:"100"`
-}
-
 // ---------------------------------------------------------------- outputs
 
 type alertRuleOutput struct{ Body AlertRule }
@@ -293,13 +270,6 @@ type alertEventsOutput struct {
 	Body struct {
 		Events     []AlertEvent `json:"events" doc:"Newest first."`
 		NextCursor string       `json:"next_cursor" doc:"Pass as cursor for the next (older) page; empty on the last page."`
-	}
-}
-
-type incidentsOutput struct {
-	Body struct {
-		Range     string     `json:"range"`
-		Incidents []Incident `json:"incidents" doc:"One per rule with events: open ones first, then by latest event, newest first."`
 	}
 }
 
@@ -338,7 +308,7 @@ func registerAlerts(api huma.API, s *Service, guard *authz.Guard) {
 	huma.Register(api, op("update-alert-rule", http.MethodPut, AlertRulePath, "Replace an alert rule",
 		"Replaces every editable field of a rule; its app never changes.", true, 0), s.updateAlertRule)
 	huma.Register(api, op("delete-alert-rule", http.MethodDelete, AlertRulePath, "Delete an alert rule",
-		"Deletes a rule and its events.", true, http.StatusNoContent), s.deleteAlertRule)
+		"Deletes a rule. Its Alerts stay with their Incidents, and one still firing resolves.", true, http.StatusNoContent), s.deleteAlertRule)
 
 	huma.Register(api, op("list-notification-channels", http.MethodGet, AlertChannelsPath, "List the notification channels of a project",
 		"The project's channels by name. Configs are never returned.", false, 0), s.listChannels)
@@ -356,9 +326,6 @@ func registerAlerts(api huma.API, s *Service, guard *authz.Guard) {
 
 	huma.Register(api, op("list-alert-events", http.MethodGet, AlertEventsPath, "List alert events",
 		"The project's alert events (one per incident), newest first, with cursor pagination.", false, 0), s.listAlertEvents)
-	huma.Register(api, op("list-incidents", http.MethodGet, IncidentsPath, "Incidents feed",
-		"The project's alert events grouped by rule: each rule with events in the range (or one still open), its latest event and its state now.",
-		false, 0), s.listIncidents)
 }
 
 // alertScope is the project the guard authorized and the alert queries.
@@ -525,6 +492,21 @@ func (s *Service) deleteAlertRule(ctx context.Context, in *alertIDInput) (*struc
 		}
 		if err != nil {
 			return nil, internalError("alert rule", err)
+		}
+		// Its Alerts stay with their Incidents; one still firing resolves now.
+		open, err := q.GetOpenAlertEvent(ctx, id)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return nil, internalError("open alert", err)
+		default:
+			ended, err := q.ResolveAlertEvent(ctx, db.ResolveAlertEventParams{ID: open.ID, EndedAt: s.now().UTC()})
+			if err != nil {
+				return nil, internalError("resolve alert", err)
+			}
+			if err := incidents.AlertResolved(ctx, q, ended, incidents.ActorSystem); err != nil {
+				return nil, internalError("resolve incident", err)
+			}
 		}
 		n, err := q.DeleteAlertRule(ctx, db.DeleteAlertRuleParams{ProjectID: project, ID: id})
 		if err != nil {
@@ -1109,50 +1091,6 @@ func (s *Service) listAlertEvents(ctx context.Context, in *listAlertEventsInput)
 			ID: r.ID.String(), RuleID: r.RuleID.String(), RuleName: r.RuleName, AppID: r.AppID.String(),
 			Environment: r.Environment, Metric: r.Metric, State: r.State, Value: r.Value,
 			StartedAt: r.StartedAt.UTC(), EndedAt: utcPtr(r.EndedAt), NotifiedAt: utcPtr(r.NotifiedAt),
-		})
-	}
-	return out, nil
-}
-
-// incidentRanges are the incidents feed's ranges.
-var incidentRanges = map[string]time.Duration{"24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
-
-func (s *Service) listIncidents(ctx context.Context, in *listIncidentsInput) (*incidentsOutput, error) {
-	q, project, err := s.alertScope(ctx)
-	if err != nil {
-		return nil, err
-	}
-	name := in.Range
-	if name == "" {
-		name = "7d"
-	}
-	span, ok := incidentRanges[name]
-	if !ok {
-		return nil, huma.Error422UnprocessableEntity("range must be one of 24h, 7d, 30d")
-	}
-	limit := in.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-	rows, err := q.ListAlertIncidents(ctx, db.ListAlertIncidentsParams{
-		ProjectID: project, Since: s.now().UTC().Add(-span), RowLimit: int32(limit),
-	})
-	if err != nil {
-		return nil, internalError("list incidents", err)
-	}
-	out := &incidentsOutput{}
-	out.Body.Range = name
-	out.Body.Incidents = make([]Incident, 0, len(rows))
-	for _, r := range rows {
-		out.Body.Incidents = append(out.Body.Incidents, Incident{
-			RuleID: r.RuleID.String(), RuleName: r.RuleName, AppID: r.AppID.String(), Environment: r.Environment,
-			Metric: r.Metric, Condition: r.Condition, Threshold: r.Threshold, Status: r.Status,
-			Open: r.LatestState == "triggered", Events: r.Events, FirstStartedAt: r.FirstStartedAt.UTC(),
-			Latest: AlertEvent{
-				ID: r.LatestEventID.String(), RuleID: r.RuleID.String(), RuleName: r.RuleName, AppID: r.AppID.String(),
-				Environment: r.Environment, Metric: r.Metric, State: r.LatestState, Value: r.LatestValue,
-				StartedAt: r.LatestStartedAt.UTC(), EndedAt: utcPtr(r.LatestEndedAt), NotifiedAt: utcPtr(r.LatestNotifiedAt),
-			},
 		})
 	}
 	return out, nil

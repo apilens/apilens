@@ -331,6 +331,8 @@ var postgresDeletes = []struct {
 	run   func(*db.Queries, context.Context, uuid.UUID) (int64, error)
 }{
 	{"alert_events", (*db.Queries).PurgeProjectAlertEvents},
+	{"incidents", (*db.Queries).PurgeProjectIncidents},
+	{"incident_refs", (*db.Queries).PurgeProjectIncidentRefs},
 	{"alert_rules", (*db.Queries).PurgeProjectAlertRules},
 	{"notification_channels", (*db.Queries).PurgeProjectNotificationChannels},
 	{"health_checks", (*db.Queries).PurgeProjectHealthChecks},

@@ -1,0 +1,43 @@
+// Incidents (ADR 0012): the pure helpers of the Incidents list and detail pages.
+import type { IncidentState, IncidentSummary, TimelineEntry } from "./identity";
+
+export const STATE_LABEL: Record<IncidentState, string> = { open: "Open", acknowledged: "Acknowledged", resolved: "Resolved" };
+
+/** The Incident number in a `/incidents/<ref>` segment, or null when it is not a positive whole number. */
+export function incidentRef(segment: string | undefined): number | null {
+  return segment && /^[1-9]\d{0,9}$/.test(segment) ? Number(segment) : null;
+}
+
+/** What a Timeline entry says happened. */
+export function timelineText(e: TimelineEntry): string {
+  const source = (e.payload.source as { name?: unknown } | undefined)?.name;
+  const named = typeof source === "string" && source ? `: ${source}` : "";
+  switch (e.kind) {
+    case "opened":
+      return "Incident opened";
+    case "alert_joined":
+      return `Alert joined${named}`;
+    case "alert_resolved":
+      return `Alert resolved${named}`;
+    case "resolved":
+      return "Incident resolved";
+  }
+}
+
+/** Who or what did it. */
+export function actorText(e: TimelineEntry): string {
+  switch (e.actor.kind) {
+    case "system":
+      return "APILens";
+    case "rule":
+      return `Rule: ${e.actor.label}`;
+    default:
+      return e.actor.label;
+  }
+}
+
+/** Seconds an Incident lasted, or has lasted so far at `now`. */
+export function incidentDuration(i: Pick<IncidentSummary, "started_at" | "resolved_at">, now: number): number {
+  const end = i.resolved_at ? Date.parse(i.resolved_at) : now;
+  return Math.max(0, Math.round((end - Date.parse(i.started_at)) / 1000));
+}

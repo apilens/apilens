@@ -5,6 +5,7 @@ package migrations_test
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -1385,5 +1386,145 @@ func TestClickHouseLogsSpansRetentionMigration(t *testing.T) {
 	}
 	if err := migrations.UpClickHouse(ctx, chCfg, logger); err != nil {
 		t.Fatalf("re-apply after rollback: %v", err)
+	}
+}
+
+// TestPostgresIncidentsMigrationBackfills checks 00054 on a database with
+// alert events: each rule-sourced event ends up with exactly one Incident in
+// the matching state, numbered per project in the order the events started,
+// uptime events are left alone, and applying the migration's Up section a
+// second time changes nothing.
+func TestPostgresIncidentsMigrationBackfills(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.MigratedPostgres(t)
+
+	db := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = db.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.PostgresFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 53); err != nil {
+		t.Fatalf("roll back to 00053: %v", err)
+	}
+	const (
+		rule1 = "00000000-0000-4000-8000-0000000000a1"
+		rule2 = "00000000-0000-4000-8000-0000000000a2"
+		ev1   = "00000000-0000-4000-8000-0000000000e1"
+		ev2   = "00000000-0000-4000-8000-0000000000e2"
+		ev3   = "00000000-0000-4000-8000-0000000000e3"
+		ev4   = "00000000-0000-4000-8000-0000000000e4"
+		up1   = "00000000-0000-4000-8000-0000000000e5"
+	)
+	for _, q := range []string{
+		`INSERT INTO organizations (id, slug, name) VALUES (gen_random_uuid(), 'acme', 'Acme')`,
+		`INSERT INTO projects (id, org_id, slug, name) SELECT gen_random_uuid(), id, 'shop', 'Shop' FROM organizations`,
+		`INSERT INTO projects (id, org_id, slug, name) SELECT gen_random_uuid(), id, 'docs', 'Docs' FROM organizations`,
+		`INSERT INTO apps (id, project_id, slug, name) SELECT gen_random_uuid(), id, 'storefront', 'Storefront' FROM projects WHERE slug = 'shop'`,
+		`INSERT INTO apps (id, project_id, slug, name) SELECT gen_random_uuid(), id, 'site', 'Site' FROM projects WHERE slug = 'docs'`,
+		`INSERT INTO alert_rules (id, project_id, app_id, environment, name, metric, condition, threshold, window_s, every_s)
+		 SELECT '` + rule1 + `', project_id, id, 'production', 'Checkout 5xx', 'errors', 'gt', 1, 300, 60 FROM apps WHERE slug = 'storefront'`,
+		`INSERT INTO alert_rules (id, project_id, app_id, environment, name, metric, condition, threshold, window_s, every_s)
+		 SELECT '` + rule2 + `', project_id, id, 'staging', 'Docs slow', 'p95', 'gt', 1, 300, 60 FROM apps WHERE slug = 'site'`,
+		`INSERT INTO alert_events (id, rule_id, state, value, started_at, ended_at) VALUES
+		 ('` + ev1 + `', '` + rule1 + `', 'resolved', 5, now() - interval '3 days', now() - interval '3 days' + interval '10 minutes'),
+		 ('` + ev2 + `', '` + rule1 + `', 'resolved', 6, now() - interval '2 days', now() - interval '2 days' + interval '5 minutes'),
+		 ('` + ev3 + `', '` + rule1 + `', 'triggered', 7, now() - interval '1 hour', NULL),
+		 ('` + ev4 + `', '` + rule2 + `', 'triggered', 9, now() - interval '2 hours', NULL)`,
+		`INSERT INTO alert_events (id, kind, rule_id, monitor_app_id, monitor_environment, state, value, started_at)
+		 SELECT '` + up1 + `', 'uptime', NULL, id, 'production', 'triggered', 90, now() - interval '5 minutes' FROM apps WHERE slug = 'storefront'`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := provider.UpTo(ctx, 54); err != nil {
+		t.Fatalf("apply 00054: %v", err)
+	}
+
+	type incident struct {
+		ref             int32
+		state, title    string
+		severity, cause string
+		timeline        string
+	}
+	read := func() map[string]incident {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT e.id::text, i.ref, i.state, i.title, i.severity, i.cause_key,
+			coalesce((SELECT string_agg(kind, ',' ORDER BY id) FROM incident_timeline WHERE incident_id = i.id), '')
+			FROM alert_events e JOIN incidents i ON i.id = e.incident_id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		got := map[string]incident{}
+		for rows.Next() {
+			var id string
+			var in incident
+			if err := rows.Scan(&id, &in.ref, &in.state, &in.title, &in.severity, &in.cause, &in.timeline); err != nil {
+				t.Fatal(err)
+			}
+			got[id] = in
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := read()
+	want := map[string]incident{
+		ev1: {1, "resolved", "Checkout 5xx on Storefront · production", "medium", "src:rule:" + rule1 + ":", "opened,alert_joined,alert_resolved,resolved"},
+		ev2: {2, "resolved", "Checkout 5xx on Storefront · production", "medium", "", "opened,alert_joined,alert_resolved,resolved"},
+		ev3: {3, "open", "Checkout 5xx on Storefront · production", "medium", "", "opened,alert_joined"},
+		ev4: {1, "open", "Docs slow on Site · staging", "medium", "", "opened,alert_joined"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("events with an incident = %d, want %d: %+v", len(got), len(want), got)
+	}
+	for id, w := range want {
+		g := got[id]
+		if g.ref != w.ref || g.state != w.state || g.title != w.title || g.severity != w.severity || g.timeline != w.timeline || !strings.HasPrefix(g.cause, "src:rule:") {
+			t.Errorf("event %s: incident = %+v, want %+v", id[len(id)-2:], g, w)
+		}
+	}
+	var incidents, timeline, refs int
+	var uptimeIncident *string
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM incidents), (SELECT count(*) FROM incident_timeline),
+		(SELECT sum(last_ref) FROM incident_refs), (SELECT incident_id::text FROM alert_events WHERE id = $1)`, up1).Scan(&incidents, &timeline, &refs, &uptimeIncident); err != nil {
+		t.Fatal(err)
+	}
+	if incidents != 4 || timeline != 4+4+2+2 || refs != 3+1 || uptimeIncident != nil {
+		t.Fatalf("incidents %d, timeline entries %d, last refs %d, uptime event incident %v", incidents, timeline, refs, uptimeIncident)
+	}
+
+	// Running the migration again changes nothing.
+	file, err := fs.ReadFile(migrations.PostgresFS(), "00054_incidents.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(strings.SplitN(string(file), "-- +goose Up", 2)[1], "-- +goose Down")
+	if _, err := pool.Exec(ctx, up); err != nil {
+		t.Fatalf("apply 00054 again: %v", err)
+	}
+	if again := read(); !maps.Equal(again, got) {
+		t.Fatalf("incidents changed by a second run: %+v, was %+v", again, got)
+	}
+	var incidents2, timeline2, refs2 int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM incidents), (SELECT count(*) FROM incident_timeline), (SELECT sum(last_ref) FROM incident_refs)`).Scan(&incidents2, &timeline2, &refs2); err != nil {
+		t.Fatal(err)
+	}
+	if incidents2 != incidents || timeline2 != timeline || refs2 != refs {
+		t.Fatalf("second run: incidents %d, timeline %d, refs %d; first run %d, %d, %d", incidents2, timeline2, refs2, incidents, timeline, refs)
+	}
+
+	// Down and back up again keeps the events and numbers them the same.
+	if _, err := provider.DownTo(ctx, 53); err != nil {
+		t.Fatalf("roll back 00054: %v", err)
+	}
+	if err := migrations.UpPostgres(ctx, pool, testutil.Logger(t)); err != nil {
+		t.Fatalf("re-apply: %v", err)
+	}
+	if again := read(); !maps.Equal(again, got) {
+		t.Fatalf("incidents after down and up: %+v, was %+v", again, got)
 	}
 }

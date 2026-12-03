@@ -1,0 +1,368 @@
+package query
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/apilens/apilens/internal/authz"
+	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/identity"
+	"github.com/apilens/apilens/internal/incidents"
+	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/server"
+)
+
+// Incidents (ADR 0012, 0015): what a person responds to, grouping the Alerts
+// of one project and environment. Everyone who can view the project (and its
+// read key) reads them.
+
+// The Incident operations' paths. The project is {project}, its slug, as
+// authz.Guard reads it; {ref} is the Incident's number (42 for INC-42).
+const (
+	IncidentsPath          = server.APIPrefix + "/projects/{" + authz.ParamProject + "}/incidents"
+	IncidentsOpenCountPath = IncidentsPath + "/open-count"
+	IncidentPath           = IncidentsPath + "/{ref}"
+)
+
+// IncidentApp is an app an Incident covers.
+type IncidentApp struct {
+	ID   string `json:"id" format:"uuid"`
+	Name string `json:"name"`
+}
+
+// IncidentSummary is an Incident in the list.
+type IncidentSummary struct {
+	ID          string        `json:"id" format:"uuid"`
+	Ref         int32         `json:"ref" doc:"The number in the project: 42 for INC-42."`
+	Reference   string        `json:"reference" example:"INC-42"`
+	Title       string        `json:"title"`
+	State       string        `json:"state" enum:"open,acknowledged,resolved"`
+	Severity    string        `json:"severity" enum:"critical,high,medium,low"`
+	Environment string        `json:"environment"`
+	Apps        []IncidentApp `json:"apps"`
+	StartedAt   time.Time     `json:"started_at"`
+	ResolvedAt  *time.Time    `json:"resolved_at" required:"true" nullable:"true"`
+}
+
+// AlertSource is what raised an Alert.
+type AlertSource struct {
+	Kind string  `json:"kind" enum:"rule"`
+	ID   *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"Null once the source is deleted."`
+	Name string  `json:"name" doc:"The source's name when the Alert triggered."`
+}
+
+// AlertScope is where an Alert happened.
+type AlertScope struct {
+	AppID       *string `json:"app_id" required:"true" nullable:"true" format:"uuid"`
+	Environment string  `json:"environment"`
+}
+
+// IncidentAlert is one source's breach inside an Incident.
+type IncidentAlert struct {
+	ID        string      `json:"id" format:"uuid"`
+	Source    AlertSource `json:"source"`
+	Scope     AlertScope  `json:"scope"`
+	State     string      `json:"state" enum:"triggered,resolved"`
+	Value     float64     `json:"value" doc:"The value that triggered the Alert."`
+	StartedAt time.Time   `json:"started_at"`
+	EndedAt   *time.Time  `json:"ended_at" required:"true" nullable:"true"`
+}
+
+// TimelineActor is who or what did something to an Incident.
+type TimelineActor struct {
+	Kind   string  `json:"kind" enum:"user,system,detector,rule,health_check,uptime"`
+	UserID *string `json:"user_id" required:"true" nullable:"true" format:"uuid"`
+	Label  string  `json:"label" doc:"The actor's name at the time."`
+}
+
+// TimelineEntry is one thing that happened to an Incident.
+type TimelineEntry struct {
+	ID      int64          `json:"id"`
+	At      time.Time      `json:"at"`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved or resolved."`
+	Actor   TimelineActor  `json:"actor"`
+	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
+}
+
+// IncidentDetail is one Incident with its Alerts and Timeline.
+type IncidentDetail struct {
+	IncidentSummary
+	Alerts   []IncidentAlert `json:"alerts" doc:"Oldest first."`
+	Timeline []TimelineEntry `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
+}
+
+type listIncidentsInput struct {
+	Project     string    `path:"project" maxLength:"63" doc:"Project slug."`
+	State       []string  `query:"state,explode" enum:"open,acknowledged,resolved" maxItems:"3" doc:"Only Incidents in these states; omitted means every state."`
+	Environment string    `query:"environment" maxLength:"64" doc:"Only Incidents of this environment."`
+	App         string    `query:"app" format:"uuid" doc:"Only Incidents covering this app."`
+	From        time.Time `query:"from" doc:"Incidents active at or after this time (RFC 3339): not resolved before it."`
+	To          time.Time `query:"to" doc:"Incidents active before this time (RFC 3339): started by it."`
+	Cursor      string    `query:"cursor" maxLength:"256" doc:"next_cursor of the previous page; omitted means the first page."`
+	Limit       int       `query:"limit" minimum:"1" maximum:"100" default:"50"`
+}
+
+type incidentRefInput struct {
+	Project string `path:"project" maxLength:"63" doc:"Project slug."`
+	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
+}
+
+type incidentsOutput struct {
+	Body struct {
+		Incidents  []IncidentSummary `json:"incidents" doc:"Unresolved first, then by Severity, then newest first."`
+		NextCursor string            `json:"next_cursor" doc:"Pass as cursor for the next page; empty on the last page."`
+	}
+}
+
+type incidentOutput struct{ Body IncidentDetail }
+
+type openCountOutput struct {
+	Body struct {
+		Open int64 `json:"open" doc:"Incidents not yet resolved (open or acknowledged)."`
+	}
+}
+
+func registerIncidents(api huma.API, s *Service, guard *authz.Guard) {
+	readers := []map[string][]string{{authn.SchemeSession: {}}, {SchemeReadKey: {}}}
+	guarded := []identity.ErrCode{identity.CodeUnauthenticated, identity.CodeNotFound, identity.CodeAuthzUnavailable}
+	op := func(id, path, summary, desc string) huma.Operation {
+		return identity.Operation(api, huma.Operation{
+			OperationID: id, Method: http.MethodGet, Path: path, Summary: summary, Tags: []string{server.TagProjects},
+			Description: desc + " Open to a session that can view the project or to the project's read key.",
+			Security:    readers, Middlewares: huma.Middlewares{guard.RequireProject(api, authz.ProjectView)},
+		}, guarded...)
+	}
+	huma.Register(api, op("list-incidents", IncidentsPath, "List Incidents",
+		"The project's Incidents, unresolved first, then by Severity, then newest first, with cursor pagination."), s.listIncidents)
+	huma.Register(api, op("count-open-incidents", IncidentsOpenCountPath, "Count open Incidents",
+		"How many of the project's Incidents are not yet resolved: the badge on the Incidents page."), s.countOpenIncidents)
+	huma.Register(api, op("get-incident", IncidentPath, "Get an Incident",
+		"One Incident with its Alerts and Timeline. A number the project has no Incident for answers 404."), s.getIncident)
+}
+
+// incidentCursor is the sort key of the last Incident of a page.
+type incidentCursor struct {
+	resolved  bool
+	severity  int32
+	startedAt time.Time
+	id        uuid.UUID
+}
+
+var severityRank = []string{"critical", "high", "medium", "low"}
+
+func rankOf(severity string) int32 { return int32(slices.Index(severityRank, severity) + 1) }
+
+func (c incidentCursor) encode() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join([]string{
+		strconv.FormatBool(c.resolved), strconv.Itoa(int(c.severity)), strconv.FormatInt(c.startedAt.UnixMicro(), 10), c.id.String(),
+	}, ":")))
+}
+
+func decodeIncidentCursor(s string) (incidentCursor, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return incidentCursor{}, err
+	}
+	parts := strings.Split(string(raw), ":")
+	if len(parts) != 4 {
+		return incidentCursor{}, errors.New("malformed cursor")
+	}
+	resolved, err := strconv.ParseBool(parts[0])
+	if err != nil {
+		return incidentCursor{}, err
+	}
+	sev, err := strconv.ParseInt(parts[1], 10, 32)
+	if err != nil {
+		return incidentCursor{}, err
+	}
+	us, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		return incidentCursor{}, err
+	}
+	id, err := uuid.Parse(parts[3])
+	if err != nil {
+		return incidentCursor{}, err
+	}
+	return incidentCursor{resolved: resolved, severity: int32(sev), startedAt: time.UnixMicro(us).UTC(), id: id}, nil
+}
+
+func (s *Service) listIncidents(ctx context.Context, in *listIncidentsInput) (*incidentsOutput, error) {
+	q, project, err := s.alertScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	limit := in.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	arg := db.ListIncidentsParams{ProjectID: project, States: in.State, RowLimit: int32(limit) + 1}
+	if arg.States == nil {
+		arg.States = []string{}
+	}
+	if in.Environment != "" {
+		arg.Environment = &in.Environment
+	}
+	if in.App != "" {
+		app, err := uuid.Parse(in.App)
+		if err != nil {
+			return nil, huma.Error422UnprocessableEntity("app must be an app id")
+		}
+		arg.AppID = &app
+	}
+	if !in.From.IsZero() {
+		from := in.From.UTC()
+		arg.RangeFrom = &from
+	}
+	if !in.To.IsZero() {
+		to := in.To.UTC()
+		arg.RangeTo = &to
+	}
+	if in.Cursor != "" {
+		c, err := decodeIncidentCursor(in.Cursor)
+		if err != nil {
+			return nil, huma.Error422UnprocessableEntity("invalid cursor; pass next_cursor of the previous page")
+		}
+		arg.AfterID, arg.AfterResolved, arg.AfterSeverity, arg.AfterStartedAt = &c.id, &c.resolved, &c.severity, &c.startedAt
+	}
+	rows, err := q.ListIncidents(ctx, arg)
+	if err != nil {
+		return nil, internalError("list incidents", err)
+	}
+	out := &incidentsOutput{}
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[len(rows)-1]
+		out.Body.NextCursor = incidentCursor{
+			resolved: last.State == incidents.StateResolved, severity: rankOf(last.Severity), startedAt: last.StartedAt, id: last.ID,
+		}.encode()
+	}
+	names, err := appNames(ctx, q, project, rows)
+	if err != nil {
+		return nil, err
+	}
+	out.Body.Incidents = make([]IncidentSummary, 0, len(rows))
+	for _, r := range rows {
+		out.Body.Incidents = append(out.Body.Incidents, incidentSummary(r, names))
+	}
+	return out, nil
+}
+
+// appNames reads the names of the apps the Incidents cover.
+func appNames(ctx context.Context, q *db.Queries, project uuid.UUID, rows []db.Incident) (map[uuid.UUID]string, error) {
+	var ids []uuid.UUID
+	for _, r := range rows {
+		ids = append(ids, r.AppIds...)
+	}
+	names := map[uuid.UUID]string{}
+	if len(ids) == 0 {
+		return names, nil
+	}
+	apps, err := q.ListAppNames(ctx, db.ListAppNamesParams{ProjectID: project, Ids: ids})
+	if err != nil {
+		return nil, internalError("list apps", err)
+	}
+	for _, a := range apps {
+		names[a.ID] = a.Name
+	}
+	return names, nil
+}
+
+func incidentSummary(r db.Incident, names map[uuid.UUID]string) IncidentSummary {
+	apps := make([]IncidentApp, 0, len(r.AppIds))
+	for _, id := range r.AppIds {
+		if name, ok := names[id]; ok {
+			apps = append(apps, IncidentApp{ID: id.String(), Name: name})
+		}
+	}
+	return IncidentSummary{
+		ID: r.ID.String(), Ref: r.Ref, Reference: incidents.Reference(r.Ref), Title: r.Title, State: r.State,
+		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt),
+	}
+}
+
+func (s *Service) countOpenIncidents(ctx context.Context, _ *projectPathInput) (*openCountOutput, error) {
+	q, project, err := s.alertScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	n, err := q.CountOpenIncidents(ctx, project)
+	if err != nil {
+		return nil, internalError("count incidents", err)
+	}
+	out := &openCountOutput{}
+	out.Body.Open = n
+	return out, nil
+}
+
+func (s *Service) getIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
+	q, project, err := s.alertScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inc, err := q.GetIncidentByRef(ctx, db.GetIncidentByRefParams{ProjectID: project, Ref: in.Ref})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, huma.Error404NotFound("incident not found")
+	}
+	if err != nil {
+		return nil, internalError("get incident", err)
+	}
+	names, err := appNames(ctx, q, project, []db.Incident{inc})
+	if err != nil {
+		return nil, err
+	}
+	alertRows, err := q.ListIncidentAlerts(ctx, &inc.ID)
+	if err != nil {
+		return nil, internalError("list incident alerts", err)
+	}
+	timelineRows, err := q.ListIncidentTimeline(ctx, inc.ID)
+	if err != nil {
+		return nil, internalError("list incident timeline", err)
+	}
+
+	out := &incidentOutput{}
+	out.Body.IncidentSummary = incidentSummary(inc, names)
+	out.Body.Alerts = make([]IncidentAlert, 0, len(alertRows))
+	for _, a := range alertRows {
+		app := a.RuleAppID
+		if app == nil && len(inc.AppIds) > 0 {
+			app = &inc.AppIds[0]
+		}
+		out.Body.Alerts = append(out.Body.Alerts, IncidentAlert{
+			ID: a.ID.String(), Source: AlertSource{Kind: string(incidents.SourceRule), ID: uuidPtr(a.RuleID), Name: a.SourceName},
+			Scope: AlertScope{AppID: uuidPtr(app), Environment: inc.Environment}, State: a.State, Value: a.Value,
+			StartedAt: a.StartedAt.UTC(), EndedAt: utcPtr(a.EndedAt),
+		})
+	}
+	out.Body.Timeline = make([]TimelineEntry, 0, len(timelineRows))
+	for _, e := range timelineRows {
+		payload := map[string]any{}
+		if err := json.Unmarshal(e.Payload, &payload); err != nil {
+			return nil, internalError("timeline payload", err)
+		}
+		out.Body.Timeline = append(out.Body.Timeline, TimelineEntry{
+			ID: e.ID, At: e.At.UTC(), Kind: e.Kind, Payload: payload,
+			Actor: TimelineActor{Kind: e.ActorKind, UserID: uuidPtr(e.ActorUserID), Label: e.ActorLabel},
+		})
+	}
+	return out, nil
+}
+
+// uuidPtr is the string form of an optional id.
+func uuidPtr(id *uuid.UUID) *string {
+	if id == nil {
+		return nil
+	}
+	s := id.String()
+	return &s
+}

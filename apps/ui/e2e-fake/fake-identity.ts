@@ -225,13 +225,16 @@
 //   POST /api/v1/projects/shop/alerts/channels/{id}/test    a test send: 200 {sent}, or 502 for a channel
 //                                                  whose config URL contains "gone" (HTTP 410 in the detail)
 //   GET  /api/v1/projects/shop/alerts/events?rule_id=&limit=&cursor=  events newest first, paged
-//   GET  /api/v1/projects/{slug}/incidents         events grouped by rule, open first (empty for created projects);
+//   GET  /api/v1/projects/{slug}/incidents         Incidents, one per alert event (INC-n), unresolved first,
+//                                                  ?state=&environment=&app= (empty for created projects);
 //                                                  alert writes answer 403 without alerts.manage
-//   POST /__fake/alerts {trigger?: {rule, value}, resolve?: rule, reset?}
-//                                                  test hook: the evaluator's part: open an event for the rule
-//                                                  named `rule` (notified only when it has a channel),
-//                                                  resolve its open one, or forget every rule,
-//                                                  channel and event
+//   GET  /api/v1/projects/{slug}/incidents/open-count   {open}
+//   GET  /api/v1/projects/{slug}/incidents/{ref}   the Incident with its Alerts and Timeline; 404 for another number
+//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value}, resolve?: rule, reset?}
+//                                                  test hook: the evaluator's part: add a rule, open an event
+//                                                  (and its Incident) for the rule named `rule` (notified only
+//                                                  when it has a channel), resolve its open one, or forget every
+//                                                  rule, channel and event
 //   GET  /api/v1/apps/{id}/ingest-stats?project=shop&days=
 //                                                  the app's ingest-edge counters per UTC day (#602):
 //                                                  all zero unless seeded; 503 when seeded `ingest: "off"`
@@ -4568,10 +4571,12 @@ async function orgSSO(req: IncomingMessage, res: ServerResponse, slug: string, t
 /** Shop's alert rules, channels and events (#610), as the alerts API (#609) keeps them. */
 type FakeRule = Record<string, unknown> & { id: string; name: string; app_id: string; metric: string; condition: string; threshold: number; enabled: boolean };
 type FakeChannel = { id: string; type: string; name: string; config: Record<string, unknown>; created_by: null; created_at: string; updated_at: string };
-type FakeEvent = { id: string; rule_id: string; state: "triggered" | "resolved"; value: number; started_at: string; ended_at: string | null; notified_at: string | null };
+type FakeEvent = { id: string; ref: number; rule_id: string; state: "triggered" | "resolved"; value: number; started_at: string; ended_at: string | null; notified_at: string | null };
 let alertRules: FakeRule[] = [];
 let alertChannels: FakeChannel[] = [];
 let alertEvents: FakeEvent[] = [];
+/** The last Incident number handed out: every alert opens its own Incident (INC-1, INC-2, ...). */
+let incidentRef = 0;
 
 const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate"]);
 const ALERT_METRICS = new Set([
@@ -4593,6 +4598,49 @@ const ALERT_CONDITIONS = new Set(["gt", "gte", "lt", "lte"]);
 function eventOut(e: FakeEvent) {
   const r = alertRules.find((x) => x.id === e.rule_id);
   return { ...e, rule_name: r?.name ?? "", app_id: r?.app_id ?? "", environment: r?.environment ?? "", metric: r?.metric ?? "" };
+}
+
+/** An Alert as an Incident's summary: its Incident, one per Alert. */
+function incidentOut(e: FakeEvent) {
+  const r = alertRules.find((x) => x.id === e.rule_id);
+  const app = shopApps.find((a) => a.id === r?.app_id);
+  const env = String(r?.environment ?? "");
+  return {
+    id: e.id,
+    ref: e.ref,
+    reference: `INC-${e.ref}`,
+    title: `${r?.name ?? ""} on ${app?.name ?? ""} · ${env}`,
+    state: e.state === "triggered" ? "open" : "resolved",
+    severity: "medium",
+    environment: env,
+    apps: app ? [{ id: app.id, name: app.name }] : [],
+    started_at: e.started_at,
+    resolved_at: e.ended_at,
+  };
+}
+
+function incidentDetailOut(e: FakeEvent) {
+  const r = alertRules.find((x) => x.id === e.rule_id);
+  const source = { kind: "rule", id: e.rule_id, name: r?.name ?? "" };
+  const entry = (id: number, at: string, kind: string, actor: { kind: string; label: string }, payload: Record<string, unknown> = {}) => ({
+    id: e.ref * 10 + id,
+    at,
+    kind,
+    actor: { ...actor, user_id: null },
+    payload,
+  });
+  const rule = { kind: "rule", label: source.name };
+  return {
+    ...incidentOut(e),
+    alerts: [
+      { id: e.id, source, scope: { app_id: r?.app_id ?? null, environment: String(r?.environment ?? "") }, state: e.state, value: e.value, started_at: e.started_at, ended_at: e.ended_at },
+    ],
+    timeline: [
+      entry(1, e.started_at, "opened", rule),
+      entry(2, e.started_at, "alert_joined", rule, { alert_id: e.id, source }),
+      ...(e.ended_at ? [entry(3, e.ended_at, "alert_resolved", rule, { alert_id: e.id, source }), entry(4, e.ended_at, "resolved", { kind: "system", label: "" })] : []),
+    ],
+  };
 }
 
 function ruleOut(r: FakeRule) {
@@ -4646,6 +4694,15 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       alertRules = [];
       alertChannels = [];
       alertEvents = [];
+      incidentRef = 0;
+    }
+    const seedRule = b.rule as { name?: string; metric?: string; environment?: string; app_id?: string } | undefined;
+    if (seedRule) {
+      const now = new Date().toISOString();
+      alertRules.push({
+        id: randomUUID(), name: String(seedRule.name), app_id: seedRule.app_id ?? shopApps[0].id, environment: seedRule.environment ?? "production", metric: seedRule.metric ?? "errors",
+        condition: "gt", threshold: 1, window_s: 300, every_s: 60, cron: null, notify_after_s: 0, resolve_after_s: 0, filters: {}, channel_ids: [], enabled: true, description: "", created_by: null, created_at: now, updated_at: now,
+      } as FakeRule);
     }
     const trigger = b.trigger as { rule?: string; value?: number; minutes_ago?: number } | undefined;
     if (trigger) {
@@ -4653,7 +4710,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (!r) return problem(res, 404, "not_found"), true;
       const at = new Date(Date.now() - (trigger.minutes_ago ?? 0) * 60_000).toISOString();
       // A rule with no channel notifies nobody (#978).
-      alertEvents.unshift({ id: randomUUID(), rule_id: r.id, state: "triggered", value: Number(trigger.value ?? 0), started_at: at, ended_at: null, notified_at: ((r.channel_ids as string[]) ?? []).length ? at : null });
+      alertEvents.unshift({ id: randomUUID(), ref: ++incidentRef, rule_id: r.id, state: "triggered", value: Number(trigger.value ?? 0), started_at: at, ended_at: null, notified_at: ((r.channel_ids as string[]) ?? []).length ? at : null });
     }
     if (typeof b.resolve === "string") {
       const r = alertRules.find((x) => x.name === b.resolve);
@@ -4665,45 +4722,39 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     return send(res, 204), true;
   }
 
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|(\d+)))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
   const slug = decodeURIComponent(m[1]);
-  const [, , what, kind, id, test] = m;
+  const [, , rawWhat, incidentRefPath, kind, id, test] = m;
+  const what = rawWhat.startsWith("incidents") ? (incidentRefPath ? "incidents/ref" : rawWhat) : rawWhat;
   if (slug !== PROJECT) {
     // A project made in onboarding has no alerts yet.
     if (createdProjects.get(slug)?.owner === user && req.method === "GET") {
-      return send(res, 200, what === "incidents" ? { range: url.searchParams.get("range") ?? "7d", incidents: [] } : { rules: [], channels: [], events: [], next_cursor: "" }), true;
+      if (what === "incidents/open-count") return send(res, 200, { open: 0 }), true;
+      return send(res, 200, what === "incidents" ? { incidents: [], next_cursor: "" } : { rules: [], channels: [], events: [], next_cursor: "" }), true;
     }
     return problem(res, 404, "not_found"), true;
   }
   if (queryDown.has(slug) && req.method === "GET") return problem(res, 503, "unavailable"), true;
 
-  if (what === "incidents") {
+  if (what === "incidents" || what === "incidents/open-count" || incidentRefPath) {
     if (req.method !== "GET") return problem(res, 405, "method_not_allowed"), true;
-    const incidents = alertRules
-      .filter((r) => alertEvents.some((e) => e.rule_id === r.id))
-      .map((r) => {
-        const evs = alertEvents.filter((e) => e.rule_id === r.id);
-        const latest = evs[0];
-        return {
-          rule_id: r.id,
-          rule_name: r.name,
-          app_id: r.app_id,
-          environment: r.environment,
-          metric: r.metric,
-          condition: r.condition,
-          threshold: r.threshold,
-          status: latest.state === "triggered" ? "triggered" : "ok",
-          open: latest.state === "triggered",
-          events: evs.length,
-          first_started_at: evs[evs.length - 1].started_at,
-          latest: eventOut(latest),
-        };
-      })
-      .sort((a, b) => Number(b.open) - Number(a.open) || b.latest.started_at.localeCompare(a.latest.started_at));
-    return send(res, 200, { range: url.searchParams.get("range") ?? "7d", incidents }), true;
+    // Every Alert opened its own Incident, as the engine does (ticket 03): ref = the Alert's number.
+    const incidents = alertEvents.filter((e) => alertRules.some((r) => r.id === e.rule_id)).map(incidentOut);
+    if (what === "incidents/open-count") return send(res, 200, { open: incidents.filter((i) => i.state !== "resolved").length }), true;
+    if (incidentRefPath) {
+      const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
+      return found ? send(res, 200, incidentDetailOut(found)) : problem(res, 404, "not_found"), true;
+    }
+    const states = url.searchParams.getAll("state");
+    const env = url.searchParams.get("environment");
+    const app = url.searchParams.get("app");
+    const listed = incidents
+      .filter((i) => (!states.length || states.includes(i.state)) && (!env || i.environment === env) && (!app || i.apps.some((a) => a.id === app)))
+      .sort((a, b) => Number(a.state === "resolved") - Number(b.state === "resolved") || b.started_at.localeCompare(a.started_at));
+    return send(res, 200, { incidents: listed, next_cursor: "" }), true;
   }
 
   if (kind === "events") {
