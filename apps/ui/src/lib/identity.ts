@@ -759,17 +759,6 @@ export interface InviteResult {
   invitation?: Invitation;
 }
 
-/** `GET /users/me/joinable-orgs` item (#283): an organization the user may join by verified email domain. */
-export interface JoinableOrg {
-  id: string;
-  slug: string;
-  name: string;
-  member_count: number;
-  project_count: number;
-  /** Initials of up to three members, owners first. */
-  member_initials: string[];
-}
-
 /** `GET /users/me/invitations` item: a pending invitation to the signed-in user's verified address. */
 export interface MyInvitation {
   id: string;

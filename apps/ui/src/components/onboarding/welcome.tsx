@@ -154,20 +154,24 @@ export function Welcome({
     });
 
   const one = offers.length === 1 ? offers[0] : undefined;
-  const title = creating
-    ? "Name your organization"
-    : invited
-      ? one
-        ? `Join ${one.name}`
-        : "Join your team"
-      : "Choose an organization";
-  const lead = creating
-    ? "It’s where your projects and your team live. You can invite people next."
-    : invited
-      ? one
-        ? "Join to see the same requests, traces and errors as your team."
-        : "You’ve been invited to these organizations. Pick one to start with."
-      : "Pick the organization to continue with, or start your own.";
+  const title = settled
+    ? `Welcome to ${cards[0].name}`
+    : creating
+      ? "Name your organization"
+      : invited
+        ? one
+          ? `Join ${one.name}`
+          : "Join your team"
+        : "Choose an organization";
+  const lead = settled
+    ? "You’re in. Your team’s requests, traces and errors are waiting."
+    : creating
+      ? "It’s where your projects and your team live. You can invite people next."
+      : invited
+        ? one
+          ? "Join to see the same requests, traces and errors as your team."
+          : "You’ve been invited to these organizations. Pick one to start with."
+        : "Pick the organization to continue with, or start your own.";
   const label = creating ? "Create organization" : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
 
   return (
