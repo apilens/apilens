@@ -23,16 +23,17 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/incidents"
 )
 
 // Active HTTP health checks: a project defines URLs of its apps'
 // environments (health_checks) and the alerts.health_checks job sends GET
 // to each enabled one every HealthCheckInterval, with a HealthCheckTimeout
 // timeout and one retry. A check whose retry fails too is down: it opens a
-// health_check alert event carrying the failed request (status, latency,
+// health_check Alert, and an Incident, carrying the failed request (status, latency,
 // error class and the start of the response body, masked by the project's
-// privacy policy), which notifies every channel of the project like an
-// uptime event. The first probe that passes resolves it.
+// privacy policy), which notifies every channel of the project. The first
+// probe that passes resolves it.
 //
 // The probes run from the APILens server, so they are guarded against
 // server-side request forgery: only http and https URLs without
@@ -321,6 +322,9 @@ type HealthCheckTransition struct {
 	Action   Action
 	// Event is the event the probe opened or resolved; nil for ActionNone.
 	Event *db.AlertEvent
+	// Incident is the Incident the probe opened or resolved, which is
+	// notified; nil when it did neither.
+	Incident *IncidentChange
 	// Skipped is true when nothing was written: the check was deleted,
 	// disabled or changed since it was listed, or already has a probe at
 	// or after this one (a retried or overlapping run).
@@ -330,6 +334,8 @@ type HealthCheckTransition struct {
 // HealthCheckTxStore is the control-plane subset recording a probe uses
 // inside its transaction; *db.Queries satisfies it.
 type HealthCheckTxStore interface {
+	incidents.Store
+	ListAppNames(ctx context.Context, arg db.ListAppNamesParams) ([]db.ListAppNamesRow, error)
 	LockHealthCheck(ctx context.Context, id uuid.UUID) (db.HealthCheck, error)
 	RecordHealthCheckResult(ctx context.Context, arg db.RecordHealthCheckResultParams) error
 	GetOpenHealthCheckEvent(ctx context.Context, healthCheckID uuid.UUID) (db.AlertEvent, error)
@@ -377,6 +383,10 @@ func recordHealthCheck(ctx context.Context, s HealthCheckTxStore, target HealthC
 			if err != nil {
 				return HealthCheckTransition{}, fmt.Errorf("alerts: open health check event: %w", err)
 			}
+			if err := openHealthCheckIncident(ctx, s, h, &ev); err != nil {
+				return HealthCheckTransition{}, err
+			}
+			t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyOpened, At: now}
 		case err != nil:
 			return HealthCheckTransition{}, fmt.Errorf("alerts: open health check event: %w", err)
 		}
@@ -394,6 +404,13 @@ func recordHealthCheck(ctx context.Context, s HealthCheckTxStore, target HealthC
 			if err != nil {
 				return HealthCheckTransition{}, fmt.Errorf("alerts: resolve health check event: %w", err)
 			}
+			resolved, err := incidents.AlertResolved(ctx, s, ev, incidents.ActorHealthCheck)
+			if err != nil {
+				return HealthCheckTransition{}, fmt.Errorf("alerts: resolve incident: %w", err)
+			}
+			if resolved {
+				t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyResolved, At: now}
+			}
 			t.Event = &ev
 		}
 	}
@@ -403,6 +420,25 @@ func recordHealthCheck(ctx context.Context, s HealthCheckTxStore, target HealthC
 		return HealthCheckTransition{}, fmt.Errorf("alerts: record health check: %w", err)
 	}
 	return t, nil
+}
+
+// openHealthCheckIncident opens the Incident of a check's newly opened event,
+// titled after the check, and points the event at it.
+func openHealthCheckIncident(ctx context.Context, s HealthCheckTxStore, h db.HealthCheck, ev *db.AlertEvent) error {
+	apps, err := s.ListAppNames(ctx, db.ListAppNamesParams{ProjectID: h.ProjectID, Ids: []uuid.UUID{h.AppID}})
+	if err != nil || len(apps) != 1 {
+		return fmt.Errorf("alerts: health check app: %w", errors.Join(err, pgx.ErrNoRows))
+	}
+	name := incidents.HealthCheckSourceName(h.Url)
+	inc, err := incidents.Open(ctx, s, incidents.Alert{
+		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceHealthCheck, ID: h.ID, Name: name},
+		ProjectID: h.ProjectID, AppID: h.AppID, AppName: apps[0].Name, Environment: h.Environment, StartedAt: ev.StartedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("alerts: open incident: %w", err)
+	}
+	ev.IncidentID, ev.SourceName = &inc.ID, name
+	return nil
 }
 
 // HealthCheckStore is the control-plane subset the checker reads outside a
@@ -496,17 +532,10 @@ func (c *HealthChecker) Record(ctx context.Context, target HealthCheckTarget, re
 	err := pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
 		var err error
 		t, err = recordHealthCheck(ctx, db.New(tx), target, result)
-		if err != nil || t.Event == nil || c.jobs == nil {
+		if err != nil || t.Incident == nil || c.jobs == nil {
 			return err
 		}
-		kind := NotifyTriggered
-		if t.Action == ActionResolve {
-			kind = NotifyResolved
-		}
-		if _, err := c.jobs.InsertTx(ctx, tx, NotifyArgs{EventID: t.Event.ID, Notification: kind}, nil); err != nil {
-			return fmt.Errorf("alerts: enqueue notification: %w", err)
-		}
-		return nil
+		return notifyIncident(ctx, db.New(tx), c.jobs, tx, *t.Incident)
 	})
 	switch {
 	case err != nil:

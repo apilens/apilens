@@ -2,9 +2,8 @@ package alerts
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/email"
 )
 
 func TestIsDown(t *testing.T) {
@@ -64,9 +62,23 @@ func TestUptimeStep(t *testing.T) {
 
 // fakeUptimeTx is an in-memory UptimeTxStore.
 type fakeUptimeTx struct {
+	fakeIncidents
 	monitor *db.UptimeMonitor
 	events  []db.AlertEvent
 	failAt  string
+}
+
+func (f *fakeUptimeTx) SetAlertEventIncident(_ context.Context, a db.SetAlertEventIncidentParams) error {
+	for i, e := range f.events {
+		if e.ID == a.ID {
+			f.events[i].IncidentID, f.events[i].SourceName = a.IncidentID, a.SourceName
+		}
+	}
+	return nil
+}
+
+func (f *fakeUptimeTx) CountTriggeredIncidentAlerts(_ context.Context, id *uuid.UUID) (int64, error) {
+	return countTriggered(f.events, id), nil
 }
 
 func (f *fakeUptimeTx) EnsureUptimeMonitor(_ context.Context, a db.EnsureUptimeMonitorParams) (db.UptimeMonitor, error) {
@@ -159,6 +171,37 @@ func TestRecordUptime(t *testing.T) {
 		}
 	})
 
+	t.Run("down opens an Incident, up resolves it", func(t *testing.T) {
+		f := &fakeUptimeTx{}
+		if _, err := recordUptime(ctx, f, target(at(0)), at(1)); err != nil {
+			t.Fatal(err)
+		}
+		down, err := recordUptime(ctx, f, target(at(0)), at(5))
+		if err != nil || down.Incident == nil || down.Incident.Kind != NotifyOpened || !down.Incident.At.Equal(at(5)) {
+			t.Fatalf("down: %+v, %v", down, err)
+		}
+		if len(f.incidents) != 1 || f.incidents[0].Title != "No heartbeats on Storefront · production" ||
+			f.events[0].IncidentID == nil || *f.events[0].IncidentID != f.incidents[0].ID || f.events[0].SourceName != "No heartbeats" {
+			t.Fatalf("incidents %+v, event %+v", f.incidents, f.events[0])
+		}
+		if got := f.timelineKinds(); !slices.Equal(got, []string{"opened/uptime", "alert_joined/uptime"}) {
+			t.Errorf("timeline = %v", got)
+		}
+		if tr, err := recordUptime(ctx, f, target(at(0)), at(6)); err != nil || tr.Incident != nil {
+			t.Errorf("still down: %+v, %v", tr, err)
+		}
+		up, err := recordUptime(ctx, f, target(at(20)), at(21))
+		if err != nil || up.Incident == nil || up.Incident.Kind != NotifyResolved || up.Incident.ID != f.incidents[0].ID {
+			t.Fatalf("up: %+v, %v", up, err)
+		}
+		if f.incidents[0].State != "resolved" {
+			t.Errorf("incident = %+v", f.incidents[0])
+		}
+		if got := f.timelineKinds(); !slices.Equal(got[2:], []string{"alert_resolved/uptime", "resolved/system"}) {
+			t.Errorf("timeline = %v", got)
+		}
+	})
+
 	t.Run("retried check changes nothing", func(t *testing.T) {
 		f := &fakeUptimeTx{}
 		if _, err := recordUptime(ctx, f, target(at(0)), at(1)); err != nil {
@@ -204,154 +247,4 @@ func TestRecordUptime(t *testing.T) {
 			t.Error("no error")
 		}
 	})
-}
-
-// uptimeRow is the GetUptimeEventNotification row of the sample uptime
-// event, open or resolved.
-func uptimeRow(kind NotificationKind, channels ...uuid.UUID) db.GetUptimeEventNotificationRow {
-	row := db.GetUptimeEventNotificationRow{
-		ID: testEventID, State: "triggered", Value: 212, StartedAt: testStart,
-		Environment: "production", ProjectID: testProjectID, AppID: testAppID, AppName: "storefront",
-		ProjectSlug: "shop", ChannelIds: channels,
-	}
-	if kind == NotifyResolved {
-		row.State = "resolved"
-		end := testEnd
-		row.EndedAt = &end
-	}
-	return row
-}
-
-func TestUptimeNotificationText(t *testing.T) {
-	n := UptimeNotificationFromRow(NotifyTriggered, uptimeRow(NotifyTriggered), testUIURL)
-	if got, want := n.Title(), "Down: storefront (production)"; got != want {
-		t.Errorf("title = %q, want %q", got, want)
-	}
-	if got, want := n.Summary(), "storefront (production) has sent no heartbeat for over 3 minutes."; got != want {
-		t.Errorf("summary = %q, want %q", got, want)
-	}
-	if n.URL != "https://app.example.com/shop/incidents?event="+testEventID.String() {
-		t.Errorf("URL = %s", n.URL)
-	}
-	r := UptimeNotificationFromRow(NotifyResolved, uptimeRow(NotifyResolved), testUIURL)
-	if r.Title() != "Up again: storefront (production)" || r.Summary() != "storefront (production) is sending heartbeats again." {
-		t.Errorf("resolved = %q / %q", r.Title(), r.Summary())
-	}
-	if r.WebhookEventType() != "uptime.up" || n.WebhookEventType() != "uptime.down" {
-		t.Errorf("webhook types = %s, %s", n.WebhookEventType(), r.WebhookEventType())
-	}
-	// No rule fields leak into an uptime notification.
-	for _, nn := range []Notification{n, r} {
-		for _, f := range nn.facts() {
-			if f.title == "Metric" || f.title == "Threshold" || f.title == "Window" {
-				t.Errorf("uptime fact %q", f.title)
-			}
-		}
-	}
-	b, err := n.WebhookPayload()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(b, &body); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := body["rule"]; ok {
-		t.Errorf("uptime webhook has a rule: %s", b)
-	}
-	if ev := body["event"].(map[string]any); ev["kind"] != "uptime" {
-		t.Errorf("event = %v", ev)
-	}
-}
-
-// TestUptimeChannelContracts records every channel's uptime payloads in
-// testdata/notify, as TestChannelContracts does for a rule's events.
-func TestUptimeChannelContracts(t *testing.T) {
-	for _, typ := range []ChannelType{ChannelSlack, ChannelTeams, ChannelWebhook} {
-		for _, kind := range []NotificationKind{NotifyTriggered, NotifyResolved} {
-			t.Run(string(typ)+"_"+string(kind), func(t *testing.T) {
-				srv := newRecorder(t)
-				h := newHarness(t, srv.Client())
-				config := `{"webhook_url":"` + srv.URL + `/services/T000/B000/XXXX"}`
-				if typ == ChannelWebhook {
-					config = `{"url":"` + srv.URL + `/hooks/apilens","secret":"whsec_0123456789abcdef"}`
-				}
-				ch := h.addChannel(t, typ, config)
-				h.store.uptime[testEventID] = uptimeRow(kind, ch)
-				if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: kind}, 1); err != nil {
-					t.Fatal(err)
-				}
-				reqs := srv.requests()
-				if len(reqs) != 1 {
-					t.Fatalf("requests = %d, want 1", len(reqs))
-				}
-				checkGolden(t, "uptime_"+string(typ)+"_"+string(kind)+".json", reqs[0])
-			})
-		}
-	}
-}
-
-func TestUptimeEmailContract(t *testing.T) {
-	renderer, err := email.DefaultRenderer(email.WithPublicUIURL(testUIURL))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, kind := range []NotificationKind{NotifyTriggered, NotifyResolved} {
-		t.Run(string(kind), func(t *testing.T) {
-			h := newHarness(t, nil)
-			ch := h.addChannel(t, ChannelEmail, `{"addresses":["oncall@example.com"]}`)
-			h.store.uptime[testEventID] = uptimeRow(kind, ch)
-			if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: kind}, 1); err != nil {
-				t.Fatal(err)
-			}
-			jobs := h.jobs.inserted()
-			if len(jobs) != 1 {
-				t.Fatalf("jobs = %d, want 1", len(jobs))
-			}
-			a := jobs[0].(email.SendArgs)
-			b, _ := json.Marshal(a)
-			var stored email.SendArgs
-			if err := json.Unmarshal(b, &stored); err != nil {
-				t.Fatal(err)
-			}
-			msg, err := renderer.Render(stored.Template, stored.To, stored.Data)
-			if err != nil {
-				t.Fatalf("render %s: %v", stored.Template, err)
-			}
-			if !strings.Contains(msg.Text, "storefront (production)") {
-				t.Errorf("email:\n%s", msg.Text)
-			}
-			checkGolden(t, "uptime_email_"+string(kind)+".json", jobs)
-		})
-	}
-}
-
-// TestUptimeMuteSuppressesNotifications: a muted environment's events fan
-// out to no channel, and a delivery already queued when it was muted sends
-// nothing.
-func TestUptimeMuteSuppressesNotifications(t *testing.T) {
-	h := newHarness(t, nil)
-	mail := h.addChannel(t, ChannelEmail, `{"addresses":["oncall@example.com"]}`)
-	slack := h.addChannel(t, ChannelSlack, `{"webhook_url":"https://hooks.slack.com/services/T/B/X"}`)
-	row := uptimeRow(NotifyTriggered, mail, slack)
-	h.store.uptime[testEventID] = row
-	ctx := context.Background()
-	n, err := h.n.FanOut(ctx, NotifyArgs{EventID: testEventID, Notification: NotifyTriggered})
-	if err != nil || n != 2 {
-		t.Fatalf("unmuted FanOut = %d, %v; want 2", n, err)
-	}
-
-	row.Muted = true
-	h.store.uptime[testEventID] = row
-	h.jobs = &fakeJobs{}
-	h.n.jobs = h.jobs
-	if n, err := h.n.FanOut(ctx, NotifyArgs{EventID: testEventID, Notification: NotifyTriggered}); err != nil || n != 0 {
-		t.Errorf("muted FanOut = %d, %v; want 0", n, err)
-	}
-	if sent, err := h.n.Deliver(ctx, DeliverArgs{EventID: testEventID, ChannelID: mail, Notification: NotifyTriggered}); sent || err != nil {
-		t.Errorf("muted Deliver = %v, %v", sent, err)
-	}
-	if got := len(h.jobs.inserted()); got != 0 {
-		t.Errorf("jobs = %d, want 0", got)
-	}
 }

@@ -32,11 +32,11 @@ import (
 //     channels enqueue one email.send job per address; Slack, Teams and
 //     webhook channels are posted over HTTP.
 //
-// Uptime events (kind uptime, see UptimeChecker) go through the same jobs.
-// They have no rule: they notify every channel of the project, and nothing
-// while their environment is muted. Health check events (kind
-// health_check, see HealthChecker) do the same, and notify nothing while
-// their check is disabled.
+// Uptime events (kind uptime, see UptimeChecker) and health check events
+// (kind health_check, see HealthChecker) are Alerts like a rule's: they open
+// Incidents, whose notifications go through the same jobs to every channel of
+// the project, and nothing while an uptime environment is muted or a health
+// check disabled.
 //
 // Job args carry ids only: channel configs (addresses, webhook URLs, signing
 // secrets) are opened in the worker and never stored in the job, logged or
@@ -111,8 +111,6 @@ type NotifyStore interface {
 	ListNotificationChannelsByIDs(ctx context.Context, arg db.ListNotificationChannelsByIDsParams) ([]db.NotificationChannel, error)
 	GetNotificationChannel(ctx context.Context, arg db.GetNotificationChannelParams) (db.NotificationChannel, error)
 	MarkAlertEventNotified(ctx context.Context, arg db.MarkAlertEventNotifiedParams) (int64, error)
-	GetUptimeEventNotification(ctx context.Context, id uuid.UUID) (db.GetUptimeEventNotificationRow, error)
-	GetHealthCheckEventNotification(ctx context.Context, id uuid.UUID) (db.GetHealthCheckEventNotificationRow, error)
 }
 
 // eventTarget is what the notification jobs need of an event of either
@@ -130,38 +128,15 @@ type eventTarget struct {
 	note  func(kind NotificationKind, uiURL string) Notification
 }
 
-// target reads what the notification is about: an Incident (unless the
-// notification is a "triggered" one), else an uptime event, else a health
-// check event. It returns pgx.ErrNoRows when it, or its check, is gone.
+// target reads what the notification is about: an Incident. It returns
+// pgx.ErrNoRows when the Incident is gone, and for a "triggered"
+// notification, which only an uptime or health check event used to send
+// (their jobs still queued at upgrade send nothing).
 func (n *Notifier) target(ctx context.Context, id uuid.UUID, kind NotificationKind, at time.Time) (eventTarget, error) {
-	if kind != NotifyTriggered {
-		t, err := n.incidentTarget(ctx, id, at)
-		if !errors.Is(err, pgx.ErrNoRows) || kind.IsIncident() {
-			return t, err
-		}
+	if !kind.IsIncident() && kind != NotifyResolved {
+		return eventTarget{}, pgx.ErrNoRows
 	}
-	up, err := n.store.GetUptimeEventNotification(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		hc, err := n.store.GetHealthCheckEventNotification(ctx, id)
-		if err != nil {
-			return eventTarget{}, err
-		}
-		return eventTarget{
-			projectID: hc.ProjectID, channelIDs: hc.ChannelIds, notifiedAt: hc.NotifiedAt, muted: !hc.Enabled,
-			note: func(kind NotificationKind, uiURL string) Notification {
-				return HealthCheckNotificationFromRow(kind, hc, uiURL)
-			},
-		}, nil
-	}
-	if err != nil {
-		return eventTarget{}, err
-	}
-	return eventTarget{
-		projectID: up.ProjectID, channelIDs: up.ChannelIds, notifiedAt: up.NotifiedAt, muted: up.Muted,
-		note: func(kind NotificationKind, uiURL string) Notification {
-			return UptimeNotificationFromRow(kind, up, uiURL)
-		},
-	}, nil
+	return n.incidentTarget(ctx, id, at)
 }
 
 // incidentTarget reads the Incident id and the apps and Alerts a notification

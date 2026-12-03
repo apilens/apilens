@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -34,9 +35,39 @@ const (
 // SourceKind is what raised an Alert.
 type SourceKind string
 
-// The Alert sources. Detectors, health checks and uptime monitors arrive
-// with their tickets.
-const SourceRule SourceKind = "rule"
+// The Alert sources: an alert rule, a health check, or the uptime monitor of
+// an app environment (whose id is the app's). Detectors arrive with their
+// ticket.
+const (
+	SourceRule        SourceKind = "rule"
+	SourceHealthCheck SourceKind = "health_check"
+	SourceUptime      SourceKind = "uptime"
+)
+
+// SourceOf is the source of an Alert event of the given alert_events.kind
+// ("threshold", "health_check" or "uptime") and its id: the rule, the
+// health check, or the app of the uptime monitor. The id is nil once a
+// rule is deleted.
+func SourceOf(kind string, ruleID, healthCheckID, monitorAppID *uuid.UUID) (SourceKind, *uuid.UUID) {
+	switch kind {
+	case "health_check":
+		return SourceHealthCheck, healthCheckID
+	case "uptime":
+		return SourceUptime, monitorAppID
+	}
+	return SourceRule, ruleID
+}
+
+// ActorFor is the Timeline actor of an Alert's source.
+func ActorFor(k SourceKind) ActorKind {
+	switch k {
+	case SourceHealthCheck:
+		return ActorHealthCheck
+	case SourceUptime:
+		return ActorUptime
+	}
+	return ActorRule
+}
 
 // TimelineKind is what happened to an Incident (incident_timeline.kind).
 type TimelineKind string
@@ -61,8 +92,10 @@ type ActorKind string
 
 // The actors the engine writes: the Alert's source, or the system.
 const (
-	ActorRule   ActorKind = "rule"
-	ActorSystem ActorKind = "system"
+	ActorRule        ActorKind = "rule"
+	ActorHealthCheck ActorKind = "health_check"
+	ActorUptime      ActorKind = "uptime"
+	ActorSystem      ActorKind = "system"
 )
 
 // Source is the Alert source that raised an Alert.
@@ -98,14 +131,28 @@ type Store interface {
 // Reference is the number shown to people: INC-<ref>.
 func Reference(ref int32) string { return fmt.Sprintf("INC-%d", ref) }
 
-// Title generates an Incident's title from the rule and its scope.
-func Title(rule, app, environment string) string {
-	t := []rune(strings.TrimSpace(rule) + " on " + app + " · " + environment)
+// Title generates an Incident's title from its source's name (a rule's
+// name, a health check's URL, "No heartbeats") and its scope.
+func Title(source, app, environment string) string {
+	t := []rune(strings.TrimSpace(source) + " on " + app + " · " + environment)
 	if len(t) > maxTitle {
 		t = t[:maxTitle]
 	}
 	return string(t)
 }
+
+// HealthCheckSourceName is a health check's name in Incidents: its URL
+// without scheme, query and fragment, so a token in the query never shows.
+func HealthCheckSourceName(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return rawURL
+	}
+	return u.Host + u.EscapedPath()
+}
+
+// UptimeSourceName is the name of an app environment's uptime monitor.
+const UptimeSourceName = "No heartbeats"
 
 // causeKey names what grouped an Incident until it has a Cause.
 func causeKey(a Alert) string {
@@ -152,7 +199,7 @@ func Open(ctx context.Context, s Store, a Alert) (db.Incident, error) {
 		payload []byte
 	}{{TimelineOpened, []byte(`{}`)}, {TimelineAlertJoined, payload}} {
 		if _, err := s.AddIncidentTimelineEntry(ctx, db.AddIncidentTimelineEntryParams{
-			IncidentID: inc.ID, At: a.StartedAt, Kind: string(e.kind), ActorKind: string(ActorRule),
+			IncidentID: inc.ID, At: a.StartedAt, Kind: string(e.kind), ActorKind: string(ActorFor(a.Source.Kind)),
 			ActorLabel: a.Source.Name, Payload: e.payload,
 		}); err != nil {
 			return db.Incident{}, fmt.Errorf("incidents: timeline: %w", err)
@@ -167,16 +214,17 @@ func Open(ctx context.Context, s Store, a Alert) (db.Incident, error) {
 // AlertResolved records that an Alert has resolved at its ended_at: an
 // "Alert resolved" entry, and once none of the Incident's Alerts is still
 // triggered, the Incident resolves with a "resolved" entry. actor is who
-// resolved it: the Alert's source (rule) or the system. An Alert without an
+// resolved it: the Alert's source (ActorFor its kind) or the system. An Alert without an
 // Incident is left alone. It reports whether the Incident resolved.
 func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor ActorKind) (bool, error) {
 	if alert.IncidentID == nil || alert.EndedAt == nil {
 		return false, nil
 	}
 	at := *alert.EndedAt
-	source := payloadSource{Kind: SourceRule, Name: alert.SourceName}
-	if alert.RuleID != nil {
-		source.ID = *alert.RuleID
+	kind, id := SourceOf(alert.Kind, alert.RuleID, alert.HealthCheckID, alert.MonitorAppID)
+	source := payloadSource{Kind: kind, Name: alert.SourceName}
+	if id != nil {
+		source.ID = *id
 	}
 	payload, err := json.Marshal(alertPayload{AlertID: alert.ID, Source: source})
 	if err != nil {

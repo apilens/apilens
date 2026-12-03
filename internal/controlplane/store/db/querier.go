@@ -176,11 +176,6 @@ type Querier interface {
 	// The settings row of one endpoint of an app; no row means the defaults.
 	GetEndpointSettings(ctx context.Context, arg GetEndpointSettingsParams) (EndpointSetting, error)
 	GetHealthCheck(ctx context.Context, arg GetHealthCheckParams) (HealthCheck, error)
-	// What a notification about a health check event says: the event (with the
-	// failed request's details), its check, app and project, and the channels
-	// it goes to, which are every notification channel of the project. Returns
-	// pgx.ErrNoRows when the event is not a health check event or was deleted.
-	GetHealthCheckEventNotification(ctx context.Context, id uuid.UUID) (GetHealthCheckEventNotificationRow, error)
 	// One Incident of a project by its number. Returns pgx.ErrNoRows when the
 	// project has none.
 	GetIncidentByRef(ctx context.Context, arg GetIncidentByRefParams) (Incident, error)
@@ -190,8 +185,9 @@ type Querier interface {
 	GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UUID) (bool, error)
 	// What a notification about an Incident says: the Incident, its project's
 	// slug, and the channels it goes to: the notification channels of the rules
-	// of its Alerts, which still exist. Returns pgx.ErrNoRows when the Incident
-	// is gone.
+	// of its Alerts, which still exist, plus every channel of the project when
+	// an Alert is a health check's or an uptime monitor's (they have no rule).
+	// Returns pgx.ErrNoRows when the Incident is gone.
 	GetIncidentNotification(ctx context.Context, id uuid.UUID) (GetIncidentNotificationRow, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
 	// As GetInvitationByTokenHash, by id.
@@ -259,11 +255,6 @@ type Querier interface {
 	// An active app of an active project, with the project slug that authorizing
 	// a settings change on it needs.
 	GetSettingsApp(ctx context.Context, id uuid.UUID) (GetSettingsAppRow, error)
-	// What a notification about an uptime event says: the event, its app,
-	// project and monitor (muted), and the channels it goes to, which are every
-	// notification channel of the project. Returns pgx.ErrNoRows when the event
-	// is not an uptime event or was deleted.
-	GetUptimeEventNotification(ctx context.Context, id uuid.UUID) (GetUptimeEventNotificationRow, error)
 	// An environment's monitor. Returns pgx.ErrNoRows before the job first
 	// sees the environment (and while it was never muted).
 	GetUptimeMonitor(ctx context.Context, arg GetUptimeMonitorParams) (UptimeMonitor, error)
@@ -315,8 +306,8 @@ type Querier interface {
 	// Every enabled check of an active app of an active project: what the job
 	// probes.
 	ListHealthChecksToRun(ctx context.Context) ([]ListHealthChecksToRunRow, error)
-	// An Incident's Alerts, oldest first, with the app of the rule that raised
-	// each (NULL once the rule is deleted).
+	// An Incident's Alerts, oldest first, with the app of the rule or health
+	// check that raised each (NULL once the rule is deleted).
 	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
 	// An Incident's Timeline, oldest first.
 	ListIncidentTimeline(ctx context.Context, incidentID uuid.UUID) ([]IncidentTimeline, error)

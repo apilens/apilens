@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,6 +36,9 @@ func TestHealthChecksPostgres(t *testing.T) {
 	pool := testutil.MigratedPostgres(t)
 	seed, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE environments SET is_production = true WHERE project_id = $1 AND name = 'production'`, seed.ProjectID); err != nil {
 		t.Fatal(err)
 	}
 	reg := jobs.NewRegistry()
@@ -84,13 +88,23 @@ func TestHealthChecksPostgres(t *testing.T) {
 		t.Fatalf("list = %+v, %v", listed, err)
 	}
 
-	notifyJobs := func(event uuid.UUID) int {
+	notifyJobs := func(id uuid.UUID, kind string) int {
 		t.Helper()
 		var n int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind = 'alerts.notify' AND args->>'event_id' = $1`, event.String()).Scan(&n); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind = 'alerts.notify' AND args->>'event_id' = $1 AND args->>'kind' = $2`, id.String(), kind).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
+	}
+	incidentState := func(id *uuid.UUID) (title, state string) {
+		t.Helper()
+		if id == nil {
+			t.Fatal("alert has no Incident")
+		}
+		if err := pool.QueryRow(ctx, `SELECT title, state FROM incidents WHERE id = $1`, *id).Scan(&title, &state); err != nil {
+			t.Fatal(err)
+		}
+		return title, state
 	}
 	events := func() []db.AlertEvent {
 		t.Helper()
@@ -169,31 +183,34 @@ func TestHealthChecksPostgres(t *testing.T) {
 		failure.BodySnippet != `{"status":"down","token":"[redacted]"}` {
 		t.Errorf("event = %+v, failure = %+v", ev, failure)
 	}
-	if n := notifyJobs(ev.ID); n != 1 {
-		t.Errorf("notify jobs = %d, want 1", n)
+	title, state := incidentState(ev.IncidentID)
+	wantTitle := strings.TrimPrefix(srv.URL, "http://") + "/healthz on Storefront · production"
+	if title != wantTitle || state != "open" || ev.SourceName != strings.TrimPrefix(srv.URL, "http://")+"/healthz" {
+		t.Errorf("incident = %q %q (source %q), want %q open", title, state, ev.SourceName, wantTitle)
+	}
+	if n := notifyJobs(*ev.IncidentID, "opened"); n != 1 {
+		t.Errorf("incident.opened notify jobs = %d, want 1", n)
+	}
+	if n := notifyJobs(ev.ID, "triggered"); n != 0 {
+		t.Errorf("health_check notify jobs = %d, want none", n)
 	}
 	got, err := q.GetHealthCheck(ctx, db.GetHealthCheckParams{ProjectID: seed.ProjectID, ID: check.ID})
 	if err != nil || got.Status != "down" || !got.StatusSince.Equal(at(2)) || got.CheckedAt == nil || !got.CheckedAt.Equal(at(3)) {
 		t.Errorf("check = %+v, %v", got, err)
 	}
 
-	// The notifier sees the event: the project's channels and the details.
+	// The notifier sends the Incident to every channel of the project and
+	// records the delivery on its Timeline.
 	notifier := NewNotifier(pool, jc, NotifierOptions{PublicUIURL: "https://app.example.com", Sealer: sealer}, testutil.Logger(t), nil)
-	if n, err := notifier.FanOut(ctx, NotifyArgs{EventID: ev.ID, Notification: NotifyTriggered}); err != nil || n != 1 {
+	if n, err := notifier.FanOut(ctx, NotifyArgs{EventID: *ev.IncidentID, Notification: NotifyOpened, At: at(2)}); err != nil || n != 1 {
 		t.Errorf("FanOut = %d, %v; want 1", n, err)
 	}
-	if sent, err := notifier.Deliver(ctx, DeliverArgs{EventID: ev.ID, ChannelID: chID, Notification: NotifyTriggered}); err != nil || !sent {
+	if sent, err := notifier.Deliver(ctx, DeliverArgs{EventID: *ev.IncidentID, ChannelID: chID, Notification: NotifyOpened, At: at(2)}); err != nil || !sent {
 		t.Fatalf("Deliver = %v, %v", sent, err)
 	}
-	row, err := q.GetHealthCheckEventNotification(ctx, ev.ID)
-	if err != nil || row.NotifiedAt == nil || row.AppName == "" || row.ProjectSlug != "shop" || len(row.ChannelIds) != 1 {
-		t.Errorf("notification row = %+v, %v", row, err)
-	}
-	if _, err := q.GetIncidentNotification(ctx, ev.ID); err == nil {
-		t.Error("health check event returned as an Incident")
-	}
-	if _, err := q.GetUptimeEventNotification(ctx, ev.ID); err == nil {
-		t.Error("health check event returned as an uptime event")
+	var alertKind string
+	if err := pool.QueryRow(ctx, `SELECT e.kind FROM alert_events e WHERE e.incident_id = $1`, *ev.IncidentID).Scan(&alertKind); err != nil || alertKind != "health_check" {
+		t.Errorf("alert kind = %q, %v", alertKind, err)
 	}
 
 	// Passing again resolves it.
@@ -205,8 +222,14 @@ func TestHealthChecksPostgres(t *testing.T) {
 	if len(evs) != 1 || evs[0].State != "resolved" || evs[0].EndedAt == nil || !evs[0].EndedAt.Equal(at(4)) {
 		t.Fatalf("after recovery = %+v", evs)
 	}
-	if n := notifyJobs(ev.ID); n != 2 {
-		t.Errorf("notify jobs = %d, want 2 (failing, passing)", n)
+	if _, state := incidentState(evs[0].IncidentID); state != "resolved" {
+		t.Errorf("incident after recovery = %q, want resolved", state)
+	}
+	if n := notifyJobs(*ev.IncidentID, "opened") + notifyJobs(*ev.IncidentID, "resolved"); n != 2 {
+		t.Errorf("incident notify jobs = %d, want 2 (opened, resolved)", n)
+	}
+	if n := notifyJobs(*ev.IncidentID, "resolved"); n != 1 {
+		t.Errorf("incident.resolved notify jobs = %d, want 1", n)
 	}
 
 	// A disabled check is not probed; an unchanged URL keeps the latest

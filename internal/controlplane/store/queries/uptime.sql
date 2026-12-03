@@ -58,16 +58,3 @@ RETURNING *;
 SELECT * FROM alert_events
 WHERE kind = 'uptime' AND monitor_app_id = @app_id::uuid AND monitor_environment = @environment::text AND state = 'triggered';
 
--- name: GetUptimeEventNotification :one
--- What a notification about an uptime event says: the event, its app,
--- project and monitor (muted), and the channels it goes to, which are every
--- notification channel of the project. Returns pgx.ErrNoRows when the event
--- is not an uptime event or was deleted.
-SELECT e.id, e.state, e.value, e.started_at, e.ended_at, e.notified_at,
-       m.environment, m.muted, a.project_id, a.id AS app_id, a.name AS app_name, p.slug AS project_slug,
-       ARRAY(SELECT c.id FROM notification_channels c WHERE c.project_id = a.project_id ORDER BY c.name)::uuid[] AS channel_ids
-FROM alert_events e
-JOIN uptime_monitors m ON m.app_id = e.monitor_app_id AND m.environment = e.monitor_environment
-JOIN apps a ON a.id = e.monitor_app_id
-JOIN projects p ON p.id = a.project_id
-WHERE e.id = @id AND e.kind = 'uptime';

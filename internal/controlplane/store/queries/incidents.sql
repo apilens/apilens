@@ -123,12 +123,13 @@ SELECT * FROM incidents
 WHERE project_id = @project_id AND ref = @ref;
 
 -- name: ListIncidentAlerts :many
--- An Incident's Alerts, oldest first, with the app of the rule that raised
--- each (NULL once the rule is deleted).
-SELECT e.id, e.rule_id, e.source_name, e.state, e.value, e.started_at, e.ended_at,
-       r.app_id AS rule_app_id
+-- An Incident's Alerts, oldest first, with the app of the rule or health
+-- check that raised each (NULL once the rule is deleted).
+SELECT e.id, e.kind, e.rule_id, e.health_check_id, e.monitor_app_id, e.source_name, e.state, e.value,
+       e.started_at, e.ended_at, r.app_id AS rule_app_id, h.app_id AS check_app_id
 FROM alert_events e
 LEFT JOIN alert_rules r ON r.id = e.rule_id
+LEFT JOIN health_checks h ON h.id = e.health_check_id
 WHERE e.incident_id = @incident_id
 ORDER BY e.started_at, e.id;
 
@@ -141,14 +142,20 @@ ORDER BY id;
 -- name: GetIncidentNotification :one
 -- What a notification about an Incident says: the Incident, its project's
 -- slug, and the channels it goes to: the notification channels of the rules
--- of its Alerts, which still exist. Returns pgx.ErrNoRows when the Incident
--- is gone.
+-- of its Alerts, which still exist, plus every channel of the project when
+-- an Alert is a health check's or an uptime monitor's (they have no rule).
+-- Returns pgx.ErrNoRows when the Incident is gone.
 SELECT i.id, i.project_id, i.ref, i.title, i.state, i.severity, i.environment, i.app_ids,
        i.started_at, i.resolved_at, i.updated_at, p.slug AS project_slug,
-       ARRAY(SELECT DISTINCT c FROM alert_events e
-             JOIN alert_rules r ON r.id = e.rule_id
-             CROSS JOIN LATERAL unnest(r.channel_ids) AS c
-             WHERE e.incident_id = i.id ORDER BY c)::uuid[] AS channel_ids
+       ARRAY(SELECT DISTINCT ch.c FROM (
+                 SELECT unnest(r.channel_ids) AS c FROM alert_events e
+                 JOIN alert_rules r ON r.id = e.rule_id
+                 WHERE e.incident_id = i.id
+                 UNION ALL
+                 SELECT n.id FROM notification_channels n
+                 WHERE n.project_id = i.project_id
+                   AND EXISTS (SELECT 1 FROM alert_events e WHERE e.incident_id = i.id AND e.kind <> 'threshold')
+             ) ch ORDER BY ch.c)::uuid[] AS channel_ids
 FROM incidents i
 JOIN projects p ON p.id = i.project_id
 WHERE i.id = @id;

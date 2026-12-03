@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,7 +19,7 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
-	"github.com/apilens/apilens/internal/email"
+	"github.com/apilens/apilens/internal/incidents"
 )
 
 func TestValidateHealthCheckURL(t *testing.T) {
@@ -258,9 +259,23 @@ func TestHealthCheckStep(t *testing.T) {
 
 // fakeHealthTx is an in-memory HealthCheckTxStore.
 type fakeHealthTx struct {
+	fakeIncidents
 	check  *db.HealthCheck
 	events []db.AlertEvent
 	failAt string
+}
+
+func (f *fakeHealthTx) SetAlertEventIncident(_ context.Context, a db.SetAlertEventIncidentParams) error {
+	for i, e := range f.events {
+		if e.ID == a.ID {
+			f.events[i].IncidentID, f.events[i].SourceName = a.IncidentID, a.SourceName
+		}
+	}
+	return nil
+}
+
+func (f *fakeHealthTx) CountTriggeredIncidentAlerts(_ context.Context, id *uuid.UUID) (int64, error) {
+	return countTriggered(f.events, id), nil
 }
 
 func (f *fakeHealthTx) LockHealthCheck(_ context.Context, id uuid.UUID) (db.HealthCheck, error) {
@@ -361,6 +376,37 @@ func TestRecordHealthCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("fail opens an Incident titled after the check; pass resolves it", func(t *testing.T) {
+		f := newCheck()
+		down, err := recordHealthCheck(ctx, f, tgt, fail(2))
+		if err != nil || down.Incident == nil || down.Incident.Kind != NotifyOpened || !down.Incident.At.Equal(at(2)) {
+			t.Fatalf("fail = %+v, %v", down, err)
+		}
+		if len(f.incidents) != 1 || f.incidents[0].Title != "api.example.com/healthz on Storefront · production" ||
+			f.events[0].IncidentID == nil || *f.events[0].IncidentID != f.incidents[0].ID {
+			t.Fatalf("incidents %+v, event %+v", f.incidents, f.events[0])
+		}
+		if got := f.timelineKinds(); !slices.Equal(got, []string{"opened/health_check", "alert_joined/health_check"}) {
+			t.Errorf("timeline = %v", got)
+		}
+		if tr, err := recordHealthCheck(ctx, f, tgt, fail(3)); err != nil || tr.Incident != nil {
+			t.Errorf("still failing: %+v, %v", tr, err)
+		}
+		up, err := recordHealthCheck(ctx, f, tgt, pass(4))
+		if err != nil || up.Incident == nil || up.Incident.Kind != NotifyResolved || up.Incident.ID != f.incidents[0].ID || f.incidents[0].State != "resolved" {
+			t.Fatalf("pass = %+v, %v", up, err)
+		}
+		if got := f.timelineKinds(); !slices.Equal(got[2:], []string{"alert_resolved/health_check", "resolved/system"}) {
+			t.Errorf("timeline = %v", got)
+		}
+	})
+
+	t.Run("a URL's query never reaches the Incident", func(t *testing.T) {
+		if got := incidents.HealthCheckSourceName("https://api.example.com/healthz?token=abc#x"); got != "api.example.com/healthz" {
+			t.Errorf("name = %q", got)
+		}
+	})
+
 	t.Run("replayed probe changes nothing", func(t *testing.T) {
 		f := newCheck()
 		if _, err := recordHealthCheck(ctx, f, tgt, fail(2)); err != nil {
@@ -416,160 +462,56 @@ func TestRecordHealthCheck(t *testing.T) {
 	})
 }
 
-// healthRow is the GetHealthCheckEventNotification row of the sample
-// health check event, open or resolved.
-func healthRow(kind NotificationKind, channels ...uuid.UUID) db.GetHealthCheckEventNotificationRow {
-	details, _ := json.Marshal(HealthCheckResult{
-		StatusCode: 503, ExpectedStatus: 200, LatencyMS: 41.2, Error: "unexpected status 503",
-		BodySnippet: `{"status":"degraded","password":"[redacted]"}`, BodyTruncated: true, Attempts: 2, CheckedAt: testStart,
-	})
-	row := db.GetHealthCheckEventNotificationRow{
-		ID: testEventID, State: "triggered", Value: 41.2, StartedAt: testStart, Details: details,
-		HealthCheckID: uuid.MustParse("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"),
-		Url:           "https://api.example.com/healthz?token=abc&deep=1", ExpectedStatus: 200, Enabled: true,
-		Environment: "production", ProjectID: testProjectID, AppID: testAppID, AppName: "storefront",
-		ProjectSlug: "shop", ChannelIds: channels,
-	}
-	if kind == NotifyResolved {
-		row.State = "resolved"
-		end := testEnd
-		row.EndedAt = &end
-	}
-	return row
+// fakeIncidents is the in-memory half of incidents.Store that health check
+// and uptime stores share; the other half reads their events.
+type fakeIncidents struct {
+	incidents []db.Incident
+	timeline  []db.AddIncidentTimelineEntryParams
 }
 
-func TestHealthCheckNotificationText(t *testing.T) {
-	n := HealthCheckNotificationFromRow(NotifyTriggered, healthRow(NotifyTriggered), testUIURL)
-	if n.URL != "https://app.example.com/shop/settings/health-checks" {
-		t.Errorf("URL = %s", n.URL)
-	}
-	if got, want := n.Title(), "Health check failing: storefront (production)"; got != want {
-		t.Errorf("title = %q, want %q", got, want)
-	}
-	want := "GET https://api.example.com/healthz?token=[redacted]&deep=1 on storefront (production) failed after 2 attempts: HTTP 503 (expected 200)."
-	if got := n.Summary(); got != want {
-		t.Errorf("summary = %q, want %q", got, want)
-	}
-	r := HealthCheckNotificationFromRow(NotifyResolved, healthRow(NotifyResolved), testUIURL)
-	if r.Title() != "Health check passing: storefront (production)" ||
-		r.Summary() != "GET https://api.example.com/healthz?token=[redacted]&deep=1 on storefront (production) answers 200 again." {
-		t.Errorf("resolved = %q / %q", r.Title(), r.Summary())
-	}
-	if n.WebhookEventType() != "health_check.failing" || r.WebhookEventType() != "health_check.passing" {
-		t.Errorf("webhook types = %s, %s", n.WebhookEventType(), r.WebhookEventType())
-	}
-	for _, nn := range []Notification{n, r} {
-		for _, f := range nn.facts() {
-			if f.title == "Metric" || f.title == "Threshold" || f.title == "Window" || strings.Contains(f.value, "abc") {
-				t.Errorf("fact %q = %q", f.title, f.value)
-			}
+func (f *fakeIncidents) ListAppNames(_ context.Context, a db.ListAppNamesParams) ([]db.ListAppNamesRow, error) {
+	return []db.ListAppNamesRow{{ID: a.Ids[0], Name: "Storefront"}}, nil
+}
+
+func (f *fakeIncidents) NextIncidentRef(context.Context, uuid.UUID) (int32, error) {
+	return int32(len(f.incidents) + 1), nil
+}
+
+func (f *fakeIncidents) CreateIncident(_ context.Context, a db.CreateIncidentParams) (db.Incident, error) {
+	inc := db.Incident{ID: a.ID, ProjectID: a.ProjectID, Ref: a.Ref, Title: a.Title, CauseKey: a.CauseKey, State: "open", StartedAt: a.StartedAt}
+	f.incidents = append(f.incidents, inc)
+	return inc, nil
+}
+
+func (f *fakeIncidents) ResolveIncident(_ context.Context, a db.ResolveIncidentParams) (db.Incident, error) {
+	for i, inc := range f.incidents {
+		if inc.ID == a.ID && inc.State != "resolved" {
+			f.incidents[i].State = "resolved"
+			return f.incidents[i], nil
 		}
 	}
-	b, err := n.WebhookPayload()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body struct {
-		Rule        any `json:"rule"`
-		Event       struct{ Kind string }
-		HealthCheck struct {
-			URL     string
-			Failure *HealthCheckResult
-		} `json:"health_check"`
-	}
-	if err := json.Unmarshal(b, &body); err != nil {
-		t.Fatal(err)
-	}
-	if body.Rule != nil || body.Event.Kind != "health_check" || body.HealthCheck.Failure == nil ||
-		body.HealthCheck.Failure.StatusCode != 503 || strings.Contains(body.HealthCheck.URL, "abc") {
-		t.Errorf("webhook = %s", b)
-	}
-	// Retries are reported as such, a single attempt too.
-	one := healthRow(NotifyTriggered)
-	one.Details, _ = json.Marshal(HealthCheckResult{Error: "address not allowed (not a public address)", Attempts: 1})
-	if s := HealthCheckNotificationFromRow(NotifyTriggered, one, testUIURL).Summary(); !strings.HasSuffix(s, "failed on 1 attempt: address not allowed (not a public address).") {
-		t.Errorf("one attempt: %q", s)
-	}
+	return db.Incident{}, pgx.ErrNoRows
 }
 
-// TestHealthCheckChannelContracts records every channel's health check
-// payloads in testdata/notify.
-func TestHealthCheckChannelContracts(t *testing.T) {
-	for _, typ := range []ChannelType{ChannelSlack, ChannelTeams, ChannelWebhook} {
-		for _, kind := range []NotificationKind{NotifyTriggered, NotifyResolved} {
-			t.Run(string(typ)+"_"+string(kind), func(t *testing.T) {
-				srv := newRecorder(t)
-				h := newHarness(t, srv.Client())
-				config := `{"webhook_url":"` + srv.URL + `/services/T000/B000/XXXX"}`
-				if typ == ChannelWebhook {
-					config = `{"url":"` + srv.URL + `/hooks/apilens","secret":"whsec_0123456789abcdef"}`
-				}
-				ch := h.addChannel(t, typ, config)
-				h.store.health[testEventID] = healthRow(kind, ch)
-				if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: kind}, 1); err != nil {
-					t.Fatal(err)
-				}
-				reqs := srv.requests()
-				if len(reqs) != 1 {
-					t.Fatalf("requests = %d, want 1", len(reqs))
-				}
-				checkGolden(t, "health_check_"+string(typ)+"_"+string(kind)+".json", reqs[0])
-			})
+func (f *fakeIncidents) AddIncidentTimelineEntry(_ context.Context, a db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error) {
+	f.timeline = append(f.timeline, a)
+	return db.IncidentTimeline{}, nil
+}
+
+func (f *fakeIncidents) timelineKinds() []string {
+	var kinds []string
+	for _, e := range f.timeline {
+		kinds = append(kinds, e.Kind+"/"+e.ActorKind)
+	}
+	return kinds
+}
+
+func countTriggered(events []db.AlertEvent, incident *uuid.UUID) int64 {
+	var n int64
+	for _, e := range events {
+		if e.IncidentID != nil && *e.IncidentID == *incident && e.State == "triggered" {
+			n++
 		}
 	}
-}
-
-func TestHealthCheckEmailContract(t *testing.T) {
-	renderer, err := email.DefaultRenderer(email.WithPublicUIURL(testUIURL))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, kind := range []NotificationKind{NotifyTriggered, NotifyResolved} {
-		t.Run(string(kind), func(t *testing.T) {
-			h := newHarness(t, nil)
-			ch := h.addChannel(t, ChannelEmail, `{"addresses":["oncall@example.com"]}`)
-			h.store.health[testEventID] = healthRow(kind, ch)
-			if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: kind}, 1); err != nil {
-				t.Fatal(err)
-			}
-			jobs := h.jobs.inserted()
-			if len(jobs) != 1 {
-				t.Fatalf("jobs = %d, want 1", len(jobs))
-			}
-			b, _ := json.Marshal(jobs[0].(email.SendArgs))
-			var stored email.SendArgs
-			if err := json.Unmarshal(b, &stored); err != nil {
-				t.Fatal(err)
-			}
-			msg, err := renderer.Render(stored.Template, stored.To, stored.Data)
-			if err != nil {
-				t.Fatalf("render %s: %v", stored.Template, err)
-			}
-			if !strings.Contains(msg.Text, "GET api.example.com/healthz?token=[redacted]&deep=1") || strings.Contains(msg.Text, "abc") {
-				t.Errorf("email:\n%s", msg.Text)
-			}
-			if kind == NotifyTriggered && !strings.Contains(msg.Text, `"password":"[redacted]"`) {
-				t.Errorf("no response body in:\n%s", msg.Text)
-			}
-			checkGolden(t, "health_check_email_"+string(kind)+".json", jobs)
-		})
-	}
-}
-
-// TestHealthCheckDisabledSendsNothing: a disabled check's events fan out to
-// no channel.
-func TestHealthCheckDisabledSendsNothing(t *testing.T) {
-	h := newHarness(t, nil)
-	mail := h.addChannel(t, ChannelEmail, `{"addresses":["oncall@example.com"]}`)
-	row := healthRow(NotifyTriggered, mail)
-	h.store.health[testEventID] = row
-	ctx := context.Background()
-	if n, err := h.n.FanOut(ctx, NotifyArgs{EventID: testEventID, Notification: NotifyTriggered}); err != nil || n != 1 {
-		t.Fatalf("enabled FanOut = %d, %v; want 1", n, err)
-	}
-	row.Enabled = false
-	h.store.health[testEventID] = row
-	if n, err := h.n.FanOut(ctx, NotifyArgs{EventID: testEventID, Notification: NotifyTriggered}); err != nil || n != 0 {
-		t.Errorf("disabled FanOut = %d, %v; want 0", n, err)
-	}
+	return n
 }
