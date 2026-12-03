@@ -1786,8 +1786,21 @@ export interface TimelineEntry {
 export interface IncidentDetail extends IncidentSummary {
   /** The one project member the Incident is assigned to. */
   assignee: { user_id: string; name: string } | null;
+  /** How many times the Incident reopened. */
+  reopen_count: number;
+  /** The earlier Incident with the same cause that this one is a Recurrence of. */
+  recurrence_of: IncidentLink | null;
+  /** The later Incidents that are Recurrences of this one, oldest first. */
+  recurrences: IncidentLink[] | null;
   alerts: IncidentAlert[] | null;
   timeline: TimelineEntry[] | null;
+}
+
+/** Another Incident of the project, as a link. */
+export interface IncidentLink {
+  id: string;
+  ref: number;
+  reference: string;
 }
 
 /** Requests split by status class, as the consumers operations report them. */

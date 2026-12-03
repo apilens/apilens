@@ -127,6 +127,31 @@ export function IncidentView({
             {incident.resolved_at ? `${formatAgo(incident.resolved_at, now)}, after ${lasted}` : lasted}
           </dd>
         </div>
+        {incident.recurrence_of && (
+          <div>
+            <dt>Recurrence of</dt>
+            <dd>
+              <Link className="inc-link" href={incidentHref(project, incident.recurrence_of.ref)}>
+                {incident.recurrence_of.reference}
+              </Link>
+            </dd>
+          </div>
+        )}
+        {(incident.recurrences ?? []).length > 0 && (
+          <div>
+            <dt>Recurred as</dt>
+            <dd>
+              {(incident.recurrences ?? []).map((r, i) => (
+                <span key={r.id}>
+                  {i > 0 && ", "}
+                  <Link className="inc-link" href={incidentHref(project, r.ref)}>
+                    {r.reference}
+                  </Link>
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
       </dl>
 
       <h2>Alerts</h2>
