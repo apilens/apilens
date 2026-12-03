@@ -1723,30 +1723,55 @@ export interface AlertEvent {
   notified_at: string | null;
 }
 
-/** A rule's events in `GET /projects/{slug}/incidents`. */
-export interface Incident {
-  rule_id: string;
-  rule_name: string;
-  app_id: string;
+export type IncidentState = "open" | "acknowledged" | "resolved";
+export type IncidentSeverity = "critical" | "high" | "medium" | "low";
+
+/** An Incident in `GET /projects/{slug}/incidents`: what a person responds to, grouping Alerts. */
+export interface IncidentSummary {
+  id: string;
+  /** The number in the project: 42 for INC-42. */
+  ref: number;
+  reference: string;
+  title: string;
+  state: IncidentState;
+  severity: IncidentSeverity;
   environment: string;
-  metric: AlertMetric;
-  condition: AlertCondition;
-  threshold: number;
-  status: AlertStatus;
-  /** The latest event is still triggered. */
-  open: boolean;
-  /** Events started in the range, plus one still open from before it. */
-  events: number;
-  first_started_at: string;
-  latest: AlertEvent;
+  apps: { id: string; name: string }[] | null;
+  started_at: string;
+  resolved_at: string | null;
 }
 
-export type IncidentsRange = "24h" | "7d" | "30d";
+/** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
+export interface IncidentList {
+  incidents: IncidentSummary[] | null;
+  next_cursor: string;
+}
 
-/** `GET /projects/{slug}/incidents`: open ones first, then by latest event, newest first. */
-export interface Incidents {
-  range: IncidentsRange;
-  incidents: Incident[] | null;
+/** One source's breach inside an Incident. */
+export interface IncidentAlert {
+  id: string;
+  source: { kind: "rule"; /** Null once the rule is deleted. */ id: string | null; name: string };
+  scope: { app_id: string | null; environment: string };
+  state: "triggered" | "resolved";
+  value: number;
+  started_at: string;
+  ended_at: string | null;
+}
+
+export type TimelineKind = "opened" | "alert_joined" | "alert_resolved" | "resolved";
+
+export interface TimelineEntry {
+  id: number;
+  at: string;
+  kind: TimelineKind;
+  actor: { kind: "user" | "system" | "detector" | "rule" | "health_check" | "uptime"; user_id: string | null; label: string };
+  payload: Record<string, unknown>;
+}
+
+/** `GET /projects/{slug}/incidents/{ref}`: the Incident with its Alerts and Timeline, oldest first. */
+export interface IncidentDetail extends IncidentSummary {
+  alerts: IncidentAlert[] | null;
+  timeline: TimelineEntry[] | null;
 }
 
 /** Requests split by status class, as the consumers operations report them. */
@@ -3491,8 +3516,15 @@ export function createClient(config: ClientConfig) {
       request<{ sent: boolean }>("POST", `/projects/${seg(projectSlug)}/alerts/channels/${seg(id)}/test`, o),
     listAlertEvents: (projectSlug: string, q: { rule_id?: string; state?: "triggered" | "resolved"; limit?: number; cursor?: string }, o: Authed) =>
       request<{ events: AlertEvent[] | null; next_cursor: string }>("GET", `/projects/${seg(projectSlug)}/alerts/events`, { ...o, query: q }),
-    incidents: (projectSlug: string, q: { range?: IncidentsRange; limit?: number }, o: Authed) =>
-      request<Incidents>("GET", `/projects/${seg(projectSlug)}/incidents`, { ...o, query: q }),
+    listIncidents: (
+      projectSlug: string,
+      q: { state?: IncidentState[]; environment?: string; app?: string; from?: string; to?: string; limit?: number; cursor?: string },
+      o: Authed,
+    ) => request<IncidentList>("GET", `/projects/${seg(projectSlug)}/incidents`, { ...o, query: q }),
+    incidentOpenCount: (projectSlug: string, o: Authed) =>
+      request<{ open: number }>("GET", `/projects/${seg(projectSlug)}/incidents/open-count`, o),
+    getIncident: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}`, o),
     aiPresence: (projectSlug: string, o: Authed) => request<AiPresence>("GET", "/ai/presence", { ...o, query: { project: projectSlug } }),
     aiCalls: (
       projectSlug: string,

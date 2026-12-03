@@ -1,0 +1,161 @@
+import Link from "next/link";
+import { formatSpan, incidentHref, incidentsHref, ruleHref } from "@/lib/alerts";
+import { formatAgo } from "@/lib/first-data";
+import type { IncidentDetail, IncidentState, IncidentSummary } from "@/lib/identity";
+import { STATE_LABEL, actorText, incidentDuration, timelineText } from "@/lib/incidents";
+import { formatExact } from "@/lib/passkey-settings";
+import { PageHeader } from "../page-header";
+import { EmptyState, ErrorState } from "../states";
+import "../traffic/traffic.css";
+import "./incidents.css";
+
+/** The state as a small tag: Open, Acknowledged or Resolved. */
+function StateTag({ state }: { state: IncidentState }) {
+  return <span className={`inc-state inc-state--${state}`}>{STATE_LABEL[state]}</span>;
+}
+
+const appNames = (i: IncidentSummary) => (i.apps ?? []).map((a) => a.name).join(", ");
+const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * `/project/<project>/incidents`: the project's Incidents, unresolved first and then newest, each
+ * with its state, Severity, scope, when it started and how long it lasted or has lasted so far.
+ * `incidents` is null when the API could not answer. `now` is the load time, so relative times
+ * render the same on the server and in the browser.
+ */
+export function IncidentsView({ project, incidents, now, tz }: { project: string; incidents: IncidentSummary[] | null; now: number; tz: string }) {
+  return (
+    <div className="page inc">
+      <PageHeader title="Incidents" lead="What went wrong, and for how long: each Incident groups the alerts that tripped together." />
+      {incidents === null ? (
+        <ErrorState text="We couldn’t load incidents just now." href={incidentsHref(project)} />
+      ) : incidents.length === 0 ? (
+        <EmptyState>No incidents yet. One opens when an alert rule breaches its threshold.</EmptyState>
+      ) : (
+        <div className="tr-tablewrap">
+          <table className="tr-table" aria-label="Incidents">
+            <thead>
+              <tr>
+                <th scope="col">Incident</th>
+                <th scope="col">State</th>
+                <th scope="col">Severity</th>
+                <th scope="col">Scope</th>
+                <th scope="col">Started</th>
+                <th scope="col" className="tr-num">
+                  Duration
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {incidents.map((i) => (
+                <tr key={i.id} className="tr-row">
+                  <td data-label="Incident">
+                    <span className="inc-title">
+                      <span className="inc-ref">{i.reference}</span>
+                      <Link href={incidentHref(project, i.ref)}>{i.title}</Link>
+                    </span>
+                  </td>
+                  <td data-label="State">
+                    <StateTag state={i.state} />
+                  </td>
+                  <td data-label="Severity">{capitalised(i.severity)}</td>
+                  <td data-label="Scope">{[appNames(i), i.environment].filter(Boolean).join(" · ")}</td>
+                  <td data-label="Started" title={formatExact(i.started_at, tz)}>
+                    {formatAgo(i.started_at, now)}
+                  </td>
+                  <td className="tr-num" data-label="Duration">
+                    {formatSpan(incidentDuration(i, now))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * `/project/<project>/incidents/<ref>`: one Incident with its header, the Alerts that joined it
+ * (each linking to its rule while the rule exists) and its Timeline, oldest first.
+ */
+export function IncidentView({ project, incident, now, tz }: { project: string; incident: IncidentDetail; now: number; tz: string }) {
+  const lasted = formatSpan(incidentDuration(incident, now));
+  return (
+    <div className="page inc">
+      <PageHeader title={incident.title} lead={incident.reference} badge={<StateTag state={incident.state} />} />
+      <dl className="inc-meta">
+        <div>
+          <dt>Severity</dt>
+          <dd>{capitalised(incident.severity)}</dd>
+        </div>
+        <div>
+          <dt>Environment</dt>
+          <dd>{incident.environment}</dd>
+        </div>
+        <div>
+          <dt>Apps</dt>
+          <dd>{appNames(incident) || "None"}</dd>
+        </div>
+        <div>
+          <dt>Started</dt>
+          <dd title={formatExact(incident.started_at, tz)}>{formatAgo(incident.started_at, now)}</dd>
+        </div>
+        <div>
+          <dt>{incident.resolved_at ? "Resolved" : "Open for"}</dt>
+          <dd title={incident.resolved_at ? formatExact(incident.resolved_at, tz) : undefined}>
+            {incident.resolved_at ? `${formatAgo(incident.resolved_at, now)}, after ${lasted}` : lasted}
+          </dd>
+        </div>
+      </dl>
+
+      <h2>Alerts</h2>
+      <div className="tr-tablewrap">
+        <table className="tr-table" aria-label="Alerts">
+          <thead>
+            <tr>
+              <th scope="col">Source</th>
+              <th scope="col">State</th>
+              <th scope="col">Started</th>
+              <th scope="col">Ended</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(incident.alerts ?? []).map((a) => (
+              <tr key={a.id} className="tr-row">
+                <td data-label="Source">
+                  {a.source.id ? (
+                    <Link className="inc-link" href={ruleHref(project, a.source.id)}>
+                      {a.source.name}
+                    </Link>
+                  ) : (
+                    <span title="This rule was deleted">{a.source.name}</span>
+                  )}
+                </td>
+                <td data-label="State">{a.state === "triggered" ? "Triggered" : "Resolved"}</td>
+                <td data-label="Started" title={formatExact(a.started_at, tz)}>
+                  {formatAgo(a.started_at, now)}
+                </td>
+                <td data-label="Ended" title={a.ended_at ? formatExact(a.ended_at, tz) : undefined}>
+                  {a.ended_at ? formatAgo(a.ended_at, now) : "Still firing"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h2>Timeline</h2>
+      <ol className="inc-timeline" aria-label="Timeline">
+        {(incident.timeline ?? []).map((e) => (
+          <li key={e.id}>
+            <time dateTime={e.at}>{formatExact(e.at, tz)}</time>
+            <span>{timelineText(e)}</span>
+            <span className="inc-actor">{actorText(e)}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
