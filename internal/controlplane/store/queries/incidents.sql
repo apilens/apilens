@@ -59,6 +59,8 @@ WHERE i.project_id = @project_id
   AND (cardinality(@states::text[]) = 0 OR i.state = ANY(@states::text[]))
   AND (sqlc.narg(environment)::text IS NULL OR i.environment = sqlc.narg(environment)::text)
   AND (sqlc.narg(app_id)::uuid IS NULL OR sqlc.narg(app_id)::uuid = ANY(i.app_ids))
+  AND (sqlc.narg(rule_id)::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM alert_events e WHERE e.incident_id = i.id AND e.rule_id = sqlc.narg(rule_id)::uuid))
   AND (sqlc.narg(range_from)::timestamptz IS NULL OR i.resolved_at IS NULL
        OR i.resolved_at >= sqlc.narg(range_from)::timestamptz)
   AND (sqlc.narg(range_to)::timestamptz IS NULL OR i.started_at <= sqlc.narg(range_to)::timestamptz)

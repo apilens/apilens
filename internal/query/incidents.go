@@ -107,6 +107,7 @@ type listIncidentsInput struct {
 	State       []string  `query:"state,explode" enum:"open,acknowledged,resolved" maxItems:"3" doc:"Only Incidents in these states; omitted means every state."`
 	Environment string    `query:"environment" maxLength:"64" doc:"Only Incidents of this environment."`
 	App         string    `query:"app" format:"uuid" doc:"Only Incidents covering this app."`
+	Rule        string    `query:"rule" format:"uuid" doc:"Only Incidents one of this alert rule's Alerts joined."`
 	From        time.Time `query:"from" doc:"Incidents active at or after this time (RFC 3339): not resolved before it."`
 	To          time.Time `query:"to" doc:"Incidents active before this time (RFC 3339): started by it."`
 	Cursor      string    `query:"cursor" maxLength:"256" doc:"next_cursor of the previous page; omitted means the first page."`
@@ -219,6 +220,13 @@ func (s *Service) listIncidents(ctx context.Context, in *listIncidentsInput) (*i
 			return nil, huma.Error422UnprocessableEntity("app must be an app id")
 		}
 		arg.AppID = &app
+	}
+	if in.Rule != "" {
+		rule, err := uuid.Parse(in.Rule)
+		if err != nil {
+			return nil, huma.Error422UnprocessableEntity("rule must be a rule id")
+		}
+		arg.RuleID = &rule
 	}
 	if !in.From.IsZero() {
 		from := in.From.UTC()

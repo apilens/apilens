@@ -291,6 +291,7 @@ func TestAlertsAPI(t *testing.T) {
 		"channel_ids": []string{ops.ID, oncall.ID},
 	}
 	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/rules", member, newRule, nil), "member creates rule")
+	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/rules", viewer, newRule, nil), "viewer creates rule")
 	expect(http.StatusUnauthorized, do(http.MethodPost, base+"/alerts/rules", uuid.Nil, newRule, nil), "read key creates rule")
 	var slow rule
 	expect(http.StatusCreated, do(http.MethodPost, base+"/alerts/rules", admin, newRule, &slow), "admin creates rule")
@@ -331,6 +332,9 @@ func TestAlertsAPI(t *testing.T) {
 		"filters": map[string]any{"group": "  Acme Corp ", "endpoint": "POST /checkout"},
 	}
 	expect(http.StatusForbidden, do(http.MethodPut, base+"/alerts/rules/"+slow.ID, member, update, nil), "member replaces rule")
+	expect(http.StatusForbidden, do(http.MethodPut, base+"/alerts/rules/"+slow.ID, viewer, update, nil), "viewer replaces rule")
+	expect(http.StatusForbidden, do(http.MethodDelete, base+"/alerts/rules/"+slow.ID, viewer, nil, nil), "viewer deletes rule")
+	expect(http.StatusForbidden, do(http.MethodDelete, base+"/alerts/rules/"+slow.ID, member, nil, nil), "member deletes rule")
 	var updated rule
 	expect(http.StatusOK, do(http.MethodPut, base+"/alerts/rules/"+slow.ID, admin, update, &updated), "admin replaces rule")
 	if updated.EveryS != nil || updated.Cron == nil || updated.Enabled || len(updated.ChannelIDs) != 1 || updated.ChannelIDs[0] != oncall.ID ||

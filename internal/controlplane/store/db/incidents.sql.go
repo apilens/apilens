@@ -393,20 +393,22 @@ WHERE i.project_id = $1
   AND (cardinality($2::text[]) = 0 OR i.state = ANY($2::text[]))
   AND ($3::text IS NULL OR i.environment = $3::text)
   AND ($4::uuid IS NULL OR $4::uuid = ANY(i.app_ids))
-  AND ($5::timestamptz IS NULL OR i.resolved_at IS NULL
-       OR i.resolved_at >= $5::timestamptz)
-  AND ($6::timestamptz IS NULL OR i.started_at <= $6::timestamptz)
-  AND ($7::uuid IS NULL
-       OR (i.state = 'resolved') > $8::boolean
-       OR ((i.state = 'resolved') = $8::boolean
-           AND array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity) > $9::integer)
-       OR ((i.state = 'resolved') = $8::boolean
-           AND array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity) = $9::integer
-           AND (i.started_at, i.id) < ($10::timestamptz, $7::uuid)))
+  AND ($5::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM alert_events e WHERE e.incident_id = i.id AND e.rule_id = $5::uuid))
+  AND ($6::timestamptz IS NULL OR i.resolved_at IS NULL
+       OR i.resolved_at >= $6::timestamptz)
+  AND ($7::timestamptz IS NULL OR i.started_at <= $7::timestamptz)
+  AND ($8::uuid IS NULL
+       OR (i.state = 'resolved') > $9::boolean
+       OR ((i.state = 'resolved') = $9::boolean
+           AND array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity) > $10::integer)
+       OR ((i.state = 'resolved') = $9::boolean
+           AND array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity) = $10::integer
+           AND (i.started_at, i.id) < ($11::timestamptz, $8::uuid)))
 ORDER BY (i.state = 'resolved'),
          array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity),
          i.started_at DESC, i.id DESC
-LIMIT $11
+LIMIT $12
 `
 
 type ListIncidentsParams struct {
@@ -414,6 +416,7 @@ type ListIncidentsParams struct {
 	States         []string
 	Environment    *string
 	AppID          *uuid.UUID
+	RuleID         *uuid.UUID
 	RangeFrom      *time.Time
 	RangeTo        *time.Time
 	AfterID        *uuid.UUID
@@ -433,6 +436,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 		arg.States,
 		arg.Environment,
 		arg.AppID,
+		arg.RuleID,
 		arg.RangeFrom,
 		arg.RangeTo,
 		arg.AfterID,
