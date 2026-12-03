@@ -17,7 +17,15 @@ async function openIncidents(page: Page, open: number) {
   await page.route("**/api/projects/shop/incidents", (route) => route.fulfill({ json: { ok: true, open } }));
 }
 
+/** The sections the install releases (`sections.*`); an omitted one is off. */
+async function release(sections: Record<string, boolean>) {
+  await fetch(`${IDENTITY}/__fake/sections`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sections) });
+}
+
+test.afterEach(() => release({}));
+
 test("the rail splits its pages into sections", async ({ page }) => {
+  await release({ incidents: true });
   await openIncidents(page, 2);
   await signIn(page, "/project/shop/traffic");
   const pages = page.getByRole("complementary", { name: "Sidebar" }).getByRole("navigation", { name: "Pages" });
@@ -28,6 +36,7 @@ test("the rail splits its pages into sections", async ({ page }) => {
 
 test("on a phone the top bar shows the project, the page and the open incidents", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await release({ incidents: true });
   await openIncidents(page, 3);
   await signIn(page, "/project/shop/traffic");
   const bar = page.getByRole("banner", { name: "Top bar" });
@@ -48,10 +57,24 @@ test("on a phone the top bar shows the project, the page and the open incidents"
 
 test("no open incidents, no badge", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await release({ incidents: true });
   await openIncidents(page, 0);
   await signIn(page, "/project/shop/apps");
   await expect(page.locator(".tb .tb-crumb--view")).toHaveText("Apps");
   await expect(page.locator(".tb .tb-incidents")).toHaveCount(0);
+});
+
+test("while Incidents is coming soon, no badge and no open-incident count is asked", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/projects/shop/incidents", (route) => {
+    asked++;
+    return route.fulfill({ json: { ok: true, open: 4 } });
+  });
+  await signIn(page, "/project/shop/traffic");
+  const pages = page.getByRole("complementary", { name: "Sidebar" }).getByRole("navigation", { name: "Pages" });
+  await expect(pages.getByRole("link").first()).toHaveText("Incidents");
+  await expect(page.locator(".tb-incidents")).toHaveCount(0);
+  expect(asked).toBe(0);
 });
 
 test("Alert rules links to the alert channels", async ({ page }) => {

@@ -18,7 +18,11 @@
 //   POST /api/v1/auth/logout                       204
 //   GET  /api/v1/users/me/context                  one org (acme) with one project (shop); the
 //                                                  role and capabilities follow the fake user's role,
-//                                                  or the `capabilities` seeded for them
+//                                                  or the `capabilities` seeded for them; `sections`
+//                                                  as /__fake/sections set them (all off by default)
+//   POST /__fake/sections {incidents?, errors?, notification_channels?, detectors?}
+//                                                  test hook: the released sections every context
+//                                                  reports; an omitted one is off, so {} resets
 //   GET  /api/v1/users/me/sessions                 the signed-in user's sessions: this one + two seeded
 //   DELETE /api/v1/users/me/sessions/{id}          204 (also for an unknown id)
 //   POST /api/v1/users/me/sessions/revoke-others   {revoked}
@@ -740,6 +744,9 @@ const ingestedRows = new Map<
 >();
 /** Projects whose query reads answer 503, set by `/__fake/query-down` (#335). */
 const queryDown = new Set<string>();
+/** The released sections (`sections.*` on a real server), as `/__fake/sections` set them. */
+const SECTION_NAMES = ["incidents", "errors", "notification_channels", "detectors"] as const;
+let sections: Record<(typeof SECTION_NAMES)[number], boolean> = { incidents: false, errors: false, notification_channels: false, detectors: false };
 /** Projects whose `GET /requests/facets` alone answers 503, set by `/__fake/facets-down` (#1052). */
 const facetsDown = new Set<string>();
 /** Projects whose `GET /requests/timeline` alone answers 503, set by `/__fake/timeline-down` (#587). */
@@ -1970,6 +1977,7 @@ function context(id: string) {
       ...Object.fromEntries(joinedOrgs(id).flatMap((o) => o.projects.map((p) => [p.slug, capabilitiesFor("member")]))),
       ...Object.fromEntries(invitedOrgsOf(id).flatMap((o) => o.projects.map((p) => [p.slug, capabilitiesFor("member")]))),
     },
+    sections,
   };
 }
 
@@ -3987,6 +3995,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     // Test hook: replaces what `GET /deploys/changes` answers for `project`.
     const { project, deploys } = await readBody(req);
     deployChanges.set(String(project), Array.isArray(deploys) ? deploys : []);
+    return send(res, 204);
+  }
+  if (req.method === "POST" && path === "/__fake/sections") {
+    const body = await readBody(req);
+    sections = Object.fromEntries(SECTION_NAMES.map((name) => [name, body[name] === true])) as typeof sections;
     return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/query-down") {

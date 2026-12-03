@@ -606,6 +606,17 @@ export interface ContextOrg {
   projects: ContextProject[];
 }
 
+/**
+ * The console sections this install has released (`sections.*` in the server configuration),
+ * the same for every user. A section that is off shows "Coming soon".
+ */
+export interface Sections {
+  incidents: boolean;
+  errors: boolean;
+  notification_channels: boolean;
+  detectors: boolean;
+}
+
 /** `GET /users/me/context` (#286): everything the app shell needs in one call. */
 export interface UserContext {
   user: User;
@@ -614,6 +625,8 @@ export interface UserContext {
   onboarding: OnboardingState;
   /** Allowed actions keyed by project slug. */
   capabilities: Record<string, string[]>;
+  /** Absent from a server that predates the switches: then no section is released. */
+  sections?: Sections;
 }
 
 /** `GET /users/me/sessions` item (SessionInfo in the spec): one live sign-in of the user. */

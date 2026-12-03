@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { CapabilitiesProvider } from "@/lib/permissions";
 import { lastOrg } from "@/lib/landing";
-import { type ContextOrg, type UserContext, findOrg, findProject } from "@/lib/scope";
+import { type ContextOrg, type UserContext, findOrg, findProject, released } from "@/lib/scope";
 import { viewLabel } from "@/lib/nav-sections";
 import { resolveTimeZone } from "@/lib/time-zone";
 import { TimeZoneProvider } from "@/lib/time-zone-context";
@@ -75,8 +75,9 @@ export function AppShell({
   const [mode, setMode] = useRailMode();
   const [drawer, setDrawer] = useState(false);
   const [switcher, setSwitcher] = useState(false);
-  // Asked again on every page, as when each page had its own shell.
-  const openIncidents = useOpenIncidents(project?.slug, path || view);
+  // Asked again on every page, as when each page had its own shell; never while Incidents is
+  // "Coming soon", so the rail and the top bar show no badge then.
+  const openIncidents = useOpenIncidents(released(context, "incidents") ? project?.slug : undefined, path || view);
   const ai = useAiPresence(project?.slug);
   // Leaving a section with a menu for a page without one: the menu's width folds to 0 once (120ms).
   const [exit, setExit] = useState(() => (!menu && hadPanel() === true ? panelWidth() : 0));

@@ -15599,6 +15599,34 @@
         ],
         "type": "object"
       },
+      "Sections": {
+        "additionalProperties": false,
+        "properties": {
+          "detectors": {
+            "description": "Whether the Detector settings are released and built-in detectors run.",
+            "type": "boolean"
+          },
+          "errors": {
+            "description": "Whether the Errors page (issues) is released.",
+            "type": "boolean"
+          },
+          "incidents": {
+            "description": "Whether the Incidents pages and the open-incident badge are released.",
+            "type": "boolean"
+          },
+          "notification_channels": {
+            "description": "Whether the Notification channels settings are released.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "incidents",
+          "errors",
+          "notification_channels",
+          "detectors"
+        ],
+        "type": "object"
+      },
       "SessionInfo": {
         "additionalProperties": false,
         "properties": {
@@ -17295,6 +17323,10 @@
               "null"
             ]
           },
+          "sections": {
+            "$ref": "#/components/schemas/Sections",
+            "description": "The console sections this install has released; the same for every user."
+          },
           "user": {
             "$ref": "#/components/schemas/Me"
           }
@@ -17304,6 +17336,7 @@
           "orgs",
           "last_project_slug",
           "onboarding",
+          "sections",
           "capabilities"
         ],
         "type": "object"

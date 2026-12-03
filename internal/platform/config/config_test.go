@@ -553,6 +553,24 @@ func TestAuthzEnv(t *testing.T) {
 	}
 }
 
+func TestSections(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sections != (SectionsConfig{}) {
+		t.Errorf("sections = %+v, want every section off by default", cfg.Sections)
+	}
+	env := []string{kekEnv, "APILENS_SECTIONS__INCIDENTS=true", "APILENS_SECTIONS__NOTIFICATION_CHANNELS=true"}
+	if cfg, err = Load("", env, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := SectionsConfig{Incidents: true, NotificationChannels: true}
+	if cfg.Sections != want {
+		t.Errorf("sections = %+v, want %+v", cfg.Sections, want)
+	}
+}
+
 func TestAuthzValidation(t *testing.T) {
 	tests := []struct {
 		name    string

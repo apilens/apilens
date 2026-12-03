@@ -49,6 +49,9 @@ type Deps struct {
 	// AuditRetentionDays is audit.retention: how many days audit events are
 	// kept (0 forever), reported with every audit event listing.
 	AuditRetentionDays int
+	// Sections is sections.*: the console sections this install has
+	// released, reported with the user context.
+	Sections config.SectionsConfig
 
 	// Invitations may be nil when only the OpenAPI document is read.
 	Invitations InvitationService
@@ -76,7 +79,7 @@ func Register(api huma.API, d Deps) {
 	NewApps(d.Apps, d.AppRejections, guard, d.Logger).Register(api)
 	NewAccess(d.Access, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewAuditEvents(d.Audit, guard, d.Guard, d.Logger).WithRetention(d.AuditRetentionDays).Register(api)
-	NewContext(d.Context, d.Logger).Register(api)
+	NewContext(d.Context, d.Logger).WithSections(d.Sections).Register(api)
 	NewInvitations(d.Invitations, d.Logger).WithAuthorizer(guard).Register(api)
 	NewSSOConnections(d.SSO, d.Guard, d.Issuer, d.Logger).Register(api)
 }

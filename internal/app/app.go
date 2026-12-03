@@ -585,6 +585,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 
 		SensitiveActionMaxAge: a.cfg.Identity.SensitiveActionMaxAge,
 		AuditRetentionDays:    a.cfg.Audit.Retention,
+		Sections:              a.cfg.Sections,
 
 		// Invitation emails are enqueued here and sent by the role that
 		// runs the email worker (identity).
