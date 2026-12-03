@@ -16,6 +16,7 @@ import {
   issuesHref,
 } from "@/lib/issues";
 import { formatCount } from "@/lib/first-data";
+import { ExternalLinks } from "../external-links";
 import { PageHeader } from "../page-header";
 import { IssueActions } from "./issue-actions";
 import { EmptyState, ErrorState } from "../states";
@@ -196,6 +197,7 @@ export function IssueDetailView({ project, query: q, issue, now }: { project: st
           </tbody>
         </table>
       </section>
+      <ExternalLinks project={project} target={{ kind: "issue", id: issue.id }} links={issue.links} />
       <section aria-label="Sample events">
         <h2>Sample events</h2>
         {issue.samples.length === 0 ? <EmptyState>No events in this range.</EmptyState> : issue.samples.map((s) => <Sample key={`${s.timestamp}-${s.trace_id}-${s.message}`} sample={s} now={now} />)}

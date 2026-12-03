@@ -115,6 +115,15 @@ func (s *Service) actorOf(ctx context.Context, q *db.Queries) (incidents.Actor, 
 // answers the updated Incident.
 func (s *Service) respondToIncident(ctx context.Context, ref int32,
 	act func(q *db.Queries, inc db.Incident, by incidents.Actor) error) (*incidentOutput, error) {
+	return s.respondToIncidentTx(ctx, ref, func(_ pgx.Tx, q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		return act(q, inc, by)
+	})
+}
+
+// respondToIncidentTx is respondToIncident for an action that also needs the
+// transaction itself.
+func (s *Service) respondToIncidentTx(ctx context.Context, ref int32,
+	act func(tx pgx.Tx, q *db.Queries, inc db.Incident, by incidents.Actor) error) (*incidentOutput, error) {
 	q, project, err := s.alertScope(ctx)
 	if err != nil {
 		return nil, err
@@ -136,7 +145,7 @@ func (s *Service) respondToIncident(ctx context.Context, ref int32,
 	if err != nil {
 		return nil, internalError("get incident", err)
 	}
-	if err := act(tq, inc, by); err != nil {
+	if err := act(tx, tq, inc, by); err != nil {
 		switch {
 		case errors.Is(err, incidents.ErrState):
 			return nil, huma.Error409Conflict("the incident's state does not allow this")
@@ -154,7 +163,7 @@ func (s *Service) respondToIncident(ctx context.Context, ref int32,
 	if err != nil {
 		return nil, internalError("get incident", err)
 	}
-	return incidentDetail(ctx, q, project, inc)
+	return incidentDetail(ctx, q, s.alerts.pool, project, inc)
 }
 
 func (s *Service) acknowledgeIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
