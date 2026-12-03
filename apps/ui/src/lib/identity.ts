@@ -1818,9 +1818,26 @@ export type TimelineKind =
   | "assigned"
   | "commented"
   | "title_edited"
+  | "link_added"
+  | "link_removed"
   | "notification_sent"
   | "notification_failed"
   | "not_notified";
+
+/** A URL pasted onto an Incident or an Issue (ticket 24). The remote and sync fields stay null until automatic sync exists. */
+export interface ExternalLink {
+  id: string;
+  provider: "github" | "generic";
+  /** `owner/repo#number` for a GitHub link; empty for a generic one. */
+  external_id: string;
+  url: string;
+  title: string;
+  remote_state: string | null;
+  remote_state_reason: string | null;
+  sync_state: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+}
 
 export interface TimelineEntry {
   id: number;
@@ -1836,6 +1853,7 @@ export interface IncidentDetail extends IncidentSummary {
   assignee: { user_id: string; name: string } | null;
   alerts: IncidentAlert[] | null;
   timeline: TimelineEntry[] | null;
+  links: ExternalLink[] | null;
 }
 
 /** Requests split by status class, as the consumers operations report them. */
@@ -2257,6 +2275,7 @@ export interface IssueDetail extends IssueSummary {
   bucket_seconds: number;
   buckets: string[];
   samples: IssueSample[];
+  links: ExternalLink[] | null;
 }
 
 /** One SDK-reported group of `GET /consumer-groups`. */
@@ -3673,6 +3692,14 @@ export function createClient(config: ClientConfig) {
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/comments`, { ...o, body: { body } }),
     editIncidentTitle: (projectSlug: string, ref: number, title: string, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/title`, { ...o, body: { title } }),
+    addIncidentLink: (projectSlug: string, ref: number, link: { url: string; title: string }, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/links`, { ...o, body: link }),
+    removeIncidentLink: (projectSlug: string, ref: number, linkId: string, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("DELETE", `/projects/${seg(projectSlug)}/incidents/${ref}/links/${seg(linkId)}`, o),
+    addIssueLink: (projectSlug: string, issueId: string, link: { url: string; title: string }, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("POST", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/links`, { ...o, body: link }),
+    removeIssueLink: (projectSlug: string, issueId: string, linkId: string, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("DELETE", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/links/${seg(linkId)}`, o),
     incidentAssignees: (projectSlug: string, o: Authed) =>
       request<{ members: { user_id: string; name: string }[] | null }>("GET", `/projects/${seg(projectSlug)}/incidents/assignees`, o),
     aiPresence: (projectSlug: string, o: Authed) => request<AiPresence>("GET", "/ai/presence", { ...o, query: { project: projectSlug } }),
