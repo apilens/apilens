@@ -33,6 +33,7 @@ const (
 	IncidentsPath          = server.APIPrefix + "/projects/{" + authz.ParamProject + "}/incidents"
 	IncidentsOpenCountPath = IncidentsPath + "/open-count"
 	IncidentPath           = IncidentsPath + "/{ref}"
+	IncidentImpactPath     = IncidentPath + "/impact"
 )
 
 // IncidentApp is an app an Incident covers.
@@ -53,6 +54,15 @@ type IncidentSummary struct {
 	Apps        []IncidentApp `json:"apps"`
 	StartedAt   time.Time     `json:"started_at"`
 	ResolvedAt  *time.Time    `json:"resolved_at" required:"true" nullable:"true"`
+	Impact      *ImpactSummary `json:"impact" required:"true" doc:"The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."`
+}
+
+// ImpactSummary is what an Incident caches of its Impact.
+type ImpactSummary struct {
+	AffectedConsumers int     `json:"affected_consumers" doc:"Identified Consumers that received a failed or degraded response."`
+	AnonymousShare    float64 `json:"anonymous_share" minimum:"0" maximum:"1" doc:"The share of the failures that came from Anonymous traffic."`
+	EndpointCount     int     `json:"endpoint_count" doc:"Endpoints that failed."`
+	PeakFailingShare  float64 `json:"peak_failing_share" minimum:"0" maximum:"1" doc:"The highest share of one minute's requests that failed."`
 }
 
 // AlertSource is what raised an Alert.
@@ -157,6 +167,8 @@ func registerIncidents(api huma.API, s *Service, guard *authz.Guard) {
 		"How many of the project's Incidents are not yet resolved: the badge on the Incidents page."), s.countOpenIncidents)
 	huma.Register(api, op("get-incident", IncidentPath, "Get an Incident",
 		"One Incident with its Alerts and Timeline. A number the project has no Incident for answers 404."), s.getIncident)
+	huma.Register(api, op("get-incident-impact", IncidentImpactPath, "Get an Incident's Impact",
+		"Who and what the Incident hurt: its Affected consumers with their requests, failures and first and last affected time, the Anonymous traffic bucket with its share of the failures, the endpoints affected with their failing share and p95, and the peak failing share. Read from the raw requests of the Incident's window and scope."), s.getIncidentImpact)
 	registerIncidentResponse(api, s, guard)
 }
 
@@ -295,6 +307,13 @@ func appNames(ctx context.Context, q *db.Queries, project uuid.UUID, rows []db.I
 }
 
 func incidentSummary(r db.Incident, names map[uuid.UUID]string) IncidentSummary {
+	var impact *ImpactSummary
+	if r.AffectedConsumers != nil && r.AnonymousShare != nil && r.EndpointCount != nil && r.PeakFailingShare != nil {
+		impact = &ImpactSummary{
+			AffectedConsumers: int(*r.AffectedConsumers), AnonymousShare: *r.AnonymousShare,
+			EndpointCount: int(*r.EndpointCount), PeakFailingShare: *r.PeakFailingShare,
+		}
+	}
 	apps := make([]IncidentApp, 0, len(r.AppIds))
 	for _, id := range r.AppIds {
 		if name, ok := names[id]; ok {
@@ -303,7 +322,7 @@ func incidentSummary(r db.Incident, names map[uuid.UUID]string) IncidentSummary 
 	}
 	return IncidentSummary{
 		ID: r.ID.String(), Ref: r.Ref, Reference: incidents.Reference(r.Ref), Title: r.Title, State: r.State,
-		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt),
+		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt), Impact: impact,
 	}
 }
 
@@ -334,6 +353,45 @@ func (s *Service) getIncident(ctx context.Context, in *incidentRefInput) (*incid
 		return nil, internalError("get incident", err)
 	}
 	return incidentDetail(ctx, q, project, inc)
+}
+
+type incidentImpactOutput struct{ Body incidents.Impact }
+
+func (s *Service) getIncidentImpact(ctx context.Context, in *incidentRefInput) (*incidentImpactOutput, error) {
+	q, project, err := s.alertScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.ch == nil {
+		return nil, huma.Error503ServiceUnavailable("request data unavailable")
+	}
+	inc, err := q.GetIncidentByRef(ctx, db.GetIncidentByRefParams{ProjectID: project, Ref: in.Ref})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, huma.Error404NotFound("incident not found")
+	}
+	if err != nil {
+		return nil, internalError("get incident", err)
+	}
+	criteria, err := q.ListIncidentRuleCriteria(ctx, &inc.ID)
+	if err != nil {
+		return nil, internalError("list incident rules", err)
+	}
+	rules := make([]incidents.RuleCriteria, len(criteria))
+	for i, c := range criteria {
+		rules[i] = incidents.RuleCriteria{Metric: c.Metric, Threshold: c.Threshold}
+	}
+	to := s.now().UTC()
+	if inc.ResolvedAt != nil {
+		to = inc.ResolvedAt.UTC()
+	}
+	impact, err := incidents.NewReader(s.ch).Compute(ctx, incidents.Scope{
+		ProjectID: project, Environment: inc.Environment, AppIDs: inc.AppIds, From: inc.StartedAt, To: to,
+		Failure: incidents.FailureOf(rules),
+	})
+	if err != nil {
+		return nil, internalError("compute incident impact", err)
+	}
+	return &incidentImpactOutput{Body: impact}, nil
 }
 
 // incidentDetail is one Incident with its Alerts, Timeline and assignee.
