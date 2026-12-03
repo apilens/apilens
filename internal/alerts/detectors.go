@@ -35,19 +35,39 @@ type detectorScope struct {
 }
 
 // burnFinding is a scope's judgment: whether it breaches, with the observed
-// success rate, and whether the scope saw traffic in the last 5 minutes at
+// value, what it was judged against (baseline) and whether the scope saw traffic in the last 5 minutes at
 // all (a scope that did not has no data and keeps its state).
 type burnFinding struct {
 	breached bool
 	observed float64
+	baseline float64
 	hasData  bool
 }
 
-// RunDetectors evaluates Error burn at now for every project where it is on.
-// A scope that fails to record is logged and skipped, so one cannot hold up
-// the others; it is retried on the next run. Only failing to read is an error.
+// RunDetectors evaluates every built-in Detector at now for every project
+// where it is on. A scope that fails to record is logged and skipped, so one
+// cannot hold up the others; it is retried on the next run. Only failing to
+// read is an error, and a Detector that fails to read does not stop the rest.
 func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
-	key := detect.ErrorBurn
+	var errs []error
+	for _, d := range []struct {
+		key      detect.Key
+		findings func(context.Context, time.Time) (map[detectorScope]burnFinding, error)
+	}{
+		{detect.ErrorBurn, e.errorBurnFindings},
+		{detect.ClientErrorBurst, e.clientErrorBurstFindings},
+	} {
+		if err := e.runDetector(ctx, d.key, d.findings, now); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, read func(context.Context, time.Time) (map[detectorScope]burnFinding, error), now time.Time) error {
 	q := db.New(e.pool)
 	apps, err := q.ListDetectorApps(ctx, string(key))
 	if err != nil {
@@ -57,7 +77,7 @@ func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("alerts: list detector states: %w", err)
 	}
-	findings, err := e.errorBurnFindings(ctx, now)
+	findings, err := read(ctx, now)
 	if err != nil {
 		return err
 	}
@@ -164,7 +184,7 @@ GROUP BY project_id, app_id, environment, method, path`,
 		}
 		breached, observed := detect.JudgeErrorBurn(w)
 		s.endpoint = method + " " + path
-		out[s] = burnFinding{breached: breached, observed: observed, hasData: r5 > 0}
+		out[s] = burnFinding{breached: breached, observed: observed, baseline: detect.ErrorBurnTarget, hasData: r5 > 0}
 
 		appScope := detectorScope{project: s.project, app: s.app, env: s.env}
 		v := apps[appScope]
@@ -180,7 +200,7 @@ GROUP BY project_id, app_id, environment, method, path`,
 	}
 	for s, v := range apps {
 		breached, observed := detect.JudgeErrorBurn(v.rest)
-		out[s] = burnFinding{breached: breached, observed: observed, hasData: v.all.M5.Requests > 0}
+		out[s] = burnFinding{breached: breached, observed: observed, baseline: detect.ErrorBurnTarget, hasData: v.all.M5.Requests > 0}
 	}
 	return out, nil
 }
@@ -242,7 +262,7 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 			}
 			ev, err = s.OpenDetectorAlertEvent(ctx, db.OpenDetectorAlertEventParams{
 				ID: uuid.New(), ProjectID: &scope.project, AppID: &scope.app, Environment: &scope.env, Endpoint: endpoint,
-				Detector: addr(string(key)), Value: f.observed, Baseline: addr(detect.ErrorBurnTarget), StartedAt: now,
+				Detector: addr(string(key)), Value: f.observed, Baseline: addr(f.baseline), StartedAt: now,
 				SourceName: key.Name(),
 			})
 			if err != nil {
