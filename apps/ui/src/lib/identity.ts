@@ -2157,6 +2157,14 @@ export interface IssueSummary {
   /** Occurrences per bucket of the response's `buckets`. */
   series: number[];
   environments: IssueEnvironment[];
+  /** Resolved, then seen again; cleared by the next triage action. */
+  regressed: boolean;
+  regressed_at?: string;
+  resolved_at?: string;
+  /** A person's name or email, or "system" for the 14-day auto-resolve. */
+  resolved_by?: string;
+  ignored_at?: string;
+  ignored_by?: string;
 }
 
 /** `GET /issues`. */
@@ -3662,6 +3670,9 @@ export function createClient(config: ClientConfig) {
       request<IssueList>("GET", "/issues", { ...o, query: { project: projectSlug, ...q } }),
     getIssue: (projectSlug: string, issueId: string, q: { range?: IssueRange; env?: string }, o: Authed) =>
       request<IssueDetail>("GET", `/issues/${seg(issueId)}`, { ...o, query: { project: projectSlug, ...q } }),
+
+    setIssueStatus: (projectSlug: string, issueId: string, status: IssueSummary["status"], o: Authed) =>
+      request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/status`, { ...o, body: { status } }),
 
     projectApps: (projectSlug: string, o: Authed) =>
       request<ProjectApps>("GET", "/project", { ...o, query: { project: projectSlug } }),

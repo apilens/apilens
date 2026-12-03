@@ -12,6 +12,44 @@ export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 export const ISSUE_SORTS = ["last_seen", "occurrences"] as const;
 export type IssueSort = (typeof ISSUE_SORTS)[number];
 
+export const ISSUE_STATUS_LABEL: Record<IssueStatus, string> = { unresolved: "Unresolved", resolved: "Resolved", ignored: "Ignored" };
+
+/** The triage actions an Issue in `status` offers: the button text and the status it moves to. */
+export function issueActions(status: IssueStatus): { label: string; to: IssueStatus }[] {
+  switch (status) {
+    case "unresolved":
+      return [{ label: "Resolve", to: "resolved" }, { label: "Ignore", to: "ignored" }];
+    case "resolved":
+      return [{ label: "Unresolve", to: "unresolved" }, { label: "Ignore", to: "ignored" }];
+    case "ignored":
+      return [{ label: "Unignore", to: "unresolved" }];
+  }
+}
+
+/** Who resolved or ignored an Issue and when, by the Issue's current status; null for an unresolved one. */
+export function issueHistory(i: Pick<IssueSummary, "status" | "resolved_at" | "resolved_by" | "ignored_at" | "ignored_by">): { who: string; at: string } | null {
+  if (i.status === "resolved" && i.resolved_at) return { who: i.resolved_by === "system" ? "the system, after 14 days without an occurrence" : (i.resolved_by ?? ""), at: i.resolved_at };
+  if (i.status === "ignored" && i.ignored_at) return { who: i.ignored_by ?? "", at: i.ignored_at };
+  return null;
+}
+
+/** The sentence a failed triage action shows, by error code. */
+export function issueActionError(code: string | undefined): string {
+  switch (code) {
+    case "forbidden":
+      return "Only editors and admins can resolve or ignore issues.";
+    case "not_found":
+      return "That issue no longer exists. Reload the page to see the current issues.";
+    case "authz_unavailable":
+    case "network_error":
+    case "timeout":
+    case "unavailable":
+      return "We couldn’t reach APILens. Check your connection and try again.";
+    default:
+      return "Something went wrong. Try again in a moment.";
+  }
+}
+
 export const ISSUES_LOAD_FAILED = "The issues could not be loaded.";
 export const ISSUE_LOAD_FAILED = "This issue could not be loaded.";
 

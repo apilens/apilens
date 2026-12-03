@@ -38,7 +38,7 @@ test("the list opens an Issue with its sample events", async ({ page }) => {
   await expect(first).toContainText("/app/orders.py:load");
   await expect(first).toContainText("storefront");
   await expect(first).toContainText("production 9 · staging 3");
-  await expect(first.getByRole("cell").last()).toHaveText("3");
+  await expect(first.getByRole("cell").nth(4)).toHaveText("3");
 
   await first.getByRole("link", { name: "KeyError: order not found" }).click();
   await expect(page).toHaveURL(/\/project\/shop\/errors\/0a1b2c3d-0000-4000-8000-000000000001/);

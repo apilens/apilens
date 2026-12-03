@@ -8,20 +8,37 @@ import {
   ISSUE_RANGE_LABEL,
   ISSUE_SORTS,
   ISSUE_STATUSES,
+  ISSUE_STATUS_LABEL,
   type IssuesQuery,
   environmentsText,
+  issueHistory,
   issueHref,
   issuesHref,
 } from "@/lib/issues";
 import { formatCount } from "@/lib/first-data";
 import { PageHeader } from "../page-header";
+import { IssueActions } from "./issue-actions";
 import { EmptyState, ErrorState } from "../states";
 import { Sparkline } from "../traffic/charts";
 import "../traffic/traffic.css";
 import "./issues.css";
 
 const SORT_LABEL = { last_seen: "Last seen", occurrences: "Occurrences" } as const;
-const STATUS_LABEL = { unresolved: "Unresolved", resolved: "Resolved", ignored: "Ignored" } as const;
+const STATUS_LABEL = ISSUE_STATUS_LABEL;
+
+/** Status badges: the Regression flag, and Resolved or Ignored. Unresolved Issues carry none unless they regressed. */
+function Badges({ issue }: { issue: Pick<IssueSummary, "status" | "regressed" | "regressed_at"> }) {
+  return (
+    <>
+      {issue.regressed ? (
+        <span className="is-badge is-badge--regression" title={issue.regressed_at ? `Came back ${issue.regressed_at}` : undefined}>
+          Regression
+        </span>
+      ) : null}
+      {issue.status !== "unresolved" ? <span className={`is-badge is-badge--${issue.status}`}>{STATUS_LABEL[issue.status]}</span> : null}
+    </>
+  );
+}
 
 function Choices<T extends string>({ label, current, options, href }: { label: string; current: T | ""; options: readonly { value: T | ""; text: string }[]; href: (v: T | "") => string }) {
   return (
@@ -65,6 +82,9 @@ export function IssuesView({ project, query: q, list, environments, now }: { pro
               <th scope="col">First seen</th>
               <th scope="col">Last seen</th>
               <th scope="col">Consumers</th>
+              <th scope="col" className="is-sr">
+                Actions
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -83,6 +103,7 @@ function IssueRow({ project, q, issue, now }: { project: string; q: IssuesQuery;
     <tr>
       <th scope="row" className="is-title">
         <Link href={issueHref(project, issue.id, q)}>{issue.title}</Link>
+        <Badges issue={issue} />
         <span className="is-culprit">
           {issue.culprit} · {issue.app_name}
         </span>
@@ -95,6 +116,9 @@ function IssueRow({ project, q, issue, now }: { project: string; q: IssuesQuery;
       <td title={issue.first_seen}>{formatAgo(issue.first_seen, now)}</td>
       <td title={issue.last_seen}>{formatAgo(issue.last_seen, now)}</td>
       <td>{formatCount(issue.affected_consumers)}</td>
+      <td>
+        <IssueActions project={project} issue={issue} />
+      </td>
     </tr>
   );
 }
@@ -113,12 +137,22 @@ export function IssueDetailView({ project, query: q, issue, now }: { project: st
       </div>
     );
   }
+  const history = issueHistory(issue);
   return (
     <div className="page is">
       <PageHeader title={issue.title} lead={`${issue.culprit} · ${issue.app_name}`} />
       <p>
         <Link href={back}>All issues</Link>
       </p>
+      <div className="is-status" aria-label="Triage">
+        <Badges issue={issue} />
+        {history ? (
+          <span>
+            {STATUS_LABEL[issue.status]} by {history.who} <span title={history.at}>{formatAgo(history.at, now)}</span>
+          </span>
+        ) : null}
+        <IssueActions project={project} issue={issue} />
+      </div>
       <dl className="is-facts">
         <div>
           <dt>Occurrences</dt>
