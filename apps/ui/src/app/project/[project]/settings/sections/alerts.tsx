@@ -1,20 +1,36 @@
+import { ChannelsSettings } from "@/components/alerts/channels";
 import { ComingSoonCard } from "@/components/coming-soon/coming-soon";
+import { getSession } from "@/lib/auth/server";
+import { type NotificationChannel, identity, isApiError } from "@/lib/identity";
+import { released } from "@/lib/scope";
+import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 import type { SectionContext } from "./types";
 
-/** Alerts aren't open yet (Incidents is coming soon too): nothing to read. */
-export async function load(_: SectionContext): Promise<null> {
-  return null;
+/** `GET /projects/{slug}/alerts/channels`, or null when the API could not answer or the section is not released. */
+export async function load({ project, context, next }: SectionContext): Promise<NotificationChannel[] | null> {
+  if (!released(context, "notification_channels")) return null;
+  const session = await getSession();
+  try {
+    return (await session.call((o) => identity().listChannels(project, o))).channels ?? [];
+  } catch (err) {
+    if (isSessionExpired(err)) redirectToRefresh(next);
+    if (isApiError(err)) return null;
+    throw err;
+  }
 }
 
-export function render(_: null, { project }: SectionContext) {
-  return (
-    <div className="page page--measure cs-soon cs-soon--section">
-      <ComingSoonCard
-        project={project}
-        heading="h2"
-        title="Alert channels"
-        blurb="Where alert notifications go: email, Slack, Microsoft Teams and webhooks, with a test send for each."
-      />
-    </div>
-  );
+export function render(channels: NotificationChannel[] | null, { project, context, search }: SectionContext) {
+  if (!released(context, "notification_channels")) {
+    return (
+      <div className="page page--measure cs-soon cs-soon--section">
+        <ComingSoonCard
+          project={project}
+          heading="h2"
+          title="Notification channels"
+          blurb="Where alert notifications go: email, Slack, Microsoft Teams and webhooks, with a test send for each."
+        />
+      </div>
+    );
+  }
+  return <ChannelsSettings project={project} channels={channels} search={search} />;
 }
