@@ -31059,6 +31059,17 @@
             }
           },
           {
+            "description": "Only Incidents one of this alert rule's Alerts joined.",
+            "explode": false,
+            "in": "query",
+            "name": "rule",
+            "schema": {
+              "description": "Only Incidents one of this alert rule's Alerts joined.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
             "description": "Incidents active at or after this time (RFC 3339): not resolved before it.",
             "explode": false,
             "in": "query",
