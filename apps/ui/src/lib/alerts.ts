@@ -597,4 +597,4 @@ export function testError(status: number, code: string | undefined, detail?: str
 export const INCIDENTS_LOAD_FAILED = "We couldn’t load incidents just now.";
 export const RULES_LOAD_FAILED = "We couldn’t load alert rules just now.";
 export const CHANNELS_LOAD_FAILED = "We couldn’t load notification channels just now.";
-export const READ_ONLY = "You can see alerts. Only project admins can change rules and channels.";
+export const READ_ONLY = "You can see these channels but not change them. Only project admins can add, edit, delete and test them.";
