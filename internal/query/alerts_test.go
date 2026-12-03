@@ -182,7 +182,7 @@ func TestTestSenderPostsWebhooks(t *testing.T) {
 	if err := sender.SendTest(context.Background(), n); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(got), "Test notification from APILens") || !strings.Contains(string(got), "https://apilens.example.com/shop/incidents") {
+	if !strings.Contains(string(got), "Test notification from APILens") || !strings.Contains(string(got), "https://apilens.example.com/project/shop/incidents") {
 		t.Fatalf("posted %s", got)
 	}
 

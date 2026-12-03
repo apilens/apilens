@@ -42,6 +42,12 @@ const (
 	// TemplateAlertResolved: the alert_triggered data with value the latest
 	// evaluated value, plus ended_at.
 	TemplateAlertResolved = "alert_resolved"
+	// TemplateIncident: reference ("INC-42"), event (opened, resolved or
+	// reopened), title, severity, state, environment, apps (names, may be
+	// empty), duration (for example "5 minutes"), started_at, ended_at
+	// (empty until resolved), project (slug) and ref (the number) for the
+	// /project/<project>/incidents/<ref> link, from internal/alerts.
+	TemplateIncident = "incident"
 	// TemplateUptimeDown: app, environment, last_heartbeat, down_after
 	// (for example "3 minutes"), project (slug) and event (id) for the
 	// /<project>/incidents?event= link, from internal/alerts.

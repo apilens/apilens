@@ -1,0 +1,76 @@
+{
+  "method": "POST",
+  "path": "/services/T000/B000/XXXX",
+  "headers": {
+    "Content-Type": "application/json",
+    "User-Agent": "APILens-Alerts/1"
+  },
+  "body": {
+    "blocks": [
+      {
+        "text": {
+          "emoji": true,
+          "text": "INC-42 opened: Checkout <5xx> rate & more on storefront · production",
+          "type": "plain_text"
+        },
+        "type": "header"
+      },
+      {
+        "text": {
+          "text": ":rotating_light: High severity in production on storefront. It has been open for 36 minutes.",
+          "type": "mrkdwn"
+        },
+        "type": "section"
+      },
+      {
+        "fields": [
+          {
+            "text": "*Severity*\nHigh",
+            "type": "mrkdwn"
+          },
+          {
+            "text": "*State*\nOpen",
+            "type": "mrkdwn"
+          },
+          {
+            "text": "*Environment*\nproduction",
+            "type": "mrkdwn"
+          },
+          {
+            "text": "*Apps*\nstorefront",
+            "type": "mrkdwn"
+          },
+          {
+            "text": "*Duration*\n36 minutes",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "text": "Started <!date^1793784600^{date_short_pretty} {time}|4 Nov 2026 09:30 UTC>",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "elements": [
+          {
+            "action_id": "view_incident",
+            "text": {
+              "text": "View incident",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "url": "https://app.example.com/project/shop/incidents/42"
+          }
+        ],
+        "type": "actions"
+      }
+    ],
+    "text": "INC-42 opened: Checkout &lt;5xx&gt; rate &amp; more on storefront · production — High severity in production on storefront. It has been open for 36 minutes."
+  }
+}

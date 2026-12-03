@@ -189,8 +189,8 @@ func TestHealthChecksPostgres(t *testing.T) {
 	if err != nil || row.NotifiedAt == nil || row.AppName == "" || row.ProjectSlug != "shop" || len(row.ChannelIds) != 1 {
 		t.Errorf("notification row = %+v, %v", row, err)
 	}
-	if _, err := q.GetAlertEventNotification(ctx, ev.ID); err == nil {
-		t.Error("health check event returned as a rule's event")
+	if _, err := q.GetIncidentNotification(ctx, ev.ID); err == nil {
+		t.Error("health check event returned as an Incident")
 	}
 	if _, err := q.GetUptimeEventNotification(ctx, ev.ID); err == nil {
 		t.Error("health check event returned as an uptime event")

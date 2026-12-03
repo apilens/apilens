@@ -27,7 +27,9 @@ const (
 )
 
 // Valid reports whether k is a known kind.
-func (k NotificationKind) Valid() bool { return k == NotifyTriggered || k == NotifyResolved }
+func (k NotificationKind) Valid() bool {
+	return k == NotifyTriggered || k == NotifyResolved || k.IsIncident()
+}
 
 // Notification is what every channel says about an alert event. Value is
 // the metric value that triggered the event, or for a resolved event the
@@ -58,6 +60,10 @@ type Notification struct {
 	// HealthCheck is set for a health check event, which has no rule
 	// either.
 	HealthCheck *HealthCheckDetails
+	// Incident is set for an Incident notification (EventID is the
+	// Incident's id; StartedAt and EndedAt are when it started and, once
+	// resolved, resolved).
+	Incident *IncidentDetails
 }
 
 // UptimeDetails is what an uptime notification says beyond the app and
@@ -97,30 +103,6 @@ func formatDuration(d time.Duration) string { return FormatWindow(int32(d / time
 
 // scope is the app and environment for people: "storefront (production)".
 func (n Notification) scope() string { return n.AppName + " (" + n.Environment + ")" }
-
-// NotificationFromRow builds the notification of kind about the event in
-// row. uiURL is identity.public_ui_url; the deep link is
-// <uiURL>/<project>/incidents?event=<id>.
-func NotificationFromRow(kind NotificationKind, row db.GetAlertEventNotificationRow, uiURL string) Notification {
-	n := Notification{
-		Kind: kind, EventID: row.ID, RuleID: row.RuleID, RuleName: row.RuleName,
-		ProjectSlug: row.ProjectSlug, AppID: row.AppID, AppName: row.AppName, Environment: row.Environment,
-		Metric: Metric(row.Metric), Condition: Condition(row.Condition), Threshold: row.Threshold,
-		WindowS: row.WindowS, StartedAt: row.StartedAt.UTC(),
-	}
-	if kind == NotifyTriggered {
-		v := row.Value
-		n.Value = &v
-	} else {
-		n.Value = row.LatestValue
-		if row.EndedAt != nil {
-			t := row.EndedAt.UTC()
-			n.EndedAt = &t
-		}
-	}
-	n.URL = IncidentURL(uiURL, row.ProjectSlug, row.ID)
-	return n
-}
 
 // IncidentURL is the UI page of an event.
 func IncidentURL(uiURL, projectSlug string, event uuid.UUID) string {
@@ -247,6 +229,9 @@ func (n Notification) ThresholdText() string {
 
 // Title is the one-line summary every channel leads with.
 func (n Notification) Title() string {
+	if n.Incident != nil {
+		return n.incidentTitle()
+	}
 	if n.HealthCheck != nil {
 		return n.healthCheckTitle()
 	}
@@ -264,6 +249,9 @@ func (n Notification) Title() string {
 
 // Summary is one sentence on what happened.
 func (n Notification) Summary() string {
+	if n.Incident != nil {
+		return n.incidentSummary()
+	}
 	scope := n.scope()
 	if n.HealthCheck != nil {
 		return n.healthCheckSummary()
@@ -285,6 +273,9 @@ func (n Notification) Summary() string {
 type fact struct{ title, value string }
 
 func (n Notification) facts() []fact {
+	if n.Incident != nil {
+		return n.incidentFacts()
+	}
 	if n.HealthCheck != nil {
 		return n.healthCheckFacts()
 	}
@@ -323,6 +314,9 @@ func (n Notification) facts() []fact {
 
 // EmailTemplate is the email.send template for the notification.
 func (n Notification) EmailTemplate() string {
+	if n.Incident != nil {
+		return email.TemplateIncident
+	}
 	if n.HealthCheck != nil {
 		if n.Kind == NotifyResolved {
 			return email.TemplateHealthCheckPassing
@@ -345,6 +339,9 @@ func (n Notification) EmailTemplate() string {
 // The template builds the link from project and event, so the job carries
 // no URL.
 func (n Notification) EmailData() map[string]any {
+	if n.Incident != nil {
+		return n.incidentEmailData()
+	}
 	if n.HealthCheck != nil {
 		return n.healthCheckEmailData()
 	}
@@ -540,6 +537,9 @@ type webhookAp struct {
 
 // WebhookEventType is the type of the notification's webhook delivery.
 func (n Notification) WebhookEventType() string {
+	if n.Incident != nil {
+		return n.incidentWebhookType()
+	}
 	if n.HealthCheck != nil {
 		if n.Kind == NotifyResolved {
 			return "health_check.passing"
@@ -557,6 +557,9 @@ func (n Notification) WebhookEventType() string {
 
 // WebhookPayload is the JSON body of the generic webhook delivery.
 func (n Notification) WebhookPayload() ([]byte, error) {
+	if n.Incident != nil {
+		return n.incidentWebhookPayload()
+	}
 	state := "triggered"
 	if n.Kind == NotifyResolved {
 		state = "resolved"

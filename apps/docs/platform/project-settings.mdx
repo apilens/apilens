@@ -17,6 +17,8 @@ The project's **name** and **description**, as they appear in the sidebar, in li
 
 The environments your SDKs report from (`production`, `staging`, ...). SDKs register an environment the first time they send data from it; you can also **add an environment** by hand before its SDK reports it, for example to [limit an API key](/platform/api-keys#limit-a-key-to-environments) to it. Each environment has an order, an optional colour and a **production** label, which apply wherever environments are listed. An environment that has data, or that an active key or a health check uses, cannot be removed: **hide** it instead. Hidden environments still receive data; pickers and filters leave them out. Names use letters, digits, `.`, `_` and `-`, up to 64 characters, and a project holds at most 20 environments.
 
+**Incident notifications** (project admins): an Incident in a non-production environment is recorded and shown, but its notifications are not sent unless you turn this on for that environment; the Incident's Timeline says "Not notified: non-production". Production environments always notify.
+
 ### SDK setup
 
 How to install and configure an SDK for this project. **Install an SDK** shows the app name, the project's ingest URL and a placeholder for the API key, and per SDK language the install command and code; the full key is shown only once, when it is created on the [API keys](/platform/api-keys) tab. **Status** lists what each app's SDKs reported per environment (SDK and version, when it last reported), or **Waiting for the first request** until an SDK sends data.
@@ -47,7 +49,49 @@ The records this project has sent: records accepted per day as a chart, bytes pe
 
 ### Alert channels
 
-Where alert notifications go: Slack, Microsoft Teams, webhooks and email. Project admins can add, change and test channels. Alert rules themselves are under **Incidents → Rules**.
+Where Incident notifications go: Slack, Microsoft Teams, webhooks and email. Project admins can add, change and test channels. Alert rules themselves are under **Incidents → Rules**.
+
+An Incident from an alert rule notifies that rule's channels when it opens, when it resolves and when it reopens. An alert that joins or resolves inside an Incident adds a Timeline entry and sends nothing. Every delivery to a channel, sent or failed, is recorded on the Incident's Timeline; a failed delivery is retried.
+
+Email, Slack and Teams show the Incident's title, severity, state, duration and a link. A webhook sends JSON with the headers `X-APILens-Event` (the `type`), `X-APILens-Delivery` (stable across retries), `X-APILens-Timestamp` (Unix seconds) and `X-APILens-Signature`, which is `v1=` and the hex HMAC-SHA256, keyed with the channel's signing secret, of the timestamp, a `.` and the raw body. Reject a timestamp more than a few minutes old.
+
+| `type` | Sent when |
+| --- | --- |
+| `incident.opened` | The Incident opens. |
+| `incident.updated` | The Incident reopens after it resolved. |
+| `incident.resolved` | Its last alert resolves. |
+
+These replace the `alert.triggered` and `alert.resolved` events, which are no longer sent.
+
+```json
+{
+  "type": "incident.opened",
+  "incident": {
+    "id": "0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41",
+    "reference": "INC-42",
+    "title": "Checkout 5xx rate on storefront · production",
+    "state": "open",
+    "severity": "high",
+    "environment": "production",
+    "apps": [{ "id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b", "name": "storefront" }],
+    "started_at": "2026-11-04T09:30:00Z",
+    "resolved_at": null,
+    "updated_at": "2026-11-04T09:30:00Z",
+    "url": "https://app.example.com/project/shop/incidents/42"
+  },
+  "alerts": [
+    {
+      "id": "3c6f0a8e-9d2b-4c71-a5e4-7b1d2f903a66",
+      "source": { "kind": "rule", "id": "5d1e0c44-2f6b-4a8e-b0a3-91c7e2d4f600", "name": "Checkout 5xx rate" },
+      "state": "triggered",
+      "value": 0.125,
+      "started_at": "2026-11-04T09:30:00Z",
+      "ended_at": null
+    }
+  ],
+  "project": "shop"
+}
+```
 
 ### Health checks
 

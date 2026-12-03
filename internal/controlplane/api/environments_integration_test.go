@@ -82,6 +82,25 @@ func TestEnvironmentSettings(t *testing.T) {
 		t.Fatalf("viewer patch: %d", resp.Code)
 	}
 
+	// Incident notifications start off and an admin can turn them on.
+	for _, e := range list(t) {
+		if e.IncidentNotifications {
+			t.Fatalf("%s starts with incident notifications on", e.Name)
+		}
+	}
+	resp = f.api.Patch(envs+"/dev", as(owner), map[string]any{"incident_notifications": true})
+	if e := decode[Environment](t, resp); resp.Code != http.StatusOK || !e.IncidentNotifications {
+		t.Fatalf("incident notifications on: %d %s", resp.Code, resp.Body)
+	}
+	if resp := f.api.Patch(envs+"/dev", as(viewer), map[string]any{"incident_notifications": false}); resp.Code != http.StatusForbidden {
+		t.Fatalf("viewer switch: %d", resp.Code)
+	}
+	for _, e := range list(t) {
+		if e.IncidentNotifications != (e.Name == "dev") {
+			t.Fatalf("%s incident_notifications = %v", e.Name, e.IncidentNotifications)
+		}
+	}
+
 	// PUT order: named first, the rest keep their order.
 	resp = f.api.Put(envs+"/order", as(owner), map[string]any{"names": []string{"staging"}})
 	if resp.Code != http.StatusOK {

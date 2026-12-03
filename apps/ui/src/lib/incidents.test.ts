@@ -26,6 +26,9 @@ describe("incidents", () => {
     expect(timelineText(entry({ kind: "alert_resolved", payload: { source: { name: "Checkout 5xx" } } }))).toBe("Alert resolved: Checkout 5xx");
     expect(timelineText(entry({ kind: "alert_joined", payload: {} }))).toBe("Alert joined");
     expect(timelineText(entry({ kind: "resolved" }))).toBe("Incident resolved");
+    expect(timelineText(entry({ kind: "notification_sent", payload: { channel_name: "#ops", notification: "opened" } }))).toBe("Notified #ops");
+    expect(timelineText(entry({ kind: "notification_failed", payload: { channel_name: "#ops", error: "alerts: delivery failed: HTTP 502" } }))).toBe("Notification to #ops failed");
+    expect(timelineText(entry({ kind: "not_notified", payload: { reason: "non_production", notification: "opened" } }))).toBe("Not notified: non-production");
   });
 
   it("names who did it", () => {

@@ -251,7 +251,7 @@ func (q *Queries) ListOrgProjects(ctx context.Context, orgID uuid.UUID) ([]ListO
 
 const listProjectEnvironmentDetails = `-- name: ListProjectEnvironmentDetails :many
 SELECT e.name, e.is_production, e.color, e.position, e.hidden_at, e.source,
-       e.first_seen_at, e.last_seen_at, e.created_at,
+       e.incident_notifications, e.first_seen_at, e.last_seen_at, e.created_at,
        (SELECT count(*) FROM api_keys k
         WHERE k.project_id = e.project_id AND e.name = ANY(k.environments)
           AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()))::int AS api_keys,
@@ -263,17 +263,18 @@ ORDER BY e.position, e.name
 `
 
 type ListProjectEnvironmentDetailsRow struct {
-	Name         string
-	IsProduction bool
-	Color        *string
-	Position     int32
-	HiddenAt     *time.Time
-	Source       string
-	FirstSeenAt  *time.Time
-	LastSeenAt   *time.Time
-	CreatedAt    time.Time
-	ApiKeys      int32
-	HealthChecks int32
+	Name                  string
+	IsProduction          bool
+	Color                 *string
+	Position              int32
+	HiddenAt              *time.Time
+	Source                string
+	IncidentNotifications bool
+	FirstSeenAt           *time.Time
+	LastSeenAt            *time.Time
+	CreatedAt             time.Time
+	ApiKeys               int32
+	HealthChecks          int32
 }
 
 // The environments of one project in display order, with the active API
@@ -294,6 +295,7 @@ func (q *Queries) ListProjectEnvironmentDetails(ctx context.Context, projectID u
 			&i.Position,
 			&i.HiddenAt,
 			&i.Source,
+			&i.IncidentNotifications,
 			&i.FirstSeenAt,
 			&i.LastSeenAt,
 			&i.CreatedAt,
@@ -678,16 +680,18 @@ func (q *Queries) TakenProjectSlugs(ctx context.Context, arg TakenProjectSlugsPa
 
 const updateEnvironmentSettings = `-- name: UpdateEnvironmentSettings :execrows
 UPDATE environments
-SET is_production = $1, color = $2, hidden_at = $3
-WHERE project_id = $4 AND name = $5
+SET is_production = $1, color = $2, hidden_at = $3,
+    incident_notifications = $4
+WHERE project_id = $5 AND name = $6
 `
 
 type UpdateEnvironmentSettingsParams struct {
-	IsProduction bool
-	Color        *string
-	HiddenAt     *time.Time
-	ProjectID    uuid.UUID
-	Name         string
+	IsProduction          bool
+	Color                 *string
+	HiddenAt              *time.Time
+	IncidentNotifications bool
+	ProjectID             uuid.UUID
+	Name                  string
 }
 
 func (q *Queries) UpdateEnvironmentSettings(ctx context.Context, arg UpdateEnvironmentSettingsParams) (int64, error) {
@@ -695,6 +699,7 @@ func (q *Queries) UpdateEnvironmentSettings(ctx context.Context, arg UpdateEnvir
 		arg.IsProduction,
 		arg.Color,
 		arg.HiddenAt,
+		arg.IncidentNotifications,
 		arg.ProjectID,
 		arg.Name,
 	)

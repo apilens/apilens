@@ -132,10 +132,22 @@ type Transition struct {
 	Action   Action
 	// Event is the event the step opened or resolved; nil for ActionNone.
 	Event *db.AlertEvent
+	// Incident is the Incident the step opened or resolved, which is
+	// notified; nil when it did neither (an Alert that joins or resolves
+	// inside an Incident that stays as it is notifies nothing).
+	Incident *IncidentChange
 	// Replayed is true when the rule already had an evaluation at or after
 	// this one (a retried or overlapping run): nothing was written and To
 	// is the stored state.
 	Replayed bool
+}
+
+// IncidentChange is an Incident's transition that notifies: its kind
+// (NotifyOpened or NotifyResolved) and when the evaluation that caused it ran.
+type IncidentChange struct {
+	ID   uuid.UUID
+	Kind NotificationKind
+	At   time.Time
 }
 
 // TxStore is the control-plane subset recording an evaluation uses inside
@@ -227,6 +239,7 @@ func recordEvaluation(ctx context.Context, s TxStore, r Rule, res Result, now ti
 			if err := openIncident(ctx, s, r.ID, &ev); err != nil {
 				return Transition{}, err
 			}
+			t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyOpened, At: now}
 		case err != nil:
 			return Transition{}, fmt.Errorf("alerts: open event: %w", err)
 		}
@@ -250,8 +263,12 @@ func recordEvaluation(ctx context.Context, s TxStore, r Rule, res Result, now ti
 			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: resolve event: %w", err)
 			}
-			if err := incidents.AlertResolved(ctx, s, ev, incidents.ActorRule); err != nil {
+			resolved, err := incidents.AlertResolved(ctx, s, ev, incidents.ActorRule)
+			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: resolve incident: %w", err)
+			}
+			if resolved {
+				t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyResolved, At: now}
 			}
 			t.Event = &ev
 		}

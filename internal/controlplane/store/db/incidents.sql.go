@@ -164,6 +164,76 @@ func (q *Queries) GetIncidentByRef(ctx context.Context, arg GetIncidentByRefPara
 	return i, err
 }
 
+const getIncidentEnvironmentNotifies = `-- name: GetIncidentEnvironmentNotifies :one
+SELECT (e.name IS NULL OR e.is_production OR e.incident_notifications)::boolean AS notifies
+FROM incidents i
+LEFT JOIN environments e ON e.project_id = i.project_id AND e.name = i.environment
+WHERE i.id = $1
+`
+
+// Whether an Incident's environment is notified: it is production, or its
+// incident notification switch is on. An environment the project does not
+// list counts as production.
+func (q *Queries) GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getIncidentEnvironmentNotifies, id)
+	var notifies bool
+	err := row.Scan(&notifies)
+	return notifies, err
+}
+
+const getIncidentNotification = `-- name: GetIncidentNotification :one
+SELECT i.id, i.project_id, i.ref, i.title, i.state, i.severity, i.environment, i.app_ids,
+       i.started_at, i.resolved_at, i.updated_at, p.slug AS project_slug,
+       ARRAY(SELECT DISTINCT c FROM alert_events e
+             JOIN alert_rules r ON r.id = e.rule_id
+             CROSS JOIN LATERAL unnest(r.channel_ids) AS c
+             WHERE e.incident_id = i.id ORDER BY c)::uuid[] AS channel_ids
+FROM incidents i
+JOIN projects p ON p.id = i.project_id
+WHERE i.id = $1
+`
+
+type GetIncidentNotificationRow struct {
+	ID          uuid.UUID
+	ProjectID   uuid.UUID
+	Ref         int32
+	Title       string
+	State       string
+	Severity    string
+	Environment string
+	AppIds      []uuid.UUID
+	StartedAt   time.Time
+	ResolvedAt  *time.Time
+	UpdatedAt   time.Time
+	ProjectSlug string
+	ChannelIds  []uuid.UUID
+}
+
+// What a notification about an Incident says: the Incident, its project's
+// slug, and the channels it goes to: the notification channels of the rules
+// of its Alerts, which still exist. Returns pgx.ErrNoRows when the Incident
+// is gone.
+func (q *Queries) GetIncidentNotification(ctx context.Context, id uuid.UUID) (GetIncidentNotificationRow, error) {
+	row := q.db.QueryRow(ctx, getIncidentNotification, id)
+	var i GetIncidentNotificationRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Title,
+		&i.State,
+		&i.Severity,
+		&i.Environment,
+		&i.AppIds,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.UpdatedAt,
+		&i.ProjectSlug,
+		&i.ChannelIds,
+	)
+	return i, err
+}
+
 const getRuleIncidentScope = `-- name: GetRuleIncidentScope :one
 SELECT r.project_id, r.app_id, r.environment, r.name AS rule_name, a.name AS app_name
 FROM alert_rules r

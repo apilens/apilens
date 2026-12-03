@@ -111,6 +111,14 @@ func TestProjectAuditEvents(t *testing.T) {
 		prev["hidden"] != false || next["hidden"] != true {
 		t.Fatalf("environment.updated = %v -> %v", prev, next)
 	}
+	notify := true
+	if _, err := ps.UpdateEnvironment(ctx, owner, p.ID, "staging", projects.EnvironmentUpdate{IncidentNotifications: &notify}); err != nil {
+		t.Fatal(err)
+	}
+	prev, next = last(audit.EnvironmentUpdated, p.ID, "environment", "staging")
+	if prev["incident_notifications"] != false || next["incident_notifications"] != true || len(next) != 1 {
+		t.Fatalf("environment.updated (incident notifications) = %v -> %v", prev, next)
+	}
 	if _, err := ps.ReorderEnvironments(ctx, owner, p.ID, []string{"staging"}); err != nil {
 		t.Fatal(err)
 	}

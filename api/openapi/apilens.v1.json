@@ -7362,6 +7362,10 @@
               "null"
             ]
           },
+          "incident_notifications": {
+            "description": "Whether Incidents of this environment notify while it is not production: off by default, so a staging Incident is recorded but sends nothing. Production environments always notify.",
+            "type": "boolean"
+          },
           "is_production": {
             "description": "Whether the environment serves real users. Environments named production or prod start as production.",
             "type": "boolean"
@@ -7398,6 +7402,7 @@
           "position",
           "hidden",
           "hidden_at",
+          "incident_notifications",
           "source",
           "first_seen_at",
           "last_seen_at",
@@ -17161,7 +17166,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved or resolved.",
+            "description": "opened, alert_joined, alert_resolved, resolved, notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification).",
             "type": "string"
           },
           "payload": {
@@ -17836,6 +17841,10 @@
           },
           "hidden": {
             "description": "Hide or show the environment. Hidden environments still ingest.",
+            "type": "boolean"
+          },
+          "incident_notifications": {
+            "description": "Turn the notifications of this environment's Incidents on or off while it is not production. Needs project admin (manage_alerts), not only edit.",
             "type": "boolean"
           },
           "is_production": {
@@ -24862,6 +24871,49 @@
         "operationId": "list-issues",
         "parameters": [
           {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all. Counts, series and consumers cover only it.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all. Counts, series and consumers cover only it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now, for the counts, series and affected consumers.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "7d",
+              "description": "Time range ending now, for the counts, series and affected consumers.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Only Issues in this status; empty means all.",
             "explode": false,
             "in": "query",
@@ -24958,6 +25010,49 @@
         "description": "One Issue with its occurrences per bucket, counts per environment, affected consumers and the latest sample events, each with its stack trace and the request that raised it. An unknown Issue, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-issue",
         "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all. Counts, series and consumers cover only it.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all. Counts, series and consumers cover only it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now, for the counts, series and affected consumers.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "7d",
+              "description": "Time range ending now, for the counts, series and affected consumers.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          },
           {
             "description": "Issue id.",
             "in": "path",
@@ -35588,7 +35683,7 @@
         ]
       },
       "patch": {
-        "description": "Changes an environment's production flag, colour, hidden state or position and returns it. An environment the project does not have answers `not_found`. A change emits `environment.updated` with the previous and next values. Needs `edit` on the project (project admins and editors; 403 `forbidden` for viewers). A project that does not exist or the user cannot view answers `not_found` (404), so the cases cannot be told apart; `authz_unavailable` (503) when permissions cannot be checked.",
+        "description": "Changes an environment's production flag, colour, hidden state, Incident notifications switch or position and returns it. An environment the project does not have answers `not_found`. A change emits `environment.updated` with the previous and next values. Needs `edit` on the project (project admins and editors; 403 `forbidden` for viewers). Changing `incident_notifications` needs `manage_alerts` (project admins, organization owners and admins; 403 `forbidden` for editors and viewers). A project that does not exist or the user cannot view answers `not_found` (404), so the cases cannot be told apart; `authz_unavailable` (503) when permissions cannot be checked.",
         "operationId": "update-project-environment",
         "parameters": [
           {

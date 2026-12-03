@@ -41,7 +41,7 @@ export async function addEnvironment(project: string, name: unknown): Promise<En
   });
 }
 
-/** Changes `name`'s production flag, colour (`none` clears it) or hidden state; other fields are refused. */
+/** Changes `name`'s production flag, colour (`none` clears it), hidden state or Incident notifications; other fields are refused. */
 export async function updateEnvironment(project: string, name: unknown, patch: unknown): Promise<EnvironmentsResult> {
   if (!isProjectSlug(project) || !isName(name)) return refused("not_found");
   if (typeof patch !== "object" || patch === null) return refused("invalid_request");
@@ -50,6 +50,7 @@ export async function updateEnvironment(project: string, name: unknown, patch: u
   for (const [k, v] of Object.entries(p)) {
     if (k === "is_production" && typeof v === "boolean") body.is_production = v;
     else if (k === "hidden" && typeof v === "boolean") body.hidden = v;
+    else if (k === "incident_notifications" && typeof v === "boolean") body.incident_notifications = v;
     else if (k === "color" && (v === "none" || isEnvironmentColor(v))) body.color = v;
     else return refused("invalid_request");
   }
