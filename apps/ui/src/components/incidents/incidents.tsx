@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { formatSpan, incidentHref, incidentsHref, ruleHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
-import type { IncidentDetail, IncidentState, IncidentSummary } from "@/lib/identity";
-import { STATE_LABEL, actorText, incidentDuration, timelineText } from "@/lib/incidents";
+import { formatCount } from "@/lib/consumers";
+import { formatPercent } from "@/lib/format";
+import type { IncidentDetail, IncidentImpact, IncidentState, IncidentSummary } from "@/lib/identity";
+import { STATE_LABEL, actorText, anonymousNudge, incidentDuration, timelineText } from "@/lib/incidents";
+import { formatLatency } from "@/lib/traffic";
 import { formatExact } from "@/lib/passkey-settings";
 import { PageHeader } from "../page-header";
 import { EmptyState, ErrorState } from "../states";
@@ -77,6 +80,129 @@ export function IncidentsView({ project, incidents, now, tz }: { project: string
   );
 }
 
+const pct = (share: number) => formatPercent(share, { digits: 0 });
+
+/**
+ * What the Incident hurt: its Affected consumers, the Anonymous traffic bucket (with a nudge to
+ * report Consumers from the SDK when most failures carry none), the endpoints affected and the peak
+ * failing share. Read from the raw requests of the Incident's window.
+ */
+function ImpactSection({ impact, tz }: { impact: IncidentImpact | null; tz: string }) {
+  if (impact === null) {
+    return (
+      <>
+        <h2>Impact</h2>
+        <p className="inc-note">We couldn’t load the impact just now.</p>
+      </>
+    );
+  }
+  const consumers = impact.consumers ?? [];
+  const endpoints = impact.endpoints ?? [];
+  const nudge = anonymousNudge(impact.anonymous);
+  if (consumers.length === 0 && endpoints.length === 0 && impact.anonymous.failures === 0) {
+    return (
+      <>
+        <h2>Impact</h2>
+        <p className="inc-note">No failed or degraded responses in this incident’s window.</p>
+      </>
+    );
+  }
+  return (
+    <>
+      <h2>Impact</h2>
+      <dl className="inc-meta">
+        <div>
+          <dt>Affected consumers</dt>
+          <dd>{formatCount(consumers.length)}</dd>
+        </div>
+        <div>
+          <dt>Endpoints affected</dt>
+          <dd>{formatCount(endpoints.length)}</dd>
+        </div>
+        <div>
+          <dt>Peak failing share</dt>
+          <dd>{pct(impact.peak_failing_share)}</dd>
+        </div>
+      </dl>
+      {consumers.length > 0 && (
+        <div className="tr-tablewrap">
+          <table className="tr-table" aria-label="Affected consumers">
+            <thead>
+              <tr>
+                <th scope="col">Consumer</th>
+                <th scope="col" className="tr-num">
+                  Requests
+                </th>
+                <th scope="col" className="tr-num">
+                  Failures
+                </th>
+                <th scope="col">First affected</th>
+                <th scope="col">Last affected</th>
+              </tr>
+            </thead>
+            <tbody>
+              {consumers.map((c) => (
+                <tr key={c.id} className="tr-row">
+                  <td data-label="Consumer">{c.name || c.id}</td>
+                  <td className="tr-num" data-label="Requests">
+                    {formatCount(c.requests)}
+                  </td>
+                  <td className="tr-num" data-label="Failures">
+                    {formatCount(c.failures)}
+                  </td>
+                  <td data-label="First affected">{formatExact(c.first_at, tz)}</td>
+                  <td data-label="Last affected">{formatExact(c.last_at, tz)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {impact.anonymous.requests > 0 && (
+        <section className="inc-anon" aria-label="Anonymous traffic">
+          <h3>Anonymous traffic</h3>
+          <p>
+            {formatCount(impact.anonymous.requests)} requests, {formatCount(impact.anonymous.failures)} failures, {pct(impact.anonymous.share)} of the failures
+          </p>
+          {nudge && <p className="inc-note">{nudge}</p>}
+        </section>
+      )}
+      {endpoints.length > 0 && (
+        <div className="tr-tablewrap">
+          <table className="tr-table" aria-label="Endpoints affected">
+            <thead>
+              <tr>
+                <th scope="col">Endpoint</th>
+                <th scope="col" className="tr-num">
+                  Failing share
+                </th>
+                <th scope="col" className="tr-num">
+                  p95
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {endpoints.map((e) => (
+                <tr key={`${e.method} ${e.path}`} className="tr-row">
+                  <td data-label="Endpoint">
+                    <span className="inc-ref">{e.method}</span> {e.path}
+                  </td>
+                  <td className="tr-num" data-label="Failing share">
+                    {pct(e.failing_share)}
+                  </td>
+                  <td className="tr-num" data-label="p95">
+                    {formatLatency(e.p95_ms)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * `/project/<project>/incidents/<ref>`: one Incident with its header, the Alerts that joined it
  * (each linking to its rule while the rule exists) and its Timeline, oldest first.
@@ -84,12 +210,15 @@ export function IncidentsView({ project, incidents, now, tz }: { project: string
 export function IncidentView({
   project,
   incident,
+  impact = null,
   assignees = null,
   now,
   tz,
 }: {
   project: string;
   incident: IncidentDetail;
+  /** Who and what the Incident hurt; null when it has not been computed or could not be loaded. */
+  impact?: IncidentImpact | null;
   /** The project's members for the assignee picker; null when the viewer cannot respond or they could not be loaded. */
   assignees?: { user_id: string; name: string }[] | null;
   now: number;
@@ -128,6 +257,8 @@ export function IncidentView({
           </dd>
         </div>
       </dl>
+
+      <ImpactSection impact={impact} tz={tz} />
 
       <h2>Alerts</h2>
       <div className="tr-tablewrap">

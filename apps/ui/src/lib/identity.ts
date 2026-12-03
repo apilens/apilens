@@ -1741,6 +1741,54 @@ export interface IncidentSummary {
   apps: { id: string; name: string }[] | null;
   started_at: string;
   resolved_at: string | null;
+  /** The cached Impact summary; null until first computed. */
+  impact?: ImpactSummary | null;
+}
+
+/** What an Incident caches of its Impact: refreshed every 5 minutes while open, final once resolved. */
+export interface ImpactSummary {
+  affected_consumers: number;
+  /** 0..1 of the failures that came from Anonymous traffic. */
+  anonymous_share: number;
+  endpoint_count: number;
+  /** 0..1: the highest share of one minute's requests that failed. */
+  peak_failing_share: number;
+}
+
+/** A Consumer that received at least one failed or degraded response. */
+export interface AffectedConsumer {
+  id: string;
+  name: string;
+  group: string;
+  requests: number;
+  failures: number;
+  first_at: string;
+  last_at: string;
+}
+
+/** Requests that carry no Consumer, counted as one bucket. */
+export interface AnonymousTraffic {
+  requests: number;
+  failures: number;
+  /** 0..1 of all the failures. */
+  share: number;
+}
+
+export interface AffectedEndpoint {
+  method: string;
+  path: string;
+  requests: number;
+  failures: number;
+  failing_share: number;
+  p95_ms: number;
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/impact`: who and what the Incident hurt. */
+export interface IncidentImpact {
+  consumers: AffectedConsumer[] | null;
+  anonymous: AnonymousTraffic;
+  endpoints: AffectedEndpoint[] | null;
+  peak_failing_share: number;
 }
 
 /** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
@@ -3615,6 +3663,8 @@ export function createClient(config: ClientConfig) {
       request<{ open: number }>("GET", `/projects/${seg(projectSlug)}/incidents/open-count`, o),
     getIncident: (projectSlug: string, ref: number, o: Authed) =>
       request<IncidentDetail>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}`, o),
+    getIncidentImpact: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentImpact>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/impact`, o),
     respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
     assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>
