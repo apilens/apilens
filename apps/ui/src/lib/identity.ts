@@ -1708,7 +1708,7 @@ export interface NotificationChannel {
 
 /** A built-in Detector and whether the project has it on. */
 export interface DetectorSetting {
-  key: "error_burn";
+  key: "error_burn" | "new_issue" | "issue_escalation";
   name: string;
   description: string;
   enabled: boolean;

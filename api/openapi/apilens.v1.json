@@ -6483,7 +6483,9 @@
           },
           "key": {
             "enum": [
-              "error_burn"
+              "error_burn",
+              "new_issue",
+              "issue_escalation"
             ],
             "type": "string"
           },
@@ -31850,7 +31852,9 @@
             "required": true,
             "schema": {
               "enum": [
-                "error_burn"
+                "error_burn",
+                "new_issue",
+                "issue_escalation"
               ],
               "type": "string"
             }
