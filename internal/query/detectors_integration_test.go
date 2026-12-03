@@ -23,7 +23,10 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/migrations"
+	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/ch"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
@@ -80,10 +83,27 @@ func TestDetectorSettingsPermissions(t *testing.T) {
 	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
 	guard := authz.NewGuard(client, authz.NewPGResolver(pool), authz.GuardOptions{}, logger)
 	api.UseMiddleware(query.AuthMiddleware(api, verifier, guard))
-	query.Register(api, query.NewService(nil, q).WithAlerts(pool, nil, nil), guard)
+	chCfg := testutil.ClickHouse(t)
+	if err := migrations.UpClickHouse(ctx, chCfg, logger); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := ch.Connect(ctx, chCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	firstSeen := time.Now().UTC().Truncate(time.Hour).Add(-5 * time.Hour)
+	if err := pipeline.ClickHouseInserters(conn).Requests(ctx, []pipeline.RequestRow{{
+		ProjectID: seed.ProjectID, AppID: seed.AppID, Environment: "production", Timestamp: firstSeen.Add(time.Minute),
+		Method: "GET", Path: "/orders", RawPath: "/orders", StatusCode: 200, ResponseTimeMs: 10, Sampled: true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	query.Register(api, query.NewService(conn, q).WithAlerts(pool, nil, nil), guard)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
+	var learning []query.LearningApp
 	call := func(method string, user uuid.UUID, body any) (int, []query.DetectorSetting) {
 		t.Helper()
 		var rd io.Reader
@@ -106,11 +126,13 @@ func TestDetectorSettingsPermissions(t *testing.T) {
 		defer func() { _ = resp.Body.Close() }()
 		var list struct {
 			Detectors []query.DetectorSetting `json:"detectors"`
+			Learning  []query.LearningApp     `json:"learning"`
 		}
 		var one query.DetectorSetting
 		if resp.StatusCode == http.StatusOK {
 			if method == http.MethodGet {
 				_ = json.NewDecoder(resp.Body).Decode(&list)
+				learning = list.Learning
 			} else {
 				_ = json.NewDecoder(resp.Body).Decode(&one)
 				list.Detectors = []query.DetectorSetting{one}
@@ -127,9 +149,16 @@ func TestDetectorSettingsPermissions(t *testing.T) {
 
 	code, list := call(http.MethodGet, viewer, nil)
 	status(200, code, "viewer lists")
-	if len(list) != 2 || list[0].Key != "error_burn" || list[0].Name != "Error burn" || !list[0].Enabled ||
-		list[1].Key != "client_error_burst" || list[1].Name != "Client error burst" || !list[1].Enabled {
-		t.Fatalf("detectors = %+v, want Error burn and Client error burst on", list)
+	if len(list) != 4 || list[0].Key != "error_burn" || list[0].Name != "Error burn" || list[1].Key != "client_error_burst" || list[2].Key != "new_issue" || list[3].Key != "issue_escalation" {
+		t.Fatalf("detectors = %+v, want Error burn, Client error burst, New Issue and Issue escalation", list)
+	}
+	for _, d := range list {
+		if !d.Enabled {
+			t.Fatalf("detector %s is off, want on by default", d.Key)
+		}
+	}
+	if len(learning) != 1 || learning[0].App != "Storefront" || learning[0].Environment != "production" || !learning[0].Until.Equal(firstSeen.Add(24*time.Hour)) {
+		t.Fatalf("learning = %+v, want Storefront/production until %v", learning, firstSeen.Add(24*time.Hour))
 	}
 	code, _ = call(http.MethodGet, uuid.Nil, nil)
 	status(200, code, "read key lists")

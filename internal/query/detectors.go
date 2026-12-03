@@ -27,7 +27,7 @@ const (
 
 // DetectorSetting is a Detector and its setting in a project.
 type DetectorSetting struct {
-	Key         string `json:"key" enum:"error_burn,client_error_burst"`
+	Key         string `json:"key" enum:"error_burn,client_error_burst,new_issue,issue_escalation"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Enabled     bool   `json:"enabled" doc:"Detectors are on until a project turns them off."`
@@ -36,6 +36,8 @@ type DetectorSetting struct {
 var detectorDescriptions = map[detect.Key]string{
 	detect.ErrorBurn:        "Server failures (5xx) burning through a 99.5% success target, per app, environment and endpoint.",
 	detect.ClientErrorBurst: "A burst of client errors (4xx) well above an endpoint's normal rate, once its app has 24 hours of traffic to learn that rate from.",
+	detect.NewIssue:         "A never-seen exception that reaches 5 occurrences or keeps occurring for 2 minutes.",
+	detect.IssueEscalation:  "An Issue whose current hour exceeds its hourly limit, recomputed daily from the previous week.",
 }
 
 // LearningApp is an app environment still in its Learning period: the
@@ -55,7 +57,7 @@ type detectorsOutput struct {
 
 type updateDetectorInput struct {
 	Project  string `path:"project" maxLength:"63" doc:"Project slug."`
-	Detector string `path:"detector" enum:"error_burn,client_error_burst"`
+	Detector string `path:"detector" enum:"error_burn,client_error_burst,new_issue,issue_escalation"`
 	Body     struct {
 		Enabled bool `json:"enabled"`
 	}
@@ -100,7 +102,7 @@ func (s *Service) listDetectors(ctx context.Context, _ *projectPathInput) (*dete
 	}
 	out := &detectorsOutput{}
 	out.Body.Detectors = []DetectorSetting{}
-	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst} {
+	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.NewIssue, detect.IssueEscalation} {
 		on, set := enabled[string(key)]
 		out.Body.Detectors = append(out.Body.Detectors, detectorSetting(key, on || !set))
 	}

@@ -56,15 +56,6 @@ func (e *detectorEnv) steady(from, to int, endpoint string, clientErrorsPerMinut
 	e.insert(rows)
 }
 
-func (e *detectorEnv) detectorAlerts(detector string) int {
-	e.t.Helper()
-	var n int
-	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM alert_events WHERE kind = 'detector' AND detector = $1`, detector).Scan(&n); err != nil {
-		e.t.Fatal(err)
-	}
-	return n
-}
-
 // TestClientBurstLearningPeriod: an app whose traffic is younger than 24
 // hours raises no Client error burst Alert for a 4xx burst, while Error burn
 // still works for it.

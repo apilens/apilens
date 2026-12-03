@@ -14,13 +14,18 @@ const ErrorBurn Key = "error_burn"
 
 // Name is the Detector's name shown to people.
 func (k Key) Name() string {
-	if name, ok := keyNames[k]; ok {
-		return name
+	switch k {
+	case ErrorBurn:
+		return "Error burn"
+	case NewIssue:
+		return "New Issue"
+	case IssueEscalation:
+		return "Issue escalation"
+	case ClientErrorBurst:
+		return "Client error burst"
 	}
 	return string(k)
 }
-
-var keyNames = map[Key]string{ErrorBurn: "Error burn", ClientErrorBurst: "Client error burst"}
 
 const (
 	// EndpointMinRequests and EndpointMinFailures are what an endpoint needs

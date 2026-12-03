@@ -451,7 +451,7 @@ func (a *App) initIssues(context.Context) (modules.Service, error) {
 // initIncidentImpact registers the minute job that keeps the Impact summary of
 // every Incident fresh from the raw requests.
 func (a *App) initIncidentImpact(context.Context) (modules.Service, error) {
-	refresher := incidents.NewRefresher(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.RefreshOptions{})
+	refresher := incidents.NewRefresher(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.RefreshOptions{OnSeverityRaised: alerts.NotifySeverityRaisedIn(a.jobs)})
 	jobs.Register(a.workers, incidents.NewImpactWorker(refresher))
 	a.workers.Periodic(incidents.RefreshInterval, incidents.ImpactArgs{})
 	return nil, nil
