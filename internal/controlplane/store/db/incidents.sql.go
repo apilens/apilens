@@ -12,19 +12,53 @@ import (
 	"github.com/google/uuid"
 )
 
+const acknowledgeIncident = `-- name: AcknowledgeIncident :one
+UPDATE incidents
+SET state = 'acknowledged', updated_at = now()
+WHERE id = $1 AND state = 'open'
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+`
+
+// Acknowledges an open Incident. Returns pgx.ErrNoRows when it is not open.
+func (q *Queries) AcknowledgeIncident(ctx context.Context, id uuid.UUID) (Incident, error) {
+	row := q.db.QueryRow(ctx, acknowledgeIncident, id)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+	)
+	return i, err
+}
+
 const addIncidentTimelineEntry = `-- name: AddIncidentTimelineEntry :one
-INSERT INTO incident_timeline (incident_id, at, kind, actor_kind, actor_label, payload)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO incident_timeline (incident_id, at, kind, actor_kind, actor_user_id, actor_label, payload)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id, incident_id, at, kind, actor_kind, actor_user_id, actor_label, payload
 `
 
 type AddIncidentTimelineEntryParams struct {
-	IncidentID uuid.UUID
-	At         time.Time
-	Kind       string
-	ActorKind  string
-	ActorLabel string
-	Payload    []byte
+	IncidentID  uuid.UUID
+	At          time.Time
+	Kind        string
+	ActorKind   string
+	ActorUserID *uuid.UUID
+	ActorLabel  string
+	Payload     []byte
 }
 
 func (q *Queries) AddIncidentTimelineEntry(ctx context.Context, arg AddIncidentTimelineEntryParams) (IncidentTimeline, error) {
@@ -33,6 +67,7 @@ func (q *Queries) AddIncidentTimelineEntry(ctx context.Context, arg AddIncidentT
 		arg.At,
 		arg.Kind,
 		arg.ActorKind,
+		arg.ActorUserID,
 		arg.ActorLabel,
 		arg.Payload,
 	)
@@ -81,7 +116,7 @@ INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, severit
                        started_at, last_alert_at)
 VALUES ($1, $2, $3, $4, $5, $6, 'medium', $7,
         $8, $8)
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
 `
 
 type CreateIncidentParams struct {
@@ -124,12 +159,13 @@ func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) 
 		&i.LastAlertAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AssigneeID,
 	)
 	return i, err
 }
 
 const getIncidentByRef = `-- name: GetIncidentByRef :one
-SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at FROM incidents
+SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id FROM incidents
 WHERE project_id = $1 AND ref = $2
 `
 
@@ -160,6 +196,7 @@ func (q *Queries) GetIncidentByRef(ctx context.Context, arg GetIncidentByRefPara
 		&i.LastAlertAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AssigneeID,
 	)
 	return i, err
 }
@@ -318,7 +355,7 @@ func (q *Queries) ListIncidentTimeline(ctx context.Context, incidentID uuid.UUID
 }
 
 const listIncidents = `-- name: ListIncidents :many
-SELECT i.id, i.project_id, i.ref, i.environment, i.app_ids, i.title, i.title_edited, i.state, i.severity, i.severity_overridden, i.cause_key, i.started_at, i.resolved_at, i.last_alert_at, i.created_at, i.updated_at FROM incidents i
+SELECT i.id, i.project_id, i.ref, i.environment, i.app_ids, i.title, i.title_edited, i.state, i.severity, i.severity_overridden, i.cause_key, i.started_at, i.resolved_at, i.last_alert_at, i.created_at, i.updated_at, i.assignee_id FROM incidents i
 WHERE i.project_id = $1
   AND (cardinality($2::text[]) = 0 OR i.state = ANY($2::text[]))
   AND ($3::text IS NULL OR i.environment = $3::text)
@@ -399,6 +436,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.LastAlertAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AssigneeID,
 		); err != nil {
 			return nil, err
 		}
@@ -430,13 +468,46 @@ func (q *Queries) NextIncidentRef(ctx context.Context, projectID uuid.UUID) (int
 	return last_ref, err
 }
 
+const reopenIncident = `-- name: ReopenIncident :one
+UPDATE incidents
+SET state = 'open', resolved_at = NULL, updated_at = now()
+WHERE id = $1 AND state = 'resolved'
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+`
+
+// Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
+func (q *Queries) ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, error) {
+	row := q.db.QueryRow(ctx, reopenIncident, id)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+	)
+	return i, err
+}
+
 const resolveIncident = `-- name: ResolveIncident :one
 UPDATE incidents
 SET state       = 'resolved',
     resolved_at = $1::timestamptz,
     updated_at  = now()
 WHERE id = $2 AND state <> 'resolved'
-RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
 `
 
 type ResolveIncidentParams struct {
@@ -465,6 +536,7 @@ func (q *Queries) ResolveIncident(ctx context.Context, arg ResolveIncidentParams
 		&i.LastAlertAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AssigneeID,
 	)
 	return i, err
 }
@@ -484,4 +556,118 @@ type SetAlertEventIncidentParams struct {
 func (q *Queries) SetAlertEventIncident(ctx context.Context, arg SetAlertEventIncidentParams) error {
 	_, err := q.db.Exec(ctx, setAlertEventIncident, arg.IncidentID, arg.SourceName, arg.ID)
 	return err
+}
+
+const setGeneratedIncidentTitle = `-- name: SetGeneratedIncidentTitle :one
+UPDATE incidents
+SET title = $1, updated_at = now()
+WHERE id = $2 AND NOT title_edited
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+`
+
+type SetGeneratedIncidentTitleParams struct {
+	Title string
+	ID    uuid.UUID
+}
+
+// Replaces a generated title. Returns pgx.ErrNoRows when a person edited it.
+func (q *Queries) SetGeneratedIncidentTitle(ctx context.Context, arg SetGeneratedIncidentTitleParams) (Incident, error) {
+	row := q.db.QueryRow(ctx, setGeneratedIncidentTitle, arg.Title, arg.ID)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+	)
+	return i, err
+}
+
+const setIncidentAssignee = `-- name: SetIncidentAssignee :one
+UPDATE incidents
+SET assignee_id = $1, updated_at = now()
+WHERE id = $2
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+`
+
+type SetIncidentAssigneeParams struct {
+	AssigneeID *uuid.UUID
+	ID         uuid.UUID
+}
+
+// Assigns the Incident to a user, or to nobody when assignee_id is NULL.
+func (q *Queries) SetIncidentAssignee(ctx context.Context, arg SetIncidentAssigneeParams) (Incident, error) {
+	row := q.db.QueryRow(ctx, setIncidentAssignee, arg.AssigneeID, arg.ID)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+	)
+	return i, err
+}
+
+const setIncidentTitle = `-- name: SetIncidentTitle :one
+UPDATE incidents
+SET title = $1, title_edited = true, updated_at = now()
+WHERE id = $2
+RETURNING id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id
+`
+
+type SetIncidentTitleParams struct {
+	Title string
+	ID    uuid.UUID
+}
+
+// A person's title: generated titles never replace it afterwards.
+func (q *Queries) SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error) {
+	row := q.db.QueryRow(ctx, setIncidentTitle, arg.Title, arg.ID)
+	var i Incident
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Ref,
+		&i.Environment,
+		&i.AppIds,
+		&i.Title,
+		&i.TitleEdited,
+		&i.State,
+		&i.Severity,
+		&i.SeverityOverridden,
+		&i.CauseKey,
+		&i.StartedAt,
+		&i.ResolvedAt,
+		&i.LastAlertAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssigneeID,
+	)
+	return i, err
 }

@@ -436,4 +436,5 @@ func TestAlertsAPI(t *testing.T) {
 		t.Fatalf("events after rule delete = %+v", page.Events)
 	}
 	afterRuleDelete()
+	testIncidentRespondAPI(t, ctx, do, expect, pool, base, seed, member, viewer, outsider)
 }

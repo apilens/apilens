@@ -28,6 +28,16 @@ describe("incidents", () => {
     expect(timelineText(entry({ kind: "resolved" }))).toBe("Incident resolved");
   });
 
+  it("describes what people did", () => {
+    expect(timelineText(entry({ kind: "acknowledged" }))).toBe("Incident acknowledged");
+    expect(timelineText(entry({ kind: "reopened" }))).toBe("Incident reopened");
+    expect(timelineText(entry({ kind: "assigned", payload: { assignee: { user_id: "u", label: "Grace" } } }))).toBe("Assigned to Grace");
+    expect(timelineText(entry({ kind: "assigned", payload: { assignee: null } }))).toBe("Unassigned");
+    expect(timelineText(entry({ kind: "commented", payload: { body: "rolling back" } }))).toBe("rolling back");
+    expect(timelineText(entry({ kind: "title_edited", payload: { title: "Checkout is down" } }))).toBe("Title changed to Checkout is down");
+    expect(timelineText(entry({ kind: "resolved", payload: { firing_alerts: [{ alert_id: "a", name: "x" }] } }))).toBe("Incident resolved with 1 alert still firing");
+  });
+
   it("names who did it", () => {
     expect(actorText(entry({}))).toBe("Rule: Checkout 5xx");
     expect(actorText(entry({ actor: { kind: "system", user_id: null, label: "" } }))).toBe("APILens");

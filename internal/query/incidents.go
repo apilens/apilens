@@ -90,14 +90,21 @@ type TimelineActor struct {
 type TimelineEntry struct {
 	ID      int64          `json:"id"`
 	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved or resolved."`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, reopened, assigned, commented or title_edited."`
 	Actor   TimelineActor  `json:"actor"`
 	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
+}
+
+// IncidentAssignee is the project member an Incident is assigned to.
+type IncidentAssignee struct {
+	UserID string `json:"user_id" format:"uuid"`
+	Name   string `json:"name" doc:"The member's name, or their email when they have none."`
 }
 
 // IncidentDetail is one Incident with its Alerts and Timeline.
 type IncidentDetail struct {
 	IncidentSummary
+	Assignee *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
 	Alerts   []IncidentAlert `json:"alerts" doc:"Oldest first."`
 	Timeline []TimelineEntry `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
 }
@@ -150,6 +157,7 @@ func registerIncidents(api huma.API, s *Service, guard *authz.Guard) {
 		"How many of the project's Incidents are not yet resolved: the badge on the Incidents page."), s.countOpenIncidents)
 	huma.Register(api, op("get-incident", IncidentPath, "Get an Incident",
 		"One Incident with its Alerts and Timeline. A number the project has no Incident for answers 404."), s.getIncident)
+	registerIncidentResponse(api, s, guard)
 }
 
 // incidentCursor is the sort key of the last Incident of a page.
@@ -325,6 +333,11 @@ func (s *Service) getIncident(ctx context.Context, in *incidentRefInput) (*incid
 	if err != nil {
 		return nil, internalError("get incident", err)
 	}
+	return incidentDetail(ctx, q, project, inc)
+}
+
+// incidentDetail is one Incident with its Alerts, Timeline and assignee.
+func incidentDetail(ctx context.Context, q *db.Queries, project uuid.UUID, inc db.Incident) (*incidentOutput, error) {
 	names, err := appNames(ctx, q, project, []db.Incident{inc})
 	if err != nil {
 		return nil, err
@@ -340,6 +353,13 @@ func (s *Service) getIncident(ctx context.Context, in *incidentRefInput) (*incid
 
 	out := &incidentOutput{}
 	out.Body.IncidentSummary = incidentSummary(inc, names)
+	if inc.AssigneeID != nil {
+		display, err := q.GetNotifyActor(ctx, *inc.AssigneeID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, internalError("get assignee", err)
+		}
+		out.Body.Assignee = &IncidentAssignee{UserID: inc.AssigneeID.String(), Name: display}
+	}
 	out.Body.Alerts = make([]IncidentAlert, 0, len(alertRows))
 	for _, a := range alertRows {
 		app := a.RuleAppID

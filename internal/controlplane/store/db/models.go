@@ -295,6 +295,7 @@ type Incident struct {
 	LastAlertAt        time.Time
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	AssigneeID         *uuid.UUID
 }
 
 type IncidentRef struct {
@@ -331,6 +332,40 @@ type InvitationProjectGrant struct {
 	InvitationID uuid.UUID
 	ProjectID    uuid.UUID
 	Role         string
+}
+
+type Issue struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	AppID              uuid.UUID
+	Fingerprint        string
+	FingerprintVersion int16
+	Source             string
+	StatusCode         *int32
+	Title              string
+	Culprit            string
+	Status             string
+	Regressed          bool
+	RegressedAt        *time.Time
+	FirstSeen          time.Time
+	LastSeen           time.Time
+	ResolvedAt         *time.Time
+	IgnoredAt          *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+type IssueEnvironmentCount struct {
+	IssueID     uuid.UUID
+	Environment string
+	Occurrences int64
+	FirstSeen   time.Time
+	LastSeen    time.Time
+}
+
+type IssueUpkeepState struct {
+	ProjectID     uuid.UUID
+	SyncedThrough time.Time
 }
 
 type LlmPriceOverride struct {

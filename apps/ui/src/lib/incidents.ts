@@ -19,8 +19,22 @@ export function timelineText(e: TimelineEntry): string {
       return `Alert joined${named}`;
     case "alert_resolved":
       return `Alert resolved${named}`;
-    case "resolved":
-      return "Incident resolved";
+    case "resolved": {
+      const firing = Array.isArray(e.payload.firing_alerts) ? e.payload.firing_alerts.length : 0;
+      return firing > 0 ? `Incident resolved with ${firing} ${firing === 1 ? "alert" : "alerts"} still firing` : "Incident resolved";
+    }
+    case "acknowledged":
+      return "Incident acknowledged";
+    case "reopened":
+      return "Incident reopened";
+    case "assigned": {
+      const to = (e.payload.assignee as { label?: unknown } | null | undefined)?.label;
+      return typeof to === "string" && to ? `Assigned to ${to}` : "Unassigned";
+    }
+    case "commented":
+      return String(e.payload.body ?? "");
+    case "title_edited":
+      return `Title changed to ${String(e.payload.title ?? "")}`;
   }
 }
 

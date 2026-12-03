@@ -5,6 +5,7 @@ import { ErrorState } from "@/components/states";
 import { IncidentView } from "@/components/incidents/incidents";
 import { IncidentsMenu } from "@/components/shell/section-menu";
 import { getContext } from "@/lib/auth/server";
+import { can } from "@/lib/capabilities";
 import { incidentHref, incidentsHref } from "@/lib/alerts";
 import { identity } from "@/lib/identity";
 import { incidentRef } from "@/lib/incidents";
@@ -25,6 +26,8 @@ export default async function IncidentPage({ params }: { params: Promise<{ proje
   if (ref === null || !findProject(context, project) || !released(context, "incidents")) notFound();
   const incident = await read(next, (o) => identity().getIncident(project, ref, o));
   if (incident === 404) notFound();
+  const members = can(context.capabilities, project, "incidents.respond") ? await read(next, (o) => identity().incidentAssignees(project, o)) : null;
+  const assignees = members === null || members === 404 ? null : (members.members ?? []);
   return (
     <AppShell context={context} project={project} view="incidents" menu={<IncidentsMenu project={project} />} trail={[{ label: "Incidents", href: incidentsHref(project) }, { label: `INC-${ref}`, mono: true }]}>
       {incident === null ? (
@@ -32,7 +35,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ proje
           <ErrorState text="We couldn’t load this incident just now." href={next} />
         </div>
       ) : (
-        <IncidentView project={project} incident={incident} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
+        <IncidentView project={project} incident={incident} assignees={assignees} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
       )}
     </AppShell>
   );
