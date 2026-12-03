@@ -149,7 +149,7 @@ APILens detects API degradation on its own, groups everything about one episode 
 73. As an on-call developer, I want a notification when an Incident resolves or reopens, so that I know when to stand down or step back in.
 74. As an on-call developer, I want no repeat reminders for an Incident that stays open, so that APILens never acts like a pager.
 75. As an on-call developer, I want each notification to show the title, Severity, state, duration, an Impact line, the top Breakdown and a link to the Incident, so that I can triage from the notification itself.
-76. As an admin, I want Detector Incidents sent to the project's Notification channels, and Alert-rule Incidents to that rule's channels, so that routing follows the setup I already have.
+76. As an admin, I want Detector Incidents sent to all of the project's Notification channels, and Alert-rule Incidents to that rule's channels, so that routing follows the setup I already have.
 77. As an admin, I want non-production environments not to notify by default, with a per-environment switch, so that staging stays quiet unless I ask.
 78. As an integrator, I want signed webhooks for `incident.opened`, `incident.updated` and `incident.resolved`, carrying the Incident with its Alerts, so that my paging or chat tools get structured data.
 79. As an integrator, I want PagerDuty, incident.io or Opsgenie fed from the webhook or the email channel, so that paging stays in the tool my team already uses.
@@ -224,11 +224,12 @@ Never across environments. Never across apps in v1.
 
 - **Auto-resolve:** an Incident resolves when all of its Alerts have been clear for ten consecutive minutes.
 - **Manual actions:** acknowledge, resolve and reopen. Each writes a Timeline entry.
+- **Resolving while an Alert still fires:** allowed. The Incident stays resolved, and the Timeline notes which Alerts were still firing.
 - **No ignored state:** silencing is done through Mutes and Exclusions on the Detector or rule.
 
 ### Severity
 
-- **Inputs:** failing share, Affected consumers (identified plus anonymous), endpoints affected, duration, and the environment's production flag.
+- **Inputs:** failing share, Affected consumers (identified, plus Anonymous traffic counted as one), endpoints affected, duration, and the environment's production flag.
 - **Rules:** computed when the Incident opens and re-computed on each evaluation. It only ever rises automatically, a person's override freezes it, and non-production is capped at Medium.
 - **Initial calibration, to be tuned against the replay tests:**
 
@@ -257,9 +258,11 @@ Never across environments. Never across apps in v1.
   - **Latency regression:** p95 at or above the Sensitivity ratio of the Baseline for three consecutive evaluations.
   - **Traffic drop:** request count below the Baseline by the Sensitivity threshold, when at least 10 requests were expected. It also fires when an app that normally reports goes silent for five minutes. No data is treated as no data, never as zero.
   - **New Issue:** a first-seen Fingerprint that reaches five occurrences or persists for two minutes.
-  - **Issue escalation:** Sentry's hourly limit.
+  - **Issue escalation:** Sentry's published hourly limit.
     - Recomputed daily from the previous week's hourly counts.
-    - The limit is the larger of a spike limit and a bursty limit.
+    - For Issues seven days or older, the limit is the larger of:
+      - a spike limit: weighted average + min(max((avg + 5·std) / avg, 5), 8) · avg, where the weighted average is hourly volume weighted by day of week;
+      - a bursty limit: max hourly volume · min(max(2, 5·e^(−0.65·cv)), 5), where cv is the coefficient of variation.
     - For Issues younger than seven days it is ten times their maximum hourly volume.
   - **Health check failing and uptime:** the existing checks, now raising Alerts that join Incidents.
 - **Ingest trouble:** when the ingest edge reports rejections or lag for the project in the window, Traffic drop and uptime Alerts are held back, and the Incidents page shows an "APILens ingest degraded" notice.
@@ -275,7 +278,7 @@ Never across environments. Never across apps in v1.
   - No body: status only.
   - Normalization replaces numbers, UUIDs, hex ids, emails and quoted values with placeholders.
 - **Which failures create Issues:** exceptions, 5xx responses and server-caused 4xx. Client 4xx never do.
-- **Server-caused classification:** a built-in keyword list (disk, database, connection refused, timeout, out of memory, unavailable, internal) suggests server-caused for an error-response Issue. A person confirms or rejects it once, and that choice sticks for the Fingerprint. AI classification comes later.
+- **Server-caused classification:** a built-in keyword list (disk, database, connection refused, timeout, out of memory, unavailable, internal) suggests server-caused for an error-response Issue. A suggested Fingerprint counts as server-caused until a person rejects it, so detection needs no human step. A person confirms or rejects it once, and that choice sticks for the Fingerprint. A rejected Fingerprint is an ordinary client error again; its Issue is kept as ignored so the choice is remembered. AI classification comes later.
 - **Issue record (Postgres):**
   - project, app, Fingerprint and fingerprint version
   - source kind (exception or response)
@@ -295,6 +298,7 @@ Never across environments. Never across apps in v1.
 ### Impact, Breakdowns and Evidence (ADR 0014)
 
 - **Data source:** Breakdowns and Impact read raw request rows bounded to the Incident's window and scope, because the rollups carry no Consumer or release columns.
+- **Degraded response:** for a latency-only Incident, a response slower than the Alert's threshold. It makes its Consumer an Affected consumer.
 - **Breakdown dimensions:** endpoint, status code, response message, Consumer, consumer group, release, app instance. Each value is ranked by its share of the failures against its share of Baseline traffic.
 - **Capture cadence:** Evidence is captured when the Incident opens, refreshed every five minutes while it stays open, and frozen at resolve.
 - **Retention:** 400 days.
@@ -304,7 +308,7 @@ Never across environments. Never across apps in v1.
 
 - **What notifies:** only Incident changes trigger notifications: opened, Severity raised (at most once per 15 minutes per Incident), resolved, reopened. An Alert that joins or resolves inside an Incident adds a Timeline entry and sends nothing.
 - **Routing:**
-  - A Detector Incident goes to the project's Notification channels.
+  - A Detector Incident goes to all of the project's Notification channels.
   - An Alert-rule Incident goes to that rule's channels.
   - A mixed Incident goes to all of those channels together.
   - Non-production environments don't notify unless the environment's switch is on.
