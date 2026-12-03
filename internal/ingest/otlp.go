@@ -440,7 +440,7 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		TraceID:       traceID,
 		SpanID:        spanID,
 		ParentSpanID:  hexID(hex.EncodeToString(sp.GetParentSpanId()), spanIDHexLen),
-		Name:          short(sp.GetName()),
+		Name:          short(spanName(sp, attrs)),
 		Kind:          spanKind(sp.GetKind()),
 		ServiceName:   short(ri.service),
 		DurationMs:    durationMs,
@@ -453,6 +453,18 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		Events:        events,
 		Links:         links,
 	}, true, eventsCut || linksCut
+}
+
+// spanName names a server span by its route template ("GET /users/{id}") when
+// the span carries both a method and a route, whatever the instrumentation
+// called it (OpenTelemetry Java names spans by raw path or just "HTTP GET").
+func spanName(sp *tracepb.Span, attrs map[string]string) string {
+	route := attrs["http.route"]
+	method := strings.ToUpper(firstNonEmpty(attrs["http.request.method"], attrs["http.method"]))
+	if sp.GetKind() != tracepb.Span_SPAN_KIND_SERVER || route == "" || method == "" {
+		return sp.GetName()
+	}
+	return method + " " + route
 }
 
 // otlpSpanEvents converts OTLP span events into the JSON span schema so both
