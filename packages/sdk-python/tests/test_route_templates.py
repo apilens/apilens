@@ -40,6 +40,25 @@ def test_parametrize_path(raw, expected):
     assert parametrize_path(raw) == expected
 
 
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("/orders/6f1c2a3b-1111-4222-8333-444455556666", "/orders/{uuid}"),  # lower, last segment
+        ("/orders/6F1C2A3B-1111-4222-8333-444455556666", "/orders/{uuid}"),  # upper, last segment
+        ("/orders/6f1c2a3b-1111-4222-8333-444455556666/items", "/orders/{uuid}/items"),
+        ("/a/6f1c2a3b-1111-4222-8333-444455556666/b/6F1C2A3B-1111-4222-8333-444455556666", "/a/{uuid}/b/{uuid}"),
+    ],
+)
+def test_parametrize_uuid_segments(raw, expected):
+    assert parametrize_path(raw) == expected
+
+
+def test_parametrize_uuid_case_groups_together():
+    lower = parametrize_path("/orders/6f1c2a3b-1111-4222-8333-444455556666")
+    upper = parametrize_path("/orders/AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE")
+    assert lower == upper
+
+
 def test_parametrize_groups_distinct_ids():
     assert parametrize_path("/product/123") == parametrize_path("/product/999")
 
