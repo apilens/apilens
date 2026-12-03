@@ -220,7 +220,7 @@
 //   GET  /api/v1/apps/{id}/metadata                what the app's SDKs reported, per environment (#598)
 //   GET|POST /api/v1/projects/shop/alerts/rules    shop's alert rules (#610): list (by name) and create; an app
 //   GET|PUT|DELETE /api/v1/projects/shop/alerts/rules/{id}  that is not shop's answers 422
-//   GET|POST /api/v1/projects/shop/alerts/channels shop's alert channels (#610), configs never returned; a name
+//   GET|POST /api/v1/projects/shop/alerts/channels shop's notification channels (#610), configs never returned; a name
 //   PUT|DELETE /api/v1/projects/shop/alerts/channels/{id}   taken ignoring case answers 409
 //   POST /api/v1/projects/shop/alerts/channels/{id}/test    a test send: 200 {sent}, or 502 for a channel
 //                                                  whose config URL contains "gone" (HTTP 410 in the detail)
@@ -4925,7 +4925,7 @@ const AUDIT_ACTIONS: [string, string][] = [
   ["environment.added", "Environment added"], ["environment.updated", "Environment updated"], ["environment.removed", "Environment removed"],
   ["privacy_policy.updated", "Privacy policy updated"], ["invitation.revoked", "Invitation revoked"],
   ["alert_rule.created", "Alert rule created"], ["alert_rule.updated", "Alert rule updated"], ["alert_rule.deleted", "Alert rule deleted"],
-  ["alert_channel.created", "Alert channel created"], ["alert_channel.updated", "Alert channel updated"], ["alert_channel.deleted", "Alert channel deleted"],
+  ["alert_channel.created", "Notification channel created"], ["alert_channel.updated", "Notification channel updated"], ["alert_channel.deleted", "Notification channel deleted"],
   ["health_check.created", "Health check created"], ["health_check.deleted", "Health check deleted"],
   ["app_settings.updated", "App settings updated"], ["endpoint_settings.updated", "Endpoint settings updated"],
   ["project_member.added", "Project member added"], ["project_member.role_changed", "Project member role changed"],

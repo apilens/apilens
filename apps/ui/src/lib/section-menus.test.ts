@@ -34,7 +34,7 @@ describe("section menus", () => {
     expect(shown(admin)).toEqual([
       { title: "Project", items: ["General", "Environments", "SDK setup"] },
       { title: "Data", items: ["Capture", "Privacy", "Retention", "Ingest health", "Usage"] },
-      { title: "Alerting", items: ["Alert channels", "Health checks"] },
+      { title: "Alerting", items: ["Notification channels", "Health checks"] },
       { title: "More", items: ["Integrations", "Danger zone"] },
     ]);
     expect(admin.groups[3].items.find((i) => i.label === "Danger zone")?.tone).toBe("danger");

@@ -101,9 +101,9 @@ func TestAlertsAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admin, member, outsider := uuid.New(), uuid.New(), uuid.New()
-	for i, u := range []uuid.UUID{admin, member, outsider} {
-		email := []string{"admin@example.com", "member@example.com", "outsider@example.com"}[i]
+	admin, member, viewer, outsider := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for i, u := range []uuid.UUID{admin, member, viewer, outsider} {
+		email := []string{"admin@example.com", "member@example.com", "viewer@example.com", "outsider@example.com"}[i]
 		if _, err := pool.Exec(ctx, `INSERT INTO users (id, email) VALUES ($1, $2)`, u, email); err != nil {
 			t.Fatal(err)
 		}
@@ -115,6 +115,7 @@ func TestAlertsAPI(t *testing.T) {
 		orgRoleDefault(seed.ProjectID.String(), "default_viewer", seed.OrgID.String(), "viewer"),
 		touch("organization", seed.OrgID.String(), "admin", "user", admin.String()),
 		touch("organization", seed.OrgID.String(), "member", "user", member.String()),
+		touch("organization", seed.OrgID.String(), "viewer", "user", viewer.String()),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +197,7 @@ func TestAlertsAPI(t *testing.T) {
 
 	// Channels: admins write, members and the read key read.
 	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/channels", member, slack, nil), "member creates channel")
+	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/channels", viewer, slack, nil), "viewer creates channel")
 	expect(http.StatusNotFound, do(http.MethodPost, base+"/alerts/channels", outsider, slack, nil), "outsider creates channel")
 	var ops, oncall channel
 	expect(http.StatusCreated, do(http.MethodPost, base+"/alerts/channels", admin, slack, &ops), "admin creates slack channel")
@@ -216,7 +218,7 @@ func TestAlertsAPI(t *testing.T) {
 	var channels struct {
 		Channels []channel `json:"channels"`
 	}
-	for _, u := range []uuid.UUID{member, uuid.Nil} {
+	for _, u := range []uuid.UUID{member, viewer, uuid.Nil} {
 		expect(http.StatusOK, do(http.MethodGet, base+"/alerts/channels", u, nil, &channels), "list channels")
 		// Listed ORDER BY name, whose order between "#ops" and "On-call" depends on the
 		// database collation (byte order vs locale-aware): check the set, not the order.
@@ -247,6 +249,7 @@ func TestAlertsAPI(t *testing.T) {
 
 	// Test notifications.
 	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/channels/"+ops.ID+"/test", member, nil, nil), "member tests channel")
+	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/channels/"+ops.ID+"/test", viewer, nil, nil), "viewer tests channel")
 	expect(http.StatusOK, do(http.MethodPost, base+"/alerts/channels/"+ops.ID+"/test", admin, nil, nil), "admin tests channel")
 	sent := tester.sentSoFar()
 	if len(sent) != 1 || sent[0].Type != alerts.ChannelSlack || sent[0].ProjectID != seed.ProjectID ||
@@ -424,6 +427,7 @@ func TestAlertsAPI(t *testing.T) {
 
 	// Deleting a channel takes it off the rules that notify it.
 	expect(http.StatusForbidden, do(http.MethodDelete, base+"/alerts/channels/"+oncall.ID, member, nil, nil), "member deletes channel")
+	expect(http.StatusForbidden, do(http.MethodDelete, base+"/alerts/channels/"+oncall.ID, viewer, nil, nil), "viewer deletes channel")
 	expect(http.StatusNoContent, do(http.MethodDelete, base+"/alerts/channels/"+oncall.ID, admin, nil, nil), "admin deletes channel")
 	expect(http.StatusNotFound, do(http.MethodDelete, base+"/alerts/channels/"+oncall.ID, admin, nil, nil), "delete channel twice")
 	expect(http.StatusOK, do(http.MethodGet, base+"/alerts/rules/"+slow.ID, member, nil, &got), "rule after channel delete")
