@@ -4687,6 +4687,7 @@ async function orgSSO(req: IncomingMessage, res: ServerResponse, slug: string, t
 
 /** Whether shop's Error burn Detector is on (the default); reset by `/__fake/alerts` {reset}. */
 let detectorEnabled = true;
+let detectorLearning = false;
 
 /** Shop's alert rules, channels and events (#610), as the alerts API (#609) keeps them. */
 type FakeRule = Record<string, unknown> & { id: string; name: string; app_id: string; metric: string; condition: string; threshold: number; enabled: boolean };
@@ -4888,8 +4889,10 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       alertEvents = [];
       incidentRef = 0;
       detectorEnabled = true;
+      detectorLearning = false;
       externalLinks.clear();
     }
+    if (b.detector_learning === true) detectorLearning = true;
     const seedRule = b.rule as { name?: string; metric?: string; environment?: string; app_id?: string } | undefined;
     if (seedRule) {
       const now = new Date().toISOString();
@@ -4934,7 +4937,14 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       description: "Server failures (5xx) burning through a 99.5% success target, per app, environment and endpoint.",
       enabled: detectorEnabled,
     });
-    if (req.method === "GET" && !det[2]) return send(res, 200, { detectors: [out()] }), true;
+    const burst = {
+      key: "client_error_burst",
+      name: "Client error burst",
+      description: "A burst of client errors (4xx) well above an endpoint's normal rate, once its app has 24 hours of traffic to learn that rate from.",
+      enabled: true,
+    };
+    const learning = detectorLearning ? [{ app: "Storefront", environment: "production", until: "2026-12-05T10:00:00Z" }] : [];
+    if (req.method === "GET" && !det[2]) return send(res, 200, { detectors: [out(), burst], learning }), true;
     if (req.method !== "PUT" || !det[2]) return problem(res, 405, "method_not_allowed"), true;
     if (!capabilitiesOf(user).includes("alerts.manage")) return problem(res, 403, "forbidden"), true;
     const b = await readBody(req);
