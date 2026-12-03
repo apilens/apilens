@@ -1,5 +1,8 @@
 // Incidents (ADR 0012): the pure helpers of the Incidents list and detail pages.
-import type { IncidentState, IncidentSummary, TimelineEntry } from "./identity";
+import { ruleHref } from "./alerts";
+import { healthChecksPath } from "./health-checks";
+import type { IncidentAlert, IncidentState, IncidentSummary, TimelineEntry } from "./identity";
+import { projectHref } from "./routes";
 
 export const STATE_LABEL: Record<IncidentState, string> = { open: "Open", acknowledged: "Acknowledged", resolved: "Resolved" };
 
@@ -52,6 +55,27 @@ export function timelineText(e: TimelineEntry): string {
   }
 }
 
+const SOURCE_LABEL: Record<IncidentAlert["source"]["kind"], string> = { rule: "Alert rule", health_check: "Health check", uptime: "Uptime monitor" };
+
+/** What raised an Alert, for people. */
+export const alertSourceLabel = (kind: IncidentAlert["source"]["kind"]): string => SOURCE_LABEL[kind];
+
+/**
+ * Where an Alert's source lives: the rule's editor, the project's health checks, or the monitored
+ * app. Null once a rule is deleted.
+ */
+export function alertSourceHref(project: string, source: IncidentAlert["source"]): string | null {
+  if (!source.id) return null;
+  switch (source.kind) {
+    case "health_check":
+      return healthChecksPath(project);
+    case "uptime":
+      return projectHref(project, "apps", encodeURIComponent(source.id));
+    default:
+      return ruleHref(project, source.id);
+  }
+}
+
 /** Who or what did it. */
 export function actorText(e: TimelineEntry): string {
   switch (e.actor.kind) {
@@ -59,6 +83,10 @@ export function actorText(e: TimelineEntry): string {
       return "APILens";
     case "rule":
       return `Rule: ${e.actor.label}`;
+    case "health_check":
+      return `Health check: ${e.actor.label}`;
+    case "uptime":
+      return `Uptime monitor: ${e.actor.label}`;
     default:
       return e.actor.label;
   }

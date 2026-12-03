@@ -29,6 +29,20 @@ type AlertEvent struct {
 	SourceName         string
 }
 
+type AlertIncidentSource struct {
+	EventID     uuid.UUID
+	ProjectID   uuid.UUID
+	AppID       uuid.UUID
+	AppName     string
+	Environment interface{}
+	Kind        string
+	SourceID    interface{}
+	SourceName  string
+	State       string
+	StartedAt   time.Time
+	EndedAt     *time.Time
+}
+
 type AlertRule struct {
 	ID            uuid.UUID
 	ProjectID     uuid.UUID

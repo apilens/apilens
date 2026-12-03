@@ -32,11 +32,11 @@ import (
 //     channels enqueue one email.send job per address; Slack, Teams and
 //     webhook channels are posted over HTTP.
 //
-// Uptime events (kind uptime, see UptimeChecker) go through the same jobs.
-// They have no rule: they notify every channel of the project, and nothing
-// while their environment is muted. Health check events (kind
-// health_check, see HealthChecker) do the same, and notify nothing while
-// their check is disabled.
+// Uptime events (kind uptime, see UptimeChecker) and health check events
+// (kind health_check, see HealthChecker) are Alerts like a rule's: they open
+// Incidents, whose notifications go through the same jobs to every channel of
+// the project, and nothing while an uptime environment is muted or a health
+// check disabled.
 //
 // Job args carry ids only: channel configs (addresses, webhook URLs, signing
 // secrets) are opened in the worker and never stored in the job, logged or
@@ -110,9 +110,6 @@ type NotifyStore interface {
 	AddIncidentTimelineEntry(ctx context.Context, arg db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error)
 	ListNotificationChannelsByIDs(ctx context.Context, arg db.ListNotificationChannelsByIDsParams) ([]db.NotificationChannel, error)
 	GetNotificationChannel(ctx context.Context, arg db.GetNotificationChannelParams) (db.NotificationChannel, error)
-	MarkAlertEventNotified(ctx context.Context, arg db.MarkAlertEventNotifiedParams) (int64, error)
-	GetUptimeEventNotification(ctx context.Context, id uuid.UUID) (db.GetUptimeEventNotificationRow, error)
-	GetHealthCheckEventNotification(ctx context.Context, id uuid.UUID) (db.GetHealthCheckEventNotificationRow, error)
 }
 
 // eventTarget is what the notification jobs need of an event of either
@@ -123,45 +120,18 @@ type eventTarget struct {
 	incident   *uuid.UUID
 	projectID  uuid.UUID
 	channelIDs []uuid.UUID
-	notifiedAt *time.Time
-	// muted is true for an uptime event whose environment is muted, and
-	// for a health check event whose check is disabled.
-	muted bool
-	note  func(kind NotificationKind, uiURL string) Notification
+	note       func(kind NotificationKind, uiURL string) Notification
 }
 
-// target reads what the notification is about: an Incident (unless the
-// notification is a "triggered" one), else an uptime event, else a health
-// check event. It returns pgx.ErrNoRows when it, or its check, is gone.
+// target reads what the notification is about: an Incident. It returns
+// pgx.ErrNoRows when the Incident is gone, and for a "triggered"
+// notification, which only an uptime or health check event used to send
+// (their jobs still queued at upgrade send nothing).
 func (n *Notifier) target(ctx context.Context, id uuid.UUID, kind NotificationKind, at time.Time) (eventTarget, error) {
-	if kind != NotifyTriggered {
-		t, err := n.incidentTarget(ctx, id, at)
-		if !errors.Is(err, pgx.ErrNoRows) || kind.IsIncident() {
-			return t, err
-		}
+	if !kind.IsIncident() && kind != NotifyResolved {
+		return eventTarget{}, pgx.ErrNoRows
 	}
-	up, err := n.store.GetUptimeEventNotification(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		hc, err := n.store.GetHealthCheckEventNotification(ctx, id)
-		if err != nil {
-			return eventTarget{}, err
-		}
-		return eventTarget{
-			projectID: hc.ProjectID, channelIDs: hc.ChannelIds, notifiedAt: hc.NotifiedAt, muted: !hc.Enabled,
-			note: func(kind NotificationKind, uiURL string) Notification {
-				return HealthCheckNotificationFromRow(kind, hc, uiURL)
-			},
-		}, nil
-	}
-	if err != nil {
-		return eventTarget{}, err
-	}
-	return eventTarget{
-		projectID: up.ProjectID, channelIDs: up.ChannelIds, notifiedAt: up.NotifiedAt, muted: up.Muted,
-		note: func(kind NotificationKind, uiURL string) Notification {
-			return UptimeNotificationFromRow(kind, up, uiURL)
-		},
-	}, nil
+	return n.incidentTarget(ctx, id, at)
 }
 
 // incidentTarget reads the Incident id and the apps and Alerts a notification
@@ -260,7 +230,7 @@ func (n *Notifier) FanOut(ctx context.Context, args NotifyArgs) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("alerts: read event: %w", err)
 	}
-	if len(row.channelIDs) == 0 || row.muted {
+	if len(row.channelIDs) == 0 {
 		return 0, nil
 	}
 	count := 0
@@ -297,7 +267,7 @@ func (n *Notifier) Deliver(ctx context.Context, args DeliverArgs) (bool, error) 
 	if err != nil {
 		return false, fmt.Errorf("alerts: read event: %w", err)
 	}
-	if !slices.Contains(row.channelIDs, args.ChannelID) || row.muted {
+	if !slices.Contains(row.channelIDs, args.ChannelID) {
 		return false, nil // removed from the rule since the event changed, or muted
 	}
 	ch, err := n.store.GetNotificationChannel(ctx, db.GetNotificationChannelParams{ProjectID: row.projectID, ID: args.ChannelID})
@@ -332,7 +302,7 @@ func (n *Notifier) Deliver(ctx context.Context, args DeliverArgs) (bool, error) 
 			if err := n.recordAttempt(ctx, q, row, ch, args, nil); err != nil {
 				return err
 			}
-			return n.markNotified(ctx, q, args, row)
+			return nil
 		})
 		if err != nil {
 			n.sent.WithLabelValues(label, resultFailed).Inc()
@@ -355,10 +325,6 @@ func (n *Notifier) Deliver(ctx context.Context, args DeliverArgs) (bool, error) 
 	}
 	n.sent.WithLabelValues(label, resultSent).Inc()
 	n.recordAttempt(ctx, n.store, row, ch, args, nil)
-	if err := n.markNotified(ctx, n.store, args, row); err != nil {
-		// Delivered: do not retry (and resend) for the bookkeeping.
-		n.logger.WarnContext(ctx, "alerts: record notified_at failed", "event_id", args.EventID, "error", err)
-	}
 	return true, nil
 }
 
@@ -392,17 +358,6 @@ func (n *Notifier) recordAttempt(ctx context.Context, q NotifyStore, row eventTa
 	if err != nil {
 		n.logger.WarnContext(ctx, "alerts: record delivery attempt failed", "incident_id", *row.incident, "channel_id", ch.ID, "error", err)
 		return fmt.Errorf("alerts: record delivery attempt: %w", err)
-	}
-	return nil
-}
-
-// markNotified records the event's first triggered notification.
-func (n *Notifier) markNotified(ctx context.Context, q NotifyStore, args DeliverArgs, row eventTarget) error {
-	if args.Notification != NotifyTriggered || row.notifiedAt != nil {
-		return nil
-	}
-	if _, err := q.MarkAlertEventNotified(ctx, db.MarkAlertEventNotifiedParams{ID: args.EventID, NotifiedAt: n.opts.Now()}); err != nil {
-		return fmt.Errorf("alerts: mark notified: %w", err)
 	}
 	return nil
 }

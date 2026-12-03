@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertSourceHref, alertSourceLabel, incidentDuration, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -48,6 +48,8 @@ describe("incidents", () => {
     expect(actorText(entry({}))).toBe("Rule: Checkout 5xx");
     expect(actorText(entry({ actor: { kind: "system", user_id: null, label: "" } }))).toBe("APILens");
     expect(actorText(entry({ actor: { kind: "user", user_id: "u", label: "Ada" } }))).toBe("Ada");
+    expect(actorText(entry({ actor: { kind: "health_check", user_id: null, label: "shop.example.com/healthz" } }))).toBe("Health check: shop.example.com/healthz");
+    expect(actorText(entry({ actor: { kind: "uptime", user_id: null, label: "No heartbeats" } }))).toBe("Uptime monitor: No heartbeats");
   });
 
   it("measures how long an incident lasted or has lasted so far", () => {
@@ -56,5 +58,15 @@ describe("incidents", () => {
     expect(incidentDuration(open, Date.parse("2026-12-01T09:05:00Z"))).toBe(300);
     expect(incidentDuration(done, Date.parse("2026-12-02T00:00:00Z"))).toBe(600);
     expect(incidentDuration(open, Date.parse("2026-12-01T08:00:00Z"))).toBe(0);
+  });
+
+  it("names each Alert's source kind and links to the rule, the check or the monitored app", () => {
+    expect(alertSourceLabel("rule")).toBe("Alert rule");
+    expect(alertSourceLabel("health_check")).toBe("Health check");
+    expect(alertSourceLabel("uptime")).toBe("Uptime monitor");
+    expect(alertSourceHref("shop", { kind: "rule", id: "r 1", name: "x" })).toBe("/project/shop/incidents/rules/r%201");
+    expect(alertSourceHref("shop", { kind: "health_check", id: "c1", name: "x" })).toBe("/project/shop/settings/health-checks");
+    expect(alertSourceHref("shop", { kind: "uptime", id: "app-1", name: "x" })).toBe("/project/shop/apps/app-1");
+    expect(alertSourceHref("shop", { kind: "rule", id: null, name: "x" })).toBeNull();
   });
 });

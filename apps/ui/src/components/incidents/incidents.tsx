@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { formatSpan, incidentHref, incidentsHref, ruleHref } from "@/lib/alerts";
+import { formatSpan, incidentHref, incidentsHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
-import type { IncidentDetail, IncidentState, IncidentSummary } from "@/lib/identity";
-import { STATE_LABEL, actorText, incidentDuration, timelineText } from "@/lib/incidents";
+import type { IncidentAlert, IncidentDetail, IncidentState, IncidentSummary } from "@/lib/identity";
+import { STATE_LABEL, actorText, alertSourceHref, alertSourceLabel, incidentDuration, timelineText } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { PageHeader } from "../page-header";
 import { EmptyState, ErrorState } from "../states";
@@ -16,6 +16,7 @@ function StateTag({ state }: { state: IncidentState }) {
   return <span className={`inc-state inc-state--${state}`}>{STATE_LABEL[state]}</span>;
 }
 
+const sourceHref = (project: string, a: IncidentAlert) => alertSourceHref(project, a.source);
 const appNames = (i: IncidentSummary) => (i.apps ?? []).map((a) => a.name).join(", ");
 const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -170,13 +171,14 @@ export function IncidentView({
             {(incident.alerts ?? []).map((a) => (
               <tr key={a.id} className="tr-row">
                 <td data-label="Source">
-                  {a.source.id ? (
-                    <Link className="inc-link" href={ruleHref(project, a.source.id)}>
+                  {sourceHref(project, a) ? (
+                    <Link className="inc-link" href={sourceHref(project, a)!}>
                       {a.source.name}
                     </Link>
                   ) : (
                     <span title="This rule was deleted">{a.source.name}</span>
                   )}
+                  <span className="inc-actor"> {alertSourceLabel(a.source.kind)}</span>
                 </td>
                 <td data-label="State">{a.state === "triggered" ? "Triggered" : "Resolved"}</td>
                 <td data-label="Started" title={formatExact(a.started_at, tz)}>

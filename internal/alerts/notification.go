@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/email"
 )
 
@@ -33,9 +32,7 @@ func (k NotificationKind) Valid() bool {
 
 // Notification is what every channel says about an alert event. Value is
 // the metric value that triggered the event, or for a resolved event the
-// latest evaluated value (nil when the window had no data). For a
-// triggered uptime event it is the seconds since the last heartbeat; a
-// resolved one has none.
+// latest evaluated value (nil when the window had no data).
 type Notification struct {
 	Kind        NotificationKind
 	EventID     uuid.UUID
@@ -54,47 +51,10 @@ type Notification struct {
 	EndedAt     *time.Time
 	// URL is the incident's page in the UI.
 	URL string
-	// Uptime is set for an uptime event, which has no rule: the rule,
-	// metric, condition, threshold and window fields are empty.
-	Uptime *UptimeDetails
-	// HealthCheck is set for a health check event, which has no rule
-	// either.
-	HealthCheck *HealthCheckDetails
 	// Incident is set for an Incident notification (EventID is the
 	// Incident's id; StartedAt and EndedAt are when it started and, once
 	// resolved, resolved).
 	Incident *IncidentDetails
-}
-
-// UptimeDetails is what an uptime notification says beyond the app and
-// environment.
-type UptimeDetails struct {
-	// LastHeartbeat is the last heartbeat before the gap (the event's
-	// started_at).
-	LastHeartbeat time.Time
-	// DownAfter is how long the environment went without a heartbeat
-	// before it counted as down.
-	DownAfter time.Duration
-}
-
-// UptimeNotificationFromRow builds the notification of kind about the
-// uptime event in row. The deep link is the same incidents page as a
-// rule's events.
-func UptimeNotificationFromRow(kind NotificationKind, row db.GetUptimeEventNotificationRow, uiURL string) Notification {
-	n := Notification{
-		Kind: kind, EventID: row.ID, ProjectSlug: row.ProjectSlug, AppID: row.AppID, AppName: row.AppName,
-		Environment: row.Environment, StartedAt: row.StartedAt.UTC(),
-		Uptime: &UptimeDetails{LastHeartbeat: row.StartedAt.UTC(), DownAfter: UptimeDownAfter},
-	}
-	if kind == NotifyTriggered {
-		v := row.Value
-		n.Value = &v
-	} else if row.EndedAt != nil {
-		t := row.EndedAt.UTC()
-		n.EndedAt = &t
-	}
-	n.URL = IncidentURL(uiURL, row.ProjectSlug, row.ID)
-	return n
 }
 
 // formatDuration formats a duration of whole seconds for people: "3
@@ -232,15 +192,6 @@ func (n Notification) Title() string {
 	if n.Incident != nil {
 		return n.incidentTitle()
 	}
-	if n.HealthCheck != nil {
-		return n.healthCheckTitle()
-	}
-	if n.Uptime != nil {
-		if n.Kind == NotifyResolved {
-			return "Up again: " + n.scope()
-		}
-		return "Down: " + n.scope()
-	}
 	if n.Kind == NotifyResolved {
 		return "Resolved: " + n.RuleName
 	}
@@ -253,15 +204,6 @@ func (n Notification) Summary() string {
 		return n.incidentSummary()
 	}
 	scope := n.scope()
-	if n.HealthCheck != nil {
-		return n.healthCheckSummary()
-	}
-	if n.Uptime != nil {
-		if n.Kind == NotifyResolved {
-			return scope + " is sending heartbeats again."
-		}
-		return fmt.Sprintf("%s has sent no heartbeat for over %s.", scope, formatDuration(n.Uptime.DownAfter))
-	}
 	window := FormatWindow(n.WindowS)
 	if n.Kind == NotifyResolved {
 		return fmt.Sprintf("%s on %s is no longer %s over the last %s.", n.Metric.Label(), scope, n.ThresholdText(), window)
@@ -275,23 +217,6 @@ type fact struct{ title, value string }
 func (n Notification) facts() []fact {
 	if n.Incident != nil {
 		return n.incidentFacts()
-	}
-	if n.HealthCheck != nil {
-		return n.healthCheckFacts()
-	}
-	if n.Uptime != nil {
-		f := []fact{
-			{"App", n.AppName},
-			{"Environment", n.Environment},
-			{"Check", "Heartbeat"},
-			{"Last heartbeat", n.Uptime.LastHeartbeat.Format(time.RFC1123)},
-			{"Down after", formatDuration(n.Uptime.DownAfter) + " without a heartbeat"},
-			{"Started", n.StartedAt.Format(time.RFC1123)},
-		}
-		if n.EndedAt != nil {
-			f = append(f, fact{"Resolved", n.EndedAt.Format(time.RFC1123)})
-		}
-		return f
 	}
 	valueTitle := "Value"
 	if n.Kind == NotifyResolved {
@@ -317,18 +242,6 @@ func (n Notification) EmailTemplate() string {
 	if n.Incident != nil {
 		return email.TemplateIncident
 	}
-	if n.HealthCheck != nil {
-		if n.Kind == NotifyResolved {
-			return email.TemplateHealthCheckPassing
-		}
-		return email.TemplateHealthCheckFailing
-	}
-	if n.Uptime != nil {
-		if n.Kind == NotifyResolved {
-			return email.TemplateUptimeUp
-		}
-		return email.TemplateUptimeDown
-	}
 	if n.Kind == NotifyResolved {
 		return email.TemplateAlertResolved
 	}
@@ -341,29 +254,6 @@ func (n Notification) EmailTemplate() string {
 func (n Notification) EmailData() map[string]any {
 	if n.Incident != nil {
 		return n.incidentEmailData()
-	}
-	if n.HealthCheck != nil {
-		return n.healthCheckEmailData()
-	}
-	if n.Uptime != nil {
-		d := map[string]any{
-			"app":         n.AppName,
-			"environment": n.Environment,
-			"project":     n.ProjectSlug,
-			"event":       n.EventID.String(),
-		}
-		if n.Kind == NotifyResolved {
-			ended := n.StartedAt
-			if n.EndedAt != nil {
-				ended = *n.EndedAt
-			}
-			d["started_at"] = n.StartedAt.Format(time.RFC3339)
-			d["ended_at"] = ended.Format(time.RFC3339)
-		} else {
-			d["last_heartbeat"] = n.Uptime.LastHeartbeat.Format(time.RFC3339)
-			d["down_after"] = formatDuration(n.Uptime.DownAfter)
-		}
-		return d
 	}
 	d := map[string]any{
 		"rule":        n.RuleName,
@@ -492,29 +382,21 @@ func (n Notification) TeamsPayload() ([]byte, error) {
 
 // WebhookEvent is the JSON body of a generic webhook delivery.
 type WebhookEvent struct {
-	// Type is alert.triggered or alert.resolved; uptime.down or uptime.up
-	// for an uptime event; health_check.failing or health_check.passing
-	// for a health check event.
-	Type  string    `json:"type"`
-	Event webhookEv `json:"event"`
-	// Rule is omitted for an uptime event.
-	Rule *webhookRl `json:"rule,omitempty"`
-	App  webhookAp  `json:"app"`
+	// Type is alert.triggered or alert.resolved.
+	Type  string     `json:"type"`
+	Event webhookEv  `json:"event"`
+	Rule  *webhookRl `json:"rule,omitempty"`
+	App   webhookAp  `json:"app"`
 	// Project is the project's slug.
 	Project     string `json:"project"`
 	Environment string `json:"environment"`
 	URL         string `json:"url"`
 	Title       string `json:"title"`
 	Summary     string `json:"summary"`
-	// HealthCheck is set for a health check event only.
-	HealthCheck *webhookHC `json:"health_check,omitempty"`
 }
 
 type webhookEv struct {
-	ID uuid.UUID `json:"id"`
-	// Kind is set to uptime or health_check for those events; omitted for
-	// a rule's.
-	Kind      string     `json:"kind,omitempty"`
+	ID        uuid.UUID  `json:"id"`
 	State     string     `json:"state"`
 	Value     *float64   `json:"value"`
 	StartedAt time.Time  `json:"started_at"`
@@ -540,18 +422,6 @@ func (n Notification) WebhookEventType() string {
 	if n.Incident != nil {
 		return n.incidentWebhookType()
 	}
-	if n.HealthCheck != nil {
-		if n.Kind == NotifyResolved {
-			return "health_check.passing"
-		}
-		return "health_check.failing"
-	}
-	if n.Uptime != nil {
-		if n.Kind == NotifyResolved {
-			return "uptime.up"
-		}
-		return "uptime.down"
-	}
 	return "alert." + string(n.Kind)
 }
 
@@ -573,17 +443,9 @@ func (n Notification) WebhookPayload() ([]byte, error) {
 		Project: n.ProjectSlug, Environment: n.Environment, URL: n.URL,
 		Title: n.Title(), Summary: n.Summary(),
 	}
-	switch {
-	case n.HealthCheck != nil:
-		ev.Event.Kind = "health_check"
-		ev.HealthCheck = n.webhookHealthCheck()
-	case n.Uptime != nil:
-		ev.Event.Kind = "uptime"
-	default:
-		ev.Rule = &webhookRl{
-			ID: n.RuleID, Name: n.RuleName, Metric: n.Metric, Condition: n.Condition,
-			Threshold: n.Threshold, WindowS: n.WindowS,
-		}
+	ev.Rule = &webhookRl{
+		ID: n.RuleID, Name: n.RuleName, Metric: n.Metric, Condition: n.Condition,
+		Threshold: n.Threshold, WindowS: n.WindowS,
 	}
 	return marshalJSON(ev)
 }

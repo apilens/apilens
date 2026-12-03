@@ -48,24 +48,6 @@ const (
 	// (empty until resolved), project (slug) and ref (the number) for the
 	// /project/<project>/incidents/<ref> link, from internal/alerts.
 	TemplateIncident = "incident"
-	// TemplateUptimeDown: app, environment, last_heartbeat, down_after
-	// (for example "3 minutes"), project (slug) and event (id) for the
-	// /<project>/incidents?event= link, from internal/alerts.
-	TemplateUptimeDown = "uptime_down"
-	// TemplateUptimeUp: app, environment, started_at (the last heartbeat
-	// before the gap), ended_at, project and event.
-	TemplateUptimeUp = "uptime_up"
-	// TemplateHealthCheckFailing: app, environment, check (the checked URL
-	// without its scheme, so the email links only to the UI),
-	// expected_status, result ("HTTP 503 (expected 200)" or the failure
-	// class), latency, attempts ("after 2 attempts"), body (the start of the
-	// response body, masked; may be empty), body_truncated, started_at,
-	// and project (slug, for the /<project>/settings/health-checks link),
-	// from internal/alerts.
-	TemplateHealthCheckFailing = "health_check_failing"
-	// TemplateHealthCheckPassing: app, environment, check, expected_status,
-	// started_at (when the check started failing), ended_at and project.
-	TemplateHealthCheckPassing = "health_check_passing"
 	// TemplateReauthCode: code (6 digits), expires_in. Sent to the signed-in
 	// user's address when they confirm who they are again before a
 	// sensitive action (re-authentication); no sign-in link.

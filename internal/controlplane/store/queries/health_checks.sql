@@ -85,17 +85,3 @@ WHERE kind = 'health_check' AND health_check_id = @health_check_id::uuid
 ORDER BY started_at DESC, id DESC
 LIMIT @lim;
 
--- name: GetHealthCheckEventNotification :one
--- What a notification about a health check event says: the event (with the
--- failed request's details), its check, app and project, and the channels
--- it goes to, which are every notification channel of the project. Returns
--- pgx.ErrNoRows when the event is not a health check event or was deleted.
-SELECT e.id, e.state, e.value, e.started_at, e.ended_at, e.notified_at, e.details,
-       h.id AS health_check_id, h.url, h.expected_status, h.environment, h.enabled,
-       a.project_id, a.id AS app_id, a.name AS app_name, p.slug AS project_slug,
-       ARRAY(SELECT c.id FROM notification_channels c WHERE c.project_id = a.project_id ORDER BY c.name)::uuid[] AS channel_ids
-FROM alert_events e
-JOIN health_checks h ON h.id = e.health_check_id
-JOIN apps a ON a.id = h.app_id
-JOIN projects p ON p.id = a.project_id
-WHERE e.id = @id AND e.kind = 'health_check';

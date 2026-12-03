@@ -72,6 +72,36 @@ func sampleNotification(kind NotificationKind, asOf time.Time) Notification {
 	return IncidentNotificationFromRow(kind, rowFor(kind), []db.ListAppNamesRow{{ID: testAppID, Name: "storefront"}}, sampleAlerts(), asOf, testUIURL)
 }
 
+func TestIncidentWebhookNamesTheAlertSourceKind(t *testing.T) {
+	check, app := uuid.New(), uuid.New()
+	alerts := []db.ListIncidentAlertsRow{
+		{ID: uuid.New(), Kind: "health_check", HealthCheckID: &check, SourceName: "api.example.com/healthz", State: "triggered", StartedAt: testStart},
+		{ID: uuid.New(), Kind: "uptime", MonitorAppID: &app, SourceName: "No heartbeats", State: "triggered", StartedAt: testStart},
+	}
+	n := IncidentNotificationFromRow(NotifyOpened, rowFor(NotifyOpened), nil, alerts, testStart, testUIURL)
+	b, err := n.WebhookPayload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Type   string `json:"type"`
+		Alerts []struct {
+			Source struct {
+				Kind string `json:"kind"`
+				ID   string `json:"id"`
+			} `json:"source"`
+		} `json:"alerts"`
+	}
+	if err := json.Unmarshal(b, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Type != "incident.opened" || len(body.Alerts) != 2 ||
+		body.Alerts[0].Source.Kind != "health_check" || body.Alerts[0].Source.ID != check.String() ||
+		body.Alerts[1].Source.Kind != "uptime" || body.Alerts[1].Source.ID != app.String() {
+		t.Errorf("payload = %s", b)
+	}
+}
+
 func TestIncidentNotificationText(t *testing.T) {
 	opened := sampleNotification(NotifyOpened, testStart.Add(2*time.Minute))
 	if got, want := opened.URL, "https://app.example.com/project/shop/incidents/42"; got != want {
@@ -371,19 +401,14 @@ type fakeStore struct {
 	mu        sync.Mutex
 	incidents map[uuid.UUID]db.GetIncidentNotificationRow
 	timeline  []db.AddIncidentTimelineEntryParams
-	uptime    map[uuid.UUID]db.GetUptimeEventNotificationRow
-	health    map[uuid.UUID]db.GetHealthCheckEventNotificationRow
 	channels  map[uuid.UUID]db.NotificationChannel
-	notified  map[uuid.UUID]time.Time
 	err       error
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		incidents: map[uuid.UUID]db.GetIncidentNotificationRow{}, uptime: map[uuid.UUID]db.GetUptimeEventNotificationRow{},
-		health:   map[uuid.UUID]db.GetHealthCheckEventNotificationRow{},
-		channels: map[uuid.UUID]db.NotificationChannel{},
-		notified: map[uuid.UUID]time.Time{},
+		incidents: map[uuid.UUID]db.GetIncidentNotificationRow{},
+		channels:  map[uuid.UUID]db.NotificationChannel{},
 	}
 }
 
@@ -426,32 +451,6 @@ func (s *fakeStore) timelineKinds() []string {
 	return kinds
 }
 
-func (s *fakeStore) GetUptimeEventNotification(_ context.Context, id uuid.UUID) (db.GetUptimeEventNotificationRow, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.err != nil {
-		return db.GetUptimeEventNotificationRow{}, s.err
-	}
-	r, ok := s.uptime[id]
-	if !ok {
-		return r, pgx.ErrNoRows
-	}
-	return r, nil
-}
-
-func (s *fakeStore) GetHealthCheckEventNotification(_ context.Context, id uuid.UUID) (db.GetHealthCheckEventNotificationRow, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.err != nil {
-		return db.GetHealthCheckEventNotificationRow{}, s.err
-	}
-	r, ok := s.health[id]
-	if !ok {
-		return r, pgx.ErrNoRows
-	}
-	return r, nil
-}
-
 func (s *fakeStore) ListNotificationChannelsByIDs(_ context.Context, arg db.ListNotificationChannelsByIDsParams) ([]db.NotificationChannel, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -472,16 +471,6 @@ func (s *fakeStore) GetNotificationChannel(_ context.Context, arg db.GetNotifica
 		return c, pgx.ErrNoRows
 	}
 	return c, nil
-}
-
-func (s *fakeStore) MarkAlertEventNotified(_ context.Context, arg db.MarkAlertEventNotifiedParams) (int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.notified[arg.ID]; ok {
-		return 0, nil
-	}
-	s.notified[arg.ID] = arg.NotifiedAt
-	return 1, nil
 }
 
 // fakeJobs records inserted job args.

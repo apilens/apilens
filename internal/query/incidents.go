@@ -57,8 +57,8 @@ type IncidentSummary struct {
 
 // AlertSource is what raised an Alert.
 type AlertSource struct {
-	Kind string  `json:"kind" enum:"rule"`
-	ID   *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"Null once the source is deleted."`
+	Kind string  `json:"kind" enum:"rule,health_check,uptime" doc:"What raised the Alert: an alert rule, a health check, or an app environment's uptime monitor."`
+	ID   *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"The rule or health check, or for an uptime monitor the app. Null once a rule is deleted."`
 	Name string  `json:"name" doc:"The source's name when the Alert triggered."`
 }
 
@@ -396,12 +396,16 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 	}
 	out.Body.Alerts = make([]IncidentAlert, 0, len(alertRows))
 	for _, a := range alertRows {
+		kind, sourceID := incidents.SourceOf(a.Kind, a.RuleID, a.HealthCheckID, a.MonitorAppID)
 		app := a.RuleAppID
+		if app == nil {
+			app = a.CheckAppID
+		}
 		if app == nil && len(inc.AppIds) > 0 {
 			app = &inc.AppIds[0]
 		}
 		out.Body.Alerts = append(out.Body.Alerts, IncidentAlert{
-			ID: a.ID.String(), Source: AlertSource{Kind: string(incidents.SourceRule), ID: uuidPtr(a.RuleID), Name: a.SourceName},
+			ID: a.ID.String(), Source: AlertSource{Kind: string(kind), ID: uuidPtr(sourceID), Name: a.SourceName},
 			Scope: AlertScope{AppID: uuidPtr(app), Environment: inc.Environment}, State: a.State, Value: a.Value,
 			StartedAt: a.StartedAt.UTC(), EndedAt: utcPtr(a.EndedAt),
 		})

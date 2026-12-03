@@ -2467,7 +2467,7 @@
         "additionalProperties": false,
         "properties": {
           "id": {
-            "description": "Null once the source is deleted.",
+            "description": "The rule or health check, or for an uptime monitor the app. Null once a rule is deleted.",
             "format": "uuid",
             "type": [
               "string",
@@ -2475,8 +2475,11 @@
             ]
           },
           "kind": {
+            "description": "What raised the Alert: an alert rule, a health check, or an app environment's uptime monitor.",
             "enum": [
-              "rule"
+              "rule",
+              "health_check",
+              "uptime"
             ],
             "type": "string"
           },

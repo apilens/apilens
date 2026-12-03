@@ -13,6 +13,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/incidents"
 )
 
 // Uptime from SDK heartbeats: every SDK process sends POST /v1/heartbeat
@@ -111,6 +112,9 @@ type UptimeTransition struct {
 	// Event is the uptime event the check opened or resolved; nil for
 	// ActionNone.
 	Event *db.AlertEvent
+	// Incident is the Incident the check opened or resolved, which is
+	// notified unless the environment is muted; nil when it did neither.
+	Incident *IncidentChange
 	// Muted is whether the environment's notifications are muted.
 	Muted bool
 	// Replayed is true when the environment already had a check at or
@@ -121,6 +125,8 @@ type UptimeTransition struct {
 // UptimeTxStore is the control-plane subset recording a check uses inside
 // its transaction; *db.Queries satisfies it.
 type UptimeTxStore interface {
+	incidents.Store
+	ListAppNames(ctx context.Context, arg db.ListAppNamesParams) ([]db.ListAppNamesRow, error)
 	EnsureUptimeMonitor(ctx context.Context, arg db.EnsureUptimeMonitorParams) (db.UptimeMonitor, error)
 	UpdateUptimeMonitorStatus(ctx context.Context, arg db.UpdateUptimeMonitorStatusParams) error
 	GetOpenUptimeEvent(ctx context.Context, arg db.GetOpenUptimeEventParams) (db.AlertEvent, error)
@@ -162,6 +168,16 @@ func recordUptime(ctx context.Context, s UptimeTxStore, target UptimeTarget, now
 			if err != nil {
 				return UptimeTransition{}, fmt.Errorf("alerts: open uptime event: %w", err)
 			}
+			placed, err := openUptimeIncident(ctx, s, target, &ev, now)
+			if err != nil {
+				return UptimeTransition{}, err
+			}
+			switch placed {
+			case incidents.Opened:
+				t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyOpened, At: now}
+			case incidents.Reopened:
+				t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyReopened, At: now}
+			}
 		case err != nil:
 			return UptimeTransition{}, fmt.Errorf("alerts: open uptime event: %w", err)
 		}
@@ -179,6 +195,9 @@ func recordUptime(ctx context.Context, s UptimeTxStore, target UptimeTarget, now
 			if err != nil {
 				return UptimeTransition{}, fmt.Errorf("alerts: resolve uptime event: %w", err)
 			}
+			if err := incidents.AlertResolved(ctx, s, ev, incidents.ActorUptime); err != nil {
+				return UptimeTransition{}, fmt.Errorf("alerts: resolve incident: %w", err)
+			}
 			t.Event = &ev
 		}
 	}
@@ -190,6 +209,24 @@ func recordUptime(ctx context.Context, s UptimeTxStore, target UptimeTarget, now
 		return UptimeTransition{}, fmt.Errorf("alerts: record uptime: %w", err)
 	}
 	return t, nil
+}
+
+// openUptimeIncident opens the Incident of an environment's newly opened
+// uptime event and points the event at it.
+func openUptimeIncident(ctx context.Context, s UptimeTxStore, target UptimeTarget, ev *db.AlertEvent, at time.Time) (incidents.Placement, error) {
+	apps, err := s.ListAppNames(ctx, db.ListAppNamesParams{ProjectID: target.ProjectID, Ids: []uuid.UUID{target.AppID}})
+	if err != nil || len(apps) != 1 {
+		return 0, fmt.Errorf("alerts: uptime app: %w", errors.Join(err, pgx.ErrNoRows))
+	}
+	inc, placed, err := incidents.Place(ctx, s, incidents.Alert{
+		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceUptime, ID: target.AppID, Name: incidents.UptimeSourceName},
+		ProjectID: target.ProjectID, AppID: target.AppID, AppName: apps[0].Name, Environment: target.Environment, StartedAt: ev.StartedAt, At: at,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("alerts: place alert: %w", err)
+	}
+	ev.IncidentID, ev.SourceName = &inc.ID, incidents.UptimeSourceName
+	return placed, nil
 }
 
 // UptimeStore is the control-plane subset the uptime checker reads outside
@@ -243,17 +280,10 @@ func (c *UptimeChecker) Check(ctx context.Context, target UptimeTarget, now time
 	err := pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
 		var err error
 		t, err = recordUptime(ctx, db.New(tx), target, now)
-		if err != nil || t.Event == nil || t.Muted || c.jobs == nil {
+		if err != nil || t.Incident == nil || t.Muted || c.jobs == nil {
 			return err
 		}
-		kind := NotifyTriggered
-		if t.Action == ActionResolve {
-			kind = NotifyResolved
-		}
-		if _, err := c.jobs.InsertTx(ctx, tx, NotifyArgs{EventID: t.Event.ID, Notification: kind}, nil); err != nil {
-			return fmt.Errorf("alerts: enqueue notification: %w", err)
-		}
-		return nil
+		return notifyIncident(ctx, db.New(tx), c.jobs, tx, *t.Incident)
 	})
 	switch {
 	case err != nil:
