@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { METRICS, checkRuleDraft, draftSummary, draftThreshold, newRuleDraft, withMetric } from "./alerts";
 import type { TrafficPoint } from "./identity";
-import { breachCount, breachText, breachedBuckets, closestEnvironment, environmentWarning, hasPreview, previewValues } from "./rule-preview";
+import type { InstanceEvent, ResourcePoint } from "./identity";
+import { breachCount, breachText, breachedBuckets, closestEnvironment, environmentWarning, eventBuckets, hasPreview, previewSeries, previewSource, previewValues, resourcePoints, aiValue } from "./rule-preview";
 
 const pt = (requests: number, client_errors = 0, server_errors = 0, p95_ms = 0): TrafficPoint => ({ ts: "2026-11-16T00:00:00Z", requests, client_errors, server_errors, p95_ms });
 
@@ -78,5 +79,75 @@ describe("environment typo", () => {
     expect(environmentWarning("", ["production"])).toBeNull();
     expect(environmentWarning("anything", [])).toBeNull();
     expect(closestEnvironment("qa", ["dev", "production"])).toBe("dev");
+  });
+});
+
+describe("preview sources", () => {
+  it("reads each kind of metric from the series that carries it", () => {
+    expect(previewSource("error_rate")).toEqual({ kind: "traffic" });
+    expect(previewSource("cpu_pct_of_limit")).toEqual({ kind: "resource", metric: "cpu_pct" });
+    expect(previewSource("memory_pct_of_limit")).toEqual({ kind: "resource", metric: "mem_pct" });
+    expect(previewSource("cpu_throttled_ratio")).toEqual({ kind: "resource", metric: "throttled_ratio" });
+    expect(previewSource("event_loop_p99_ms")).toEqual({ kind: "resource", metric: "event_loop_p99" });
+    expect(previewSource("restarts")).toEqual({ kind: "events", events: ["restart", "oom", "suspected_oom"] });
+    expect(previewSource("oom_kills")).toEqual({ kind: "events", events: ["oom_kill"] });
+    for (const m of ["ai_spend_usd", "ai_error_rate", "ai_ttft_p95"] as const) expect(previewSource(m)).toEqual({ kind: "ai" });
+  });
+
+  it("has no series for the metrics nothing carries over time", () => {
+    for (const m of ["p50", "p75", "apdex", "unique_consumers", "gc_pause_pct", "ai_calls_per_request"] as const) {
+      expect(previewSource(m)).toBeNull();
+      expect(hasPreview(m)).toBe(false);
+    }
+    expect(hasPreview("oom_kills")).toBe(true);
+    expect(hasPreview("ai_spend_usd")).toBe(true);
+  });
+
+  it("turns a resources series into values, keeping gaps", () => {
+    const p = (t: string, avg: number | null): ResourcePoint => ({ t, avg, min: avg, max: avg, instances: 1 });
+    expect(resourcePoints([p("2026-11-16T00:00:00Z", 91.5), p("2026-11-16T01:00:00Z", null)])).toEqual([
+      { ts: "2026-11-16T00:00:00Z", value: 91.5 },
+      { ts: "2026-11-16T01:00:00Z", value: null },
+    ]);
+  });
+
+  it("counts instance events per bucket of the window, matching kinds only", () => {
+    const ev = (kind: InstanceEvent["kind"], at: string): InstanceEvent => ({ kind, at, environment: "production", instance_id: "i", container_id: "", pod_name: "", details: null });
+    const events = [ev("restart", "2026-11-16T00:10:00Z"), ev("oom", "2026-11-16T00:50:00Z"), ev("oom_kill", "2026-11-16T01:05:00Z"), ev("restart", "2026-11-16T02:30:00Z")];
+    const got = eventBuckets(events, ["restart", "oom", "suspected_oom"], "2026-11-16T00:00:00Z", "2026-11-16T03:00:00Z", 3600);
+    expect(got.map((b) => b.value)).toEqual([2, 0, 1]);
+    expect(got[1].ts).toBe("2026-11-16T01:00:00.000Z");
+  });
+
+  it("reads a values series in place, scaling counts to the window", () => {
+    const points = [
+      { ts: "2026-11-16T00:00:00Z", value: 12 },
+      { ts: "2026-11-16T01:00:00Z", value: null },
+    ];
+    const data = { kind: "values" as const, bucket_seconds: 3600, points };
+    expect(previewSeries("cpu_pct_of_limit", data, 300).map((p) => p.value)).toEqual([12, null]);
+    // restarts and AI spend are counted per bucket: a 5 min window of an hourly bucket is a twelfth.
+    expect(previewSeries("restarts", data, 300).map((p) => p.value)).toEqual([1, null]);
+    expect(previewSeries("ai_spend_usd", data, 1800).map((p) => p.value)).toEqual([6, null]);
+  });
+
+  it("reads an AI metric off one bucket's overview", () => {
+    const none = { calls: 0, cost_nusd: 0, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 };
+    const o = { totals: { ...none, calls: 40, cost_nusd: 2_500_000_000 }, errors: 10, ttft_p95_ms: 1800 };
+    expect(aiValue("ai_spend_usd", o)).toBe(2.5);
+    expect(aiValue("ai_error_rate", o)).toBe(0.25);
+    expect(aiValue("ai_ttft_p95", o)).toBe(1800);
+    // No calls: spend is a real zero, the rest have nothing to say.
+    const empty = { totals: none, errors: 0, ttft_p95_ms: null };
+    expect(aiValue("ai_spend_usd", empty)).toBe(0);
+    expect(aiValue("ai_error_rate", empty)).toBeNull();
+    expect(aiValue("ai_ttft_p95", empty)).toBeNull();
+    expect(aiValue("p95", o)).toBeNull();
+  });
+
+  it("reads a traffic series as before", () => {
+    const data = { kind: "traffic" as const, bucket_seconds: 1800, points: [pt(100, 3, 2, 420), pt(0)] };
+    expect(previewSeries("error_rate", data, 300).map((p) => p.value)).toEqual([0.05, null]);
+    expect(previewSeries("apdex", data, 300)).toEqual([]);
   });
 });
