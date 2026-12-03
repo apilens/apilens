@@ -24,6 +24,8 @@ const (
 	TimelineAssigned     TimelineKind = "assigned"
 	TimelineCommented    TimelineKind = "commented"
 	TimelineTitleEdited  TimelineKind = "title_edited"
+	TimelineLinkAdded    TimelineKind = "link_added"
+	TimelineLinkRemoved  TimelineKind = "link_removed"
 )
 
 // ActorUser is a person working an Incident.
@@ -170,6 +172,24 @@ func EditTitle(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor, tit
 		return db.Incident{}, fmt.Errorf("incidents: edit title: %w", err)
 	}
 	return inc, record(ctx, s, id, by, TimelineTitleEdited, map[string]string{"title": title})
+}
+
+// LinkChange is an external link added to or removed from an Incident.
+type LinkChange struct {
+	LinkID   uuid.UUID `json:"link_id"`
+	Provider string    `json:"provider"`
+	URL      string    `json:"url"`
+	Title    string    `json:"title"`
+}
+
+// LinkAdded records that a person linked an external URL.
+func LinkAdded(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor, l LinkChange) error {
+	return record(ctx, s, id, by, TimelineLinkAdded, l)
+}
+
+// LinkRemoved records that a person removed an external link.
+func LinkRemoved(ctx context.Context, s ResponseStore, id uuid.UUID, by Actor, l LinkChange) error {
+	return record(ctx, s, id, by, TimelineLinkRemoved, l)
 }
 
 // RegenerateTitle replaces a generated title; a title a person edited is

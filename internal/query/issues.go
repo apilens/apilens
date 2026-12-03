@@ -11,6 +11,7 @@ import (
 
 	"github.com/apilens/apilens/internal/authz"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/extlinks"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
@@ -134,11 +135,12 @@ type IssueSample struct {
 type issueDetailOutput struct {
 	Body struct {
 		IssueSummary
-		From          time.Time     `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
-		To            time.Time     `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
-		BucketSeconds int           `json:"bucket_seconds" doc:"Length of a series bucket."`
-		Buckets       []time.Time   `json:"buckets" doc:"Start of each series bucket."`
-		Samples       []IssueSample `json:"samples" doc:"The latest occurrences in the range, newest first."`
+		From          time.Time      `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
+		To            time.Time      `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
+		BucketSeconds int            `json:"bucket_seconds" doc:"Length of a series bucket."`
+		Buckets       []time.Time    `json:"buckets" doc:"Start of each series bucket."`
+		Samples       []IssueSample  `json:"samples" doc:"The latest occurrences in the range, newest first."`
+		Links         []ExternalLink `json:"links" doc:"URLs people linked to the Issue, oldest first."`
 	}
 }
 
@@ -522,6 +524,11 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 	out.Body.From, out.Body.To = w.from, w.to
 	out.Body.BucketSeconds, out.Body.Buckets = int(w.bucket/time.Second), w.buckets()
 	out.Body.Samples = samples
+	links, err := extlinks.List(ctx, s.issues, extlinks.IssueTarget(id))
+	if err != nil {
+		return nil, internalError("list links", err)
+	}
+	out.Body.Links = linksBody(links).Body.Links
 	return out, nil
 }
 
