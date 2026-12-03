@@ -275,3 +275,117 @@ func TestBackfillStampsOldRowsWithTheSameGroupsAsReadTimeGrouping(t *testing.T) 
 
 var fingerprintGroupsSQL = "SELECT count(), arraySort(groupArray(toString(timestamp))) FROM (" +
 	fingerprint.RowsSQL([]string{"timestamp", "message", "payload", "attributes"}, "1") + ") GROUP BY exc_type, exc_key"
+
+type triage struct {
+	Status        string
+	Regressed     bool
+	RegressedAt   *time.Time
+	ResolvedAt    *time.Time
+	ResolvedBySys bool
+	Occurrences   int64
+}
+
+func (f *fixture) triage(t *testing.T, id uuid.UUID) triage {
+	t.Helper()
+	var r triage
+	err := f.pool.QueryRow(f.ctx, `SELECT status, regressed, regressed_at, resolved_at, resolved_by_system,
+		(SELECT COALESCE(sum(occurrences), 0) FROM issue_environment_counts WHERE issue_id = issues.id) FROM issues WHERE id = $1`, id).
+		Scan(&r.Status, &r.Regressed, &r.RegressedAt, &r.ResolvedAt, &r.ResolvedBySys, &r.Occurrences)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (f *fixture) setStatus(t *testing.T, id uuid.UUID, status string) {
+	t.Helper()
+	if _, err := f.pool.Exec(f.ctx, `UPDATE issues SET status = $2, resolved_at = CASE WHEN $2 = 'resolved' THEN $3::timestamptz END,
+		ignored_at = CASE WHEN $2 = 'ignored' THEN $3::timestamptz END WHERE id = $1`, id, status, f.now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fixture) seedIssue(t *testing.T) uuid.UUID {
+	t.Helper()
+	f.insert(t, f.exception("production", "KeyError: order 1", pyTrace, f.now.Add(-10*time.Minute), "alice"))
+	f.run(t)
+	got := f.issues(t)
+	if len(got) != 1 {
+		t.Fatalf("issues = %+v", got)
+	}
+	return got[0].ID
+}
+
+func TestAResolvedIssueSeenAgainRegresses(t *testing.T) {
+	f := newFixture(t)
+	id := f.seedIssue(t)
+	f.setStatus(t, id, "resolved")
+	resolvedAt := f.now
+
+	next := resolvedAt.Add(time.Minute)
+	f.insert(t, f.exception("production", "KeyError: order 2", pyTrace, next, "bob"))
+	f.now = f.now.Add(5 * time.Minute)
+	f.run(t)
+
+	got := f.triage(t, id)
+	if got.Status != "unresolved" || !got.Regressed || got.RegressedAt == nil || !got.RegressedAt.Equal(next) {
+		t.Errorf("after reoccurring: %+v, want unresolved, regressed at %s", got, next)
+	}
+}
+
+func TestAResolvedIssueStaysResolvedWithoutNewOccurrences(t *testing.T) {
+	f := newFixture(t)
+	id := f.seedIssue(t)
+	f.setStatus(t, id, "resolved")
+	f.now = f.now.Add(5 * time.Minute)
+	f.run(t)
+	if got := f.triage(t, id); got.Status != "resolved" || got.Regressed {
+		t.Errorf("idle: %+v", got)
+	}
+}
+
+func TestAnIgnoredIssueKeepsCountingAndStaysIgnored(t *testing.T) {
+	f := newFixture(t)
+	id := f.seedIssue(t)
+	f.setStatus(t, id, "ignored")
+	f.insert(t, f.exception("production", "KeyError: order 2", pyTrace, f.now.Add(time.Minute), "bob"),
+		f.exception("production", "KeyError: order 3", pyTrace, f.now.Add(2*time.Minute), "bob"))
+	f.now = f.now.Add(5 * time.Minute)
+	f.run(t)
+	if got := f.triage(t, id); got.Status != "ignored" || got.Regressed || got.Occurrences != 3 {
+		t.Errorf("ignored issue: %+v, want ignored, not regressed, 3 occurrences", got)
+	}
+}
+
+func TestAnIssueIdleFor14DaysIsResolvedBySystem(t *testing.T) {
+	f := newFixture(t)
+	other := "Traceback (most recent call last):\n  File \"/app/cart.py\", line 7, in add\n    raise ValueError()\nValueError: x"
+	f.insert(t,
+		f.exception("production", "KeyError: order 1", pyTrace, f.now.Add(-10*time.Minute), "alice"),
+		f.exception("production", "ValueError: other", other, f.now.Add(-9*time.Minute), "alice"))
+	f.run(t)
+	var id, idle uuid.UUID
+	if err := f.pool.QueryRow(f.ctx, `SELECT id FROM issues WHERE title LIKE 'KeyError%'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.pool.QueryRow(f.ctx, `SELECT id FROM issues WHERE title LIKE 'ValueError%'`).Scan(&idle); err != nil {
+		t.Fatal(err)
+	}
+	f.setStatus(t, id, "ignored")
+
+	f.now = f.now.Add(13 * 24 * time.Hour)
+	f.run(t)
+	if got := f.triage(t, idle); got.Status != "unresolved" {
+		t.Fatalf("after 13 idle days: %+v", got)
+	}
+
+	f.now = f.now.Add(2 * 24 * time.Hour)
+	f.run(t)
+	got := f.triage(t, idle)
+	if got.Status != "resolved" || !got.ResolvedBySys || got.ResolvedAt == nil || !got.ResolvedAt.Equal(f.now) {
+		t.Errorf("after 15 idle days: %+v, want resolved by the system at %s", got, f.now)
+	}
+	if got := f.triage(t, id); got.Status != "ignored" {
+		t.Errorf("ignored issue after 15 idle days: %+v, want still ignored", got)
+	}
+}

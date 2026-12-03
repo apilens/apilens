@@ -27,6 +27,10 @@ const Interval = time.Minute
 // it, so rows still in the sink's batches are counted once.
 const DefaultSettle = 2 * time.Minute
 
+// AutoResolveAfter is how long an unresolved Issue may go without an
+// occurrence before the system resolves it.
+const AutoResolveAfter = 14 * 24 * time.Hour
+
 // Source of an Issue.
 const SourceException = "exception"
 
@@ -81,7 +85,11 @@ func (u *Upkeep) Run(ctx context.Context) error {
 	}
 	var firstErr error
 	for _, p := range projects {
-		if err := u.upkeepProject(ctx, p); err != nil {
+		err := u.upkeepProject(ctx, p)
+		if err == nil {
+			err = u.autoResolve(ctx, p)
+		}
+		if err != nil {
 			u.logger.ErrorContext(ctx, "issues: upkeep failed", "project_id", p, "error", err)
 			if firstErr == nil {
 				firstErr = err
@@ -167,6 +175,15 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 			}
 			ids[key] = id
 		}
+		// A resolved Issue seen again after the minute it was resolved in is a
+		// Regression: unresolved again, flagged, with the minute it came back.
+		if _, err := tx.Exec(ctx, `
+			UPDATE issues SET status = 'unresolved', regressed = true, regressed_at = $2,
+				resolved_at = NULL, resolved_by = NULL, resolved_by_system = false, updated_at = now()
+			WHERE id = $1 AND status = 'resolved' AND $2 > date_trunc('minute', resolved_at)`,
+			id, g.lastSeen.UTC()); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE issues SET first_seen = LEAST(first_seen, $2), last_seen = GREATEST(last_seen, $3), updated_at = now() WHERE id = $1`,
 			id, g.firstSeen.UTC(), g.lastSeen.UTC()); err != nil {
@@ -189,6 +206,20 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// autoResolve resolves, as the system, the project's unresolved Issues with no
+// occurrence for AutoResolveAfter. Ignored Issues stay ignored.
+func (u *Upkeep) autoResolve(ctx context.Context, project uuid.UUID) error {
+	now := u.opts.Now().UTC()
+	_, err := u.pool.Exec(ctx, `
+		UPDATE issues SET status = 'resolved', resolved_at = $2, resolved_by = NULL, resolved_by_system = true,
+			regressed = false, regressed_at = NULL, updated_at = now()
+		WHERE project_id = $1 AND status = 'unresolved' AND last_seen < $3`, project, now, now.Add(-AutoResolveAfter))
+	if err != nil {
+		return fmt.Errorf("auto-resolve: %w", err)
+	}
+	return nil
 }
 
 // issueFor returns the Issue of g, creating it from a sample occurrence when

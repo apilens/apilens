@@ -178,6 +178,8 @@
 //                                                  clears the app thresholds
 //   GET|PUT /api/v1/apps/{id}/settings             an app's response time threshold (#595): null until
 //                                                  saved; PUT answers 403 without capture.manage
+//   PUT  /api/v1/projects/shop/issues/{id}/status  {status}: resolve, ignore or unresolve an Issue (ticket 12); 403
+//                                                  without incidents.respond; reset by /__fake/sections
 //   GET  /api/v1/issues?project=, /api/v1/issues/{id}  two fixed Issues of shop (Incidents ticket 11) and the
 //                                                  detail of either, with sample events and stack traces
 //   GET  /api/v1/deploys/changes?project=          deploys with before/after numbers (#597), as seeded
@@ -752,6 +754,15 @@ const ingestedRows = new Map<
 >();
 /** Projects whose query reads answer 503, set by `/__fake/query-down` (#335). */
 const queryDown = new Set<string>();
+/** An Issue as triaged so far: its status, who and when, and no Regression once someone acted. */
+function triaged(i: { id: string } & Record<string, unknown>): { id: string } & Record<string, unknown> {
+  const t = issueTriage.get(i.id);
+  if (!t) return i;
+  const { regressed_at: _gone, ...rest } = i;
+  return { ...rest, status: t.status, regressed: false, ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}), ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}) };
+}
+/** Issue id → its triage, as `PUT /projects/shop/issues/{id}/status` set it (Incidents ticket 12); reset by `/__fake/sections`. */
+const issueTriage = new Map<string, { status: string; by: string; at: string }>();
 /** The released sections (`sections.*` on a real server), as `/__fake/sections` set them. */
 const SECTION_NAMES = ["incidents", "errors", "notification_channels", "detectors"] as const;
 let sections: Record<(typeof SECTION_NAMES)[number], boolean> = { incidents: false, errors: false, notification_channels: false, detectors: false };
@@ -3740,18 +3751,22 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!user) return problem(res, 401, "unauthenticated");
     if ((url.searchParams.get("project") ?? "") !== PROJECT) return problem(res, 404, "not_found");
     const buckets = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(2026, 10, 5, 10 + i)).toISOString());
-    const issue = (id: string, title: string, culprit: string, series: number[], envs: [string, number][]) => ({
+    const issue = (id: string, title: string, culprit: string, series: number[], envs: [string, number][], regressed = false) => ({
       id, app_id: "11111111-1111-4111-8111-111111111111", app: "storefront", app_name: "storefront", source: "exception", title, culprit,
-      fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved",
+      fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved", regressed, ...(regressed ? { regressed_at: "2026-11-05T14:00:00Z" } : {}),
       first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z",
       occurrences: series.reduce((a, b) => a + b, 0), affected_consumers: 3, series,
       environments: envs.map(([name, n]) => ({ name, occurrences: n, range_occurrences: n, first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z" })),
     });
     const issues = [
       issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
-      issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]]),
-    ];
-    if (!issueMatch[1]) return send(res, 200, { range: "7d", from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, issues });
+      issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]], true),
+    ].map((i) => triaged(i));
+    if (!issueMatch[1]) {
+      const wanted = url.searchParams.get("status") ?? "";
+      const shown = issues.filter((i) => (wanted ? i.status === wanted : i.status !== "ignored"));
+      return send(res, 200, { range: "7d", from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, issues: shown });
+    }
     const found = issues.find((i) => i.id === issueMatch[1]);
     if (!found) return problem(res, 404, "not_found");
     const sample = (message: string, environment: string) => ({
@@ -3760,6 +3775,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
     return send(res, 200, { ...found, from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+  }
+  const triageMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/status$/.exec(path);
+  if (req.method === "PUT" && triageMatch) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden");
+    const id = triageMatch[1] ?? "";
+    if (!id.startsWith("0a1b2c3d-0000-4000-8000-00000000000")) return problem(res, 404, "not_found");
+    const { status } = await readBody(req);
+    if (status !== "unresolved" && status !== "resolved" && status !== "ignored") return problem(res, 422, "invalid_request");
+    issueTriage.set(id, { status, by: "You", at: new Date().toISOString() });
+    return send(res, 200, triaged({ id, status: "unresolved", regressed: false }));
   }
   // Deploys with their before/after numbers (#597), as seeded; same access rules as above.
   if (req.method === "GET" && path === "/api/v1/deploys/changes") {
@@ -4036,6 +4063,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (req.method === "POST" && path === "/__fake/sections") {
     const body = await readBody(req);
     sections = Object.fromEntries(SECTION_NAMES.map((name) => [name, body[name] === true])) as typeof sections;
+    issueTriage.clear();
     return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/query-down") {
