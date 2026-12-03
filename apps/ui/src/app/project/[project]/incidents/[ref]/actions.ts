@@ -5,7 +5,7 @@
 // endpoint), calls the API as the signed-in user and answers a sentence to show, never a raw error.
 // Authorization is the API's (`project#respond_incidents`); the UI only hides what the user can't do.
 import { isProjectSlug } from "@/lib/api-keys";
-import { type IncidentDetail, identity, isApiError } from "@/lib/identity";
+import { type IncidentDetail, type IncidentSeverity, identity, isApiError } from "@/lib/identity";
 import { type ServerSession, withActionSession } from "@/lib/server-session";
 
 export type RespondResult = { ok: true } | { ok: false; error: string };
@@ -49,6 +49,14 @@ export async function commentOnIncident(project: unknown, ref: unknown, body: un
   const text = typeof body === "string" ? body.trim() : "";
   if (!text || text.length > 4000) return { ok: false, error: failure("invalid_request") };
   return run(project, ref, (s, p, r) => s.call((o) => identity().commentOnIncident(p, r, text, o)));
+}
+
+const SEVERITIES: readonly unknown[] = ["critical", "high", "medium", "low"];
+
+/** Sets the Severity by hand; from then on it no longer changes on its own. */
+export async function setIncidentSeverity(project: unknown, ref: unknown, severity: unknown): Promise<RespondResult> {
+  if (!SEVERITIES.includes(severity)) return { ok: false, error: failure("invalid_request") };
+  return run(project, ref, (s, p, r) => s.call((o) => identity().setIncidentSeverity(p, r, severity as IncidentSeverity, o)));
 }
 
 export async function editIncidentTitle(project: unknown, ref: unknown, title: unknown): Promise<RespondResult> {

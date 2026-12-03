@@ -14,6 +14,11 @@ export function incidentRef(segment: string | undefined): number | null {
 
 const channelName = (e: TimelineEntry) => (typeof e.payload.channel_name === "string" && e.payload.channel_name ? e.payload.channel_name : "a channel");
 
+const capitalised = (v: unknown) => {
+  const s = String(v ?? "");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
 const linkLabel = (e: TimelineEntry) => String(e.payload.title || e.payload.url || "");
 
 /** What a Timeline entry says happened. */
@@ -43,6 +48,8 @@ export function timelineText(e: TimelineEntry): string {
       return String(e.payload.body ?? "");
     case "title_edited":
       return `Title changed to ${String(e.payload.title ?? "")}`;
+    case "severity_changed":
+      return `Severity ${e.payload.by === "user" ? "set" : "raised"} from ${capitalised(e.payload.from)} to ${capitalised(e.payload.to)}`;
     case "link_added":
       return `Linked ${linkLabel(e)}`;
     case "link_removed":

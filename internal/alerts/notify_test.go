@@ -116,6 +116,8 @@ func TestIncidentNotificationText(t *testing.T) {
 			"High severity in production on storefront. It has been open for 2 minutes."},
 		{sampleNotification(NotifyResolved, testEnd), "INC-42 resolved: Checkout <5xx> rate & more on storefront · production",
 			"High severity in production on storefront. It lasted 35 minutes."},
+		{sampleNotification(NotifySeverityRaised, testStart.Add(2*time.Minute)), "INC-42 severity raised: Checkout <5xx> rate & more on storefront · production",
+			"High severity in production on storefront. It has been open for 2 minutes."},
 		{sampleNotification(NotifyReopened, testStart.Add(2*time.Minute)), "INC-42 reopened: Checkout <5xx> rate & more on storefront · production",
 			"High severity in production on storefront. It reopened after it had resolved and has run for 2 minutes."},
 	} {
@@ -168,6 +170,7 @@ func TestIncidentWebhookPayload(t *testing.T) {
 		{NotifyOpened, testStart.Add(2 * time.Minute), "incident.opened", "open", false},
 		{NotifyResolved, testEnd, "incident.resolved", "resolved", true},
 		{NotifyReopened, testStart.Add(2 * time.Minute), "incident.updated", "open", false},
+		{NotifySeverityRaised, testStart.Add(2 * time.Minute), "incident.updated", "open", false},
 	} {
 		t.Run(string(c.kind), func(t *testing.T) {
 			n := sampleNotification(c.kind, c.asOf)

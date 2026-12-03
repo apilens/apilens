@@ -230,7 +230,7 @@ export function IncidentView({
   return (
     <div className="page inc">
       <PageHeader title={incident.title} lead={incident.reference} badge={<StateTag state={incident.state} />} />
-      <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} assignee={incident.assignee} assignees={assignees} />
+      <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} assignee={incident.assignee} assignees={assignees} />
       <dl className="inc-meta">
         <div>
           <dt>Severity</dt>

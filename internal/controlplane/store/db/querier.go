@@ -289,6 +289,9 @@ type Querier interface {
 	// internal/controlplane/outbox.Emit, in the same transaction as the change
 	// the row describes. The relay (#291) reads rows in id order.
 	InsertOutbox(ctx context.Context, arg InsertOutboxParams) (int64, error)
+	// Whether an Incident's environment is production; one the project does not
+	// list counts as production.
+	IsIncidentEnvironmentProduction(ctx context.Context, id uuid.UUID) (bool, error)
 	// An Alert joins the Incident: it fires, so the Incident is no longer clear.
 	JoinIncident(ctx context.Context, arg JoinIncidentParams) (Incident, error)
 	// A project's incidents feed, newest first, with the rule each belongs to.
@@ -536,6 +539,9 @@ type Querier interface {
 	// Serialises the Alerts that group in one project, environment and app: run
 	// first in the transaction that places an Alert.
 	LockIncidentGrouping(ctx context.Context, key string) error
+	// An Incident's Severity state, locked until the transaction ends so two
+	// evaluations or a person's change cannot interleave.
+	LockIncidentSeverity(ctx context.Context, id uuid.UUID) (LockIncidentSeverityRow, error)
 	// Serialises a project's override writes for the rest of the transaction,
 	// so two concurrent creates cannot both pass the 200 cap.
 	LockLlmPriceOverrides(ctx context.Context, lockKey string) error
@@ -740,6 +746,7 @@ type Querier interface {
 	SetIncidentClearSince(ctx context.Context, arg SetIncidentClearSinceParams) error
 	// Caches an Incident's Impact summary. A final summary is never replaced.
 	SetIncidentImpact(ctx context.Context, arg SetIncidentImpactParams) error
+	SetIncidentSeverity(ctx context.Context, arg SetIncidentSeverityParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
 	// Changes an organization's switch; 0 rows when it already had that value.

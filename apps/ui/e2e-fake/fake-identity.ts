@@ -234,7 +234,7 @@
 //                                                  alert writes answer 403 without alerts.manage
 //   GET  /api/v1/projects/{slug}/incidents/open-count   {open}
 //   GET  /api/v1/projects/{slug}/incidents/{ref}   the Incident with its Alerts and Timeline; 404 for another number
-//   POST .../incidents/{ref}/(acknowledge|resolve|reopen|comments), PUT .../(assignee|title)   respond actions (ticket 09):
+//   POST .../incidents/{ref}/(acknowledge|resolve|reopen|comments), PUT .../(assignee|title|severity)   respond actions (ticket 09):
 //                                                  403 without incidents.respond, 409 for a state that does not allow it
 //   GET  .../incidents/{ref}/impact                 the Impact /__fake/alerts {impact: {rule, value}} seeded (empty when unseeded)
 //   GET  .../incidents/assignees                   {members} the assignee picker lists
@@ -4703,8 +4703,9 @@ type FakeEvent = {
   /** The Impact `/__fake/alerts {impact}` seeded, as the API reads it from raw requests. */
   impact?: { consumers: unknown[]; anonymous: unknown; endpoints: unknown[]; peak_failing_share: number };
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
-  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; title?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
+  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; title?: string; severity?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
 };
+const SEVERITY_RANK = ["critical", "high", "medium", "low"];
 /** The project's members the assignee picker lists. */
 const INCIDENT_MEMBERS = [
   { user_id: "00000000-0000-4000-8000-0000000000a1", name: "Ada Admin" },
@@ -4761,7 +4762,7 @@ function incidentOut(e: FakeEvent) {
     reference: `INC-${e.ref}`,
     title: e.response?.title ?? `${r?.name ?? ""} on ${app?.name ?? ""} · ${env}`,
     state,
-    severity: "medium",
+    severity: e.response?.severity ?? "medium",
     environment: env,
     apps: app ? [{ id: app.id, name: app.name }] : [],
     started_at: e.started_at,
@@ -4865,6 +4866,11 @@ function respondToFakeIncident(e: FakeEvent, action: string, user: string, body:
     if (member === undefined) return "invalid";
     response.assignee = member;
     add("assigned", { assignee: member ? { user_id: member.user_id, label: member.name } : null });
+  } else if (action === "severity") {
+    const to = String(body.severity ?? "");
+    if (!["critical", "high", "medium", "low"].includes(to)) return "invalid";
+    add("severity_changed", { from: response.severity ?? "medium", to, by: "user" });
+    response.severity = to;
   } else if (action === "comments") {
     const text = String(body.body ?? "").trim();
     if (!text) return "invalid";
@@ -4958,7 +4964,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     });
     return true;
   }
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title|impact))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title|severity|impact))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
@@ -4981,7 +4987,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     return send(res, 200, { members: INCIDENT_MEMBERS }), true;
   }
   if (incidentAction && incidentAction !== "impact") {
-    if (req.method !== (incidentAction === "assignee" || incidentAction === "title" ? "PUT" : "POST")) return problem(res, 405, "method_not_allowed"), true;
+    if (req.method !== (incidentAction === "assignee" || incidentAction === "title" || incidentAction === "severity" ? "PUT" : "POST")) return problem(res, 405, "method_not_allowed"), true;
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
     if (!found) return problem(res, 404, "not_found"), true;
@@ -5005,7 +5011,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     const ofRule = new Set(alertEvents.filter((e) => e.rule_id === rule).map((e) => e.id));
     const listed = incidents
       .filter((i) => (!states.length || states.includes(i.state)) && (!env || i.environment === env) && (!app || i.apps.some((a) => a.id === app)) && (!rule || ofRule.has(i.id)))
-      .sort((a, b) => Number(a.state === "resolved") - Number(b.state === "resolved") || b.started_at.localeCompare(a.started_at));
+      .sort((a, b) => Number(a.state === "resolved") - Number(b.state === "resolved") || SEVERITY_RANK.indexOf(a.severity) - SEVERITY_RANK.indexOf(b.severity) || b.started_at.localeCompare(a.started_at));
     return send(res, 200, { incidents: listed, next_cursor: "" }), true;
   }
 

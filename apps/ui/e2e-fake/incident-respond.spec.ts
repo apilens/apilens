@@ -62,10 +62,35 @@ test("an editor works an incident and the Timeline names them", async ({ page })
   await expect(respond.getByRole("button", { name: "Resolve" })).toBeVisible();
 });
 
+test("a person sets the Severity and the list sorts by Severity after state", async ({ page }) => {
+  await post("/__fake/alerts", { trigger: { rule: "Checkout 5xx", value: 9, minutes_ago: 5 } });
+  await signIn(page, "member");
+  const respond = page.getByRole("region", { name: "Respond" });
+  const timeline = page.getByRole("list", { name: "Timeline" });
+
+  await respond.getByLabel("Severity").selectOption({ label: "Critical" });
+  await expect(timeline.getByRole("listitem").last()).toContainText("Severity set from Medium to Critical");
+  await expect(timeline.getByRole("listitem").last()).toContainText("Fake User");
+  await expect(page.getByRole("definition").filter({ hasText: "Critical" })).toBeVisible();
+
+  await page.goto("/project/shop/incidents");
+  const rows = page.getByRole("row");
+  await expect(rows.nth(1)).toContainText("INC-1");
+  await expect(rows.nth(1)).toContainText("Critical");
+  await expect(rows.nth(2)).toContainText("INC-2");
+
+  await page.goto(PATH);
+  await respond.getByLabel("Severity").selectOption({ label: "Low" });
+  await expect(timeline.getByRole("listitem").last()).toContainText("Severity set from Critical to Low");
+  await page.goto("/project/shop/incidents");
+  await expect(page.getByRole("row").nth(1)).toContainText("INC-2");
+});
+
 test("a viewer reads the incident and sees no action controls", async ({ page }) => {
   await signIn(page, "viewer");
   await expect(page.getByRole("list", { name: "Timeline" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Respond" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Acknowledge|Resolve|Reopen|Edit title|Add comment/ })).toHaveCount(0);
   await expect(page.getByLabel("Assignee")).toHaveCount(0);
+  await expect(page.getByLabel("Severity")).toHaveCount(0);
 });

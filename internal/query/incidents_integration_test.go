@@ -315,6 +315,7 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 		{"assign", http.MethodPut, "/assignee", map[string]any{"user_id": viewer.String()}},
 		{"comment", http.MethodPost, "/comments", map[string]any{"body": "looking"}},
 		{"edit title", http.MethodPut, "/title", map[string]any{"title": "Mine"}},
+		{"set severity", http.MethodPut, "/severity", map[string]any{"severity": "high"}},
 	}
 	before := read()
 	for _, a := range actions {
@@ -361,6 +362,20 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 		t.Fatalf("after title edit: %+v", got)
 	}
 	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/title", member, map[string]any{"title": ""}, nil), "empty title")
+
+	// An Editor sets the Severity; the Timeline names them, and the list puts
+	// a lower Severity after an older one.
+	expect(http.StatusOK, do(http.MethodPut, path+"/severity", member, map[string]any{"severity": "low"}, &got), "set the severity")
+	if e := last(got); e.Kind != "severity_changed" || e.Actor.Kind != "user" || e.Actor.Label != "member@example.com" || e.Payload["from"] != "medium" || e.Payload["to"] != "low" {
+		t.Fatalf("severity entry = %+v", e)
+	}
+	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/severity", member, map[string]any{"severity": "urgent"}, nil), "unknown severity")
+	var open apiIncidents
+	expect(http.StatusOK, do(http.MethodGet, base+"/incidents", member, nil, &open), "list incidents by severity")
+	if refs := open.refs(); slices.Index(refs, 4) < 0 || slices.Index(refs, 4) > slices.Index(refs, int(inc.Ref)) {
+		t.Fatalf("incidents by severity = %v, want INC-4 before the newer, low INC-%d", refs, inc.Ref)
+	}
+	expect(http.StatusOK, do(http.MethodPut, path+"/severity", member, map[string]any{"severity": "medium"}, &got), "restore the severity")
 
 	// Resolving by hand with the Alert still firing: it stays resolved, and the
 	// Timeline says which Alerts were still firing.

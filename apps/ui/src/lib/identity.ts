@@ -1827,6 +1827,7 @@ export type TimelineKind =
   | "assigned"
   | "commented"
   | "title_edited"
+  | "severity_changed"
   | "link_added"
   | "link_removed"
   | "notification_sent"
@@ -3718,6 +3719,8 @@ export function createClient(config: ClientConfig) {
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/comments`, { ...o, body: { body } }),
     editIncidentTitle: (projectSlug: string, ref: number, title: string, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/title`, { ...o, body: { title } }),
+    setIncidentSeverity: (projectSlug: string, ref: number, severity: IncidentSeverity, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/severity`, { ...o, body: { severity } }),
     addIncidentLink: (projectSlug: string, ref: number, link: { url: string; title: string }, o: Authed) =>
       request<{ links: ExternalLink[] | null }>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/links`, { ...o, body: link }),
     removeIncidentLink: (projectSlug: string, ref: number, linkId: string, o: Authed) =>
