@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -215,4 +216,160 @@ func testIncidentsAPI(t *testing.T, ctx context.Context,
 			t.Fatalf("open count after rule delete = %d", count.Open)
 		}
 	}
+}
+
+// testIncidentRespondAPI works one Incident through the respond actions as an
+// Editor (the member), a Viewer, the read key and a stranger. It opens its
+// own Incident (INC-5, with an Alert that never resolves) and leaves the
+// rest alone.
+func testIncidentRespondAPI(t *testing.T, ctx context.Context,
+	do func(method, path string, user uuid.UUID, body, out any) int, expect func(want, got int, what string),
+	pool *pgxpool.Pool, base string, seed bootstrap.Result, member, viewer, outsider uuid.UUID) {
+	t.Helper()
+	// The assignee picker reads the organization's memberships.
+	for user, role := range map[uuid.UUID]string{member: "member", viewer: "viewer"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)`, seed.OrgID, user, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alert := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO alert_events (id, rule_id, state, value, started_at) VALUES ($1, NULL, 'triggered', 1, now())`, alert); err != nil {
+		t.Fatal(err)
+	}
+	inc, err := incidents.Open(ctx, db.New(pool), incidents.Alert{
+		ID: alert, Source: incidents.Source{Kind: incidents.SourceRule, ID: uuid.New(), Name: "Cart errors"},
+		ProjectID: seed.ProjectID, AppID: seed.AppID, AppName: "Storefront", Environment: "production", StartedAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := base + "/incidents/" + strconv.Itoa(int(inc.Ref))
+
+	type respondEntry struct {
+		ID      int64          `json:"id"`
+		Kind    string         `json:"kind"`
+		Actor   struct {
+			Kind   string  `json:"kind"`
+			UserID *string `json:"user_id"`
+			Label  string  `json:"label"`
+		} `json:"actor"`
+		Payload map[string]any `json:"payload"`
+	}
+	type respondIncident struct {
+		Title    string `json:"title"`
+		State    string `json:"state"`
+		Assignee *struct {
+			UserID string `json:"user_id"`
+			Name   string `json:"name"`
+		} `json:"assignee"`
+		Timeline []respondEntry `json:"timeline"`
+	}
+	read := func() respondIncident {
+		t.Helper()
+		var got respondIncident
+		expect(http.StatusOK, do(http.MethodGet, path, member, nil, &got), "read the incident")
+		return got
+	}
+	last := func(got respondIncident) respondEntry { return got.Timeline[len(got.Timeline)-1] }
+
+	actions := []struct {
+		name, method, suffix string
+		body                 any
+	}{
+		{"acknowledge", http.MethodPost, "/acknowledge", nil},
+		{"resolve", http.MethodPost, "/resolve", nil},
+		{"reopen", http.MethodPost, "/reopen", nil},
+		{"assign", http.MethodPut, "/assignee", map[string]any{"user_id": viewer.String()}},
+		{"comment", http.MethodPost, "/comments", map[string]any{"body": "looking"}},
+		{"edit title", http.MethodPut, "/title", map[string]any{"title": "Mine"}},
+	}
+	before := read()
+	for _, a := range actions {
+		expect(http.StatusForbidden, do(a.method, path+a.suffix, viewer, a.body, nil), "viewer: "+a.name)
+		expect(http.StatusUnauthorized, do(a.method, path+a.suffix, uuid.Nil, a.body, nil), "read key: "+a.name)
+		expect(http.StatusNotFound, do(a.method, path+a.suffix, outsider, a.body, nil), "outsider: "+a.name)
+	}
+	if after := read(); after.State != before.State || len(after.Timeline) != len(before.Timeline) || after.Title != before.Title {
+		t.Fatalf("refused actions changed the incident: %+v -> %+v", before, after)
+	}
+
+	// An Editor acknowledges; the Timeline names them.
+	var got respondIncident
+	expect(http.StatusOK, do(http.MethodPost, path+"/acknowledge", member, nil, &got), "editor acknowledges")
+	if e := last(got); got.State != "acknowledged" || e.Kind != "acknowledged" || e.Actor.Kind != "user" || e.Actor.UserID == nil || *e.Actor.UserID != member.String() || e.Actor.Label != "member@example.com" {
+		t.Fatalf("after acknowledge: %+v, last entry %+v", got, e)
+	}
+	expect(http.StatusConflict, do(http.MethodPost, path+"/acknowledge", member, nil, nil), "acknowledge twice")
+	expect(http.StatusConflict, do(http.MethodPost, path+"/reopen", member, nil, nil), "reopen an unresolved incident")
+
+	expect(http.StatusOK, do(http.MethodPost, path+"/comments", member, map[string]any{"body": "rolling back the deploy"}, &got), "comment")
+	if e := last(got); e.Kind != "commented" || e.Payload["body"] != "rolling back the deploy" || e.Actor.Kind != "user" {
+		t.Fatalf("comment entry = %+v", e)
+	}
+	expect(http.StatusUnprocessableEntity, do(http.MethodPost, path+"/comments", member, map[string]any{"body": "  "}, nil), "blank comment")
+
+	// Only a project member can be assigned.
+	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/assignee", member, map[string]any{"user_id": outsider.String()}, nil), "assign a stranger")
+	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/assignee", member, map[string]any{"user_id": uuid.NewString()}, nil), "assign an unknown user")
+	if read().Assignee != nil {
+		t.Fatal("a refused assignment changed the assignee")
+	}
+	expect(http.StatusOK, do(http.MethodPut, path+"/assignee", member, map[string]any{"user_id": viewer.String()}, &got), "assign a member")
+	if got.Assignee == nil || got.Assignee.UserID != viewer.String() || last(got).Kind != "assigned" {
+		t.Fatalf("after assign: %+v", got)
+	}
+	expect(http.StatusOK, do(http.MethodPut, path+"/assignee", member, map[string]any{"user_id": nil}, &got), "unassign")
+	if got.Assignee != nil {
+		t.Fatalf("after unassign: %+v", got.Assignee)
+	}
+
+	expect(http.StatusOK, do(http.MethodPut, path+"/title", member, map[string]any{"title": "Cart is broken"}, &got), "edit the title")
+	if got.Title != "Cart is broken" || last(got).Kind != "title_edited" {
+		t.Fatalf("after title edit: %+v", got)
+	}
+	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/title", member, map[string]any{"title": ""}, nil), "empty title")
+
+	// Resolving by hand with the Alert still firing: it stays resolved, and the
+	// Timeline says which Alerts were still firing.
+	expect(http.StatusOK, do(http.MethodPost, path+"/resolve", member, nil, &got), "resolve by hand")
+	firing, _ := last(got).Payload["firing_alerts"].([]any)
+	if got.State != "resolved" || last(got).Kind != "resolved" || last(got).Actor.Kind != "user" || len(firing) != 1 {
+		t.Fatalf("after resolve: %+v, last entry %+v", got, last(got))
+	}
+	expect(http.StatusConflict, do(http.MethodPost, path+"/resolve", member, nil, nil), "resolve twice")
+	expect(http.StatusOK, do(http.MethodPost, path+"/reopen", member, nil, &got), "reopen")
+	if got.State != "open" || last(got).Kind != "reopened" {
+		t.Fatalf("after reopen: %+v", got)
+	}
+
+	// The Timeline is append-only: no operation edits or deletes an entry.
+	entry := got.Timeline[0].ID
+	for _, method := range []string{http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		for _, user := range []uuid.UUID{member, viewer} {
+			status := do(method, path+"/timeline/"+strconv.FormatInt(entry, 10), user, map[string]any{"body": "x"}, nil)
+			if status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
+				t.Fatalf("%s a Timeline entry: status %d", method, status)
+			}
+		}
+	}
+	if after := read(); len(after.Timeline) != len(got.Timeline) || after.Timeline[0].ID != entry {
+		t.Fatalf("the Timeline changed: %d entries, want %d", len(after.Timeline), len(got.Timeline))
+	}
+
+	// The assignee picker lists the project's members for people who can respond.
+	var members struct {
+		Members []struct {
+			UserID string `json:"user_id"`
+			Name   string `json:"name"`
+		} `json:"members"`
+	}
+	expect(http.StatusOK, do(http.MethodGet, base+"/incidents/assignees", member, nil, &members), "list assignees")
+	ids := []string{}
+	for _, m := range members.Members {
+		ids = append(ids, m.UserID)
+	}
+	if !slices.Contains(ids, viewer.String()) || !slices.Contains(ids, member.String()) || slices.Contains(ids, outsider.String()) {
+		t.Fatalf("assignees = %v", ids)
+	}
+	expect(http.StatusForbidden, do(http.MethodGet, base+"/incidents/assignees", viewer, nil, nil), "viewer lists assignees")
 }

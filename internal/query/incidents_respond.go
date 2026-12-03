@@ -1,0 +1,239 @@
+package query
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/apilens/apilens/internal/authz"
+	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/identity"
+	"github.com/apilens/apilens/internal/incidents"
+	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/server"
+)
+
+// Respond actions (ADR 0012): people with respond_incidents work an
+// Incident. Every action answers the updated Incident and adds a Timeline
+// entry naming who did it; no operation edits or deletes an entry.
+
+// The respond operations' paths, under IncidentPath.
+const (
+	IncidentAcknowledgePath = IncidentPath + "/acknowledge"
+	IncidentResolvePath     = IncidentPath + "/resolve"
+	IncidentReopenPath      = IncidentPath + "/reopen"
+	IncidentAssigneePath    = IncidentPath + "/assignee"
+	IncidentCommentsPath    = IncidentPath + "/comments"
+	IncidentTitlePath       = IncidentPath + "/title"
+	IncidentAssigneesPath   = IncidentsPath + "/assignees"
+)
+
+type assignInput struct {
+	Project string `path:"project" maxLength:"63" doc:"Project slug."`
+	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
+	Body    struct {
+		UserID *string `json:"user_id" required:"true" nullable:"true" format:"uuid" doc:"A member of the project, or null to unassign."`
+	}
+}
+
+type commentInput struct {
+	Project string `path:"project" maxLength:"63" doc:"Project slug."`
+	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
+	Body    struct {
+		Body string `json:"body" minLength:"1" maxLength:"4000" doc:"The comment."`
+	}
+}
+
+type titleInput struct {
+	Project string `path:"project" maxLength:"63" doc:"Project slug."`
+	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
+	Body    struct {
+		Title string `json:"title" minLength:"1" maxLength:"256" doc:"The new title; no generated title replaces it."`
+	}
+}
+
+// IncidentAssignable is a project member an Incident can be assigned to.
+type IncidentAssignable struct {
+	UserID string `json:"user_id" format:"uuid"`
+	Name   string `json:"name" doc:"The member's name, or their email when they have none."`
+}
+
+type assigneesOutput struct {
+	Body struct {
+		Members []IncidentAssignable `json:"members" doc:"Everyone who can view the project, by email."`
+	}
+}
+
+// maxAssignees caps the assignee picker; ListProjectAccess pages by email.
+const maxAssignees = 500
+
+func registerIncidentResponse(api huma.API, s *Service, guard *authz.Guard) {
+	respond := huma.Middlewares{guard.RequireProject(api, authz.ProjectRespondIncidents)}
+	session := []map[string][]string{{authn.SchemeSession: {}}}
+	codes := []identity.ErrCode{identity.CodeUnauthenticated, identity.CodeForbidden, identity.CodeNotFound, identity.CodeAuthzUnavailable}
+	needs := " Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key."
+	op := func(id, method, path, summary, desc string) huma.Operation {
+		return identity.Operation(api, huma.Operation{
+			OperationID: id, Method: method, Path: path, Summary: summary, Tags: []string{server.TagProjects},
+			Description: desc + needs, Security: session, Middlewares: respond,
+		}, codes...)
+	}
+	huma.Register(api, op("acknowledge-incident", http.MethodPost, IncidentAcknowledgePath, "Acknowledge an Incident",
+		"Marks an open Incident as seen. An Incident that is not open answers 409; an acknowledged Incident still resolves on its own."), s.acknowledgeIncident)
+	huma.Register(api, op("resolve-incident", http.MethodPost, IncidentResolvePath, "Resolve an Incident",
+		"Resolves an Incident by hand, even while an Alert still fires: it stays resolved and the Timeline names the Alerts still firing. A resolved Incident answers 409."), s.resolveIncident)
+	huma.Register(api, op("reopen-incident", http.MethodPost, IncidentReopenPath, "Reopen an Incident",
+		"Reopens a resolved Incident. An Incident that is not resolved answers 409."), s.reopenIncident)
+	huma.Register(api, op("assign-incident", http.MethodPut, IncidentAssigneePath, "Assign an Incident",
+		"Assigns the Incident to one project member, or to nobody with a null user_id. A user who is not a member of the project answers 422."), s.assignIncident)
+	huma.Register(api, op("comment-on-incident", http.MethodPost, IncidentCommentsPath, "Comment on an Incident",
+		"Adds a comment to the Incident's Timeline. Comments cannot be edited or deleted."), s.commentOnIncident)
+	huma.Register(api, op("edit-incident-title", http.MethodPut, IncidentTitlePath, "Edit an Incident's title",
+		"Replaces the title; a title a person edited is never replaced by a generated one."), s.editIncidentTitle)
+	huma.Register(api, op("list-incident-assignees", http.MethodGet, IncidentAssigneesPath, "List who an Incident can be assigned to",
+		"The project's members, for the assignee picker."), s.listIncidentAssignees)
+}
+
+// actorOf is the signed-in person doing a respond action.
+func (s *Service) actorOf(ctx context.Context, q *db.Queries) (incidents.Actor, error) {
+	id, err := alertUser(ctx)
+	if err != nil {
+		return incidents.Actor{}, err
+	}
+	label, err := q.GetNotifyActor(ctx, *id)
+	if err != nil {
+		return incidents.Actor{}, internalError("get actor", err)
+	}
+	return incidents.Actor{UserID: *id, Label: label}, nil
+}
+
+// respondToIncident runs act and its Timeline entry in one transaction and
+// answers the updated Incident.
+func (s *Service) respondToIncident(ctx context.Context, ref int32,
+	act func(q *db.Queries, inc db.Incident, by incidents.Actor) error) (*incidentOutput, error) {
+	q, project, err := s.alertScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	by, err := s.actorOf(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.alerts.pool.Begin(ctx)
+	if err != nil {
+		return nil, internalError("begin", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tq := q.WithTx(tx)
+	inc, err := tq.GetIncidentByRef(ctx, db.GetIncidentByRefParams{ProjectID: project, Ref: ref})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, huma.Error404NotFound("incident not found")
+	}
+	if err != nil {
+		return nil, internalError("get incident", err)
+	}
+	if err := act(tq, inc, by); err != nil {
+		switch {
+		case errors.Is(err, incidents.ErrState):
+			return nil, huma.Error409Conflict("the incident's state does not allow this")
+		case errors.Is(err, incidents.ErrInvalid):
+			return nil, huma.Error422UnprocessableEntity("invalid text")
+		case errors.As(err, new(huma.StatusError)):
+			return nil, err
+		}
+		return nil, internalError("respond to incident", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, internalError("commit", err)
+	}
+	inc, err = q.GetIncidentByRef(ctx, db.GetIncidentByRefParams{ProjectID: project, Ref: ref})
+	if err != nil {
+		return nil, internalError("get incident", err)
+	}
+	return incidentDetail(ctx, q, project, inc)
+}
+
+func (s *Service) acknowledgeIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		_, err := incidents.Acknowledge(ctx, q, inc.ID, by)
+		return err
+	})
+}
+
+func (s *Service) resolveIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		_, err := incidents.Resolve(ctx, q, inc.ID, by)
+		return err
+	})
+}
+
+func (s *Service) reopenIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		_, err := incidents.Reopen(ctx, q, inc.ID, by)
+		return err
+	})
+}
+
+func (s *Service) commentOnIncident(ctx context.Context, in *commentInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		return incidents.Comment(ctx, q, inc.ID, by, in.Body.Body)
+	})
+}
+
+func (s *Service) editIncidentTitle(ctx context.Context, in *titleInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		_, err := incidents.EditTitle(ctx, q, inc.ID, by, in.Body.Title)
+		return err
+	})
+}
+
+func (s *Service) assignIncident(ctx context.Context, in *assignInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		var to *incidents.Actor
+		if in.Body.UserID != nil {
+			id, err := uuid.Parse(*in.Body.UserID)
+			if err != nil {
+				return huma.Error422UnprocessableEntity("user_id must be a user id")
+			}
+			rows, err := q.ListProjectAccess(ctx, db.ListProjectAccessParams{ProjectID: inc.ProjectID, UserID: &id, RowLimit: 1})
+			if err != nil {
+				return err
+			}
+			if len(rows) == 0 {
+				return huma.Error422UnprocessableEntity("user_id must be a member of the project")
+			}
+			to = &incidents.Actor{UserID: id, Label: memberName(rows[0].Name, rows[0].Email)}
+		}
+		_, err := incidents.Assign(ctx, q, inc.ID, by, to)
+		return err
+	})
+}
+
+func (s *Service) listIncidentAssignees(ctx context.Context, _ *projectPathInput) (*assigneesOutput, error) {
+	q, project, err := s.alertScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListProjectAccess(ctx, db.ListProjectAccessParams{ProjectID: project, RowLimit: maxAssignees})
+	if err != nil {
+		return nil, internalError("list assignees", err)
+	}
+	out := &assigneesOutput{}
+	out.Body.Members = make([]IncidentAssignable, 0, len(rows))
+	for _, r := range rows {
+		out.Body.Members = append(out.Body.Members, IncidentAssignable{UserID: r.UserID.String(), Name: memberName(r.Name, r.Email)})
+	}
+	return out, nil
+}
+
+// memberName is a member's name, or their email when they have none.
+func memberName(name, email string) string {
+	if name != "" {
+		return name
+	}
+	return email
+}
