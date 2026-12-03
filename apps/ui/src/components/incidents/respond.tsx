@@ -2,17 +2,19 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useState, useTransition } from "react";
-import { assignIncident, commentOnIncident, editIncidentTitle, respondToIncident, type RespondResult } from "@/app/project/[project]/incidents/[ref]/actions";
-import type { IncidentState } from "@/lib/identity";
+import { assignIncident, commentOnIncident, editIncidentTitle, respondToIncident, setIncidentSeverity, type RespondResult } from "@/app/project/[project]/incidents/[ref]/actions";
+import type { IncidentSeverity, IncidentState } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import "../org-settings/org-settings.css";
 import "./incidents.css";
+
+const SEVERITIES: IncidentSeverity[] = ["critical", "high", "medium", "low"];
 
 type Assignee = { user_id: string; name: string };
 
 /**
  * What a person with `incidents.respond` does on an Incident: acknowledge, resolve or reopen it,
- * assign one project member, comment and edit the title. Everyone else sees nothing here. The API
+ * assign one project member, set the Severity (it then stops changing on its own), comment and edit the title. Everyone else sees nothing here. The API
  * checks every request; this only hides what the user can't do. `assignees` is null when the
  * project's members could not be loaded.
  */
@@ -21,6 +23,7 @@ export function IncidentRespond({
   incidentRef,
   state,
   title,
+  severity,
   assignee,
   assignees,
 }: {
@@ -28,6 +31,7 @@ export function IncidentRespond({
   incidentRef: number;
   state: IncidentState;
   title: string;
+  severity: IncidentSeverity;
   assignee: Assignee | null;
   assignees: Assignee[] | null;
 }) {
@@ -100,6 +104,24 @@ export function IncidentRespond({
             {members.map((m) => (
               <option key={m.user_id} value={m.user_id}>
                 {m.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="inc-respond__assign">
+          <label className="ob-l" htmlFor={`${id}-severity`}>
+            Severity
+          </label>
+          <select
+            id={`${id}-severity`}
+            className="om-select"
+            value={severity}
+            disabled={pending}
+            onChange={(e) => run(() => setIncidentSeverity(project, incidentRef, e.target.value))}
+          >
+            {SEVERITIES.map((s) => (
+              <option key={s} value={s}>
+                {s.charAt(0).toUpperCase() + s.slice(1)}
               </option>
             ))}
           </select>

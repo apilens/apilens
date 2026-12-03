@@ -75,9 +75,10 @@ func (q *Queries) GetDetectorState(ctx context.Context, arg GetDetectorStatePara
 }
 
 const getOpenDetectorAlertEvent = `-- name: GetOpenDetectorAlertEvent :one
-SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline FROM alert_events
+SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint FROM alert_events
 WHERE kind = 'detector' AND project_id = $1 AND detector = $2::text AND app_id = $3
-  AND environment = $4 AND coalesce(endpoint, '') = $5::text AND state = 'triggered'
+  AND environment = $4 AND coalesce(endpoint, '') = $5::text
+  AND coalesce(fingerprint, '') = $6::text AND state = 'triggered'
 `
 
 type GetOpenDetectorAlertEventParams struct {
@@ -85,7 +86,8 @@ type GetOpenDetectorAlertEventParams struct {
 	Detector    string
 	AppID       *uuid.UUID
 	Environment *string
-	ScopeKey    string
+	Endpoint    string
+	Fingerprint string
 }
 
 // A scope's open Alert; pgx.ErrNoRows when none is open.
@@ -95,7 +97,8 @@ func (q *Queries) GetOpenDetectorAlertEvent(ctx context.Context, arg GetOpenDete
 		arg.Detector,
 		arg.AppID,
 		arg.Environment,
-		arg.ScopeKey,
+		arg.Endpoint,
+		arg.Fingerprint,
 	)
 	var i AlertEvent
 	err := row.Scan(
@@ -119,6 +122,7 @@ func (q *Queries) GetOpenDetectorAlertEvent(ctx context.Context, arg GetOpenDete
 		&i.Endpoint,
 		&i.Detector,
 		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }
@@ -239,10 +243,10 @@ func (q *Queries) LockDetectorScope(ctx context.Context, scope string) error {
 
 const openDetectorAlertEvent = `-- name: OpenDetectorAlertEvent :one
 INSERT INTO alert_events (id, kind, project_id, app_id, environment, endpoint, detector, value, baseline,
-                          started_at, source_name)
+                          started_at, source_name, fingerprint)
 VALUES ($1, 'detector', $2, $3, $4, $5, $6, $7, $8,
-        $9, $10)
-RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline
+        $9, $10, $11)
+RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint
 `
 
 type OpenDetectorAlertEventParams struct {
@@ -256,6 +260,7 @@ type OpenDetectorAlertEventParams struct {
 	Baseline    *float64
 	StartedAt   time.Time
 	SourceName  string
+	Fingerprint *string
 }
 
 // Opens a triggered Alert of a Detector. A scope has at most one open Alert,
@@ -273,6 +278,7 @@ func (q *Queries) OpenDetectorAlertEvent(ctx context.Context, arg OpenDetectorAl
 		arg.Baseline,
 		arg.StartedAt,
 		arg.SourceName,
+		arg.Fingerprint,
 	)
 	var i AlertEvent
 	err := row.Scan(
@@ -296,6 +302,7 @@ func (q *Queries) OpenDetectorAlertEvent(ctx context.Context, arg OpenDetectorAl
 		&i.Endpoint,
 		&i.Detector,
 		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }

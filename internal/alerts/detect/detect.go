@@ -14,8 +14,13 @@ const ErrorBurn Key = "error_burn"
 
 // Name is the Detector's name shown to people.
 func (k Key) Name() string {
-	if k == ErrorBurn {
+	switch k {
+	case ErrorBurn:
 		return "Error burn"
+	case NewIssue:
+		return "New Issue"
+	case IssueEscalation:
+		return "Issue escalation"
 	}
 	return string(k)
 }

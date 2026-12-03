@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,14 @@ import (
 type IncidentNotifyStore interface {
 	GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UUID) (bool, error)
 	AddIncidentTimelineEntry(ctx context.Context, arg db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error)
+}
+
+// NotifySeverityRaisedIn is an incidents.RefreshOptions.OnSeverityRaised
+// that enqueues the "Severity raised" notification in the rise's transaction.
+func NotifySeverityRaisedIn(jobs Enqueuer) func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error {
+	return func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error {
+		return notifyIncident(ctx, db.New(tx), jobs, tx, IncidentChange{ID: id, Kind: NotifySeverityRaised, At: at})
+	}
 }
 
 // notifyIncident announces an Incident transition in the transaction that

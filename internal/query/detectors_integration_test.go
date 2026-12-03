@@ -127,8 +127,13 @@ func TestDetectorSettingsPermissions(t *testing.T) {
 
 	code, list := call(http.MethodGet, viewer, nil)
 	status(200, code, "viewer lists")
-	if len(list) != 1 || list[0].Key != "error_burn" || list[0].Name != "Error burn" || !list[0].Enabled {
-		t.Fatalf("detectors = %+v, want Error burn on", list)
+	if len(list) != 3 || list[0].Key != "error_burn" || list[0].Name != "Error burn" || list[1].Key != "new_issue" || list[2].Key != "issue_escalation" {
+		t.Fatalf("detectors = %+v, want Error burn, New Issue and Issue escalation", list)
+	}
+	for _, d := range list {
+		if !d.Enabled {
+			t.Fatalf("detector %s is off, want on by default", d.Key)
+		}
 	}
 	code, _ = call(http.MethodGet, uuid.Nil, nil)
 	status(200, code, "read key lists")

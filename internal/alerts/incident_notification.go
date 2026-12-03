@@ -20,11 +20,13 @@ import (
 const (
 	NotifyOpened   NotificationKind = "opened"
 	NotifyReopened NotificationKind = "reopened"
+	// NotifySeverityRaised announces that an Incident's Severity rose.
+	NotifySeverityRaised NotificationKind = "severity_raised"
 )
 
 // IsIncident reports whether the kind announces an Incident transition.
 func (k NotificationKind) IsIncident() bool {
-	return k == NotifyOpened || k == NotifyReopened
+	return k == NotifyOpened || k == NotifyReopened || k == NotifySeverityRaised
 }
 
 // IncidentDetails is what a notification says about an Incident.
@@ -127,6 +129,8 @@ func (n Notification) incidentEvent() string {
 		return "resolved"
 	case NotifyReopened:
 		return "reopened"
+	case NotifySeverityRaised:
+		return "severity raised"
 	}
 	return "opened"
 }
@@ -219,7 +223,7 @@ func (n Notification) incidentEmailData() map[string]any {
 
 // WebhookIncident is the JSON body of an Incident's webhook delivery.
 type WebhookIncident struct {
-	// Type is incident.opened, incident.updated (the Incident reopened) or
+	// Type is incident.opened, incident.updated (the Incident reopened or its Severity rose) or
 	// incident.resolved.
 	Type     string          `json:"type"`
 	Incident webhookIncident `json:"incident"`
@@ -275,7 +279,7 @@ func (n Notification) incidentWebhookType() string {
 	switch n.Kind {
 	case NotifyResolved:
 		return "incident.resolved"
-	case NotifyReopened:
+	case NotifyReopened, NotifySeverityRaised:
 		return "incident.updated"
 	}
 	return "incident.opened"

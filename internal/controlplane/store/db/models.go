@@ -33,6 +33,7 @@ type AlertEvent struct {
 	Endpoint           *string
 	Detector           *string
 	Baseline           *float64
+	Fingerprint        *string
 }
 
 type AlertIncidentSource struct {
@@ -362,6 +363,7 @@ type Incident struct {
 	PeakFailingShare   *float64
 	ImpactAt           *time.Time
 	ImpactFinal        bool
+	SeverityNotifiedAt *time.Time
 }
 
 type IncidentRef struct {
@@ -430,6 +432,13 @@ type IssueEnvironmentCount struct {
 	Occurrences int64
 	FirstSeen   time.Time
 	LastSeen    time.Time
+}
+
+type IssueEscalationLimit struct {
+	IssueID     uuid.UUID
+	Environment string
+	HourlyLimit float64
+	ComputedAt  time.Time
 }
 
 type IssueUpkeepState struct {

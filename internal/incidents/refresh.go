@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
@@ -23,6 +25,10 @@ const ImpactEvery = 5 * time.Minute
 type RefreshOptions struct {
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// OnSeverityRaised announces a Severity rise, in the transaction that
+	// made it; at most one is called per Incident every SeverityNotifyEvery.
+	// Nil announces nothing.
+	OnSeverityRaised func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error
 }
 
 // Refresher keeps the cached Impact summary of every Incident: refreshed every
@@ -33,6 +39,7 @@ type Refresher struct {
 	reader *Reader
 	logger *slog.Logger
 	now    func() time.Time
+	raised func(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error
 }
 
 // NewRefresher returns a Refresher over the Postgres pool and the Impact
@@ -41,7 +48,7 @@ func NewRefresher(pool *pgxpool.Pool, reader *Reader, logger *slog.Logger, opts 
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Refresher{pool: pool, reader: reader, logger: logger, now: opts.Now}
+	return &Refresher{pool: pool, reader: reader, logger: logger, now: opts.Now, raised: opts.OnSeverityRaised}
 }
 
 // Run refreshes the Incidents that are due. One Incident failing does not
@@ -87,10 +94,55 @@ func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncid
 	}
 	s := impact.Summary()
 	consumers, endpoints := int32(s.AffectedConsumers), int32(s.EndpointCount)
-	return q.SetIncidentImpact(ctx, db.SetIncidentImpactParams{
-		ID: inc.ID, AffectedConsumers: &consumers, AnonymousShare: &s.AnonymousShare, EndpointCount: &endpoints,
-		PeakFailingShare: &s.PeakFailingShare, ImpactAt: now, Final: inc.ResolvedAt != nil,
+	var severity SeverityInput
+	if inc.ResolvedAt == nil {
+		if severity, err = r.severityInput(ctx, q, inc.ID, s, rules); err != nil {
+			return err
+		}
+	}
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		tq := q.WithTx(tx)
+		if inc.ResolvedAt == nil {
+			res, err := EvaluateSeverity(ctx, tq, inc.ID, severity, now)
+			if err != nil {
+				return err
+			}
+			if res.Notify && r.raised != nil {
+				if err := r.raised(ctx, tx, inc.ID, now); err != nil {
+					return fmt.Errorf("announce severity: %w", err)
+				}
+			}
+		}
+		return tq.SetIncidentImpact(ctx, db.SetIncidentImpactParams{
+			ID: inc.ID, AffectedConsumers: &consumers, AnonymousShare: &s.AnonymousShare, EndpointCount: &endpoints,
+			PeakFailingShare: &s.PeakFailingShare, ImpactAt: now, Final: inc.ResolvedAt != nil,
+		})
 	})
+}
+
+// severityInput gathers what the Incident's Severity is computed from: its
+// Impact summary, its environment, and what its Alerts are.
+func (r *Refresher) severityInput(ctx context.Context, q *db.Queries, id uuid.UUID, s ImpactSummary, rules []RuleCriteria) (SeverityInput, error) {
+	production, err := q.IsIncidentEnvironmentProduction(ctx, id)
+	if err != nil {
+		return SeverityInput{}, fmt.Errorf("environment: %w", err)
+	}
+	alerts, err := q.ListIncidentAlerts(ctx, &id)
+	if err != nil {
+		return SeverityInput{}, fmt.Errorf("alerts: %w", err)
+	}
+	in := SeverityInput{
+		Production: production, FailingShare: s.PeakFailingShare, Consumers: s.AffectedConsumers, AnonymousShare: s.AnonymousShare,
+	}
+	onlyRules := len(alerts) > 0
+	for _, a := range alerts {
+		kind, _ := SourceOf(a.Kind, a.RuleID, a.HealthCheckID, a.MonitorAppID)
+		onlyRules = onlyRules && kind == SourceRule
+		in.AppDown = in.AppDown || (kind == SourceUptime && a.State == "triggered")
+	}
+	f := FailureOf(rules)
+	in.LatencyOnly = onlyRules && len(rules) > 0 && f.StatusFrom == 0 && f.SlowerThanMs > 0
+	return in, nil
 }
 
 // ImpactArgs is the periodic Impact refresh job.

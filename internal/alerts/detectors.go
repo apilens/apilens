@@ -26,12 +26,32 @@ func (e *Evaluator) WithDetectors() *Evaluator {
 }
 
 // detectorScope is where a Detector judges: an app and environment, and an
-// endpoint ("METHOD /route") or "" for the app-level view.
+// endpoint ("METHOD /route") or "" for the app-level view. An Issue
+// Detector judges an Issue's Fingerprint in an environment instead.
 type detectorScope struct {
-	project  uuid.UUID
-	app      uuid.UUID
-	env      string
-	endpoint string
+	project     uuid.UUID
+	app         uuid.UUID
+	env         string
+	endpoint    string
+	fingerprint string
+}
+
+// key is the scope within an app and environment as detector_state stores it.
+func (s detectorScope) key() string {
+	if s.fingerprint != "" {
+		return s.fingerprint
+	}
+	return s.endpoint
+}
+
+func scopeOfState(key detect.Key, st db.DetectorState) detectorScope {
+	s := detectorScope{project: st.ProjectID, app: st.AppID, env: st.Environment}
+	if key == detect.ErrorBurn {
+		s.endpoint = st.ScopeKey
+	} else {
+		s.fingerprint = st.ScopeKey
+	}
+	return s
 }
 
 // burnFinding is a scope's judgment: whether it breaches, with the observed
@@ -40,14 +60,28 @@ type detectorScope struct {
 type burnFinding struct {
 	breached bool
 	observed float64
+	// baseline is what observed is judged against: the success target of
+	// Error burn, the limit of an Issue Detector.
+	baseline float64
 	hasData  bool
+	// issueTitle is the Issue an Issue Detector's Alert is about.
+	issueTitle string
 }
 
-// RunDetectors evaluates Error burn at now for every project where it is on.
-// A scope that fails to record is logged and skipped, so one cannot hold up
-// the others; it is retried on the next run. Only failing to read is an error.
+// RunDetectors evaluates every Detector at now for every project where it is
+// on. A scope that fails to record is logged and skipped, so one cannot hold
+// up the others; it is retried on the next run. Only failing to read is an
+// error.
 func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
-	key := detect.ErrorBurn
+	for _, key := range []detect.Key{detect.ErrorBurn, detect.NewIssue, detect.IssueEscalation} {
+		if err := e.runDetector(ctx, key, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Time) error {
 	q := db.New(e.pool)
 	apps, err := q.ListDetectorApps(ctx, string(key))
 	if err != nil {
@@ -57,14 +91,21 @@ func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("alerts: list detector states: %w", err)
 	}
-	findings, err := e.errorBurnFindings(ctx, now)
-	if err != nil {
-		return err
-	}
-
 	appNames := make(map[uuid.UUID]db.ListDetectorAppsRow, len(apps))
 	for _, a := range apps {
 		appNames[a.ID] = a
+	}
+	var findings map[detectorScope]burnFinding
+	switch key {
+	case detect.NewIssue:
+		findings, err = e.newIssueFindings(ctx, now, appNames)
+	case detect.IssueEscalation:
+		findings, err = e.escalationFindings(ctx, now, appNames)
+	default:
+		findings, err = e.errorBurnFindings(ctx, now)
+	}
+	if err != nil {
+		return err
 	}
 	todo := map[detectorScope]burnFinding{}
 	for s, f := range findings {
@@ -73,11 +114,16 @@ func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
 		}
 	}
 	for _, st := range states {
-		s := detectorScope{project: st.ProjectID, app: st.AppID, env: st.Environment, endpoint: st.ScopeKey}
+		s := scopeOfState(key, st)
 		if _, ok := todo[s]; ok {
 			continue
 		}
-		f := findings[s]
+		f, found := findings[s]
+		if !found && key != detect.ErrorBurn {
+			// An Issue Detector lists every Issue that still breaches, so one
+			// that is missing is clear: resolved, ignored or no longer new.
+			f = burnFinding{hasData: true}
+		}
 		if !f.hasData {
 			continue
 		}
@@ -90,7 +136,7 @@ func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
 	}
 	sort.Slice(scopes, func(i, j int) bool {
 		a, b := scopes[i], scopes[j]
-		return a.project.String()+a.app.String()+a.env+a.endpoint < b.project.String()+b.app.String()+b.env+b.endpoint
+		return a.project.String()+a.app.String()+a.env+a.key() < b.project.String()+b.app.String()+b.env+b.key()
 	})
 	for _, s := range scopes {
 		app, ok := appNames[s.app]
@@ -111,7 +157,7 @@ func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			e.logger.WarnContext(ctx, "alerts: detector evaluation failed", "detector", key, "app_id", s.app, "endpoint", s.endpoint, "error", err)
+			e.logger.WarnContext(ctx, "alerts: detector evaluation failed", "detector", key, "app_id", s.app, "scope", s.key(), "error", err)
 			continue
 		}
 		if t.Event != nil {
@@ -170,7 +216,7 @@ GROUP BY project_id, app_id, environment, method, path`,
 		}
 		breached, observed := detect.JudgeErrorBurn(w)
 		s.endpoint = method + " " + path
-		out[s] = burnFinding{breached: breached, observed: observed, hasData: r5 > 0}
+		out[s] = burnFinding{breached: breached, observed: observed, baseline: detect.ErrorBurnTarget, hasData: r5 > 0}
 
 		appScope := detectorScope{project: s.project, app: s.app, env: s.env}
 		v := apps[appScope]
@@ -186,7 +232,7 @@ GROUP BY project_id, app_id, environment, method, path`,
 	}
 	for s, v := range apps {
 		breached, observed := detect.JudgeErrorBurn(v.rest)
-		out[s] = burnFinding{breached: breached, observed: observed, hasData: v.all.M5.Requests > 0}
+		out[s] = burnFinding{breached: breached, observed: observed, baseline: detect.ErrorBurnTarget, hasData: v.all.M5.Requests > 0}
 	}
 	return out, nil
 }
@@ -278,12 +324,12 @@ type detectorTxStore interface {
 // evaluation at or before the stored one changes nothing. A breach triggers
 // at once and a clear resolves the Alert at once.
 func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scope detectorScope, appName string, f burnFinding, now time.Time) (Transition, error) {
-	lock := fmt.Sprintf("detector:%s:%s:%s:%s:%s", scope.project, key, scope.app, scope.env, scope.endpoint)
+	lock := fmt.Sprintf("detector:%s:%s:%s:%s:%s", scope.project, key, scope.app, scope.env, scope.key())
 	if err := s.LockDetectorScope(ctx, lock); err != nil {
 		return Transition{}, fmt.Errorf("alerts: lock detector scope: %w", err)
 	}
 	stateKey := db.GetDetectorStateParams{
-		ProjectID: scope.project, Detector: string(key), AppID: scope.app, Environment: scope.env, ScopeKey: scope.endpoint,
+		ProjectID: scope.project, Detector: string(key), AppID: scope.app, Environment: scope.env, ScopeKey: scope.key(),
 	}
 	prev := State{Status: StatusOK, Since: now}
 	stored, err := s.GetDetectorState(ctx, stateKey)
@@ -303,7 +349,7 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 	next, action := Step(prev, f.breached, now, Delays{})
 	t := Transition{From: prev, To: next, Action: action}
 	openKey := db.GetOpenDetectorAlertEventParams{
-		ProjectID: &scope.project, Detector: string(key), AppID: &scope.app, Environment: &scope.env, ScopeKey: scope.endpoint,
+		ProjectID: &scope.project, Detector: string(key), AppID: &scope.app, Environment: &scope.env, Endpoint: scope.endpoint, Fingerprint: scope.fingerprint,
 	}
 	switch action {
 	case ActionTrigger:
@@ -314,10 +360,14 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 			if scope.endpoint != "" {
 				endpoint = &scope.endpoint
 			}
+			var fingerprint *string
+			if scope.fingerprint != "" {
+				fingerprint = &scope.fingerprint
+			}
 			ev, err = s.OpenDetectorAlertEvent(ctx, db.OpenDetectorAlertEventParams{
 				ID: uuid.New(), ProjectID: &scope.project, AppID: &scope.app, Environment: &scope.env, Endpoint: endpoint,
-				Detector: addr(string(key)), Value: f.observed, Baseline: addr(detect.ErrorBurnTarget), StartedAt: now,
-				SourceName: key.Name(),
+				Detector: addr(string(key)), Value: f.observed, Baseline: addr(f.baseline), StartedAt: now,
+				SourceName: key.Name(), Fingerprint: fingerprint,
 			})
 			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: open detector alert: %w", err)
@@ -325,7 +375,7 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 			inc, placed, err := incidents.Place(ctx, s, incidents.Alert{
 				ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceDetector, Key: string(key), Name: key.Name()},
 				ProjectID: scope.project, AppID: scope.app, AppName: appName, Environment: scope.env,
-				Endpoint: scope.endpoint, StartedAt: now, At: now,
+				Endpoint: scope.endpoint, Fingerprint: scope.fingerprint, IssueTitle: f.issueTitle, StartedAt: now, At: now,
 			})
 			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: place alert: %w", err)
@@ -363,7 +413,7 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 		err = s.DeleteDetectorState(ctx, db.DeleteDetectorStateParams(stateKey))
 	} else {
 		err = s.UpsertDetectorState(ctx, db.UpsertDetectorStateParams{
-			ProjectID: scope.project, Detector: string(key), AppID: scope.app, Environment: scope.env, ScopeKey: scope.endpoint,
+			ProjectID: scope.project, Detector: string(key), AppID: scope.app, Environment: scope.env, ScopeKey: scope.key(),
 			Status: string(next.Status), StatusSince: next.Since, EvaluatedAt: now,
 		})
 	}

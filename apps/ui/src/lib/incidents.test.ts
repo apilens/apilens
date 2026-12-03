@@ -38,6 +38,8 @@ describe("incidents", () => {
     expect(timelineText(entry({ kind: "assigned", payload: { assignee: null } }))).toBe("Unassigned");
     expect(timelineText(entry({ kind: "commented", payload: { body: "rolling back" } }))).toBe("rolling back");
     expect(timelineText(entry({ kind: "title_edited", payload: { title: "Checkout is down" } }))).toBe("Title changed to Checkout is down");
+    expect(timelineText(entry({ kind: "severity_changed", payload: { from: "medium", to: "high", by: "system" } }))).toBe("Severity raised from Medium to High");
+    expect(timelineText(entry({ kind: "severity_changed", payload: { from: "high", to: "low", by: "user" } }))).toBe("Severity set from High to Low");
     expect(timelineText(entry({ kind: "link_added", payload: { url: "https://github.com/acme/shop/issues/1", title: "Fix the cart" } }))).toBe("Linked Fix the cart");
     expect(timelineText(entry({ kind: "link_added", payload: { url: "https://example.com/t", title: "" } }))).toBe("Linked https://example.com/t");
     expect(timelineText(entry({ kind: "link_removed", payload: { url: "https://example.com/t", title: "" } }))).toBe("Removed link https://example.com/t");
