@@ -286,9 +286,9 @@ func TestExternalLinks(t *testing.T) {
 		apiIncident
 		Links    []apiLink `json:"links"`
 		Timeline []struct {
-			Kind    string         `json:"kind"`
+			Kind    string                 `json:"kind"`
 			Actor   struct{ Label string } `json:"actor"`
-			Payload map[string]any `json:"payload"`
+			Payload map[string]any         `json:"payload"`
 		} `json:"timeline"`
 	}
 	expect(http.StatusOK, do(http.MethodGet, incidentPath, uuid.Nil, nil, &inc), "read key reads the incident")
