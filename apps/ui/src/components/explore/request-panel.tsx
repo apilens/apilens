@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { pricingDegradedNote } from "@/lib/ai-view";
 import { copyText } from "@/lib/clipboard";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText, statusClass } from "@/lib/explore";
-import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineSteps } from "@/lib/explore-detail";
+import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
 import type { LlmCall, LlmCallsSummary, RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
@@ -277,6 +277,7 @@ export function RequestPanel({
               spans={load.data.spans ?? []}
               logs={load.data.logs ?? []}
               at={load.data.request.timestamp}
+              requestSpanId={load.data.request.span_id}
               traced={Boolean(load.data.request.trace_id)}
               llmCalls={load.data.llm_calls ?? []}
               llmSummary={load.data.llm_summary}
@@ -879,7 +880,8 @@ function ErrorBody({ text, start, more }: { text: string; start: string; more: b
 function Timeline({
   spans,
   logs,
-  at,
+  at: requestAt,
+  requestSpanId,
   traced,
   llmCalls,
   llmSummary,
@@ -890,6 +892,7 @@ function Timeline({
   spans: TraceSpan[];
   logs: TraceLog[];
   at: string;
+  requestSpanId: string;
   traced: boolean;
   llmCalls: LlmCall[];
   llmSummary?: LlmCallsSummary;
@@ -898,6 +901,7 @@ function Timeline({
   pricingNote?: string;
   sampled: boolean;
 }) {
+  const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
   const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls), [spans, logs, at, llmCalls]);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
