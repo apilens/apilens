@@ -271,7 +271,7 @@ func (q *Queries) GetNotificationChannel(ctx context.Context, arg GetNotificatio
 }
 
 const getOpenAlertEvent = `-- name: GetOpenAlertEvent :one
-SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline FROM alert_events
+SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint FROM alert_events
 WHERE rule_id = $1::uuid AND state = 'triggered'
 `
 
@@ -300,12 +300,13 @@ func (q *Queries) GetOpenAlertEvent(ctx context.Context, ruleID uuid.UUID) (Aler
 		&i.Endpoint,
 		&i.Detector,
 		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }
 
 const listAlertEvents = `-- name: ListAlertEvents :many
-SELECT e.id, e.rule_id, e.state, e.value, e.started_at, e.ended_at, e.notified_at, e.kind, e.monitor_app_id, e.monitor_environment, e.health_check_id, e.details, e.incident_id, e.source_name, e.project_id, e.app_id, e.environment, e.endpoint, e.detector, e.baseline, r.name AS rule_name, r.app_id AS rule_app_id, r.environment AS rule_environment, r.metric
+SELECT e.id, e.rule_id, e.state, e.value, e.started_at, e.ended_at, e.notified_at, e.kind, e.monitor_app_id, e.monitor_environment, e.health_check_id, e.details, e.incident_id, e.source_name, e.project_id, e.app_id, e.environment, e.endpoint, e.detector, e.baseline, e.fingerprint, r.name AS rule_name, r.app_id AS rule_app_id, r.environment AS rule_environment, r.metric
 FROM alert_events e
 JOIN alert_rules r ON r.id = e.rule_id
 WHERE r.project_id = $1
@@ -347,6 +348,7 @@ type ListAlertEventsRow struct {
 	Endpoint           *string
 	Detector           *string
 	Baseline           *float64
+	Fingerprint        *string
 	RuleName           string
 	RuleAppID          uuid.UUID
 	RuleEnvironment    string
@@ -393,6 +395,7 @@ func (q *Queries) ListAlertEvents(ctx context.Context, arg ListAlertEventsParams
 			&i.Endpoint,
 			&i.Detector,
 			&i.Baseline,
+			&i.Fingerprint,
 			&i.RuleName,
 			&i.RuleAppID,
 			&i.RuleEnvironment,
@@ -748,7 +751,7 @@ const openAlertEvent = `-- name: OpenAlertEvent :one
 
 INSERT INTO alert_events (id, rule_id, value, started_at)
 VALUES ($1, $2::uuid, $3, $4)
-RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline
+RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint
 `
 
 type OpenAlertEventParams struct {
@@ -790,6 +793,7 @@ func (q *Queries) OpenAlertEvent(ctx context.Context, arg OpenAlertEventParams) 
 		&i.Endpoint,
 		&i.Detector,
 		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }
@@ -821,7 +825,7 @@ UPDATE alert_events
 SET state    = 'resolved',
     ended_at = $1::timestamptz
 WHERE id = $2 AND state = 'triggered'
-RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline
+RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint
 `
 
 type ResolveAlertEventParams struct {
@@ -854,6 +858,7 @@ func (q *Queries) ResolveAlertEvent(ctx context.Context, arg ResolveAlertEventPa
 		&i.Endpoint,
 		&i.Detector,
 		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }
