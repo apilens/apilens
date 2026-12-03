@@ -96,8 +96,8 @@ func serverRequest(sp pipeline.SpanRow, pl spanPayload) (pipeline.RequestRow, bo
 		RawPath:         truncate(raw, maxPayloadChars),
 		StatusCode:      sp.StatusCode,
 		ResponseTimeMs:  nonNegative(sp.DurationMs),
-		RequestSize:     attrSize(attrs, "http.request.body.size", "http.request_content_length"),
-		ResponseSize:    attrSize(attrs, "http.response.body.size", "http.response_content_length"),
+		RequestSize:     sizeOrBody(attrSize(attrs, "http.request.body.size", "http.request_content_length"), pl.requestBody),
+		ResponseSize:    sizeOrBody(attrSize(attrs, "http.response.body.size", "http.response_content_length"), pl.responseBody),
 		IPAddress:       truncate(strings.TrimSpace(firstNonEmpty(attrs["client.address"], attrs["http.client_ip"], attrs["network.peer.address"])), 64),
 		UserAgent:       short(firstNonEmpty(attrs["user_agent.original"], attrs["http.user_agent"])),
 		BaseURL:         short(baseURL(attrs)),
@@ -165,6 +165,15 @@ func templatePath(p string) string {
 		}
 	}
 	return strings.Join(segs, "/")
+}
+
+// sizeOrBody falls back to the captured body's length for instrumentations
+// (OpenTelemetry Java) that capture a body but report no size attribute.
+func sizeOrBody(reported uint64, body string) uint64 {
+	if reported > 0 {
+		return reported
+	}
+	return uint64(len(body))
 }
 
 func attrSize(attrs map[string]string, keys ...string) uint64 {
