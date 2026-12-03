@@ -1,0 +1,107 @@
+-- Incidents (ADR 0012, 0015): what a person responds to. Alerts (alert_events)
+-- join an Incident through alert_events.incident_id; the Timeline is
+-- append-only, so only INSERT and SELECT are defined for it.
+
+-- name: NextIncidentRef :one
+-- The next reference number of a project. Run in the transaction that opens
+-- the Incident: concurrent openings of one project queue on the counter row.
+INSERT INTO incident_refs (project_id, last_ref)
+VALUES (@project_id, 1)
+ON CONFLICT (project_id) DO UPDATE SET last_ref = incident_refs.last_ref + 1
+RETURNING last_ref;
+
+-- name: CreateIncident :one
+INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, severity, cause_key,
+                       started_at, last_alert_at)
+VALUES (@id, @project_id, @ref, @environment, @app_ids, @title, 'medium', @cause_key,
+        @started_at, @started_at)
+RETURNING *;
+
+-- name: ResolveIncident :one
+-- Resolves an unresolved Incident. Returns pgx.ErrNoRows when it already is.
+UPDATE incidents
+SET state       = 'resolved',
+    resolved_at = @resolved_at::timestamptz,
+    updated_at  = now()
+WHERE id = @id AND state <> 'resolved'
+RETURNING *;
+
+-- name: AddIncidentTimelineEntry :one
+INSERT INTO incident_timeline (incident_id, at, kind, actor_kind, actor_label, payload)
+VALUES (@incident_id, @at, @kind, @actor_kind, @actor_label, @payload)
+RETURNING *;
+
+-- name: SetAlertEventIncident :exec
+UPDATE alert_events
+SET incident_id = @incident_id, source_name = @source_name
+WHERE id = @id;
+
+-- name: CountTriggeredIncidentAlerts :one
+-- How many of an Incident's Alerts are still triggered.
+SELECT count(*) FROM alert_events
+WHERE incident_id = @incident_id AND state = 'triggered';
+
+-- name: GetRuleIncidentScope :one
+-- What an Incident opened by a rule's Alert is scoped to and named after.
+-- Returns pgx.ErrNoRows when the rule was deleted.
+SELECT r.project_id, r.app_id, r.environment, r.name AS rule_name, a.name AS app_name
+FROM alert_rules r
+JOIN apps a ON a.id = r.app_id
+WHERE r.id = @rule_id;
+
+-- name: ListIncidents :many
+-- A project's Incidents: unresolved first, then by Severity, then newest
+-- first. The range keeps Incidents active in it (started by to, not resolved
+-- before from). Pass the last row's sort key as the after_* cursor to page;
+-- a NULL after_id starts from the top.
+SELECT i.* FROM incidents i
+WHERE i.project_id = @project_id
+  AND (cardinality(@states::text[]) = 0 OR i.state = ANY(@states::text[]))
+  AND (sqlc.narg(environment)::text IS NULL OR i.environment = sqlc.narg(environment)::text)
+  AND (sqlc.narg(app_id)::uuid IS NULL OR sqlc.narg(app_id)::uuid = ANY(i.app_ids))
+  AND (sqlc.narg(range_from)::timestamptz IS NULL OR i.resolved_at IS NULL
+       OR i.resolved_at >= sqlc.narg(range_from)::timestamptz)
+  AND (sqlc.narg(range_to)::timestamptz IS NULL OR i.started_at <= sqlc.narg(range_to)::timestamptz)
+  AND (sqlc.narg(after_id)::uuid IS NULL
+       OR (i.state = 'resolved') > sqlc.narg(after_resolved)::boolean
+       OR ((i.state = 'resolved') = sqlc.narg(after_resolved)::boolean
+           AND array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity) > sqlc.narg(after_severity)::integer)
+       OR ((i.state = 'resolved') = sqlc.narg(after_resolved)::boolean
+           AND array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity) = sqlc.narg(after_severity)::integer
+           AND (i.started_at, i.id) < (sqlc.narg(after_started_at)::timestamptz, sqlc.narg(after_id)::uuid)))
+ORDER BY (i.state = 'resolved'),
+         array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity),
+         i.started_at DESC, i.id DESC
+LIMIT @row_limit;
+
+-- name: CountOpenIncidents :one
+-- Unresolved Incidents of a project: the sidebar badge.
+SELECT count(*) FROM incidents
+WHERE project_id = @project_id AND state <> 'resolved';
+
+-- name: GetIncidentByRef :one
+-- One Incident of a project by its number. Returns pgx.ErrNoRows when the
+-- project has none.
+SELECT * FROM incidents
+WHERE project_id = @project_id AND ref = @ref;
+
+-- name: ListIncidentAlerts :many
+-- An Incident's Alerts, oldest first, with the app of the rule that raised
+-- each (NULL once the rule is deleted).
+SELECT e.id, e.rule_id, e.source_name, e.state, e.value, e.started_at, e.ended_at,
+       r.app_id AS rule_app_id
+FROM alert_events e
+LEFT JOIN alert_rules r ON r.id = e.rule_id
+WHERE e.incident_id = @incident_id
+ORDER BY e.started_at, e.id;
+
+-- name: ListIncidentTimeline :many
+-- An Incident's Timeline, oldest first.
+SELECT * FROM incident_timeline
+WHERE incident_id = @incident_id
+ORDER BY id;
+
+-- name: ListAppNames :many
+-- The names of a project's apps among ids.
+SELECT id, name FROM apps
+WHERE project_id = @project_id AND id = ANY(@ids::uuid[]);

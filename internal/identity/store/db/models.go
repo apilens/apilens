@@ -25,6 +25,8 @@ type AlertEvent struct {
 	MonitorEnvironment *string
 	HealthCheckID      *uuid.UUID
 	Details            []byte
+	IncidentID         *uuid.UUID
+	SourceName         string
 }
 
 type AlertRule struct {
@@ -274,6 +276,41 @@ type HealthCheck struct {
 	CreatedBy      *uuid.UUID
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+type Incident struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	Ref                int32
+	Environment        string
+	AppIds             []uuid.UUID
+	Title              string
+	TitleEdited        bool
+	State              string
+	Severity           string
+	SeverityOverridden bool
+	CauseKey           string
+	StartedAt          time.Time
+	ResolvedAt         *time.Time
+	LastAlertAt        time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+type IncidentRef struct {
+	ProjectID uuid.UUID
+	LastRef   int32
+}
+
+type IncidentTimeline struct {
+	ID          int64
+	IncidentID  uuid.UUID
+	At          time.Time
+	Kind        string
+	ActorKind   string
+	ActorUserID *uuid.UUID
+	ActorLabel  string
+	Payload     []byte
 }
 
 type Invitation struct {

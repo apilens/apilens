@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/incidents"
 )
 
 // Status is a rule's trigger/resolve state (alert_rule_state.status):
@@ -140,6 +141,8 @@ type Transition struct {
 // TxStore is the control-plane subset recording an evaluation uses inside
 // its transaction; *db.Queries satisfies it.
 type TxStore interface {
+	incidents.Store
+	GetRuleIncidentScope(ctx context.Context, ruleID uuid.UUID) (db.GetRuleIncidentScopeRow, error)
 	LockAlertRule(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	GetAlertRuleState(ctx context.Context, ruleID uuid.UUID) (db.AlertRuleState, error)
 	UpsertAlertRuleState(ctx context.Context, arg db.UpsertAlertRuleStateParams) error
@@ -152,6 +155,25 @@ type TxStore interface {
 // recording its evaluation.
 var errRuleGone = errors.New("alerts: rule deleted")
 
+// openIncident opens the Incident of a rule's newly opened event and points
+// the event at it.
+func openIncident(ctx context.Context, s TxStore, ruleID uuid.UUID, ev *db.AlertEvent) error {
+	scope, err := s.GetRuleIncidentScope(ctx, ruleID)
+	if err != nil {
+		return fmt.Errorf("alerts: incident scope: %w", err)
+	}
+	inc, err := incidents.Open(ctx, s, incidents.Alert{
+		ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceRule, ID: ruleID, Name: scope.RuleName},
+		ProjectID: scope.ProjectID, AppID: scope.AppID, AppName: scope.AppName,
+		Environment: scope.Environment, StartedAt: ev.StartedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("alerts: open incident: %w", err)
+	}
+	ev.IncidentID, ev.SourceName = &inc.ID, scope.RuleName
+	return nil
+}
+
 // recordEvaluation steps r's state with res and writes the new state and
 // the event change through s, which must be bound to one transaction.
 //
@@ -160,7 +182,9 @@ var errRuleGone = errors.New("alerts: rule deleted")
 // nothing. Since the state and the event are written in the same
 // transaction, a run that fails part-way leaves no trace and the retry
 // steps from the same state. Triggering reuses an event that is already
-// open, so the alert_events_open index is never violated.
+// open, so the alert_events_open index is never violated. An event that
+// opens also opens its Incident, and one that resolves resolves it, in the
+// same transaction.
 func recordEvaluation(ctx context.Context, s TxStore, r Rule, res Result, now time.Time) (Transition, error) {
 	if _, err := s.LockAlertRule(ctx, r.ID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -200,6 +224,9 @@ func recordEvaluation(ctx context.Context, s TxStore, r Rule, res Result, now ti
 			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: open event: %w", err)
 			}
+			if err := openIncident(ctx, s, r.ID, &ev); err != nil {
+				return Transition{}, err
+			}
 		case err != nil:
 			return Transition{}, fmt.Errorf("alerts: open event: %w", err)
 		}
@@ -222,6 +249,9 @@ func recordEvaluation(ctx context.Context, s TxStore, r Rule, res Result, now ti
 			ev, err = s.ResolveAlertEvent(ctx, db.ResolveAlertEventParams{ID: ev.ID, EndedAt: ended})
 			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: resolve event: %w", err)
+			}
+			if err := incidents.AlertResolved(ctx, s, ev, incidents.ActorRule); err != nil {
+				return Transition{}, fmt.Errorf("alerts: resolve incident: %w", err)
 			}
 			t.Event = &ev
 		}
