@@ -12,10 +12,86 @@ RETURNING last_ref;
 
 -- name: CreateIncident :one
 INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, severity, cause_key,
-                       started_at, last_alert_at)
+                       started_at, last_alert_at, recurrence_of)
 VALUES (@id, @project_id, @ref, @environment, @app_ids, @title, 'medium', @cause_key,
-        @started_at, @started_at)
+        @started_at, @started_at, sqlc.narg(recurrence_of))
 RETURNING *;
+
+-- name: LockIncidentGrouping :exec
+-- Serialises the Alerts that group in one project, environment and app: run
+-- first in the transaction that places an Alert.
+SELECT pg_advisory_xact_lock(hashtextextended(@key::text, 0));
+
+-- name: FindJoinableIncident :one
+-- The unresolved Incident of this project, environment and app that an Alert
+-- joins: it started or had an Alert trigger since @since, or has the same
+-- cause. The same cause first, then the latest. Returns pgx.ErrNoRows when
+-- there is none.
+SELECT * FROM incidents
+WHERE project_id = @project_id AND environment = @environment
+  AND app_ids = ARRAY[@app_id::uuid] AND state <> 'resolved'
+  AND (started_at >= @since::timestamptz OR last_alert_at >= @since::timestamptz OR cause_key = @cause_key::text)
+ORDER BY (cause_key = @cause_key::text) DESC, last_alert_at DESC, id
+LIMIT 1
+FOR UPDATE;
+
+-- name: FindReopenableIncident :one
+-- The latest Incident with this cause that resolved at or after @since.
+-- Returns pgx.ErrNoRows when there is none.
+SELECT * FROM incidents
+WHERE project_id = @project_id AND cause_key = @cause_key AND state = 'resolved'
+  AND resolved_at >= @since::timestamptz
+ORDER BY resolved_at DESC, id
+LIMIT 1
+FOR UPDATE;
+
+-- name: FindRecurrenceOrigin :one
+-- The latest resolved Incident with this cause: what a new Incident is a
+-- Recurrence of. Returns pgx.ErrNoRows when there is none.
+SELECT * FROM incidents
+WHERE project_id = @project_id AND cause_key = @cause_key AND state = 'resolved'
+ORDER BY resolved_at DESC, id
+LIMIT 1;
+
+-- name: JoinIncident :one
+-- An Alert joins the Incident: it fires, so the Incident is no longer clear.
+UPDATE incidents
+SET last_alert_at = greatest(last_alert_at, @at::timestamptz), clear_since = NULL, updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: ReopenIncidentForAlert :one
+-- The same cause fires again after the Incident resolved.
+UPDATE incidents
+SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1,
+    last_alert_at = greatest(last_alert_at, @at::timestamptz), updated_at = now()
+WHERE id = @id AND state = 'resolved'
+RETURNING *;
+
+-- name: SetIncidentClearSince :exec
+-- Records when the last Alert of an unresolved Incident cleared.
+UPDATE incidents
+SET clear_since = @clear_since::timestamptz, updated_at = now()
+WHERE id = @id AND state <> 'resolved';
+
+-- name: ResolveQuietIncidents :many
+-- Resolves the unresolved Incidents that have had no firing Alert since
+-- @clear_before.
+UPDATE incidents i
+SET state = 'resolved', resolved_at = @resolved_at::timestamptz, clear_since = NULL, updated_at = now()
+WHERE i.state <> 'resolved' AND i.clear_since <= @clear_before::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.incident_id = i.id AND e.state = 'triggered')
+RETURNING *;
+
+-- name: GetIncidentLink :one
+-- An Incident's id and number: what a link to it needs.
+SELECT id, ref FROM incidents WHERE id = @id;
+
+-- name: ListIncidentRecurrences :many
+-- The Incidents that are Recurrences of this one, oldest first.
+SELECT id, ref FROM incidents
+WHERE recurrence_of = @id
+ORDER BY started_at, id;
 
 -- name: ResolveIncident :one
 -- Resolves an unresolved Incident. Returns pgx.ErrNoRows when it already is.
@@ -41,7 +117,7 @@ RETURNING *;
 -- name: ReopenIncident :one
 -- Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
 UPDATE incidents
-SET state = 'open', resolved_at = NULL, updated_at = now()
+SET state = 'open', resolved_at = NULL, clear_since = NULL, reopen_count = reopen_count + 1, updated_at = now()
 WHERE id = @id AND state = 'resolved'
 RETURNING *;
 

@@ -202,8 +202,7 @@ type detectorTxStore interface {
 // the Alert change through s, which must be bound to one transaction, as
 // recordEvaluation does for a rule: a scope is locked first, and an
 // evaluation at or before the stored one changes nothing. A breach triggers
-// at once; the Alert resolves once the scope has been clear for
-// detect.ResolveAfter.
+// at once and a clear resolves the Alert at once.
 func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scope detectorScope, appName string, f burnFinding, now time.Time) (Transition, error) {
 	lock := fmt.Sprintf("detector:%s:%s:%s:%s:%s", scope.project, key, scope.app, scope.env, scope.endpoint)
 	if err := s.LockDetectorScope(ctx, lock); err != nil {
@@ -225,7 +224,9 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 		}
 	}
 
-	next, action := Step(prev, f.breached, now, Delays{ResolveAfter: detect.ResolveAfter})
+	// A scope that clears resolves its Alert at once; the Incident resolves
+	// after incidents.AutoResolveAfter clear minutes (ResolveQuietIncidents).
+	next, action := Step(prev, f.breached, now, Delays{})
 	t := Transition{From: prev, To: next, Action: action}
 	openKey := db.GetOpenDetectorAlertEventParams{
 		ProjectID: &scope.project, Detector: string(key), AppID: &scope.app, Environment: &scope.env, ScopeKey: scope.endpoint,
@@ -247,16 +248,21 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: open detector alert: %w", err)
 			}
-			inc, err := incidents.Open(ctx, s, incidents.Alert{
+			inc, placed, err := incidents.Place(ctx, s, incidents.Alert{
 				ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceDetector, Key: string(key), Name: key.Name()},
 				ProjectID: scope.project, AppID: scope.app, AppName: appName, Environment: scope.env,
-				Endpoint: scope.endpoint, StartedAt: now,
+				Endpoint: scope.endpoint, StartedAt: now, At: now,
 			})
 			if err != nil {
-				return Transition{}, fmt.Errorf("alerts: open incident: %w", err)
+				return Transition{}, fmt.Errorf("alerts: place alert: %w", err)
 			}
 			ev.IncidentID, ev.SourceName = &inc.ID, key.Name()
-			t.Incident = &IncidentChange{ID: inc.ID, Kind: NotifyOpened, At: now}
+			switch placed {
+			case incidents.Opened:
+				t.Incident = &IncidentChange{ID: inc.ID, Kind: NotifyOpened, At: now}
+			case incidents.Reopened:
+				t.Incident = &IncidentChange{ID: inc.ID, Kind: NotifyReopened, At: now}
+			}
 		case err != nil:
 			return Transition{}, fmt.Errorf("alerts: open detector alert: %w", err)
 		}
@@ -268,21 +274,12 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 		case err != nil:
 			return Transition{}, fmt.Errorf("alerts: resolve detector alert: %w", err)
 		default:
-			// The Alert ended when the clear began, before the wait.
-			ended := now
-			if prev.Status == StatusResolving {
-				ended = prev.Since
-			}
-			ev, err = s.ResolveAlertEvent(ctx, db.ResolveAlertEventParams{ID: ev.ID, EndedAt: ended})
+			ev, err = s.ResolveAlertEvent(ctx, db.ResolveAlertEventParams{ID: ev.ID, EndedAt: now})
 			if err != nil {
 				return Transition{}, fmt.Errorf("alerts: resolve detector alert: %w", err)
 			}
-			resolved, err := incidents.AlertResolved(ctx, s, ev, incidents.ActorDetector)
-			if err != nil {
-				return Transition{}, fmt.Errorf("alerts: resolve incident: %w", err)
-			}
-			if resolved {
-				t.Incident = &IncidentChange{ID: *ev.IncidentID, Kind: NotifyResolved, At: now}
+			if err := incidents.AlertResolved(ctx, s, ev, incidents.ActorDetector); err != nil {
+				return Transition{}, fmt.Errorf("alerts: resolve alert in incident: %w", err)
 			}
 			t.Event = &ev
 		}

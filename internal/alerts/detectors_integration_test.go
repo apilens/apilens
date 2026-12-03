@@ -129,6 +129,9 @@ func (e *detectorEnv) run(m int) {
 	if err := e.evaluator.RunDetectors(context.Background(), e.minute(m)); err != nil {
 		e.t.Fatalf("minute %d: %v", m, err)
 	}
+	if _, err := e.evaluator.ResolveQuietIncidents(context.Background(), e.minute(m)); err != nil {
+		e.t.Fatalf("minute %d: %v", m, err)
+	}
 	e.work()
 }
 
@@ -224,9 +227,9 @@ func TestErrorBurnQuietTraffic(t *testing.T) {
 
 // TestErrorBurnOpensNotifiesAndResolves: 30% 5xx on one endpoint opens one
 // Incident named after the Detector and the endpoint within 5 minutes and
-// notifies every project channel once. After the failures stop it resolves
-// once the scope has stayed clear for 10 minutes, and a replayed evaluation
-// changes nothing.
+// notifies every project channel once. After the failures stop its Alert
+// resolves when the scope is clear and the Incident 10 clean minutes later,
+// and a replayed evaluation changes nothing.
 func TestErrorBurnOpensNotifiesAndResolves(t *testing.T) {
 	e := newDetectorEnv(t)
 	e.traffic(0, 10, "GET /orders", 100, 30)
@@ -260,7 +263,7 @@ func TestErrorBurnOpensNotifiesAndResolves(t *testing.T) {
 	// Failures ended with minute 9. The 30-minute window burns above 6x
 	// until minute 36 (4 failing minutes of 30 is 4%, 8x); at minute 37 it
 	// holds 3 failing minutes (3%, exactly 6x) and the scope is clear, so it
-	// resolves 10 minutes later, at minute 47.
+	// Incident resolves 10 minutes later, at minute 47.
 	for m := 6; m <= 46; m++ {
 		e.run(m)
 		if got := e.incidents()[0].State; got != "open" {
@@ -270,8 +273,12 @@ func TestErrorBurnOpensNotifiesAndResolves(t *testing.T) {
 	e.run(47)
 	e.run(47) // replay
 	inc := e.incidents()[0]
-	if inc.State != "resolved" || inc.ResolvedAt == nil || !inc.ResolvedAt.Equal(e.minute(37)) {
-		t.Fatalf("incident = %s resolved at %v, want resolved at %v", inc.State, inc.ResolvedAt, e.minute(37))
+	if inc.State != "resolved" || inc.ResolvedAt == nil || !inc.ResolvedAt.Equal(e.minute(47)) {
+		t.Fatalf("incident = %s resolved at %v, want resolved at %v", inc.State, inc.ResolvedAt, e.minute(47))
+	}
+	var alertEnded time.Time
+	if err := e.pool.QueryRow(context.Background(), `SELECT ended_at FROM alert_events WHERE kind = 'detector'`).Scan(&alertEnded); err != nil || !alertEnded.Equal(e.minute(37)) {
+		t.Errorf("alert ended at %v, %v; want %v", alertEnded, err, e.minute(37))
 	}
 	if n := len(e.incidents()); n != 1 {
 		t.Errorf("%d incidents after the replay", n)

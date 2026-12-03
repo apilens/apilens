@@ -240,6 +240,8 @@
 //   GET /api/v1/projects/shop/detectors, PUT .../detectors/error_burn {enabled}
 //                                                  shop's Error burn switch (on by default); writes answer 403
 //                                                  without alerts.manage
+//   GET|POST .../incidents/{ref}/links, DELETE .../links/{id}   and the same under .../issues/{id}/links (ticket 24): {links}; writes need
+//                                                  incidents.respond; an Incident's add and remove land in its Timeline
 //   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value}, resolve?: rule, reset?}
 //                                                  test hook: the evaluator's part: add a rule, open an event
 //                                                  (and its Incident) for the rule named `rule` (notified only
@@ -766,6 +768,47 @@ function triaged(i: { id: string } & Record<string, unknown>): { id: string } & 
 }
 /** Issue id → its triage, as `PUT /projects/shop/issues/{id}/status` set it (Incidents ticket 12); reset by `/__fake/sections`. */
 const issueTriage = new Map<string, { status: string; by: string; at: string }>();
+/** Target ("incident:<ref>" or "issue:<id>") → its external links (Incidents ticket 24); reset by `/__fake/sections`. */
+const externalLinks = new Map<string, Record<string, unknown>[]>();
+/** One link as the API stores it: GitHub issues and pull requests are recognised, other http(s) URLs are generic; null when the URL is neither. */
+function newExternalLink(rawUrl: unknown, title: unknown): Record<string, unknown> | null {
+  const raw = typeof rawUrl === "string" ? rawUrl.trim() : "";
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return null;
+  const gh = /^\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)\/?$/.exec(u.pathname);
+  const github = (u.hostname === "github.com" || u.hostname === "www.github.com") && gh !== null;
+  return {
+    id: randomUUID(), provider: github ? "github" : "generic", external_id: github ? `${gh[1]}/${gh[2]}#${gh[3]}` : "", url: raw, title: String(title ?? "").trim(),
+    remote_state: null, remote_state_reason: null, sync_state: null, last_synced_at: null, created_at: new Date().toISOString(),
+  };
+}
+/** The external links API of one target: list, add and remove, with the API's access rules (anyone reads, respond_incidents changes). */
+async function fakeExternalLinks(req: IncomingMessage, res: ServerResponse, user: string, target: string, link: string | undefined, onChange?: (kind: "link_added" | "link_removed", l: Record<string, unknown>) => void) {
+  const list = externalLinks.get(target) ?? [];
+  if (req.method === "GET" && link === undefined) return send(res, 200, { links: list });
+  if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden");
+  if (req.method === "POST" && link === undefined) {
+    const body = await readBody(req);
+    const added = newExternalLink(body.url, body.title);
+    if (!added) return problem(res, 422, "invalid_request");
+    externalLinks.set(target, [...list, added]);
+    onChange?.("link_added", added);
+    return send(res, 200, { links: externalLinks.get(target) });
+  }
+  if (req.method === "DELETE" && link !== undefined) {
+    const found = list.find((l) => l.id === link);
+    if (!found) return problem(res, 404, "not_found");
+    externalLinks.set(target, list.filter((l) => l !== found));
+    onChange?.("link_removed", found);
+    return send(res, 200, { links: externalLinks.get(target) });
+  }
+  return problem(res, 405, "method_not_allowed");
+}
 /** The released sections (`sections.*` on a real server), as `/__fake/sections` set them. */
 const SECTION_NAMES = ["incidents", "errors", "notification_channels", "detectors"] as const;
 let sections: Record<(typeof SECTION_NAMES)[number], boolean> = { incidents: false, errors: false, notification_channels: false, detectors: false };
@@ -3777,7 +3820,15 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       stack_trace: 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)',
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
-    return send(res, 200, { ...found, from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+  }
+  const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
+  if (issueLinksMatch) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const id = issueLinksMatch[1] ?? "";
+    if (!id.startsWith("0a1b2c3d-0000-4000-8000-00000000000")) return problem(res, 404, "not_found");
+    return fakeExternalLinks(req, res, user, `issue:${id}`, issueLinksMatch[2]);
   }
   const triageMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/status$/.exec(path);
   if (req.method === "PUT" && triageMatch) {
@@ -4067,6 +4118,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const body = await readBody(req);
     sections = Object.fromEntries(SECTION_NAMES.map((name) => [name, body[name] === true])) as typeof sections;
     issueTriage.clear();
+    externalLinks.clear();
     return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/query-down") {
@@ -4728,6 +4780,7 @@ function incidentDetailOut(e: FakeEvent) {
   return {
     ...incidentOut(e),
     assignee: e.response?.assignee ?? null,
+    links: externalLinks.get(`incident:${e.ref}`) ?? [],
     alerts: [
       { id: e.id, source, scope: { app_id: r?.app_id ?? null, environment: String(r?.environment ?? "") }, state: e.state, value: e.value, started_at: e.started_at, ended_at: e.ended_at },
     ],
@@ -4831,6 +4884,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       alertEvents = [];
       incidentRef = 0;
       detectorEnabled = true;
+      externalLinks.clear();
     }
     const seedRule = b.rule as { name?: string; metric?: string; environment?: string; app_id?: string } | undefined;
     if (seedRule) {
@@ -4878,6 +4932,21 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     return send(res, 200, out()), true;
   }
 
+  const linksMatch = /^\/api\/v1\/projects\/shop\/incidents\/(\d+)\/links(?:\/([^/]+))?$/.exec(path);
+  if (linksMatch) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated"), true;
+    const found = alertEvents.find((e) => e.ref === Number(linksMatch[1]) && alertRules.some((r) => r.id === e.rule_id));
+    if (!found) return problem(res, 404, "not_found"), true;
+    await fakeExternalLinks(req, res, user, `incident:${found.ref}`, linksMatch[2], (kind, l) => {
+      const response = (found.response ??= { entries: [] });
+      response.entries.push({
+        id: found.ref * 10 + 10 + response.entries.length, at: new Date().toISOString(), kind, actor: { kind: "user", user_id: user, label: "Fake User" },
+        payload: { link_id: l.id, provider: l.provider, url: l.url, title: l.title },
+      });
+    });
+    return true;
+  }
   const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);

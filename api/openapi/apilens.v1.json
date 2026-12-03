@@ -534,6 +534,35 @@
         ],
         "type": "object"
       },
+      "AddLinkBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/AddLinkBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "title": {
+            "description": "Optional title.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "url": {
+            "description": "An absolute http or https URL.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "AiCallOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -8452,6 +8481,80 @@
         },
         "type": "object"
       },
+      "ExternalLink": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "external_id": {
+            "description": "owner/repo#number for a GitHub link; empty for a generic one.",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_synced_at": {
+            "description": "Empty until automatic sync exists.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "description": "github when the URL is a GitHub issue or pull request, otherwise generic.",
+            "enum": [
+              "github",
+              "generic"
+            ],
+            "type": "string"
+          },
+          "remote_state": {
+            "description": "Empty until automatic sync exists.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remote_state_reason": {
+            "description": "Empty until automatic sync exists.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sync_state": {
+            "description": "Empty until automatic sync exists.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "The title the person gave; may be empty.",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "external_id",
+          "url",
+          "title",
+          "remote_state",
+          "remote_state_reason",
+          "sync_state",
+          "last_synced_at",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "FacetValue": {
         "additionalProperties": false,
         "properties": {
@@ -9300,6 +9403,30 @@
             "format": "uuid",
             "type": "string"
           },
+          "links": {
+            "description": "URLs people linked to the Incident, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ExternalLink"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "recurrence_of": {
+            "$ref": "#/components/schemas/IncidentLink",
+            "description": "The earlier Incident with the same cause that this one is a Recurrence of."
+          },
+          "recurrences": {
+            "description": "The later Incidents that are Recurrences of this one, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/IncidentLink"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "ref": {
             "description": "The number in the project: 42 for INC-42.",
             "format": "int32",
@@ -9310,6 +9437,11 @@
               "INC-42"
             ],
             "type": "string"
+          },
+          "reopen_count": {
+            "description": "How many times the Incident reopened.",
+            "format": "int32",
+            "type": "integer"
           },
           "resolved_at": {
             "format": "date-time",
@@ -9354,9 +9486,13 @@
           }
         },
         "required": [
+          "reopen_count",
+          "recurrence_of",
+          "recurrences",
           "assignee",
           "alerts",
           "timeline",
+          "links",
           "id",
           "ref",
           "reference",
@@ -9367,6 +9503,31 @@
           "apps",
           "started_at",
           "resolved_at"
+        ],
+        "type": "object"
+      },
+      "IncidentLink": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ref": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reference": {
+            "examples": [
+              "INC-42"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "reference"
         ],
         "type": "object"
       },
@@ -10339,6 +10500,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "links": {
+            "description": "URLs people linked to the Issue, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ExternalLink"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "occurrences": {
             "description": "Occurrences in the range (and environment).",
             "format": "int64",
@@ -10418,6 +10589,7 @@
           "bucket_seconds",
           "buckets",
           "samples",
+          "links",
           "id",
           "app_id",
           "app",
@@ -11604,6 +11776,34 @@
           "p95_ms",
           "p99_ms",
           "apdex"
+        ],
+        "type": "object"
+      },
+      "LinksOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LinksOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "links": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ExternalLink"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "links"
         ],
         "type": "object"
       },
@@ -17470,7 +17670,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, reopened, assigned, commented, title_edited, notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification).",
+            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification).",
             "type": "string"
           },
           "payload": {
@@ -32419,6 +32619,327 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/incidents/{ref}/links": {
+      "get": {
+        "description": "The URLs people linked to the Incident, oldest first. Open to a session that can view the project or to the project's read key.",
+        "operationId": "list-incident-links",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinksOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "List an Incident's external links",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "post": {
+        "description": "Adds a GitHub issue or pull request, or any other http or https URL, with an optional title. A URL that is not an http or https URL answers 422. Adds a Timeline entry. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key. Answers the target's links.",
+        "operationId": "add-incident-link",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddLinkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinksOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Link a URL to an Incident",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/incidents/{ref}/links/{link}": {
+      "delete": {
+        "description": "Removes one link. A link the Incident does not have answers 404. Adds a Timeline entry. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key. Answers the target's links.",
+        "operationId": "remove-incident-link",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Link id.",
+            "in": "path",
+            "name": "link",
+            "required": true,
+            "schema": {
+              "description": "Link id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinksOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove an Incident's external link",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/incidents/{ref}/reopen": {
       "post": {
         "description": "Reopens a resolved Incident. An Incident that is not resolved answers 409. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
@@ -32818,6 +33339,324 @@
           }
         ],
         "summary": "Whether a project has received its first request",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/issues/{issue}/links": {
+      "get": {
+        "description": "The URLs people linked to the Issue, oldest first. Open to a session that can view the project or to the project's read key.",
+        "operationId": "list-issue-links",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Issue id.",
+            "in": "path",
+            "name": "issue",
+            "required": true,
+            "schema": {
+              "description": "Issue id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinksOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "List an Issue's external links",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "post": {
+        "description": "Adds a GitHub issue or pull request, or any other http or https URL, with an optional title. A URL that is not an http or https URL answers 422. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key. Answers the target's links.",
+        "operationId": "add-issue-link",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Issue id.",
+            "in": "path",
+            "name": "issue",
+            "required": true,
+            "schema": {
+              "description": "Issue id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddLinkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinksOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Link a URL to an Issue",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/issues/{issue}/links/{link}": {
+      "delete": {
+        "description": "Removes one link. A link the Issue does not have answers 404. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key. Answers the target's links.",
+        "operationId": "remove-issue-link",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Issue id.",
+            "in": "path",
+            "name": "issue",
+            "required": true,
+            "schema": {
+              "description": "Issue id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Link id.",
+            "in": "path",
+            "name": "link",
+            "required": true,
+            "schema": {
+              "description": "Link id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinksOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove an Issue's external link",
         "tags": [
           "Projects"
         ]

@@ -30,10 +30,6 @@ const (
 	// ErrorBurnTarget is the hidden success target Error burn is judged
 	// against.
 	ErrorBurnTarget = 0.995
-
-	// ResolveAfter is how long a Detector's scope must stay clean before its
-	// Alert resolves.
-	ResolveAfter = 10 * time.Minute
 )
 
 // BurnPair is a long and a short window that must both burn faster than

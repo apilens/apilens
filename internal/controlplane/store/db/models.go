@@ -287,6 +287,23 @@ type Environment struct {
 	IncidentNotifications bool
 }
 
+type ExternalLink struct {
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+	IncidentID        *uuid.UUID
+	IssueID           *uuid.UUID
+	Provider          string
+	ExternalID        string
+	Url               string
+	Title             string
+	RemoteState       *string
+	RemoteStateReason *string
+	SyncState         *string
+	LastSyncedAt      *time.Time
+	CreatedBy         *uuid.UUID
+	CreatedAt         time.Time
+}
+
 type HealthCheck struct {
 	ID             uuid.UUID
 	ProjectID      uuid.UUID
@@ -322,6 +339,9 @@ type Incident struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	AssigneeID         *uuid.UUID
+	ClearSince         *time.Time
+	ReopenCount        int32
+	RecurrenceOf       *uuid.UUID
 }
 
 type IncidentRef struct {

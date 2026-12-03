@@ -3,7 +3,9 @@
 //
 // An Alert joins an Incident inside the transaction that records it, so no
 // Alert is ever without one and a replayed evaluation cannot open a second.
-// Today every Alert opens its own Incident; grouping comes later. The
+// An Alert joins the open Incident of its project, environment and app that
+// is recent or has the same cause, reopens a resolved Incident of the same
+// cause that resolved lately, and otherwise opens a new one (see Place). The
 // package imports neither alerts nor query: the Alert's source hands it a
 // description of the Alert and a transaction-bound Store.
 package incidents
@@ -24,6 +26,18 @@ import (
 
 // maxTitle is the longest Incident title (incidents.title).
 const maxTitle = 256
+
+const (
+	// JoinWindow is how recently an open Incident must have started, or had
+	// an Alert trigger, for another Alert of its app to join it.
+	JoinWindow = 10 * time.Minute
+	// AutoResolveAfter is how long all of an Incident's Alerts must have been
+	// clear for it to resolve.
+	AutoResolveAfter = 10 * time.Minute
+	// ReopenWindow is how long after it resolved an Incident reopens when its
+	// cause fires again; after that a new Incident opens as a Recurrence.
+	ReopenWindow = 30 * time.Minute
+)
 
 // Incident states (incidents.state).
 const (
@@ -99,7 +113,20 @@ type Alert struct {
 	Endpoint string
 	// StartedAt is when the Alert's breach began.
 	StartedAt time.Time
+	// At is when the Alert triggered; it is StartedAt when zero.
+	At time.Time
 }
+
+// Placement is what became of a triggered Alert.
+type Placement int
+
+// The ways an Alert is placed: it opened an Incident, joined an open one, or
+// reopened a resolved one.
+const (
+	Opened Placement = iota
+	Joined
+	Reopened
+)
 
 // Store is the control-plane subset the Incident domain uses; a *db.Queries
 // bound to the Alert's transaction satisfies it.
@@ -110,6 +137,13 @@ type Store interface {
 	AddIncidentTimelineEntry(ctx context.Context, arg db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error)
 	SetAlertEventIncident(ctx context.Context, arg db.SetAlertEventIncidentParams) error
 	CountTriggeredIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) (int64, error)
+	LockIncidentGrouping(ctx context.Context, key string) error
+	FindJoinableIncident(ctx context.Context, arg db.FindJoinableIncidentParams) (db.Incident, error)
+	FindReopenableIncident(ctx context.Context, arg db.FindReopenableIncidentParams) (db.Incident, error)
+	FindRecurrenceOrigin(ctx context.Context, arg db.FindRecurrenceOriginParams) (db.Incident, error)
+	JoinIncident(ctx context.Context, arg db.JoinIncidentParams) (db.Incident, error)
+	ReopenIncidentForAlert(ctx context.Context, arg db.ReopenIncidentForAlertParams) (db.Incident, error)
+	SetIncidentClearSince(ctx context.Context, arg db.SetIncidentClearSinceParams) error
 }
 
 // Reference is the number shown to people: INC-<ref>.
@@ -163,6 +197,10 @@ func payloadOf(a Alert) ([]byte, error) {
 // next reference, writes the "opened" and "Alert joined" Timeline entries
 // and points the Alert at the Incident. Call it in the Alert's transaction.
 func Open(ctx context.Context, s Store, a Alert) (db.Incident, error) {
+	return open(ctx, s, a, nil)
+}
+
+func open(ctx context.Context, s Store, a Alert, recurrenceOf *uuid.UUID) (db.Incident, error) {
 	ref, err := s.NextIncidentRef(ctx, a.ProjectID)
 	if err != nil {
 		return db.Incident{}, fmt.Errorf("incidents: next reference: %w", err)
@@ -170,7 +208,7 @@ func Open(ctx context.Context, s Store, a Alert) (db.Incident, error) {
 	inc, err := s.CreateIncident(ctx, db.CreateIncidentParams{
 		ID: uuid.New(), ProjectID: a.ProjectID, Ref: ref, Environment: a.Environment,
 		AppIds: []uuid.UUID{a.AppID}, Title: title(a),
-		CauseKey: causeKey(a), StartedAt: a.StartedAt,
+		CauseKey: causeKey(a), StartedAt: a.StartedAt, RecurrenceOf: recurrenceOf,
 	})
 	if err != nil {
 		return db.Incident{}, fmt.Errorf("incidents: create: %w", err)
@@ -196,14 +234,92 @@ func Open(ctx context.Context, s Store, a Alert) (db.Incident, error) {
 	return inc, nil
 }
 
+// Place puts a triggered Alert in an Incident, in the Alert's transaction.
+//
+// It joins the unresolved Incident of the same project, environment and app
+// that started or had an Alert trigger within JoinWindow, or has the same
+// cause. Failing that, it reopens the Incident of the same cause that
+// resolved within ReopenWindow. Failing that, it opens a new Incident, which
+// is a Recurrence of the latest resolved Incident of the same cause, if any.
+func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error) {
+	if a.At.IsZero() {
+		a.At = a.StartedAt
+	}
+	key := causeKey(a)
+	if err := s.LockIncidentGrouping(ctx, fmt.Sprintf("%s:%s:%s", a.ProjectID, a.Environment, a.AppID)); err != nil {
+		return db.Incident{}, 0, fmt.Errorf("incidents: lock grouping: %w", err)
+	}
+	inc, err := s.FindJoinableIncident(ctx, db.FindJoinableIncidentParams{
+		ProjectID: a.ProjectID, Environment: a.Environment, AppID: a.AppID, CauseKey: key, Since: a.At.Add(-JoinWindow),
+	})
+	switch {
+	case err == nil:
+		if inc, err = s.JoinIncident(ctx, db.JoinIncidentParams{ID: inc.ID, At: a.At}); err != nil {
+			return db.Incident{}, 0, fmt.Errorf("incidents: join: %w", err)
+		}
+		return inc, Joined, attach(ctx, s, inc, a, TimelineAlertJoined)
+	case !errors.Is(err, pgx.ErrNoRows):
+		return db.Incident{}, 0, fmt.Errorf("incidents: find open: %w", err)
+	}
+	inc, err = s.FindReopenableIncident(ctx, db.FindReopenableIncidentParams{
+		ProjectID: a.ProjectID, CauseKey: key, Since: a.At.Add(-ReopenWindow),
+	})
+	switch {
+	case err == nil:
+		if inc, err = s.ReopenIncidentForAlert(ctx, db.ReopenIncidentForAlertParams{ID: inc.ID, At: a.At}); err != nil {
+			return db.Incident{}, 0, fmt.Errorf("incidents: reopen: %w", err)
+		}
+		if err := entry(ctx, s, inc.ID, a, TimelineReopened, []byte(`{}`)); err != nil {
+			return db.Incident{}, 0, err
+		}
+		return inc, Reopened, attach(ctx, s, inc, a, TimelineAlertJoined)
+	case !errors.Is(err, pgx.ErrNoRows):
+		return db.Incident{}, 0, fmt.Errorf("incidents: find resolved: %w", err)
+	}
+	var origin *uuid.UUID
+	prev, err := s.FindRecurrenceOrigin(ctx, db.FindRecurrenceOriginParams{ProjectID: a.ProjectID, CauseKey: key})
+	switch {
+	case err == nil:
+		origin = &prev.ID
+	case !errors.Is(err, pgx.ErrNoRows):
+		return db.Incident{}, 0, fmt.Errorf("incidents: find recurrence: %w", err)
+	}
+	inc, err = open(ctx, s, a, origin)
+	return inc, Opened, err
+}
+
+// attach writes the Alert's Timeline entry and points the Alert at inc.
+func attach(ctx context.Context, s Store, inc db.Incident, a Alert, kind TimelineKind) error {
+	payload, err := payloadOf(a)
+	if err != nil {
+		return err
+	}
+	if err := entry(ctx, s, inc.ID, a, kind, payload); err != nil {
+		return err
+	}
+	if err := s.SetAlertEventIncident(ctx, db.SetAlertEventIncidentParams{ID: a.ID, IncidentID: &inc.ID, SourceName: a.Source.Name}); err != nil {
+		return fmt.Errorf("incidents: join alert: %w", err)
+	}
+	return nil
+}
+
+func entry(ctx context.Context, s Store, id uuid.UUID, a Alert, kind TimelineKind, payload []byte) error {
+	if _, err := s.AddIncidentTimelineEntry(ctx, db.AddIncidentTimelineEntryParams{
+		IncidentID: id, At: a.StartedAt, Kind: string(kind), ActorKind: string(a.Source.Kind.actor()), ActorLabel: a.Source.Name, Payload: payload,
+	}); err != nil {
+		return fmt.Errorf("incidents: timeline: %w", err)
+	}
+	return nil
+}
+
 // AlertResolved records that an Alert has resolved at its ended_at: an
 // "Alert resolved" entry, and once none of the Incident's Alerts is still
-// triggered, the Incident resolves with a "resolved" entry. actor is who
-// resolved it: the Alert's source (rule) or the system. An Alert without an
-// Incident is left alone. It reports whether the Incident resolved.
-func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor ActorKind) (bool, error) {
+// triggered, the moment the Incident became clear. The Incident resolves
+// later, in ResolveQuiet. actor is who resolved it: the Alert's source
+// (rule) or the system. An Alert without an Incident is left alone.
+func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor ActorKind) error {
 	if alert.IncidentID == nil || alert.EndedAt == nil {
-		return false, nil
+		return nil
 	}
 	at := *alert.EndedAt
 	source := payloadSource{Kind: SourceRule, Name: alert.SourceName}
@@ -215,7 +331,7 @@ func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor Acto
 	}
 	payload, err := json.Marshal(alertPayload{AlertID: alert.ID, Source: source})
 	if err != nil {
-		return false, err
+		return err
 	}
 	label := alert.SourceName
 	if actor == ActorSystem {
@@ -225,25 +341,41 @@ func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor Acto
 		IncidentID: *alert.IncidentID, At: at, Kind: string(TimelineAlertResolved), ActorKind: string(actor),
 		ActorLabel: label, Payload: payload,
 	}); err != nil {
-		return false, fmt.Errorf("incidents: timeline: %w", err)
+		return fmt.Errorf("incidents: timeline: %w", err)
 	}
 	firing, err := s.CountTriggeredIncidentAlerts(ctx, alert.IncidentID)
 	if err != nil {
-		return false, fmt.Errorf("incidents: count firing alerts: %w", err)
+		return fmt.Errorf("incidents: count firing alerts: %w", err)
 	}
 	if firing > 0 {
-		return false, nil
+		return nil
 	}
-	if _, err := s.ResolveIncident(ctx, db.ResolveIncidentParams{ID: *alert.IncidentID, ResolvedAt: at}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
+	if err := s.SetIncidentClearSince(ctx, db.SetIncidentClearSinceParams{ID: *alert.IncidentID, ClearSince: at}); err != nil {
+		return fmt.Errorf("incidents: clear since: %w", err)
+	}
+	return nil
+}
+
+// QuietStore is the control-plane subset ResolveQuiet uses.
+type QuietStore interface {
+	ResolveQuietIncidents(ctx context.Context, arg db.ResolveQuietIncidentsParams) ([]db.Incident, error)
+	AddIncidentTimelineEntry(ctx context.Context, arg db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error)
+}
+
+// ResolveQuiet resolves every Incident whose Alerts have all been clear for
+// AutoResolveAfter at now, with a "resolved" Timeline entry each, and returns
+// them. An Incident a person reopened has no clear_since and is left open.
+func ResolveQuiet(ctx context.Context, s QuietStore, now time.Time) ([]db.Incident, error) {
+	resolved, err := s.ResolveQuietIncidents(ctx, db.ResolveQuietIncidentsParams{ResolvedAt: now, ClearBefore: now.Add(-AutoResolveAfter)})
+	if err != nil {
+		return nil, fmt.Errorf("incidents: resolve quiet: %w", err)
+	}
+	for _, inc := range resolved {
+		if _, err := s.AddIncidentTimelineEntry(ctx, db.AddIncidentTimelineEntryParams{
+			IncidentID: inc.ID, At: now, Kind: string(TimelineResolved), ActorKind: string(ActorSystem), Payload: []byte(`{}`),
+		}); err != nil {
+			return nil, fmt.Errorf("incidents: timeline: %w", err)
 		}
-		return false, fmt.Errorf("incidents: resolve: %w", err)
 	}
-	if _, err := s.AddIncidentTimelineEntry(ctx, db.AddIncidentTimelineEntryParams{
-		IncidentID: *alert.IncidentID, At: at, Kind: string(TimelineResolved), ActorKind: string(ActorSystem), Payload: []byte(`{}`),
-	}); err != nil {
-		return false, fmt.Errorf("incidents: timeline: %w", err)
-	}
-	return true, nil
+	return resolved, nil
 }
