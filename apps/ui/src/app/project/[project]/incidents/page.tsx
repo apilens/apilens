@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { ComingSoonPage } from "@/components/coming-soon/coming-soon";
 import { IncidentsView } from "@/components/incidents/incidents";
+import { IncidentsMenu } from "@/components/shell/section-menu";
 import { getContext } from "@/lib/auth/server";
 import { incidentsHref } from "@/lib/alerts";
 import { findProject, released } from "@/lib/scope";
@@ -28,7 +29,7 @@ export default async function IncidentsPage({ params }: { params: Promise<{ proj
   const list = await read(next, (o) => identity().listIncidents(project, { limit: PAGE_SIZE }, o));
   if (list === 404) notFound();
   return (
-    <AppShell context={context} project={project} view="incidents">
+    <AppShell context={context} project={project} view="incidents" menu={<IncidentsMenu project={project} />}>
       <IncidentsView project={project} incidents={list === null ? null : (list.incidents ?? [])} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
     </AppShell>
   );
