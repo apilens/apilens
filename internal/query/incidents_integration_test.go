@@ -172,6 +172,13 @@ func testIncidentsAPI(t *testing.T, ctx context.Context,
 	if want := []string{"opened", "alert_joined"}; !slices.Equal(open.timelineKinds(), want) {
 		t.Fatalf("INC-4 timeline = %v, want %v", open.timelineKinds(), want)
 	}
+	// A rule's own Incidents: the ones its Alerts joined.
+	rule := *open.Alerts[0].Source.ID
+	check("rule", list(member, url.Values{"rule": {rule}}), 4, 3, 2, 1)
+	check("rule and state", list(member, url.Values{"rule": {rule}, "state": {"open"}}), 4)
+	check("another rule", list(member, url.Values{"rule": {uuid.NewString()}}))
+	expect(http.StatusUnprocessableEntity, do(http.MethodGet, base+"/incidents?rule=nope", member, nil, nil), "rule must be an id")
+
 	expect(http.StatusOK, do(http.MethodGet, base+"/incidents/1", member, nil, &done), "incident 1")
 	if want := []string{"opened", "alert_joined", "alert_resolved", "resolved"}; !slices.Equal(done.timelineKinds(), want) || done.Reference != "INC-1" {
 		t.Fatalf("INC-1 = %+v, timeline %v", done, done.timelineKinds())
