@@ -3,8 +3,10 @@ package query
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/alerts/detect"
 	"github.com/apilens/apilens/internal/authz"
@@ -25,25 +27,35 @@ const (
 
 // DetectorSetting is a Detector and its setting in a project.
 type DetectorSetting struct {
-	Key         string `json:"key" enum:"error_burn"`
+	Key         string `json:"key" enum:"error_burn,client_error_burst"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Enabled     bool   `json:"enabled" doc:"Detectors are on until a project turns them off."`
 }
 
 var detectorDescriptions = map[detect.Key]string{
-	detect.ErrorBurn: "Server failures (5xx) burning through a 99.5% success target, per app, environment and endpoint.",
+	detect.ErrorBurn:        "Server failures (5xx) burning through a 99.5% success target, per app, environment and endpoint.",
+	detect.ClientErrorBurst: "A burst of client errors (4xx) well above an endpoint's normal rate, once its app has 24 hours of traffic to learn that rate from.",
+}
+
+// LearningApp is an app environment still in its Learning period: the
+// Detectors judged against a Baseline wait until it ends.
+type LearningApp struct {
+	App         string    `json:"app" doc:"The app's name."`
+	Environment string    `json:"environment"`
+	Until       time.Time `json:"until" doc:"When the Learning period ends."`
 }
 
 type detectorsOutput struct {
 	Body struct {
 		Detectors []DetectorSetting `json:"detectors"`
+		Learning  []LearningApp     `json:"learning" doc:"App environments in their Learning period (their first 24 hours of traffic), when only the fixed-threshold Detectors run."`
 	}
 }
 
 type updateDetectorInput struct {
 	Project  string `path:"project" maxLength:"63" doc:"Project slug."`
-	Detector string `path:"detector" enum:"error_burn"`
+	Detector string `path:"detector" enum:"error_burn,client_error_burst"`
 	Body     struct {
 		Enabled bool `json:"enabled"`
 	}
@@ -88,9 +100,68 @@ func (s *Service) listDetectors(ctx context.Context, _ *projectPathInput) (*dete
 	}
 	out := &detectorsOutput{}
 	out.Body.Detectors = []DetectorSetting{}
-	for _, key := range []detect.Key{detect.ErrorBurn} {
+	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst} {
 		on, set := enabled[string(key)]
 		out.Body.Detectors = append(out.Body.Detectors, detectorSetting(key, on || !set))
+	}
+	if out.Body.Learning, err = s.learningApps(ctx, q, project); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// learningApps lists the project's app environments whose first traffic is
+// less than detect.LearningPeriod old. Without ClickHouse none are known.
+func (s *Service) learningApps(ctx context.Context, q *db.Queries, project uuid.UUID) ([]LearningApp, error) {
+	out := []LearningApp{}
+	if s.ch == nil {
+		return out, nil
+	}
+	rows, err := s.ch.Query(ctx, `
+SELECT app_id, environment, min(bucket) AS first_seen
+FROM api_requests_1h
+WHERE project_id = ?
+GROUP BY app_id, environment
+HAVING first_seen + toIntervalSecond(?) > ?
+ORDER BY first_seen, app_id, environment`, project, int64(detect.LearningPeriod/time.Second), s.now().UTC())
+	if err != nil {
+		return nil, internalError("read learning apps", err)
+	}
+	defer func() { _ = rows.Close() }()
+	type seen struct {
+		app, env string
+		first    time.Time
+	}
+	var found []seen
+	for rows.Next() {
+		var (
+			app uuid.UUID
+			c   seen
+		)
+		if err := rows.Scan(&app, &c.env, &c.first); err != nil {
+			return nil, internalError("scan learning apps", err)
+		}
+		c.app = app.String()
+		found = append(found, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, internalError("read learning apps", err)
+	}
+	if len(found) == 0 {
+		return out, nil
+	}
+	apps, err := q.ListProjectApps(ctx, project)
+	if err != nil {
+		return nil, internalError("list apps", err)
+	}
+	names := make(map[string]string, len(apps))
+	for _, a := range apps {
+		names[a.ID.String()] = a.Name
+	}
+	for _, c := range found {
+		if name, ok := names[c.app]; ok {
+			out = append(out, LearningApp{App: name, Environment: c.env, Until: detect.LearningUntil(c.first)})
+		}
 	}
 	return out, nil
 }

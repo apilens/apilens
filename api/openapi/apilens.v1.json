@@ -2553,7 +2553,8 @@
           "detector": {
             "description": "The Detector's key; null unless the source is a Detector.",
             "enum": [
-              "error_burn"
+              "error_burn",
+              "client_error_burst"
             ],
             "type": [
               "string",
@@ -6483,7 +6484,8 @@
           },
           "key": {
             "enum": [
-              "error_burn"
+              "error_burn",
+              "client_error_burst"
             ],
             "type": "string"
           },
@@ -6519,10 +6521,21 @@
               "array",
               "null"
             ]
+          },
+          "learning": {
+            "description": "App environments in their Learning period (their first 24 hours of traffic), when only the fixed-threshold Detectors run.",
+            "items": {
+              "$ref": "#/components/schemas/LearningApp"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
-          "detectors"
+          "detectors",
+          "learning"
         ],
         "type": "object"
       },
@@ -11970,6 +11983,29 @@
           "p95_ms",
           "p99_ms",
           "apdex"
+        ],
+        "type": "object"
+      },
+      "LearningApp": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "description": "The app's name.",
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "until": {
+            "description": "When the Learning period ends.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "environment",
+          "until"
         ],
         "type": "object"
       },
@@ -31850,7 +31886,8 @@
             "required": true,
             "schema": {
               "enum": [
-                "error_burn"
+                "error_burn",
+                "client_error_burst"
               ],
               "type": "string"
             }
