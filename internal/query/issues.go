@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sort"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/extlinks"
 	"github.com/apilens/apilens/internal/identity"
+	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
 )
@@ -58,6 +60,7 @@ type issuesInput struct {
 	IssueRangeInput
 	Status string `query:"status" enum:"unresolved,resolved,ignored" doc:"Only Issues in this status; empty means unresolved and resolved: ignored Issues are hidden unless asked for."`
 	App    string `query:"app" format:"uuid" doc:"Only Issues of this app. An app of another project matches nothing."`
+	Source string `query:"source" enum:"exception,response" doc:"Only Issues of this source kind: exception for exceptions, response for error responses; empty means both."`
 	Sort   string `query:"sort" enum:"last_seen,occurrences" default:"last_seen" doc:"last_seen: most recently seen first. occurrences: most occurrences in the range first."`
 	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Most Issues returned."`
 }
@@ -94,6 +97,9 @@ type IssueSummary struct {
 	AffectedConsumers  uint64             `json:"affected_consumers" doc:"Distinct consumers hit in the range; Anonymous traffic counts as one."`
 	Series             []uint64           `json:"series" doc:"Occurrences per bucket, aligned with buckets."`
 	Environments       []IssueEnvironment `json:"environments" doc:"Occurrences per environment, by name."`
+	StatusCode         *uint16            `json:"status_code,omitempty" doc:"Status code of the responses, for a response Issue."`
+	ServerCaused       string             `json:"server_caused,omitempty" enum:"suggested,confirmed,rejected" doc:"A 4xx response Issue: suggested (its message reads like a server fault; counts as a server failure until rejected), confirmed or rejected by a person."`
+	Example            string             `json:"example,omitempty" doc:"One redacted example of the raw response message, for a response Issue."`
 	Regressed          bool               `json:"regressed" doc:"True when the Issue was resolved and then occurred again; cleared by the next triage action."`
 	RegressedAt        *time.Time         `json:"regressed_at,omitempty" doc:"The minute the Issue came back, when regressed."`
 	ResolvedAt         *time.Time         `json:"resolved_at,omitempty" doc:"When the Issue was resolved, while it is resolved."`
@@ -144,6 +150,18 @@ type issueDetailOutput struct {
 	}
 }
 
+// IssueServerCausedPath marks a 4xx response Fingerprint as server-caused or not.
+const IssueServerCausedPath = server.APIPrefix + "/projects/{" + authz.ParamProject + "}/issues/server-caused"
+
+type setServerCausedInput struct {
+	Project string `path:"project" maxLength:"63" doc:"Project slug."`
+	Body    struct {
+		App         string `json:"app_id" format:"uuid" doc:"App id (UUID) of the response Fingerprint."`
+		Fingerprint string `json:"fingerprint" pattern:"^[0-9a-f]{16}$" doc:"Fingerprint of the 4xx response."`
+		State       string `json:"state" enum:"confirmed,rejected" doc:"confirmed: the responses are server failures and count in Error burn. rejected: they are ordinary client errors again; the Issue is ignored so the choice is remembered."`
+	}
+}
+
 // IssueStatusPath is the triage operation: the project is in the path so the guard checks respond_incidents.
 const IssueStatusPath = server.APIPrefix + "/projects/{" + authz.ParamProject + "}/issues/{issue}/status"
 
@@ -165,6 +183,15 @@ func registerIssues(api huma.API, s *Service, guard *authz.Guard) {
 			"Needs a user session with respond_incidents on the project (editors and above); 403 for viewers, 401 for the read key.",
 		Tags: []string{server.TagProjects}, Security: session, Middlewares: huma.Middlewares{guard.RequireProject(api, authz.ProjectRespondIncidents)},
 	}, identity.CodeForbidden, identity.CodeUnauthenticated, identity.CodeNotFound, identity.CodeAuthzUnavailable), s.setIssueStatus)
+
+	huma.Register(api, identity.Operation(api, huma.Operation{
+		OperationID: "set-issue-server-caused", Method: http.MethodPut, Path: IssueServerCausedPath, Summary: "Confirm or reject a 4xx response Fingerprint as server-caused",
+		Description: "Marks the responses of a 4xx Fingerprint as server failures (confirmed) or as ordinary client errors (rejected) and returns its Issue, " +
+			"creating the Issue when the Fingerprint has none yet. The choice sticks for the Fingerprint. " +
+			"Needs a user session with respond_incidents on the project (editors and above); 403 for viewers, 401 for the read key; " +
+			"404 when no stored response has the Fingerprint; 422 for a 5xx or an exception Fingerprint.",
+		Tags: []string{server.TagProjects}, Security: session, Middlewares: huma.Middlewares{guard.RequireProject(api, authz.ProjectRespondIncidents)},
+	}, identity.CodeForbidden, identity.CodeUnauthenticated, identity.CodeNotFound, identity.CodeAuthzUnavailable), s.setServerCaused)
 
 	op := func(id, path, summary, description string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: http.MethodGet, Path: path, Summary: summary, Description: description + readAccess, Tags: []string{"Dashboard"}, Security: security}
@@ -221,7 +248,7 @@ func (s *Service) issuePool() (db.DBTX, error) {
 
 // storedIssues reads the Issues of the project matching the filters, newest
 // first, with their per-environment lifetime counts.
-func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status string, app, id *uuid.UUID, limit int) ([]issueRow, error) {
+func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, source string, app, id *uuid.UUID, limit int) ([]issueRow, error) {
 	pool, err := s.issuePool()
 	if err != nil {
 		return nil, err
@@ -229,11 +256,11 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status st
 	rows, err := pool.Query(ctx, `
 		SELECT i.id, i.app_id, a.slug, a.name, i.source, i.title, i.culprit, i.fingerprint, i.fingerprint_version, i.status, i.first_seen, i.last_seen,
 			i.regressed, i.regressed_at, i.resolved_at, i.resolved_by_system, COALESCE(NULLIF(ru.name, ''), ru.email::text, ''),
-			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, '')
+			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example
 		FROM issues i JOIN apps a ON a.id = i.app_id
 		LEFT JOIN users ru ON ru.id = i.resolved_by LEFT JOIN users iu ON iu.id = i.ignored_by
-		WHERE i.project_id = $1 AND (($2::text = '' AND ($4::uuid IS NOT NULL OR i.status <> 'ignored')) OR i.status = $2) AND ($3::uuid IS NULL OR i.app_id = $3) AND ($4::uuid IS NULL OR i.id = $4)
-		ORDER BY i.last_seen DESC, i.id LIMIT $5`, project, status, app, id, limit)
+		WHERE i.project_id = $1 AND (($2::text = '' AND ($4::uuid IS NOT NULL OR i.status <> 'ignored')) OR i.status = $2) AND ($3::uuid IS NULL OR i.app_id = $3) AND ($4::uuid IS NULL OR i.id = $4) AND ($6::text = '' OR i.source = $6)
+		ORDER BY i.last_seen DESC, i.id LIMIT $5`, project, status, app, id, limit, source)
 	if err != nil {
 		return nil, internalError("issues", err)
 	}
@@ -245,12 +272,17 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status st
 		var appID, issueID uuid.UUID
 		var version int16
 		var bySystem bool
+		var statusCode *int32
 		if err := rows.Scan(&issueID, &appID, &r.App, &r.AppName, &r.Source, &r.Title, &r.Culprit, &r.Fingerprint, &version, &r.Status, &r.FirstSeen, &r.LastSeen,
-			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy); err != nil {
+			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example); err != nil {
 			return nil, internalError("issues", err)
 		}
 		if bySystem {
 			r.ResolvedBy = "system"
+		}
+		if statusCode != nil {
+			code := uint16(*statusCode)
+			r.StatusCode = &code
 		}
 		for _, t := range []**time.Time{&r.RegressedAt, &r.ResolvedAt, &r.IgnoredAt} {
 			if *t != nil {
@@ -301,7 +333,7 @@ func (s *Service) fillRangeCounts(ctx context.Context, project uuid.UUID, w issu
 	if len(rows) == 0 {
 		return nil
 	}
-	where, args := "project_id = ? AND source = 'exception' AND bucket >= ? AND bucket < ?", []any{project, w.from, w.to}
+	where, args := "project_id = ? AND source IN ('exception', 'response') AND bucket >= ? AND bucket < ?", []any{project, w.from, w.to}
 	if env != "" {
 		where, args = where+" AND environment = ?", append(args, env)
 	}
@@ -376,7 +408,7 @@ func (s *Service) fillSeries(ctx context.Context, project uuid.UUID, w issueWind
 		index[rows[i].key] = &rows[i]
 		fps = append(fps, rows[i].Fingerprint)
 	}
-	where, args := "project_id = ? AND source = 'exception' AND bucket >= ? AND bucket < ? AND fingerprint IN ?", []any{project, w.from, w.to, fps}
+	where, args := "project_id = ? AND source IN ('exception', 'response') AND bucket >= ? AND bucket < ? AND fingerprint IN ?", []any{project, w.from, w.to, fps}
 	if env != "" {
 		where, args = where+" AND environment = ?", append(args, env)
 	}
@@ -435,7 +467,50 @@ func (s *Service) setIssueStatus(ctx context.Context, in *setIssueStatusInput) (
 	if err != nil {
 		return nil, internalError("set issue status", err)
 	}
-	rows, err := s.storedIssues(ctx, t.ProjectID, "", nil, &id, 1)
+	rows, err := s.storedIssues(ctx, t.ProjectID, "", "", nil, &id, 1)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, huma.Error404NotFound("issue not found")
+	}
+	return &issueStatusOutput{Body: rows[0].IssueSummary}, nil
+}
+
+func (s *Service) setServerCaused(ctx context.Context, in *setServerCausedInput) (*issueStatusOutput, error) {
+	t, ok := authz.TargetFromContext(ctx)
+	if !ok {
+		return nil, identity.Err(identity.CodeUnauthenticated)
+	}
+	user, err := alertUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := s.issuePool()
+	if err != nil {
+		return nil, err
+	}
+	app, err := uuid.Parse(in.Body.App)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity("app_id must be a UUID")
+	}
+	var owned bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM apps WHERE id = $1 AND project_id = $2)`, app, t.ProjectID).Scan(&owned); err != nil {
+		return nil, internalError("set server-caused", err)
+	}
+	if !owned {
+		return nil, huma.Error404NotFound("app not found")
+	}
+	id, err := issues.MarkServerCaused(ctx, pool, s.ch, t.ProjectID, app, in.Body.Fingerprint, in.Body.State, *user, s.now())
+	switch {
+	case errors.Is(err, issues.ErrUnknownFingerprint):
+		return nil, huma.Error404NotFound("no response has this fingerprint")
+	case errors.Is(err, issues.ErrNotClientError):
+		return nil, huma.Error422UnprocessableEntity("only a 4xx response fingerprint can be server-caused")
+	case err != nil:
+		return nil, internalError("set server-caused", err)
+	}
+	rows, err := s.storedIssues(ctx, t.ProjectID, "", "", nil, &id, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -459,7 +534,7 @@ func (s *Service) listIssues(ctx context.Context, in *issuesInput) (*issueListOu
 		app = &id
 	}
 	w := s.issueWindow(in.Range)
-	rows, err := s.storedIssues(ctx, p.ProjectID, in.Status, app, nil, maxIssueCandidates)
+	rows, err := s.storedIssues(ctx, p.ProjectID, in.Status, in.Source, app, nil, maxIssueCandidates)
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +576,7 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity("issue must be a UUID")
 	}
-	rows, err := s.storedIssues(ctx, p.ProjectID, "", nil, &id, 1)
+	rows, err := s.storedIssues(ctx, p.ProjectID, "", "", nil, &id, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -534,6 +609,13 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 
 // issueSamples are the latest exception logs of the Issue in the window.
 func (s *Service) issueSamples(ctx context.Context, project uuid.UUID, w issueWindow, env string, r issueRow) ([]IssueSample, error) {
+	if r.Source != issues.SourceResponse {
+		return s.exceptionSamples(ctx, project, w, env, r)
+	}
+	return []IssueSample{}, nil // a response Issue shows its example, not stack traces
+}
+
+func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w issueWindow, env string, r issueRow) ([]IssueSample, error) {
 	where, args := tenantFilter(project, env)
 	where += " AND app_id = ? AND fingerprint = ? AND fingerprint_version = ? AND timestamp >= ? AND timestamp < ?"
 	args = append(args, r.key.app, r.key.fingerprint, r.key.version, w.from, w.to)

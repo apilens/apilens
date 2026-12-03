@@ -14,6 +14,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
@@ -32,7 +33,10 @@ const DefaultSettle = 2 * time.Minute
 const AutoResolveAfter = 14 * 24 * time.Hour
 
 // Source of an Issue.
-const SourceException = "exception"
+const (
+	SourceException = "exception"
+	SourceResponse  = "response"
+)
 
 const maxTitleChars = 200
 
@@ -100,6 +104,8 @@ func (u *Upkeep) Run(ctx context.Context) error {
 }
 
 type group struct {
+	source              string
+	status              uint16
 	app                 uuid.UUID
 	environment         string
 	fingerprint         string
@@ -129,7 +135,7 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 	err = tx.QueryRow(ctx, `SELECT synced_through FROM issue_upkeep_state WHERE project_id = $1`, project).Scan(&from)
 	if err == pgx.ErrNoRows {
 		var oldest time.Time
-		if err := u.ch.QueryRow(ctx, `SELECT min(bucket) FROM api_errors_1m WHERE project_id = ? AND source = ?`, project, SourceException).Scan(&oldest); err != nil {
+		if err := u.ch.QueryRow(ctx, `SELECT min(bucket) FROM api_errors_1m WHERE project_id = ? AND source IN ('exception', 'response')`, project).Scan(&oldest); err != nil {
 			return fmt.Errorf("oldest bucket: %w", err)
 		}
 		if oldest.IsZero() || oldest.Unix() <= 0 {
@@ -144,17 +150,17 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 	}
 
 	rows, err := u.ch.Query(ctx, `
-		SELECT app_id, environment, fingerprint, fingerprint_version, sum(occurrences), min(bucket), max(bucket)
+		SELECT any(source), max(status_code), app_id, environment, fingerprint, fingerprint_version, sum(occurrences), min(bucket), max(bucket)
 		FROM api_errors_1m
-		WHERE project_id = ? AND source = ? AND bucket >= ? AND bucket < ?
-		GROUP BY app_id, environment, fingerprint, fingerprint_version`, project, SourceException, from, upTo)
+		WHERE project_id = ? AND source IN ('exception', 'response') AND bucket >= ? AND bucket < ?
+		GROUP BY app_id, environment, fingerprint, fingerprint_version`, project, from, upTo)
 	if err != nil {
 		return fmt.Errorf("read rollups: %w", err)
 	}
 	var groups []group
 	for rows.Next() {
 		var g group
-		if err := rows.Scan(&g.app, &g.environment, &g.fingerprint, &g.version, &g.occurrences, &g.firstSeen, &g.lastSeen); err != nil {
+		if err := rows.Scan(&g.source, &g.status, &g.app, &g.environment, &g.fingerprint, &g.version, &g.occurrences, &g.firstSeen, &g.lastSeen); err != nil {
 			_ = rows.Close()
 			return fmt.Errorf("read rollups: %w", err)
 		}
@@ -174,6 +180,9 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 				return err
 			}
 			ids[key] = id
+		}
+		if id == uuid.Nil {
+			continue // a client error nobody marked as server-caused
 		}
 		// A resolved Issue seen again after the minute it was resolved in is a
 		// Regression: unresolved again, flagged, with the minute it came back.
@@ -223,7 +232,8 @@ func (u *Upkeep) autoResolve(ctx context.Context, project uuid.UUID) error {
 }
 
 // issueFor returns the Issue of g, creating it from a sample occurrence when
-// it is new.
+// it is new. A client error response that reads like no server fault has no
+// Issue: uuid.Nil.
 func (u *Upkeep) issueFor(ctx context.Context, tx pgx.Tx, project uuid.UUID, g group, from, upTo time.Time) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT id FROM issues WHERE project_id = $1 AND app_id = $2 AND fingerprint_version = $3 AND fingerprint = $4`,
@@ -233,6 +243,9 @@ func (u *Upkeep) issueFor(ctx context.Context, tx pgx.Tx, project uuid.UUID, g g
 	}
 	if err != pgx.ErrNoRows {
 		return uuid.Nil, err
+	}
+	if g.source == SourceResponse {
+		return u.responseIssueFor(ctx, tx, project, g, from, upTo)
 	}
 	var message, payload, excType string
 	if err := u.ch.QueryRow(ctx, `
@@ -296,6 +309,47 @@ func (u *Upkeep) Backfill(ctx context.Context) error {
 			return fmt.Errorf("issues: backfill %s: %w", d.Format(time.DateOnly), err)
 		}
 	}
+	return u.backfillResponses(ctx)
+}
+
+// unstampedResponses selects the error responses written before their
+// Fingerprints were stamped at ingest.
+const unstampedResponses = "fingerprint_version = 0 AND status_code >= 400"
+
+// backfillResponses is Backfill for the error responses of api_requests.
+func (u *Upkeep) backfillResponses(ctx context.Context) error {
+	rows, err := u.ch.Query(ctx, `SELECT DISTINCT toDate(timestamp) FROM api_requests WHERE `+unstampedResponses+` ORDER BY 1`)
+	if err != nil {
+		return fmt.Errorf("issues: backfill response days: %w", err)
+	}
+	var days []time.Time
+	for rows.Next() {
+		var d time.Time
+		if err := rows.Scan(&d); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("issues: backfill response days: %w", err)
+		}
+		days = append(days, d)
+	}
+	_ = rows.Close()
+	for _, d := range days {
+		where := "toDate(timestamp) = ? AND " + unstampedResponses
+		for _, r := range []struct{ table, bucket string }{{"api_errors_1m", "toStartOfMinute"}, {"api_errors_1h", "toStartOfHour"}} {
+			err := u.ch.Exec(ctx, "INSERT INTO "+r.table+` SELECT project_id, app_id, environment, `+r.bucket+`(timestamp) AS bucket, 'response',
+				`+fingerprint.ResponseStampSQL+` AS fp, `+fmt.Sprint(fingerprint.Version)+`, path, method, status_code,
+				count(), uniqState(consumer_id)
+				FROM api_requests WHERE `+where+`
+				GROUP BY project_id, app_id, environment, bucket, fp, path, method, status_code`, d)
+			if err != nil {
+				return fmt.Errorf("issues: backfill responses %s: %w", d.Format(time.DateOnly), err)
+			}
+		}
+		err := u.ch.Exec(ctx, `ALTER TABLE api_requests UPDATE fingerprint = `+fingerprint.ResponseStampSQL+`, fingerprint_version = `+fmt.Sprint(fingerprint.Version)+
+			` WHERE `+where+` SETTINGS mutations_sync = 2`, d)
+		if err != nil {
+			return fmt.Errorf("issues: backfill responses %s: %w", d.Format(time.DateOnly), err)
+		}
+	}
 	return nil
 }
 
@@ -332,3 +386,52 @@ func NewWorker(u *Upkeep) *Worker { return &Worker{upkeep: u} }
 
 // Work runs one upkeep.
 func (w *Worker) Work(ctx context.Context, _ *river.Job[Args]) error { return w.upkeep.Run(ctx) }
+
+// responseIssueFor creates the Issue of an error response group from a sample
+// response. Every 5xx group becomes an Issue; a 4xx group only when its message
+// reads like a server fault, and then as suggested server-caused.
+func (u *Upkeep) responseIssueFor(ctx context.Context, tx pgx.Tx, project uuid.UUID, g group, from, upTo time.Time) (uuid.UUID, error) {
+	var body, method, path string
+	if err := u.ch.QueryRow(ctx, `
+		SELECT response_payload, method, path FROM api_requests
+		WHERE project_id = ? AND app_id = ? AND fingerprint = ? AND fingerprint_version = ? AND timestamp >= ? AND timestamp < ?
+		ORDER BY timestamp DESC LIMIT 1`, project, g.app, g.fingerprint, g.version, from, upTo).Scan(&body, &method, &path); err != nil {
+		body, method, path = "", "", "" // the raw row aged out: the status is all that is left
+	}
+	message := fingerprint.ResponseMessage(body)
+	serverCaused := ""
+	if g.status < 500 {
+		if !fingerprint.ServerCaused(message) {
+			return uuid.Nil, nil
+		}
+		serverCaused = ServerCausedSuggested
+	}
+	return insertResponseIssue(ctx, tx, project, g.app, g.fingerprint, int16(g.version), g.status, message, method, path, serverCaused, g.firstSeen, g.lastSeen)
+}
+
+// dbtx is the part of a pool or transaction the Issue writes use.
+type dbtx interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// responseTitle is the status and the normalised message of an error response.
+func responseTitle(status uint16, message string) string {
+	t := strings.TrimSpace(fmt.Sprintf("%d %s", status, fingerprint.NormalizeMessage(message)))
+	if r := []rune(t); len(r) > maxTitleChars {
+		t = string(r[:maxTitleChars])
+	}
+	return t
+}
+
+func insertResponseIssue(ctx context.Context, q dbtx, project, app uuid.UUID, fp string, version int16, status uint16, message, method, path, serverCaused string, first, last time.Time) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `
+		INSERT INTO issues (project_id, app_id, fingerprint, fingerprint_version, source, status_code, title, example, culprit, server_caused, first_seen, last_seen)
+		VALUES ($1, $2, $3, $4, 'response', $5, $6, $7, $8, NULLIF($9::text, ''), $10, $11)
+		ON CONFLICT (project_id, app_id, fingerprint_version, fingerprint) DO UPDATE SET updated_at = now()
+		RETURNING id`,
+		project, app, fp, version, int32(status), responseTitle(status, message), message, strings.TrimSpace(method+" "+path), serverCaused,
+		first.UTC(), last.UTC()).Scan(&id)
+	return id, err
+}

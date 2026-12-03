@@ -164,4 +164,60 @@ func TestIssueTriagePermissions(t *testing.T) {
 	if got.Status != "unresolved" || got.IgnoredAt != nil || got.Regressed {
 		t.Errorf("unresolved: %+v", got)
 	}
+
+	// Confirming and rejecting a 4xx response Fingerprint needs the respond permission too.
+	var response string
+	if err := pool.QueryRow(ctx, `INSERT INTO issues (project_id, app_id, fingerprint, fingerprint_version, source, status_code, title, example, server_caused, first_seen, last_seen)
+		VALUES ($1, $2, 'aaaaaaaaaaaaaaaa', 1, 'response', 412, '412 Insufficient disk space', 'Insufficient disk space', 'suggested', now(), now()) RETURNING id::text`,
+		seed.ProjectID, seed.AppID).Scan(&response); err != nil {
+		t.Fatal(err)
+	}
+	type marked struct {
+		Status       string `json:"status"`
+		ServerCaused string `json:"server_caused"`
+		StatusCode   int    `json:"status_code"`
+		Example      string `json:"example"`
+		IgnoredBy    string `json:"ignored_by"`
+	}
+	mark := func(user uuid.UUID, state string) (int, marked) {
+		t.Helper()
+		b, _ := json.Marshal(map[string]string{"app_id": seed.AppID.String(), "fingerprint": "aaaaaaaaaaaaaaaa", "state": state})
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPut, ts.URL+"/api/v1/projects/shop/issues/server-caused", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		if user != uuid.Nil {
+			req.Header.Set("X-Test-User", user.String())
+		} else {
+			req.Header.Set("Authorization", "Bearer "+seed.ReadKey)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out marked
+		if resp.StatusCode == http.StatusOK {
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return resp.StatusCode, out
+	}
+	code, _ = mark(viewer, "rejected")
+	expect(http.StatusForbidden, code, "viewer rejects")
+	code, _ = mark(uuid.Nil, "confirmed")
+	expect(http.StatusUnauthorized, code, "read key confirms")
+	var state string
+	if err := pool.QueryRow(ctx, `SELECT server_caused FROM issues WHERE id = $1`, response).Scan(&state); err != nil || state != "suggested" {
+		t.Fatalf("refused requests changed the choice: %q, %v", state, err)
+	}
+	code, m := mark(editor, "rejected")
+	expect(http.StatusOK, code, "editor rejects")
+	if m.ServerCaused != "rejected" || m.Status != "ignored" || m.IgnoredBy != "Ed Editor" || m.StatusCode != 412 || m.Example != "Insufficient disk space" {
+		t.Errorf("rejected: %+v", m)
+	}
+	code, m = mark(admin, "confirmed")
+	expect(http.StatusOK, code, "admin confirms")
+	if m.ServerCaused != "confirmed" || m.Status != "unresolved" {
+		t.Errorf("confirmed: %+v", m)
+	}
 }
