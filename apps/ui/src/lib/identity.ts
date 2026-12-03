@@ -1706,6 +1706,14 @@ export interface NotificationChannel {
   updated_at: string;
 }
 
+/** A built-in Detector and whether the project has it on. */
+export interface DetectorSetting {
+  key: "error_burn";
+  name: string;
+  description: string;
+  enabled: boolean;
+}
+
 /** A channel config: email `{addresses}`, Slack and Teams `{webhook_url}`, webhook `{url, secret}`. */
 export type ChannelConfig = { addresses: string[] } | { webhook_url: string } | { url: string; secret: string };
 
@@ -3676,6 +3684,10 @@ export function createClient(config: ClientConfig) {
       request<AlertRule>("PUT", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, { ...o, body }),
     deleteAlertRule: (projectSlug: string, id: string, o: Authed) =>
       request<void>("DELETE", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, o),
+    listDetectors: (projectSlug: string, o: Authed) =>
+      request<{ detectors: DetectorSetting[] | null }>("GET", `/projects/${seg(projectSlug)}/detectors`, o),
+    updateDetector: (projectSlug: string, key: string, body: { enabled: boolean }, o: Authed) =>
+      request<DetectorSetting>("PUT", `/projects/${seg(projectSlug)}/detectors/${seg(key)}`, { ...o, body }),
     listChannels: (projectSlug: string, o: Authed) =>
       request<{ channels: NotificationChannel[] | null }>("GET", `/projects/${seg(projectSlug)}/alerts/channels`, o),
     createChannel: (projectSlug: string, body: { type: ChannelType; name: string; config: ChannelConfig }, o: Authed) =>

@@ -140,7 +140,7 @@ RETURNING *;
 -- A project's incidents feed, newest first, with the rule each belongs to.
 -- Pass the last row's started_at and id as the cursor to page; NULLs start
 -- from the newest. rule_id and state narrow the feed when set.
-SELECT e.*, r.name AS rule_name, r.app_id, r.environment, r.metric
+SELECT e.*, r.name AS rule_name, r.app_id AS rule_app_id, r.environment AS rule_environment, r.metric
 FROM alert_events e
 JOIN alert_rules r ON r.id = e.rule_id
 WHERE r.project_id = @project_id

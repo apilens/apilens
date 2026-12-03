@@ -19,6 +19,7 @@ const SECTIONS: readonly [slug: string, title: string][] = [
   ["ingest", "Ingest health"],
   ["usage", "Usage"],
   ["alerts", "Notification channels"],
+  ["detectors", "Detectors"],
   ["health-checks", "Health checks"],
   ["integrations", "Integrations"],
   ["danger", "Danger zone"],

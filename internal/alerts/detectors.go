@@ -1,0 +1,302 @@
+package alerts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/apilens/apilens/internal/alerts/detect"
+	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/incidents"
+)
+
+// errorBurnLookback is how far back Error burn reads: its longest window.
+const errorBurnLookback = 6 * time.Hour
+
+// WithDetectors makes RunDue evaluate the built-in Detectors after the
+// rules. Without it no Detector is evaluated (the Detectors switch is off).
+func (e *Evaluator) WithDetectors() *Evaluator {
+	e.detectors = true
+	return e
+}
+
+// detectorScope is where a Detector judges: an app and environment, and an
+// endpoint ("METHOD /route") or "" for the app-level view.
+type detectorScope struct {
+	project  uuid.UUID
+	app      uuid.UUID
+	env      string
+	endpoint string
+}
+
+// burnFinding is a scope's judgment: whether it breaches, with the observed
+// success rate, and whether the scope saw traffic in the last 5 minutes at
+// all (a scope that did not has no data and keeps its state).
+type burnFinding struct {
+	breached bool
+	observed float64
+	hasData  bool
+}
+
+// RunDetectors evaluates Error burn at now for every project where it is on.
+// A scope that fails to record is logged and skipped, so one cannot hold up
+// the others; it is retried on the next run. Only failing to read is an error.
+func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
+	key := detect.ErrorBurn
+	q := db.New(e.pool)
+	apps, err := q.ListDetectorApps(ctx, string(key))
+	if err != nil {
+		return fmt.Errorf("alerts: list detector apps: %w", err)
+	}
+	states, err := q.ListDetectorStates(ctx, string(key))
+	if err != nil {
+		return fmt.Errorf("alerts: list detector states: %w", err)
+	}
+	findings, err := e.errorBurnFindings(ctx, now)
+	if err != nil {
+		return err
+	}
+
+	appNames := make(map[uuid.UUID]db.ListDetectorAppsRow, len(apps))
+	for _, a := range apps {
+		appNames[a.ID] = a
+	}
+	todo := map[detectorScope]burnFinding{}
+	for s, f := range findings {
+		if a, ok := appNames[s.app]; ok && a.ProjectID == s.project && f.breached {
+			todo[s] = f
+		}
+	}
+	for _, st := range states {
+		s := detectorScope{project: st.ProjectID, app: st.AppID, env: st.Environment, endpoint: st.ScopeKey}
+		if _, ok := todo[s]; ok {
+			continue
+		}
+		f := findings[s]
+		if !f.hasData {
+			continue
+		}
+		todo[s] = f
+	}
+
+	scopes := make([]detectorScope, 0, len(todo))
+	for s := range todo {
+		scopes = append(scopes, s)
+	}
+	sort.Slice(scopes, func(i, j int) bool {
+		a, b := scopes[i], scopes[j]
+		return a.project.String()+a.app.String()+a.env+a.endpoint < b.project.String()+b.app.String()+b.env+b.endpoint
+	})
+	for _, s := range scopes {
+		app, ok := appNames[s.app]
+		if !ok {
+			continue
+		}
+		f := todo[s]
+		var t Transition
+		err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+			var err error
+			t, err = recordDetector(ctx, db.New(tx), key, s, app.Name, f, now)
+			if err != nil || t.Incident == nil || e.jobs == nil {
+				return err
+			}
+			return notifyIncident(ctx, db.New(tx), e.jobs, tx, *t.Incident)
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			e.logger.WarnContext(ctx, "alerts: detector evaluation failed", "detector", key, "app_id", s.app, "endpoint", s.endpoint, "error", err)
+			continue
+		}
+		if t.Event != nil {
+			e.events.WithLabelValues(t.Action.String()).Inc()
+		}
+	}
+	return nil
+}
+
+// errorBurnFindings reads the per-minute rollup once for every project and
+// judges each endpoint and each app-level view. The windows end at the start
+// of the minute of now, so the minute still being written is left out. A
+// window's rate counts requests, not minutes, so minutes without data
+// neither dilute it nor count as clean.
+func (e *Evaluator) errorBurnFindings(ctx context.Context, now time.Time) (map[detectorScope]burnFinding, error) {
+	end := now.UTC().Truncate(time.Minute)
+	ago := func(d time.Duration) time.Time { return end.Add(-d) }
+	rows, err := e.ch.Query(ctx, `
+SELECT project_id, app_id, environment, method, path,
+       sumIf(requests, bucket >= ?), sumIf(server_errors, bucket >= ?),
+       sumIf(requests, bucket >= ?), sumIf(server_errors, bucket >= ?),
+       sumIf(requests, bucket >= ?), sumIf(server_errors, bucket >= ?),
+       sum(requests), sum(server_errors)
+FROM api_requests_1m
+WHERE bucket >= ? AND bucket < ?
+GROUP BY project_id, app_id, environment, method, path`,
+		ago(5*time.Minute), ago(5*time.Minute), ago(30*time.Minute), ago(30*time.Minute),
+		ago(time.Hour), ago(time.Hour), ago(errorBurnLookback), end)
+	if err != nil {
+		return nil, fmt.Errorf("alerts: error burn query: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	type appView struct{ rest, all detect.Windows }
+	apps := map[detectorScope]*appView{}
+	out := map[detectorScope]burnFinding{}
+	for rows.Next() {
+		var (
+			s                  detectorScope
+			method, path       string
+			r5, f5, r30, f30   uint64
+			r60, f60, r360, f6 uint64
+		)
+		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &r5, &f5, &r30, &f30, &r60, &f60, &r360, &f6); err != nil {
+			return nil, fmt.Errorf("alerts: scan error burn: %w", err)
+		}
+		w := detect.Windows{
+			M5: detect.Window{Requests: r5, Failures: f5}, M30: detect.Window{Requests: r30, Failures: f30},
+			H1: detect.Window{Requests: r60, Failures: f60}, H6: detect.Window{Requests: r360, Failures: f6},
+		}
+		breached, observed := detect.JudgeErrorBurn(w)
+		s.endpoint = method + " " + path
+		out[s] = burnFinding{breached: breached, observed: observed, hasData: r5 > 0}
+
+		appScope := detectorScope{project: s.project, app: s.app, env: s.env}
+		v := apps[appScope]
+		if v == nil {
+			v = &appView{}
+			apps[appScope] = v
+		}
+		v.rest = v.rest.Add(w.BelowMinimum())
+		v.all = v.all.Add(w)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("alerts: read error burn: %w", err)
+	}
+	for s, v := range apps {
+		breached, observed := detect.JudgeErrorBurn(v.rest)
+		out[s] = burnFinding{breached: breached, observed: observed, hasData: v.all.M5.Requests > 0}
+	}
+	return out, nil
+}
+
+// detectorTxStore is the control-plane subset recording a Detector's
+// evaluation uses inside its transaction; *db.Queries satisfies it.
+type detectorTxStore interface {
+	incidents.Store
+	LockDetectorScope(ctx context.Context, scope string) error
+	GetDetectorState(ctx context.Context, arg db.GetDetectorStateParams) (db.DetectorState, error)
+	UpsertDetectorState(ctx context.Context, arg db.UpsertDetectorStateParams) error
+	DeleteDetectorState(ctx context.Context, arg db.DeleteDetectorStateParams) error
+	GetOpenDetectorAlertEvent(ctx context.Context, arg db.GetOpenDetectorAlertEventParams) (db.AlertEvent, error)
+	OpenDetectorAlertEvent(ctx context.Context, arg db.OpenDetectorAlertEventParams) (db.AlertEvent, error)
+	ResolveAlertEvent(ctx context.Context, arg db.ResolveAlertEventParams) (db.AlertEvent, error)
+}
+
+// recordDetector steps one scope's state with f and writes the new state and
+// the Alert change through s, which must be bound to one transaction, as
+// recordEvaluation does for a rule: a scope is locked first, and an
+// evaluation at or before the stored one changes nothing. A breach triggers
+// at once and a clear resolves the Alert at once.
+func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scope detectorScope, appName string, f burnFinding, now time.Time) (Transition, error) {
+	lock := fmt.Sprintf("detector:%s:%s:%s:%s:%s", scope.project, key, scope.app, scope.env, scope.endpoint)
+	if err := s.LockDetectorScope(ctx, lock); err != nil {
+		return Transition{}, fmt.Errorf("alerts: lock detector scope: %w", err)
+	}
+	stateKey := db.GetDetectorStateParams{
+		ProjectID: scope.project, Detector: string(key), AppID: scope.app, Environment: scope.env, ScopeKey: scope.endpoint,
+	}
+	prev := State{Status: StatusOK, Since: now}
+	stored, err := s.GetDetectorState(ctx, stateKey)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return Transition{}, fmt.Errorf("alerts: read detector state: %w", err)
+	default:
+		prev = State{Status: Status(stored.Status), Since: stored.StatusSince}
+		if !now.After(stored.EvaluatedAt) {
+			return Transition{From: prev, To: prev, Replayed: true}, nil
+		}
+	}
+
+	// A scope that clears resolves its Alert at once; the Incident resolves
+	// after incidents.AutoResolveAfter clear minutes (ResolveQuietIncidents).
+	next, action := Step(prev, f.breached, now, Delays{})
+	t := Transition{From: prev, To: next, Action: action}
+	openKey := db.GetOpenDetectorAlertEventParams{
+		ProjectID: &scope.project, Detector: string(key), AppID: &scope.app, Environment: &scope.env, ScopeKey: scope.endpoint,
+	}
+	switch action {
+	case ActionTrigger:
+		ev, err := s.GetOpenDetectorAlertEvent(ctx, openKey)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			var endpoint *string
+			if scope.endpoint != "" {
+				endpoint = &scope.endpoint
+			}
+			ev, err = s.OpenDetectorAlertEvent(ctx, db.OpenDetectorAlertEventParams{
+				ID: uuid.New(), ProjectID: &scope.project, AppID: &scope.app, Environment: &scope.env, Endpoint: endpoint,
+				Detector: addr(string(key)), Value: f.observed, Baseline: addr(detect.ErrorBurnTarget), StartedAt: now,
+				SourceName: key.Name(),
+			})
+			if err != nil {
+				return Transition{}, fmt.Errorf("alerts: open detector alert: %w", err)
+			}
+			inc, placed, err := incidents.Place(ctx, s, incidents.Alert{
+				ID: ev.ID, Source: incidents.Source{Kind: incidents.SourceDetector, Key: string(key), Name: key.Name()},
+				ProjectID: scope.project, AppID: scope.app, AppName: appName, Environment: scope.env,
+				Endpoint: scope.endpoint, StartedAt: now, At: now,
+			})
+			if err != nil {
+				return Transition{}, fmt.Errorf("alerts: place alert: %w", err)
+			}
+			ev.IncidentID, ev.SourceName = &inc.ID, key.Name()
+			switch placed {
+			case incidents.Opened:
+				t.Incident = &IncidentChange{ID: inc.ID, Kind: NotifyOpened, At: now}
+			case incidents.Reopened:
+				t.Incident = &IncidentChange{ID: inc.ID, Kind: NotifyReopened, At: now}
+			}
+		case err != nil:
+			return Transition{}, fmt.Errorf("alerts: open detector alert: %w", err)
+		}
+		t.Event = &ev
+	case ActionResolve:
+		ev, err := s.GetOpenDetectorAlertEvent(ctx, openKey)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return Transition{}, fmt.Errorf("alerts: resolve detector alert: %w", err)
+		default:
+			ev, err = s.ResolveAlertEvent(ctx, db.ResolveAlertEventParams{ID: ev.ID, EndedAt: now})
+			if err != nil {
+				return Transition{}, fmt.Errorf("alerts: resolve detector alert: %w", err)
+			}
+			if err := incidents.AlertResolved(ctx, s, ev, incidents.ActorDetector); err != nil {
+				return Transition{}, fmt.Errorf("alerts: resolve alert in incident: %w", err)
+			}
+			t.Event = &ev
+		}
+	}
+
+	if next.Status == StatusOK {
+		err = s.DeleteDetectorState(ctx, db.DeleteDetectorStateParams(stateKey))
+	} else {
+		err = s.UpsertDetectorState(ctx, db.UpsertDetectorStateParams{
+			ProjectID: scope.project, Detector: string(key), AppID: scope.app, Environment: scope.env, ScopeKey: scope.endpoint,
+			Status: string(next.Status), StatusSince: next.Since, EvaluatedAt: now,
+		})
+	}
+	if err != nil {
+		return Transition{}, fmt.Errorf("alerts: record detector state: %w", err)
+	}
+	return t, nil
+}
+
+func addr[T any](v T) *T { return &v }

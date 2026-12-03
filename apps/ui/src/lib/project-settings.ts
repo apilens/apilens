@@ -34,6 +34,7 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "ingest", label: "Ingest health", group: "Data", summary: "What reaches the ingest edge and what it rejects." },
   { slug: "usage", label: "Usage", group: "Data", summary: "Events this project has sent." },
   { slug: "alerts", label: "Notification channels", group: "Alerting", summary: "Where alert notifications go." },
+  { slug: "detectors", label: "Detectors", group: "Alerting", summary: "Built-in checks that open Incidents without a rule." },
   { slug: "health-checks", label: "Health checks", group: "Alerting", summary: "Scheduled checks against your endpoints." },
   { slug: "integrations", label: "Integrations", group: "More", summary: "Tools connected to this project." },
   { slug: "danger", label: "Danger zone", group: "More", summary: "Pause, rename or delete the project.", capability: "project.delete", danger: true },
