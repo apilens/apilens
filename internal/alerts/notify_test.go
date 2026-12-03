@@ -49,6 +49,7 @@ func incidentRow(channels ...uuid.UUID) db.GetIncidentNotificationRow {
 		ID: testEventID, ProjectID: testProjectID, Ref: 42, Title: "Checkout <5xx> rate & more on storefront · production",
 		State: "open", Severity: "high", Environment: "production", AppIds: []uuid.UUID{testAppID},
 		StartedAt: testStart, UpdatedAt: testStart, ProjectSlug: "shop", ChannelIds: channels,
+		AffectedConsumers: new(int32(38)), AnonymousShare: new(0.25), EndpointCount: new(int32(4)), PeakFailingShare: new(0.41),
 	}
 }
 
@@ -94,6 +95,36 @@ func TestIncidentNotificationText(t *testing.T) {
 		if got := c.n.Summary(); got != c.summary {
 			t.Errorf("summary = %q, want %q", got, c.summary)
 		}
+	}
+}
+
+func TestIncidentNotificationImpact(t *testing.T) {
+	impactFact := func(n Notification) string {
+		for _, f := range n.facts() {
+			if f.title == "Impact" {
+				return f.value
+			}
+		}
+		return ""
+	}
+	for _, kind := range incidentKinds {
+		n := sampleNotification(kind, testEnd)
+		if got, want := impactFact(n), "38 consumers · 4 endpoints · 41% failing"; got != want {
+			t.Errorf("%s: Impact fact = %q, want %q", kind, got, want)
+		}
+		if got := n.EmailData()["impact"]; got != "38 consumers · 4 endpoints · 41% failing" {
+			t.Errorf("%s: email impact = %v", kind, got)
+		}
+	}
+
+	row := incidentRow()
+	row.AffectedConsumers = nil
+	n := IncidentNotificationFromRow(NotifyOpened, row, nil, nil, testStart, testUIURL)
+	if got := impactFact(n); got != "" {
+		t.Errorf("an Incident without a computed Impact shows %q", got)
+	}
+	if got := n.EmailData()["impact"]; got != "" {
+		t.Errorf("email impact without a computed Impact = %v, want empty", got)
 	}
 }
 

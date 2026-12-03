@@ -41,6 +41,10 @@
             "type": "mrkdwn"
           },
           {
+            "text": "*Impact*\n38 consumers · 4 endpoints · 41% failing",
+            "type": "mrkdwn"
+          },
+          {
             "text": "*Duration*\n35 minutes",
             "type": "mrkdwn"
           }

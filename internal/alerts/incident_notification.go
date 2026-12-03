@@ -40,6 +40,8 @@ type IncidentDetails struct {
 	// Incident's duration runs to it.
 	AsOf   time.Time
 	Alerts []IncidentAlert
+	// Impact is the Incident's cached Impact summary; nil until computed.
+	Impact *incidents.ImpactSummary
 }
 
 // IncidentApp is an app an Incident covers.
@@ -72,6 +74,12 @@ func IncidentNotificationFromRow(kind NotificationKind, row db.GetIncidentNotifi
 	d := &IncidentDetails{
 		Ref: row.Ref, Title: row.Title, State: state, Severity: row.Severity,
 		UpdatedAt: row.UpdatedAt.UTC(), AsOf: asOf.UTC(),
+	}
+	if row.AffectedConsumers != nil && row.EndpointCount != nil && row.AnonymousShare != nil && row.PeakFailingShare != nil {
+		d.Impact = &incidents.ImpactSummary{
+			AffectedConsumers: int(*row.AffectedConsumers), AnonymousShare: *row.AnonymousShare,
+			EndpointCount: int(*row.EndpointCount), PeakFailingShare: *row.PeakFailingShare,
+		}
 	}
 	byID := map[uuid.UUID]string{}
 	for _, a := range apps {
@@ -140,6 +148,15 @@ func (n Notification) incidentDuration() string {
 	return formatDuration(max(end.Sub(n.StartedAt), 0).Truncate(time.Second))
 }
 
+// incidentImpactLine is the Impact line, or empty before the Impact is
+// computed.
+func (n Notification) incidentImpactLine() string {
+	if n.Incident.Impact == nil {
+		return ""
+	}
+	return n.Incident.Impact.Line()
+}
+
 func (n Notification) incidentTitle() string {
 	return n.incidentReference() + " " + n.incidentEvent() + ": " + n.Incident.Title
 }
@@ -167,6 +184,9 @@ func (n Notification) incidentFacts() []fact {
 	if apps := n.incidentApps(); apps != "" {
 		f = append(f, fact{"Apps", apps})
 	}
+	if line := n.incidentImpactLine(); line != "" {
+		f = append(f, fact{"Impact", line})
+	}
 	f = append(f, fact{"Duration", n.incidentDuration()}, fact{"Started", n.StartedAt.Format(time.RFC1123)})
 	if n.EndedAt != nil {
 		f = append(f, fact{"Resolved", n.EndedAt.Format(time.RFC1123)})
@@ -184,6 +204,7 @@ func (n Notification) incidentEmailData() map[string]any {
 		"environment": n.Environment,
 		"apps":        n.incidentApps(),
 		"duration":    n.incidentDuration(),
+		"impact":      n.incidentImpactLine(),
 		"started_at":  n.StartedAt.Format(time.RFC3339),
 		"project":     n.ProjectSlug,
 		"ref":         strconv.Itoa(int(n.Incident.Ref)),
@@ -217,7 +238,16 @@ type webhookIncident struct {
 	StartedAt   time.Time    `json:"started_at"`
 	ResolvedAt  *time.Time   `json:"resolved_at"`
 	UpdatedAt   time.Time    `json:"updated_at"`
-	URL         string       `json:"url"`
+	// Impact is the cached Impact summary; null until it is computed.
+	Impact *webhookImpact `json:"impact"`
+	URL    string         `json:"url"`
+}
+
+type webhookImpact struct {
+	AffectedConsumers int     `json:"affected_consumers"`
+	AnonymousShare    float64 `json:"anonymous_share"`
+	EndpointCount     int     `json:"endpoint_count"`
+	PeakFailingShare  float64 `json:"peak_failing_share"`
 }
 
 type webhookApp struct {
@@ -260,6 +290,12 @@ func (n Notification) incidentWebhookPayload() ([]byte, error) {
 			ResolvedAt: n.EndedAt, UpdatedAt: inc.UpdatedAt, URL: n.URL,
 		},
 		Alerts: make([]webhookAlert, 0, len(inc.Alerts)),
+	}
+	if s := inc.Impact; s != nil {
+		ev.Incident.Impact = &webhookImpact{
+			AffectedConsumers: s.AffectedConsumers, AnonymousShare: s.AnonymousShare,
+			EndpointCount: s.EndpointCount, PeakFailingShare: s.PeakFailingShare,
+		}
 	}
 	for _, a := range inc.Apps {
 		ev.Incident.Apps = append(ev.Incident.Apps, webhookApp{ID: a.ID, Name: a.Name})

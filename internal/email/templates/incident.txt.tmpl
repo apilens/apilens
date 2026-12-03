@@ -1,4 +1,4 @@
-{{- /* Data: reference, event (opened|resolved|reopened), title, severity, state, environment, apps, duration, started_at, ended_at (empty until resolved), project (slug), ref. */ -}}
+{{- /* Data: reference, event (opened|resolved|reopened), title, severity, state, environment, apps, impact (empty until computed), duration, started_at, ended_at (empty until resolved), project (slug), ref. */ -}}
 {{define "subject"}}{{.reference}} {{.event}}: {{.title}}{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
@@ -9,6 +9,9 @@ State: {{.state}}
 Environment: {{.environment}}
 {{- if .apps}}
 Apps: {{.apps}}
+{{- end}}
+{{- if .impact}}
+Impact: {{.impact}}
 {{- end}}
 Duration: {{.duration}}
 Started: {{datetime .started_at}}

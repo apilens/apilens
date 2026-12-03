@@ -239,6 +239,7 @@ func (q *Queries) GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UU
 const getIncidentNotification = `-- name: GetIncidentNotification :one
 SELECT i.id, i.project_id, i.ref, i.title, i.state, i.severity, i.environment, i.app_ids,
        i.started_at, i.resolved_at, i.updated_at, p.slug AS project_slug,
+       i.affected_consumers, i.anonymous_share, i.endpoint_count, i.peak_failing_share,
        ARRAY(SELECT DISTINCT c FROM alert_events e
              JOIN alert_rules r ON r.id = e.rule_id
              CROSS JOIN LATERAL unnest(r.channel_ids) AS c
@@ -249,19 +250,23 @@ WHERE i.id = $1
 `
 
 type GetIncidentNotificationRow struct {
-	ID          uuid.UUID
-	ProjectID   uuid.UUID
-	Ref         int32
-	Title       string
-	State       string
-	Severity    string
-	Environment string
-	AppIds      []uuid.UUID
-	StartedAt   time.Time
-	ResolvedAt  *time.Time
-	UpdatedAt   time.Time
-	ProjectSlug string
-	ChannelIds  []uuid.UUID
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+	Ref               int32
+	Title             string
+	State             string
+	Severity          string
+	Environment       string
+	AppIds            []uuid.UUID
+	StartedAt         time.Time
+	ResolvedAt        *time.Time
+	UpdatedAt         time.Time
+	ProjectSlug       string
+	AffectedConsumers *int32
+	AnonymousShare    *float64
+	EndpointCount     *int32
+	PeakFailingShare  *float64
+	ChannelIds        []uuid.UUID
 }
 
 // What a notification about an Incident says: the Incident, its project's
@@ -284,6 +289,10 @@ func (q *Queries) GetIncidentNotification(ctx context.Context, id uuid.UUID) (Ge
 		&i.ResolvedAt,
 		&i.UpdatedAt,
 		&i.ProjectSlug,
+		&i.AffectedConsumers,
+		&i.AnonymousShare,
+		&i.EndpointCount,
+		&i.PeakFailingShare,
 		&i.ChannelIds,
 	)
 	return i, err

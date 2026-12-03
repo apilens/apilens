@@ -50,6 +50,10 @@
                   "value": "storefront"
                 },
                 {
+                  "title": "Impact",
+                  "value": "38 consumers · 4 endpoints · 41% failing"
+                },
+                {
                   "title": "Duration",
                   "value": "36 minutes"
                 },

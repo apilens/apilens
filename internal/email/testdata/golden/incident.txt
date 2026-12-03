@@ -8,6 +8,7 @@ Severity: High
 State: Open
 Environment: production
 Apps: storefront, billing
+Impact: 38 consumers · 4 endpoints · 41% failing
 Duration: 2 minutes
 Started: Wed, 4 Nov 2026 09:30 UTC
 
