@@ -124,3 +124,24 @@ func TestBearerConsumer(t *testing.T) {
 		}
 	}
 }
+
+func TestBodySizeFallsBackToCapturedContentLength(t *testing.T) {
+	binary := `{"content-type":"application/x-protobuf","Content-Length":"163","content-encoding":"gzip"}`
+	for _, c := range []struct {
+		name    string
+		attrs   map[string]string
+		headers string
+		want    uint64
+	}{
+		{"attribute wins", map[string]string{"http.request.body.size": "40"}, binary, 40},
+		{"content-length when no attribute", nil, binary, 163},
+		{"zero attribute falls back", map[string]string{"http.request.body.size": "0"}, binary, 163},
+		{"no headers", nil, "", 0},
+		{"bad headers", nil, "not json", 0},
+		{"bad length", nil, `{"content-length":"lots"}`, 0},
+	} {
+		if got := bodySize(c.attrs, c.headers, "http.request.body.size"); got != c.want {
+			t.Errorf("%s: bodySize = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
