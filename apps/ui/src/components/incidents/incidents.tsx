@@ -7,6 +7,7 @@ import { formatExact } from "@/lib/passkey-settings";
 import { PageHeader } from "../page-header";
 import { EmptyState, ErrorState } from "../states";
 import "../traffic/traffic.css";
+import { ExternalLinks } from "../external-links";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
@@ -164,6 +165,8 @@ export function IncidentView({
           </tbody>
         </table>
       </div>
+
+      <ExternalLinks project={project} target={{ kind: "incident", ref: incident.ref }} links={incident.links} />
 
       <h2>Timeline</h2>
       <ol className="inc-timeline" aria-label="Timeline">
