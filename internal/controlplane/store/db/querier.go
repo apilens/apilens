@@ -17,6 +17,8 @@ type Querier interface {
 	// the membership in the same transaction.
 	AcceptInvitation(ctx context.Context, id uuid.UUID) (Invitation, error)
 	AcknowledgeApp(ctx context.Context, id uuid.UUID) error
+	// Acknowledges an open Incident. Returns pgx.ErrNoRows when it is not open.
+	AcknowledgeIncident(ctx context.Context, id uuid.UUID) (Incident, error)
 	AddIncidentTimelineEntry(ctx context.Context, arg AddIncidentTimelineEntryParams) (IncidentTimeline, error)
 	ArchiveApp(ctx context.Context, id uuid.UUID) error
 	// Records an organization's switch-off on every one of its projects, deleted
@@ -636,6 +638,8 @@ type Querier interface {
 	// Run in the same transaction as DeleteNotificationChannel.
 	RemoveChannelFromAlertRules(ctx context.Context, arg RemoveChannelFromAlertRulesParams) (int64, error)
 	RenameApp(ctx context.Context, arg RenameAppParams) error
+	// Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
+	ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, error)
 	RepointAppAliases(ctx context.Context, arg RepointAppAliasesParams) error
 	// Apps merged into the source follow it to the target.
 	RepointMergedApps(ctx context.Context, arg RepointMergedAppsParams) error
@@ -681,6 +685,12 @@ type Querier interface {
 	SetAppDefault(ctx context.Context, id uuid.UUID) error
 	// Gives each named environment its index in names as its position.
 	SetEnvironmentPositions(ctx context.Context, arg SetEnvironmentPositionsParams) error
+	// Replaces a generated title. Returns pgx.ErrNoRows when a person edited it.
+	SetGeneratedIncidentTitle(ctx context.Context, arg SetGeneratedIncidentTitleParams) (Incident, error)
+	// Assigns the Incident to a user, or to nobody when assignee_id is NULL.
+	SetIncidentAssignee(ctx context.Context, arg SetIncidentAssigneeParams) (Incident, error)
+	// A person's title: generated titles never replace it afterwards.
+	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
 	// Changes an organization's switch; 0 rows when it already had that value.
 	SetOrgLlmContent(ctx context.Context, arg SetOrgLlmContentParams) (int64, error)
 	SetProjectDefaultAccess(ctx context.Context, arg SetProjectDefaultAccessParams) (string, error)

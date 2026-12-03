@@ -27,8 +27,43 @@ WHERE id = @id AND state <> 'resolved'
 RETURNING *;
 
 -- name: AddIncidentTimelineEntry :one
-INSERT INTO incident_timeline (incident_id, at, kind, actor_kind, actor_label, payload)
-VALUES (@incident_id, @at, @kind, @actor_kind, @actor_label, @payload)
+INSERT INTO incident_timeline (incident_id, at, kind, actor_kind, actor_user_id, actor_label, payload)
+VALUES (@incident_id, @at, @kind, @actor_kind, sqlc.narg(actor_user_id), @actor_label, @payload)
+RETURNING *;
+
+-- name: AcknowledgeIncident :one
+-- Acknowledges an open Incident. Returns pgx.ErrNoRows when it is not open.
+UPDATE incidents
+SET state = 'acknowledged', updated_at = now()
+WHERE id = @id AND state = 'open'
+RETURNING *;
+
+-- name: ReopenIncident :one
+-- Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
+UPDATE incidents
+SET state = 'open', resolved_at = NULL, updated_at = now()
+WHERE id = @id AND state = 'resolved'
+RETURNING *;
+
+-- name: SetIncidentAssignee :one
+-- Assigns the Incident to a user, or to nobody when assignee_id is NULL.
+UPDATE incidents
+SET assignee_id = sqlc.narg(assignee_id), updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: SetIncidentTitle :one
+-- A person's title: generated titles never replace it afterwards.
+UPDATE incidents
+SET title = @title, title_edited = true, updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: SetGeneratedIncidentTitle :one
+-- Replaces a generated title. Returns pgx.ErrNoRows when a person edited it.
+UPDATE incidents
+SET title = @title, updated_at = now()
+WHERE id = @id AND NOT title_edited
 RETURNING *;
 
 -- name: SetAlertEventIncident :exec
