@@ -27,6 +27,12 @@ type AlertEvent struct {
 	Details            []byte
 	IncidentID         *uuid.UUID
 	SourceName         string
+	ProjectID          *uuid.UUID
+	AppID              *uuid.UUID
+	Environment        *string
+	Endpoint           *string
+	Detector           *string
+	Baseline           *float64
 }
 
 type AlertIncidentSource struct {
@@ -248,6 +254,25 @@ type CapturePolicy struct {
 	ResourcesEnabled      bool
 	ResourcesMinIntervalS int32
 	ResourcesDisabled     []string
+}
+
+type DetectorSetting struct {
+	ProjectID uuid.UUID
+	Detector  string
+	Enabled   bool
+	UpdatedBy *uuid.UUID
+	UpdatedAt time.Time
+}
+
+type DetectorState struct {
+	ProjectID   uuid.UUID
+	Detector    string
+	AppID       uuid.UUID
+	Environment string
+	ScopeKey    string
+	Status      string
+	StatusSince time.Time
+	EvaluatedAt time.Time
 }
 
 type EndpointSetting struct {

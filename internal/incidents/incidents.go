@@ -49,25 +49,28 @@ const (
 // SourceKind is what raised an Alert.
 type SourceKind string
 
-// The Alert sources: an alert rule, a health check, or the uptime monitor of
-// an app environment (whose id is the app's). Detectors arrive with their
-// ticket.
+// The Alert sources: an alert rule, a health check, the uptime monitor of
+// an app environment (whose id is the app's), or a Detector (which has a key
+// instead of an id).
 const (
 	SourceRule        SourceKind = "rule"
 	SourceHealthCheck SourceKind = "health_check"
 	SourceUptime      SourceKind = "uptime"
+	SourceDetector    SourceKind = "detector"
 )
 
 // SourceOf is the source of an Alert event of the given alert_events.kind
-// ("threshold", "health_check" or "uptime") and its id: the rule, the
-// health check, or the app of the uptime monitor. The id is nil once a
-// rule is deleted.
+// ("threshold", "health_check", "uptime" or "detector") and its id: the rule,
+// the health check, or the app of the uptime monitor. The id is nil once a
+// rule is deleted and for a Detector.
 func SourceOf(kind string, ruleID, healthCheckID, monitorAppID *uuid.UUID) (SourceKind, *uuid.UUID) {
 	switch kind {
 	case "health_check":
 		return SourceHealthCheck, healthCheckID
 	case "uptime":
 		return SourceUptime, monitorAppID
+	case "detector":
+		return SourceDetector, nil
 	}
 	return SourceRule, ruleID
 }
@@ -79,6 +82,8 @@ func ActorFor(k SourceKind) ActorKind {
 		return ActorHealthCheck
 	case SourceUptime:
 		return ActorUptime
+	case SourceDetector:
+		return ActorDetector
 	}
 	return ActorRule
 }
@@ -107,6 +112,7 @@ type ActorKind string
 // The actors the engine writes: the Alert's source, or the system.
 const (
 	ActorRule        ActorKind = "rule"
+	ActorDetector    ActorKind = "detector"
 	ActorHealthCheck ActorKind = "health_check"
 	ActorUptime      ActorKind = "uptime"
 	ActorSystem      ActorKind = "system"
@@ -116,6 +122,8 @@ const (
 type Source struct {
 	Kind SourceKind
 	ID   uuid.UUID
+	// Key names a Detector (detect.Key); a rule has an ID instead.
+	Key  string
 	Name string
 }
 
@@ -127,6 +135,9 @@ type Alert struct {
 	AppID       uuid.UUID
 	AppName     string
 	Environment string
+	// Endpoint is the endpoint of a Detector's Alert; "" for the app level
+	// and for a rule's.
+	Endpoint string
 	// StartedAt is when the Alert's breach began.
 	StartedAt time.Time
 	// At is when the Alert triggered; it is StartedAt when zero.
@@ -190,7 +201,21 @@ const UptimeSourceName = "No heartbeats"
 
 // causeKey names what grouped an Incident until it has a Cause.
 func causeKey(a Alert) string {
-	return fmt.Sprintf("src:%s:%s:%s:%s:", a.Source.Kind, a.Source.ID, a.AppID, a.Environment)
+	source := a.Source.ID.String()
+	if a.Source.Kind == SourceDetector {
+		source = a.Source.Key
+	}
+	return fmt.Sprintf("src:%s:%s:%s:%s:%s", a.Source.Kind, source, a.AppID, a.Environment, a.Endpoint)
+}
+
+// title is the generated title: the source, narrowed to the endpoint when the
+// Alert has one.
+func title(a Alert) string {
+	name := a.Source.Name
+	if a.Endpoint != "" {
+		name = strings.TrimSpace(name) + " · " + a.Endpoint
+	}
+	return Title(name, a.AppName, a.Environment)
 }
 
 type alertPayload struct {
@@ -200,12 +225,13 @@ type alertPayload struct {
 
 type payloadSource struct {
 	Kind SourceKind `json:"kind"`
-	ID   uuid.UUID  `json:"id"`
+	ID   uuid.UUID  `json:"id,omitzero"`
+	Key  string     `json:"key,omitempty"`
 	Name string     `json:"name"`
 }
 
 func payloadOf(a Alert) ([]byte, error) {
-	return json.Marshal(alertPayload{AlertID: a.ID, Source: payloadSource{Kind: a.Source.Kind, ID: a.Source.ID, Name: a.Source.Name}})
+	return json.Marshal(alertPayload{AlertID: a.ID, Source: payloadSource{Kind: a.Source.Kind, ID: a.Source.ID, Key: a.Source.Key, Name: a.Source.Name}})
 }
 
 // Open opens a new Incident for a triggered Alert: it takes the project's
@@ -222,7 +248,7 @@ func open(ctx context.Context, s Store, a Alert, recurrenceOf *uuid.UUID) (db.In
 	}
 	inc, err := s.CreateIncident(ctx, db.CreateIncidentParams{
 		ID: uuid.New(), ProjectID: a.ProjectID, Ref: ref, Environment: a.Environment,
-		AppIds: []uuid.UUID{a.AppID}, Title: Title(a.Source.Name, a.AppName, a.Environment),
+		AppIds: []uuid.UUID{a.AppID}, Title: title(a),
 		CauseKey: causeKey(a), StartedAt: a.StartedAt, RecurrenceOf: recurrenceOf,
 	})
 	if err != nil {
@@ -320,7 +346,7 @@ func attach(ctx context.Context, s Store, inc db.Incident, a Alert, kind Timelin
 
 func entry(ctx context.Context, s Store, id uuid.UUID, a Alert, kind TimelineKind, payload []byte) error {
 	if _, err := s.AddIncidentTimelineEntry(ctx, db.AddIncidentTimelineEntryParams{
-		IncidentID: id, At: a.StartedAt, Kind: string(kind), ActorKind: string(ActorRule), ActorLabel: a.Source.Name, Payload: payload,
+		IncidentID: id, At: a.StartedAt, Kind: string(kind), ActorKind: string(ActorFor(a.Source.Kind)), ActorLabel: a.Source.Name, Payload: payload,
 	}); err != nil {
 		return fmt.Errorf("incidents: timeline: %w", err)
 	}
@@ -341,6 +367,9 @@ func AlertResolved(ctx context.Context, s Store, alert db.AlertEvent, actor Acto
 	source := payloadSource{Kind: kind, Name: alert.SourceName}
 	if id != nil {
 		source.ID = *id
+	}
+	if alert.Kind == string(SourceDetector) && alert.Detector != nil {
+		source.Kind, source.Key = SourceDetector, *alert.Detector
 	}
 	payload, err := json.Marshal(alertPayload{AlertID: alert.ID, Source: source})
 	if err != nil {

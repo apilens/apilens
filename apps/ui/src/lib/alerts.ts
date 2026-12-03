@@ -540,17 +540,19 @@ export function checkChannelDraft(d: ChannelDraft, editing = false): ChannelChec
 // ---------------------------------------------------------------- copy
 
 /** The sentence a failed alert write shows, by error code. */
-export function alertError(code: string | undefined, what: "rule" | "channel" = "rule"): string {
+export function alertError(code: string | undefined, what: "rule" | "channel" | "detector" = "rule"): string {
   switch (code) {
     case "conflict":
       return "This project already has a channel with that name.";
     case "validation_failed":
     case "bad_request":
     case "invalid_request":
+      if (what === "detector") return "That Detector can’t be changed. Reload the page and try again.";
       return what === "rule" ? "Some fields are not valid. Check the highlighted fields and try again." : "Check the channel details and try again.";
     case "forbidden":
       return "Only project admins can change alerts. Ask a project admin.";
     case "not_found":
+      if (what === "detector") return "That Detector no longer exists. Reload the page to see the current Detectors.";
       return what === "rule" ? "That rule no longer exists. Reload the page to see the current rules." : "That channel no longer exists. Reload the page to see the current channels.";
     case "authz_unavailable":
     case "network_error":
@@ -577,5 +579,7 @@ export function testError(status: number, code: string | undefined, detail?: str
 export const INCIDENTS_LOAD_FAILED = "We couldn’t load incidents just now.";
 export const RULES_LOAD_FAILED = "We couldn’t load alert rules just now.";
 export const CHANNELS_LOAD_FAILED = "We couldn’t load notification channels just now.";
+export const DETECTORS_LOAD_FAILED = "We couldn’t load Detectors just now.";
+export const DETECTORS_READ_ONLY = "You can see these Detectors but not change them. Only project admins can turn them on and off.";
 export const RULES_READ_ONLY = "You can see these rules but not change them. Only project admins can create, edit, enable, disable and delete them.";
 export const READ_ONLY = "You can see these channels but not change them. Only project admins can add, edit, delete and test them.";

@@ -67,15 +67,17 @@ type ImpactSummary struct {
 
 // AlertSource is what raised an Alert.
 type AlertSource struct {
-	Kind string  `json:"kind" enum:"rule,health_check,uptime" doc:"What raised the Alert: an alert rule, a health check, or an app environment's uptime monitor."`
-	ID   *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"The rule or health check, or for an uptime monitor the app. Null once a rule is deleted."`
-	Name string  `json:"name" doc:"The source's name when the Alert triggered."`
+	Kind     string  `json:"kind" enum:"rule,health_check,uptime,detector" doc:"What raised the Alert: an alert rule, a health check, an app environment's uptime monitor, or a Detector."`
+	ID       *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"The rule or health check, or for an uptime monitor the app. Null once a rule is deleted, and for a Detector."`
+	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn" doc:"The Detector's key; null unless the source is a Detector."`
+	Name     string  `json:"name" doc:"The source's name when the Alert triggered."`
 }
 
 // AlertScope is where an Alert happened.
 type AlertScope struct {
 	AppID       *string `json:"app_id" required:"true" nullable:"true" format:"uuid"`
 	Environment string  `json:"environment"`
+	Endpoint    *string `json:"endpoint" required:"true" nullable:"true" doc:"The endpoint of a Detector's Alert; null for the whole app."`
 }
 
 // IncidentAlert is one source's breach inside an Incident.
@@ -85,6 +87,7 @@ type IncidentAlert struct {
 	Scope     AlertScope  `json:"scope"`
 	State     string      `json:"state" enum:"triggered,resolved"`
 	Value     float64     `json:"value" doc:"The value that triggered the Alert."`
+	Baseline  *float64    `json:"baseline" required:"true" nullable:"true" doc:"What the value is judged against: a Detector's target. Null for a rule."`
 	StartedAt time.Time   `json:"started_at"`
 	EndedAt   *time.Time  `json:"ended_at" required:"true" nullable:"true"`
 }
@@ -456,6 +459,9 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 	for _, a := range alertRows {
 		kind, sourceID := incidents.SourceOf(a.Kind, a.RuleID, a.HealthCheckID, a.MonitorAppID)
 		app := a.RuleAppID
+		if a.AlertAppID != nil {
+			app = a.AlertAppID
+		}
 		if app == nil {
 			app = a.CheckAppID
 		}
@@ -463,8 +469,8 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 			app = &inc.AppIds[0]
 		}
 		out.Body.Alerts = append(out.Body.Alerts, IncidentAlert{
-			ID: a.ID.String(), Source: AlertSource{Kind: string(kind), ID: uuidPtr(sourceID), Name: a.SourceName},
-			Scope: AlertScope{AppID: uuidPtr(app), Environment: inc.Environment}, State: a.State, Value: a.Value,
+			ID: a.ID.String(), Source: AlertSource{Kind: string(kind), ID: uuidPtr(sourceID), Detector: a.Detector, Name: a.SourceName},
+			Scope: AlertScope{AppID: uuidPtr(app), Environment: inc.Environment, Endpoint: a.Endpoint}, State: a.State, Value: a.Value, Baseline: a.Baseline,
 			StartedAt: a.StartedAt.UTC(), EndedAt: utcPtr(a.EndedAt),
 		})
 	}

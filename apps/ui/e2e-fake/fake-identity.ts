@@ -238,6 +238,9 @@
 //                                                  403 without incidents.respond, 409 for a state that does not allow it
 //   GET  .../incidents/{ref}/impact                 the Impact /__fake/alerts {impact: {rule, value}} seeded (empty when unseeded)
 //   GET  .../incidents/assignees                   {members} the assignee picker lists
+//   GET /api/v1/projects/shop/detectors, PUT .../detectors/error_burn {enabled}
+//                                                  shop's Error burn switch (on by default); writes answer 403
+//                                                  without alerts.manage
 //   GET|POST .../incidents/{ref}/links, DELETE .../links/{id}   and the same under .../issues/{id}/links (ticket 24): {links}; writes need
 //                                                  incidents.respond; an Incident's add and remove land in its Timeline
 //   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value}, resolve?: rule, reset?}
@@ -4682,6 +4685,9 @@ async function orgSSO(req: IncomingMessage, res: ServerResponse, slug: string, t
   return problem(res, 404, "not_found");
 }
 
+/** Whether shop's Error burn Detector is on (the default); reset by `/__fake/alerts` {reset}. */
+let detectorEnabled = true;
+
 /** Shop's alert rules, channels and events (#610), as the alerts API (#609) keeps them. */
 type FakeRule = Record<string, unknown> & { id: string; name: string; app_id: string; metric: string; condition: string; threshold: number; enabled: boolean };
 type FakeChannel = { id: string; type: string; name: string; config: Record<string, unknown>; created_by: null; created_at: string; updated_at: string };
@@ -4881,6 +4887,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       alertChannels = [];
       alertEvents = [];
       incidentRef = 0;
+      detectorEnabled = true;
       externalLinks.clear();
     }
     const seedRule = b.rule as { name?: string; metric?: string; environment?: string; app_id?: string } | undefined;
@@ -4914,6 +4921,26 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       open.ended_at = new Date().toISOString();
     }
     return send(res, 204), true;
+  }
+
+  const det = path.match(/^\/api\/v1\/projects\/([^/]+)\/detectors(?:\/(error_burn))?$/);
+  if (det) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated"), true;
+    if (decodeURIComponent(det[1]) !== PROJECT) return problem(res, 404, "not_found"), true;
+    const out = () => ({
+      key: "error_burn",
+      name: "Error burn",
+      description: "Server failures (5xx) burning through a 99.5% success target, per app, environment and endpoint.",
+      enabled: detectorEnabled,
+    });
+    if (req.method === "GET" && !det[2]) return send(res, 200, { detectors: [out()] }), true;
+    if (req.method !== "PUT" || !det[2]) return problem(res, 405, "method_not_allowed"), true;
+    if (!capabilitiesOf(user).includes("alerts.manage")) return problem(res, 403, "forbidden"), true;
+    const b = await readBody(req);
+    if (typeof b.enabled !== "boolean") return problem(res, 422, "invalid_request"), true;
+    detectorEnabled = b.enabled;
+    return send(res, 200, out()), true;
   }
 
   const linksMatch = /^\/api\/v1\/projects\/shop\/incidents\/(\d+)\/links(?:\/([^/]+))?$/.exec(path);

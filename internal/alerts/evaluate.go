@@ -179,6 +179,8 @@ type Evaluator struct {
 	// jobs enqueues the alerts.notify job of each event change; nil sends
 	// no notifications.
 	jobs Enqueuer
+	// detectors is whether RunDue evaluates the built-in Detectors.
+	detectors bool
 }
 
 // NewEvaluator returns an Evaluator. reg may be nil.
@@ -413,6 +415,11 @@ func (e *Evaluator) RunDue(ctx context.Context, now time.Time) (int, error) {
 	}
 	err = g.Wait()
 	close(evaluated)
+	if err == nil && e.detectors {
+		if derr := e.RunDetectors(ctx, now); derr != nil {
+			e.logger.WarnContext(ctx, "alerts: detectors failed", "error", derr)
+		}
+	}
 	if err == nil {
 		if _, sweepErr := e.ResolveQuietIncidents(ctx, now); sweepErr != nil {
 			e.logger.WarnContext(ctx, "alerts: resolving quiet incidents failed", "error", sweepErr)

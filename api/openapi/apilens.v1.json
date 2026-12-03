@@ -2529,21 +2529,39 @@
               "null"
             ]
           },
+          "endpoint": {
+            "description": "The endpoint of a Detector's Alert; null for the whole app.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "environment": {
             "type": "string"
           }
         },
         "required": [
           "app_id",
-          "environment"
+          "environment",
+          "endpoint"
         ],
         "type": "object"
       },
       "AlertSource": {
         "additionalProperties": false,
         "properties": {
+          "detector": {
+            "description": "The Detector's key; null unless the source is a Detector.",
+            "enum": [
+              "error_burn"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
-            "description": "The rule or health check, or for an uptime monitor the app. Null once a rule is deleted.",
+            "description": "The rule or health check, or for an uptime monitor the app. Null once a rule is deleted, and for a Detector.",
             "format": "uuid",
             "type": [
               "string",
@@ -2551,11 +2569,12 @@
             ]
           },
           "kind": {
-            "description": "What raised the Alert: an alert rule, a health check, or an app environment's uptime monitor.",
+            "description": "What raised the Alert: an alert rule, a health check, an app environment's uptime monitor, or a Detector.",
             "enum": [
               "rule",
               "health_check",
-              "uptime"
+              "uptime",
+              "detector"
             ],
             "type": "string"
           },
@@ -2567,6 +2586,7 @@
         "required": [
           "kind",
           "id",
+          "detector",
           "name"
         ],
         "type": "object"
@@ -6442,6 +6462,70 @@
         ],
         "type": "object"
       },
+      "DetectorSetting": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DetectorSetting.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Detectors are on until a project turns them off.",
+            "type": "boolean"
+          },
+          "key": {
+            "enum": [
+              "error_burn"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "DetectorsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DetectorsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "detectors": {
+            "items": {
+              "$ref": "#/components/schemas/DetectorSetting"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "detectors"
+        ],
+        "type": "object"
+      },
       "EmailChangeInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -9354,6 +9438,14 @@
       "IncidentAlert": {
         "additionalProperties": false,
         "properties": {
+          "baseline": {
+            "description": "What the value is judged against: a Detector's target. Null for a rule.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "ended_at": {
             "format": "date-time",
             "type": [
@@ -9394,6 +9486,7 @@
           "scope",
           "state",
           "value",
+          "baseline",
           "started_at",
           "ended_at"
         ],
@@ -18438,6 +18531,27 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "UpdateDetectorInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/UpdateDetectorInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
         ],
         "type": "object"
       },
@@ -31627,6 +31741,201 @@
           }
         ],
         "summary": "Replace an alert rule",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/detectors": {
+      "get": {
+        "description": "The built-in Detectors with their on/off setting in the project. Open to a session that can view the project or to the project's read key.",
+        "operationId": "list-detectors",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "List the Detectors of a project",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/detectors/{detector}": {
+      "put": {
+        "description": "Sets whether a Detector is evaluated for the project. Needs a user session with manage_alerts on the project (project admins, organization owners and admins); 403 for other members.",
+        "operationId": "update-detector",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "detector",
+            "required": true,
+            "schema": {
+              "enum": [
+                "error_burn"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDetectorInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorSetting"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Turn a Detector on or off",
         "tags": [
           "Projects"
         ]
