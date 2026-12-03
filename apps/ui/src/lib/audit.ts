@@ -131,9 +131,9 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "alert_rule.created": { group: "alerts", sentence: did("created", "alert rule") },
   "alert_rule.updated": { group: "alerts", sentence: did("updated", "alert rule") },
   "alert_rule.deleted": { group: "alerts", sentence: did("deleted", "alert rule") },
-  "alert_channel.created": { group: "alerts", sentence: did("created", "alert channel") },
-  "alert_channel.updated": { group: "alerts", sentence: did("updated", "alert channel") },
-  "alert_channel.deleted": { group: "alerts", sentence: did("deleted", "alert channel") },
+  "alert_channel.created": { group: "alerts", sentence: did("created", "notification channel") },
+  "alert_channel.updated": { group: "alerts", sentence: did("updated", "notification channel") },
+  "alert_channel.deleted": { group: "alerts", sentence: did("deleted", "notification channel") },
   "health_check.created": { group: "alerts", sentence: did("created", "health check") },
   "health_check.deleted": { group: "alerts", sentence: did("deleted", "health check") },
 
