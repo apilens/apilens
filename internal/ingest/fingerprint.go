@@ -18,3 +18,16 @@ func stampFingerprints(rows []pipeline.LogRow) {
 		r.FingerprintVersion = fingerprint.Version
 	}
 }
+
+// stampResponseFingerprints sets the Fingerprint of every error response in
+// rows, from the response body as it is stored (after redaction).
+func stampResponseFingerprints(rows []pipeline.RequestRow) {
+	for i := range rows {
+		r := &rows[i]
+		if r.StatusCode < 400 {
+			continue
+		}
+		r.Fingerprint = fingerprint.Response(r.StatusCode, r.ResponsePayload)
+		r.FingerprintVersion = fingerprint.Version
+	}
+}

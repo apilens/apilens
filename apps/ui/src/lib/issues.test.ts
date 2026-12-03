@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { environmentsText, issueActions, issueHistory, issueHref, issuesHref, parseIssuesQuery } from "./issues";
+import { environmentsText, issueActions, issueHistory, issueHref, issuesHref, parseIssuesQuery, serverCausedActions, serverCausedLabel } from "./issues";
 
 describe("parseIssuesQuery", () => {
   it("defaults to the last 7 days, newest first", () => {
-    expect(parseIssuesQuery({})).toEqual({ range: "7d", env: "", status: "", sort: "last_seen" });
+    expect(parseIssuesQuery({})).toEqual({ range: "7d", env: "", status: "", source: "", sort: "last_seen" });
   });
 
   it("reads what the URL names and ignores what it does not know", () => {
@@ -11,9 +11,12 @@ describe("parseIssuesQuery", () => {
       range: "30d",
       env: "staging",
       status: "resolved",
+      source: "",
       sort: "occurrences",
     });
-    expect(parseIssuesQuery({ range: "2y", status: "open", sort: "x" })).toEqual({ range: "7d", env: "", status: "", sort: "last_seen" });
+    expect(parseIssuesQuery({ source: "response" }).source).toBe("response");
+    expect(parseIssuesQuery({ source: "logs" }).source).toBe("");
+    expect(parseIssuesQuery({ range: "2y", status: "open", sort: "x" })).toEqual({ range: "7d", env: "", status: "", source: "", sort: "last_seen" });
   });
 });
 
@@ -56,5 +59,34 @@ describe("issueHistory", () => {
   });
   it("has none for an unresolved Issue", () => {
     expect(issueHistory({ status: "unresolved" })).toBeNull();
+  });
+});
+
+describe("issuesHref source", () => {
+  it("keeps the source filter in the URL", () => {
+    expect(issuesHref("shop", parseIssuesQuery({}), { source: "response" })).toBe("/project/shop/errors?source=response");
+  });
+});
+
+describe("serverCausedActions", () => {
+  const issue = (server_caused?: "suggested" | "confirmed" | "rejected", status_code = 412, source: "exception" | "response" = "response") => ({ source, status_code, server_caused });
+  it("offers confirm and reject for a suggested 4xx response Issue", () => {
+    expect(serverCausedActions(issue("suggested"))).toEqual([{ label: "Confirm server-caused", to: "confirmed" }, { label: "Reject server-caused", to: "rejected" }]);
+  });
+  it("offers only the opposite choice once a person chose", () => {
+    expect(serverCausedActions(issue("confirmed"))).toEqual([{ label: "Reject server-caused", to: "rejected" }]);
+    expect(serverCausedActions(issue("rejected"))).toEqual([{ label: "Confirm server-caused", to: "confirmed" }]);
+  });
+  it("offers nothing for 5xx responses and exceptions", () => {
+    expect(serverCausedActions(issue(undefined, 500))).toEqual([]);
+    expect(serverCausedActions(issue(undefined, 0, "exception"))).toEqual([]);
+  });
+});
+
+describe("serverCausedLabel", () => {
+  it("names each state", () => {
+    expect(serverCausedLabel("suggested")).toBe("Server-caused (suggested)");
+    expect(serverCausedLabel("confirmed")).toBe("Server-caused");
+    expect(serverCausedLabel("rejected")).toBe("Client error");
   });
 });

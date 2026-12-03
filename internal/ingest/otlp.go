@@ -380,6 +380,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// Server spans' requests fill Traffic, Endpoints and Performance (see
 	// otlp_requests.go); like exception logs they are not counted as records.
 	if len(reqRows) > 0 {
+		stampResponseFingerprints(reqRows)
 		if err := e.sink.SubmitRequests(r.Context(), reqRows); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return

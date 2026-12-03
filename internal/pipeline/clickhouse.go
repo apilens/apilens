@@ -25,7 +25,8 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					r.ConsumerID, r.ConsumerName, r.ConsumerGroup, r.RequestPayload, r.ResponsePayload,
 					r.RequestHeaders, r.ResponseHeaders, r.BaseURL, r.TraceID, r.SpanID, r.Release, r.Commit,
 					boolUInt8(r.Sampled), nonNilMap(r.Attributes), validationErrorsJSON(r.ValidationErrors), r.InstanceID,
-					nonNil(f.Keys), nonNil(f.Values), nonNil(f.Pairs), nonNil(f.NumberKeys), nonNil(f.NumberValues))
+					nonNil(f.Keys), nonNil(f.Values), nonNil(f.Pairs), nonNil(f.NumberKeys), nonNil(f.NumberValues),
+					r.Fingerprint, r.FingerprintVersion)
 			})
 		},
 		Logs: func(ctx context.Context, rows []LogRow) error {
@@ -136,7 +137,7 @@ const (
 		status_code, response_time_ms, request_size, response_size, ip_address, user_agent, consumer_id,
 		consumer_name, consumer_group, request_payload, response_payload, request_headers, response_headers,
 		base_url, trace_id, span_id, release, commit, sampled, attributes, validation_errors, instance_id,
-		field_keys, field_values, field_pairs, number_keys, number_values)`
+		field_keys, field_values, field_pairs, number_keys, number_values, fingerprint, fingerprint_version)`
 	insertLogs = `INSERT INTO api_logs (project_id, app_id, environment, timestamp, level, message, logger_name,
 		endpoint_method, endpoint_path, status_code, consumer_id, consumer_name, consumer_group, trace_id, span_id,
 		payload, attributes, release, commit, fingerprint, fingerprint_version)`

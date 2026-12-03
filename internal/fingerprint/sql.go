@@ -81,3 +81,25 @@ func RowsSQL(cols []string, where string) string {
 // that were stored before Fingerprints existed.
 var StampSQL = "lower(substring(hex(SHA256(concat('v" + strconv.Itoa(Version) + "|', " + TypeSQL + ", '|', if(" + FrameSQL +
 	" != '', concat('frame:', " + FrameSQL + "), concat('message:', " + NormaliseSQL("message") + "))))), 1, 16))"
+
+// ResponseMessageSQL is ResponseMessage over the response_payload column of
+// api_requests.
+const ResponseMessageSQL = `if(isValidJSON(response_payload) AND JSONType(response_payload) = 'Object',
+	arrayFirst(m -> m != '', [JSONExtractString(response_payload, 'message'), JSONExtractString(response_payload, 'error', 'message'),
+		JSONExtractString(response_payload, 'error'), JSONExtractString(response_payload, 'detail'),
+		JSONExtractString(response_payload, 'title'), JSONExtractString(response_payload, 'errors', 1, 'message')]),
+	substringUTF8(extract(response_payload, '^ *([^\\r\\n]*)'), 1, 200))`
+
+// NormaliseMessageSQL is NormalizeMessage over a SQL expression. Each pattern
+// starts a line of its own, like NormaliseSQL's.
+func NormaliseMessageSQL(expr string) string {
+	expr = "replaceRegexpAll(" + expr + ",\n'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\\\.[A-Za-z]{2,}', '<email>')"
+	expr = "replaceRegexpAll(" + expr + ",\n'\"[^\"]*\"|\\'[^\\']*\\'', '<value>')"
+	return NormaliseSQL(expr)
+}
+
+// ResponseStampSQL is the stored Fingerprint of an api_requests row computed
+// from its own columns: the 16 hex digits Response computes. The backfill
+// writes it to error responses stored before Fingerprints were stamped.
+var ResponseStampSQL = "lower(substring(hex(SHA256(concat('v" + strconv.Itoa(Version) + "|response|', toString(status_code), '|', " +
+	NormaliseMessageSQL(ResponseMessageSQL) + "))), 1, 16))"

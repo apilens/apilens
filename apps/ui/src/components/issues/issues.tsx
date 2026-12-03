@@ -7,6 +7,8 @@ import {
   ISSUE_RANGES,
   ISSUE_RANGE_LABEL,
   ISSUE_SORTS,
+  ISSUE_SOURCES,
+  ISSUE_SOURCE_LABEL,
   ISSUE_STATUSES,
   ISSUE_STATUS_LABEL,
   type IssuesQuery,
@@ -14,6 +16,7 @@ import {
   issueHistory,
   issueHref,
   issuesHref,
+  serverCausedLabel,
 } from "@/lib/issues";
 import { formatCount } from "@/lib/first-data";
 import { ExternalLinks } from "../external-links";
@@ -28,9 +31,10 @@ const SORT_LABEL = { last_seen: "Last seen", occurrences: "Occurrences" } as con
 const STATUS_LABEL = ISSUE_STATUS_LABEL;
 
 /** Status badges: the Regression flag, and Resolved or Ignored. Unresolved Issues carry none unless they regressed. */
-function Badges({ issue }: { issue: Pick<IssueSummary, "status" | "regressed" | "regressed_at"> }) {
+function Badges({ issue }: { issue: Pick<IssueSummary, "status" | "regressed" | "regressed_at" | "server_caused"> }) {
   return (
     <>
+      {issue.server_caused ? <span className={`is-badge is-badge--server-${issue.server_caused}`}>{serverCausedLabel(issue.server_caused)}</span> : null}
       {issue.regressed ? (
         <span className="is-badge is-badge--regression" title={issue.regressed_at ? `Came back ${issue.regressed_at}` : undefined}>
           Regression
@@ -61,9 +65,10 @@ function Choices<T extends string>({ label, current, options, href }: { label: s
 export function IssuesView({ project, query: q, list, environments, now }: { project: string; query: IssuesQuery; list: IssueList | null; environments: readonly string[]; now: number }) {
   return (
     <div className="page is">
-      <PageHeader title="Errors" lead="Exceptions grouped into issues, one per app across environments." />
+      <PageHeader title="Errors" lead="Exceptions and error responses grouped into issues, one per app across environments." />
       <div className="is-filters">
         <Choices label="Status" current={q.status} href={(v) => issuesHref(project, q, { status: v })} options={[{ value: "", text: "All" }, ...ISSUE_STATUSES.map((s) => ({ value: s, text: STATUS_LABEL[s] }))]} />
+        <Choices label="Source" current={q.source} href={(v) => issuesHref(project, q, { source: v })} options={[{ value: "", text: "All sources" }, ...ISSUE_SOURCES.map((s) => ({ value: s, text: ISSUE_SOURCE_LABEL[s] }))]} />
         <Choices label="Environment" current={q.env} href={(v) => issuesHref(project, q, { env: v })} options={[{ value: "", text: "All environments" }, ...environments.map((e) => ({ value: e, text: e }))]} />
         <Choices label="Range" current={q.range} href={(v) => issuesHref(project, q, { range: v || q.range })} options={ISSUE_RANGES.map((r) => ({ value: r, text: ISSUE_RANGE_LABEL[r] }))} />
         <Choices label="Sort" current={q.sort} href={(v) => issuesHref(project, q, { sort: v || q.sort })} options={ISSUE_SORTS.map((s) => ({ value: s, text: SORT_LABEL[s] }))} />
@@ -71,7 +76,7 @@ export function IssuesView({ project, query: q, list, environments, now }: { pro
       {list === null ? (
         <ErrorState text={ISSUES_LOAD_FAILED} href={issuesHref(project, q)} />
       ) : list.issues.length === 0 ? (
-        <EmptyState>No exceptions in the last {ISSUE_RANGE_LABEL[q.range]}. Exceptions your app raises show up here, grouped into issues.</EmptyState>
+        <EmptyState>No issues in the last {ISSUE_RANGE_LABEL[q.range]}. Exceptions your app raises and server-side error responses show up here, grouped into issues.</EmptyState>
       ) : (
         <table className="is-table">
           <caption className="is-sr">Issues</caption>
@@ -108,6 +113,7 @@ function IssueRow({ project, q, issue, now }: { project: string; q: IssuesQuery;
         <span className="is-culprit">
           {issue.culprit} · {issue.app_name}
         </span>
+        {issue.example ? <span className="is-culprit">Example: {issue.example}</span> : null}
       </th>
       <td className="is-count">
         <Sparkline values={issue.series} />
@@ -155,6 +161,18 @@ export function IssueDetailView({ project, query: q, issue, now }: { project: st
         <IssueActions project={project} issue={issue} />
       </div>
       <dl className="is-facts">
+        {issue.source === "response" ? (
+          <div>
+            <dt>Status</dt>
+            <dd>{issue.status_code}</dd>
+          </div>
+        ) : null}
+        {issue.example ? (
+          <div>
+            <dt>Example message</dt>
+            <dd>{issue.example}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>Occurrences</dt>
           <dd>{formatCount(issue.occurrences)}</dd>
@@ -198,10 +216,12 @@ export function IssueDetailView({ project, query: q, issue, now }: { project: st
         </table>
       </section>
       <ExternalLinks project={project} target={{ kind: "issue", id: issue.id }} links={issue.links} />
-      <section aria-label="Sample events">
-        <h2>Sample events</h2>
-        {issue.samples.length === 0 ? <EmptyState>No events in this range.</EmptyState> : issue.samples.map((s) => <Sample key={`${s.timestamp}-${s.trace_id}-${s.message}`} sample={s} now={now} />)}
-      </section>
+      {issue.source === "response" ? null : (
+        <section aria-label="Sample events">
+          <h2>Sample events</h2>
+          {issue.samples.length === 0 ? <EmptyState>No events in this range.</EmptyState> : issue.samples.map((s) => <Sample key={`${s.timestamp}-${s.trace_id}-${s.message}`} sample={s} now={now} />)}
+        </section>
+      )}
     </div>
   );
 }

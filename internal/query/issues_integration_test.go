@@ -227,3 +227,106 @@ func TestIssues(t *testing.T) {
 		t.Errorf("another project's issue: status %d, want 404", code)
 	}
 }
+
+// TestResponseIssues: error responses are Issues next to exceptions; the list
+// carries their status, server-caused state and example and filters by source.
+func TestResponseIssues(t *testing.T) {
+	ctx := context.Background()
+	logger := testutil.Logger(t)
+	pool := testutil.MigratedPostgres(t)
+	chCfg := testutil.ClickHouse(t)
+	if err := migrations.UpClickHouse(ctx, chCfg, logger); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := ch.Connect(ctx, chCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	mine, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Minute)
+	resp := func(status uint16, body string, ago time.Duration) pipeline.RequestRow {
+		return pipeline.RequestRow{
+			ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: now.Add(-ago), Method: "POST", Path: "/uploads",
+			RawPath: "/uploads", StatusCode: status, ResponsePayload: body, Sampled: true,
+			Fingerprint: fingerprint.Response(status, body), FingerprintVersion: fingerprint.Version,
+		}
+	}
+	if err := pipeline.ClickHouseInserters(conn).Requests(ctx, []pipeline.RequestRow{
+		resp(412, `{"message":"Insufficient disk space"}`, 20*time.Minute),
+		resp(412, `{"message":"Insufficient disk space"}`, 10*time.Minute),
+		resp(500, `{"message":"User 7 not found"}`, 15*time.Minute),
+		resp(401, `{"message":"invalid token"}`, 15*time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pipeline.ClickHouseInserters(conn).Logs(ctx, []pipeline.LogRow{{
+		ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: now.Add(-5 * time.Minute), Level: "ERROR",
+		Message: "ValueError: bad qty", LoggerName: "apilens.exception", EndpointMethod: "GET", EndpointPath: "/orders", StatusCode: 500,
+		Fingerprint: fingerprint.OfLog("ValueError: bad qty", "", ""), FingerprintVersion: fingerprint.Version,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := issues.New(pool, conn, logger, issues.Options{Settle: time.Minute}).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := server.New(config.ServerConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
+	q := db.New(pool)
+	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
+	srv.API().UseMiddleware(query.AuthMiddleware(srv.API(), verifier, nil))
+	query.Register(srv.API(), query.NewService(conn, q).WithIssues(pool), nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	list := func(query string) []struct {
+		Source       string `json:"source"`
+		Title        string `json:"title"`
+		StatusCode   *int   `json:"status_code"`
+		ServerCaused string `json:"server_caused"`
+		Example      string `json:"example"`
+		Occurrences  uint64 `json:"occurrences"`
+	} {
+		t.Helper()
+		r, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/issues?range=24h"+query, nil)
+		r.Header.Set("Authorization", "Bearer "+mine.ReadKey)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		var out struct {
+			Issues []struct {
+				Source       string `json:"source"`
+				Title        string `json:"title"`
+				StatusCode   *int   `json:"status_code"`
+				ServerCaused string `json:"server_caused"`
+				Example      string `json:"example"`
+				Occurrences  uint64 `json:"occurrences"`
+			} `json:"issues"`
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("list %q: status %d", query, res.StatusCode)
+		}
+		if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Issues
+	}
+	if got := list(""); len(got) != 3 {
+		t.Fatalf("all sources = %+v, want the exception, the 500 and the 412 (not the 401)", got)
+	}
+	if got := list("&source=exception"); len(got) != 1 || got[0].Title != "ValueError: bad qty" {
+		t.Errorf("exceptions = %+v", got)
+	}
+	got := list("&source=response&sort=occurrences")
+	if len(got) != 2 || got[0].Title != "412 Insufficient disk space" || got[0].Occurrences != 2 ||
+		got[0].ServerCaused != "suggested" || got[0].Example != "Insufficient disk space" || got[0].StatusCode == nil || *got[0].StatusCode != 412 {
+		t.Fatalf("responses = %+v", got)
+	}
+	if got[1].Title != "500 User <n> not found" || got[1].ServerCaused != "" || got[1].Example != "User 7 not found" {
+		t.Errorf("500 issue = %+v", got[1])
+	}
+}
