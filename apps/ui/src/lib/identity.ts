@@ -1760,7 +1760,7 @@ export interface IncidentAlert {
   ended_at: string | null;
 }
 
-export type TimelineKind = "opened" | "alert_joined" | "alert_resolved" | "resolved";
+export type TimelineKind = "opened" | "alert_joined" | "alert_resolved" | "resolved" | "acknowledged" | "reopened" | "assigned" | "commented" | "title_edited";
 
 export interface TimelineEntry {
   id: number;
@@ -1772,6 +1772,8 @@ export interface TimelineEntry {
 
 /** `GET /projects/{slug}/incidents/{ref}`: the Incident with its Alerts and Timeline, oldest first. */
 export interface IncidentDetail extends IncidentSummary {
+  /** The one project member the Incident is assigned to. */
+  assignee: { user_id: string; name: string } | null;
   alerts: IncidentAlert[] | null;
   timeline: TimelineEntry[] | null;
 }
@@ -3589,6 +3591,16 @@ export function createClient(config: ClientConfig) {
       request<{ open: number }>("GET", `/projects/${seg(projectSlug)}/incidents/open-count`, o),
     getIncident: (projectSlug: string, ref: number, o: Authed) =>
       request<IncidentDetail>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}`, o),
+    respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
+    assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/assignee`, { ...o, body: { user_id: userId } }),
+    commentOnIncident: (projectSlug: string, ref: number, body: string, o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/comments`, { ...o, body: { body } }),
+    editIncidentTitle: (projectSlug: string, ref: number, title: string, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/title`, { ...o, body: { title } }),
+    incidentAssignees: (projectSlug: string, o: Authed) =>
+      request<{ members: { user_id: string; name: string }[] | null }>("GET", `/projects/${seg(projectSlug)}/incidents/assignees`, o),
     aiPresence: (projectSlug: string, o: Authed) => request<AiPresence>("GET", "/ai/presence", { ...o, query: { project: projectSlug } }),
     aiCalls: (
       projectSlug: string,

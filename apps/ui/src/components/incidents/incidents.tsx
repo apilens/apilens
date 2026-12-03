@@ -7,6 +7,7 @@ import { formatExact } from "@/lib/passkey-settings";
 import { PageHeader } from "../page-header";
 import { EmptyState, ErrorState } from "../states";
 import "../traffic/traffic.css";
+import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
 /** The state as a small tag: Open, Acknowledged or Resolved. */
@@ -80,15 +81,33 @@ export function IncidentsView({ project, incidents, now, tz }: { project: string
  * `/project/<project>/incidents/<ref>`: one Incident with its header, the Alerts that joined it
  * (each linking to its rule while the rule exists) and its Timeline, oldest first.
  */
-export function IncidentView({ project, incident, now, tz }: { project: string; incident: IncidentDetail; now: number; tz: string }) {
+export function IncidentView({
+  project,
+  incident,
+  assignees = null,
+  now,
+  tz,
+}: {
+  project: string;
+  incident: IncidentDetail;
+  /** The project's members for the assignee picker; null when the viewer cannot respond or they could not be loaded. */
+  assignees?: { user_id: string; name: string }[] | null;
+  now: number;
+  tz: string;
+}) {
   const lasted = formatSpan(incidentDuration(incident, now));
   return (
     <div className="page inc">
       <PageHeader title={incident.title} lead={incident.reference} badge={<StateTag state={incident.state} />} />
+      <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} assignee={incident.assignee} assignees={assignees} />
       <dl className="inc-meta">
         <div>
           <dt>Severity</dt>
           <dd>{capitalised(incident.severity)}</dd>
+        </div>
+        <div>
+          <dt>Assignee</dt>
+          <dd>{incident.assignee?.name ?? "Unassigned"}</dd>
         </div>
         <div>
           <dt>Environment</dt>

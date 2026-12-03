@@ -232,6 +232,9 @@
 //                                                  alert writes answer 403 without alerts.manage
 //   GET  /api/v1/projects/{slug}/incidents/open-count   {open}
 //   GET  /api/v1/projects/{slug}/incidents/{ref}   the Incident with its Alerts and Timeline; 404 for another number
+//   POST .../incidents/{ref}/(acknowledge|resolve|reopen|comments), PUT .../(assignee|title)   respond actions (ticket 09):
+//                                                  403 without incidents.respond, 409 for a state that does not allow it
+//   GET  .../incidents/assignees                   {members} the assignee picker lists
 //   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value}, resolve?: rule, reset?}
 //                                                  test hook: the evaluator's part: add a rule, open an event
 //                                                  (and its Incident) for the rule named `rule` (notified only
@@ -4601,7 +4604,23 @@ async function orgSSO(req: IncomingMessage, res: ServerResponse, slug: string, t
 /** Shop's alert rules, channels and events (#610), as the alerts API (#609) keeps them. */
 type FakeRule = Record<string, unknown> & { id: string; name: string; app_id: string; metric: string; condition: string; threshold: number; enabled: boolean };
 type FakeChannel = { id: string; type: string; name: string; config: Record<string, unknown>; created_by: null; created_at: string; updated_at: string };
-type FakeEvent = { id: string; ref: number; rule_id: string; state: "triggered" | "resolved"; value: number; started_at: string; ended_at: string | null; notified_at: string | null };
+type FakeEvent = {
+  id: string;
+  ref: number;
+  rule_id: string;
+  state: "triggered" | "resolved";
+  value: number;
+  started_at: string;
+  ended_at: string | null;
+  notified_at: string | null;
+  /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
+  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; title?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
+};
+/** The project's members the assignee picker lists. */
+const INCIDENT_MEMBERS = [
+  { user_id: "00000000-0000-4000-8000-0000000000a1", name: "Ada Admin" },
+  { user_id: "00000000-0000-4000-8000-0000000000b2", name: "Grace Hopper" },
+];
 let alertRules: FakeRule[] = [];
 let alertChannels: FakeChannel[] = [];
 let alertEvents: FakeEvent[] = [];
@@ -4635,17 +4654,18 @@ function incidentOut(e: FakeEvent) {
   const r = alertRules.find((x) => x.id === e.rule_id);
   const app = shopApps.find((a) => a.id === r?.app_id);
   const env = String(r?.environment ?? "");
+  const state = e.response?.state ?? (e.state === "triggered" ? "open" : "resolved");
   return {
     id: e.id,
     ref: e.ref,
     reference: `INC-${e.ref}`,
-    title: `${r?.name ?? ""} on ${app?.name ?? ""} · ${env}`,
-    state: e.state === "triggered" ? "open" : "resolved",
+    title: e.response?.title ?? `${r?.name ?? ""} on ${app?.name ?? ""} · ${env}`,
+    state,
     severity: "medium",
     environment: env,
     apps: app ? [{ id: app.id, name: app.name }] : [],
     started_at: e.started_at,
-    resolved_at: e.ended_at,
+    resolved_at: state === "resolved" ? (e.response?.resolved_at ?? e.ended_at) : null,
   };
 }
 
@@ -4662,6 +4682,7 @@ function incidentDetailOut(e: FakeEvent) {
   const rule = { kind: "rule", label: source.name };
   return {
     ...incidentOut(e),
+    assignee: e.response?.assignee ?? null,
     alerts: [
       { id: e.id, source, scope: { app_id: r?.app_id ?? null, environment: String(r?.environment ?? "") }, state: e.state, value: e.value, started_at: e.started_at, ended_at: e.ended_at },
     ],
@@ -4669,6 +4690,7 @@ function incidentDetailOut(e: FakeEvent) {
       entry(1, e.started_at, "opened", rule),
       entry(2, e.started_at, "alert_joined", rule, { alert_id: e.id, source }),
       ...(e.ended_at ? [entry(3, e.ended_at, "alert_resolved", rule, { alert_id: e.id, source }), entry(4, e.ended_at, "resolved", { kind: "system", label: "" })] : []),
+      ...(e.response?.entries ?? []),
     ],
   };
 }
@@ -4716,6 +4738,44 @@ function checkRule(b: Record<string, unknown>, create: boolean): { ok: true; rul
   };
 }
 
+/** One respond action on an Incident (ticket 09), as the API applies it; "conflict" or "invalid" when it refuses. */
+function respondToFakeIncident(e: FakeEvent, action: string, user: string, body: Record<string, unknown>): "ok" | "conflict" | "invalid" {
+  const response = (e.response ??= { entries: [] });
+  const state = incidentOut(e).state;
+  const at = new Date().toISOString();
+  const add = (kind: string, payload: Record<string, unknown> = {}) =>
+    response.entries.push({ id: e.ref * 10 + 10 + response.entries.length, at, kind, actor: { kind: "user", user_id: user, label: "Fake User" }, payload });
+  if (action === "acknowledge") {
+    if (state !== "open") return "conflict";
+    response.state = "acknowledged";
+    add("acknowledged");
+  } else if (action === "resolve") {
+    if (state === "resolved") return "conflict";
+    response.state = "resolved";
+    response.resolved_at = at;
+    add("resolved", { firing_alerts: e.state === "triggered" ? [{ alert_id: e.id, name: alertRules.find((r) => r.id === e.rule_id)?.name ?? "" }] : [] });
+  } else if (action === "reopen") {
+    if (state !== "resolved") return "conflict";
+    response.state = "open";
+    add("reopened");
+  } else if (action === "assignee") {
+    const member = body.user_id === null ? null : INCIDENT_MEMBERS.find((m) => m.user_id === body.user_id);
+    if (member === undefined) return "invalid";
+    response.assignee = member;
+    add("assigned", { assignee: member ? { user_id: member.user_id, label: member.name } : null });
+  } else if (action === "comments") {
+    const text = String(body.body ?? "").trim();
+    if (!text) return "invalid";
+    add("commented", { body: text });
+  } else {
+    const title = String(body.title ?? "").trim();
+    if (!title) return "invalid";
+    response.title = title;
+    add("title_edited", { title });
+  }
+  return "ok";
+}
+
 /** The alerts API (#609) for shop, plus the `/__fake/alerts` hook. True when it answered. */
 async function alerts(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<boolean> {
   if (req.method === "POST" && path === "/__fake/alerts") {
@@ -4752,12 +4812,12 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     return send(res, 204), true;
   }
 
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|(\d+)))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
   const slug = decodeURIComponent(m[1]);
-  const [, , rawWhat, incidentRefPath, kind, id, test] = m;
+  const [, , rawWhat, incidentRefPath, incidentAction, kind, id, test] = m;
   const what = rawWhat.startsWith("incidents") ? (incidentRefPath ? "incidents/ref" : rawWhat) : rawWhat;
   if (slug !== PROJECT) {
     // A project made in onboarding has no alerts yet.
@@ -4769,6 +4829,19 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
   }
   if (queryDown.has(slug) && req.method === "GET") return problem(res, 503, "unavailable"), true;
 
+  if (what === "incidents/assignees") {
+    if (req.method !== "GET") return problem(res, 405, "method_not_allowed"), true;
+    if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
+    return send(res, 200, { members: INCIDENT_MEMBERS }), true;
+  }
+  if (incidentAction) {
+    if (req.method !== (incidentAction === "assignee" || incidentAction === "title" ? "PUT" : "POST")) return problem(res, 405, "method_not_allowed"), true;
+    if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
+    const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
+    if (!found) return problem(res, 404, "not_found"), true;
+    const out = respondToFakeIncident(found, incidentAction, user, await readBody(req));
+    return out === "conflict" || out === "invalid" ? problem(res, out === "conflict" ? 409 : 422, out === "conflict" ? "conflict" : "invalid_request") : send(res, 200, incidentDetailOut(found)), true;
+  }
   if (what === "incidents" || what === "incidents/open-count" || incidentRefPath) {
     if (req.method !== "GET") return problem(res, 405, "method_not_allowed"), true;
     // Every Alert opened its own Incident, as the engine does (ticket 03): ref = the Alert's number.
