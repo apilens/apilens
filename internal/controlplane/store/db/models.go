@@ -297,6 +297,9 @@ type Incident struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	AssigneeID         *uuid.UUID
+	ClearSince         *time.Time
+	ReopenCount        int32
+	RecurrenceOf       *uuid.UUID
 }
 
 type IncidentRef struct {
@@ -354,6 +357,9 @@ type Issue struct {
 	IgnoredAt          *time.Time
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	ResolvedBy         *uuid.UUID
+	ResolvedBySystem   bool
+	IgnoredBy          *uuid.UUID
 }
 
 type IssueEnvironmentCount struct {

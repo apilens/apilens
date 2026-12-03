@@ -173,6 +173,25 @@ func testIncidentsAPI(t *testing.T, ctx context.Context,
 	if want := []string{"opened", "alert_joined"}; !slices.Equal(open.timelineKinds(), want) {
 		t.Fatalf("INC-4 timeline = %v, want %v", open.timelineKinds(), want)
 	}
+	// A Recurrence links both ways.
+	if _, err := pool.Exec(ctx, `UPDATE incidents SET recurrence_of = (SELECT id FROM incidents WHERE project_id = $1 AND ref = 3) WHERE project_id = $1 AND ref = 4`, seed.ProjectID); err != nil {
+		t.Fatal(err)
+	}
+	var recurred, origin struct {
+		ReopenCount  int `json:"reopen_count"`
+		RecurrenceOf *struct {
+			Reference string `json:"reference"`
+		} `json:"recurrence_of"`
+		Recurrences []struct {
+			Reference string `json:"reference"`
+		} `json:"recurrences"`
+	}
+	expect(http.StatusOK, do(http.MethodGet, base+"/incidents/4", member, nil, &recurred), "incident 4 as a recurrence")
+	expect(http.StatusOK, do(http.MethodGet, base+"/incidents/3", member, nil, &origin), "incident 3 as the origin")
+	if recurred.RecurrenceOf == nil || recurred.RecurrenceOf.Reference != "INC-3" || len(recurred.Recurrences) != 0 ||
+		origin.RecurrenceOf != nil || len(origin.Recurrences) != 1 || origin.Recurrences[0].Reference != "INC-4" {
+		t.Fatalf("recurrence links: INC-4 = %+v, INC-3 = %+v", recurred, origin)
+	}
 	// A rule's own Incidents: the ones its Alerts joined.
 	rule := *open.Alerts[0].Source.ID
 	check("rule", list(member, url.Values{"rule": {rule}}), 4, 3, 2, 1)
@@ -209,6 +228,13 @@ func testIncidentsAPI(t *testing.T, ctx context.Context,
 		t.Helper()
 		var after apiIncident
 		expect(http.StatusOK, do(http.MethodGet, base+"/incidents/4", member, nil, &after), "incident 4 after the rule is deleted")
+		if after.State != "open" {
+			t.Fatalf("INC-4 right after rule delete = %+v, want it open until it has been clear for 10 minutes", after)
+		}
+		if _, err := incidents.ResolveQuiet(ctx, q, time.Now().UTC().Add(incidents.AutoResolveAfter+time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		expect(http.StatusOK, do(http.MethodGet, base+"/incidents/4", member, nil, &after), "incident 4 once clear for 10 minutes")
 		if after.State != "resolved" || after.ResolvedAt == nil {
 			t.Fatalf("INC-4 after rule delete = %+v", after)
 		}
@@ -253,9 +279,9 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	path := base + "/incidents/" + strconv.Itoa(int(inc.Ref))
 
 	type respondEntry struct {
-		ID      int64          `json:"id"`
-		Kind    string         `json:"kind"`
-		Actor   struct {
+		ID    int64  `json:"id"`
+		Kind  string `json:"kind"`
+		Actor struct {
 			Kind   string  `json:"kind"`
 			UserID *string `json:"user_id"`
 			Label  string  `json:"label"`

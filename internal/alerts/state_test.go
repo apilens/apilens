@@ -127,12 +127,13 @@ func TestRuleDelays(t *testing.T) {
 // fakeTx is an in-memory TxStore. It does not roll back; the integration
 // test covers transactions.
 type fakeTx struct {
-	state     *db.AlertRuleState
-	events    []db.AlertEvent
-	gone      bool
-	failAt    string
-	incidents []db.Incident
-	timeline  []string
+	state      *db.AlertRuleState
+	events     []db.AlertEvent
+	gone       bool
+	failAt     string
+	incidents  []db.Incident
+	timeline   []string
+	clearSince *time.Time
 }
 
 func (f *fakeTx) GetRuleIncidentScope(context.Context, uuid.UUID) (db.GetRuleIncidentScopeRow, error) {
@@ -157,6 +158,33 @@ func (f *fakeTx) ResolveIncident(_ context.Context, a db.ResolveIncidentParams) 
 		}
 	}
 	return db.Incident{}, pgx.ErrNoRows
+}
+
+func (f *fakeTx) LockIncidentGrouping(context.Context, string) error { return nil }
+
+func (f *fakeTx) FindJoinableIncident(context.Context, db.FindJoinableIncidentParams) (db.Incident, error) {
+	return db.Incident{}, pgx.ErrNoRows
+}
+
+func (f *fakeTx) FindReopenableIncident(context.Context, db.FindReopenableIncidentParams) (db.Incident, error) {
+	return db.Incident{}, pgx.ErrNoRows
+}
+
+func (f *fakeTx) FindRecurrenceOrigin(context.Context, db.FindRecurrenceOriginParams) (db.Incident, error) {
+	return db.Incident{}, pgx.ErrNoRows
+}
+
+func (f *fakeTx) JoinIncident(context.Context, db.JoinIncidentParams) (db.Incident, error) {
+	return db.Incident{}, errors.New("unexpected join")
+}
+
+func (f *fakeTx) ReopenIncidentForAlert(context.Context, db.ReopenIncidentForAlertParams) (db.Incident, error) {
+	return db.Incident{}, errors.New("unexpected reopen")
+}
+
+func (f *fakeTx) SetIncidentClearSince(_ context.Context, a db.SetIncidentClearSinceParams) error {
+	f.clearSince = &a.ClearSince
+	return nil
 }
 
 func (f *fakeTx) AddIncidentTimelineEntry(_ context.Context, a db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error) {
@@ -233,8 +261,8 @@ func (f *fakeTx) ResolveAlertEvent(_ context.Context, a db.ResolveAlertEventPara
 	return db.AlertEvent{}, pgx.ErrNoRows
 }
 
-// A rule's event opens an Incident when it triggers and resolves it when
-// the event resolves, however many evaluations hold in between.
+// A rule's event opens an Incident when it triggers; when the event
+// resolves the Incident only becomes clear, and resolves after 10 minutes.
 func TestRecordEvaluationOpensAndResolvesIncident(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
@@ -261,10 +289,10 @@ func TestRecordEvaluationOpensAndResolvesIncident(t *testing.T) {
 		t.Errorf("alert not joined to its incident: %+v", f.events[0])
 	}
 	eval(0, 4)
-	if f.incidents[0].State != "resolved" {
-		t.Fatalf("incident after recovery = %+v", f.incidents[0])
+	if f.incidents[0].State != "open" || f.clearSince == nil || !f.clearSince.Equal(t0.Add(4*time.Minute)) {
+		t.Fatalf("incident after recovery = %+v, clear since %v, want open and clear since minute 4", f.incidents[0], f.clearSince)
 	}
-	if want := []string{"opened", "alert_joined", "alert_resolved", "resolved"}; !slices.Equal(f.timeline, want) {
+	if want := []string{"opened", "alert_joined", "alert_resolved"}; !slices.Equal(f.timeline, want) {
 		t.Errorf("timeline = %v, want %v", f.timeline, want)
 	}
 }

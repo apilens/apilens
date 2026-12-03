@@ -27,6 +27,7 @@ import (
 //
 //	minute 1-4  requests arrive: pending at 1, triggered at 3
 //	minute 5-7  none arrive:     resolving at 5, resolved at 7
+//	minute 8-15 none arrive:     the Incident resolves at 15, 10 minutes after the clear at 5
 func TestRuleOpensAndResolvesIncident(t *testing.T) {
 	ctx := context.Background()
 	logger := testutil.Logger(t)
@@ -83,9 +84,12 @@ func TestRuleOpensAndResolvesIncident(t *testing.T) {
 		return rows
 	}
 
-	for m := 1; m <= 7; m++ {
+	for m := 1; m <= 15; m++ {
 		if _, _, err := ev.EvaluateAndRecord(ctx, rule, minute(m)); err != nil {
 			t.Fatalf("minute %d: %v", m, err)
+		}
+		if _, err := ev.ResolveQuietIncidents(ctx, minute(m)); err != nil {
+			t.Fatalf("minute %d sweep: %v", m, err)
 		}
 		incs := list()
 		switch {
@@ -93,7 +97,7 @@ func TestRuleOpensAndResolvesIncident(t *testing.T) {
 			if len(incs) != 0 {
 				t.Fatalf("minute %d: %d incidents before the notify delay passed", m, len(incs))
 			}
-		case m < 7:
+		case m < 15:
 			if len(incs) != 1 || incs[0].State != incidents.StateOpen {
 				t.Fatalf("minute %d: incidents = %+v, want one open", m, incs)
 			}
@@ -114,9 +118,10 @@ func TestRuleOpensAndResolvesIncident(t *testing.T) {
 	if inc.Severity != "medium" || inc.Environment != "production" || len(inc.AppIds) != 1 || inc.AppIds[0] != seed.AppID {
 		t.Errorf("incident = %+v", inc)
 	}
-	// The breach began at minute 1; the clear at minute 5.
-	if !inc.StartedAt.Equal(minute(1)) || inc.ResolvedAt == nil || !inc.ResolvedAt.Equal(minute(5)) {
-		t.Errorf("started %v resolved %v, want %v and %v", inc.StartedAt, inc.ResolvedAt, minute(1), minute(5))
+	// The breach began at minute 1; the Incident resolved at minute 15, 10
+	// minutes after the clear at 5.
+	if !inc.StartedAt.Equal(minute(1)) || inc.ResolvedAt == nil || !inc.ResolvedAt.Equal(minute(15)) {
+		t.Errorf("started %v resolved %v, want %v and %v", inc.StartedAt, inc.ResolvedAt, minute(1), minute(15))
 	}
 
 	tl, err := q.ListIncidentTimeline(ctx, inc.ID)

@@ -123,7 +123,7 @@ func TestIncidentNotificationsFollowTheEngine(t *testing.T) {
 	}
 	burst("production", 0)
 	burst("staging", 0)
-	burst("staging", 10)
+	burst("staging", 50)
 	if err := pipeline.ClickHouseInserters(conn).Requests(ctx, requests); err != nil {
 		t.Fatal(err)
 	}
@@ -181,6 +181,9 @@ func TestIncidentNotificationsFollowTheEngine(t *testing.T) {
 			if _, _, err := evaluator.EvaluateAndRecord(ctx, rule, minute(m)); err != nil {
 				t.Fatalf("%s minute %d: %v", rule.Environment, m, err)
 			}
+			if _, err := evaluator.ResolveQuietIncidents(ctx, minute(m)); err != nil {
+				t.Fatalf("%s minute %d sweep: %v", rule.Environment, m, err)
+			}
 			work()
 		}
 	}
@@ -216,7 +219,7 @@ func TestIncidentNotificationsFollowTheEngine(t *testing.T) {
 
 	// One breach of a production rule: exactly one "opened" per channel
 	// once it triggers (minute 3), exactly one "resolved" once it recovers
-	// (minute 7). A flaky receiver fails the first attempt and is retried.
+	// (minute 15, ten minutes after the Alert cleared at 5). A flaky receiver fails the first attempt and is retried.
 	receiverB.status = http.StatusInternalServerError
 	step(production, 1, 2)
 	if got := len(receiverA.requests()) + len(receiverB.requests()); got != 0 {
@@ -236,7 +239,7 @@ func TestIncidentNotificationsFollowTheEngine(t *testing.T) {
 	if got := types(receiverB); len(got) != 2 || got[0] != "incident.opened" || got[1] != "incident.opened" {
 		t.Errorf("receiver B after the breach: %v, want a failed and a retried incident.opened", got)
 	}
-	step(production, 5, 7)
+	step(production, 5, 15)
 	if got := types(receiverA); strings.Join(got, ",") != "incident.opened,incident.resolved" {
 		t.Errorf("receiver A: %v", got)
 	}
@@ -256,7 +259,7 @@ func TestIncidentNotificationsFollowTheEngine(t *testing.T) {
 	// Staging with its switch off: recorded, one "not notified" entry per
 	// transition, nothing sent. The first rule's receivers keep their counts.
 	sentBefore := len(receiverA.requests()) + len(receiverB.requests())
-	step(staging, 1, 7)
+	step(staging, 1, 17)
 	if got := len(receiverA.requests()) + len(receiverB.requests()); got != sentBefore {
 		t.Errorf("staging with the switch off delivered %d notifications", got-sentBefore)
 	}
@@ -277,7 +280,7 @@ func TestIncidentNotificationsFollowTheEngine(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE environments SET incident_notifications = true WHERE project_id = $1 AND name = 'staging'`, seed.ProjectID); err != nil {
 		t.Fatal(err)
 	}
-	step(staging, 8, 17)
+	step(staging, 18, 66)
 	if got := types(receiverA); strings.Join(got, ",") != "incident.opened,incident.resolved,incident.opened,incident.resolved" {
 		t.Errorf("receiver A after the switch went on: %v", got)
 	}

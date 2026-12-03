@@ -86,8 +86,16 @@ func TestRespond(t *testing.T) {
 		if _, err := pool.Exec(ctx, `UPDATE alert_events SET state = 'resolved', ended_at = $2 WHERE id = $1`, alert, ended); err != nil {
 			t.Fatal(err)
 		}
-		_, err := incidents.AlertResolved(ctx, q, db.AlertEvent{ID: alert, IncidentID: &inc.ID, EndedAt: &ended, SourceName: "Checkout 5xx"}, incidents.ActorRule)
+		err := incidents.AlertResolved(ctx, q, db.AlertEvent{ID: alert, IncidentID: &inc.ID, EndedAt: &ended, SourceName: "Checkout 5xx"}, incidents.ActorRule)
 		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// resolveQuiet runs the sweep that resolves Incidents clear for long enough.
+	resolveQuiet := func(t *testing.T) {
+		t.Helper()
+		if _, err := incidents.ResolveQuiet(ctx, q, time.Now().UTC().Add(incidents.AutoResolveAfter+time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -113,8 +121,12 @@ func TestRespond(t *testing.T) {
 			t.Fatal(err)
 		}
 		resolveAlert(t, inc, alert)
+		if got := get(t, inc.ID); got.State != "acknowledged" {
+			t.Fatalf("right after the Alert resolved: %+v, want it still acknowledged", got)
+		}
+		resolveQuiet(t)
 		if got := get(t, inc.ID); got.State != "resolved" || got.ResolvedAt == nil {
-			t.Fatalf("after the Alert resolved: %+v", got)
+			t.Fatalf("after the quiet period: %+v", got)
 		}
 		if want := []string{"opened", "alert_joined", "acknowledged", "alert_resolved", "resolved"}; !slices.Equal(kinds(timeline(t, inc.ID)), want) {
 			t.Fatalf("timeline = %v, want %v", kinds(timeline(t, inc.ID)), want)
@@ -124,6 +136,7 @@ func TestRespond(t *testing.T) {
 	t.Run("resolve and reopen by hand", func(t *testing.T) {
 		inc, alert := openIncident(t)
 		resolveAlert(t, inc, alert)
+		resolveQuiet(t)
 		if _, err := incidents.Resolve(ctx, q, inc.ID, ada); !errors.Is(err, incidents.ErrState) {
 			t.Fatalf("Resolve of a resolved Incident error = %v, want ErrState", err)
 		}

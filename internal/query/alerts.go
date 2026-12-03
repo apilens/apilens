@@ -504,7 +504,7 @@ func (s *Service) deleteAlertRule(ctx context.Context, in *alertIDInput) (*struc
 			if err != nil {
 				return nil, internalError("resolve alert", err)
 			}
-			if _, err := incidents.AlertResolved(ctx, q, ended, incidents.ActorSystem); err != nil {
+			if err := incidents.AlertResolved(ctx, q, ended, incidents.ActorSystem); err != nil {
 				return nil, internalError("resolve incident", err)
 			}
 		}

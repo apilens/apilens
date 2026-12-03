@@ -141,6 +141,17 @@ type Querier interface {
 	// Records why a run stopped; the next run resumes at the same step.
 	FailProjectPurge(ctx context.Context, arg FailProjectPurgeParams) error
 	FailRequestExport(ctx context.Context, arg FailRequestExportParams) (int64, error)
+	// The unresolved Incident of this project, environment and app that an Alert
+	// joins: it started or had an Alert trigger since @since, or has the same
+	// cause. The same cause first, then the latest. Returns pgx.ErrNoRows when
+	// there is none.
+	FindJoinableIncident(ctx context.Context, arg FindJoinableIncidentParams) (Incident, error)
+	// The latest resolved Incident with this cause: what a new Incident is a
+	// Recurrence of. Returns pgx.ErrNoRows when there is none.
+	FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOriginParams) (Incident, error)
+	// The latest Incident with this cause that resolved at or after @since.
+	// Returns pgx.ErrNoRows when there is none.
+	FindReopenableIncident(ctx context.Context, arg FindReopenableIncidentParams) (Incident, error)
 	FinishProjectPurge(ctx context.Context, projectID uuid.UUID) error
 	// Resolves an ingest key to its project. Revoked and expired keys never
 	// match; a key of a deleted project matches with project_deleted set, and
@@ -188,6 +199,8 @@ type Querier interface {
 	// incident notification switch is on. An environment the project does not
 	// list counts as production.
 	GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UUID) (bool, error)
+	// An Incident's id and number: what a link to it needs.
+	GetIncidentLink(ctx context.Context, id uuid.UUID) (GetIncidentLinkRow, error)
 	// What a notification about an Incident says: the Incident, its project's
 	// slug, and the channels it goes to: the notification channels of the rules
 	// of its Alerts, which still exist. Returns pgx.ErrNoRows when the Incident
@@ -280,6 +293,8 @@ type Querier interface {
 	// internal/controlplane/outbox.Emit, in the same transaction as the change
 	// the row describes. The relay (#291) reads rows in id order.
 	InsertOutbox(ctx context.Context, arg InsertOutboxParams) (int64, error)
+	// An Alert joins the Incident: it fires, so the Incident is no longer clear.
+	JoinIncident(ctx context.Context, arg JoinIncidentParams) (Incident, error)
 	// A project's incidents feed, newest first, with the rule each belongs to.
 	// Pass the last row's started_at and id as the cursor to page; NULLs start
 	// from the newest. rule_id and state narrow the feed when set.
@@ -318,6 +333,8 @@ type Querier interface {
 	// An Incident's Alerts, oldest first, with the app of the rule that raised
 	// each (NULL once the rule is deleted).
 	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
+	// The Incidents that are Recurrences of this one, oldest first.
+	ListIncidentRecurrences(ctx context.Context, id *uuid.UUID) ([]ListIncidentRecurrencesRow, error)
 	// An Incident's Timeline, oldest first.
 	ListIncidentTimeline(ctx context.Context, incidentID uuid.UUID) ([]IncidentTimeline, error)
 	// A project's Incidents: unresolved first, then by Severity, then newest
@@ -502,6 +519,9 @@ type Querier interface {
 	// runs cannot step it at once. Returns pgx.ErrNoRows when the check was
 	// deleted or disabled since it was listed.
 	LockHealthCheck(ctx context.Context, id uuid.UUID) (HealthCheck, error)
+	// Serialises the Alerts that group in one project, environment and app: run
+	// first in the transaction that places an Alert.
+	LockIncidentGrouping(ctx context.Context, key string) error
 	// Serialises a project's override writes for the rest of the transaction,
 	// so two concurrent creates cannot both pass the 200 cap.
 	LockLlmPriceOverrides(ctx context.Context, lockKey string) error
@@ -644,6 +664,8 @@ type Querier interface {
 	RenameApp(ctx context.Context, arg RenameAppParams) error
 	// Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
 	ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, error)
+	// The same cause fires again after the Incident resolved.
+	ReopenIncidentForAlert(ctx context.Context, arg ReopenIncidentForAlertParams) (Incident, error)
 	RepointAppAliases(ctx context.Context, arg RepointAppAliasesParams) error
 	// Apps merged into the source follow it to the target.
 	RepointMergedApps(ctx context.Context, arg RepointMergedAppsParams) error
@@ -665,6 +687,9 @@ type Querier interface {
 	// back to project_slug_history: a renamed project's old slug resolves to it
 	// until another project takes the slug.
 	ResolveProjectSlug(ctx context.Context, slug string) (ResolveProjectSlugRow, error)
+	// Resolves the unresolved Incidents that have had no firing Alert since
+	// @clear_before.
+	ResolveQuietIncidents(ctx context.Context, arg ResolveQuietIncidentsParams) ([]Incident, error)
 	// Brings an archived, merged or deleted app back; acknowledges it.
 	RestoreApp(ctx context.Context, id uuid.UUID) error
 	RestoreProject(ctx context.Context, id uuid.UUID) (int64, error)
@@ -693,6 +718,8 @@ type Querier interface {
 	SetGeneratedIncidentTitle(ctx context.Context, arg SetGeneratedIncidentTitleParams) (Incident, error)
 	// Assigns the Incident to a user, or to nobody when assignee_id is NULL.
 	SetIncidentAssignee(ctx context.Context, arg SetIncidentAssigneeParams) (Incident, error)
+	// Records when the last Alert of an unresolved Incident cleared.
+	SetIncidentClearSince(ctx context.Context, arg SetIncidentClearSinceParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
 	// Changes an organization's switch; 0 rows when it already had that value.

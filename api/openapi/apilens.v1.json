@@ -9207,6 +9207,20 @@
             "format": "uuid",
             "type": "string"
           },
+          "recurrence_of": {
+            "$ref": "#/components/schemas/IncidentLink",
+            "description": "The earlier Incident with the same cause that this one is a Recurrence of."
+          },
+          "recurrences": {
+            "description": "The later Incidents that are Recurrences of this one, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/IncidentLink"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "ref": {
             "description": "The number in the project: 42 for INC-42.",
             "format": "int32",
@@ -9217,6 +9231,11 @@
               "INC-42"
             ],
             "type": "string"
+          },
+          "reopen_count": {
+            "description": "How many times the Incident reopened.",
+            "format": "int32",
+            "type": "integer"
           },
           "resolved_at": {
             "format": "date-time",
@@ -9261,6 +9280,9 @@
           }
         },
         "required": [
+          "reopen_count",
+          "recurrence_of",
+          "recurrences",
           "assignee",
           "alerts",
           "timeline",
@@ -9274,6 +9296,31 @@
           "apps",
           "started_at",
           "resolved_at"
+        ],
+        "type": "object"
+      },
+      "IncidentLink": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ref": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reference": {
+            "examples": [
+              "INC-42"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "reference"
         ],
         "type": "object"
       },
@@ -17377,7 +17424,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, reopened, assigned, commented, title_edited, notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification).",
+            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification).",
             "type": "string"
           },
           "payload": {
