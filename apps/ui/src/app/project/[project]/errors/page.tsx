@@ -24,7 +24,7 @@ export default async function ErrorsPage({ params, searchParams }: { params: Pro
   }
   const found = findProject(context, project);
   if (!found) notFound();
-  const list = await read(next, (o) => identity().listIssues(project, { range: q.range, ...(q.env ? { env: q.env } : {}), ...(q.status ? { status: q.status } : {}), sort: q.sort }, o));
+  const list = await read(next, (o) => identity().listIssues(project, { range: q.range, ...(q.env ? { env: q.env } : {}), ...(q.status ? { status: q.status } : {}), ...(q.source ? { source: q.source } : {}), sort: q.sort }, o));
   return (
     <AppShell context={context} project={project} view="errors">
       <IssuesView project={project} query={q} list={list === 404 ? null : list} environments={found.project.environments ?? []} now={Date.now()} />

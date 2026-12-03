@@ -181,7 +181,10 @@
 //   PUT  /api/v1/projects/shop/issues/{id}/status  {status}: resolve, ignore or unresolve an Issue (ticket 12); 403
 //                                                  without incidents.respond; reset by /__fake/sections
 //   GET  /api/v1/issues?project=, /api/v1/issues/{id}  two fixed Issues of shop (Incidents ticket 11) and the
-//                                                  detail of either, with sample events and stack traces
+//                                                  detail of either, with sample events and stack traces;
+//                                                  with source=response, the one 412 response Issue (ticket 13)
+//   PUT  /api/v1/projects/shop/issues/server-caused  {app_id, fingerprint, state}: confirm or reject the 412 response
+//                                                  Issue (403 without incidents.respond); reset by /__fake/sections
 //   GET  /api/v1/deploys/changes?project=          deploys with before/after numbers (#597), as seeded
 //   POST /__fake/deploys {project, deploys}        test hook: what that answers for `project`
 //   GET  /api/v1/consumers?project=&group=&search=&sort=&limit=&offset=  consumers of shop (#596) as seeded,
@@ -767,6 +770,8 @@ function triaged(i: { id: string } & Record<string, unknown>): { id: string } & 
   const { regressed_at: _gone, ...rest } = i;
   return { ...rest, status: t.status, regressed: false, ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}), ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}) };
 }
+/** The 412 response Issue's server-caused state, as `PUT /projects/shop/issues/server-caused` set it (ticket 13); reset by `/__fake/sections`. */
+let responseServerCaused: "suggested" | "confirmed" | "rejected" = "suggested";
 /** Issue id → its triage, as `PUT /projects/shop/issues/{id}/status` set it (Incidents ticket 12); reset by `/__fake/sections`. */
 const issueTriage = new Map<string, { status: string; by: string; at: string }>();
 /** Target ("incident:<ref>" or "issue:<id>") → its external links (Incidents ticket 24); reset by `/__fake/sections`. */
@@ -3805,9 +3810,16 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       occurrences: series.reduce((a, b) => a + b, 0), affected_consumers: 3, series,
       environments: envs.map(([name, n]) => ({ name, occurrences: n, range_occurrences: n, first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z" })),
     });
+    const responseIssue = {
+      ...issue("0a1b2c3d-0000-4000-8000-000000000003", "412 Insufficient disk space", "POST /uploads", [0, 0, 1, 3, 2, 0], [["production", 6]]),
+      source: "response", fingerprint: "aaaaaaaaaaaaaaaa", status_code: 412, example: "Insufficient disk space", server_caused: responseServerCaused,
+      status: responseServerCaused === "rejected" ? "ignored" : "unresolved",
+    };
+    const wantedSource = url.searchParams.get("source") ?? "";
     const issues = [
-      issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
-      issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]], true),
+      ...(wantedSource === "response" ? [responseIssue] : []),
+      ...(wantedSource === "response" ? [] : [issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
+      issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]], true)]),
     ].map((i) => triaged(i));
     if (!issueMatch[1]) {
       const wanted = url.searchParams.get("status") ?? "";
@@ -3830,6 +3842,16 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const id = issueLinksMatch[1] ?? "";
     if (!id.startsWith("0a1b2c3d-0000-4000-8000-00000000000")) return problem(res, 404, "not_found");
     return fakeExternalLinks(req, res, user, `issue:${id}`, issueLinksMatch[2]);
+  }
+  if (req.method === "PUT" && path === "/api/v1/projects/shop/issues/server-caused") {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden");
+    const { fingerprint, state } = await readBody(req);
+    if (fingerprint !== "aaaaaaaaaaaaaaaa") return problem(res, 404, "not_found");
+    if (state !== "confirmed" && state !== "rejected") return problem(res, 422, "invalid_request");
+    responseServerCaused = state;
+    return send(res, 200, { id: "0a1b2c3d-0000-4000-8000-000000000003", server_caused: state, status: state === "rejected" ? "ignored" : "unresolved" });
   }
   const triageMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/status$/.exec(path);
   if (req.method === "PUT" && triageMatch) {
@@ -4119,6 +4141,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const body = await readBody(req);
     sections = Object.fromEntries(SECTION_NAMES.map((name) => [name, body[name] === true])) as typeof sections;
     issueTriage.clear();
+    responseServerCaused = "suggested";
     externalLinks.clear();
     return send(res, 204);
   }

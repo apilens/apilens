@@ -2267,6 +2267,12 @@ export interface IssueSummary {
   resolved_by?: string;
   ignored_at?: string;
   ignored_by?: string;
+  /** A response Issue: the status code its responses carry. */
+  status_code?: number;
+  /** A 4xx response Issue: suggested by keywords until a person confirms or rejects it. */
+  server_caused?: "suggested" | "confirmed" | "rejected";
+  /** A response Issue: one redacted example of the raw response message. */
+  example?: string;
 }
 
 /** `GET /issues`. */
@@ -3797,13 +3803,16 @@ export function createClient(config: ClientConfig) {
     listAnonymousCallers: (projectSlug: string, q: { range?: QueryRange; env?: string; limit?: number; from?: string; to?: string }, o: Authed) =>
       request<AnonymousCallers>("GET", "/anonymous-callers", { ...o, query: { project: projectSlug, ...q } }),
 
-    listIssues: (projectSlug: string, q: { range?: IssueRange; env?: string; status?: string; app?: string; sort?: "last_seen" | "occurrences"; limit?: number }, o: Authed) =>
+    listIssues: (projectSlug: string, q: { range?: IssueRange; env?: string; status?: string; source?: "exception" | "response"; app?: string; sort?: "last_seen" | "occurrences"; limit?: number }, o: Authed) =>
       request<IssueList>("GET", "/issues", { ...o, query: { project: projectSlug, ...q } }),
     getIssue: (projectSlug: string, issueId: string, q: { range?: IssueRange; env?: string }, o: Authed) =>
       request<IssueDetail>("GET", `/issues/${seg(issueId)}`, { ...o, query: { project: projectSlug, ...q } }),
 
     setIssueStatus: (projectSlug: string, issueId: string, status: IssueSummary["status"], o: Authed) =>
       request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/status`, { ...o, body: { status } }),
+
+    setServerCaused: (projectSlug: string, body: { app_id: string; fingerprint: string; state: "confirmed" | "rejected" }, o: Authed) =>
+      request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/server-caused`, { ...o, body }),
 
     projectApps: (projectSlug: string, o: Authed) =>
       request<ProjectApps>("GET", "/project", { ...o, query: { project: projectSlug } }),

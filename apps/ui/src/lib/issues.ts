@@ -12,6 +12,12 @@ export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 export const ISSUE_SORTS = ["last_seen", "occurrences"] as const;
 export type IssueSort = (typeof ISSUE_SORTS)[number];
 
+export const ISSUE_SOURCES = ["exception", "response"] as const;
+export type IssueSource = (typeof ISSUE_SOURCES)[number];
+export const ISSUE_SOURCE_LABEL: Record<IssueSource, string> = { exception: "Exceptions", response: "Error responses" };
+
+export type ServerCaused = "suggested" | "confirmed" | "rejected";
+
 export const ISSUE_STATUS_LABEL: Record<IssueStatus, string> = { unresolved: "Unresolved", resolved: "Resolved", ignored: "Ignored" };
 
 /** The triage actions an Issue in `status` offers: the button text and the status it moves to. */
@@ -26,6 +32,19 @@ export function issueActions(status: IssueStatus): { label: string; to: IssueSta
   }
 }
 
+/** Confirm or reject: what a 4xx response Issue offers by its server-caused state; nothing for exceptions and 5xx responses. */
+export function serverCausedActions(i: Pick<IssueSummary, "source" | "status_code" | "server_caused">): { label: string; to: "confirmed" | "rejected" }[] {
+  if (i.source !== "response" || !i.server_caused || (i.status_code ?? 0) >= 500) return [];
+  const confirm = { label: "Confirm server-caused", to: "confirmed" } as const;
+  const reject = { label: "Reject server-caused", to: "rejected" } as const;
+  return i.server_caused === "confirmed" ? [reject] : i.server_caused === "rejected" ? [confirm] : [confirm, reject];
+}
+
+/** The badge text of a 4xx response Issue's server-caused state. */
+export function serverCausedLabel(s: ServerCaused): string {
+  return s === "suggested" ? "Server-caused (suggested)" : s === "confirmed" ? "Server-caused" : "Client error";
+}
+
 /** Who resolved or ignored an Issue and when, by the Issue's current status; null for an unresolved one. */
 export function issueHistory(i: Pick<IssueSummary, "status" | "resolved_at" | "resolved_by" | "ignored_at" | "ignored_by">): { who: string; at: string } | null {
   if (i.status === "resolved" && i.resolved_at) return { who: i.resolved_by === "system" ? "the system, after 14 days without an occurrence" : (i.resolved_by ?? ""), at: i.resolved_at };
@@ -36,6 +55,8 @@ export function issueHistory(i: Pick<IssueSummary, "status" | "resolved_at" | "r
 /** The sentence a failed triage action shows, by error code. */
 export function issueActionError(code: string | undefined): string {
   switch (code) {
+    case "validation_failed":
+      return "Only a 4xx response can be marked as server-caused.";
     case "forbidden":
       return "Only editors and admins can resolve or ignore issues.";
     case "not_found":
@@ -53,11 +74,12 @@ export function issueActionError(code: string | undefined): string {
 export const ISSUES_LOAD_FAILED = "The issues could not be loaded.";
 export const ISSUE_LOAD_FAILED = "This issue could not be loaded.";
 
-/** The list's state, all of it in the URL: `?range=&env=&status=&sort=`. An empty env or status means all. */
+/** The list's state, all of it in the URL: `?range=&env=&status=&source=&sort=`. An empty env, status or source means all. */
 export interface IssuesQuery {
   range: IssueRange;
   env: string;
   status: IssueStatus | "";
+  source: IssueSource | "";
   sort: IssueSort;
 }
 
@@ -69,10 +91,12 @@ export function parseIssuesQuery(raw: Raw): IssuesQuery {
   const range = one(raw.range);
   const status = one(raw.status);
   const sort = one(raw.sort);
+  const source = one(raw.source);
   return {
     range: (ISSUE_RANGES as readonly string[]).includes(range) ? (range as IssueRange) : DEFAULT_ISSUE_RANGE,
     env: one(raw.env).slice(0, 64),
     status: (ISSUE_STATUSES as readonly string[]).includes(status) ? (status as IssueStatus) : "",
+    source: (ISSUE_SOURCES as readonly string[]).includes(source) ? (source as IssueSource) : "",
     sort: (ISSUE_SORTS as readonly string[]).includes(sort) ? (sort as IssueSort) : "last_seen",
   };
 }
@@ -83,6 +107,7 @@ function search(q: Partial<IssuesQuery>, keep: Partial<IssuesQuery> = {}): strin
   if (merged.range && merged.range !== DEFAULT_ISSUE_RANGE) p.set("range", merged.range);
   if (merged.env) p.set("env", merged.env);
   if (merged.status) p.set("status", merged.status);
+  if (merged.source) p.set("source", merged.source);
   if (merged.sort && merged.sort !== "last_seen") p.set("sort", merged.sort);
   const s = p.toString();
   return s ? `?${s}` : "";
