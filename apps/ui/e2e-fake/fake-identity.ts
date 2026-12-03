@@ -675,10 +675,10 @@ const roleOf = (id: string): Role => membersByUser.get(id)?.find((m) => m.user.i
 
 /** What `users/me/context` lists for the shop project, as SpiceDB would answer for `role`. */
 function capabilitiesFor(role: Role): string[] {
-  const all = ["project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "access.manage", "audit.read", "ai.content.read", "members.invite", "members.remove", "billing.manage"];
+  const all = ["project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "incidents.respond", "access.manage", "audit.read", "ai.content.read", "members.invite", "members.remove", "billing.manage"];
   if (role === "owner") return all;
   if (role === "admin") return all.filter((a) => a !== "project.delete" && a !== "billing.manage");
-  if (role === "member") return ["project.read", "project.update", "api_keys.create", "api_keys.revoke"];
+  if (role === "member") return ["project.read", "project.update", "api_keys.create", "api_keys.revoke", "incidents.respond"];
   return ["project.read"];
 }
 

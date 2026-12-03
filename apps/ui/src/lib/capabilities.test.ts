@@ -60,6 +60,18 @@ describe("can", () => {
     ]);
   });
 
+  it("gates incident responses on their own action, apart from alert management", () => {
+    const projectCaps = { shop: ["project.read", "project.update", "incidents.respond"], docs: ["project.read"] };
+    expect(can(projectCaps, "shop", "incidents.respond")).toBe(true);
+    expect(can(projectCaps, "shop", "alerts.manage")).toBe(false);
+    expect(can(projectCaps, "docs", "incidents.respond")).toBe(false);
+    expect(actionsFor({ shop: ["access.manage", "incidents.respond", "alerts.manage"] }, "shop")).toEqual([
+      "alerts.manage",
+      "incidents.respond",
+      "access.manage",
+    ]);
+  });
+
   it("recognizes vocabulary actions", () => {
     expect(isAction("access.manage")).toBe(true);
     expect(isAction("audit.read")).toBe(true);

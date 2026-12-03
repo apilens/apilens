@@ -35,19 +35,20 @@ import (
 
 // Actions of the capabilities vocabulary (docs/architecture/identity.md).
 const (
-	ActionProjectRead   = "project.read"
-	ActionProjectUpdate = "project.update"
-	ActionProjectDelete = "project.delete"
-	ActionAPIKeysCreate = "api_keys.create"
-	ActionAPIKeysRevoke = "api_keys.revoke"
-	ActionCaptureManage = "capture.manage"
-	ActionAlertsManage  = "alerts.manage"
-	ActionAccessManage  = "access.manage"
-	ActionAuditRead     = "audit.read"
-	ActionAIContentRead = "ai.content.read"
-	ActionMembersInvite = "members.invite"
-	ActionMembersRemove = "members.remove"
-	ActionBillingManage = "billing.manage"
+	ActionProjectRead      = "project.read"
+	ActionProjectUpdate    = "project.update"
+	ActionProjectDelete    = "project.delete"
+	ActionAPIKeysCreate    = "api_keys.create"
+	ActionAPIKeysRevoke    = "api_keys.revoke"
+	ActionCaptureManage    = "capture.manage"
+	ActionAlertsManage     = "alerts.manage"
+	ActionIncidentsRespond = "incidents.respond"
+	ActionAccessManage     = "access.manage"
+	ActionAuditRead        = "audit.read"
+	ActionAIContentRead    = "ai.content.read"
+	ActionMembersInvite    = "members.invite"
+	ActionMembersRemove    = "members.remove"
+	ActionBillingManage    = "billing.manage"
 )
 
 // Grant is one action of the vocabulary and the SpiceDB permission that
@@ -71,6 +72,7 @@ var Vocabulary = []Grant{
 	{ActionAPIKeysRevoke, authz.ProjectManageKeys, false},
 	{ActionCaptureManage, authz.ProjectManageCapture, false},
 	{ActionAlertsManage, authz.ProjectManageAlerts, false},
+	{ActionIncidentsRespond, authz.ProjectRespondIncidents, false},
 	{ActionAccessManage, authz.ProjectManageAccess, false},
 	{ActionAuditRead, authz.ProjectViewAudit, false},
 	{ActionAIContentRead, authz.ProjectReadAIContent, false},

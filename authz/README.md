@@ -42,6 +42,7 @@ permission:
 | See data, settings, members, key names and prefixes (`view`) | ✓ | ✓ | ✓ |
 | Edit general settings, environments, privacy policy (`edit`) | | ✓ | ✓ |
 | Create, rotate and revoke API keys (`manage_keys`) | | ✓ | ✓ |
+| Respond to incidents and triage issues (`respond_incidents`) | | ✓ | ✓ |
 | Capture policy, alert rules and channels, health checks (`manage_capture`, `manage_alerts`) | | | ✓ |
 | Manage access: grant, change role, remove, default access (`manage_access`) | | | ✓ |
 | Read the activity log (`view_audit`) | | | ✓ |
@@ -65,6 +66,7 @@ The UI gates on the `Action` vocabulary (`docs/architecture/identity.md`, mirror
 | `api_keys.revoke` | `project#manage_keys` | ✓ | ✓ | ✓ | | ✓ | ✓ | |
 | `capture.manage` | `project#manage_capture` | ✓ | ✓ | | | ✓ | | |
 | `alerts.manage` | `project#manage_alerts` | ✓ | ✓ | | | ✓ | | |
+| `incidents.respond` | `project#respond_incidents` | ✓ | ✓ | ✓ | | ✓ | ✓ | |
 | `access.manage` | `project#manage_access` | ✓ | ✓ | | | ✓ | | |
 | `audit.read` | `project#view_audit` | ✓ | ✓ | | | ✓ | | |
 | `ai.content.read` | `project#read_ai_content` | ✓ | ✓ | | | ✓ | | |
