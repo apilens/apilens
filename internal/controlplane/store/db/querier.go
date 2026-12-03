@@ -318,6 +318,9 @@ type Querier interface {
 	// An Incident's Alerts, oldest first, with the app of the rule that raised
 	// each (NULL once the rule is deleted).
 	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
+	// What the rules that raised an Incident's Alerts measure (rules since
+	// deleted are gone).
+	ListIncidentRuleCriteria(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentRuleCriteriaRow, error)
 	// An Incident's Timeline, oldest first.
 	ListIncidentTimeline(ctx context.Context, incidentID uuid.UUID) ([]IncidentTimeline, error)
 	// A project's Incidents: unresolved first, then by Severity, then newest
@@ -325,6 +328,10 @@ type Querier interface {
 	// before from). Pass the last row's sort key as the after_* cursor to page;
 	// a NULL after_id starts from the top.
 	ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]Incident, error)
+	// The Incidents whose Impact summary needs computing: unresolved ones never
+	// computed or last computed at or before stale_before, and resolved ones not
+	// yet computed since they resolved.
+	ListIncidentsDueImpact(ctx context.Context, staleBefore time.Time) ([]ListIncidentsDueImpactRow, error)
 	// The grants of the invitations with their active projects, by project
 	// name; grants on deleted projects are left out.
 	ListInvitationProjectGrants(ctx context.Context, invitationIds []uuid.UUID) ([]ListInvitationProjectGrantsRow, error)
@@ -693,6 +700,8 @@ type Querier interface {
 	SetGeneratedIncidentTitle(ctx context.Context, arg SetGeneratedIncidentTitleParams) (Incident, error)
 	// Assigns the Incident to a user, or to nobody when assignee_id is NULL.
 	SetIncidentAssignee(ctx context.Context, arg SetIncidentAssigneeParams) (Incident, error)
+	// Caches an Incident's Impact summary. A final summary is never replaced.
+	SetIncidentImpact(ctx context.Context, arg SetIncidentImpactParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
 	// Changes an organization's switch; 0 rows when it already had that value.

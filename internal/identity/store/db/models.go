@@ -297,6 +297,12 @@ type Incident struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	AssigneeID         *uuid.UUID
+	AffectedConsumers  *int32
+	AnonymousShare     *float64
+	EndpointCount      *int32
+	PeakFailingShare   *float64
+	ImpactAt           *time.Time
+	ImpactFinal        bool
 }
 
 type IncidentRef struct {
@@ -354,6 +360,9 @@ type Issue struct {
 	IgnoredAt          *time.Time
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	ResolvedBy         *uuid.UUID
+	ResolvedBySystem   bool
+	IgnoredBy          *uuid.UUID
 }
 
 type IssueEnvironmentCount struct {

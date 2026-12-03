@@ -166,3 +166,34 @@ WHERE i.id = @id;
 -- The names of a project's apps among ids.
 SELECT id, name FROM apps
 WHERE project_id = @project_id AND id = ANY(@ids::uuid[]);
+
+-- name: ListIncidentsDueImpact :many
+-- The Incidents whose Impact summary needs computing: unresolved ones never
+-- computed or last computed at or before stale_before, and resolved ones not
+-- yet computed since they resolved.
+SELECT id, project_id, environment, app_ids, started_at, resolved_at
+FROM incidents
+WHERE NOT impact_final
+  AND (state = 'resolved' OR impact_at IS NULL OR impact_at <= @stale_before::timestamptz)
+ORDER BY started_at
+LIMIT 200;
+
+-- name: ListIncidentRuleCriteria :many
+-- What the rules that raised an Incident's Alerts measure (rules since
+-- deleted are gone).
+SELECT DISTINCT r.metric, r.threshold
+FROM alert_events e
+JOIN alert_rules r ON r.id = e.rule_id
+WHERE e.incident_id = @incident_id
+ORDER BY r.metric, r.threshold;
+
+-- name: SetIncidentImpact :exec
+-- Caches an Incident's Impact summary. A final summary is never replaced.
+UPDATE incidents
+SET affected_consumers = @affected_consumers,
+    anonymous_share    = @anonymous_share,
+    endpoint_count     = @endpoint_count,
+    peak_failing_share = @peak_failing_share,
+    impact_at          = @impact_at::timestamptz,
+    impact_final       = @final
+WHERE id = @id AND NOT impact_final;
