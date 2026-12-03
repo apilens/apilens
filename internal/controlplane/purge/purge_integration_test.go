@@ -41,6 +41,8 @@ var timeColumn = map[string]string{
 	"api_deploys":               "deployed_at",
 	"api_requests_1m":           "bucket",
 	"api_requests_1h":           "bucket",
+	"api_errors_1m":             "bucket",
+	"api_errors_1h":             "bucket",
 	"api_consumers":             "",
 	"app_instance_resources":    "ts",
 	"app_instance_resources_1h": "bucket",

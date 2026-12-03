@@ -178,6 +178,8 @@
 //                                                  clears the app thresholds
 //   GET|PUT /api/v1/apps/{id}/settings             an app's response time threshold (#595): null until
 //                                                  saved; PUT answers 403 without capture.manage
+//   GET  /api/v1/issues?project=, /api/v1/issues/{id}  two fixed Issues of shop (Incidents ticket 11) and the
+//                                                  detail of either, with sample events and stack traces
 //   GET  /api/v1/deploys/changes?project=          deploys with before/after numbers (#597), as seeded
 //   POST /__fake/deploys {project, deploys}        test hook: what that answers for `project`
 //   GET  /api/v1/consumers?project=&group=&search=&sort=&limit=&offset=  consumers of shop (#596) as seeded,
@@ -3727,6 +3729,34 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       p99_ms: p95(rows),
       requests_per_minute: rows.length / (7 * 24 * 60),
     });
+  }
+  // Issues of the Errors page (Incidents ticket 11): two fixed Issues of shop, same access rules as above.
+  const issueMatch = /^\/api\/v1\/issues(?:\/([^/]+))?$/.exec(path);
+  if (req.method === "GET" && issueMatch) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if ((url.searchParams.get("project") ?? "") !== PROJECT) return problem(res, 404, "not_found");
+    const buckets = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(2026, 10, 5, 10 + i)).toISOString());
+    const issue = (id: string, title: string, culprit: string, series: number[], envs: [string, number][]) => ({
+      id, app_id: "11111111-1111-4111-8111-111111111111", app: "storefront", app_name: "storefront", source: "exception", title, culprit,
+      fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved",
+      first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z",
+      occurrences: series.reduce((a, b) => a + b, 0), affected_consumers: 3, series,
+      environments: envs.map(([name, n]) => ({ name, occurrences: n, range_occurrences: n, first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z" })),
+    });
+    const issues = [
+      issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
+      issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]]),
+    ];
+    if (!issueMatch[1]) return send(res, 200, { range: "7d", from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, issues });
+    const found = issues.find((i) => i.id === issueMatch[1]);
+    if (!found) return problem(res, 404, "not_found");
+    const sample = (message: string, environment: string) => ({
+      timestamp: "2026-11-05T15:00:00Z", environment, message, trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", release: "1.4.0",
+      stack_trace: 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)',
+      request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
+    });
+    return send(res, 200, { ...found, from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
   }
   // Deploys with their before/after numbers (#597), as seeded; same access rules as above.
   if (req.method === "GET" && path === "/api/v1/deploys/changes") {

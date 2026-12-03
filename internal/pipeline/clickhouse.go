@@ -32,7 +32,8 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 			return insertBatch(ctx, conn, insertLogs, rows, func(b driver.Batch, r LogRow) error {
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.Level, r.Message, r.LoggerName,
 					r.EndpointMethod, r.EndpointPath, r.StatusCode, r.ConsumerID, r.ConsumerName, r.ConsumerGroup,
-					r.TraceID, r.SpanID, r.Payload, nonNilMap(r.Attributes), r.Release, r.Commit)
+					r.TraceID, r.SpanID, r.Payload, nonNilMap(r.Attributes), r.Release, r.Commit,
+					r.Fingerprint, r.FingerprintVersion)
 			})
 		},
 		Spans: func(ctx context.Context, rows []SpanRow) error {
@@ -138,7 +139,7 @@ const (
 		field_keys, field_values, field_pairs, number_keys, number_values)`
 	insertLogs = `INSERT INTO api_logs (project_id, app_id, environment, timestamp, level, message, logger_name,
 		endpoint_method, endpoint_path, status_code, consumer_id, consumer_name, consumer_group, trace_id, span_id,
-		payload, attributes, release, commit)`
+		payload, attributes, release, commit, fingerprint, fingerprint_version)`
 	insertSpans = `INSERT INTO api_spans (project_id, app_id, environment, timestamp, trace_id, span_id,
 		parent_span_id, name, kind, service_name, duration_ms, status, status_code, attributes, release, commit,
 		status_message, events.time, events.name, events.attributes, links)`

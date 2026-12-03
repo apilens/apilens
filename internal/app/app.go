@@ -55,6 +55,7 @@ import (
 	"github.com/apilens/apilens/internal/identity/token"
 	"github.com/apilens/apilens/internal/identity/twofactor"
 	"github.com/apilens/apilens/internal/ingest"
+	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/llmreconcile"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/authn"
@@ -94,6 +95,7 @@ const (
 	modExports    = "exports"
 	modPurge      = "purge"
 	modLlmLink    = "llm-reconcile"
+	modIssues     = "issues-upkeep"
 )
 
 // PlannedTargets are roles of the target architecture that later milestones
@@ -193,8 +195,11 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	// a periodic job over ClickHouse; like purge it runs in the all-in-one
 	// process until the M4 worker role exists.
 	m.Register(modLlmLink, a.initLlmReconcile, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	// Issues are kept fresh from the error rollups every minute, also in the
+	// all-in-one process until the M4 worker role exists.
+	m.Register(modIssues, a.initIssues, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues))
 	return a
 }
 
@@ -429,6 +434,14 @@ func (a *App) initPurge(context.Context) (modules.Service, error) {
 	return nil, nil
 }
 
+// initIssues registers the minute job that keeps Issues and their counts
+// fresh from the ClickHouse error rollups.
+func (a *App) initIssues(context.Context) (modules.Service, error) {
+	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, issues.Options{})))
+	a.workers.Periodic(issues.Interval, issues.Args{})
+	return nil, nil
+}
+
 // initLlmReconcile registers the 60 s job that moves LLM calls reported as
 // framework spans from api_llm_calls_pending to api_llm_calls with their
 // request's endpoint and consumer.
@@ -513,6 +526,7 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 	svc.WithAlerts(a.pool, sealer, query.NewTestSender(a.pool, a.jobs, nil, a.cfg.Identity.PublicUIURL))
 	svc.WithHealthCheckPrivateNetworks(a.cfg.Alerts.HealthChecksAllowPrivate)
 	svc.WithAudit(a.pool, audit.New(a.pool))
+	svc.WithIssues(a.pool)
 	query.Register(api, svc, guard)
 	return nil, nil
 }

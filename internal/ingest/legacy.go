@@ -330,6 +330,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if len(rows) > 0 {
+		stampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {

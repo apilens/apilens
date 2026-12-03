@@ -1079,6 +1079,8 @@ export interface AuditAction {
 
 /** Time range of the traffic operations, ending now. */
 export type QueryRange = "1h" | "6h" | "24h" | "7d";
+/** The ranges the Issue reads take: the dashboard ranges and 30 days. */
+export type IssueRange = QueryRange | "30d";
 
 /** One row of `GET /requests`, newest first. */
 export interface RequestRow {
@@ -2123,6 +2125,68 @@ export interface AnonymousCallers {
   to: string;
   totals: StatusSplit;
   callers: AnonymousCaller[] | null;
+}
+
+/** An Issue's occurrences in one environment (`GET /issues`). */
+export interface IssueEnvironment {
+  name: string;
+  /** Since the Issue was first seen. */
+  occurrences: number;
+  range_occurrences: number;
+  first_seen: string;
+  last_seen: string;
+}
+
+/** One Issue of `GET /issues`: exceptions grouped by Fingerprint, one per app across environments. */
+export interface IssueSummary {
+  id: string;
+  app_id: string;
+  app: string;
+  app_name: string;
+  source: "exception" | "response";
+  title: string;
+  culprit: string;
+  fingerprint: string;
+  fingerprint_version: number;
+  status: "unresolved" | "resolved" | "ignored";
+  first_seen: string;
+  last_seen: string;
+  /** In the range (and environment). */
+  occurrences: number;
+  affected_consumers: number;
+  /** Occurrences per bucket of the response's `buckets`. */
+  series: number[];
+  environments: IssueEnvironment[];
+}
+
+/** `GET /issues`. */
+export interface IssueList {
+  range: string;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: string[];
+  issues: IssueSummary[];
+}
+
+/** One occurrence of an Issue: its stack trace and the request that raised it. */
+export interface IssueSample {
+  timestamp: string;
+  environment: string;
+  message: string;
+  stack_trace: string;
+  trace_id: string;
+  release: string;
+  request: { method: string; path: string; status_code: number; consumer_id: string };
+}
+
+/** `GET /issues/{issue}`. */
+export interface IssueDetail extends IssueSummary {
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: string[];
+  samples: IssueSample[];
 }
 
 /** One SDK-reported group of `GET /consumer-groups`. */
@@ -3593,6 +3657,11 @@ export function createClient(config: ClientConfig) {
     ) => request<ConsumerGroupsTraffic>("GET", "/consumer-groups", { ...o, query: { project: projectSlug, ...q } }),
     listAnonymousCallers: (projectSlug: string, q: { range?: QueryRange; env?: string; limit?: number; from?: string; to?: string }, o: Authed) =>
       request<AnonymousCallers>("GET", "/anonymous-callers", { ...o, query: { project: projectSlug, ...q } }),
+
+    listIssues: (projectSlug: string, q: { range?: IssueRange; env?: string; status?: string; app?: string; sort?: "last_seen" | "occurrences"; limit?: number }, o: Authed) =>
+      request<IssueList>("GET", "/issues", { ...o, query: { project: projectSlug, ...q } }),
+    getIssue: (projectSlug: string, issueId: string, q: { range?: IssueRange; env?: string }, o: Authed) =>
+      request<IssueDetail>("GET", `/issues/${seg(issueId)}`, { ...o, query: { project: projectSlug, ...q } }),
 
     projectApps: (projectSlug: string, o: Authed) =>
       request<ProjectApps>("GET", "/project", { ...o, query: { project: projectSlug } }),
