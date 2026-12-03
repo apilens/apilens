@@ -46,6 +46,10 @@ type RequestRow struct {
 	Sampled          bool
 	Attributes       map[string]string
 	ValidationErrors []ValidationError
+	// Fingerprint groups an error response (status 400 and above) by its
+	// status and normalised message; empty for other responses.
+	Fingerprint        string
+	FingerprintVersion uint8
 }
 
 // ValidationError is one structured field error of a rejected (422)

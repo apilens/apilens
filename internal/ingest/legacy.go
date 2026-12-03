@@ -217,6 +217,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 			InstanceID:       truncate(strings.TrimSpace(rec.InstanceID), maxInstanceIDChars),
 		})
 	}
+	stampResponseFingerprints(rows)
 	if err := e.sink.SubmitRequests(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 		for _, row := range rows {
