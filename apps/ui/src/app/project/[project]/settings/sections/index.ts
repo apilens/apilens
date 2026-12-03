@@ -5,6 +5,7 @@ import * as aiPricing from "./ai-pricing";
 import * as alerts from "./alerts";
 import * as capture from "./capture";
 import * as danger from "./danger";
+import * as detectors from "./detectors";
 import * as environments from "./environments";
 import * as general from "./general";
 import * as healthChecks from "./health-checks";
@@ -27,6 +28,7 @@ export const SECTION_CONTENT: Readonly<Record<string, Section>> = {
   ingest: section(ingest),
   usage: section(usage),
   alerts: section(alerts),
+  detectors: section(detectors),
   "health-checks": section(healthChecks),
   integrations: section(integrations),
   danger: section(danger),

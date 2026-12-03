@@ -14,6 +14,7 @@ describe("PROJECT_SECTIONS", () => {
       "Data: Ingest health",
       "Data: Usage",
       "Alerting: Notification channels",
+    "Alerting: Detectors",
       "Alerting: Health checks",
       "More: Integrations",
       "More: Danger zone",

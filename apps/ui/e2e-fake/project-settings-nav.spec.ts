@@ -20,14 +20,14 @@ async function signIn(page: Page, next: string, capabilities: string[] = ADMIN) 
 
 const sectionNav = (page: Page) => page.getByRole("navigation", { name: "Project settings" });
 
-const ALL = ["General", "Environments", "SDK setup", "Capture", "Privacy", "Retention", "Ingest health", "Usage", "Notification channels", "Health checks", "Integrations", "Danger zone"];
+const ALL = ["General", "Environments", "SDK setup", "Capture", "Privacy", "Retention", "Ingest health", "Usage", "Notification channels", "Detectors", "Health checks", "Integrations", "Danger zone"];
 
 test("lists the sections in order, grouped, with the current one marked", async ({ page }) => {
   await signIn(page, "/project/shop/settings/privacy");
   const nav = sectionNav(page);
   await expect(nav.getByRole("link")).toHaveText(ALL);
   for (const group of ["Project", "Data", "Alerting", "More"]) await expect(nav.getByRole("list", { name: group })).toBeVisible();
-  await expect(nav.getByRole("list", { name: "Alerting" }).getByRole("link")).toHaveText(["Notification channels", "Health checks"]);
+  await expect(nav.getByRole("list", { name: "Alerting" }).getByRole("link")).toHaveText(["Notification channels", "Detectors", "Health checks"]);
   await expect(nav.getByRole("link", { name: "Privacy" })).toHaveAttribute("aria-current", "page");
   await expect(nav.locator("[aria-current]")).toHaveCount(1);
   await expect(nav.getByRole("link", { name: "API keys" })).toHaveCount(0);
