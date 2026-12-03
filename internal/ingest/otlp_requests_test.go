@@ -45,6 +45,37 @@ func TestOTLPServerSpansBecomeRequests(t *testing.T) {
 	}
 }
 
+func TestOTLPServerSpanSizesFallBackToCapturedBodies(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		attrs           []*commonpb.KeyValue
+		wantReq, wantRs uint64
+	}{
+		{"java: bodies without size attributes", []*commonpb.KeyValue{
+			str("apilens.request.body", `{"a":1}`), str("apilens.response.body", `{"ok":true}`)}, 7, 11},
+		{"no bodies", nil, 0, 0},
+		{"reported sizes win", []*commonpb.KeyValue{
+			num("http.request.body.size", 100), num("http.response.body.size", 200), str("apilens.request.body", "x")}, 100, 200},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sink := &fakeSink{}
+			h := newEdge(t, fakeVerifier{}, sink)
+			attrs := append([]*commonpb.KeyValue{str("http.request.method", "POST"), str("http.route", "/x"), num("http.response.status_code", 200)}, c.attrs...)
+			server := &tracepb.Span{TraceId: traceID, SpanId: spanID, Name: "POST /x", Kind: tracepb.Span_SPAN_KIND_SERVER,
+				StartTimeUnixNano: startNs, EndTimeUnixNano: startNs + 1_000_000, Attributes: attrs}
+			req := &coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{
+				{Resource: resource("storefront"), ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{server}}}},
+			}}
+			if rec := otlpPost(t, h, "/otlp/v1/traces", req); rec.Code != 200 || len(sink.requests) != 1 {
+				t.Fatalf("code = %d, requests = %d", rec.Code, len(sink.requests))
+			}
+			if r := sink.requests[0]; r.RequestSize != c.wantReq || r.ResponseSize != c.wantRs {
+				t.Fatalf("sizes = %d/%d, want %d/%d", r.RequestSize, r.ResponseSize, c.wantReq, c.wantRs)
+			}
+		})
+	}
+}
+
 func TestRequestPath(t *testing.T) {
 	for _, c := range []struct{ route, raw, want string }{
 		{"/orders/{id}", "/orders/7", "/orders/{id}"},
