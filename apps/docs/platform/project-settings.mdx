@@ -51,7 +51,7 @@ The records this project has sent: records accepted per day as a chart, bytes pe
 
 Where Incident notifications go: Slack, Microsoft Teams, webhooks and email. Project admins can add, change and test channels. Alert rules themselves are under **Incidents → Alert rules**.
 
-An Incident from an alert rule notifies that rule's channels when it opens, when it resolves and when it reopens. An alert that joins or resolves inside an Incident adds a Timeline entry and sends nothing. Every delivery to a channel, sent or failed, is recorded on the Incident's Timeline; a failed delivery is retried.
+An Incident from an alert rule notifies that rule's channels when it opens, when it resolves and when it reopens. An Incident from a failing health check, or from an app that stopped sending heartbeats, does the same to every channel of the project. Muting an environment's uptime notifications still silences its Incidents. An alert that joins or resolves inside an Incident adds a Timeline entry and sends nothing. Every delivery to a channel, sent or failed, is recorded on the Incident's Timeline; a failed delivery is retried.
 
 Email, Slack and Teams show the Incident's title, severity, state, duration and a link. A webhook sends JSON with the headers `X-APILens-Event` (the `type`), `X-APILens-Delivery` (stable across retries), `X-APILens-Timestamp` (Unix seconds) and `X-APILens-Signature`, which is `v1=` and the hex HMAC-SHA256, keyed with the channel's signing secret, of the timestamp, a `.` and the raw body. Reject a timestamp more than a few minutes old.
 
@@ -61,7 +61,7 @@ Email, Slack and Teams show the Incident's title, severity, state, duration and 
 | `incident.updated` | The Incident reopens after it resolved. |
 | `incident.resolved` | Its last alert resolves. |
 
-These replace the `alert.triggered` and `alert.resolved` events, which are no longer sent.
+These replace the `alert.triggered`, `alert.resolved`, `health_check.failing`, `health_check.passing`, `uptime.down` and `uptime.up` events, which are no longer sent. Each alert's `source.kind` says what raised it: `rule`, `health_check` or `uptime` (its `id` is the rule, the check, or for `uptime` the app).
 
 ```json
 {
@@ -95,7 +95,7 @@ These replace the `alert.triggered` and `alert.resolved` events, which are no lo
 
 ### Health checks
 
-Scheduled `GET` checks of an app's health endpoint (http or https, a public address; redirects are not followed), with each check's latest result, latency and recent failures. APILens starts probing a new check within a minute. Project admins can add and delete them.
+Scheduled `GET` checks of an app's health endpoint (http or https, a public address; redirects are not followed), with each check's latest result, latency and recent failures. APILens starts probing a new check within a minute. A check that keeps failing opens an Incident titled after the check's URL, and the first passing probe resolves it. Project admins can add and delete them.
 
 ## More
 

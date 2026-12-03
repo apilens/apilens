@@ -380,3 +380,62 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	}
 	expect(http.StatusForbidden, do(http.MethodGet, base+"/incidents/assignees", viewer, nil, nil), "viewer lists assignees")
 }
+
+// testHealthUptimeIncidentsAPI opens an Incident from a health check's Alert
+// and one from an uptime monitor's, as the alerts engine does, and reads them
+// through the list and detail: each Alert names its source kind and the id of
+// the check, or of the app for an uptime monitor.
+func testHealthUptimeIncidentsAPI(t *testing.T, ctx context.Context,
+	do func(method, path string, user uuid.UUID, body, out any) int, expect func(want, got int, what string),
+	pool *pgxpool.Pool, base string, seed bootstrap.Result, member uuid.UUID) {
+	t.Helper()
+	q := db.New(pool)
+	now := time.Now().UTC()
+	check, err := q.CreateHealthCheck(ctx, db.CreateHealthCheckParams{
+		ID: uuid.New(), ProjectID: seed.ProjectID, AppID: seed.AppID, Environment: "production",
+		Url: "https://shop.example.com/healthz", ExpectedStatus: 200, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkAlert, uptimeAlert := uuid.New(), uuid.New()
+	if _, err := q.OpenHealthCheckEvent(ctx, db.OpenHealthCheckEventParams{ID: checkAlert, HealthCheckID: check.ID, Value: 12, StartedAt: now, Details: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.OpenUptimeEvent(ctx, db.OpenUptimeEventParams{ID: uptimeAlert, AppID: seed.AppID, Environment: "production", Value: 240, StartedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	opened := map[string]db.Incident{}
+	for _, a := range []incidents.Alert{
+		{ID: checkAlert, Source: incidents.Source{Kind: incidents.SourceHealthCheck, ID: check.ID, Name: incidents.HealthCheckSourceName(check.Url)}},
+		{ID: uptimeAlert, Source: incidents.Source{Kind: incidents.SourceUptime, ID: seed.AppID, Name: incidents.UptimeSourceName}},
+	} {
+		a.ProjectID, a.AppID, a.AppName, a.Environment, a.StartedAt = seed.ProjectID, seed.AppID, "Storefront", "production", now
+		inc, err := incidents.Open(ctx, q, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opened[string(a.Source.Kind)] = inc
+	}
+
+	var l apiIncidents
+	expect(http.StatusOK, do(http.MethodGet, base+"/incidents?state=open", member, nil, &l), "list open incidents")
+	seen := map[string]bool{}
+	for _, i := range l.Incidents {
+		seen[i.Title] = true
+	}
+	for _, title := range []string{"shop.example.com/healthz on Storefront · production", "No heartbeats on Storefront · production"} {
+		if !seen[title] {
+			t.Errorf("the Incidents list lacks %q: %v", title, seen)
+		}
+	}
+
+	for kind, want := range map[string]string{"health_check": check.ID.String(), "uptime": seed.AppID.String()} {
+		var got apiIncident
+		expect(http.StatusOK, do(http.MethodGet, base+"/incidents/"+strconv.Itoa(int(opened[kind].Ref)), member, nil, &got), "read the "+kind+" incident")
+		if len(got.Alerts) != 1 || got.Alerts[0].Source.Kind != kind || got.Alerts[0].Source.ID == nil || *got.Alerts[0].Source.ID != want ||
+			got.Alerts[0].Scope.AppID == nil || *got.Alerts[0].Scope.AppID != seed.AppID.String() || got.Alerts[0].State != "triggered" {
+			t.Errorf("%s incident alerts = %+v, want source id %s", kind, got.Alerts, want)
+		}
+	}
+}

@@ -1752,7 +1752,8 @@ export interface IncidentList {
 /** One source's breach inside an Incident. */
 export interface IncidentAlert {
   id: string;
-  source: { kind: "rule"; /** Null once the rule is deleted. */ id: string | null; name: string };
+  /** The rule or health check, or for an uptime monitor the app; null once a rule is deleted. */
+  source: { kind: "rule" | "health_check" | "uptime"; id: string | null; name: string };
   scope: { app_id: string | null; environment: string };
   state: "triggered" | "resolved";
   value: number;

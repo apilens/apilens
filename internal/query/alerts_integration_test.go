@@ -437,4 +437,5 @@ func TestAlertsAPI(t *testing.T) {
 	}
 	afterRuleDelete()
 	testIncidentRespondAPI(t, ctx, do, expect, pool, base, seed, member, viewer, outsider)
+	testHealthUptimeIncidentsAPI(t, ctx, do, expect, pool, base, seed, member)
 }
