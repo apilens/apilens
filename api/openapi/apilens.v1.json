@@ -9798,6 +9798,468 @@
         ],
         "type": "object"
       },
+      "IssueDetailOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/IssueDetailOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "affected_consumers": {
+            "description": "Distinct consumers hit in the range; Anonymous traffic counts as one.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "app": {
+            "description": "App slug.",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "App id (UUID). One Issue per app across environments.",
+            "type": "string"
+          },
+          "app_name": {
+            "description": "App display name.",
+            "type": "string"
+          },
+          "bucket_seconds": {
+            "description": "Length of a series bucket.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "buckets": {
+            "description": "Start of each series bucket.",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "culprit": {
+            "description": "The top in-app frame, else the normalised message.",
+            "type": "string"
+          },
+          "environments": {
+            "description": "Occurrences per environment, by name.",
+            "items": {
+              "$ref": "#/components/schemas/IssueEnvironment"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fingerprint": {
+            "description": "16 hex digits grouping the occurrences.",
+            "type": "string"
+          },
+          "fingerprint_version": {
+            "description": "Algorithm version of the Fingerprint.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "first_seen": {
+            "description": "First occurrence in any environment, to the minute.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the range (inclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Issue id (UUID).",
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "Latest occurrence in any environment, to the minute.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "occurrences": {
+            "description": "Occurrences in the range (and environment).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "samples": {
+            "description": "The latest occurrences in the range, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/IssueSample"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "series": {
+            "description": "Occurrences per bucket, aligned with buckets.",
+            "items": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "What raised the Issue.",
+            "enum": [
+              "exception",
+              "response"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "Triage status.",
+            "enum": [
+              "unresolved",
+              "resolved",
+              "ignored"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "The first exception message seen.",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the range (exclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "bucket_seconds",
+          "buckets",
+          "samples",
+          "id",
+          "app_id",
+          "app",
+          "app_name",
+          "source",
+          "title",
+          "culprit",
+          "fingerprint",
+          "fingerprint_version",
+          "status",
+          "first_seen",
+          "last_seen",
+          "occurrences",
+          "affected_consumers",
+          "series",
+          "environments"
+        ],
+        "type": "object"
+      },
+      "IssueEnvironment": {
+        "additionalProperties": false,
+        "properties": {
+          "first_seen": {
+            "description": "First occurrence in this environment.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "Latest occurrence in this environment.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "Environment name.",
+            "type": "string"
+          },
+          "occurrences": {
+            "description": "Occurrences since the Issue was first seen.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "range_occurrences": {
+            "description": "Occurrences in the range.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "occurrences",
+          "range_occurrences",
+          "first_seen",
+          "last_seen"
+        ],
+        "type": "object"
+      },
+      "IssueListOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/IssueListOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bucket_seconds": {
+            "description": "Length of a series bucket.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "buckets": {
+            "description": "Start of each series bucket.",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "Start of the range (inclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "issues": {
+            "description": "Issues with occurrences in the range.",
+            "items": {
+              "$ref": "#/components/schemas/IssueSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "range": {
+            "description": "The range read.",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the range (exclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "bucket_seconds",
+          "buckets",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "IssueRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "consumer_id": {
+            "description": "Consumer id; empty for Anonymous traffic.",
+            "type": "string"
+          },
+          "method": {
+            "description": "HTTP method.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Route template.",
+            "type": "string"
+          },
+          "status_code": {
+            "description": "Status code the request got.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "status_code",
+          "consumer_id"
+        ],
+        "type": "object"
+      },
+      "IssueSample": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "description": "Environment name.",
+            "type": "string"
+          },
+          "message": {
+            "description": "The exception message.",
+            "type": "string"
+          },
+          "release": {
+            "description": "Release of the app.",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/IssueRequest",
+            "description": "The request that raised it."
+          },
+          "stack_trace": {
+            "description": "The stack trace.",
+            "type": "string"
+          },
+          "timestamp": {
+            "description": "When it was raised.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "Trace of the request that raised it; empty when unknown.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "environment",
+          "message",
+          "stack_trace",
+          "trace_id",
+          "release",
+          "request"
+        ],
+        "type": "object"
+      },
+      "IssueSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "affected_consumers": {
+            "description": "Distinct consumers hit in the range; Anonymous traffic counts as one.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "app": {
+            "description": "App slug.",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "App id (UUID). One Issue per app across environments.",
+            "type": "string"
+          },
+          "app_name": {
+            "description": "App display name.",
+            "type": "string"
+          },
+          "culprit": {
+            "description": "The top in-app frame, else the normalised message.",
+            "type": "string"
+          },
+          "environments": {
+            "description": "Occurrences per environment, by name.",
+            "items": {
+              "$ref": "#/components/schemas/IssueEnvironment"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fingerprint": {
+            "description": "16 hex digits grouping the occurrences.",
+            "type": "string"
+          },
+          "fingerprint_version": {
+            "description": "Algorithm version of the Fingerprint.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "first_seen": {
+            "description": "First occurrence in any environment, to the minute.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Issue id (UUID).",
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "Latest occurrence in any environment, to the minute.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "occurrences": {
+            "description": "Occurrences in the range (and environment).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "series": {
+            "description": "Occurrences per bucket, aligned with buckets.",
+            "items": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "What raised the Issue.",
+            "enum": [
+              "exception",
+              "response"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "Triage status.",
+            "enum": [
+              "unresolved",
+              "resolved",
+              "ignored"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "The first exception message seen.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "app_id",
+          "app",
+          "app_name",
+          "source",
+          "title",
+          "culprit",
+          "fingerprint",
+          "fingerprint_version",
+          "status",
+          "first_seen",
+          "last_seen",
+          "occurrences",
+          "affected_consumers",
+          "series",
+          "environments"
+        ],
+        "type": "object"
+      },
       "JVMCollector": {
         "additionalProperties": false,
         "properties": {
@@ -24075,6 +24537,156 @@
         "summary": "Download a request log export",
         "tags": [
           "Projects"
+        ]
+      }
+    },
+    "/api/v1/issues": {
+      "get": {
+        "description": "The project's Issues with occurrences in the range, each with its app, status, first and last seen, occurrences, affected consumers, a sparkline and its environments. Filter by status, app and environment; sort by last seen or occurrences. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-issues",
+        "parameters": [
+          {
+            "description": "Only Issues in this status; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only Issues in this status; empty means all.",
+              "enum": [
+                "unresolved",
+                "resolved",
+                "ignored"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only Issues of this app. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only Issues of this app. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "last_seen: most recently seen first. occurrences: most occurrences in the range first.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "last_seen",
+              "description": "last_seen: most recently seen first. occurrences: most occurrences in the range first.",
+              "enum": [
+                "last_seen",
+                "occurrences"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most Issues returned.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Most Issues returned.",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueListOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Issues: exceptions grouped by Fingerprint",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/issues/{issue}": {
+      "get": {
+        "description": "One Issue with its occurrences per bucket, counts per environment, affected consumers and the latest sample events, each with its stack trace and the request that raised it. An unknown Issue, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-issue",
+        "parameters": [
+          {
+            "description": "Issue id.",
+            "in": "path",
+            "name": "issue",
+            "required": true,
+            "schema": {
+              "description": "Issue id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueDetailOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Issue detail: occurrences over time, environments and sample events",
+        "tags": [
+          "Dashboard"
         ]
       }
     },
