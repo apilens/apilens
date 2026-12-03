@@ -125,7 +125,8 @@ WHERE project_id = @project_id AND ref = @ref;
 -- name: ListIncidentAlerts :many
 -- An Incident's Alerts, oldest first, with the app of the rule that raised
 -- each (NULL once the rule is deleted).
-SELECT e.id, e.rule_id, e.source_name, e.state, e.value, e.started_at, e.ended_at,
+SELECT e.id, e.kind, e.rule_id, e.detector, e.endpoint, e.app_id AS alert_app_id, e.baseline,
+       e.source_name, e.state, e.value, e.started_at, e.ended_at,
        r.app_id AS rule_app_id
 FROM alert_events e
 LEFT JOIN alert_rules r ON r.id = e.rule_id
@@ -141,14 +142,20 @@ ORDER BY id;
 -- name: GetIncidentNotification :one
 -- What a notification about an Incident says: the Incident, its project's
 -- slug, and the channels it goes to: the notification channels of the rules
--- of its Alerts, which still exist. Returns pgx.ErrNoRows when the Incident
+-- of its Alerts, which still exist, plus every channel of the project when
+-- one of its Alerts is a Detector's. Returns pgx.ErrNoRows when the Incident
 -- is gone.
 SELECT i.id, i.project_id, i.ref, i.title, i.state, i.severity, i.environment, i.app_ids,
        i.started_at, i.resolved_at, i.updated_at, p.slug AS project_slug,
-       ARRAY(SELECT DISTINCT c FROM alert_events e
-             JOIN alert_rules r ON r.id = e.rule_id
-             CROSS JOIN LATERAL unnest(r.channel_ids) AS c
-             WHERE e.incident_id = i.id ORDER BY c)::uuid[] AS channel_ids
+       ARRAY(SELECT DISTINCT c FROM (
+                 SELECT unnest(r.channel_ids) AS c FROM alert_events e
+                 JOIN alert_rules r ON r.id = e.rule_id
+                 WHERE e.incident_id = i.id
+                 UNION ALL
+                 SELECT n.id FROM notification_channels n
+                 WHERE n.project_id = i.project_id
+                   AND EXISTS (SELECT 1 FROM alert_events d WHERE d.incident_id = i.id AND d.kind = 'detector')
+             ) ch ORDER BY c)::uuid[] AS channel_ids
 FROM incidents i
 JOIN projects p ON p.id = i.project_id
 WHERE i.id = @id;

@@ -221,10 +221,15 @@ func (q *Queries) GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UU
 const getIncidentNotification = `-- name: GetIncidentNotification :one
 SELECT i.id, i.project_id, i.ref, i.title, i.state, i.severity, i.environment, i.app_ids,
        i.started_at, i.resolved_at, i.updated_at, p.slug AS project_slug,
-       ARRAY(SELECT DISTINCT c FROM alert_events e
-             JOIN alert_rules r ON r.id = e.rule_id
-             CROSS JOIN LATERAL unnest(r.channel_ids) AS c
-             WHERE e.incident_id = i.id ORDER BY c)::uuid[] AS channel_ids
+       ARRAY(SELECT DISTINCT c FROM (
+                 SELECT unnest(r.channel_ids) AS c FROM alert_events e
+                 JOIN alert_rules r ON r.id = e.rule_id
+                 WHERE e.incident_id = i.id
+                 UNION ALL
+                 SELECT n.id FROM notification_channels n
+                 WHERE n.project_id = i.project_id
+                   AND EXISTS (SELECT 1 FROM alert_events d WHERE d.incident_id = i.id AND d.kind = 'detector')
+             ) ch ORDER BY c)::uuid[] AS channel_ids
 FROM incidents i
 JOIN projects p ON p.id = i.project_id
 WHERE i.id = $1
@@ -248,7 +253,8 @@ type GetIncidentNotificationRow struct {
 
 // What a notification about an Incident says: the Incident, its project's
 // slug, and the channels it goes to: the notification channels of the rules
-// of its Alerts, which still exist. Returns pgx.ErrNoRows when the Incident
+// of its Alerts, which still exist, plus every channel of the project when
+// one of its Alerts is a Detector's. Returns pgx.ErrNoRows when the Incident
 // is gone.
 func (q *Queries) GetIncidentNotification(ctx context.Context, id uuid.UUID) (GetIncidentNotificationRow, error) {
 	row := q.db.QueryRow(ctx, getIncidentNotification, id)
@@ -338,7 +344,8 @@ func (q *Queries) ListAppNames(ctx context.Context, arg ListAppNamesParams) ([]L
 }
 
 const listIncidentAlerts = `-- name: ListIncidentAlerts :many
-SELECT e.id, e.rule_id, e.source_name, e.state, e.value, e.started_at, e.ended_at,
+SELECT e.id, e.kind, e.rule_id, e.detector, e.endpoint, e.app_id AS alert_app_id, e.baseline,
+       e.source_name, e.state, e.value, e.started_at, e.ended_at,
        r.app_id AS rule_app_id
 FROM alert_events e
 LEFT JOIN alert_rules r ON r.id = e.rule_id
@@ -348,7 +355,12 @@ ORDER BY e.started_at, e.id
 
 type ListIncidentAlertsRow struct {
 	ID         uuid.UUID
+	Kind       string
 	RuleID     *uuid.UUID
+	Detector   *string
+	Endpoint   *string
+	AlertAppID *uuid.UUID
+	Baseline   *float64
 	SourceName string
 	State      string
 	Value      float64
@@ -370,7 +382,12 @@ func (q *Queries) ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID)
 		var i ListIncidentAlertsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Kind,
 			&i.RuleID,
+			&i.Detector,
+			&i.Endpoint,
+			&i.AlertAppID,
+			&i.Baseline,
 			&i.SourceName,
 			&i.State,
 			&i.Value,

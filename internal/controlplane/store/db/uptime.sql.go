@@ -46,7 +46,7 @@ func (q *Queries) EnsureUptimeMonitor(ctx context.Context, arg EnsureUptimeMonit
 }
 
 const getOpenUptimeEvent = `-- name: GetOpenUptimeEvent :one
-SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name FROM alert_events
+SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline FROM alert_events
 WHERE kind = 'uptime' AND monitor_app_id = $1::uuid AND monitor_environment = $2::text AND state = 'triggered'
 `
 
@@ -75,6 +75,12 @@ func (q *Queries) GetOpenUptimeEvent(ctx context.Context, arg GetOpenUptimeEvent
 		&i.Details,
 		&i.IncidentID,
 		&i.SourceName,
+		&i.ProjectID,
+		&i.AppID,
+		&i.Environment,
+		&i.Endpoint,
+		&i.Detector,
+		&i.Baseline,
 	)
 	return i, err
 }
@@ -210,7 +216,7 @@ func (q *Queries) ListUptimeTargets(ctx context.Context, since time.Time) ([]Lis
 const openUptimeEvent = `-- name: OpenUptimeEvent :one
 INSERT INTO alert_events (id, kind, monitor_app_id, monitor_environment, value, started_at)
 VALUES ($1, 'uptime', $2::uuid, $3::text, $4, $5)
-RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name
+RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline
 `
 
 type OpenUptimeEventParams struct {
@@ -248,6 +254,12 @@ func (q *Queries) OpenUptimeEvent(ctx context.Context, arg OpenUptimeEventParams
 		&i.Details,
 		&i.IncidentID,
 		&i.SourceName,
+		&i.ProjectID,
+		&i.AppID,
+		&i.Environment,
+		&i.Endpoint,
+		&i.Detector,
+		&i.Baseline,
 	)
 	return i, err
 }

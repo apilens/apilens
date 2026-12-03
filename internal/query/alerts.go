@@ -1088,8 +1088,8 @@ func (s *Service) listAlertEvents(ctx context.Context, in *listAlertEventsInput)
 	out.Body.Events = make([]AlertEvent, 0, len(rows))
 	for _, r := range rows {
 		out.Body.Events = append(out.Body.Events, AlertEvent{
-			ID: r.ID.String(), RuleID: r.RuleID.String(), RuleName: r.RuleName, AppID: r.AppID.String(),
-			Environment: r.Environment, Metric: r.Metric, State: r.State, Value: r.Value,
+			ID: r.ID.String(), RuleID: r.RuleID.String(), RuleName: r.RuleName, AppID: r.RuleAppID.String(),
+			Environment: r.RuleEnvironment, Metric: r.Metric, State: r.State, Value: r.Value,
 			StartedAt: r.StartedAt.UTC(), EndedAt: utcPtr(r.EndedAt), NotifiedAt: utcPtr(r.NotifiedAt),
 		})
 	}

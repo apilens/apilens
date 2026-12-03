@@ -102,6 +102,7 @@ type Querier interface {
 	DeleteApp(ctx context.Context, id uuid.UUID) error
 	DeleteAppAlias(ctx context.Context, arg DeleteAppAliasParams) error
 	DeleteAppAliasesTo(ctx context.Context, appID uuid.UUID) error
+	DeleteDetectorState(ctx context.Context, arg DeleteDetectorStateParams) error
 	DeleteEnvironment(ctx context.Context, arg DeleteEnvironmentParams) (int64, error)
 	// Deletes a check and its events.
 	DeleteHealthCheck(ctx context.Context, arg DeleteHealthCheckParams) (int64, error)
@@ -173,6 +174,8 @@ type Querier interface {
 	// users (ADR 0005); identity owns every write.
 	GetContextUser(ctx context.Context, id uuid.UUID) (User, error)
 	GetDefaultApp(ctx context.Context, projectID uuid.UUID) (GetDefaultAppRow, error)
+	// A scope's state; pgx.ErrNoRows when it is ok.
+	GetDetectorState(ctx context.Context, arg GetDetectorStateParams) (DetectorState, error)
 	// The settings row of one endpoint of an app; no row means the defaults.
 	GetEndpointSettings(ctx context.Context, arg GetEndpointSettingsParams) (EndpointSetting, error)
 	GetHealthCheck(ctx context.Context, arg GetHealthCheckParams) (HealthCheck, error)
@@ -190,7 +193,8 @@ type Querier interface {
 	GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UUID) (bool, error)
 	// What a notification about an Incident says: the Incident, its project's
 	// slug, and the channels it goes to: the notification channels of the rules
-	// of its Alerts, which still exist. Returns pgx.ErrNoRows when the Incident
+	// of its Alerts, which still exist, plus every channel of the project when
+	// one of its Alerts is a Detector's. Returns pgx.ErrNoRows when the Incident
 	// is gone.
 	GetIncidentNotification(ctx context.Context, id uuid.UUID) (GetIncidentNotificationRow, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
@@ -222,6 +226,8 @@ type Querier interface {
 	GetNotifyActor(ctx context.Context, id uuid.UUID) (string, error)
 	// A rule's open (triggered) event. Returns pgx.ErrNoRows when none is open.
 	GetOpenAlertEvent(ctx context.Context, ruleID uuid.UUID) (AlertEvent, error)
+	// A scope's open Alert; pgx.ErrNoRows when none is open.
+	GetOpenDetectorAlertEvent(ctx context.Context, arg GetOpenDetectorAlertEventParams) (AlertEvent, error)
 	// A check's open event. Returns pgx.ErrNoRows when none is open.
 	GetOpenHealthCheckEvent(ctx context.Context, healthCheckID uuid.UUID) (AlertEvent, error)
 	// An environment's open uptime event. Returns pgx.ErrNoRows when none is
@@ -304,6 +310,14 @@ type Querier interface {
 	ListAppNames(ctx context.Context, arg ListAppNamesParams) ([]ListAppNamesRow, error)
 	// When any key last sent records for each app of the project.
 	ListAppsLastSeen(ctx context.Context, projectID uuid.UUID) ([]ListAppsLastSeenRow, error)
+	// The active apps of every active project where a Detector is on (no
+	// settings row means on): what the Detector evaluates and names Incidents
+	// after.
+	ListDetectorApps(ctx context.Context, detector string) ([]ListDetectorAppsRow, error)
+	// A project's Detector switches; a Detector without a row is on.
+	ListDetectorSettings(ctx context.Context, projectID uuid.UUID) ([]DetectorSetting, error)
+	// Every scope of a Detector that is not ok.
+	ListDetectorStates(ctx context.Context, detector string) ([]DetectorState, error)
 	// Every enabled rule of an active app of an active project: what the
 	// evaluator runs.
 	ListEnabledAlertRules(ctx context.Context) ([]AlertRule, error)
@@ -498,6 +512,9 @@ type Querier interface {
 	// cannot step its state at once. Returns pgx.ErrNoRows when the rule was
 	// deleted.
 	LockAlertRule(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// Serialises the evaluations of one scope for the rest of the transaction,
+	// so two runs cannot step it at once.
+	LockDetectorScope(ctx context.Context, scope string) error
 	// Locks an enabled check for the transaction that records a probe, so two
 	// runs cannot step it at once. Returns pgx.ErrNoRows when the check was
 	// deleted or disabled since it was listed.
@@ -568,6 +585,10 @@ type Querier interface {
 	// Opens a triggered event for a rule. A rule has at most one open event, so
 	// this fails with a unique violation (alert_events_open) while one is open.
 	OpenAlertEvent(ctx context.Context, arg OpenAlertEventParams) (AlertEvent, error)
+	// Opens a triggered Alert of a Detector. A scope has at most one open Alert,
+	// so this fails with a unique violation (alert_events_detector_open) while
+	// one is open.
+	OpenDetectorAlertEvent(ctx context.Context, arg OpenDetectorAlertEventParams) (AlertEvent, error)
 	// Opens a check's event with the failed request's details. A check has at
 	// most one open event, so this fails with a unique violation
 	// (alert_events_health_check_open) while one is open.
@@ -783,6 +804,8 @@ type Querier interface {
 	// none yet.
 	UpsertAppMetadata(ctx context.Context, arg UpsertAppMetadataParams) error
 	UpsertCapturePolicy(ctx context.Context, arg UpsertCapturePolicyParams) (UpsertCapturePolicyRow, error)
+	UpsertDetectorSetting(ctx context.Context, arg UpsertDetectorSettingParams) (DetectorSetting, error)
+	UpsertDetectorState(ctx context.Context, arg UpsertDetectorStateParams) error
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)
 	UpsertEnvironment(ctx context.Context, arg UpsertEnvironmentParams) (UpsertEnvironmentRow, error)
 	// Creates or replaces an organization's OIDC connection. created_at and

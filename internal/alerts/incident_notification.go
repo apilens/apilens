@@ -83,8 +83,12 @@ func IncidentNotificationFromRow(kind NotificationKind, row db.GetIncidentNotifi
 		}
 	}
 	for _, a := range alerts {
+		kind := incidents.SourceRule
+		if a.Kind == string(incidents.SourceDetector) {
+			kind = incidents.SourceDetector
+		}
 		al := IncidentAlert{
-			ID: a.ID, SourceKind: incidents.SourceRule, SourceID: a.RuleID, SourceName: a.SourceName,
+			ID: a.ID, SourceKind: kind, SourceID: a.RuleID, SourceName: a.SourceName,
 			State: a.State, Value: a.Value, StartedAt: a.StartedAt.UTC(),
 		}
 		if a.EndedAt != nil {

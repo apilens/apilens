@@ -57,15 +57,17 @@ type IncidentSummary struct {
 
 // AlertSource is what raised an Alert.
 type AlertSource struct {
-	Kind string  `json:"kind" enum:"rule"`
-	ID   *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"Null once the source is deleted."`
-	Name string  `json:"name" doc:"The source's name when the Alert triggered."`
+	Kind     string  `json:"kind" enum:"rule,detector"`
+	ID       *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"Null once the source is deleted, and for a Detector."`
+	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn" doc:"The Detector's key; null unless the source is a Detector."`
+	Name     string  `json:"name" doc:"The source's name when the Alert triggered."`
 }
 
 // AlertScope is where an Alert happened.
 type AlertScope struct {
 	AppID       *string `json:"app_id" required:"true" nullable:"true" format:"uuid"`
 	Environment string  `json:"environment"`
+	Endpoint    *string `json:"endpoint" required:"true" nullable:"true" doc:"The endpoint of a Detector's Alert; null for the whole app."`
 }
 
 // IncidentAlert is one source's breach inside an Incident.
@@ -75,6 +77,7 @@ type IncidentAlert struct {
 	Scope     AlertScope  `json:"scope"`
 	State     string      `json:"state" enum:"triggered,resolved"`
 	Value     float64     `json:"value" doc:"The value that triggered the Alert."`
+	Baseline  *float64    `json:"baseline" required:"true" nullable:"true" doc:"What the value is judged against: a Detector's target. Null for a rule."`
 	StartedAt time.Time   `json:"started_at"`
 	EndedAt   *time.Time  `json:"ended_at" required:"true" nullable:"true"`
 }
@@ -105,8 +108,8 @@ type IncidentAssignee struct {
 type IncidentDetail struct {
 	IncidentSummary
 	Assignee *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
-	Alerts   []IncidentAlert `json:"alerts" doc:"Oldest first."`
-	Timeline []TimelineEntry `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
+	Alerts   []IncidentAlert   `json:"alerts" doc:"Oldest first."`
+	Timeline []TimelineEntry   `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
 }
 
 type listIncidentsInput struct {
@@ -363,12 +366,19 @@ func incidentDetail(ctx context.Context, q *db.Queries, project uuid.UUID, inc d
 	out.Body.Alerts = make([]IncidentAlert, 0, len(alertRows))
 	for _, a := range alertRows {
 		app := a.RuleAppID
+		if a.AlertAppID != nil {
+			app = a.AlertAppID
+		}
 		if app == nil && len(inc.AppIds) > 0 {
 			app = &inc.AppIds[0]
 		}
+		kind := incidents.SourceRule
+		if a.Kind == string(incidents.SourceDetector) {
+			kind = incidents.SourceDetector
+		}
 		out.Body.Alerts = append(out.Body.Alerts, IncidentAlert{
-			ID: a.ID.String(), Source: AlertSource{Kind: string(incidents.SourceRule), ID: uuidPtr(a.RuleID), Name: a.SourceName},
-			Scope: AlertScope{AppID: uuidPtr(app), Environment: inc.Environment}, State: a.State, Value: a.Value,
+			ID: a.ID.String(), Source: AlertSource{Kind: string(kind), ID: uuidPtr(a.RuleID), Detector: a.Detector, Name: a.SourceName},
+			Scope: AlertScope{AppID: uuidPtr(app), Environment: inc.Environment, Endpoint: a.Endpoint}, State: a.State, Value: a.Value, Baseline: a.Baseline,
 			StartedAt: a.StartedAt.UTC(), EndedAt: utcPtr(a.EndedAt),
 		})
 	}
