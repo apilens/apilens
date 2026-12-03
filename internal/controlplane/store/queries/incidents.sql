@@ -281,3 +281,27 @@ SET affected_consumers = @affected_consumers,
     impact_at          = @impact_at::timestamptz,
     impact_final       = @final
 WHERE id = @id AND NOT impact_final;
+
+-- name: LockIncidentSeverity :one
+-- An Incident's Severity state, locked until the transaction ends so two
+-- evaluations or a person's change cannot interleave.
+SELECT severity, severity_overridden, severity_notified_at, state, impact_at
+FROM incidents
+WHERE id = @id
+FOR UPDATE;
+
+-- name: SetIncidentSeverity :exec
+UPDATE incidents
+SET severity = @severity,
+    severity_overridden = @overridden,
+    severity_notified_at = @notified_at,
+    updated_at = now()
+WHERE id = @id;
+
+-- name: IsIncidentEnvironmentProduction :one
+-- Whether an Incident's environment is production; one the project does not
+-- list counts as production.
+SELECT (e.name IS NULL OR e.is_production)::boolean AS production
+FROM incidents i
+LEFT JOIN environments e ON e.project_id = i.project_id AND e.name = i.environment
+WHERE i.id = @id;

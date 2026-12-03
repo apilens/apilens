@@ -29,6 +29,7 @@ const (
 	IncidentAssigneePath    = IncidentPath + "/assignee"
 	IncidentCommentsPath    = IncidentPath + "/comments"
 	IncidentTitlePath       = IncidentPath + "/title"
+	IncidentSeverityPath    = IncidentPath + "/severity"
 	IncidentAssigneesPath   = IncidentsPath + "/assignees"
 )
 
@@ -45,6 +46,14 @@ type commentInput struct {
 	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
 	Body    struct {
 		Body string `json:"body" minLength:"1" maxLength:"4000" doc:"The comment."`
+	}
+}
+
+type severityInput struct {
+	Project string `path:"project" maxLength:"63" doc:"Project slug."`
+	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
+	Body    struct {
+		Severity string `json:"severity" enum:"critical,high,medium,low" doc:"The new Severity."`
 	}
 }
 
@@ -94,6 +103,8 @@ func registerIncidentResponse(api huma.API, s *Service, guard *authz.Guard) {
 		"Adds a comment to the Incident's Timeline. Comments cannot be edited or deleted."), s.commentOnIncident)
 	huma.Register(api, op("edit-incident-title", http.MethodPut, IncidentTitlePath, "Edit an Incident's title",
 		"Replaces the title; a title a person edited is never replaced by a generated one."), s.editIncidentTitle)
+	huma.Register(api, op("set-incident-severity", http.MethodPut, IncidentSeverityPath, "Set an Incident's Severity",
+		"Sets the Severity to any value, in any environment. From then on the Severity no longer changes on its own; the Timeline names who set it."), s.setIncidentSeverity)
 	huma.Register(api, op("list-incident-assignees", http.MethodGet, IncidentAssigneesPath, "List who an Incident can be assigned to",
 		"The project's members, for the assignee picker."), s.listIncidentAssignees)
 }
@@ -197,6 +208,12 @@ func (s *Service) editIncidentTitle(ctx context.Context, in *titleInput) (*incid
 	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
 		_, err := incidents.EditTitle(ctx, q, inc.ID, by, in.Body.Title)
 		return err
+	})
+}
+
+func (s *Service) setIncidentSeverity(ctx context.Context, in *severityInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		return incidents.SetSeverity(ctx, q, inc.ID, by, in.Body.Severity)
 	})
 }
 

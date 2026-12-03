@@ -337,6 +337,7 @@ type Incident struct {
 	PeakFailingShare   *float64
 	ImpactAt           *time.Time
 	ImpactFinal        bool
+	SeverityNotifiedAt *time.Time
 }
 
 type IncidentRef struct {
