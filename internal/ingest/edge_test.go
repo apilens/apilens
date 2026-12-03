@@ -232,6 +232,19 @@ func TestLegacyRequestsHappyPath(t *testing.T) {
 	}
 }
 
+func TestLegacyRequestsColonAndBraceShareOnePath(t *testing.T) {
+	for _, path := range []string{"/orders/:id", "/orders/{id}"} {
+		sink := &fakeSink{}
+		body := strings.Replace(validRequest, `"path":"/orders/{id}"`, `"path":"`+path+`"`, 1)
+		if rec := post(t, newEdge(t, fakeVerifier{}, sink), "/v1/requests", body, nil); rec.Code != http.StatusOK {
+			t.Fatalf("got %d %s", rec.Code, rec.Body)
+		}
+		if got := sink.requests[0].Path; got != "/orders/{id}" {
+			t.Errorf("path %q stored as %q", path, got)
+		}
+	}
+}
+
 func TestRequestsNewSDKFields(t *testing.T) {
 	sink := &fakeSink{}
 	body := strings.Replace(validRequest, `"release":"v1.2.3"`, `"release":"v1.2.3","sampled":false,

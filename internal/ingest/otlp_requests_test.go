@@ -91,6 +91,35 @@ func TestRequestPath(t *testing.T) {
 	}
 }
 
+func TestCanonicalRoute(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"/users/:id", "/users/{id}"},
+		{"/users/{id}", "/users/{id}"},
+		{"/users/:id/posts/:postId", "/users/{id}/posts/{postId}"},
+		{"/users/{id}/posts/{postId}", "/users/{id}/posts/{postId}"},
+		{"/users/:id/", "/users/{id}/"},
+		{"/:tenant/orders/{id}", "/{tenant}/orders/{id}"},
+		{"/users/:user_id", "/users/{user_id}"},
+		{"/health", "/health"},
+		{"/", "/"},
+		{"", ""},
+		{"/time/12:30", "/time/12:30"},
+		{"/users/:", "/users/:"},
+	} {
+		if got := canonicalRoute(c.in); got != c.want {
+			t.Errorf("canonicalRoute(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestRequestPathUnifiesPlaceholderStyles(t *testing.T) {
+	colon := requestPath("/users/:id", cleanPath("/users/7"))
+	brace := requestPath("/users/{id}", cleanPath("/users/7"))
+	if colon != brace || brace != "/users/{id}" {
+		t.Fatalf("colon = %q, brace = %q", colon, brace)
+	}
+}
+
 func TestOTLPServerSpanPayloadsAreMaskedAndNotSpanAttributes(t *testing.T) {
 	sink := &fakeSink{}
 	h := newEdge(t, fakeVerifier{}, sink)
