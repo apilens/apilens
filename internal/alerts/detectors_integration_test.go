@@ -18,6 +18,8 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/email"
+	"github.com/apilens/apilens/internal/fingerprint"
+	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/ch"
@@ -398,5 +400,83 @@ func TestErrorBurnEvaluationCost200Endpoints(t *testing.T) {
 	t.Logf("Error burn evaluation, 200 endpoints, 6 h of traffic: %v per run", each)
 	if each > 10*time.Second {
 		t.Errorf("Error burn adds %v to each evaluation, want well under the one-minute cadence", each)
+	}
+}
+
+// clientErrors records, for each minute in [from, to), perMinute requests to
+// the endpoint, failing of them with the 4xx status and body, stamped with
+// their Fingerprint as ingest does; the rest are 200s.
+func (e *detectorEnv) clientErrors(from, to int, endpoint string, perMinute, failing int, status uint16, body string) {
+	e.t.Helper()
+	method, path, _ := strings.Cut(endpoint, " ")
+	var rows []pipeline.RequestRow
+	for m := from; m < to; m++ {
+		for i := 0; i < perMinute; i++ {
+			r := pipeline.RequestRow{
+				ProjectID: e.seed.ProjectID, AppID: e.seed.AppID, Environment: "production",
+				Timestamp: e.minute(m).Add(time.Duration(i%50) * time.Second), Method: method, Path: path, RawPath: path,
+				StatusCode: 200, ResponseTimeMs: 10, Sampled: true,
+			}
+			if i < failing {
+				r.StatusCode, r.ResponsePayload = status, body
+				r.Fingerprint, r.FingerprintVersion = fingerprint.Response(status, body), fingerprint.Version
+			}
+			rows = append(rows, r)
+		}
+	}
+	if err := pipeline.ClickHouseInserters(e.conn).Requests(context.Background(), rows); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// upkeepIssues runs the Issues upkeep as of minute m.
+func (e *detectorEnv) upkeepIssues(m int) {
+	e.t.Helper()
+	u := issues.New(e.pool, e.conn, testutil.Logger(e.t), issues.Options{Now: func() time.Time { return e.minute(m) }, Settle: time.Minute})
+	if err := u.Run(context.Background()); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// TestServerCausedClientErrorsBurnTheErrorBudget: a burst of 412 "Insufficient
+// disk space" is a suggested server-caused Issue and triggers Error burn; a
+// burst of 401 "invalid token" raises no Issue and no Incident. Rejecting the
+// Fingerprint stops it counting from the next evaluation.
+func TestServerCausedClientErrorsBurnTheErrorBudget(t *testing.T) {
+	e := newDetectorEnv(t)
+	e.clientErrors(0, 10, "POST /uploads", 100, 30, 412, `{"message":"Insufficient disk space"}`)
+	e.clientErrors(0, 10, "POST /login", 100, 30, 401, `{"message":"invalid token"}`)
+	e.upkeepIssues(11)
+	for m := 1; m <= 5; m++ {
+		e.run(m)
+	}
+	incs := e.incidents()
+	if len(incs) != 1 || incs[0].Title != "Error burn · POST /uploads on Storefront · production" {
+		t.Fatalf("incidents = %+v, want one Error burn on POST /uploads and none for the 401s", incs)
+	}
+	var n int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM issues WHERE source = 'response'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("response issues = %d, %v; want only the 412", n, err)
+	}
+
+	// A person rejects the Fingerprint: the next evaluation no longer counts it.
+	if _, err := e.pool.Exec(context.Background(), `INSERT INTO users (id, email) VALUES ($1, 'rev@example.com')`, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	var user uuid.UUID
+	if err := e.pool.QueryRow(context.Background(), `SELECT id FROM users LIMIT 1`).Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := issues.MarkServerCaused(context.Background(), e.pool, e.conn, e.seed.ProjectID, e.seed.AppID,
+		fingerprint.Response(412, `{"message":"Insufficient disk space"}`), issues.Rejected, user, e.minute(5)); err != nil {
+		t.Fatal(err)
+	}
+	e.clientErrors(10, 30, "POST /uploads", 100, 30, 412, `{"message":"Insufficient disk space"}`)
+	for m := 6; m <= 30; m++ {
+		e.run(m)
+	}
+	var open int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM alert_events WHERE kind = 'detector' AND ended_at IS NULL`).Scan(&open); err != nil || open != 0 {
+		t.Fatalf("%d detector alerts still open after the Fingerprint was rejected, %v", open, err)
 	}
 }

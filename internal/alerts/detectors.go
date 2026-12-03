@@ -129,6 +129,10 @@ func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
 func (e *Evaluator) errorBurnFindings(ctx context.Context, now time.Time) (map[detectorScope]burnFinding, error) {
 	end := now.UTC().Truncate(time.Minute)
 	ago := func(d time.Duration) time.Time { return end.Add(-d) }
+	clientFailures, err := e.serverCausedFailures(ctx, end)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := e.ch.Query(ctx, `
 SELECT project_id, app_id, environment, method, path,
        sumIf(requests, bucket >= ?), sumIf(server_errors, bucket >= ?),
@@ -158,6 +162,8 @@ GROUP BY project_id, app_id, environment, method, path`,
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &r5, &f5, &r30, &f30, &r60, &f60, &r360, &f6); err != nil {
 			return nil, fmt.Errorf("alerts: scan error burn: %w", err)
 		}
+		extra := clientFailures[burnScope{s.project, s.app, s.env, method, path}]
+		f5, f30, f60, f6 = f5+extra[0], f30+extra[1], f60+extra[2], f6+extra[3]
 		w := detect.Windows{
 			M5: detect.Window{Requests: r5, Failures: f5}, M30: detect.Window{Requests: r30, Failures: f30},
 			H1: detect.Window{Requests: r60, Failures: f60}, H6: detect.Window{Requests: r360, Failures: f6},
@@ -183,6 +189,74 @@ GROUP BY project_id, app_id, environment, method, path`,
 		out[s] = burnFinding{breached: breached, observed: observed, hasData: v.all.M5.Requests > 0}
 	}
 	return out, nil
+}
+
+type burnScope struct {
+	project, app uuid.UUID
+	env, method  string
+	path         string
+}
+
+// serverCausedFailures counts, per endpoint, the responses of the 4xx
+// Fingerprints that count as server failures (suggested or confirmed
+// server-caused, never rejected) in the 5-minute, 30-minute, 1-hour and
+// 6-hour windows ending at end. They add to the endpoint's 5xx failures.
+func (e *Evaluator) serverCausedFailures(ctx context.Context, end time.Time) (map[burnScope][4]uint64, error) {
+	pgRows, err := e.pool.Query(ctx, `SELECT project_id, app_id, fingerprint FROM issues
+		WHERE source = 'response' AND status_code < 500 AND server_caused IN ('suggested', 'confirmed')`)
+	if err != nil {
+		return nil, fmt.Errorf("alerts: server-caused fingerprints: %w", err)
+	}
+	type fp struct {
+		project, app uuid.UUID
+		fingerprint  string
+	}
+	counting := map[fp]bool{}
+	var fingerprints []string
+	for pgRows.Next() {
+		var f fp
+		if err := pgRows.Scan(&f.project, &f.app, &f.fingerprint); err != nil {
+			pgRows.Close()
+			return nil, fmt.Errorf("alerts: server-caused fingerprints: %w", err)
+		}
+		counting[f] = true
+		fingerprints = append(fingerprints, f.fingerprint)
+	}
+	pgRows.Close()
+	if err := pgRows.Err(); err != nil {
+		return nil, fmt.Errorf("alerts: server-caused fingerprints: %w", err)
+	}
+	if len(fingerprints) == 0 {
+		return nil, nil
+	}
+	ago := func(d time.Duration) time.Time { return end.Add(-d) }
+	rows, err := e.ch.Query(ctx, `
+SELECT project_id, app_id, environment, method, path, fingerprint,
+       sumIf(occurrences, bucket >= ?), sumIf(occurrences, bucket >= ?), sumIf(occurrences, bucket >= ?), sum(occurrences)
+FROM api_errors_1m
+WHERE source = 'response' AND status_code >= 400 AND status_code < 500 AND fingerprint IN ? AND bucket >= ? AND bucket < ?
+GROUP BY project_id, app_id, environment, method, path, fingerprint`,
+		ago(5*time.Minute), ago(30*time.Minute), ago(time.Hour), fingerprints, ago(errorBurnLookback), end)
+	if err != nil {
+		return nil, fmt.Errorf("alerts: server-caused failures query: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[burnScope][4]uint64{}
+	for rows.Next() {
+		var s burnScope
+		var f fp
+		var n5, n30, n60, n360 uint64
+		if err := rows.Scan(&s.project, &s.app, &s.env, &s.method, &s.path, &f.fingerprint, &n5, &n30, &n60, &n360); err != nil {
+			return nil, fmt.Errorf("alerts: scan server-caused failures: %w", err)
+		}
+		f.project, f.app = s.project, s.app
+		if !counting[f] {
+			continue
+		}
+		sum := out[s]
+		out[s] = [4]uint64{sum[0] + n5, sum[1] + n30, sum[2] + n60, sum[3] + n360}
+	}
+	return out, rows.Err()
 }
 
 // detectorTxStore is the control-plane subset recording a Detector's
