@@ -59,6 +59,17 @@ def test_parametrize_uuid_case_groups_together():
     assert lower == upper
 
 
+def test_uuid_requests_report_one_endpoint_through_the_middleware(harness):
+    client = None
+    for path in (
+        "/orders/6f1c2a3b-1111-4222-8333-444455556666",
+        "/orders/6F1C2A3B-9999-4222-8333-444455556666",
+    ):
+        client, _ = harness.request(client=client, path=path)
+    assert [r["path"] for r in client.records] == ["/orders/{uuid}", "/orders/{uuid}"]
+    assert client.records[0]["raw_path"].endswith("6666") and client.records[0]["raw_path"] != client.records[1]["raw_path"]
+
+
 def test_parametrize_groups_distinct_ids():
     assert parametrize_path("/product/123") == parametrize_path("/product/999")
 
