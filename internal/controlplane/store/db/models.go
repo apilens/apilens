@@ -331,6 +331,12 @@ type Incident struct {
 	ClearSince         *time.Time
 	ReopenCount        int32
 	RecurrenceOf       *uuid.UUID
+	AffectedConsumers  *int32
+	AnonymousShare     *float64
+	EndpointCount      *int32
+	PeakFailingShare   *float64
+	ImpactAt           *time.Time
+	ImpactFinal        bool
 }
 
 type IncidentRef struct {

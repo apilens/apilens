@@ -6,7 +6,7 @@
     "User-Agent": "APILens-Alerts/1",
     "X-APILens-Delivery": "f1fb5a90-aefb-5942-a5cd-318a848497ef",
     "X-APILens-Event": "incident.resolved",
-    "X-APILens-Signature": "v1=1c433178d6187c4da0e0273f636adf9870859a01a35c08c800d10978e111543f",
+    "X-APILens-Signature": "v1=75597b63cb433e5a86d9a5c7660744d8e56844c951328a8bd4baa2d079eab4f7",
     "X-APILens-Timestamp": "1793786760"
   },
   "body": {
@@ -27,6 +27,12 @@
       "started_at": "2026-11-04T09:30:00Z",
       "resolved_at": "2026-11-04T10:05:00Z",
       "updated_at": "2026-11-04T10:05:00Z",
+      "impact": {
+        "affected_consumers": 38,
+        "anonymous_share": 0.25,
+        "endpoint_count": 4,
+        "peak_failing_share": 0.41
+      },
       "url": "https://app.example.com/project/shop/incidents/42"
     },
     "alerts": [

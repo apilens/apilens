@@ -54,6 +54,7 @@ import (
 	identitydb "github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/identity/token"
 	"github.com/apilens/apilens/internal/identity/twofactor"
+	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/llmreconcile"
@@ -96,6 +97,7 @@ const (
 	modPurge      = "purge"
 	modLlmLink    = "llm-reconcile"
 	modIssues     = "issues-upkeep"
+	modImpact     = "incident-impact"
 )
 
 // PlannedTargets are roles of the target architecture that later milestones
@@ -198,8 +200,9 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	// Issues are kept fresh from the error rollups every minute, also in the
 	// all-in-one process until the M4 worker role exists.
 	m.Register(modIssues, a.initIssues, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modImpact, a.initIncidentImpact, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modImpact))
 	return a
 }
 
@@ -439,6 +442,15 @@ func (a *App) initPurge(context.Context) (modules.Service, error) {
 func (a *App) initIssues(context.Context) (modules.Service, error) {
 	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, issues.Options{})))
 	a.workers.Periodic(issues.Interval, issues.Args{})
+	return nil, nil
+}
+
+// initIncidentImpact registers the minute job that keeps the Impact summary of
+// every Incident fresh from the raw requests.
+func (a *App) initIncidentImpact(context.Context) (modules.Service, error) {
+	refresher := incidents.NewRefresher(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.RefreshOptions{})
+	jobs.Register(a.workers, incidents.NewImpactWorker(refresher))
+	a.workers.Periodic(incidents.RefreshInterval, incidents.ImpactArgs{})
 	return nil, nil
 }
 

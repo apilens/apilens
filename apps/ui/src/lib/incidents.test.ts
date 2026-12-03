@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, alertSourceHref, alertSourceLabel, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertSourceHref, alertSourceLabel, anonymousNudge, incidentDuration, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -68,5 +68,14 @@ describe("incidents", () => {
     expect(alertSourceHref("shop", { kind: "health_check", id: "c1", name: "x" })).toBe("/project/shop/settings/health-checks");
     expect(alertSourceHref("shop", { kind: "uptime", id: "app-1", name: "x" })).toBe("/project/shop/apps/app-1");
     expect(alertSourceHref("shop", { kind: "rule", id: null, name: "x" })).toBeNull();
+  });
+});
+
+describe("impact", () => {
+  it("nudges to report Consumers when half the failures or more were anonymous", () => {
+    expect(anonymousNudge({ requests: 10, failures: 6, share: 0.6 })).toBe("60% of the failures came from requests with no Consumer. Report Consumers from your SDK to see who was hurt.");
+    expect(anonymousNudge({ requests: 10, failures: 5, share: 0.5 })).not.toBeNull();
+    expect(anonymousNudge({ requests: 10, failures: 2, share: 0.2 })).toBeNull();
+    expect(anonymousNudge({ requests: 0, failures: 0, share: 0 })).toBeNull();
   });
 });

@@ -236,6 +236,7 @@
 //   GET  /api/v1/projects/{slug}/incidents/{ref}   the Incident with its Alerts and Timeline; 404 for another number
 //   POST .../incidents/{ref}/(acknowledge|resolve|reopen|comments), PUT .../(assignee|title)   respond actions (ticket 09):
 //                                                  403 without incidents.respond, 409 for a state that does not allow it
+//   GET  .../incidents/{ref}/impact                 the Impact /__fake/alerts {impact: {rule, value}} seeded (empty when unseeded)
 //   GET  .../incidents/assignees                   {members} the assignee picker lists
 //   GET|POST .../incidents/{ref}/links, DELETE .../links/{id}   and the same under .../issues/{id}/links (ticket 24): {links}; writes need
 //                                                  incidents.respond; an Incident's add and remove land in its Timeline
@@ -4693,6 +4694,8 @@ type FakeEvent = {
   started_at: string;
   ended_at: string | null;
   notified_at: string | null;
+  /** The Impact `/__fake/alerts {impact}` seeded, as the API reads it from raw requests. */
+  impact?: { consumers: unknown[]; anonymous: unknown; endpoints: unknown[]; peak_failing_share: number };
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
   response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; title?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
 };
@@ -4757,6 +4760,7 @@ function incidentOut(e: FakeEvent) {
     apps: app ? [{ id: app.id, name: app.name }] : [],
     started_at: e.started_at,
     resolved_at: state === "resolved" ? (e.response?.resolved_at ?? e.ended_at) : null,
+    impact: e.impact ? { affected_consumers: e.impact.consumers.length, anonymous_share: (e.impact.anonymous as { share: number }).share, endpoint_count: e.impact.endpoints.length, peak_failing_share: e.impact.peak_failing_share } : null,
   };
 }
 
@@ -4895,6 +4899,13 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       // A rule with no channel notifies nobody (#978).
       alertEvents.unshift({ id: randomUUID(), ref: ++incidentRef, rule_id: r.id, state: "triggered", value: Number(trigger.value ?? 0), started_at: at, ended_at: null, notified_at: ((r.channel_ids as string[]) ?? []).length ? at : null });
     }
+    const seededImpact = b.impact as { rule?: string; value?: FakeEvent["impact"] } | undefined;
+    if (seededImpact) {
+      const r = alertRules.find((x) => x.name === seededImpact.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.impact = seededImpact.value;
+    }
     if (typeof b.resolve === "string") {
       const r = alertRules.find((x) => x.name === b.resolve);
       const open = alertEvents.find((e) => e.rule_id === r?.id && e.state === "triggered");
@@ -4920,7 +4931,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     });
     return true;
   }
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title|impact))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
@@ -4942,7 +4953,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     return send(res, 200, { members: INCIDENT_MEMBERS }), true;
   }
-  if (incidentAction) {
+  if (incidentAction && incidentAction !== "impact") {
     if (req.method !== (incidentAction === "assignee" || incidentAction === "title" ? "PUT" : "POST")) return problem(res, 405, "method_not_allowed"), true;
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
@@ -4957,6 +4968,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     if (what === "incidents/open-count") return send(res, 200, { open: incidents.filter((i) => i.state !== "resolved").length }), true;
     if (incidentRefPath) {
       const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
+      if (incidentAction === "impact") return found ? send(res, 200, found.impact ?? { consumers: [], anonymous: { requests: 0, failures: 0, share: 0 }, endpoints: [], peak_failing_share: 0 }) : problem(res, 404, "not_found"), true;
       return found ? send(res, 200, incidentDetailOut(found)) : problem(res, 404, "not_found"), true;
     }
     const states = url.searchParams.getAll("state");

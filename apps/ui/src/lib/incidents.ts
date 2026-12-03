@@ -1,7 +1,8 @@
 // Incidents (ADR 0012): the pure helpers of the Incidents list and detail pages.
 import { ruleHref } from "./alerts";
+import { formatPercent } from "./format";
 import { healthChecksPath } from "./health-checks";
-import type { IncidentAlert, IncidentState, IncidentSummary, TimelineEntry } from "./identity";
+import type { AnonymousTraffic, IncidentAlert, IncidentState, IncidentSummary, TimelineEntry } from "./identity";
 import { projectHref } from "./routes";
 
 export const STATE_LABEL: Record<IncidentState, string> = { open: "Open", acknowledged: "Acknowledged", resolved: "Resolved" };
@@ -96,4 +97,13 @@ export function actorText(e: TimelineEntry): string {
 export function incidentDuration(i: Pick<IncidentSummary, "started_at" | "resolved_at">, now: number): number {
   const end = i.resolved_at ? Date.parse(i.resolved_at) : now;
   return Math.max(0, Math.round((end - Date.parse(i.started_at)) / 1000));
+}
+
+/** Anonymous traffic is a high share of the failures from this share on. */
+const ANONYMOUS_NUDGE_FROM = 0.5;
+
+/** The nudge to report Consumers from the SDK when much of the failing traffic carries none, else null. */
+export function anonymousNudge(anonymous: AnonymousTraffic): string | null {
+  if (anonymous.failures === 0 || anonymous.share < ANONYMOUS_NUDGE_FROM) return null;
+  return `${formatPercent(anonymous.share, { digits: 0 })} of the failures came from requests with no Consumer. Report Consumers from your SDK to see who was hurt.`;
 }

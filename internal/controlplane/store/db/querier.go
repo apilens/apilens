@@ -326,6 +326,9 @@ type Querier interface {
 	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
 	// The Incidents that are Recurrences of this one, oldest first.
 	ListIncidentRecurrences(ctx context.Context, id *uuid.UUID) ([]ListIncidentRecurrencesRow, error)
+	// What the rules that raised an Incident's Alerts measure (rules since
+	// deleted are gone).
+	ListIncidentRuleCriteria(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentRuleCriteriaRow, error)
 	// An Incident's Timeline, oldest first.
 	ListIncidentTimeline(ctx context.Context, incidentID uuid.UUID) ([]IncidentTimeline, error)
 	// A project's Incidents: unresolved first, then by Severity, then newest
@@ -333,6 +336,10 @@ type Querier interface {
 	// before from). Pass the last row's sort key as the after_* cursor to page;
 	// a NULL after_id starts from the top.
 	ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]Incident, error)
+	// The Incidents whose Impact summary needs computing: unresolved ones never
+	// computed or last computed at or before stale_before, and resolved ones not
+	// yet computed since they resolved.
+	ListIncidentsDueImpact(ctx context.Context, staleBefore time.Time) ([]ListIncidentsDueImpactRow, error)
 	// The grants of the invitations with their active projects, by project
 	// name; grants on deleted projects are left out.
 	ListInvitationProjectGrants(ctx context.Context, invitationIds []uuid.UUID) ([]ListInvitationProjectGrantsRow, error)
@@ -711,6 +718,8 @@ type Querier interface {
 	SetIncidentAssignee(ctx context.Context, arg SetIncidentAssigneeParams) (Incident, error)
 	// Records when the last Alert of an unresolved Incident cleared.
 	SetIncidentClearSince(ctx context.Context, arg SetIncidentClearSinceParams) error
+	// Caches an Incident's Impact summary. A final summary is never replaced.
+	SetIncidentImpact(ctx context.Context, arg SetIncidentImpactParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
 	// Changes an organization's switch; 0 rows when it already had that value.

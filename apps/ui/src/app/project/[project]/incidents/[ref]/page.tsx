@@ -26,6 +26,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ proje
   if (ref === null || !findProject(context, project) || !released(context, "incidents")) notFound();
   const incident = await read(next, (o) => identity().getIncident(project, ref, o));
   if (incident === 404) notFound();
+  const impact = incident === null ? null : await read(next, (o) => identity().getIncidentImpact(project, ref, o));
   const members = can(context.capabilities, project, "incidents.respond") ? await read(next, (o) => identity().incidentAssignees(project, o)) : null;
   const assignees = members === null || members === 404 ? null : (members.members ?? []);
   return (
@@ -35,7 +36,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ proje
           <ErrorState text="We couldn’t load this incident just now." href={next} />
         </div>
       ) : (
-        <IncidentView project={project} incident={incident} assignees={assignees} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
+        <IncidentView project={project} incident={incident} impact={impact === 404 ? null : impact} assignees={assignees} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
       )}
     </AppShell>
   );
