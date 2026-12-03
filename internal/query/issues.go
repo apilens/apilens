@@ -9,7 +9,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/authz"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/identity"
+	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/server"
 )
 
 // The Errors page: Issues. An Issue's identity, status and first and last seen
@@ -51,7 +55,7 @@ type IssueRangeInput struct {
 
 type issuesInput struct {
 	IssueRangeInput
-	Status string `query:"status" enum:"unresolved,resolved,ignored" doc:"Only Issues in this status; empty means all."`
+	Status string `query:"status" enum:"unresolved,resolved,ignored" doc:"Only Issues in this status; empty means unresolved and resolved: ignored Issues are hidden unless asked for."`
 	App    string `query:"app" format:"uuid" doc:"Only Issues of this app. An app of another project matches nothing."`
 	Sort   string `query:"sort" enum:"last_seen,occurrences" default:"last_seen" doc:"last_seen: most recently seen first. occurrences: most occurrences in the range first."`
 	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Most Issues returned."`
@@ -89,6 +93,12 @@ type IssueSummary struct {
 	AffectedConsumers  uint64             `json:"affected_consumers" doc:"Distinct consumers hit in the range; Anonymous traffic counts as one."`
 	Series             []uint64           `json:"series" doc:"Occurrences per bucket, aligned with buckets."`
 	Environments       []IssueEnvironment `json:"environments" doc:"Occurrences per environment, by name."`
+	Regressed          bool               `json:"regressed" doc:"True when the Issue was resolved and then occurred again; cleared by the next triage action."`
+	RegressedAt        *time.Time         `json:"regressed_at,omitempty" doc:"The minute the Issue came back, when regressed."`
+	ResolvedAt         *time.Time         `json:"resolved_at,omitempty" doc:"When the Issue was resolved, while it is resolved."`
+	ResolvedBy         string             `json:"resolved_by,omitempty" doc:"Who resolved it: the person's name or email, or \"system\" for the 14-day auto-resolve."`
+	IgnoredAt          *time.Time         `json:"ignored_at,omitempty" doc:"When the Issue was ignored, while it is ignored."`
+	IgnoredBy          string             `json:"ignored_by,omitempty" doc:"Who ignored it: the person's name or email."`
 }
 
 type issueListOutput struct {
@@ -132,7 +142,28 @@ type issueDetailOutput struct {
 	}
 }
 
-func registerIssues(api huma.API, s *Service) {
+// IssueStatusPath is the triage operation: the project is in the path so the guard checks respond_incidents.
+const IssueStatusPath = server.APIPrefix + "/projects/{" + authz.ParamProject + "}/issues/{issue}/status"
+
+type setIssueStatusInput struct {
+	Project string `path:"project" maxLength:"63" doc:"Project slug."`
+	Issue   string `path:"issue" format:"uuid" doc:"Issue id."`
+	Body    struct {
+		Status string `json:"status" enum:"unresolved,resolved,ignored" doc:"resolved resolves; ignored ignores; unresolved unresolves or un-ignores."`
+	}
+}
+
+type issueStatusOutput struct{ Body IssueSummary }
+
+func registerIssues(api huma.API, s *Service, guard *authz.Guard) {
+	session := []map[string][]string{{authn.SchemeSession: {}}}
+	huma.Register(api, identity.Operation(api, huma.Operation{
+		OperationID: "set-issue-status", Method: http.MethodPut, Path: IssueStatusPath, Summary: "Resolve, ignore or unresolve an Issue",
+		Description: "Sets the Issue's triage status and records who acted and when. Resolving a resolved Issue changes nothing. " +
+			"Needs a user session with respond_incidents on the project (editors and above); 403 for viewers, 401 for the read key.",
+		Tags: []string{server.TagProjects}, Security: session, Middlewares: huma.Middlewares{guard.RequireProject(api, authz.ProjectRespondIncidents)},
+	}, identity.CodeForbidden, identity.CodeUnauthenticated, identity.CodeNotFound, identity.CodeAuthzUnavailable), s.setIssueStatus)
+
 	op := func(id, path, summary, description string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: http.MethodGet, Path: path, Summary: summary, Description: description + readAccess, Tags: []string{"Dashboard"}, Security: security}
 	}
@@ -194,9 +225,12 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status st
 		return nil, err
 	}
 	rows, err := pool.Query(ctx, `
-		SELECT i.id, i.app_id, a.slug, a.name, i.source, i.title, i.culprit, i.fingerprint, i.fingerprint_version, i.status, i.first_seen, i.last_seen
+		SELECT i.id, i.app_id, a.slug, a.name, i.source, i.title, i.culprit, i.fingerprint, i.fingerprint_version, i.status, i.first_seen, i.last_seen,
+			i.regressed, i.regressed_at, i.resolved_at, i.resolved_by_system, COALESCE(NULLIF(ru.name, ''), ru.email::text, ''),
+			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, '')
 		FROM issues i JOIN apps a ON a.id = i.app_id
-		WHERE i.project_id = $1 AND ($2::text = '' OR i.status = $2) AND ($3::uuid IS NULL OR i.app_id = $3) AND ($4::uuid IS NULL OR i.id = $4)
+		LEFT JOIN users ru ON ru.id = i.resolved_by LEFT JOIN users iu ON iu.id = i.ignored_by
+		WHERE i.project_id = $1 AND (($2::text = '' AND ($4::uuid IS NOT NULL OR i.status <> 'ignored')) OR i.status = $2) AND ($3::uuid IS NULL OR i.app_id = $3) AND ($4::uuid IS NULL OR i.id = $4)
 		ORDER BY i.last_seen DESC, i.id LIMIT $5`, project, status, app, id, limit)
 	if err != nil {
 		return nil, internalError("issues", err)
@@ -208,8 +242,19 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status st
 		var r issueRow
 		var appID, issueID uuid.UUID
 		var version int16
-		if err := rows.Scan(&issueID, &appID, &r.App, &r.AppName, &r.Source, &r.Title, &r.Culprit, &r.Fingerprint, &version, &r.Status, &r.FirstSeen, &r.LastSeen); err != nil {
+		var bySystem bool
+		if err := rows.Scan(&issueID, &appID, &r.App, &r.AppName, &r.Source, &r.Title, &r.Culprit, &r.Fingerprint, &version, &r.Status, &r.FirstSeen, &r.LastSeen,
+			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy); err != nil {
 			return nil, internalError("issues", err)
+		}
+		if bySystem {
+			r.ResolvedBy = "system"
+		}
+		for _, t := range []**time.Time{&r.RegressedAt, &r.ResolvedAt, &r.IgnoredAt} {
+			if *t != nil {
+				u := (**t).UTC()
+				*t = &u
+			}
 		}
 		r.ID, r.AppID, r.FingerprintVersion = issueID.String(), appID.String(), int(version)
 		r.FirstSeen, r.LastSeen = r.FirstSeen.UTC(), r.LastSeen.UTC()
@@ -355,6 +400,47 @@ func (s *Service) fillSeries(ctx context.Context, project uuid.UUID, w issueWind
 		}
 	}
 	return cur.Err()
+}
+
+func (s *Service) setIssueStatus(ctx context.Context, in *setIssueStatusInput) (*issueStatusOutput, error) {
+	t, ok := authz.TargetFromContext(ctx)
+	if !ok {
+		return nil, identity.Err(identity.CodeUnauthenticated)
+	}
+	user, err := alertUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := s.issuePool()
+	if err != nil {
+		return nil, err
+	}
+	id, err := uuid.Parse(in.Issue)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity("issue must be a UUID")
+	}
+	status, now := in.Body.Status, s.now().UTC()
+	// Moving to a new status stamps who and when and clears the other status's history and the Regression flag.
+	_, err = pool.Exec(ctx, `
+		UPDATE issues SET status = $3,
+			resolved_at = CASE WHEN $3 = 'resolved' THEN $4::timestamptz END,
+			resolved_by = CASE WHEN $3 = 'resolved' THEN $5::uuid END,
+			resolved_by_system = false,
+			ignored_at = CASE WHEN $3 = 'ignored' THEN $4::timestamptz END,
+			ignored_by = CASE WHEN $3 = 'ignored' THEN $5::uuid END,
+			regressed = false, regressed_at = NULL, updated_at = now()
+		WHERE id = $1 AND project_id = $2 AND status <> $3`, id, t.ProjectID, status, now, user)
+	if err != nil {
+		return nil, internalError("set issue status", err)
+	}
+	rows, err := s.storedIssues(ctx, t.ProjectID, "", nil, &id, 1)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, huma.Error404NotFound("issue not found")
+	}
+	return &issueStatusOutput{Body: rows[0].IssueSummary}, nil
 }
 
 func (s *Service) listIssues(ctx context.Context, in *issuesInput) (*issueListOutput, error) {

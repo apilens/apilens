@@ -30,17 +30,19 @@ import (
 )
 
 type issueSummary struct {
-	ID                string    `json:"id"`
-	App               string    `json:"app"`
-	Source            string    `json:"source"`
-	Title             string    `json:"title"`
-	Culprit           string    `json:"culprit"`
-	Status            string    `json:"status"`
-	FirstSeen         time.Time `json:"first_seen"`
-	LastSeen          time.Time `json:"last_seen"`
-	Occurrences       uint64    `json:"occurrences"`
-	AffectedConsumers uint64    `json:"affected_consumers"`
-	Series            []uint64  `json:"series"`
+	ID                string     `json:"id"`
+	App               string     `json:"app"`
+	Source            string     `json:"source"`
+	Title             string     `json:"title"`
+	Culprit           string     `json:"culprit"`
+	Status            string     `json:"status"`
+	Regressed         bool       `json:"regressed"`
+	RegressedAt       *time.Time `json:"regressed_at"`
+	FirstSeen         time.Time  `json:"first_seen"`
+	LastSeen          time.Time  `json:"last_seen"`
+	Occurrences       uint64     `json:"occurrences"`
+	AffectedConsumers uint64     `json:"affected_consumers"`
+	Series            []uint64   `json:"series"`
 	Environments      []struct {
 		Name             string `json:"name"`
 		Occurrences      uint64 `json:"occurrences"`
@@ -189,6 +191,25 @@ func TestIssues(t *testing.T) {
 	}
 	if got := list("range=24h&app=" + theirs.AppID.String()); len(got.Issues) != 0 {
 		t.Errorf("another project's app = %+v", got.Issues)
+	}
+
+	// An ignored Issue is hidden from the default list and shown by the status filter; a regressed one carries its flag.
+	ignored := out.Issues[0].ID
+	if _, err := pool.Exec(ctx, `UPDATE issues SET status = 'ignored', ignored_at = now() WHERE id = $1`, ignored); err != nil {
+		t.Fatal(err)
+	}
+	if got := list("range=24h"); len(got.Issues) != 1 || got.Issues[0].ID != key.ID {
+		t.Errorf("default list with an ignored issue = %+v", got.Issues)
+	}
+	if got := list("range=24h&status=ignored"); len(got.Issues) != 1 || got.Issues[0].ID != ignored || got.Issues[0].Status != "ignored" {
+		t.Errorf("ignored list = %+v", got.Issues)
+	}
+	regressedAt := now.Add(-10 * time.Minute)
+	if _, err := pool.Exec(ctx, `UPDATE issues SET regressed = true, regressed_at = $2 WHERE id = $1`, key.ID, regressedAt); err != nil {
+		t.Fatal(err)
+	}
+	if got := list("range=24h&status=unresolved"); len(got.Issues) != 1 || !got.Issues[0].Regressed || got.Issues[0].RegressedAt == nil || !got.Issues[0].RegressedAt.Equal(regressedAt) {
+		t.Errorf("regressed issue = %+v", got.Issues)
 	}
 
 	var d issueDetail

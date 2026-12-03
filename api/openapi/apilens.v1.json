@@ -10108,6 +10108,15 @@
             "description": "Issue id (UUID).",
             "type": "string"
           },
+          "ignored_at": {
+            "description": "When the Issue was ignored, while it is ignored.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ignored_by": {
+            "description": "Who ignored it: the person's name or email.",
+            "type": "string"
+          },
           "last_seen": {
             "description": "Latest occurrence in any environment, to the minute.",
             "format": "date-time",
@@ -10118,6 +10127,24 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "regressed": {
+            "description": "True when the Issue was resolved and then occurred again; cleared by the next triage action.",
+            "type": "boolean"
+          },
+          "regressed_at": {
+            "description": "The minute the Issue came back, when regressed.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "resolved_at": {
+            "description": "When the Issue was resolved, while it is resolved.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "resolved_by": {
+            "description": "Who resolved it: the person's name or email, or \"system\" for the 14-day auto-resolve.",
+            "type": "string"
           },
           "samples": {
             "description": "The latest occurrences in the range, newest first.",
@@ -10189,7 +10216,8 @@
           "occurrences",
           "affected_consumers",
           "series",
-          "environments"
+          "environments",
+          "regressed"
         ],
         "type": "object"
       },
@@ -10372,6 +10400,15 @@
       "IssueSummary": {
         "additionalProperties": false,
         "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/IssueSummary.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
           "affected_consumers": {
             "description": "Distinct consumers hit in the range; Anonymous traffic counts as one.",
             "format": "int64",
@@ -10422,6 +10459,15 @@
             "description": "Issue id (UUID).",
             "type": "string"
           },
+          "ignored_at": {
+            "description": "When the Issue was ignored, while it is ignored.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ignored_by": {
+            "description": "Who ignored it: the person's name or email.",
+            "type": "string"
+          },
           "last_seen": {
             "description": "Latest occurrence in any environment, to the minute.",
             "format": "date-time",
@@ -10432,6 +10478,24 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "regressed": {
+            "description": "True when the Issue was resolved and then occurred again; cleared by the next triage action.",
+            "type": "boolean"
+          },
+          "regressed_at": {
+            "description": "The minute the Issue came back, when regressed.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "resolved_at": {
+            "description": "When the Issue was resolved, while it is resolved.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "resolved_by": {
+            "description": "Who resolved it: the person's name or email, or \"system\" for the 14-day auto-resolve.",
+            "type": "string"
           },
           "series": {
             "description": "Occurrences per bucket, aligned with buckets.",
@@ -10483,7 +10547,8 @@
           "occurrences",
           "affected_consumers",
           "series",
-          "environments"
+          "environments",
+          "regressed"
         ],
         "type": "object"
       },
@@ -16477,6 +16542,33 @@
           "previous_default_access",
           "lose_access",
           "dry_run"
+        ],
+        "type": "object"
+      },
+      "SetIssueStatusInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SetIssueStatusInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "status": {
+            "description": "resolved resolves; ignored ignores; unresolved unresolves or un-ignores.",
+            "enum": [
+              "unresolved",
+              "resolved",
+              "ignored"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
         ],
         "type": "object"
       },
@@ -24862,12 +24954,55 @@
         "operationId": "list-issues",
         "parameters": [
           {
-            "description": "Only Issues in this status; empty means all.",
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all. Counts, series and consumers cover only it.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all. Counts, series and consumers cover only it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now, for the counts, series and affected consumers.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "7d",
+              "description": "Time range ending now, for the counts, series and affected consumers.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only Issues in this status; empty means unresolved and resolved: ignored Issues are hidden unless asked for.",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "description": "Only Issues in this status; empty means all.",
+              "description": "Only Issues in this status; empty means unresolved and resolved: ignored Issues are hidden unless asked for.",
               "enum": [
                 "unresolved",
                 "resolved",
@@ -24958,6 +25093,49 @@
         "description": "One Issue with its occurrences per bucket, counts per environment, affected consumers and the latest sample events, each with its stack trace and the request that raised it. An unknown Issue, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-issue",
         "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all. Counts, series and consumers cover only it.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all. Counts, series and consumers cover only it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now, for the counts, series and affected consumers.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "7d",
+              "description": "Time range ending now, for the counts, series and affected consumers.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          },
           {
             "description": "Issue id.",
             "in": "path",
@@ -31422,6 +31600,119 @@
           }
         ],
         "summary": "Whether a project has received its first request",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/issues/{issue}/status": {
+      "put": {
+        "description": "Sets the Issue's triage status and records who acted and when. Resolving a resolved Issue changes nothing. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers, 401 for the read key.",
+        "operationId": "set-issue-status",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Issue id.",
+            "in": "path",
+            "name": "issue",
+            "required": true,
+            "schema": {
+              "description": "Issue id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetIssueStatusInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Resolve, ignore or unresolve an Issue",
         "tags": [
           "Projects"
         ]
