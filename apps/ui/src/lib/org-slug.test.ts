@@ -1,16 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROJECT_SLUG_CHECK_PATH, SLUG_CHECK_DELAY_MS, checkableSlug, cleanSuggestions, createSlugChecker, parseAvailability, slugify } from "./org-slug";
+import { PROJECT_SLUG_CHECK_PATH, SLUG_CHECK_DELAY_MS, checkableSlug, cleanSuggestions, createSlugChecker, offeredSuggestions, parseAvailability, slugify } from "./org-slug";
 
 describe("slugify", () => {
   it.each([
     ["Example Co", "example-co"],
     ["  ACME, Inc.  ", "acme-inc"],
     ["--a--b--", "a-b"],
+    ["Ada's org", "adas-org"],
+    ["Ada’s org", "adas-org"],
     ["ünïcode", "n-code"],
     ["a".repeat(40), "a".repeat(32)],
     [`${"a".repeat(31)} b`, "a".repeat(31)],
   ])("%s → %s", (name, slug) => {
     expect(slugify(name)).toBe(slug);
+  });
+});
+
+describe("offeredSuggestions", () => {
+  const last = ["acme-hq", "acme-team"];
+  it("shows a taken address's suggestions", () => {
+    expect(offeredSuggestions([], "acme", { kind: "taken", suggestions: last })).toEqual(last);
+  });
+  it("keeps them after one is picked, while it is checked and once it is free", () => {
+    expect(offeredSuggestions(last, "acme-team", { kind: "checking" })).toEqual(last);
+    expect(offeredSuggestions(last, "acme-team", { kind: "available" })).toEqual(last);
+  });
+  it("drops them once the user types another address", () => {
+    expect(offeredSuggestions(last, "acme-team-x", { kind: "available" })).toEqual([]);
   });
 });
 
@@ -22,9 +38,9 @@ describe("checkableSlug", () => {
 describe("parseAvailability", () => {
   it("reads available and taken answers", () => {
     expect(parseAvailability({ ok: true, available: true, suggestions: [] })).toEqual({ kind: "available" });
-    expect(parseAvailability({ ok: true, available: false, suggestions: ["acme-hq", "BAD", 3, "acme-2", "acme-3", "acme-4"] })).toEqual({
+    expect(parseAvailability({ ok: true, available: false, suggestions: ["acme-hq", "BAD", 3, "acme-team", "acme-labs", "acme-co"] })).toEqual({
       kind: "taken",
-      suggestions: ["acme-hq", "acme-2", "acme-3"],
+      suggestions: ["acme-hq", "acme-team", "acme-labs"],
     });
   });
 

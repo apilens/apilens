@@ -8,11 +8,12 @@ export const ORG_SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** Longest address the screen derives from a name. */
 const SLUGIFY_MAX = 32;
 
-/** The address a name suggests: lower-case, runs of anything else become one hyphen. */
+/** The address a name suggests: lower-case, apostrophes dropped ("Ada's" is `adas`), runs of anything else become one hyphen. */
 export function slugify(s: string): string {
   return s
     .toLowerCase()
     .trim()
+    .replace(/['’]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, SLUGIFY_MAX)
@@ -37,6 +38,15 @@ export type SlugStatus =
 export function cleanSuggestions(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((s): s is string => typeof s === "string" && ORG_SLUG.test(s)).slice(0, 3);
+}
+
+/**
+ * The suggestions to show: those of a taken address, and `last` (the previous taken answer's)
+ * while the address is one of them, so picking one keeps the others in reach.
+ */
+export function offeredSuggestions(last: string[], address: string, status: SlugStatus): string[] {
+  if (status.kind === "taken") return status.suggestions;
+  return last.includes(address) ? last : [];
 }
 
 /** Reads the Route Handler's answer: `{ok: true, available, suggestions}`. */

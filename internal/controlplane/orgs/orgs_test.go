@@ -1,6 +1,7 @@
 package orgs
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -36,14 +37,17 @@ func TestValidSlug(t *testing.T) {
 
 func TestCandidatesAreValid(t *testing.T) {
 	for _, slug := range []string{"acme", strings.Repeat("a", 63), strings.Repeat("a", 60) + "---", "a-"} {
-		cands := append(numbered(slug), randomized(slug)...)
+		cands := append(worded(slug, orgWords), randomized(slug)...)
 		for _, c := range cands {
 			if !ValidSlug(c) || strings.Contains(c, "--") {
 				t.Errorf("%q: candidate %q is not a valid slug", slug, c)
 			}
 		}
 	}
-	if got := numbered("acme"); got[0] != "acme-2" || got[len(got)-1] != "acme-9" {
-		t.Fatalf("numbered = %v", got)
+	if got := worded("acme", orgWords); got[0] != "acme-hq" || len(got) != len(orgWords) {
+		t.Fatalf("worded = %v", got)
+	}
+	if got := worded("acme-hq", orgWords); slices.Contains(got, "acme-hq-hq") || got[0] != "acme-hq-team" {
+		t.Fatalf("worded repeats the ending: %v", got)
 	}
 }

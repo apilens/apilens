@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ContextOrg, JoinableOrg, MyInvitation, UserContext } from "./identity";
-import { FIRST_PROJECT, suggestedOrgName, welcomeCards } from "./welcome";
+import { FIRST_PROJECT, firstProjectSlug, suggestedOrgName, welcomeCards } from "./welcome";
 
 const org = (slug: string, name: string): ContextOrg => ({ id: `org_${slug}`, slug, name, role: "member", projects: [] });
 
@@ -63,7 +63,14 @@ describe("suggestedOrgName", () => {
 
 describe("FIRST_PROJECT", () => {
   it("is my-api with one production environment", () => {
-    expect(FIRST_PROJECT).toEqual({ name: "my-api", slug: "my-api", environments: ["production"] });
+    expect(FIRST_PROJECT).toEqual({ name: "my-api", environments: ["production"] });
+  });
+
+  it("takes its address from the organization's", () => {
+    expect(firstProjectSlug("acme")).toBe("acme-api");
+    expect(firstProjectSlug("acme-api")).toBe("acme-api");
+    expect(firstProjectSlug("a".repeat(63))).toBe(`${"a".repeat(59)}-api`);
+    expect(firstProjectSlug(`${"a".repeat(58)}-bbbb`)).toBe(`${"a".repeat(58)}-api`);
   });
 });
 
