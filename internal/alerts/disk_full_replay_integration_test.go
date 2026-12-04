@@ -217,8 +217,11 @@ func TestDiskFullAcceptanceReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The Breakdown by endpoint lists all four. (The Impact's endpoint count
-	// is 5: a trickle of unrelated 401s on GET /items is a 4xx too.)
+	// The Impact counts the four endpoints, not GET /items, whose trickle of
+	// unrelated 401s is no server failure; the Breakdown by endpoint lists them.
+	if inc.EndpointCount == nil || *inc.EndpointCount != int32(len(replayOutageEndpoints)) {
+		t.Errorf("Impact endpoint count = %v, want %d", ptrVal(inc.EndpointCount), len(replayOutageEndpoints))
+	}
 	listed := map[string]bool{}
 	for _, d := range ev.Breakdowns.Dimensions {
 		if d.Dimension == incidents.DimEndpoint {

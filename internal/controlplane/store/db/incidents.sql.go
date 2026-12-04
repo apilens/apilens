@@ -1315,6 +1315,41 @@ func (q *Queries) ListIssuesByFingerprints(ctx context.Context, arg ListIssuesBy
 	return items, nil
 }
 
+const listServerCausedResponseFingerprints = `-- name: ListServerCausedResponseFingerprints :many
+SELECT DISTINCT fingerprint
+FROM issues
+WHERE project_id = $1 AND app_id = ANY($2::uuid[])
+  AND source = 'response' AND status_code < 500 AND server_caused IN ('suggested', 'confirmed')
+ORDER BY fingerprint
+`
+
+type ListServerCausedResponseFingerprintsParams struct {
+	ProjectID uuid.UUID
+	AppIds    []uuid.UUID
+}
+
+// The response Fingerprints of the 4xx Issues of the apps that count as server
+// failures: suggested or confirmed server-caused, never rejected.
+func (q *Queries) ListServerCausedResponseFingerprints(ctx context.Context, arg ListServerCausedResponseFingerprintsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listServerCausedResponseFingerprints, arg.ProjectID, arg.AppIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var fingerprint string
+		if err := rows.Scan(&fingerprint); err != nil {
+			return nil, err
+		}
+		items = append(items, fingerprint)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockIncidentCause = `-- name: LockIncidentCause :one
 SELECT project_id, app_ids, cause_fingerprint, cause_edited, endpoint_count
 FROM incidents

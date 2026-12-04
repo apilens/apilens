@@ -96,16 +96,12 @@ func (r *Refresher) refreshCauses(ctx context.Context, q *db.Queries, now time.T
 }
 
 func (r *Refresher) refreshCause(ctx context.Context, q *db.Queries, inc db.ListIncidentsDueCauseRow, now time.Time) error {
-	criteria, err := q.ListIncidentRuleCriteria(ctx, &inc.ID)
+	failure, err := FailureForIncident(ctx, q, inc.ID, inc.ProjectID, inc.AppIds)
 	if err != nil {
-		return fmt.Errorf("rule criteria: %w", err)
-	}
-	rules := make([]RuleCriteria, len(criteria))
-	for i, c := range criteria {
-		rules[i] = RuleCriteria{Metric: c.Metric, Threshold: c.Threshold}
+		return err
 	}
 	shares, err := r.reader.FingerprintBreakdown(ctx, Scope{
-		ProjectID: inc.ProjectID, Environment: inc.Environment, AppIDs: inc.AppIds, From: inc.StartedAt, To: now, Failure: FailureOf(rules),
+		ProjectID: inc.ProjectID, Environment: inc.Environment, AppIDs: inc.AppIds, From: inc.StartedAt, To: now, Failure: failure,
 	})
 	if err != nil {
 		return err
@@ -116,13 +112,9 @@ func (r *Refresher) refreshCause(ctx context.Context, q *db.Queries, inc db.List
 }
 
 func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncidentsDueImpactRow, now time.Time) error {
-	criteria, err := q.ListIncidentRuleCriteria(ctx, &inc.ID)
+	failure, err := FailureForIncident(ctx, q, inc.ID, inc.ProjectID, inc.AppIds)
 	if err != nil {
-		return fmt.Errorf("rule criteria: %w", err)
-	}
-	rules := make([]RuleCriteria, len(criteria))
-	for i, c := range criteria {
-		rules[i] = RuleCriteria{Metric: c.Metric, Threshold: c.Threshold}
+		return err
 	}
 	to := now
 	if inc.ResolvedAt != nil {
@@ -130,7 +122,7 @@ func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncid
 	}
 	scope := Scope{
 		ProjectID: inc.ProjectID, Environment: inc.Environment, AppIDs: inc.AppIds,
-		From: inc.StartedAt, To: to, Failure: FailureOf(rules),
+		From: inc.StartedAt, To: to, Failure: failure,
 	}
 	impact, err := r.reader.Compute(ctx, scope)
 	if err != nil {
@@ -144,7 +136,7 @@ func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncid
 	consumers, endpoints := int32(s.AffectedConsumers), int32(s.EndpointCount)
 	var severity SeverityInput
 	if inc.ResolvedAt == nil {
-		if severity, err = r.severityInput(ctx, q, inc.ID, s, rules); err != nil {
+		if severity, err = r.severityInput(ctx, q, inc.ID, s); err != nil {
 			return err
 		}
 	}
@@ -173,7 +165,7 @@ func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncid
 
 // severityInput gathers what the Incident's Severity is computed from: its
 // Impact summary, its environment, and what its Alerts are.
-func (r *Refresher) severityInput(ctx context.Context, q *db.Queries, id uuid.UUID, s ImpactSummary, rules []RuleCriteria) (SeverityInput, error) {
+func (r *Refresher) severityInput(ctx context.Context, q *db.Queries, id uuid.UUID, s ImpactSummary) (SeverityInput, error) {
 	production, err := q.IsIncidentEnvironmentProduction(ctx, id)
 	if err != nil {
 		return SeverityInput{}, fmt.Errorf("environment: %w", err)
@@ -193,8 +185,19 @@ func (r *Refresher) severityInput(ctx context.Context, q *db.Queries, id uuid.UU
 		allLatency = allLatency && (kind == SourceRule || latencyDetector)
 		in.AppDown = in.AppDown || (kind == SourceUptime && a.State == "triggered")
 	}
-	f := FailureOf(rules)
-	in.LatencyOnly = allLatency && (!anyRule || (f.StatusFrom == 0 && f.SlowerThanMs > 0))
+	if allLatency && anyRule {
+		criteria, err := q.ListIncidentRuleCriteria(ctx, &id)
+		if err != nil {
+			return SeverityInput{}, fmt.Errorf("rule criteria: %w", err)
+		}
+		rules := make([]RuleCriteria, len(criteria))
+		for i, c := range criteria {
+			rules[i] = RuleCriteria{Metric: c.Metric, Threshold: c.Threshold}
+		}
+		f := FailureOf(rules)
+		allLatency = f.StatusFrom == 0 && f.SlowerThanMs > 0
+	}
+	in.LatencyOnly = allLatency
 	return in, nil
 }
 
