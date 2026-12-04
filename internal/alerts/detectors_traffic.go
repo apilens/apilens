@@ -48,6 +48,10 @@ func (e *Evaluator) trafficDropFindings(ctx context.Context, now time.Time, apps
 	if err != nil {
 		return nil, err
 	}
+	yesterday, err := e.requestsBetween(ctx, projects, windowStart.Add(-24*time.Hour-detect.TrafficYesterdayMargin), end.Add(-24*time.Hour+detect.TrafficYesterdayMargin))
+	if err != nil {
+		return nil, err
+	}
 	firstSeen, err := e.firstSeen(ctx, projects)
 	if err != nil {
 		return nil, err
@@ -62,15 +66,16 @@ func (e *Evaluator) trafficDropFindings(ctx context.Context, now time.Time, apps
 		}
 	}
 
-	windows := float64(detect.LearningPeriod / detect.TrafficWindow)
+	yesterdayWindows := float64((detect.TrafficWindow + 2*detect.TrafficYesterdayMargin) / detect.TrafficWindow)
 	out := map[detectorScope]burnFinding{}
-	for s, total := range trailing {
+	for s := range trailing {
 		env := detectorScope{project: s.project, app: s.app, env: s.env}
 		first, ok := firstSeen[env]
 		if !ok {
 			continue
 		}
 		var expected float64
+		discount := 1.0
 		switch detect.ModeFor(end.Sub(first)) {
 		case detect.Learning:
 			continue
@@ -81,11 +86,13 @@ func (e *Evaluator) trafficDropFindings(ctx context.Context, now time.Time, apps
 			}
 			fallthrough
 		default:
-			expected = float64(total) / windows
+			// Traffic follows the day, so the last 24 hours' mean would call
+			// every night a drop: use the same time yesterday instead.
+			expected, discount = float64(yesterday[s])/yesterdayWindows, detect.TrafficYesterdayDiscount
 		}
 		observed := seen[s]
 		out[s] = burnFinding{
-			breached: detect.JudgeTrafficDrop(expected, observed),
+			breached: detect.JudgeTrafficDrop(discount*expected, observed),
 			observed: float64(observed) / detect.TrafficWindow.Minutes(),
 			baseline: expected / detect.TrafficWindow.Minutes(),
 			hasData:  true,

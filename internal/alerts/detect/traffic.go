@@ -13,13 +13,23 @@ const (
 	// TrafficWindow is the window Traffic drop judges.
 	TrafficWindow = 5 * time.Minute
 
+	// TrafficYesterdayMargin is how far either side of the same window
+	// yesterday the Baseline reads while the app has less history than
+	// SeasonalHistory.
+	TrafficYesterdayMargin = 30 * time.Minute
+
+	// TrafficYesterdayDiscount scales yesterday's count down to what is
+	// expected: one day is a thin sample, and a weekend follows a weekday.
+	TrafficYesterdayDiscount = 0.5
+
 	// The Medium Sensitivity values of Traffic drop: at least
 	// TrafficMinExpected requests expected in the window, fewer than
 	// TrafficDropRatio of them seen, and few enough that the Baseline rate
-	// makes it a one-in-a-thousand chance.
+	// makes it a one-in-a-hundred-million chance: it is judged every minute
+	// for every scope, so a looser test fires on noise (ticket 26).
 	TrafficMinExpected  = 10.0
 	TrafficDropRatio    = 0.25
-	TrafficSignificance = 0.001
+	TrafficSignificance = 1e-8
 )
 
 // JudgeTrafficDrop reports whether observed requests in the window are a drop
