@@ -1838,6 +1838,102 @@ export interface IncidentBreakdowns {
   dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null;
 }
 
+/** A request an Incident keeps as Evidence, redacted with the policy current at capture. */
+export interface EvidenceRequest {
+  timestamp: string;
+  app_id: string;
+  method: string;
+  path: string;
+  raw_path: string;
+  status_code: number;
+  response_time_ms: number;
+  consumer_id: string;
+  release: string;
+  instance: string;
+  request_headers: string;
+  request_payload: string;
+  response_headers: string;
+  response_payload: string;
+  trace_id: string;
+  span_id: string;
+}
+
+/** A span of a sample's trace. */
+export interface EvidenceSpan {
+  span_id: string;
+  parent_span_id: string;
+  name: string;
+  kind: string;
+  service_name: string;
+  start: string;
+  duration_ms: number;
+  status: string;
+  status_code: number;
+  status_message: string;
+  attributes: Record<string, string> | null;
+  events: TraceSpanEvent[] | null;
+}
+
+export type EvidenceRole = "first" | "latest" | "worst";
+
+export interface EvidenceSample {
+  role: EvidenceRole;
+  request: EvidenceRequest;
+  trace: EvidenceSpan[] | null;
+}
+
+/** One minute of the metric curve; failures are the 4xx and 5xx responses. */
+export interface CurvePoint {
+  t: string;
+  requests: number;
+  failures: number;
+  p95_ms: number;
+}
+
+export interface CurveWindow {
+  around: "start" | "end" | "incident";
+  from: string;
+  to: string;
+  points: CurvePoint[] | null;
+}
+
+export interface AlertBand {
+  alert_id: string;
+  name: string;
+  start: string;
+  /** Null while the Alert fires. */
+  end: string | null;
+}
+
+export interface EvidenceIssue {
+  id: string;
+  app_id: string;
+  title: string;
+  fingerprint: string;
+  source: string;
+  status: string;
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/evidence`: one version of what explains an Incident, whole. */
+export interface IncidentEvidence {
+  captured: boolean;
+  version: number;
+  versions: number[] | null;
+  schema_version: number;
+  captured_at: string;
+  /** True once the Incident resolved: a frozen version never changes. */
+  frozen: boolean;
+  redaction_version: string;
+  window: { start: string; end: string };
+  breakdowns: { dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null };
+  samples: EvidenceSample[] | null;
+  curve: { resolution_s: number; windows: CurveWindow[] | null; alert_bands: AlertBand[] | null };
+  affected_consumers: { consumers: AffectedConsumer[] | null; count: number; anonymous: AnonymousTraffic };
+  issues: EvidenceIssue[] | null;
+  /** True when the bundle was cut to fit its size cap. */
+  truncated: boolean;
+}
+
 /** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
 export interface IncidentList {
   incidents: IncidentSummary[] | null;
@@ -3794,6 +3890,8 @@ export function createClient(config: ClientConfig) {
       request<IncidentImpact>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/impact`, o),
     getIncidentBreakdowns: (projectSlug: string, ref: number, o: Authed) =>
       request<IncidentBreakdowns>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/breakdowns`, o),
+    getIncidentEvidence: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentEvidence>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/evidence`, o),
     respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
     assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>

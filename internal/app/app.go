@@ -98,6 +98,7 @@ const (
 	modLlmLink    = "llm-reconcile"
 	modIssues     = "issues-upkeep"
 	modImpact     = "incident-impact"
+	modEvidence   = "incident-evidence"
 )
 
 // PlannedTargets are roles of the target architecture that later milestones
@@ -201,8 +202,9 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	// all-in-one process until the M4 worker role exists.
 	m.Register(modIssues, a.initIssues, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(modImpact, a.initIncidentImpact, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modEvidence, a.initIncidentEvidence, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modImpact))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modImpact, modEvidence))
 	return a
 }
 
@@ -454,6 +456,18 @@ func (a *App) initIncidentImpact(context.Context) (modules.Service, error) {
 	refresher := incidents.NewRefresher(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.RefreshOptions{OnSeverityRaised: alerts.NotifySeverityRaisedIn(a.jobs)})
 	jobs.Register(a.workers, incidents.NewImpactWorker(refresher))
 	a.workers.Periodic(incidents.RefreshInterval, incidents.ImpactArgs{})
+	return nil, nil
+}
+
+// initIncidentEvidence registers the minute job that captures the Evidence of
+// open and just-resolved Incidents, and the daily job that deletes Evidence
+// past its retention.
+func (a *App) initIncidentEvidence(context.Context) (modules.Service, error) {
+	capturer := incidents.NewCapturer(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.CaptureOptions{})
+	jobs.Register(a.workers, incidents.NewEvidenceWorker(capturer))
+	a.workers.Periodic(incidents.EvidenceInterval, incidents.EvidenceArgs{})
+	jobs.Register(a.workers, incidents.NewEvidenceRetentionWorker(a.pool, a.logger))
+	a.workers.Periodic(incidents.EvidenceRetentionInterval, incidents.EvidenceRetentionArgs{})
 	return nil, nil
 }
 

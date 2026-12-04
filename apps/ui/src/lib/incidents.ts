@@ -1,10 +1,17 @@
 // Incidents (ADR 0012): the pure helpers of the Incidents list and detail pages.
 import { ruleHref } from "./alerts";
+import { appHref } from "./apps";
+import { rangeCovering } from "./changes";
+import { errorsHref } from "./errors";
+import { exploreHref } from "./explore";
+import { NO_FILTERS } from "./explore-filters";
+import { isoSecond } from "./explore-timeline";
 import { formatPercent } from "./format";
 import { healthChecksPath } from "./health-checks";
-import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, IncidentAlert, IncidentState, IncidentSummary, TimelineEntry } from "./identity";
+import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceRole, IncidentAlert, IncidentEvidence, IncidentState, IncidentSummary, NamedApp, TimelineEntry } from "./identity";
 import { serverCausedActions } from "./issues";
 import { projectHref } from "./routes";
+import { endpointHref } from "./traffic";
 
 export const STATE_LABEL: Record<IncidentState, string> = { open: "Open", acknowledged: "Acknowledged", resolved: "Resolved" };
 
@@ -143,4 +150,70 @@ export const DIMENSION_LABEL: Record<BreakdownDimensionKey, string> = {
 export function breakdownServerCausedActions(v: BreakdownValue): { label: string; to: "confirmed" | "rejected" }[] {
   if (!v.fingerprint || !v.app_id) return [];
   return serverCausedActions({ source: "response", status_code: v.status_code ?? 0, server_caused: v.server_caused ?? "suggested" });
+}
+
+export const SAMPLE_LABEL: Record<EvidenceRole, string> = { first: "First failing request", latest: "Latest failing request", worst: "Worst failing request" };
+
+export interface EvidenceLink {
+  label: string;
+  href: string;
+}
+
+/**
+ * Where an Incident's Evidence drills down to, all over the Incident's window: Explore with its
+ * app and environment, the Errors page in its environment at the smallest range that holds the
+ * start, the endpoint of the worst failing request, and the app. A link the Evidence cannot name
+ * (no sample, an app that is not the project's) is left out.
+ */
+export function evidenceLinks(
+  project: string,
+  incident: Pick<IncidentSummary, "environment" | "started_at" | "resolved_at" | "apps">,
+  evidence: Pick<IncidentEvidence, "samples">,
+  apps: readonly Pick<NamedApp, "id" | "slug">[],
+  now: number,
+): EvidenceLink[] {
+  const start = Date.parse(incident.started_at);
+  const end = incident.resolved_at ? Date.parse(incident.resolved_at) : now;
+  const range = rangeCovering(start, now);
+  const window = { from: isoSecond(start), to: isoSecond(Math.ceil(end / 1000) * 1000) };
+  const only = incident.apps?.length === 1 ? incident.apps[0].id : "";
+  const links: EvidenceLink[] = [
+    { label: "See the requests in Explore", href: exploreHref(project, { range, ...window, filters: { ...NO_FILTERS, env: incident.environment, app: only } }) },
+    { label: "Open in Errors", href: errorsHref(project, { range, env: incident.environment }) },
+  ];
+  const worst = (evidence.samples ?? []).find((s) => s.role === "worst")?.request;
+  if (worst?.method && worst.path) {
+    links.push({ label: `Endpoint ${worst.method} ${worst.path}`, href: endpointHref(project, worst, { range, env: incident.environment, app: only, ...window }) });
+  }
+  const app = apps.find((a) => a.id === only);
+  if (app) links.push({ label: "Open the app", href: appHref(project, app.slug) });
+  return links;
+}
+
+/** The metric curve of one window as chart geometry: x from the window's ends, y from 0 to its highest request count. */
+export interface CurveShape {
+  requests: string;
+  failures: string;
+  bands: { x: number; width: number; alertId: string; name: string }[];
+  max: number;
+}
+
+/** `points` of a polyline for a curve window drawn in `width` x `height`, with the Alert bands that overlap it. */
+export function curveShape(w: Pick<CurveWindow, "from" | "to" | "points">, bands: IncidentEvidence["curve"]["alert_bands"], width: number, height: number): CurveShape {
+  const from = Date.parse(w.from);
+  const span = Math.max(1, Date.parse(w.to) - from);
+  const points: CurvePoint[] = w.points ?? [];
+  const max = Math.max(1, ...points.map((p) => p.requests));
+  const x = (ms: number) => Math.min(width, Math.max(0, ((ms - from) / span) * width));
+  const line = (value: (p: CurvePoint) => number) => points.map((p) => `${x(Date.parse(p.t)).toFixed(1)},${(height - (value(p) / max) * height).toFixed(1)}`).join(" ");
+  const to = Date.parse(w.to);
+  return {
+    requests: line((p) => p.requests),
+    failures: line((p) => p.failures),
+    max,
+    bands: (bands ?? [])
+      .map((b) => ({ start: Date.parse(b.start), end: b.end ? Date.parse(b.end) : to, alertId: b.alert_id, name: b.name }))
+      .filter((b) => b.end >= from && b.start <= to)
+      .map((b) => ({ x: x(b.start), width: Math.max(2, x(b.end) - x(b.start)), alertId: b.alertId, name: b.name })),
+  };
 }

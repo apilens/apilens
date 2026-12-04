@@ -2003,6 +2003,35 @@
         ],
         "type": "object"
       },
+      "AlertBand": {
+        "additionalProperties": false,
+        "properties": {
+          "alert_id": {
+            "type": "string"
+          },
+          "end": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alert_id",
+          "name",
+          "start",
+          "end"
+        ],
+        "type": "object"
+      },
       "AlertEvent": {
         "additionalProperties": false,
         "properties": {
@@ -4222,6 +4251,24 @@
         ],
         "type": "object"
       },
+      "Breakdowns": {
+        "additionalProperties": false,
+        "properties": {
+          "dimensions": {
+            "items": {
+              "$ref": "#/components/schemas/BreakdownDimension"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dimensions"
+        ],
+        "type": "object"
+      },
       "BreakdownsView": {
         "additionalProperties": false,
         "properties": {
@@ -5962,6 +6009,66 @@
           "rate_limit_per_minute",
           "rotated_from",
           "rotated_to"
+        ],
+        "type": "object"
+      },
+      "CurvePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "failures": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "p95_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "t": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "requests",
+          "failures",
+          "p95_ms"
+        ],
+        "type": "object"
+      },
+      "CurveWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "around": {
+            "type": "string"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/CurvePoint"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "around",
+          "from",
+          "to",
+          "points"
         ],
         "type": "object"
       },
@@ -8596,6 +8703,414 @@
         },
         "required": [
           "errors"
+        ],
+        "type": "object"
+      },
+      "EvidenceConsumers": {
+        "additionalProperties": false,
+        "properties": {
+          "anonymous": {
+            "$ref": "#/components/schemas/AnonymousTraffic"
+          },
+          "consumers": {
+            "items": {
+              "$ref": "#/components/schemas/AffectedConsumer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "consumers",
+          "count",
+          "anonymous"
+        ],
+        "type": "object"
+      },
+      "EvidenceCurve": {
+        "additionalProperties": false,
+        "properties": {
+          "alert_bands": {
+            "items": {
+              "$ref": "#/components/schemas/AlertBand"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "resolution_s": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/CurveWindow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "resolution_s",
+          "windows",
+          "alert_bands"
+        ],
+        "type": "object"
+      },
+      "EvidenceIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "app_id",
+          "title",
+          "fingerprint",
+          "source",
+          "status"
+        ],
+        "type": "object"
+      },
+      "EvidenceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "consumer_id": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "raw_path": {
+            "type": "string"
+          },
+          "release": {
+            "type": "string"
+          },
+          "request_headers": {
+            "type": "string"
+          },
+          "request_payload": {
+            "type": "string"
+          },
+          "response_headers": {
+            "type": "string"
+          },
+          "response_payload": {
+            "type": "string"
+          },
+          "response_time_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "span_id": {
+            "type": "string"
+          },
+          "status_code": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "app_id",
+          "method",
+          "path",
+          "raw_path",
+          "status_code",
+          "response_time_ms",
+          "consumer_id",
+          "release",
+          "instance",
+          "request_headers",
+          "request_payload",
+          "response_headers",
+          "response_payload",
+          "trace_id",
+          "span_id"
+        ],
+        "type": "object"
+      },
+      "EvidenceSample": {
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/EvidenceRequest"
+          },
+          "role": {
+            "type": "string"
+          },
+          "trace": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceSpan"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "request",
+          "trace"
+        ],
+        "type": "object"
+      },
+      "EvidenceSpan": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "duration_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceSpanEvent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_span_id": {
+            "type": "string"
+          },
+          "service_name": {
+            "type": "string"
+          },
+          "span_id": {
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "status_code": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status_message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "span_id",
+          "parent_span_id",
+          "name",
+          "kind",
+          "service_name",
+          "start",
+          "duration_ms",
+          "status",
+          "status_code",
+          "status_message",
+          "attributes",
+          "events"
+        ],
+        "type": "object"
+      },
+      "EvidenceSpanEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "name",
+          "attributes"
+        ],
+        "type": "object"
+      },
+      "EvidenceView": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/EvidenceView.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "affected_consumers": {
+            "$ref": "#/components/schemas/EvidenceConsumers"
+          },
+          "breakdowns": {
+            "$ref": "#/components/schemas/Breakdowns"
+          },
+          "captured": {
+            "description": "False until the Incident's Evidence was first captured.",
+            "type": "boolean"
+          },
+          "captured_at": {
+            "description": "When this version was last captured.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "curve": {
+            "$ref": "#/components/schemas/EvidenceCurve"
+          },
+          "frozen": {
+            "description": "True once the Incident resolved: a frozen version never changes.",
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceIssue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "redaction_version": {
+            "description": "Names the redaction policies applied at capture.",
+            "type": "string"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceSample"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "schema_version": {
+            "description": "Shape version of the bundle.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "version": {
+            "description": "This version of the Evidence; a reopened Incident captures a new one.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "versions": {
+            "description": "Every version kept, oldest first.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "window": {
+            "$ref": "#/components/schemas/EvidenceWindow",
+            "description": "The stretch of requests the capture read."
+          }
+        },
+        "required": [
+          "captured",
+          "version",
+          "versions",
+          "schema_version",
+          "captured_at",
+          "frozen",
+          "redaction_version",
+          "window",
+          "breakdowns",
+          "samples",
+          "curve",
+          "affected_consumers",
+          "issues",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "EvidenceWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
         ],
         "type": "object"
       },
@@ -33522,6 +34037,112 @@
           }
         ],
         "summary": "Comment on an Incident",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/incidents/{ref}/evidence": {
+      "get": {
+        "description": "The whole Evidence bundle in one call: the Breakdowns, the first, latest and worst failing request with redacted payloads and headers, each sample's trace, the metric curve around the start and the end with the Alert bands, the Affected consumers and summaries of the linked Issues. Captured when the Incident opens and every 5 minutes while it is open, frozen when it resolves, and kept for 400 days after the raw telemetry expires. A reopened Incident captures into a new version; version selects an earlier one. Evidence is as redacted as live data, under the redaction policy current at capture (redaction_version). Open to a session that can view the project or to the project's read key.",
+        "operationId": "get-incident-evidence",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The Evidence version to read; 0 or absent is the latest.",
+            "explode": false,
+            "in": "query",
+            "name": "version",
+            "schema": {
+              "description": "The Evidence version to read; 0 or absent is the latest.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Get an Incident's Evidence",
         "tags": [
           "Projects"
         ]
