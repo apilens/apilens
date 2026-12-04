@@ -50,7 +50,7 @@ type DetectorAppOverride struct {
 // DetectorExclusion keeps an app, an endpoint or a status code out of one Detector.
 type DetectorExclusion struct {
 	ID        string    `json:"id" format:"uuid"`
-	Detector  string    `json:"detector" enum:"error_burn,client_error_burst,new_issue,issue_escalation"`
+	Detector  string    `json:"detector" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop"`
 	Kind      string    `json:"kind" enum:"app,endpoint,status_code"`
 	AppID     *string   `json:"app_id" required:"true" nullable:"true" format:"uuid" doc:"The app: the one excluded for kind app, the only one an endpoint or status code is excluded in otherwise. Null for every app."`
 	App       *string   `json:"app" required:"true" nullable:"true" doc:"The app's name."`
@@ -61,7 +61,7 @@ type DetectorExclusion struct {
 // Mute silences a Detector or an Alert rule for a while.
 type Mute struct {
 	ID       string    `json:"id" format:"uuid"`
-	Detector *string   `json:"detector" required:"true" nullable:"true" enum:"error_burn,client_error_burst,new_issue,issue_escalation" doc:"The muted Detector; null for a rule's Mute."`
+	Detector *string   `json:"detector" required:"true" nullable:"true" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop" doc:"The muted Detector; null for a rule's Mute."`
 	RuleID   *string   `json:"rule_id" required:"true" nullable:"true" format:"uuid" doc:"The muted Alert rule; null for a Detector's Mute."`
 	AppID    *string   `json:"app_id" required:"true" nullable:"true" format:"uuid" doc:"Narrows a Detector's Mute to one app."`
 	App      *string   `json:"app" required:"true" nullable:"true"`
@@ -160,7 +160,7 @@ func (s *Service) mutes(ctx context.Context, q *db.Queries, project uuid.UUID, a
 
 type updateDetectorAppInput struct {
 	Project  string `path:"project" maxLength:"63" doc:"Project slug."`
-	Detector string `path:"detector" enum:"error_burn,client_error_burst,new_issue,issue_escalation"`
+	Detector string `path:"detector" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop"`
 	App      string `path:"app" format:"uuid"`
 	Body     struct {
 		Enabled     *bool   `json:"enabled" required:"true" nullable:"true"`
@@ -231,7 +231,7 @@ func (s *Service) updateDetectorApp(ctx context.Context, in *updateDetectorAppIn
 
 type createDetectorExclusionInput struct {
 	Project  string `path:"project" maxLength:"63" doc:"Project slug."`
-	Detector string `path:"detector" enum:"error_burn,client_error_burst,new_issue,issue_escalation"`
+	Detector string `path:"detector" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop"`
 	Body     struct {
 		Kind  string  `json:"kind" enum:"app,endpoint,status_code"`
 		AppID *string `json:"app_id,omitempty" format:"uuid" doc:"Required for kind app; narrows an endpoint or status code to one app."`
@@ -346,7 +346,7 @@ func (s *Service) deleteDetectorExclusion(ctx context.Context, in *idInput) (*st
 type createMuteInput struct {
 	Project string `path:"project" maxLength:"63" doc:"Project slug."`
 	Body    struct {
-		Detector        *string    `json:"detector,omitempty" enum:"error_burn,client_error_burst,new_issue,issue_escalation" doc:"The Detector to mute; give this or rule_id."`
+		Detector        *string    `json:"detector,omitempty" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop" doc:"The Detector to mute; give this or rule_id."`
 		RuleID          *string    `json:"rule_id,omitempty" format:"uuid" doc:"The Alert rule to mute; give this or detector."`
 		AppID           *string    `json:"app_id,omitempty" format:"uuid" doc:"Narrows a Detector's Mute to one app."`
 		Endpoint        *string    `json:"endpoint,omitempty" maxLength:"512" doc:"Narrows a Detector's Mute to one endpoint ('GET /orders/{id}')."`
