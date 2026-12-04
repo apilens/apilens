@@ -1,6 +1,8 @@
 import { ChannelsSettings } from "@/components/alerts/channels";
 import { ComingSoonCard } from "@/components/coming-soon/coming-soon";
+import { PageHeader } from "@/components/page-header";
 import { getSession } from "@/lib/auth/server";
+import { PROJECT_SETTINGS } from "@/lib/data";
 import { type NotificationChannel, identity, isApiError } from "@/lib/identity";
 import { released } from "@/lib/scope";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
@@ -23,9 +25,10 @@ export function render(channels: NotificationChannel[] | null, { project, contex
   if (!released(context, "notification_channels")) {
     return (
       <div className="page page--measure cs-soon cs-soon--section">
+        <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Notification channels" className="os-head" />
         <ComingSoonCard
           project={project}
-          heading="h2"
+          heading="none"
           title="Notification channels"
           blurb="Where alert notifications go: email, Slack, Microsoft Teams and webhooks, with a test send for each."
         />

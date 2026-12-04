@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createOrganization } from "@/app/organizations/new/actions";
-import { type CreateOrgResult, type SlugStatus, checkableSlug, createOrgError, createSlugChecker, slugify } from "@/lib/org-slug";
+import { type CreateOrgResult, type SlugStatus, checkableSlug, createOrgError, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
 import { orgHref } from "@/lib/routes";
 import { ObIcon } from "../onboarding/ob";
 import { PageHeader } from "../page-header";
@@ -16,35 +16,39 @@ const FAILED: CreateOrgResult = { ok: false, code: "unknown_error", error: creat
 /**
  * `/organizations/new`: create an organization after onboarding. The address is checked as the
  * user types (debounced, the previous check aborted) and Create calls `POST /orgs`, then opens the
- * new organization, which offers its first project. `owned` are the slugs the user already owns,
- * so their own organization never reads as taken.
+ * new organization, which offers its first project.
  */
-export function NewOrg({ host = "", owned = [] }: { host?: string; owned?: string[] }) {
+export function NewOrg({ host = "" }: { host?: string }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [edited, setEdited] = useState(false);
   const [checked, setChecked] = useState<{ slug: string; status: SlugStatus } | null>(null);
+  // The last taken answer's suggestions, kept so the user can switch between them after picking one.
+  const [offered, setOffered] = useState<string[]>([]);
+  const noteChecked = (slug: string, status: SlugStatus) => {
+    setChecked({ slug, status });
+    if (status.kind === "taken" && status.suggestions.length > 0) setOffered(status.suggestions);
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const [creating, startCreating] = useTransition();
   const address = edited ? slug : slugify(name);
-  const mine = owned.includes(address);
 
   const checker = useRef<ReturnType<typeof createSlugChecker> | null>(null);
   useEffect(() => {
-    const c = createSlugChecker({ onResult: (s, status) => setChecked({ slug: s, status }) });
+    const c = createSlugChecker({ onResult: noteChecked });
     checker.current = c;
     return () => c.cancel();
   }, []);
   useEffect(() => {
-    if (mine) checker.current?.cancel();
-    else checker.current?.check(address);
-  }, [address, mine]);
+    checker.current?.check(address);
+  }, [address]);
 
   const status: SlugStatus =
-    checked?.slug === address ? checked.status : checkableSlug(address) && !mine ? { kind: "checking" } : { kind: "idle" };
+    checked?.slug === address ? checked.status : checkableSlug(address) ? { kind: "checking" } : { kind: "idle" };
   const taken = status.kind === "taken";
-  const ok = name.trim().length > 1 && checkableSlug(address) && (mine || status.kind === "available" || status.kind === "unknown");
+  const offers = offeredSuggestions(offered, address, status);
+  const ok = name.trim().length > 1 && checkableSlug(address) && (status.kind === "available" || status.kind === "unknown");
 
   const create = () =>
     startCreating(async () => {
@@ -56,7 +60,7 @@ export function NewOrg({ host = "", owned = [] }: { host?: string; owned?: strin
         return;
       }
       if ("suggestions" in res) {
-        setChecked({ slug: target, status: { kind: "taken", suggestions: res.suggestions, raced: true } });
+        noteChecked(target, { kind: "taken", suggestions: res.suggestions, raced: true });
         return;
       }
       setProblem(res.error);
@@ -84,7 +88,11 @@ export function NewOrg({ host = "", owned = [] }: { host?: string; owned?: strin
                 id="new-org-name"
                 autoFocus
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  // A picked suggestion belonged to the old name: the address follows the name again.
+                  if (offered.includes(slug)) setEdited(false);
+                }}
                 placeholder="Acme"
                 maxLength={100}
                 aria-describedby="new-org-address"
@@ -109,12 +117,7 @@ export function NewOrg({ host = "", owned = [] }: { host?: string; owned?: strin
                 aria-describedby="new-org-address"
               />
               <span className="r" aria-live="polite">
-                {mine ? (
-                  <>
-                    <ObIcon name="done" />
-                    Yours
-                  </>
-                ) : status.kind === "available" ? (
+                {status.kind === "available" ? (
                   <>
                     <ObIcon name="done" />
                     Available
@@ -129,23 +132,26 @@ export function NewOrg({ host = "", owned = [] }: { host?: string; owned?: strin
             <p id="new-org-address" className="org-hint">
               Used in links and the CLI. It cannot be changed later.
             </p>
-            {taken && status.suggestions.length > 0 ? (
-              <p className="org-hint">
-                Free:{" "}
-                {status.suggestions.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className="cp-link"
-                    onClick={() => {
-                      setEdited(true);
-                      setSlug(s);
-                    }}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </p>
+            {offers.length > 0 ? (
+              <div className="org-hint cp-row">
+                <span>Free:</span>
+                <span className="cp-chips">
+                  {offers.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className={`cp-chip${s === address ? " on" : ""}`}
+                      aria-pressed={s === address}
+                      onClick={() => {
+                        setEdited(true);
+                        setSlug(s);
+                      }}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </span>
+              </div>
             ) : null}
           </div>
           {problem ? (

@@ -2,22 +2,21 @@
 
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
-import { type CreateResult, type JoinResult, acceptInvitation, createOrganization, joinOrganization } from "@/app/(auth)/onboarding/welcome/actions";
+import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganization, createOrganization } from "@/app/(auth)/onboarding/welcome/actions";
 import { leaveFlow } from "@/lib/leave-flow";
 import { invitePath } from "@/lib/onboarding-invite";
-import { type SlugStatus, checkableSlug, createSlugChecker, slugify } from "@/lib/org-slug";
-import { plural, roleLabel } from "@/lib/scope";
+import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
+import { roleLabel } from "@/lib/scope";
 import { type WelcomeCard, suggestedOrgName } from "@/lib/welcome";
 import { ObIcon, ObShell } from "./ob";
 import "./welcome.css";
 
 const FAILED = "Something went wrong. Try again in a moment.";
 
-/** The line under an organization: who invited the user, or how big it is. */
+/** The line under an organization: that they are already in, or who invited them. */
 function cardHint(card: WelcomeCard): string {
   if (card.kind === "member") return "You’re already a member";
-  if (card.kind === "invitation") return `${card.invitedBy ? `Invited by ${card.invitedBy} · ` : ""}${roleLabel(card.role)}`;
-  return `${plural(card.memberCount, "member")} · ${plural(card.projectCount, "project")}`;
+  return `${card.invitedBy ? `Invited by ${card.invitedBy} · ` : ""}${roleLabel(card.role)}`;
 }
 
 const mark = (name: string, slug: string) => (name.trim()[0] ?? slug[0] ?? "?").toUpperCase();
@@ -25,22 +24,22 @@ const mark = (name: string, slug: string) => (name.trim()[0] ?? slug[0] ?? "?").
 /**
  * The organization step, after sign-in. One job per case, never all at once:
  *
- *   - Invited: the invitations (not the domain matches). Joining is the primary action; "Create a
- *     new organization instead" stays as the quiet one.
- *   - The verified email domain matches organizations: join one, or "Create a new organization
- *     instead" as the quiet action.
+ *   - Invited: the invitations. Joining is the primary action; "Create a new organization
+ *     instead" stays as the quiet one.
+ *   - Already a member of exactly one and nothing pending: there is no choice to make, so the
+ *     cards go and the action continues into it.
  *   - Neither: name a new organization (created with its first project). The address follows the
  *     name and shows as one line under it, editable on demand.
  *
- * The user is already signed in, so the app's own top bar (with the account menu) sits above it.
- * The name is never asked here: the create-account form does. `cards` come in order from
+ * An invitation is the only way into an organization the user is not already in: verified-domain
+ * join was removed. The user is already signed in, so the app's own top bar sits above this, and
+ * the name is asked by the create-account form, not here. `cards` come in order from
  * `lib/welcome.ts`.
  */
 export function Welcome({
   cards,
   user,
   name: initialName,
-  domain,
   host = "",
   owned = [],
   preferred = "",
@@ -49,7 +48,6 @@ export function Welcome({
   /** The signed-in user, for the top bar's account menu. */
   user: { name: string | null; email: string };
   name: string;
-  domain: string;
   host?: string;
   owned?: string[];
   /** The organization already chosen (an invitation accepted at its link), picked to start with. */
@@ -61,7 +59,8 @@ export function Welcome({
 
   const invited = cards.some((c) => c.kind === "invitation");
   // Invited: only the invitations (and organizations already joined). Otherwise every offer.
-  const offers = invited ? cards.filter((c) => c.kind !== "domain") : cards;
+  // Every card is now an invitation or a membership; there is no third kind to filter out.
+  const offers = cards;
   const [creating, setCreating] = useState(offers.length === 0);
   const [picked, setPicked] = useState(offers.find((c) => c.slug === preferred)?.slug ?? offers[0]?.slug ?? "");
   // A card that went stale (accepted or revoked elsewhere) is gone from the reloaded list.
@@ -73,6 +72,12 @@ export function Welcome({
   const [slugEdited, setSlugEdited] = useState(false);
   const [editingSlug, setEditingSlug] = useState(false);
   const [checked, setChecked] = useState<{ slug: string; status: SlugStatus } | null>(null);
+  // The last taken answer's suggestions, kept so the user can switch between them after picking one.
+  const [offered, setOffered] = useState<string[]>([]);
+  const noteChecked = (slug: string, status: SlugStatus) => {
+    setChecked({ slug, status });
+    if (status.kind === "taken" && status.suggestions.length > 0) setOffered(status.suggestions);
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, startBusy] = useTransition();
 
@@ -82,7 +87,7 @@ export function Welcome({
 
   const checker = useRef<ReturnType<typeof createSlugChecker> | null>(null);
   useEffect(() => {
-    const c = createSlugChecker({ onResult: (s, status) => setChecked({ slug: s, status }) });
+    const c = createSlugChecker({ onResult: noteChecked });
     checker.current = c;
     return () => c.cancel();
   }, []);
@@ -94,6 +99,7 @@ export function Welcome({
   const status: SlugStatus =
     checked?.slug === address ? checked.status : creating && checkableSlug(address) && !mine ? { kind: "checking" } : { kind: "idle" };
   const taken = status.kind === "taken";
+  const freeAddresses = offeredSuggestions(offered, address, status);
   const longEnough = orgName.trim().length > 1;
   const noAddress = creating && longEnough && !checkableSlug(address);
   const canCreate = longEnough && checkableSlug(address) && (mine || status.kind === "available" || status.kind === "unknown");
@@ -105,6 +111,13 @@ export function Welcome({
     setSlugEdited(true);
     setSlug(s);
   };
+
+  /**
+   * Whether the organization is a question at all. Someone who belongs to exactly one and has
+   * nothing pending — an invitee who has just accepted — had it settled for them, so a radio
+   * group of one plus "create another" offers a choice that isn't one.
+   */
+  const settled = cards.length === 1 && cards[0].kind === "member";
 
   const submit = () =>
     startBusy(async () => {
@@ -122,7 +135,7 @@ export function Welcome({
             ? createOrganization(orgName, target)
             : card.kind === "invitation"
               ? acceptInvitation(card.id)
-              : joinOrganization(card.slug),
+              : continueToOrganization(card.slug),
         { ok: false as const, error: FAILED },
       );
       if (result.ok) {
@@ -132,32 +145,32 @@ export function Welcome({
       }
       if ("suggestions" in result) {
         // Taken between the check and the click: say so on the field, with the API's suggestions.
-        setChecked({ slug: target, status: { kind: "taken", suggestions: result.suggestions, raced: true } });
+        noteChecked(target, { kind: "taken", suggestions: result.suggestions, raced: true });
         return;
       }
       setProblem(result.error);
-      // An invitation or a domain match that no longer stands: reload what is on offer.
+      // An invitation that no longer stands: reload what is on offer.
       if (!creating) router.refresh();
     });
 
   const one = offers.length === 1 ? offers[0] : undefined;
-  const title = creating
-    ? "Name your organization"
-    : invited
-      ? one
-        ? `Join ${one.name}`
-        : "Join your team"
-      : cards.some((c) => c.kind === "domain")
-        ? "Your team is already here"
+  const title = settled
+    ? `Welcome to ${cards[0].name}`
+    : creating
+      ? "Name your organization"
+      : invited
+        ? one
+          ? `Join ${one.name}`
+          : "Join your team"
         : "Choose an organization";
-  const lead = creating
-    ? "It’s where your projects and your team live. You can invite people next."
-    : invited
-      ? one
-        ? "Join to see the same requests, traces and errors as your team."
-        : "You’ve been invited to these organizations. Pick one to start with."
-      : domain && cards.some((c) => c.kind === "domain")
-        ? `People from @${domain} already use APILens. Join them, or start your own.`
+  const lead = settled
+    ? "You’re in. Your team’s requests, traces and errors are waiting."
+    : creating
+      ? "It’s where your projects and your team live. You can invite people next."
+      : invited
+        ? one
+          ? "Join to see the same requests, traces and errors as your team."
+          : "You’ve been invited to these organizations. Pick one to start with."
         : "Pick the organization to continue with, or start your own.";
   const label = creating ? "Create organization" : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
 
@@ -181,7 +194,8 @@ export function Welcome({
         </>
       }
     >
-      {creating ? (
+      {/* Settled: neither the picker nor the create form — just the action that continues in. */}
+      {settled ? null : creating ? (
         <>
           <div className="ob-f">
             <label className="ob-l" htmlFor="wc-org">
@@ -197,6 +211,8 @@ export function Welcome({
                 value={orgName}
                 onChange={(e) => {
                   setOrgEdited(true);
+                  // A picked suggestion belonged to the old name: the address follows the name again.
+                  if (offered.includes(slug)) setSlugEdited(false);
                   setTypedOrg(e.target.value);
                 }}
               />
@@ -258,6 +274,15 @@ export function Welcome({
                       Edit
                     </button>
                   )}
+                  {freeAddresses.length > 0 ? (
+                    <span className="cp-chips">
+                      {freeAddresses.map((s) => (
+                        <button key={s} type="button" className={`cp-chip${s === address ? " on" : ""}`} aria-pressed={s === address} onClick={() => pickAddress(s)}>
+                          {s}
+                        </button>
+                      ))}
+                    </span>
+                  ) : null}
                 </>
               ) : null}
             </p>

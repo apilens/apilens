@@ -91,6 +91,26 @@ export function invitePath(token: string): string {
   return `/invite/${encodeURIComponent(token)}`;
 }
 
+/**
+ * The invitation token in `next` when it is an invitation landing, else undefined. Used to accept
+ * the invitation as part of verifying the emailed code, so the landing is not shown twice.
+ *
+ * Deliberately strict: only a single-segment path under `/invite/`, so a protocol-relative or
+ * absolute URL (`//invite/x`, `https://elsewhere/invite/x`) and a nested path never match.
+ */
+export function inviteTokenFromNext(next: string | undefined | null): string | undefined {
+  if (!next || !next.startsWith("/invite/") || next.startsWith("//")) return undefined;
+  const rest = next.slice("/invite/".length).split(/[?#]/)[0];
+  if (!rest) return undefined;
+  let token: string;
+  try {
+    token = decodeURIComponent(rest);
+  } catch {
+    return undefined;
+  }
+  return token.includes("/") && !rest.includes("%2F") && !rest.includes("%2f") ? undefined : token;
+}
+
 /** The Route Handler that accepts an invitation as the signed-in user. */
 export function acceptPath(token: string): string {
   return `/api/invitations/${encodeURIComponent(token)}/accept`;

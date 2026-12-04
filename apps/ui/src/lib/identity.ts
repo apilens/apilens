@@ -654,7 +654,6 @@ export interface Org {
   name: string;
   role: OrgRole;
   allowed_domains?: string[];
-  domain_join?: boolean;
   project_count?: number;
   member_count?: number;
   created_at?: string;
@@ -667,7 +666,6 @@ export interface UpdateOrgRequest {
   slug?: string;
   /** Replaces the list: lower-case hostnames, no public email providers (`domain_not_allowed`). */
   allowed_domains?: string[];
-  domain_join?: boolean;
 }
 
 /** Role a user gets when they join through their first SSO sign-in. */
@@ -773,17 +771,6 @@ export interface InviteResult {
   status: "invited" | "replaced" | "already_member" | "duplicate";
   /** The invitation, when one was emailed (invited, replaced). */
   invitation?: Invitation;
-}
-
-/** `GET /users/me/joinable-orgs` item (#283): an organization the user may join by verified email domain. */
-export interface JoinableOrg {
-  id: string;
-  slug: string;
-  name: string;
-  member_count: number;
-  project_count: number;
-  /** Initials of up to three members, owners first. */
-  member_initials: string[];
 }
 
 /** `GET /users/me/invitations` item: a pending invitation to the signed-in user's verified address. */
@@ -3823,9 +3810,6 @@ export function createClient(config: ClientConfig) {
       request<Org>("POST", "/orgs", { ...o, body }),
     orgSlugAvailable: (slug: string, o: Authed) =>
       request<SlugAvailability>("GET", "/orgs/slug-available", { ...o, query: { slug } }),
-    // Verified-domain join (#283): `forbidden` when the organization is missing or not joinable.
-    listJoinableOrgs: (o: Authed) => request<JoinableOrg[] | null>("GET", "/users/me/joinable-orgs", o),
-    joinOrg: (slug: string, o: Authed) => request<Org>("POST", `/orgs/${seg(slug)}/join`, o),
     // Invitations to my address: `not_found` for someone else's, `invitation_not_pending` when already used.
     listMyInvitations: (o: Authed) => request<MyInvitation[] | null>("GET", "/users/me/invitations", o),
     acceptMyInvitation: (id: string, o: Authed) =>

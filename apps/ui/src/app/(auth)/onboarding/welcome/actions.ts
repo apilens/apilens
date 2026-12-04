@@ -16,7 +16,7 @@ import { type CreateOrgResult, ORG_SLUG } from "@/lib/org-slug";
 import { checkName } from "@/lib/profile";
 import { orgHref, projectHref } from "@/lib/routes";
 import { type ServerSession, withActionSession } from "@/lib/server-session";
-import { FIRST_PROJECT } from "@/lib/welcome";
+import { FIRST_PROJECT, firstProjectSlug } from "@/lib/welcome";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 export type JoinResult = { ok: true; href: string } | { ok: false; error: string };
@@ -72,18 +72,16 @@ async function land(session: ServerSession, ctx: UserContext, slug: string): Pro
 }
 
 /**
- * Joins the organization `slug` through the user's verified email domain and opens it. One they
- * already belong to is only opened: `POST /orgs/{slug}/join` would answer `forbidden`, and the
- * card for it says "Continue" rather than "Join".
+ * Opens the organization `slug`, which the user must already belong to. There is no joining here:
+ * verified-domain join was removed, so the only way into a new organization is an invitation.
  */
-export async function joinOrganization(slug: string): Promise<JoinResult> {
+export async function continueToOrganization(slug: string): Promise<JoinResult> {
   if (typeof slug !== "string" || !ORG_SLUG.test(slug)) return { ok: false, error: joinError("forbidden", THIS_ORG) };
   return withActionSession(async (session) => {
     try {
-      const before = await session.call((o) => identity().context(o));
-      if (before.orgs.some((o) => o.slug === slug)) return await land(session, before, slug);
-      await session.call((o) => identity().joinOrg(slug, o));
-      return await land(session, await session.call((o) => identity().context(o)), slug);
+      const ctx = await session.call((o) => identity().context(o));
+      if (!ctx.orgs.some((o) => o.slug === slug)) return { ok: false, error: joinError("forbidden", THIS_ORG) };
+      return await land(session, ctx, slug);
     } catch (err) {
       if (!isApiError(err)) throw err;
       return { ok: false, error: joinError(err.code, THIS_ORG) };
@@ -114,13 +112,13 @@ export async function acceptInvitation(id: string): Promise<JoinResult> {
  * offers "Create your first project".
  */
 export async function createOrganization(name: string, slug: string): Promise<CreateResult> {
-  const org = await createOrg(name, slug);
+  const org = await createOrg(name, slug, true);
   if (!org.ok) return org;
   const envs = [...FIRST_PROJECT.environments];
-  let project = await createProjectIn(org.slug, FIRST_PROJECT.name, FIRST_PROJECT.slug, envs);
+  let project = await createProjectIn(org.slug, FIRST_PROJECT.name, firstProjectSlug(org.slug), envs, true);
   // Project addresses are unique per deployment (the `projects_slug_active` index is on `slug`
-  // alone), so only the first organization ever created gets `my-api`: everyone after it takes the
-  // first address the API offers, under the same name. A second failure keeps the path below.
+  // alone), so another organization's project can already hold `<org>-api`: then take the first
+  // address the API offers, under the same name. A second failure keeps the path below.
   if (!project.ok && "suggestions" in project && project.suggestions[0]) {
     project = await createProjectIn(org.slug, FIRST_PROJECT.name, project.suggestions[0], envs);
   }

@@ -6,8 +6,10 @@
 .cs-soon__card p { margin: 0; font: 400 14px/22px var(--font-sans); color: var(--ink-soft); }
 .cs-soon__card p + p { margin-top: 12px; }
 .cs-soon__meanwhile { font-size: 13px !important; color: var(--ink-muted) !important; }
-.cs-soon__card a { color: var(--accent-ink); text-decoration: none; }
-.cs-soon__card a:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* Underlined, not only coloured: every link here sits inside a sentence, so colour alone would be
+   the only thing marking it (WCAG 1.4.1, axe link-in-text-block). */
+.cs-soon__card a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.cs-soon__card a:hover { text-decoration-thickness: 2px; }
 /* In a settings section: the card at the top of the content, not centred in the window. */
 .page.cs-soon.cs-soon--section { display: block; min-height: 0; place-items: normal; }
 .cs-soon--section .cs-soon__card { margin: 8px 0 0; text-align: left; }

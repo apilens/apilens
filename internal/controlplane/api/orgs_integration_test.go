@@ -228,9 +228,9 @@ func TestCreateOrg(t *testing.T) {
 
 	t.Run("taken slug answers slug_taken with free suggestions", func(t *testing.T) {
 		other := f.user(t, "other@example.com")
-		// acme-2 is taken too, so it must not be suggested.
-		if resp := f.create(other, "Acme Two", "acme-2"); resp.Code != http.StatusCreated {
-			t.Fatalf("acme-2: %d %s", resp.Code, resp.Body)
+		// acme-hq is taken too, so it must not be suggested.
+		if resp := f.create(other, "Acme HQ", "acme-hq"); resp.Code != http.StatusCreated {
+			t.Fatalf("acme-hq: %d %s", resp.Code, resp.Body)
 		}
 		resp := f.create(other, "Acme Again", "acme")
 		if resp.Code != http.StatusConflict {
@@ -241,7 +241,7 @@ func TestCreateOrg(t *testing.T) {
 			t.Fatalf("code = %q", p.Code)
 		}
 		f.checkSuggestions(t, p.Suggestions)
-		if slices.Contains(p.Suggestions, "acme-2") || p.Suggestions[0] != "acme-3" {
+		if slices.Contains(p.Suggestions, "acme-hq") || p.Suggestions[0] != "acme-team" {
 			t.Fatalf("suggestions = %v", p.Suggestions)
 		}
 		if n := f.count(t, `SELECT count(*) FROM memberships WHERE user_id = $1`, other); n != 1 {

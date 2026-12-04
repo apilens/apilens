@@ -16,10 +16,9 @@ export default async function NewOrganizationPage() {
   // their first one; onboarding stays "not completed" for plenty of users who
   // are long past it, so having one is the test that matters.
   if (context.orgs.length === 0) redirect(onboardingPath());
-  const owned = context.orgs.filter((o) => o.role === "owner").map((o) => o.slug);
   return (
     <AppShell context={context} account view="organizations">
-      <NewOrg host={new URL(env().publicUrl).host} owned={owned} />
+      <NewOrg host={new URL(env().publicUrl).host} />
     </AppShell>
   );
 }

@@ -1,16 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailDomain, joinError } from "./join-org";
-
-describe("emailDomain", () => {
-  it("answers the lower-case domain", () => {
-    expect(emailDomain("Grace@Example.COM")).toBe("example.com");
-    expect(emailDomain("a@b@sub.example.com.")).toBe("sub.example.com");
-  });
-
-  it("is empty without one", () => {
-    expect(emailDomain("nobody")).toBe("");
-  });
-});
+import { joinError } from "./join-org";
 
 describe("joinError", () => {
   it("names the organization when it can no longer be joined", () => {

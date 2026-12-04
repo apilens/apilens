@@ -25,6 +25,7 @@ import {
 import { SIGN_IN_NOTICES, type SignInNotice } from "@/lib/sign-in-notice";
 import { clearPending, forgetSignIn, markPending, rememberSignIn } from "@/lib/last-signin";
 import { ssoRequiredMatch } from "@/lib/sso";
+import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
 import { ObIcon, ObShell, describedBy } from "./ob";
 import { SignInNoticeBanner } from "./sign-in-notice";
@@ -72,10 +73,13 @@ export function SignIn({
   mode = "signin",
   next,
   notice,
+  invited,
 }: {
   mode?: "signin" | "signup";
   next?: string;
   notice?: SignInNotice | null;
+  /** Who the invitation in `next` is for, resolved on the server (lib/invited-hint.ts). */
+  invited?: InvitedHint;
 }) {
   const router = useRouter();
   // Read after mount: the server render (and a blocked store) shows the email field.
@@ -347,11 +351,18 @@ export function SignIn({
       busy={busy}
       title={signup ? "Let’s get you set up" : "Welcome back"}
       lead={
-        joining
-          ? "Use the email your invitation was sent to. You’ll come straight back to it."
-          : signup
-            ? "Your name and work email. It takes under a minute."
-            : "Enter your work email. We’ll find the fastest way to sign in."
+        invited ? (
+          <>
+            Joining <b>{invited.orgName}</b>. Use the address the invitation went to:{" "}
+            <b className="ah-mono">{invited.emailMasked}</b>.
+          </>
+        ) : joining ? (
+          "Use the email your invitation was sent to. You’ll come straight back to it."
+        ) : signup ? (
+          "Your name and work email. It takes under a minute."
+        ) : (
+          "Enter your work email. We’ll find the fastest way to sign in."
+        )
       }
       below={
         signup ? (
