@@ -1,4 +1,4 @@
-{{- /* Data: reference, event (opened|resolved|reopened), title, severity, state, environment, apps, impact (empty until computed), duration, started_at, ended_at (empty until resolved), project (slug), ref. */ -}}
+{{- /* Data: reference, event (opened|resolved|reopened), title, severity, state, environment, apps, impact (empty until computed), breakdown, throttled (empty unless computed and a 429 burst), duration, started_at, ended_at (empty until resolved), project (slug), ref. */ -}}
 {{define "subject"}}{{.reference}} {{.event}}: {{.title}}{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
@@ -12,6 +12,12 @@ Apps: {{.apps}}
 {{- end}}
 {{- if .impact}}
 Impact: {{.impact}}
+{{- end}}
+{{- if .breakdown}}
+Biggest change: {{.breakdown}}
+{{- end}}
+{{- if .throttled}}
+Throttled consumers: {{.throttled}}
 {{- end}}
 Duration: {{.duration}}
 Started: {{datetime .started_at}}

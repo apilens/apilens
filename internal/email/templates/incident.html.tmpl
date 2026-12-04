@@ -11,6 +11,12 @@
 {{- if .impact}}
 <tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Impact</td><td style="padding:2px 0;">{{.impact}}</td></tr>
 {{- end}}
+{{- if .breakdown}}
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Biggest change</td><td style="padding:2px 0;">{{.breakdown}}</td></tr>
+{{- end}}
+{{- if .throttled}}
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Throttled consumers</td><td style="padding:2px 0;">{{.throttled}}</td></tr>
+{{- end}}
 <tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Duration</td><td style="padding:2px 0;">{{.duration}}</td></tr>
 <tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Started</td><td style="padding:2px 0;">{{datetime .started_at}}</td></tr>
 {{- if .ended_at}}

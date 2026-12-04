@@ -9,6 +9,8 @@ State: Open
 Environment: production
 Apps: storefront, billing
 Impact: 38 consumers · 4 endpoints · 41% failing
+Biggest change: release v2: 83% of failures, 10% of traffic
+Throttled consumers: Acme, Globex
 Duration: 2 minutes
 Started: Wed, 4 Nov 2026 09:30 UTC
 

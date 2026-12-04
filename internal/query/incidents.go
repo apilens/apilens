@@ -34,6 +34,7 @@ const (
 	IncidentsOpenCountPath = IncidentsPath + "/open-count"
 	IncidentPath           = IncidentsPath + "/{ref}"
 	IncidentImpactPath     = IncidentPath + "/impact"
+	IncidentBreakdownsPath = IncidentPath + "/breakdowns"
 )
 
 // IncidentApp is an app an Incident covers.
@@ -183,6 +184,8 @@ func registerIncidents(api huma.API, s *Service, guard *authz.Guard) {
 		"One Incident with its Alerts and Timeline. A number the project has no Incident for answers 404."), s.getIncident)
 	huma.Register(api, op("get-incident-impact", IncidentImpactPath, "Get an Incident's Impact",
 		"Who and what the Incident hurt: its Affected consumers with their requests, failures and first and last affected time, the Anonymous traffic bucket with its share of the failures, the endpoints affected with their failing share and p95, and the peak failing share. Read from the raw requests of the Incident's window and scope."), s.getIncidentImpact)
+	huma.Register(api, op("get-incident-breakdowns", IncidentBreakdownsPath, "Get an Incident's Breakdowns",
+		"What changed: in each dimension (endpoint, status code, response message, Consumer, consumer group, release and app instance) the values ranked by their share of the Incident's failures compared with their share of Baseline traffic, so a value over-represented among the failures comes first and is highlighted. Cached with the Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves; not computed until the first refresh. A 4xx response message carries its server-caused state and what marks it server-caused (app_id, fingerprint)."), s.getIncidentBreakdowns)
 	registerIncidentResponse(api, s, guard)
 	registerExternalLinks(api, s, guard)
 }
@@ -407,6 +410,72 @@ func (s *Service) getIncidentImpact(ctx context.Context, in *incidentRefInput) (
 		return nil, internalError("compute incident impact", err)
 	}
 	return &incidentImpactOutput{Body: impact}, nil
+}
+
+type incidentBreakdownsOutput struct{ Body incidents.BreakdownsView }
+
+func (s *Service) getIncidentBreakdowns(ctx context.Context, in *incidentRefInput) (*incidentBreakdownsOutput, error) {
+	q, project, err := s.alertScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inc, err := q.GetIncidentByRef(ctx, db.GetIncidentByRefParams{ProjectID: project, Ref: in.Ref})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, huma.Error404NotFound("incident not found")
+	}
+	if err != nil {
+		return nil, internalError("get incident", err)
+	}
+	cached, err := incidents.LoadBreakdowns(ctx, s.alerts.pool, inc.ID)
+	if err != nil {
+		return nil, internalError("load incident breakdowns", err)
+	}
+	out := &incidentBreakdownsOutput{Body: incidents.BreakdownsView{Dimensions: []incidents.BreakdownDimension{}}}
+	if cached == nil {
+		return out, nil
+	}
+	out.Body = incidents.BreakdownsView{Computed: true, Dimensions: cached.Dimensions}
+	if err := overlayServerCaused(ctx, s.alerts.pool, project, out.Body.Dimensions); err != nil {
+		return nil, internalError("read server-caused state", err)
+	}
+	return out, nil
+}
+
+// overlayServerCaused sets the current server-caused state, which a person may
+// have changed since the Breakdowns were cached, on the response messages.
+func overlayServerCaused(ctx context.Context, pool db.DBTX, project uuid.UUID, dims []incidents.BreakdownDimension) error {
+	for _, d := range dims {
+		if d.Dimension != incidents.DimMessage || len(d.Values) == 0 {
+			continue
+		}
+		fps := make([]string, len(d.Values))
+		for i, v := range d.Values {
+			fps[i] = v.Fingerprint
+		}
+		rows, err := pool.Query(ctx, `SELECT app_id, fingerprint, server_caused FROM issues
+			WHERE project_id = $1 AND source = 'response' AND server_caused IS NOT NULL AND fingerprint = ANY($2)`, project, fps)
+		if err != nil {
+			return err
+		}
+		state := map[string]string{}
+		for rows.Next() {
+			var app uuid.UUID
+			var fp, sc string
+			if err := rows.Scan(&app, &fp, &sc); err != nil {
+				rows.Close()
+				return err
+			}
+			state[app.String()+fp] = sc
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i, v := range d.Values {
+			d.Values[i].ServerCaused = state[v.AppID.String()+v.Fingerprint]
+		}
+	}
+	return nil
 }
 
 // incidentDetail is one Incident with its Alerts, Timeline and assignee.
