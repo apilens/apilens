@@ -2,7 +2,8 @@
 import { ruleHref } from "./alerts";
 import { formatPercent } from "./format";
 import { healthChecksPath } from "./health-checks";
-import type { AnonymousTraffic, IncidentAlert, IncidentState, IncidentSummary, TimelineEntry } from "./identity";
+import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, IncidentAlert, IncidentState, IncidentSummary, TimelineEntry } from "./identity";
+import { serverCausedActions } from "./issues";
 import { projectHref } from "./routes";
 
 export const STATE_LABEL: Record<IncidentState, string> = { open: "Open", acknowledged: "Acknowledged", resolved: "Resolved" };
@@ -63,7 +64,18 @@ export function timelineText(e: TimelineEntry): string {
   }
 }
 
-const SOURCE_LABEL: Record<IncidentAlert["source"]["kind"], string> = { rule: "Alert rule", health_check: "Health check", uptime: "Uptime monitor" };
+const SOURCE_LABEL: Record<IncidentAlert["source"]["kind"], string> = {
+  rule: "Alert rule",
+  health_check: "Health check",
+  uptime: "Uptime monitor",
+  detector: "Detector",
+};
+
+/** What a latency Alert saw next to its Baseline, `p95 400 ms vs Baseline 120 ms`; null for any other. */
+export function alertObserved(a: IncidentAlert): string | null {
+  if (a.source.detector !== "latency_regression" || a.baseline == null) return null;
+  return `p95 ${Math.round(a.value)} ms vs Baseline ${Math.round(a.baseline)} ms`;
+}
 
 /** What raised an Alert, for people. */
 export const alertSourceLabel = (kind: IncidentAlert["source"]["kind"]): string => SOURCE_LABEL[kind];
@@ -73,7 +85,7 @@ export const alertSourceLabel = (kind: IncidentAlert["source"]["kind"]): string 
  * app. Null once a rule is deleted.
  */
 export function alertSourceHref(project: string, source: IncidentAlert["source"]): string | null {
-  if (!source.id) return null;
+  if (!source.id || source.kind === "detector") return null;
   switch (source.kind) {
     case "health_check":
       return healthChecksPath(project);
@@ -113,4 +125,20 @@ const ANONYMOUS_NUDGE_FROM = 0.5;
 export function anonymousNudge(anonymous: AnonymousTraffic): string | null {
   if (anonymous.failures === 0 || anonymous.share < ANONYMOUS_NUDGE_FROM) return null;
   return `${formatPercent(anonymous.share, { digits: 0 })} of the failures came from requests with no Consumer. Report Consumers from your SDK to see who was hurt.`;
+}
+
+export const DIMENSION_LABEL: Record<BreakdownDimensionKey, string> = {
+  endpoint: "Endpoint",
+  status: "Status code",
+  message: "Response message",
+  consumer: "Consumer",
+  group: "Consumer group",
+  release: "Release",
+  instance: "App instance",
+};
+
+/** Confirm or reject for a response message of a Breakdown: only a 4xx message can be marked server-caused, and one with no Issue yet offers both. */
+export function breakdownServerCausedActions(v: BreakdownValue): { label: string; to: "confirmed" | "rejected" }[] {
+  if (!v.fingerprint || !v.app_id) return [];
+  return serverCausedActions({ source: "response", status_code: v.status_code ?? 0, server_caused: v.server_caused ?? "suggested" });
 }

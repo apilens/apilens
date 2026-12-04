@@ -47,7 +47,7 @@ func (s detectorScope) key() string {
 // endpointScoped is whether a Detector judges endpoints (the others judge
 // Issues).
 func endpointScoped(key detect.Key) bool {
-	return key == detect.ErrorBurn || key == detect.ClientErrorBurst || key == detect.TrafficDrop
+	return key == detect.ErrorBurn || key == detect.ClientErrorBurst || key == detect.LatencyRegression || key == detect.TrafficDrop
 }
 
 // listsEveryScope is whether a Detector's findings hold every scope it has a
@@ -87,7 +87,7 @@ type burnFinding struct {
 // up the others; it is retried on the next run. Only failing to read is an
 // error.
 func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
-	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.NewIssue, detect.IssueEscalation, detect.TrafficDrop} {
+	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.LatencyRegression, detect.NewIssue, detect.IssueEscalation, detect.TrafficDrop} {
 		if err := e.runDetector(ctx, key, now); err != nil {
 			return err
 		}
@@ -117,6 +117,8 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 		findings, err = e.escalationFindings(ctx, now, appNames)
 	case detect.ClientErrorBurst:
 		findings, err = e.clientErrorBurstFindings(ctx, now)
+	case detect.LatencyRegression:
+		findings, err = e.latencyRegressionFindings(ctx, now)
 	case detect.TrafficDrop:
 		findings, err = e.trafficDropFindings(ctx, now, appNames)
 	default:
@@ -419,7 +421,7 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 
 	// A scope that clears resolves its Alert at once; the Incident resolves
 	// after incidents.AutoResolveAfter clear minutes (ResolveQuietIncidents).
-	next, action := Step(prev, f.breached, now, Delays{})
+	next, action := Step(prev, f.breached, now, detectorDelays(key))
 	t := Transition{From: prev, To: next, Action: action}
 	openKey := db.GetOpenDetectorAlertEventParams{
 		ProjectID: &scope.project, Detector: string(key), AppID: &scope.app, Environment: &scope.env, Endpoint: scope.endpoint, Fingerprint: scope.fingerprint,
@@ -494,6 +496,15 @@ func recordDetector(ctx context.Context, s detectorTxStore, key detect.Key, scop
 		return Transition{}, fmt.Errorf("alerts: record detector state: %w", err)
 	}
 	return t, nil
+}
+
+// detectorDelays is how long a Detector's breach must last to open its Alert:
+// none, except Latency regression, which needs consecutive evaluations.
+func detectorDelays(key detect.Key) Delays {
+	if key == detect.LatencyRegression {
+		return Delays{NotifyAfter: detect.LatencyNotifyAfter}
+	}
+	return Delays{}
 }
 
 func addr[T any](v T) *T { return &v }

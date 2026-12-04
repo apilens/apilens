@@ -11,7 +11,7 @@ import { withActionSession } from "@/lib/server-session";
 
 export type DetectorActionResult = { ok: true } | { ok: false; error: string; code?: string };
 
-const DETECTORS = ["error_burn", "new_issue", "issue_escalation", "traffic_drop"];
+const DETECTORS = ["error_burn", "latency_regression", "new_issue", "issue_escalation", "traffic_drop"];
 
 export async function setDetectorEnabled(project: unknown, key: unknown, enabled: unknown): Promise<DetectorActionResult> {
   if (!isProjectSlug(project) || typeof key !== "string" || !DETECTORS.includes(key) || typeof enabled !== "boolean") {

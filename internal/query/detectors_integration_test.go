@@ -149,7 +149,7 @@ func TestDetectorSettingsPermissions(t *testing.T) {
 
 	code, list := call(http.MethodGet, viewer, nil)
 	status(200, code, "viewer lists")
-	if len(list) != 4 || list[0].Key != "error_burn" || list[0].Name != "Error burn" || list[1].Key != "client_error_burst" || list[2].Key != "new_issue" || list[3].Key != "issue_escalation" {
+	if len(list) != 5 || list[0].Key != "error_burn" || list[0].Name != "Error burn" || list[1].Key != "client_error_burst" || list[2].Key != "latency_regression" || list[2].Name != "Latency regression" || list[3].Key != "new_issue" || list[4].Key != "issue_escalation" {
 		t.Fatalf("detectors = %+v, want Error burn, Client error burst, New Issue and Issue escalation", list)
 	}
 	for _, d := range list {

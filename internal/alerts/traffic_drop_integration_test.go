@@ -128,13 +128,13 @@ func TestTrafficDropQuietEndpoint(t *testing.T) {
 // for 5 minutes raises an app-level Alert.
 func TestTrafficDropSilentApp(t *testing.T) {
 	e := newDetectorEnv(t)
-	e.rollup(-history, 1, 1, "GET /orders", 40)
-	e.rollup(-history, 1, 1, "GET /checkout", 20)
-	e.runRange(3, 6)
+	e.rollup(-history, 0, 1, "GET /orders", 40)
+	e.rollup(-history, 0, 1, "GET /checkout", 20)
+	e.run(3) // 2 of the 5 minutes of the window still had traffic
 	if _, ok := e.trafficAlerts()[""]; ok {
 		t.Fatal("an Alert before the app had been silent for 5 minutes")
 	}
-	e.runRange(7, 8)
+	e.run(5)
 	app, ok := e.trafficAlerts()[""]
 	if !ok {
 		t.Fatalf("no app-level Alert after 5 silent minutes: %+v", e.trafficAlerts())
@@ -204,9 +204,9 @@ func TestTrafficDropIngestHoldback(t *testing.T) {
 	e := newDetectorEnv(t)
 	health := &fakeIngestHealth{degraded: map[uuid.UUID]bool{e.seed.ProjectID: true}}
 	e.evaluator.WithIngestHealth(health)
-	e.rollup(-history, 1, 1, "GET /orders", 60)
+	e.rollup(-history, 0, 1, "GET /orders", 60)
 
-	e.runRange(7, 9)
+	e.runRange(5, 9)
 	if n := len(e.trafficAlerts()); n != 0 {
 		t.Fatalf("%d Traffic drop Alerts while ingest is degraded", n)
 	}
@@ -223,8 +223,8 @@ func TestTrafficDropIngestHoldback(t *testing.T) {
 func TestTrafficDropIngestHealthUnreadable(t *testing.T) {
 	e := newDetectorEnv(t)
 	e.evaluator.WithIngestHealth(&fakeIngestHealth{err: errors.New("valkey down")})
-	e.rollup(-history, 1, 1, "GET /orders", 60)
-	e.runRange(7, 8)
+	e.rollup(-history, 0, 1, "GET /orders", 60)
+	e.runRange(5, 6)
 	if _, ok := e.trafficAlerts()[""]; !ok {
 		t.Fatal("no Alert when the ingest health could not be read")
 	}
