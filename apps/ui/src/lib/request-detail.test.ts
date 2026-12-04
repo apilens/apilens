@@ -4,10 +4,12 @@ import {
   allContainers,
   bodyCut,
   curlCommand,
+  declaredSize,
   defaultExpanded,
   detailRead,
   formatExact,
   formatPartialJson,
+  isBinaryType,
   jsonLines,
   nestedJson,
   nestedPath,
@@ -409,5 +411,26 @@ describe("nested JSON in strings", () => {
     const first = open.find((l) => l.key === "payload");
     expect(first).toMatchObject({ kind: "open", fromString: "/payload", depth: 1 });
     expect(open.find((l) => l.key === "x")).toMatchObject({ kind: "collapsed", size: 2, depth: 2 });
+  });
+});
+
+describe("declaredSize", () => {
+  it("reads content-length in any case", () => {
+    expect(declaredSize('{"Content-Length":"163","content-type":"application/x-protobuf"}')).toBe(163);
+    expect(declaredSize('{"content-length":"0"}')).toBeUndefined();
+    expect(declaredSize('{"content-length":"lots"}')).toBeUndefined();
+    expect(declaredSize("")).toBeUndefined();
+  });
+});
+
+describe("isBinaryType", () => {
+  it("treats text, JSON, XML and forms as text and anything else named as binary", () => {
+    for (const t of ["text/plain", "text/event-stream", "application/json", "application/problem+json", "application/xml", "image/svg+xml", "application/x-www-form-urlencoded", "application/x-ndjson", "application/graphql"]) {
+      expect(isBinaryType(t), t).toBe(false);
+    }
+    for (const t of ["application/x-protobuf", "application/octet-stream", "image/png", "application/pdf", "multipart/form-data"]) {
+      expect(isBinaryType(t), t).toBe(true);
+    }
+    expect(isBinaryType("")).toBe(false);
   });
 });
