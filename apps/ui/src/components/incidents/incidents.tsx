@@ -26,13 +26,19 @@ const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /**
  * `/project/<project>/incidents`: the project's Incidents, unresolved first and then newest, each
  * with its state, Severity, scope, when it started and how long it lasted or has lasted so far.
- * `incidents` is null when the API could not answer. `now` is the load time, so relative times
- * render the same on the server and in the browser.
+ * `incidents` is null when the API could not answer. `ingestDegraded` shows the "APILens ingest
+ * degraded" notice: APILens itself is rejecting records, so Traffic drop and uptime Alerts are held
+ * back. `now` is the load time, so relative times render the same on the server and in the browser.
  */
-export function IncidentsView({ project, incidents, now, tz }: { project: string; incidents: IncidentSummary[] | null; now: number; tz: string }) {
+export function IncidentsView({ project, incidents, ingestDegraded = false, now, tz }: { project: string; incidents: IncidentSummary[] | null; ingestDegraded?: boolean; now: number; tz: string }) {
   return (
     <div className="page inc">
       <PageHeader title="Incidents" lead="What went wrong, and for how long: each Incident groups the alerts that tripped together." />
+      {ingestDegraded && (
+        <div className="inc-notice" role="status">
+          <strong>APILens ingest degraded.</strong> APILens is rejecting or delaying records for this project, so traffic drop and uptime alerts are held back until it recovers.
+        </div>
+      )}
       {incidents === null ? (
         <ErrorState text="We couldn’t load incidents just now." href={incidentsHref(project)} />
       ) : incidents.length === 0 ? (

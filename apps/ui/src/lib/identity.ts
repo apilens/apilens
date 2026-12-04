@@ -1708,7 +1708,7 @@ export interface NotificationChannel {
 
 /** A built-in Detector and whether the project has it on. */
 export interface DetectorSetting {
-  key: "error_burn" | "client_error_burst" | "new_issue" | "issue_escalation";
+  key: "error_burn" | "client_error_burst" | "new_issue" | "issue_escalation" | "traffic_drop";
   name: string;
   description: string;
   enabled: boolean;
@@ -1816,6 +1816,8 @@ export interface IncidentImpact {
 export interface IncidentList {
   incidents: IncidentSummary[] | null;
   next_cursor: string;
+  /** True while APILens's own ingest is rejecting records or lagging for the project: Traffic drop and uptime Alerts are held back. */
+  ingest_degraded: boolean;
 }
 
 /** One source's breach inside an Incident. */

@@ -246,6 +246,8 @@
 //                                                  without alerts.manage
 //   GET|POST .../incidents/{ref}/links, DELETE .../links/{id}   and the same under .../issues/{id}/links (ticket 24): {links}; writes need
 //                                                  incidents.respond; an Incident's add and remove land in its Timeline
+//   POST /__fake/alerts {ingest_degraded?: boolean} makes the Incidents list report APILens's own ingest as degraded (ticket 18)
+//   POST /__fake/alerts {ingest_degraded?: boolean} makes the Incidents list report APILens's own ingest as degraded (ticket 18)
 //   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value}, resolve?: rule, reset?}
 //                                                  test hook: the evaluator's part: add a rule, open an event
 //                                                  (and its Incident) for the rule named `rule` (notified only
@@ -4708,6 +4710,9 @@ async function orgSSO(req: IncomingMessage, res: ServerResponse, slug: string, t
   return problem(res, 404, "not_found");
 }
 
+/** Whether APILens's own ingest is degraded for shop (the Incidents list says so); `/__fake/alerts` {ingest_degraded}, reset by {reset}. */
+let ingestDegraded = false;
+
 /** Whether shop's Error burn Detector is on (the default); reset by `/__fake/alerts` {reset}. */
 let detectorEnabled = true;
 let detectorLearning = false;
@@ -4919,8 +4924,10 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       incidentRef = 0;
       detectorEnabled = true;
       detectorLearning = false;
+      ingestDegraded = false;
       externalLinks.clear();
     }
+    if (typeof b.ingest_degraded === "boolean") ingestDegraded = b.ingest_degraded;
     if (b.detector_learning === true) detectorLearning = true;
     const seedRule = b.rule as { name?: string; metric?: string; environment?: string; app_id?: string } | undefined;
     if (seedRule) {
@@ -5008,7 +5015,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     // A project made in onboarding has no alerts yet.
     if (createdProjects.get(slug)?.owner === user && req.method === "GET") {
       if (what === "incidents/open-count") return send(res, 200, { open: 0 }), true;
-      return send(res, 200, what === "incidents" ? { incidents: [], next_cursor: "" } : { rules: [], channels: [], events: [], next_cursor: "" }), true;
+      return send(res, 200, what === "incidents" ? { incidents: [], next_cursor: "", ingest_degraded: false } : { rules: [], channels: [], events: [], next_cursor: "" }), true;
     }
     return problem(res, 404, "not_found"), true;
   }
@@ -5045,7 +5052,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     const listed = incidents
       .filter((i) => (!states.length || states.includes(i.state)) && (!env || i.environment === env) && (!app || i.apps.some((a) => a.id === app)) && (!rule || ofRule.has(i.id)))
       .sort((a, b) => Number(a.state === "resolved") - Number(b.state === "resolved") || SEVERITY_RANK.indexOf(a.severity) - SEVERITY_RANK.indexOf(b.severity) || b.started_at.localeCompare(a.started_at));
-    return send(res, 200, { incidents: listed, next_cursor: "" }), true;
+    return send(res, 200, { incidents: listed, next_cursor: "", ingest_degraded: ingestDegraded }), true;
   }
 
   if (kind === "events") {
