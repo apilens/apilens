@@ -51,7 +51,7 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &w.requests, &w.p95); err != nil {
 			return nil, fmt.Errorf("alerts: scan latency regression: %w", err)
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		window[s] = w
 		out[s] = burnFinding{hasData: w.requests > 0}
 		if w.requests >= detect.EndpointMinRequests {
@@ -135,7 +135,7 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &w.requests, &w.p95); err != nil {
 			return nil, fmt.Errorf("alerts: scan trailing latency: %w", err)
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		out[s] = w
 	}
 	return out, rows.Err()
@@ -144,16 +144,11 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 // sameHourOfWeekP95 is each endpoint's p95 in the hour containing at, for
 // each of the previous detect.SeasonalWeeks weeks that had requests in it.
 func (e *Evaluator) sameHourOfWeekP95(ctx context.Context, projects []uuid.UUID, at time.Time) (map[detectorScope][]float64, error) {
-	hour := at.UTC().Truncate(time.Hour)
-	hours := make([]time.Time, 0, detect.SeasonalWeeks)
-	for w := 1; w <= detect.SeasonalWeeks; w++ {
-		hours = append(hours, hour.Add(-time.Duration(w)*7*24*time.Hour))
-	}
 	rows, err := e.ch.Query(ctx, `
 SELECT project_id, app_id, environment, method, path, sum(requests), `+p95+`
 FROM api_requests_1h
 WHERE project_id IN ? AND bucket IN ?
-GROUP BY project_id, app_id, environment, method, path, bucket`, projects, hours)
+GROUP BY project_id, app_id, environment, method, path, bucket`, projects, seasonalHours(at))
 	if err != nil {
 		return nil, fmt.Errorf("alerts: seasonal latency query: %w", err)
 	}
@@ -171,7 +166,7 @@ GROUP BY project_id, app_id, environment, method, path, bucket`, projects, hours
 		if w.requests == 0 {
 			continue
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		out[s] = append(out[s], w.p95)
 	}
 	return out, rows.Err()

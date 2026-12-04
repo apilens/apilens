@@ -36,6 +36,22 @@ type detectorScope struct {
 	fingerprint string
 }
 
+// endpointScope is the scope of one endpoint of an app environment.
+func endpointScope(project, app uuid.UUID, env, method, path string) detectorScope {
+	return detectorScope{project: project, app: app, env: env, endpoint: method + " " + path}
+}
+
+// seasonalHours are the hours of the same hour of the week in each of the
+// previous detect.SeasonalWeeks weeks, the latest week first.
+func seasonalHours(at time.Time) []time.Time {
+	hour := at.UTC().Truncate(time.Hour)
+	hours := make([]time.Time, 0, detect.SeasonalWeeks)
+	for w := 1; w <= detect.SeasonalWeeks; w++ {
+		hours = append(hours, hour.Add(-time.Duration(w)*7*24*time.Hour))
+	}
+	return hours
+}
+
 // key is the scope within an app and environment as detector_state stores it.
 func (s detectorScope) key() string {
 	if s.fingerprint != "" {
@@ -250,7 +266,7 @@ GROUP BY project_id, app_id, environment, method, path`,
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &r5, &f5, &r30, &f30, &r60, &f60, &r360, &f6); err != nil {
 			return nil, fmt.Errorf("alerts: scan error burn: %w", err)
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		if x.skips(s.project, s.app, s.endpoint) {
 			out[s] = burnFinding{hasData: true}
 			continue
@@ -352,7 +368,7 @@ GROUP BY project_id, app_id, environment, method, path, fingerprint, status_code
 		if !counting[f] || x.status(s.project, s.app, code) {
 			continue
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		out[s] += n
 	}
 	return out, rows.Err()

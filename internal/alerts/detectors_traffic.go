@@ -124,7 +124,7 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &n); err != nil {
 			return nil, fmt.Errorf("alerts: scan traffic drop: %w", err)
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		out[s] += n
 		s.endpoint = ""
 		out[s] += n
@@ -136,16 +136,11 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 // requests in the hour containing at, for each of the previous
 // detect.SeasonalWeeks weeks that had requests in it.
 func (e *Evaluator) sameHourOfWeekRequests(ctx context.Context, projects []uuid.UUID, at time.Time) (map[detectorScope][]float64, error) {
-	hour := at.UTC().Truncate(time.Hour)
-	hours := make([]time.Time, 0, detect.SeasonalWeeks)
-	for w := 1; w <= detect.SeasonalWeeks; w++ {
-		hours = append(hours, hour.Add(-time.Duration(w)*7*24*time.Hour))
-	}
 	rows, err := e.ch.Query(ctx, `
 SELECT project_id, app_id, environment, method, path, bucket, sum(requests)
 FROM api_requests_1h
 WHERE project_id IN ? AND bucket IN ?
-GROUP BY project_id, app_id, environment, method, path, bucket`, projects, hours)
+GROUP BY project_id, app_id, environment, method, path, bucket`, projects, seasonalHours(at))
 	if err != nil {
 		return nil, fmt.Errorf("alerts: seasonal traffic query: %w", err)
 	}
@@ -165,7 +160,7 @@ GROUP BY project_id, app_id, environment, method, path, bucket`, projects, hours
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &bucket, &n); err != nil {
 			return nil, fmt.Errorf("alerts: scan seasonal traffic: %w", err)
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		perWeek[weekScope{s, bucket.UTC()}] += n
 		s.endpoint = ""
 		perWeek[weekScope{s, bucket.UTC()}] += n
