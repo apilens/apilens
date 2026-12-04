@@ -60,6 +60,8 @@ export function timelineText(e: TimelineEntry): string {
       return `Notification to ${channelName(e)} failed`;
     case "not_notified":
       return "Not notified: non-production";
+    case "mute_active":
+      return "Mute active: not notified";
   }
 }
 

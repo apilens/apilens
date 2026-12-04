@@ -62,6 +62,9 @@ type Querier interface {
 	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (CreateAPIKeyRow, error)
 	// Alert rules.
 	CreateAlertRule(ctx context.Context, arg CreateAlertRuleParams) (AlertRule, error)
+	// Fails with a unique violation (detector_exclusions_unique) when the
+	// Exclusion exists.
+	CreateDetectorExclusion(ctx context.Context, arg CreateDetectorExclusionParams) (DetectorExclusion, error)
 	// Adds the environment unless the project already has one of that name. It
 	// goes last in the project's order; production and prod are marked as
 	// production.
@@ -83,6 +86,7 @@ type Querier interface {
 	// layer locks the organization (LockOrganization), checks CountOrgOwners and
 	// only then demotes or removes an owner, in one transaction.
 	CreateMembership(ctx context.Context, arg CreateMembershipParams) (Membership, error)
+	CreateMute(ctx context.Context, arg CreateMuteParams) (Mute, error)
 	// Notification channels. config_enc is the channel's JSON config sealed with
 	// the identity key-encryption key (internal/alerts: SealChannelConfig); it is
 	// never returned by the API.
@@ -102,6 +106,8 @@ type Querier interface {
 	DeleteApp(ctx context.Context, id uuid.UUID) error
 	DeleteAppAlias(ctx context.Context, arg DeleteAppAliasParams) error
 	DeleteAppAliasesTo(ctx context.Context, appID uuid.UUID) error
+	DeleteDetectorAppSetting(ctx context.Context, arg DeleteDetectorAppSettingParams) (int64, error)
+	DeleteDetectorExclusion(ctx context.Context, arg DeleteDetectorExclusionParams) (DetectorExclusion, error)
 	DeleteDetectorState(ctx context.Context, arg DeleteDetectorStateParams) error
 	DeleteEnvironment(ctx context.Context, arg DeleteEnvironmentParams) (int64, error)
 	// Deletes a check and its events.
@@ -109,6 +115,7 @@ type Querier interface {
 	DeleteInvitationProjectGrants(ctx context.Context, invitationID uuid.UUID) error
 	DeleteLlmPriceOverride(ctx context.Context, arg DeleteLlmPriceOverrideParams) (int64, error)
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
+	DeleteMute(ctx context.Context, arg DeleteMuteParams) (Mute, error)
 	DeleteNotificationChannel(ctx context.Context, arg DeleteNotificationChannelParams) (int64, error)
 	DeleteOrgSSOConnection(ctx context.Context, orgID uuid.UUID) (int64, error)
 	// Drops the grants of the address's pending invitation to the organization
@@ -142,6 +149,10 @@ type Querier interface {
 	// Records why a run stopped; the next run resumes at the same step.
 	FailProjectPurge(ctx context.Context, arg FailProjectPurgeParams) error
 	FailRequestExport(ctx context.Context, arg FailRequestExportParams) (int64, error)
+	// A Mute covering one of the Incident's firing Alerts at a moment;
+	// pgx.ErrNoRows when none does. A Detector's Mute covers its Alerts of the
+	// Mute's app and endpoint, a rule's covers the rule's.
+	FindActiveMuteForIncident(ctx context.Context, arg FindActiveMuteForIncidentParams) (Mute, error)
 	// The unresolved Incident of this project, environment and app that an Alert
 	// joins: it started or had an Alert trigger since @since, or has the same
 	// cause. The same cause first, then the latest. Returns pgx.ErrNoRows when
@@ -199,6 +210,7 @@ type Querier interface {
 	GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UUID) (bool, error)
 	// An Incident's id and number: what a link to it needs.
 	GetIncidentLink(ctx context.Context, id uuid.UUID) (GetIncidentLinkRow, error)
+	GetIncidentMuted(ctx context.Context, id uuid.UUID) (bool, error)
 	// What a notification about an Incident says: the Incident, its project's
 	// slug, and the channels it goes to: the notification channels of the rules
 	// of its Alerts, which still exist, plus every channel of the project when
@@ -318,10 +330,16 @@ type Querier interface {
 	ListAppNames(ctx context.Context, arg ListAppNamesParams) ([]ListAppNamesRow, error)
 	// When any key last sent records for each app of the project.
 	ListAppsLastSeen(ctx context.Context, projectID uuid.UUID) ([]ListAppsLastSeenRow, error)
-	// The active apps of every active project where a Detector is on (no
-	// settings row means on): what the Detector evaluates and names Incidents
-	// after.
+	// A project's per-app overrides of its Detectors.
+	ListDetectorAppSettings(ctx context.Context, projectID uuid.UUID) ([]DetectorAppSetting, error)
+	// The active apps of every active project where a Detector is on, with the
+	// Sensitivity it runs at: an app's own setting wins over the project's, and
+	// no settings row means on at medium. What the Detector evaluates and names
+	// Incidents after.
 	ListDetectorApps(ctx context.Context, detector string) ([]ListDetectorAppsRow, error)
+	ListDetectorExclusions(ctx context.Context, projectID uuid.UUID) ([]DetectorExclusion, error)
+	// Every project's Exclusions of one Detector: what the engine leaves out.
+	ListDetectorExclusionsOf(ctx context.Context, detector string) ([]DetectorExclusion, error)
 	// A project's Detector switches; a Detector without a row is on.
 	ListDetectorSettings(ctx context.Context, projectID uuid.UUID) ([]DetectorSetting, error)
 	// Every scope of a Detector that is not ok.
@@ -372,6 +390,8 @@ type Querier interface {
 	// The Apps page: active, archived and recently deleted apps with their
 	// origin.
 	ListManagedApps(ctx context.Context, arg ListManagedAppsParams) ([]ListManagedAppsRow, error)
+	// A project's Mutes that have not ended.
+	ListMutes(ctx context.Context, arg ListMutesParams) ([]Mute, error)
 	ListNotificationChannels(ctx context.Context, projectID uuid.UUID) ([]NotificationChannel, error)
 	// The channels a rule notifies (alert_rules.channel_ids), for sending.
 	// Channels of other projects are never returned.
@@ -746,6 +766,7 @@ type Querier interface {
 	SetIncidentClearSince(ctx context.Context, arg SetIncidentClearSinceParams) error
 	// Caches an Incident's Impact summary. A final summary is never replaced.
 	SetIncidentImpact(ctx context.Context, arg SetIncidentImpactParams) error
+	SetIncidentMuted(ctx context.Context, arg SetIncidentMutedParams) error
 	SetIncidentSeverity(ctx context.Context, arg SetIncidentSeverityParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
@@ -837,6 +858,8 @@ type Querier interface {
 	// none yet.
 	UpsertAppMetadata(ctx context.Context, arg UpsertAppMetadataParams) error
 	UpsertCapturePolicy(ctx context.Context, arg UpsertCapturePolicyParams) (UpsertCapturePolicyRow, error)
+	// A NULL enabled or sensitivity defers to the project's setting.
+	UpsertDetectorAppSetting(ctx context.Context, arg UpsertDetectorAppSettingParams) (DetectorAppSetting, error)
 	UpsertDetectorSetting(ctx context.Context, arg UpsertDetectorSettingParams) (DetectorSetting, error)
 	UpsertDetectorState(ctx context.Context, arg UpsertDetectorStateParams) error
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)

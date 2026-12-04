@@ -30,3 +30,9 @@
 .inc-link { color: var(--accent-ink); text-decoration: none; }
 .inc-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 640px) { .inc-timeline li { grid-template-columns: 1fr; gap: 2px; } }
+
+.inc-muted {
+  margin-left: 8px;
+  color: var(--text-muted, inherit);
+  font-size: 12px;
+}

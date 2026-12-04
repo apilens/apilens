@@ -80,3 +80,62 @@ test("with the switch off it says Coming soon", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 2, name: "Detectors" })).toBeVisible();
   await expect(detectors(page)).toHaveCount(0);
 });
+
+const burst = (page: Page) => detectors(page).getByRole("listitem").filter({ hasText: "Client error burst" });
+
+test("an admin sets a Sensitivity and overrides it for an app", async ({ page }) => {
+  await signIn(page);
+  await expect(burst(page).getByLabel("Sensitivity of Client error burst", { exact: true })).toHaveValue("medium");
+  await burst(page).getByLabel("Sensitivity of Client error burst", { exact: true }).selectOption("high");
+  await expect(burst(page).getByRole("status").first()).toHaveText("Client error burst sensitivity is high.");
+  await page.reload();
+  await expect(burst(page).getByLabel("Sensitivity of Client error burst", { exact: true })).toHaveValue("high");
+
+  await burst(page).getByLabel("App to override for Client error burst").selectOption({ label: "Storefront" });
+  await burst(page).getByLabel("Sensitivity of Client error burst for the app").selectOption("low");
+  await burst(page).getByRole("button", { name: "Save override" }).click();
+  await expect(burst(page).getByRole("list", { name: "App overrides of Client error burst" })).toContainText("Storefront: follows the project, sensitivity low");
+  await burst(page).getByRole("button", { name: "Remove the Storefront override of Client error burst" }).click();
+  await expect(burst(page).getByRole("list", { name: "App overrides of Client error burst" })).toHaveCount(0);
+});
+
+test("an admin adds and removes an Exclusion", async ({ page }) => {
+  await signIn(page);
+  const form = page.getByRole("form", { name: "Add an Exclusion" });
+  await form.getByLabel("Exclude", { exact: true }).selectOption("endpoint");
+  await form.getByLabel("Endpoint to exclude").fill("GET /orders/{id}");
+  await form.getByRole("button", { name: "Add Exclusion" }).click();
+  const list = page.getByRole("list", { name: "Exclusions" });
+  await expect(list).toContainText("Error burn");
+  await expect(list).toContainText("Endpoint GET /orders/{id}");
+  await list.getByRole("button", { name: /Remove Exclusion/ }).click();
+  await expect(list).toContainText("No Exclusions.");
+});
+
+test("an admin mutes a Detector and lifts the Mute", async ({ page }) => {
+  await signIn(page);
+  const form = page.getByRole("form", { name: "Add a Mute" });
+  await form.getByLabel("Mute for").selectOption("240");
+  await form.getByRole("button", { name: "Add Mute" }).click();
+  const list = page.getByRole("list", { name: "Mutes" });
+  await expect(list).toContainText("Error burn");
+  await expect(list).toContainText("Active until");
+  await list.getByRole("button", { name: /Lift the Mute/ }).click();
+  await expect(list).toContainText("No Mutes.");
+
+  const a11y = await new AxeBuilder({ page }).include("main").analyze();
+  expect(a11y.violations).toEqual([]);
+});
+
+for (const role of ["member", "viewer"]) {
+  test(`a ${role} sees Sensitivity, Exclusions and Mutes read-only`, async ({ page }) => {
+    await post("/__fake/alerts", { reset: true });
+    await signIn(page, role);
+    await expect(burst(page)).toContainText("Sensitivity: Medium");
+    await expect(page.getByLabel("Sensitivity of Client error burst", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("form", { name: "Add an Exclusion" })).toHaveCount(0);
+    await expect(page.getByRole("form", { name: "Add a Mute" })).toHaveCount(0);
+    await expect(page.getByRole("list", { name: "Exclusions" })).toContainText("No Exclusions.");
+    await expect(page.getByRole("list", { name: "Mutes" })).toContainText("No Mutes.");
+  });
+}

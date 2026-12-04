@@ -1706,12 +1706,61 @@ export interface NotificationChannel {
   updated_at: string;
 }
 
+export type DetectorKey = "error_burn" | "client_error_burst" | "new_issue" | "issue_escalation";
+export type Sensitivity = "low" | "medium" | "high";
+
+/** An app's own setting of a Detector; null follows the project's. */
+export interface DetectorAppOverride {
+  app_id: string;
+  app: string;
+  enabled: boolean | null;
+  sensitivity: Sensitivity | null;
+}
+
 /** A built-in Detector and whether the project has it on. */
 export interface DetectorSetting {
-  key: "error_burn" | "client_error_burst" | "new_issue" | "issue_escalation";
+  key: DetectorKey;
   name: string;
   description: string;
   enabled: boolean;
+  /** Medium until changed; only Detectors with `has_sensitivity` use it. */
+  sensitivity?: Sensitivity;
+  has_sensitivity?: boolean;
+  apps?: DetectorAppOverride[] | null;
+}
+
+/** Keeps an app, an endpoint or a status code out of one Detector. */
+export interface DetectorExclusion {
+  id: string;
+  detector: DetectorKey;
+  kind: "app" | "endpoint" | "status_code";
+  app_id: string | null;
+  app: string | null;
+  value: string;
+  created_at: string;
+}
+
+/** Silences a Detector or an Alert rule from `starts_at` to `ends_at`. */
+export interface Mute {
+  id: string;
+  detector: DetectorKey | null;
+  rule_id: string | null;
+  app_id: string | null;
+  app: string | null;
+  endpoint: string | null;
+  starts_at: string;
+  ends_at: string;
+  active: boolean;
+}
+
+export interface CreateMuteBody {
+  detector?: DetectorKey;
+  rule_id?: string;
+  app_id?: string;
+  endpoint?: string;
+  starts_at?: string;
+  ends_at?: string;
+  duration_minutes?: number;
 }
 
 /** An app environment in its Learning period: Baseline Detectors wait until `until`. */
@@ -1725,6 +1774,11 @@ export interface LearningApp {
 export interface DetectorList {
   detectors: DetectorSetting[] | null;
   learning: LearningApp[] | null;
+  apps?: { id: string; name: string }[] | null;
+  exclusions?: DetectorExclusion[] | null;
+  mutes?: Mute[] | null;
+  /** The project's Alert rules, which a Mute can name; read next to the Detectors. */
+  rules?: { id: string; name: string }[];
 }
 
 /** A channel config: email `{addresses}`, Slack and Teams `{webhook_url}`, webhook `{url, secret}`. */
@@ -1762,6 +1816,8 @@ export interface IncidentSummary {
   apps: { id: string; name: string }[] | null;
   started_at: string;
   resolved_at: string | null;
+  /** Opened while a Mute covered its Alert: recorded, nothing sent. */
+  muted?: boolean;
   /** The cached Impact summary; null until first computed. */
   impact?: ImpactSummary | null;
 }
@@ -1845,7 +1901,8 @@ export type TimelineKind =
   | "link_removed"
   | "notification_sent"
   | "notification_failed"
-  | "not_notified";
+  | "not_notified"
+  | "mute_active";
 
 /** A URL pasted onto an Incident or an Issue (ticket 24). The remote and sync fields stay null until automatic sync exists. */
 export interface ExternalLink {
@@ -3705,8 +3762,18 @@ export function createClient(config: ClientConfig) {
       request<void>("DELETE", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, o),
     listDetectors: (projectSlug: string, o: Authed) =>
       request<DetectorList>("GET", `/projects/${seg(projectSlug)}/detectors`, o),
-    updateDetector: (projectSlug: string, key: string, body: { enabled: boolean }, o: Authed) =>
+    updateDetector: (projectSlug: string, key: string, body: { enabled?: boolean; sensitivity?: Sensitivity }, o: Authed) =>
       request<DetectorSetting>("PUT", `/projects/${seg(projectSlug)}/detectors/${seg(key)}`, { ...o, body }),
+    updateDetectorApp: (projectSlug: string, key: string, appId: string, body: { enabled: boolean | null; sensitivity: Sensitivity | null }, o: Authed) =>
+      request<DetectorAppOverride>("PUT", `/projects/${seg(projectSlug)}/detectors/${seg(key)}/apps/${seg(appId)}`, { ...o, body }),
+    createDetectorExclusion: (projectSlug: string, key: string, body: { kind: DetectorExclusion["kind"]; app_id?: string; value?: string }, o: Authed) =>
+      request<DetectorExclusion>("POST", `/projects/${seg(projectSlug)}/detectors/${seg(key)}/exclusions`, { ...o, body }),
+    deleteDetectorExclusion: (projectSlug: string, id: string, o: Authed) =>
+      request<void>("DELETE", `/projects/${seg(projectSlug)}/detectors/exclusions/${seg(id)}`, o),
+    createMute: (projectSlug: string, body: CreateMuteBody, o: Authed) =>
+      request<Mute>("POST", `/projects/${seg(projectSlug)}/mutes`, { ...o, body }),
+    deleteMute: (projectSlug: string, id: string, o: Authed) =>
+      request<void>("DELETE", `/projects/${seg(projectSlug)}/mutes/${seg(id)}`, o),
     listChannels: (projectSlug: string, o: Authed) =>
       request<{ channels: NotificationChannel[] | null }>("GET", `/projects/${seg(projectSlug)}/alerts/channels`, o),
     createChannel: (projectSlug: string, body: { type: ChannelType; name: string; config: ChannelConfig }, o: Authed) =>

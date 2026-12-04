@@ -5459,6 +5459,42 @@
         ],
         "type": "object"
       },
+      "CreateDetectorExclusionInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/CreateDetectorExclusionInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "app_id": {
+            "description": "Required for kind app; narrows an endpoint or status code to one app.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "app",
+              "endpoint",
+              "status_code"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The endpoint ('GET /orders/{id}') or the status code (100 to 599); empty for an app.",
+            "maxLength": 512,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "CreateHealthCheckInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5549,6 +5585,63 @@
         "required": [
           "results"
         ],
+        "type": "object"
+      },
+      "CreateMuteInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/CreateMuteInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "app_id": {
+            "description": "Narrows a Detector's Mute to one app.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "detector": {
+            "description": "The Detector to mute; give this or rule_id.",
+            "enum": [
+              "error_burn",
+              "client_error_burst",
+              "new_issue",
+              "issue_escalation"
+            ],
+            "type": "string"
+          },
+          "duration_minutes": {
+            "description": "How long the Mute lasts from its start.",
+            "format": "int64",
+            "maximum": 129600,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "endpoint": {
+            "description": "Narrows a Detector's Mute to one endpoint ('GET /orders/{id}').",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "ends_at": {
+            "description": "When the Mute ends; give this or duration_minutes.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "rule_id": {
+            "description": "The Alert rule to mute; give this or detector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "starts_at": {
+            "description": "A maintenance window's start; default now.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "CreateOrgInputBody": {
@@ -6465,6 +6558,139 @@
         ],
         "type": "object"
       },
+      "DetectorApp": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "DetectorAppOverride": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DetectorAppOverride.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "app": {
+            "description": "The app's name.",
+            "type": "string"
+          },
+          "app_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Null follows the project's setting.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sensitivity": {
+            "description": "Null follows the project's setting.",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "app_id",
+          "app",
+          "enabled",
+          "sensitivity"
+        ],
+        "type": "object"
+      },
+      "DetectorExclusion": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DetectorExclusion.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "app": {
+            "description": "The app's name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "app_id": {
+            "description": "The app: the one excluded for kind app, the only one an endpoint or status code is excluded in otherwise. Null for every app.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detector": {
+            "enum": [
+              "error_burn",
+              "client_error_burst",
+              "new_issue",
+              "issue_escalation"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "app",
+              "endpoint",
+              "status_code"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The endpoint ('GET /orders/{id}') or the status code; empty for an app.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "detector",
+          "kind",
+          "app_id",
+          "app",
+          "value",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "DetectorSetting": {
         "additionalProperties": false,
         "properties": {
@@ -6477,11 +6703,25 @@
             "readOnly": true,
             "type": "string"
           },
+          "apps": {
+            "description": "Per-app overrides of on/off and Sensitivity; they win over the project's setting.",
+            "items": {
+              "$ref": "#/components/schemas/DetectorAppOverride"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "description": {
             "type": "string"
           },
           "enabled": {
             "description": "Detectors are on until a project turns them off.",
+            "type": "boolean"
+          },
+          "has_sensitivity": {
+            "description": "Whether Sensitivity changes what the Detector does.",
             "type": "boolean"
           },
           "key": {
@@ -6495,13 +6735,25 @@
           },
           "name": {
             "type": "string"
+          },
+          "sensitivity": {
+            "description": "How readily the Detector fires. Medium until changed; only the Detectors judged against a Baseline (has_sensitivity) use it.",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "type": "string"
           }
         },
         "required": [
           "key",
           "name",
           "description",
-          "enabled"
+          "enabled",
+          "sensitivity",
+          "has_sensitivity",
+          "apps"
         ],
         "type": "object"
       },
@@ -6517,9 +6769,29 @@
             "readOnly": true,
             "type": "string"
           },
+          "apps": {
+            "description": "The project's apps: what an override, an Exclusion or a Mute can name.",
+            "items": {
+              "$ref": "#/components/schemas/DetectorApp"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "detectors": {
             "items": {
               "$ref": "#/components/schemas/DetectorSetting"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "exclusions": {
+            "description": "What the Detectors never count: apps, endpoints and status codes.",
+            "items": {
+              "$ref": "#/components/schemas/DetectorExclusion"
             },
             "type": [
               "array",
@@ -6535,10 +6807,23 @@
               "array",
               "null"
             ]
+          },
+          "mutes": {
+            "description": "Mutes that have not ended, active or upcoming.",
+            "items": {
+              "$ref": "#/components/schemas/Mute"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "detectors",
+          "apps",
+          "exclusions",
+          "mutes",
           "learning"
         ],
         "type": "object"
@@ -9618,6 +9903,10 @@
               "null"
             ]
           },
+          "muted": {
+            "description": "Opened while a Mute covered its Alert: recorded, but nothing was sent about it.",
+            "type": "boolean"
+          },
           "recurrence_of": {
             "$ref": "#/components/schemas/IncidentLink",
             "description": "The earlier Incident with the same cause that this one is a Recurrence of."
@@ -9708,6 +9997,7 @@
           "apps",
           "started_at",
           "resolved_at",
+          "muted",
           "impact"
         ],
         "type": "object"
@@ -9759,6 +10049,10 @@
           "impact": {
             "$ref": "#/components/schemas/ImpactSummary",
             "description": "The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."
+          },
+          "muted": {
+            "description": "Opened while a Mute covered its Alert: recorded, but nothing was sent about it.",
+            "type": "boolean"
           },
           "ref": {
             "description": "The number in the project: 42 for INC-42.",
@@ -9814,6 +10108,7 @@
           "apps",
           "started_at",
           "resolved_at",
+          "muted",
           "impact"
         ],
         "type": "object"
@@ -12812,6 +13107,90 @@
           "version",
           "go_version",
           "roles"
+        ],
+        "type": "object"
+      },
+      "Mute": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Mute.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "active": {
+            "description": "Whether the Mute covers the present.",
+            "type": "boolean"
+          },
+          "app": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "app_id": {
+            "description": "Narrows a Detector's Mute to one app.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detector": {
+            "description": "The muted Detector; null for a rule's Mute.",
+            "enum": [
+              "error_burn",
+              "client_error_burst",
+              "new_issue",
+              "issue_escalation"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endpoint": {
+            "description": "Narrows a Detector's Mute to one endpoint.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ends_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "rule_id": {
+            "description": "The muted Alert rule; null for a Detector's Mute.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "starts_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "detector",
+          "rule_id",
+          "app_id",
+          "app",
+          "endpoint",
+          "starts_at",
+          "ends_at",
+          "active"
         ],
         "type": "object"
       },
@@ -18008,7 +18387,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification).",
+            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at).",
             "type": "string"
           },
           "payload": {
@@ -18678,6 +19057,42 @@
         ],
         "type": "object"
       },
+      "UpdateDetectorAppInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/UpdateDetectorAppInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sensitivity": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "sensitivity"
+        ],
+        "type": "object"
+      },
       "UpdateDetectorInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -18691,12 +19106,19 @@
             "type": "string"
           },
           "enabled": {
+            "description": "Omitted keeps the current setting.",
             "type": "boolean"
+          },
+          "sensitivity": {
+            "description": "Omitted keeps the current setting.",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "type": "string"
           }
         },
-        "required": [
-          "enabled"
-        ],
         "type": "object"
       },
       "UpdateEnvironmentInputBody": {
@@ -31986,6 +32408,100 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/detectors/exclusions/{id}": {
+      "delete": {
+        "description": "Lets the app, endpoint or status code count for the Detector again. Needs a user session with manage_alerts on the project; 403 for other members.",
+        "operationId": "delete-detector-exclusion",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove an Exclusion",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/detectors/{detector}": {
       "put": {
         "description": "Sets whether a Detector is evaluated for the project. Needs a user session with manage_alerts on the project (project admins, organization owners and admins); 403 for other members.",
@@ -32097,6 +32613,247 @@
           }
         ],
         "summary": "Turn a Detector on or off",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/detectors/{detector}/apps/{app}": {
+      "put": {
+        "description": "Sets the app's own on/off and Sensitivity of the Detector; they win over the project's. Null follows the project; both null removes the override. Needs a user session with manage_alerts on the project; 403 for other members.",
+        "operationId": "update-detector-app",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "detector",
+            "required": true,
+            "schema": {
+              "enum": [
+                "error_burn",
+                "client_error_burst",
+                "new_issue",
+                "issue_escalation"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDetectorAppInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorAppOverride"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Override a Detector for one app",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/detectors/{detector}/exclusions": {
+      "post": {
+        "description": "Keeps the app, the endpoint ('METHOD /route') or the status code out of the Detector for good: its counts, including the app-level view, leave them out. Endpoint and status code Exclusions exist for Error burn and Client error burst; answers 409 when the Exclusion exists. Needs a user session with manage_alerts on the project; 403 for other members.",
+        "operationId": "create-detector-exclusion",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "detector",
+            "required": true,
+            "schema": {
+              "enum": [
+                "error_burn",
+                "client_error_burst",
+                "new_issue",
+                "issue_escalation"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDetectorExclusionInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorExclusion"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Exclude an app, endpoint or status code from a Detector",
         "tags": [
           "Projects"
         ]
@@ -34435,6 +35192,202 @@
           }
         ],
         "summary": "Resolve, ignore or unresolve an Issue",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/mutes": {
+      "post": {
+        "description": "Silences a Detector (optionally narrowed to an app or an endpoint) or one Alert rule from starts_at (default now) until ends_at, or for duration_minutes. An Incident opened meanwhile is still recorded, labelled muted, with a Timeline entry and no notification. Needs a user session with manage_alerts on the project; 403 for other members.",
+        "operationId": "create-mute",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMuteInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mute"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mute a Detector or an Alert rule",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/mutes/{id}": {
+      "delete": {
+        "description": "Ends the Mute now; Incidents it silenced stay muted. Needs a user session with manage_alerts on the project; 403 for other members.",
+        "operationId": "delete-mute",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lift a Mute",
         "tags": [
           "Projects"
         ]

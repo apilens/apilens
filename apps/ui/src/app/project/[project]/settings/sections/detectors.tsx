@@ -11,7 +11,9 @@ export async function load({ project, context, next }: SectionContext): Promise<
   if (!released(context, "detectors")) return null;
   const session = await getSession();
   try {
-    return await session.call((o) => identity().listDetectors(project, o));
+    const list = await session.call((o) => identity().listDetectors(project, o));
+    const rules = await session.call((o) => identity().listAlertRules(project, o)).then((r) => (r.rules ?? []).map(({ id, name }) => ({ id, name })), () => []);
+    return { ...list, rules };
   } catch (err) {
     if (isSessionExpired(err)) redirectToRefresh(next);
     if (isApiError(err)) return null;
@@ -32,5 +34,15 @@ export function render(list: DetectorList | null, { project, context }: SectionC
       </div>
     );
   }
-  return <DetectorsSettings project={project} detectors={list && (list.detectors ?? [])} learning={list?.learning ?? []} />;
+  return (
+    <DetectorsSettings
+      project={project}
+      detectors={list && (list.detectors ?? [])}
+      learning={list?.learning ?? []}
+      apps={list?.apps ?? []}
+      exclusions={list?.exclusions ?? []}
+      mutes={list?.mutes ?? []}
+      rules={list?.rules ?? []}
+    />
+  );
 }

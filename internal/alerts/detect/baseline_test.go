@@ -40,20 +40,20 @@ func TestLearningUntilIsFirstDataPlus24Hours(t *testing.T) {
 func TestSeasonalRate(t *testing.T) {
 	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 	// Identical weeks: MAD is zero, the baseline is the weekly rate.
-	if got, ok := SeasonalRate([]float64{0.2, 0.2, 0.2, 0.2}); !ok || !near(got, 0.2) {
+	if got, ok := SeasonalRate([]float64{0.2, 0.2, 0.2, 0.2}, Medium); !ok || !near(got, 0.2) {
 		t.Errorf("identical weeks = %v, %v; want 0.2", got, ok)
 	}
 	// A noisy weekly history raises the bar: median 0.02, MAD 0.01.
-	got, ok := SeasonalRate([]float64{0.01, 0.02, 0.03, 0.02, 0.04, 0.01})
+	got, ok := SeasonalRate([]float64{0.01, 0.02, 0.03, 0.02, 0.04, 0.01}, Medium)
 	if !ok || got <= 0.02 {
 		t.Errorf("noisy weeks = %v, %v; want above the 0.02 median", got, ok)
 	}
 	// An outlier week does not drag the median.
-	if got, _ := SeasonalRate([]float64{0.02, 0.02, 0.02, 0.9}); got > 0.05 {
+	if got, _ := SeasonalRate([]float64{0.02, 0.02, 0.02, 0.9}, Medium); got > 0.05 {
 		t.Errorf("one outlier week = %v, want the robust 0.02", got)
 	}
 	// Fewer than 3 weeks of samples is not seasonal.
-	if _, ok := SeasonalRate([]float64{0.02, 0.02}); ok {
+	if _, ok := SeasonalRate([]float64{0.02, 0.02}, Medium); ok {
 		t.Error("2 samples were enough for a seasonal baseline")
 	}
 }
@@ -75,7 +75,7 @@ func TestJudgeClientErrorBurst(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := JudgeClientErrorBurst(tt.requests, tt.clientErrors, tt.baseline); got != tt.want {
+			if got := JudgeClientErrorBurst(tt.requests, tt.clientErrors, tt.baseline, Medium); got != tt.want {
 				t.Errorf("JudgeClientErrorBurst(%d, %d, %v) = %v, want %v", tt.requests, tt.clientErrors, tt.baseline, got, tt.want)
 			}
 		})

@@ -23,6 +23,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/authn"
@@ -99,7 +100,7 @@ func TestDetectorSettingsPermissions(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	query.Register(api, query.NewService(conn, q).WithAlerts(pool, nil, nil), guard)
+	query.Register(api, query.NewService(conn, q).WithAlerts(pool, nil, nil).WithAudit(pool, audit.New(pool)), guard)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -190,5 +191,124 @@ func TestDetectorSettingsPermissions(t *testing.T) {
 	status(200, code, "admin turns it on")
 	if _, list = call(http.MethodGet, viewer, nil); !list[0].Enabled {
 		t.Fatalf("detectors = %+v, want Error burn on again", list)
+	}
+
+	// Tuning: Sensitivity, an app override, an Exclusion and a Mute. Everyone who can view the project
+	// reads them; only an admin writes them, and every write is audited.
+	base := ts.URL + "/api/v1/projects/shop"
+	send := func(method, path string, user uuid.UUID, body any) (int, []byte) {
+		t.Helper()
+		var rd io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rd = bytes.NewReader(b)
+		}
+		req, _ := http.NewRequestWithContext(ctx, method, base+path, rd)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Test-User", user.String())
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		out, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, out
+	}
+	app := seed.AppID.String()
+	for what, w := range map[string]struct {
+		method, path string
+		body         any
+	}{
+		"sensitivity": {http.MethodPut, "/detectors/client_error_burst", map[string]any{"sensitivity": "high"}},
+		"override":    {http.MethodPut, "/detectors/client_error_burst/apps/" + app, map[string]any{"enabled": nil, "sensitivity": "low"}},
+		"exclusion":   {http.MethodPost, "/detectors/error_burn/exclusions", map[string]any{"kind": "status_code", "value": "503"}},
+		"mute":        {http.MethodPost, "/mutes", map[string]any{"detector": "error_burn", "duration_minutes": 60}},
+	} {
+		for name, user := range map[string]uuid.UUID{"editor": editor, "viewer": viewer} {
+			if got, _ := send(w.method, w.path, user, w.body); got != 403 {
+				t.Fatalf("%s %s: status %d, want 403", name, what, got)
+			}
+		}
+	}
+
+	if got, body := send(http.MethodPut, "/detectors/client_error_burst", admin, map[string]any{"sensitivity": "high"}); got != 200 {
+		t.Fatalf("set Sensitivity: %d %s", got, body)
+	}
+	if got, body := send(http.MethodPut, "/detectors/client_error_burst/apps/"+app, admin, map[string]any{"enabled": nil, "sensitivity": "low"}); got != 200 {
+		t.Fatalf("override: %d %s", got, body)
+	}
+	got, body := send(http.MethodPost, "/detectors/error_burn/exclusions", admin, map[string]any{"kind": "endpoint", "value": "GET /orders/{id}"})
+	if got != 201 {
+		t.Fatalf("exclude endpoint: %d %s", got, body)
+	}
+	var exclusion query.DetectorExclusion
+	_ = json.Unmarshal(body, &exclusion)
+	if got, _ := send(http.MethodPost, "/detectors/error_burn/exclusions", admin, map[string]any{"kind": "endpoint", "value": "GET /orders/{id}"}); got != 409 {
+		t.Fatalf("duplicate Exclusion: status %d, want 409", got)
+	}
+	if got, _ := send(http.MethodPost, "/detectors/new_issue/exclusions", admin, map[string]any{"kind": "endpoint", "value": "GET /orders"}); got != 422 {
+		t.Fatalf("endpoint Exclusion of an Issue Detector: status %d, want 422", got)
+	}
+	if got, _ := send(http.MethodPost, "/detectors/error_burn/exclusions", admin, map[string]any{"kind": "status_code", "value": "99"}); got != 422 {
+		t.Fatalf("status code 99: status %d, want 422", got)
+	}
+	got, body = send(http.MethodPost, "/mutes", admin, map[string]any{"detector": "error_burn", "app_id": app, "duration_minutes": 60})
+	if got != 201 {
+		t.Fatalf("mute: %d %s", got, body)
+	}
+	var mute query.Mute
+	_ = json.Unmarshal(body, &mute)
+	if got, _ := send(http.MethodPost, "/mutes", admin, map[string]any{"detector": "error_burn", "rule_id": uuid.NewString(), "duration_minutes": 60}); got != 422 {
+		t.Fatalf("mute of a Detector and a rule: status %d, want 422", got)
+	}
+
+	got, body = send(http.MethodGet, "/detectors", viewer, nil)
+	var tuned struct {
+		Detectors  []query.DetectorSetting   `json:"detectors"`
+		Apps       []query.DetectorApp       `json:"apps"`
+		Exclusions []query.DetectorExclusion `json:"exclusions"`
+		Mutes      []query.Mute              `json:"mutes"`
+	}
+	if err := json.Unmarshal(body, &tuned); got != 200 || err != nil {
+		t.Fatalf("list: %d %s %v", got, body, err)
+	}
+	burst := tuned.Detectors[1]
+	if burst.Sensitivity != "high" || !burst.HasSensitivity || len(burst.Apps) != 1 || burst.Apps[0].AppID != app || *burst.Apps[0].Sensitivity != "low" || burst.Apps[0].Enabled != nil {
+		t.Fatalf("Client error burst = %+v, want high with a low override for the app", burst)
+	}
+	if tuned.Detectors[0].Sensitivity != "medium" || tuned.Detectors[0].HasSensitivity {
+		t.Fatalf("Error burn = %+v, want medium without a Sensitivity", tuned.Detectors[0])
+	}
+	if len(tuned.Apps) != 1 || tuned.Apps[0].Name != "Storefront" || len(tuned.Exclusions) != 1 || tuned.Exclusions[0].Value != "GET /orders/{id}" ||
+		len(tuned.Mutes) != 1 || !tuned.Mutes[0].Active || tuned.Mutes[0].AppID == nil {
+		t.Fatalf("list = %+v", tuned)
+	}
+
+	if got, _ := send(http.MethodPut, "/detectors/client_error_burst/apps/"+app, admin, map[string]any{"enabled": nil, "sensitivity": nil}); got != 200 {
+		t.Fatalf("remove the override: %d", got)
+	}
+	if got, _ := send(http.MethodDelete, "/detectors/exclusions/"+exclusion.ID, admin, nil); got != 204 {
+		t.Fatalf("delete Exclusion: %d", got)
+	}
+	if got, _ := send(http.MethodDelete, "/mutes/"+mute.ID, admin, nil); got != 204 {
+		t.Fatalf("delete Mute: %d", got)
+	}
+	if got, _ := send(http.MethodDelete, "/mutes/"+mute.ID, admin, nil); got != 404 {
+		t.Fatalf("delete Mute twice: %d, want 404", got)
+	}
+	_, body = send(http.MethodGet, "/detectors", viewer, nil)
+	tuned.Exclusions, tuned.Mutes = nil, nil
+	_ = json.Unmarshal(body, &tuned)
+	if len(tuned.Exclusions) != 0 || len(tuned.Mutes) != 0 || len(tuned.Detectors[1].Apps) != 0 {
+		t.Fatalf("after removing: %+v", tuned)
+	}
+
+	for kind, want := range map[audit.Kind]int{
+		audit.DetectorSettingsUpdated: 5, audit.DetectorExclusionCreated: 1, audit.DetectorExclusionDeleted: 1, audit.MuteCreated: 1, audit.MuteDeleted: 1,
+	} {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event = $1`, string(kind)).Scan(&n); err != nil || n != want {
+			t.Errorf("%d %s audit events, %v; want %d", n, kind, err, want)
+		}
 	}
 }

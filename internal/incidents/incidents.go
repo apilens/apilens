@@ -104,6 +104,10 @@ const (
 	TimelineNotificationSent   TimelineKind = "notification_sent"
 	TimelineNotificationFailed TimelineKind = "notification_failed"
 	TimelineNotNotified        TimelineKind = "not_notified"
+
+	// The Incident opened while a Mute covered its Alert: it is recorded and
+	// labelled muted, and nothing is sent about it.
+	TimelineMuteActive TimelineKind = "mute_active"
 )
 
 // ActorKind is who did it (incident_timeline.actor_kind).

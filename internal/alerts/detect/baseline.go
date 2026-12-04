@@ -28,9 +28,8 @@ const (
 	// ClientBurstWindow is the window Client error burst judges.
 	ClientBurstWindow = 5 * time.Minute
 
-	// The Medium Sensitivity values of Client error burst.
+	// BurstMinResponses and BurstSignificance hold at every Sensitivity.
 	BurstMinResponses = 10
-	BurstMinMultiple  = 2.0
 	BurstSignificance = 0.001
 )
 
@@ -63,10 +62,10 @@ func ModeFor(history time.Duration) BaselineMode {
 func LearningUntil(firstSeen time.Time) time.Time { return firstSeen.Add(LearningPeriod) }
 
 // SeasonalRate is the Baseline rate from the weekly rates of the same hour:
-// the median plus three robust standard deviations (1.4826 x MAD), so a noisy
-// hour needs a bigger jump to count. ok is false with fewer than
-// MinSeasonalSamples weeks.
-func SeasonalRate(weekly []float64) (rate float64, ok bool) {
+// the median plus the Sensitivity's robust standard deviations (1.4826 x
+// MAD), so a noisy hour needs a bigger jump to count. ok is false with fewer
+// than MinSeasonalSamples weeks.
+func SeasonalRate(weekly []float64, s Sensitivity) (rate float64, ok bool) {
 	if len(weekly) < MinSeasonalSamples {
 		return 0, false
 	}
@@ -75,7 +74,7 @@ func SeasonalRate(weekly []float64) (rate float64, ok bool) {
 	for i, r := range weekly {
 		dev[i] = math.Abs(r - med)
 	}
-	return med + 3*1.4826*median(dev), true
+	return med + s.ZScore()*1.4826*median(dev), true
 }
 
 func median(v []float64) float64 {
@@ -89,13 +88,13 @@ func median(v []float64) float64 {
 
 // JudgeClientErrorBurst reports whether clientErrors 4xx responses out of
 // requests are a burst against the Baseline 4xx rate: at least
-// BurstMinResponses, at least BurstMinMultiple times the Baseline rate, and
-// significant in a one-sided binomial test.
-func JudgeClientErrorBurst(requests, clientErrors uint64, baseline float64) bool {
+// BurstMinResponses, at least the Sensitivity's ratio times the Baseline
+// rate, and significant in a one-sided binomial test.
+func JudgeClientErrorBurst(requests, clientErrors uint64, baseline float64, s Sensitivity) bool {
 	if requests == 0 || clientErrors < BurstMinResponses {
 		return false
 	}
-	if float64(clientErrors)/float64(requests) < BurstMinMultiple*baseline {
+	if float64(clientErrors)/float64(requests) < s.Ratio()*baseline {
 		return false
 	}
 	return BinomialTail(requests, clientErrors, baseline) < BurstSignificance
