@@ -361,7 +361,7 @@ func TestErrorBurnSwitches(t *testing.T) {
 		t.Fatalf("%d alerts with the Detectors switch off", n)
 	}
 
-	if _, err := e.q.UpsertDetectorSetting(ctx, db.UpsertDetectorSettingParams{ProjectID: e.seed.ProjectID, Detector: "error_burn", Enabled: false}); err != nil {
+	if _, err := e.q.UpsertDetectorSetting(ctx, db.UpsertDetectorSettingParams{ProjectID: e.seed.ProjectID, Detector: "error_burn", Enabled: false, Sensitivity: "medium"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.evaluator.RunDue(ctx, e.minute(5)); err != nil {
@@ -371,7 +371,7 @@ func TestErrorBurnSwitches(t *testing.T) {
 		t.Fatalf("%d alerts with Error burn turned off", n)
 	}
 
-	if _, err := e.q.UpsertDetectorSetting(ctx, db.UpsertDetectorSettingParams{ProjectID: e.seed.ProjectID, Detector: "error_burn", Enabled: true}); err != nil {
+	if _, err := e.q.UpsertDetectorSetting(ctx, db.UpsertDetectorSettingParams{ProjectID: e.seed.ProjectID, Detector: "error_burn", Enabled: true, Sensitivity: "medium"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.evaluator.RunDue(ctx, e.minute(5)); err != nil {
