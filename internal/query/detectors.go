@@ -29,7 +29,7 @@ const (
 
 // DetectorSetting is a Detector and its setting in a project.
 type DetectorSetting struct {
-	Key            string                `json:"key" enum:"error_burn,client_error_burst,new_issue,issue_escalation"`
+	Key            string                `json:"key" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation"`
 	Name           string                `json:"name"`
 	Description    string                `json:"description"`
 	Enabled        bool                  `json:"enabled" doc:"Detectors are on until a project turns them off."`
@@ -39,10 +39,11 @@ type DetectorSetting struct {
 }
 
 var detectorDescriptions = map[detect.Key]string{
-	detect.ErrorBurn:        "Server failures (5xx) burning through a 99.5% success target, per app, environment and endpoint.",
-	detect.ClientErrorBurst: "A burst of client errors (4xx) well above an endpoint's normal rate, once its app has 24 hours of traffic to learn that rate from.",
-	detect.NewIssue:         "A never-seen exception that reaches 5 occurrences or keeps occurring for 2 minutes.",
-	detect.IssueEscalation:  "An Issue whose current hour exceeds its hourly limit, recomputed daily from the previous week.",
+	detect.ErrorBurn:         "Server failures (5xx) burning through a 99.5% success target, per app, environment and endpoint.",
+	detect.ClientErrorBurst:  "A burst of client errors (4xx) well above an endpoint's normal rate, once its app has 24 hours of traffic to learn that rate from.",
+	detect.LatencyRegression: "An endpoint's p95 latency holding at 2x its normal for 3 evaluations in a row, once its app has 24 hours of traffic to learn that from.",
+	detect.NewIssue:          "A never-seen exception that reaches 5 occurrences or keeps occurring for 2 minutes.",
+	detect.IssueEscalation:   "An Issue whose current hour exceeds its hourly limit, recomputed daily from the previous week.",
 }
 
 // DetectorApp is an app of the project.
@@ -71,7 +72,7 @@ type detectorsOutput struct {
 
 type updateDetectorInput struct {
 	Project  string `path:"project" maxLength:"63" doc:"Project slug."`
-	Detector string `path:"detector" enum:"error_burn,client_error_burst,new_issue,issue_escalation"`
+	Detector string `path:"detector" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation"`
 	Body     struct {
 		Enabled     *bool   `json:"enabled,omitempty" doc:"Omitted keeps the current setting."`
 		Sensitivity *string `json:"sensitivity,omitempty" enum:"low,medium,high" doc:"Omitted keeps the current setting."`
@@ -161,7 +162,7 @@ func (s *Service) listDetectors(ctx context.Context, _ *projectPathInput) (*dete
 	return out, nil
 }
 
-var detectorKeys = []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.NewIssue, detect.IssueEscalation}
+var detectorKeys = []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.LatencyRegression, detect.NewIssue, detect.IssueEscalation}
 
 // learningApps lists the project's app environments whose first traffic is
 // less than detect.LearningPeriod old. Without ClickHouse none are known.

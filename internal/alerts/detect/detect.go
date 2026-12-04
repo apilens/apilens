@@ -23,6 +23,8 @@ func (k Key) Name() string {
 		return "Issue escalation"
 	case ClientErrorBurst:
 		return "Client error burst"
+	case LatencyRegression:
+		return "Latency regression"
 	}
 	return string(k)
 }

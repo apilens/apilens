@@ -1,6 +1,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -34,6 +35,7 @@ const (
 	IncidentsOpenCountPath = IncidentsPath + "/open-count"
 	IncidentPath           = IncidentsPath + "/{ref}"
 	IncidentImpactPath     = IncidentPath + "/impact"
+	IncidentBreakdownsPath = IncidentPath + "/breakdowns"
 )
 
 // IncidentApp is an app an Incident covers.
@@ -44,17 +46,17 @@ type IncidentApp struct {
 
 // IncidentSummary is an Incident in the list.
 type IncidentSummary struct {
-	ID          string        `json:"id" format:"uuid"`
-	Ref         int32         `json:"ref" doc:"The number in the project: 42 for INC-42."`
-	Reference   string        `json:"reference" example:"INC-42"`
-	Title       string        `json:"title"`
-	State       string        `json:"state" enum:"open,acknowledged,resolved"`
-	Severity    string        `json:"severity" enum:"critical,high,medium,low"`
-	Environment string        `json:"environment"`
-	Apps        []IncidentApp `json:"apps"`
-	StartedAt   time.Time     `json:"started_at"`
-	ResolvedAt  *time.Time    `json:"resolved_at" required:"true" nullable:"true"`
-	Muted       bool          `json:"muted" doc:"Opened while a Mute covered its Alert: recorded, but nothing was sent about it."`
+	ID          string         `json:"id" format:"uuid"`
+	Ref         int32          `json:"ref" doc:"The number in the project: 42 for INC-42."`
+	Reference   string         `json:"reference" example:"INC-42"`
+	Title       string         `json:"title"`
+	State       string         `json:"state" enum:"open,acknowledged,resolved"`
+	Severity    string         `json:"severity" enum:"critical,high,medium,low"`
+	Environment string         `json:"environment"`
+	Apps        []IncidentApp  `json:"apps"`
+	StartedAt   time.Time      `json:"started_at"`
+	ResolvedAt  *time.Time     `json:"resolved_at" required:"true" nullable:"true"`
+	Muted       bool           `json:"muted" doc:"Opened while a Mute covered its Alert: recorded, but nothing was sent about it."`
 	Impact      *ImpactSummary `json:"impact" required:"true" doc:"The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."`
 }
 
@@ -70,7 +72,7 @@ type ImpactSummary struct {
 type AlertSource struct {
 	Kind     string  `json:"kind" enum:"rule,health_check,uptime,detector" doc:"What raised the Alert: an alert rule, a health check, an app environment's uptime monitor, or a Detector."`
 	ID       *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"The rule or health check, or for an uptime monitor the app. Null once a rule is deleted, and for a Detector."`
-	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn,client_error_burst,new_issue,issue_escalation" doc:"The Detector's key; null unless the source is a Detector."`
+	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation" doc:"The Detector's key; null unless the source is a Detector."`
 	Name     string  `json:"name" doc:"The source's name when the Alert triggered."`
 }
 
@@ -104,7 +106,7 @@ type TimelineActor struct {
 type TimelineEntry struct {
 	ID      int64          `json:"id"`
 	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at)."`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at)."`
 	Actor   TimelineActor  `json:"actor"`
 	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
 }
@@ -122,16 +124,35 @@ type IncidentLink struct {
 	Reference string `json:"reference" example:"INC-42"`
 }
 
+// IncidentIssue is an Issue that explains an Incident.
+type IncidentIssue struct {
+	ID          string   `json:"id" format:"uuid" doc:"The Issue's id."`
+	AppID       string   `json:"app_id" format:"uuid"`
+	Fingerprint string   `json:"fingerprint" doc:"16 hex digits grouping the occurrences."`
+	Title       string   `json:"title"`
+	Source      string   `json:"source" enum:"exception,response" doc:"What raised the Issue."`
+	StatusCode  *uint16  `json:"status_code" required:"true" nullable:"true" doc:"The status of the responses, for a response Issue."`
+	Share       *float64 `json:"share" required:"true" nullable:"true" minimum:"0" maximum:"1" doc:"The share of the Incident's failures the Issue is behind when last looked at; null for a Cause a person chose."`
+}
+
+// IncidentCause is the Issue that explains an Incident.
+type IncidentCause struct {
+	IncidentIssue
+	Edited bool `json:"edited" doc:"True when a person chose the Cause: no refresh replaces it."`
+}
+
 // IncidentDetail is one Incident with its Alerts and Timeline.
 type IncidentDetail struct {
 	IncidentSummary
-	ReopenCount  int32             `json:"reopen_count" doc:"How many times the Incident reopened."`
-	RecurrenceOf *IncidentLink     `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
-	Recurrences  []IncidentLink    `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
-	Assignee     *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
-	Alerts       []IncidentAlert   `json:"alerts" doc:"Oldest first."`
-	Timeline     []TimelineEntry   `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
-	Links        []ExternalLink    `json:"links" doc:"URLs people linked to the Incident, oldest first."`
+	Cause         *IncidentCause    `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
+	RelatedIssues []IncidentIssue   `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
+	ReopenCount   int32             `json:"reopen_count" doc:"How many times the Incident reopened."`
+	RecurrenceOf  *IncidentLink     `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
+	Recurrences   []IncidentLink    `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
+	Assignee      *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
+	Alerts        []IncidentAlert   `json:"alerts" doc:"Oldest first."`
+	Timeline      []TimelineEntry   `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
+	Links         []ExternalLink    `json:"links" doc:"URLs people linked to the Incident, oldest first."`
 }
 
 type listIncidentsInput struct {
@@ -184,6 +205,8 @@ func registerIncidents(api huma.API, s *Service, guard *authz.Guard) {
 		"One Incident with its Alerts and Timeline. A number the project has no Incident for answers 404."), s.getIncident)
 	huma.Register(api, op("get-incident-impact", IncidentImpactPath, "Get an Incident's Impact",
 		"Who and what the Incident hurt: its Affected consumers with their requests, failures and first and last affected time, the Anonymous traffic bucket with its share of the failures, the endpoints affected with their failing share and p95, and the peak failing share. Read from the raw requests of the Incident's window and scope."), s.getIncidentImpact)
+	huma.Register(api, op("get-incident-breakdowns", IncidentBreakdownsPath, "Get an Incident's Breakdowns",
+		"What changed: in each dimension (endpoint, status code, response message, Consumer, consumer group, release and app instance) the values ranked by their share of the Incident's failures compared with their share of Baseline traffic, so a value over-represented among the failures comes first and is highlighted. Cached with the Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves; not computed until the first refresh. A 4xx response message carries its server-caused state and what marks it server-caused (app_id, fingerprint)."), s.getIncidentBreakdowns)
 	registerIncidentResponse(api, s, guard)
 	registerExternalLinks(api, s, guard)
 }
@@ -410,6 +433,72 @@ func (s *Service) getIncidentImpact(ctx context.Context, in *incidentRefInput) (
 	return &incidentImpactOutput{Body: impact}, nil
 }
 
+type incidentBreakdownsOutput struct{ Body incidents.BreakdownsView }
+
+func (s *Service) getIncidentBreakdowns(ctx context.Context, in *incidentRefInput) (*incidentBreakdownsOutput, error) {
+	q, project, err := s.alertScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inc, err := q.GetIncidentByRef(ctx, db.GetIncidentByRefParams{ProjectID: project, Ref: in.Ref})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, huma.Error404NotFound("incident not found")
+	}
+	if err != nil {
+		return nil, internalError("get incident", err)
+	}
+	cached, err := incidents.LoadBreakdowns(ctx, s.alerts.pool, inc.ID)
+	if err != nil {
+		return nil, internalError("load incident breakdowns", err)
+	}
+	out := &incidentBreakdownsOutput{Body: incidents.BreakdownsView{Dimensions: []incidents.BreakdownDimension{}}}
+	if cached == nil {
+		return out, nil
+	}
+	out.Body = incidents.BreakdownsView{Computed: true, Dimensions: cached.Dimensions}
+	if err := overlayServerCaused(ctx, s.alerts.pool, project, out.Body.Dimensions); err != nil {
+		return nil, internalError("read server-caused state", err)
+	}
+	return out, nil
+}
+
+// overlayServerCaused sets the current server-caused state, which a person may
+// have changed since the Breakdowns were cached, on the response messages.
+func overlayServerCaused(ctx context.Context, pool db.DBTX, project uuid.UUID, dims []incidents.BreakdownDimension) error {
+	for _, d := range dims {
+		if d.Dimension != incidents.DimMessage || len(d.Values) == 0 {
+			continue
+		}
+		fps := make([]string, len(d.Values))
+		for i, v := range d.Values {
+			fps[i] = v.Fingerprint
+		}
+		rows, err := pool.Query(ctx, `SELECT app_id, fingerprint, server_caused FROM issues
+			WHERE project_id = $1 AND source = 'response' AND server_caused IS NOT NULL AND fingerprint = ANY($2)`, project, fps)
+		if err != nil {
+			return err
+		}
+		state := map[string]string{}
+		for rows.Next() {
+			var app uuid.UUID
+			var fp, sc string
+			if err := rows.Scan(&app, &fp, &sc); err != nil {
+				rows.Close()
+				return err
+			}
+			state[app.String()+fp] = sc
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i, v := range d.Values {
+			d.Values[i].ServerCaused = state[v.AppID.String()+v.Fingerprint]
+		}
+	}
+	return nil
+}
+
 // incidentDetail is one Incident with its Alerts, Timeline and assignee.
 func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uuid.UUID, inc db.Incident) (*incidentOutput, error) {
 	names, err := appNames(ctx, q, project, []db.Incident{inc})
@@ -449,6 +538,9 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 		out.Body.Recurrences = append(out.Body.Recurrences, IncidentLink{ID: l.ID.String(), Ref: l.Ref, Reference: incidents.Reference(l.Ref)})
 	}
 	out.Body.Links = links
+	if out.Body.Cause, out.Body.RelatedIssues, err = incidentCauses(ctx, q, inc); err != nil {
+		return nil, err
+	}
 	if inc.AssigneeID != nil {
 		display, err := q.GetNotifyActor(ctx, *inc.AssigneeID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -487,6 +579,39 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 		})
 	}
 	return out, nil
+}
+
+// incidentCauses is an Incident's Cause and Related issues.
+func incidentCauses(ctx context.Context, q *db.Queries, inc db.Incident) (*IncidentCause, []IncidentIssue, error) {
+	var cause *IncidentCause
+	if inc.CauseFingerprint != nil {
+		c, err := q.GetIncidentCauseIssue(ctx, inc.ID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil, internalError("get incident cause", err)
+		}
+		if err == nil {
+			cause = &IncidentCause{IncidentIssue: incidentIssue(c.ID, c.AppID, c.Fingerprint, c.Title, c.Source, c.StatusCode, inc.CauseShare), Edited: inc.CauseEdited}
+		}
+	}
+	rows, err := q.ListIncidentRelatedIssues(ctx, inc.ID)
+	if err != nil {
+		return nil, nil, internalError("list incident related issues", err)
+	}
+	related := make([]IncidentIssue, 0, len(rows))
+	for _, r := range rows {
+		related = append(related, incidentIssue(r.ID, r.AppID, r.Fingerprint, r.Title, r.Source, r.StatusCode, &r.Share))
+	}
+	slices.SortStableFunc(related, func(a, b IncidentIssue) int { return cmp.Compare(*b.Share, *a.Share) })
+	return cause, related, nil
+}
+
+func incidentIssue(id, app uuid.UUID, fingerprint, title, source string, status *int32, share *float64) IncidentIssue {
+	var code *uint16
+	if status != nil {
+		c := uint16(*status)
+		code = &c
+	}
+	return IncidentIssue{ID: id.String(), AppID: app.String(), Fingerprint: fingerprint, Title: title, Source: source, StatusCode: code, Share: share}
 }
 
 // uuidPtr is the string form of an optional id.

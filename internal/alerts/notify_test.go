@@ -852,3 +852,40 @@ func TestJobUniqueness(t *testing.T) {
 		t.Error("a later transition of the same Incident needs its own delivery id")
 	}
 }
+
+func TestIncidentNotificationBreakdown(t *testing.T) {
+	fact := func(n Notification, title string) string {
+		for _, f := range n.facts() {
+			if f.title == title {
+				return f.value
+			}
+		}
+		return ""
+	}
+	row := incidentRow()
+	row.Breakdowns = []byte(`{"dimensions":[
+		{"dimension":"status","values":[{"value":"429","label":"429","failures":20,"failure_share":1,"traffic_share":0.01,"lift":100,"highlighted":true}]},
+		{"dimension":"consumer","values":[
+			{"value":"c3","label":"Acme","failures":10,"failure_share":0.5,"traffic_share":0.1,"lift":5,"highlighted":true},
+			{"value":"c7","label":"Globex","failures":10,"failure_share":0.5,"traffic_share":0.1,"lift":5,"highlighted":true}]}]}`)
+	n := IncidentNotificationFromRow(NotifyOpened, row, nil, nil, testStart, testUIURL)
+	if got, want := fact(n, "Throttled consumers"), "Acme, Globex"; got != want {
+		t.Errorf("Throttled consumers fact = %q, want %q", got, want)
+	}
+	if got := fact(n, "Biggest change"); !strings.HasPrefix(got, "status code 429: 100% of failures") {
+		t.Errorf("Biggest change fact = %q", got)
+	}
+	data := n.EmailData()
+	if data["throttled"] != "Acme, Globex" || data["breakdown"] == "" {
+		t.Errorf("email data = %v", data)
+	}
+	b, err := n.WebhookPayload()
+	if err != nil || !strings.Contains(string(b), `"throttled":["Acme","Globex"]`) {
+		t.Errorf("webhook payload = %s, %v", b, err)
+	}
+
+	none := IncidentNotificationFromRow(NotifyOpened, incidentRow(), nil, nil, testStart, testUIURL)
+	if fact(none, "Biggest change") != "" || fact(none, "Throttled consumers") != "" || none.EmailData()["breakdown"] != "" {
+		t.Error("an Incident without Breakdowns shows none")
+	}
+}

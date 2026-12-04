@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
 import type { IssueDetail, IssueList, IssueSample, IssueSummary } from "@/lib/identity";
 import {
@@ -215,6 +216,21 @@ export function IssueDetailView({ project, query: q, issue, now }: { project: st
           </tbody>
         </table>
       </section>
+      {(issue.incidents ?? []).length > 0 && (
+        <section aria-label="Incidents">
+          <h2>Incidents</h2>
+          <ul className="is-incidents">
+            {(issue.incidents ?? []).map((i) => (
+              <li key={i.id}>
+                <Link href={incidentHref(project, i.ref)}>
+                  {i.reference} {i.title}
+                </Link>
+                <span className="is-incidents__role">{i.role === "cause" ? "Cause" : "Related"}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <ExternalLinks project={project} target={{ kind: "issue", id: issue.id }} links={issue.links} />
       {issue.source === "response" ? null : (
         <section aria-label="Sample events">

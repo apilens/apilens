@@ -177,6 +177,40 @@ type Reader struct{ conn driver.Conn }
 // NewReader returns a Reader over the ClickHouse connection.
 func NewReader(conn driver.Conn) *Reader { return &Reader{conn: conn} }
 
+// FingerprintBreakdown is the share of the scope's failures each Fingerprint
+// is behind, largest first. A failure with no Fingerprint (a slow response, or
+// one the ingest could not fingerprint) counts in the total but is not listed.
+func (r *Reader) FingerprintBreakdown(ctx context.Context, s Scope) ([]FingerprintShare, error) {
+	failed := s.Failure.condition()
+	rows, err := r.conn.Query(ctx, `
+		SELECT fingerprint, countIf(`+failed+`) AS failures, uniqExactIf((method, path), `+failed+`) AS endpoints,
+		       sum(countIf(`+failed+`)) OVER () AS total
+		FROM api_requests
+		WHERE project_id = ? AND environment = ? AND app_id IN ? AND timestamp >= ? AND timestamp <= ?
+		GROUP BY fingerprint HAVING failures > 0
+		ORDER BY failures DESC, fingerprint`, s.ProjectID, s.Environment, s.AppIDs, s.From.UTC(), s.To.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("incidents: fingerprint breakdown: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []FingerprintShare{}
+	for rows.Next() {
+		var fp string
+		var failures, endpoints, total uint64
+		if err := rows.Scan(&fp, &failures, &endpoints, &total); err != nil {
+			return nil, fmt.Errorf("incidents: scan fingerprint breakdown: %w", err)
+		}
+		if fp == "" {
+			continue
+		}
+		out = append(out, FingerprintShare{Fingerprint: fp, Failures: int64(failures), Share: float64(failures) / float64(total), Endpoints: int(endpoints)})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("incidents: fingerprint breakdown: %w", err)
+	}
+	return out, nil
+}
+
 // Compute reads the Impact of the scope.
 func (r *Reader) Compute(ctx context.Context, s Scope) (Impact, error) {
 	where := `project_id = ? AND environment = ? AND app_id IN ? AND timestamp >= ? AND timestamp <= ?`

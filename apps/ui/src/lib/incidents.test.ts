@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, alertSourceHref, alertSourceLabel, anonymousNudge, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownServerCausedActions, incidentDuration, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -26,6 +26,7 @@ describe("incidents", () => {
     expect(timelineText(entry({ kind: "alert_resolved", payload: { source: { name: "Checkout 5xx" } } }))).toBe("Alert resolved: Checkout 5xx");
     expect(timelineText(entry({ kind: "alert_joined", payload: {} }))).toBe("Alert joined");
     expect(timelineText(entry({ kind: "resolved" }))).toBe("Incident resolved");
+    expect(timelineText(entry({ kind: "cause_changed", payload: { fingerprint: "bbbbbbbbbbbbbbbb", title: "429 Slow down", previous_fingerprint: "aaaaaaaaaaaaaaaa" } }))).toBe("Cause changed to 429 Slow down");
     expect(timelineText(entry({ kind: "notification_sent", payload: { channel_name: "#ops", notification: "opened" } }))).toBe("Notified #ops");
     expect(timelineText(entry({ kind: "notification_failed", payload: { channel_name: "#ops", error: "alerts: delivery failed: HTTP 502" } }))).toBe("Notification to #ops failed");
     expect(timelineText(entry({ kind: "not_notified", payload: { reason: "non_production", notification: "opened" } }))).toBe("Not notified: non-production");
@@ -66,10 +67,27 @@ describe("incidents", () => {
     expect(alertSourceLabel("rule")).toBe("Alert rule");
     expect(alertSourceLabel("health_check")).toBe("Health check");
     expect(alertSourceLabel("uptime")).toBe("Uptime monitor");
+    expect(alertSourceLabel("detector")).toBe("Detector");
+    expect(alertSourceHref("shop", { kind: "detector", id: null, detector: "latency_regression", name: "Latency regression" })).toBeNull();
     expect(alertSourceHref("shop", { kind: "rule", id: "r 1", name: "x" })).toBe("/project/shop/incidents/rules/r%201");
     expect(alertSourceHref("shop", { kind: "health_check", id: "c1", name: "x" })).toBe("/project/shop/settings/health-checks");
     expect(alertSourceHref("shop", { kind: "uptime", id: "app-1", name: "x" })).toBe("/project/shop/apps/app-1");
     expect(alertSourceHref("shop", { kind: "rule", id: null, name: "x" })).toBeNull();
+  });
+
+  it("shows a latency Alert's p95 against its Baseline", () => {
+    const alert = {
+      id: "a1",
+      source: { kind: "detector", id: null, detector: "latency_regression", name: "Latency regression" },
+      scope: { app_id: null, environment: "production", endpoint: "GET /orders" },
+      state: "triggered",
+      value: 400.4,
+      baseline: 120.2,
+      started_at: "2026-12-01T09:00:00Z",
+      ended_at: null,
+    } as const;
+    expect(alertObserved(alert)).toBe("p95 400 ms vs Baseline 120 ms");
+    expect(alertObserved({ ...alert, source: { ...alert.source, detector: "error_burn" } })).toBeNull();
   });
 });
 
@@ -79,5 +97,17 @@ describe("impact", () => {
     expect(anonymousNudge({ requests: 10, failures: 5, share: 0.5 })).not.toBeNull();
     expect(anonymousNudge({ requests: 10, failures: 2, share: 0.2 })).toBeNull();
     expect(anonymousNudge({ requests: 0, failures: 0, share: 0 })).toBeNull();
+  });
+});
+
+describe("breakdowns", () => {
+  const message = { value: "ab", label: "Disk full", failures: 5, failure_share: 1, traffic_share: 0.1, lift: 10, highlighted: true, app_id: "a", fingerprint: "ab", status_code: 412 };
+  it("offers confirm and reject for a 4xx message with no server-caused choice yet", () => {
+    expect(breakdownServerCausedActions(message).map((a) => a.to)).toEqual(["confirmed", "rejected"]);
+    expect(breakdownServerCausedActions({ ...message, server_caused: "confirmed" }).map((a) => a.to)).toEqual(["rejected"]);
+  });
+  it("offers nothing for a 5xx message or a value that is not a response message", () => {
+    expect(breakdownServerCausedActions({ ...message, status_code: 500 })).toEqual([]);
+    expect(breakdownServerCausedActions({ ...message, fingerprint: undefined, app_id: undefined })).toEqual([]);
   });
 });

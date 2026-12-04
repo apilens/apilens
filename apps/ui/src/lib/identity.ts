@@ -1706,7 +1706,7 @@ export interface NotificationChannel {
   updated_at: string;
 }
 
-export type DetectorKey = "error_burn" | "client_error_burst" | "new_issue" | "issue_escalation";
+export type DetectorKey = "error_burn" | "client_error_burst" | "latency_regression" | "new_issue" | "issue_escalation";
 export type Sensitivity = "low" | "medium" | "high";
 
 /** An app's own setting of a Detector; null follows the project's. */
@@ -1868,6 +1868,32 @@ export interface IncidentImpact {
   peak_failing_share: number;
 }
 
+export type BreakdownDimensionKey = "endpoint" | "status" | "message" | "consumer" | "group" | "release" | "instance";
+
+export interface BreakdownValue {
+  value: string;
+  label: string;
+  failures: number;
+  /** The fraction, 0 to 1, of the Incident's failures that had the value. */
+  failure_share: number;
+  /** The fraction, 0 to 1, of Baseline traffic that had it. */
+  traffic_share: number;
+  /** failure_share over traffic_share; above 1 is over-represented. */
+  lift: number;
+  highlighted: boolean;
+  /** A response message value also names what marks it server-caused. */
+  app_id?: string;
+  fingerprint?: string;
+  status_code?: number;
+  server_caused?: "suggested" | "confirmed" | "rejected";
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/breakdowns`: what changed, ranked per dimension; not computed until the first 5-minute refresh. */
+export interface IncidentBreakdowns {
+  computed: boolean;
+  dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null;
+}
+
 /** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
 export interface IncidentList {
   incidents: IncidentSummary[] | null;
@@ -1878,10 +1904,12 @@ export interface IncidentList {
 export interface IncidentAlert {
   id: string;
   /** The rule or health check, or for an uptime monitor the app; null once a rule is deleted. */
-  source: { kind: "rule" | "health_check" | "uptime"; id: string | null; name: string };
-  scope: { app_id: string | null; environment: string };
+  source: { kind: "rule" | "health_check" | "uptime" | "detector"; id: string | null; detector?: string | null; name: string };
+  scope: { app_id: string | null; environment: string; endpoint?: string | null };
   state: "triggered" | "resolved";
   value: number;
+  /** What a Detector judged the value against; null for a rule. */
+  baseline?: number | null;
   started_at: string;
   ended_at: string | null;
 }
@@ -1896,6 +1924,7 @@ export type TimelineKind =
   | "assigned"
   | "commented"
   | "title_edited"
+  | "cause_changed"
   | "severity_changed"
   | "link_added"
   | "link_removed"
@@ -1927,8 +1956,28 @@ export interface TimelineEntry {
   payload: Record<string, unknown>;
 }
 
+/** An Issue that explains an Incident; `share` is the part of the failures it is behind, null for a Cause a person chose. */
+export interface IncidentIssue {
+  id: string;
+  app_id: string;
+  fingerprint: string;
+  title: string;
+  source: "exception" | "response";
+  status_code: number | null;
+  share: number | null;
+}
+
+/** The Issue behind at least half of an Incident's failures, or the one a person chose. */
+export interface IncidentCause extends IncidentIssue {
+  edited: boolean;
+}
+
 /** `GET /projects/{slug}/incidents/{ref}`: the Incident with its Alerts and Timeline, oldest first. */
 export interface IncidentDetail extends IncidentSummary {
+  /** The Issue that explains the Incident, or null when none does. */
+  cause: IncidentCause | null;
+  /** The Issues behind 10 to 50% of the failures, the largest share first. */
+  related_issues: IncidentIssue[] | null;
   /** The one project member the Incident is assigned to. */
   assignee: { user_id: string; name: string } | null;
   /** How many times the Incident reopened. */
@@ -2368,7 +2417,20 @@ export interface IssueSample {
 }
 
 /** `GET /issues/{issue}`. */
+/** An Incident an Issue caused (role cause) or contributed to (role related). */
+export interface IssueIncident {
+  id: string;
+  ref: number;
+  reference: string;
+  title: string;
+  state: IncidentState;
+  severity: IncidentSeverity;
+  started_at: string;
+  role: "cause" | "related";
+}
+
 export interface IssueDetail extends IssueSummary {
+  incidents: IssueIncident[] | null;
   from: string;
   to: string;
   bucket_seconds: number;
@@ -3797,6 +3859,8 @@ export function createClient(config: ClientConfig) {
       request<IncidentDetail>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}`, o),
     getIncidentImpact: (projectSlug: string, ref: number, o: Authed) =>
       request<IncidentImpact>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/impact`, o),
+    getIncidentBreakdowns: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentBreakdowns>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/breakdowns`, o),
     respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
     assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>
@@ -3805,6 +3869,8 @@ export function createClient(config: ClientConfig) {
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/comments`, { ...o, body: { body } }),
     editIncidentTitle: (projectSlug: string, ref: number, title: string, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/title`, { ...o, body: { title } }),
+    setIncidentCause: (projectSlug: string, ref: number, issueId: string, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/cause`, { ...o, body: { issue_id: issueId } }),
     setIncidentSeverity: (projectSlug: string, ref: number, severity: IncidentSeverity, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/severity`, { ...o, body: { severity } }),
     addIncidentLink: (projectSlug: string, ref: number, link: { url: string; title: string }, o: Authed) =>

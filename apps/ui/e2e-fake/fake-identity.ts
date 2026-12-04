@@ -240,13 +240,16 @@
 //   POST .../incidents/{ref}/(acknowledge|resolve|reopen|comments), PUT .../(assignee|title|severity)   respond actions (ticket 09):
 //                                                  403 without incidents.respond, 409 for a state that does not allow it
 //   GET  .../incidents/{ref}/impact                 the Impact /__fake/alerts {impact: {rule, value}} seeded (empty when unseeded)
+//   GET  .../incidents/{ref}/breakdowns             the Breakdowns /__fake/alerts {breakdowns: {rule, value}} seeded (not computed when unseeded)
 //   GET  .../incidents/assignees                   {members} the assignee picker lists
 //   GET /api/v1/projects/shop/detectors, PUT .../detectors/error_burn {enabled}
 //                                                  shop's Error burn switch (on by default); writes answer 403
 //                                                  without alerts.manage
 //   GET|POST .../incidents/{ref}/links, DELETE .../links/{id}   and the same under .../issues/{id}/links (ticket 24): {links}; writes need
 //                                                  incidents.respond; an Incident's add and remove land in its Timeline
-//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value}, resolve?: rule, reset?}
+//   PUT  .../incidents/{ref}/cause {issue_id}      makes an Issue the Cause (ticket 15; needs a Cause seeded by /__fake/alerts {cause: rule}: the 412
+//                                                  response Issue at 70%, the KeyError Issue related at 30%); Issue detail lists its incidents with the role
+//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value}, cause?: rule, resolve?: rule, reset?}
 //                                                  test hook: the evaluator's part: add a rule, open an event
 //                                                  (and its Incident) for the rule named `rule` (notified only
 //                                                  when it has a channel), resolve its open one, or forget every
@@ -3817,7 +3820,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     };
     const wantedSource = url.searchParams.get("source") ?? "";
     const issues = [
-      ...(wantedSource === "response" ? [responseIssue] : []),
+      ...(wantedSource === "response" || issueMatch[1] ? [responseIssue] : []),
       ...(wantedSource === "response" ? [] : [issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
       issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]], true)]),
     ].map((i) => triaged(i));
@@ -3833,7 +3836,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       stack_trace: 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)',
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
-    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
   }
   const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
   if (issueLinksMatch) {
@@ -4733,10 +4736,22 @@ type FakeEvent = {
   notified_at: string | null;
   /** The Impact `/__fake/alerts {impact}` seeded, as the API reads it from raw requests. */
   impact?: { consumers: unknown[]; anonymous: unknown; endpoints: unknown[]; peak_failing_share: number };
+  /** The Breakdowns `/__fake/alerts {breakdowns}` seeded, as the refresh job caches them (ticket 21). */
+  breakdowns?: { dimensions: { dimension: string; values: Record<string, unknown>[] }[] };
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
+  /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */
+  cause?: { issue: string; edited: boolean };
   response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; title?: string; severity?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
 };
 const SEVERITY_RANK = ["critical", "high", "medium", "low"];
+/** The Issues an Incident's Cause can be: id, how the Issue reads, and the share of the failures it is behind when seeded. */
+const CAUSE_ISSUES = [
+  { id: "0a1b2c3d-0000-4000-8000-000000000003", fingerprint: "aaaaaaaaaaaaaaaa", title: "412 Insufficient disk space", source: "response", status_code: 412, share: 0.7 },
+  { id: "0a1b2c3d-0000-4000-8000-000000000001", fingerprint: "9f86d081884c7d65", title: "KeyError: order not found", source: "exception", status_code: null, share: 0.3 },
+];
+const causeIssue = (c: (typeof CAUSE_ISSUES)[number], share: number | null) => ({
+  id: c.id, app_id: "11111111-1111-4111-8111-111111111111", fingerprint: c.fingerprint, title: c.title, source: c.source, status_code: c.status_code, share,
+});
 /** The project's members the assignee picker lists. */
 const INCIDENT_MEMBERS = [
   { user_id: "00000000-0000-4000-8000-0000000000a1", name: "Ada Admin" },
@@ -4802,6 +4817,14 @@ function incidentOut(e: FakeEvent) {
   };
 }
 
+/** The Incidents an Issue caused (role cause) or contributed to (related), as Issue detail lists them. */
+function issueIncidents(issue: string) {
+  return alertEvents
+    .filter((e) => e.cause && CAUSE_ISSUES.some((c) => c.id === issue))
+    .map((e) => ({ ...incidentOut(e), role: e.cause!.issue === issue ? "cause" : "related" }))
+    .map(({ id, ref, reference, title, state, severity, started_at, role }) => ({ id, ref, reference, title, state, severity, started_at, role }));
+}
+
 function incidentDetailOut(e: FakeEvent) {
   const r = alertRules.find((x) => x.id === e.rule_id);
   const source = { kind: "rule", id: e.rule_id, name: r?.name ?? "" };
@@ -4816,6 +4839,8 @@ function incidentDetailOut(e: FakeEvent) {
   return {
     ...incidentOut(e),
     assignee: e.response?.assignee ?? null,
+    cause: e.cause ? { ...causeIssue(CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!, e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share), edited: e.cause.edited } : null,
+    related_issues: e.cause ? CAUSE_ISSUES.filter((c) => c.id !== e.cause!.issue).map((c) => causeIssue(c, c.share)) : [],
     links: externalLinks.get(`incident:${e.ref}`) ?? [],
     alerts: [
       { id: e.id, source, scope: { app_id: r?.app_id ?? null, environment: String(r?.environment ?? "") }, state: e.state, value: e.value, started_at: e.started_at, ended_at: e.ended_at },
@@ -4902,6 +4927,11 @@ function respondToFakeIncident(e: FakeEvent, action: string, user: string, body:
     if (!["critical", "high", "medium", "low"].includes(to)) return "invalid";
     add("severity_changed", { from: response.severity ?? "medium", to, by: "user" });
     response.severity = to;
+  } else if (action === "cause") {
+    const chosen = CAUSE_ISSUES.find((c) => c.id === body.issue_id);
+    if (!chosen || !e.cause) return "invalid";
+    add("cause_changed", { fingerprint: chosen.fingerprint, title: chosen.title, previous_fingerprint: CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)?.fingerprint ?? null });
+    e.cause = { issue: chosen.id, edited: true };
   } else if (action === "comments") {
     const text = String(body.body ?? "").trim();
     if (!text) return "invalid";
@@ -4956,6 +4986,19 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (!latest) return problem(res, 404, "not_found"), true;
       latest.impact = seededImpact.value;
     }
+    if (typeof b.cause === "string") {
+      const r = alertRules.find((x) => x.name === b.cause);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.cause = { issue: CAUSE_ISSUES[0].id, edited: false };
+    }
+    const seededBreakdowns = b.breakdowns as { rule?: string; value?: FakeEvent["breakdowns"] } | undefined;
+    if (seededBreakdowns) {
+      const r = alertRules.find((x) => x.name === seededBreakdowns.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.breakdowns = seededBreakdowns.value;
+    }
     if (typeof b.resolve === "string") {
       const r = alertRules.find((x) => x.name === b.resolve);
       const open = alertEvents.find((e) => e.rule_id === r?.id && e.state === "triggered");
@@ -4974,7 +5017,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     detectorExclusions = detectorExclusions.filter((x) => x.id !== exclusionDelete[2]);
     return send(res, 204), true;
   }
-  const det = path.match(/^\/api\/v1\/projects\/([^/]+)\/(detectors|mutes)(?:\/(error_burn|client_error_burst|new_issue|issue_escalation|exclusions|[0-9a-f-]{36}))?(?:\/(apps|exclusions)(?:\/([0-9a-f-]{36}))?)?$/);
+  const det = path.match(/^\/api\/v1\/projects\/([^/]+)\/(detectors|mutes)(?:\/(error_burn|client_error_burst|latency_regression|new_issue|issue_escalation|exclusions|[0-9a-f-]{36}))?(?:\/(apps|exclusions)(?:\/([0-9a-f-]{36}))?)?$/);
   if (det) {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated"), true;
@@ -5001,10 +5044,15 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       has_sensitivity: true,
       apps: detectorOverrides,
     });
+    const others = [
+      { key: "latency_regression", name: "Latency regression", description: "An endpoint's p95 latency well above its learned Baseline for three evaluations in a row." },
+      { key: "new_issue", name: "New issue", description: "An error group seen for the first time in an app and environment." },
+      { key: "issue_escalation", name: "Issue escalation", description: "An existing error group whose volume has jumped well above its usual rate." },
+    ].map((x) => ({ ...x, enabled: true, sensitivity: "medium", has_sensitivity: false, apps: [] }));
     const learning = detectorLearning ? [{ app: "Storefront", environment: "production", until: "2026-12-05T10:00:00Z" }] : [];
     const manage = capabilitiesOf(user).includes("alerts.manage");
     if (kind === "detectors" && req.method === "GET" && !target) {
-      return send(res, 200, { detectors: [out(), burst()], learning, apps: [DETECTOR_APP], exclusions: detectorExclusions, mutes: detectorMutes }), true;
+      return send(res, 200, { detectors: [out(), burst(), ...others], learning, apps: [DETECTOR_APP], exclusions: detectorExclusions, mutes: detectorMutes }), true;
     }
     if (req.method !== "GET" && !manage) return problem(res, 403, "forbidden"), true;
     if (kind === "mutes") {
@@ -5081,7 +5129,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     });
     return true;
   }
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title|severity|impact))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title|severity|cause|impact|breakdowns))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
@@ -5103,8 +5151,8 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     return send(res, 200, { members: INCIDENT_MEMBERS }), true;
   }
-  if (incidentAction && incidentAction !== "impact") {
-    if (req.method !== (incidentAction === "assignee" || incidentAction === "title" || incidentAction === "severity" ? "PUT" : "POST")) return problem(res, 405, "method_not_allowed"), true;
+  if (incidentAction && incidentAction !== "impact" && incidentAction !== "breakdowns") {
+    if (req.method !== (incidentAction === "assignee" || incidentAction === "title" || incidentAction === "severity" || incidentAction === "cause" ? "PUT" : "POST")) return problem(res, 405, "method_not_allowed"), true;
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
     if (!found) return problem(res, 404, "not_found"), true;
@@ -5119,6 +5167,12 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     if (incidentRefPath) {
       const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
       if (incidentAction === "impact") return found ? send(res, 200, found.impact ?? { consumers: [], anonymous: { requests: 0, failures: 0, share: 0 }, endpoints: [], peak_failing_share: 0 }) : problem(res, 404, "not_found"), true;
+      if (incidentAction === "breakdowns") {
+        if (!found) return problem(res, 404, "not_found"), true;
+        const seeded = found.breakdowns;
+        const withState = seeded?.dimensions.map((d) => ({ ...d, values: d.values.map((v) => (v.fingerprint === "aaaaaaaaaaaaaaaa" ? { ...v, server_caused: responseServerCaused } : v)) }));
+        return send(res, 200, seeded ? { computed: true, dimensions: withState } : { computed: false, dimensions: [] }), true;
+      }
       return found ? send(res, 200, incidentDetailOut(found)) : problem(res, 404, "not_found"), true;
     }
     const states = url.searchParams.getAll("state");

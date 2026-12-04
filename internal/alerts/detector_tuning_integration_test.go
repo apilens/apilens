@@ -16,15 +16,15 @@ import (
 	"github.com/apilens/apilens/internal/pipeline"
 )
 
-// clientBurstScenario is a 2% 4xx Baseline over 26 hours and a jump to 3.5%
-// (7 of 200 requests a minute) for 6 minutes: 1.75x the Baseline, so it is a
+// clientBurstScenario is a 2% 4xx Baseline over 26 hours and a jump to 3.75%
+// (15 of 400 requests a minute) for 6 minutes: 1.875x the Baseline, so it is a
 // burst at High (1.5x) and not at Medium (2x) or Low (3x).
 func clientBurstScenario(t *testing.T) *detectorEnv {
 	e := newDetectorEnv(t)
 	e.steady(-26*60, 0, "GET /orders", 1)
 	var burst []pipeline.RequestRow
 	for m := 0; m < 6; m++ {
-		burst = append(burst, e.requestRows(e.minute(m), "GET /orders", 200, 7, 0)...)
+		burst = append(burst, e.requestRows(e.minute(m), "GET /orders", 400, 15, 0)...)
 	}
 	e.insert(burst)
 	return e

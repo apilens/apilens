@@ -12,7 +12,7 @@ import { withActionSession } from "@/lib/server-session";
 
 export type DetectorActionResult = { ok: true } | { ok: false; error: string; code?: string };
 
-const DETECTORS: string[] = ["error_burn", "client_error_burst", "new_issue", "issue_escalation"];
+const DETECTORS: string[] = ["error_burn", "client_error_burst", "latency_regression", "new_issue", "issue_escalation"];
 const SENSITIVITIES: string[] = ["low", "medium", "high"];
 const KINDS: string[] = ["app", "endpoint", "status_code"];
 const bad: DetectorActionResult = { ok: false, error: alertError("not_found", "detector"), code: "not_found" };

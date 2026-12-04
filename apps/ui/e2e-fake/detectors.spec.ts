@@ -38,7 +38,7 @@ test.afterEach(async () => {
 test("an admin lists Error burn and turns it off and on", async ({ page }) => {
   await signIn(page);
   await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Detectors" })).toBeVisible();
-  await expect(detectors(page).getByRole("listitem")).toHaveCount(2);
+  await expect(detectors(page).getByRole("listitem")).toHaveCount(5);
   await expect(detectors(page).getByRole("listitem").filter({ hasText: "Client error burst" })).toContainText("On");
   await expect(page.getByRole("list", { name: "Learning period" })).toHaveCount(0);
   await expect(errorBurn(page)).toContainText("On");

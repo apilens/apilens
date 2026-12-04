@@ -167,7 +167,8 @@ function ExclusionsCard({ project, detectors, apps, exclusions, manage }: { proj
   const [kind, setKind] = useState<DetectorExclusion["kind"]>("endpoint");
   const [app, setApp] = useState("");
   const [value, setValue] = useState("");
-  const endpointKinds = detector === "error_burn" || detector === "client_error_burst";
+  const statusKinds = detector === "error_burn" || detector === "client_error_burst";
+  const endpointKinds = statusKinds || detector === "latency_regression";
   const nameOf = (key: string) => detectors.find((d) => d.key === key)?.name ?? key;
   return (
     <section className="os-card" aria-labelledby="al-exclusions-h">
@@ -205,7 +206,7 @@ function ExclusionsCard({ project, detectors, apps, exclusions, manage }: { proj
           <Field label="Detector">
             <select className="om-select" aria-label="Detector to exclude from" value={detector} onChange={(e) => {
               setDetector(e.target.value as typeof detector);
-              if (e.target.value !== "error_burn" && e.target.value !== "client_error_burst") setKind("app");
+              if (!["error_burn", "client_error_burst", "latency_regression"].includes(e.target.value) || (e.target.value === "latency_regression" && kind === "status_code")) setKind("app");
             }}>
               {detectors.map((d) => (
                 <option key={d.key} value={d.key}>
@@ -218,7 +219,7 @@ function ExclusionsCard({ project, detectors, apps, exclusions, manage }: { proj
             <select className="om-select" aria-label="Exclude" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
               <option value="app">An app</option>
               {endpointKinds ? <option value="endpoint">An endpoint</option> : null}
-              {endpointKinds ? <option value="status_code">A status code</option> : null}
+              {statusKinds ? <option value="status_code">A status code</option> : null}
             </select>
           </Field>
           <Field label={kind === "app" ? "App" : "In app"}>

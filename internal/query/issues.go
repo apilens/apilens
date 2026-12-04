@@ -14,6 +14,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/extlinks"
 	"github.com/apilens/apilens/internal/identity"
+	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
@@ -141,13 +142,26 @@ type IssueSample struct {
 type issueDetailOutput struct {
 	Body struct {
 		IssueSummary
-		From          time.Time      `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
-		To            time.Time      `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
-		BucketSeconds int            `json:"bucket_seconds" doc:"Length of a series bucket."`
-		Buckets       []time.Time    `json:"buckets" doc:"Start of each series bucket."`
-		Samples       []IssueSample  `json:"samples" doc:"The latest occurrences in the range, newest first."`
-		Links         []ExternalLink `json:"links" doc:"URLs people linked to the Issue, oldest first."`
+		From          time.Time       `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
+		To            time.Time       `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
+		BucketSeconds int             `json:"bucket_seconds" doc:"Length of a series bucket."`
+		Buckets       []time.Time     `json:"buckets" doc:"Start of each series bucket."`
+		Samples       []IssueSample   `json:"samples" doc:"The latest occurrences in the range, newest first."`
+		Links         []ExternalLink  `json:"links" doc:"URLs people linked to the Issue, oldest first."`
+		Incidents     []IssueIncident `json:"incidents" doc:"The Incidents the Issue caused (role cause) or contributed to (role related), newest first."`
 	}
+}
+
+// IssueIncident is an Incident an Issue caused or contributed to.
+type IssueIncident struct {
+	ID        string    `json:"id" format:"uuid"`
+	Ref       int32     `json:"ref"`
+	Reference string    `json:"reference" example:"INC-42"`
+	Title     string    `json:"title"`
+	State     string    `json:"state" enum:"open,acknowledged,resolved"`
+	Severity  string    `json:"severity" enum:"critical,high,medium,low"`
+	StartedAt time.Time `json:"started_at"`
+	Role      string    `json:"role" enum:"cause,related" doc:"cause: the Issue is the Incident's Cause. related: it is one of the Incident's Related issues."`
 }
 
 // IssueServerCausedPath marks a 4xx response Fingerprint as server-caused or not.
@@ -604,6 +618,33 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 		return nil, internalError("list links", err)
 	}
 	out.Body.Links = linksBody(links).Body.Links
+	if out.Body.Incidents, err = s.issueIncidents(ctx, p.ProjectID, rows[0].IssueSummary); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// issueIncidents are the Incidents the Issue caused or contributed to.
+func (s *Service) issueIncidents(ctx context.Context, project uuid.UUID, is IssueSummary) ([]IssueIncident, error) {
+	app, err := uuid.Parse(is.AppID)
+	if err != nil {
+		return nil, internalError("issue app", err)
+	}
+	rows, err := db.New(s.issues).ListIssueIncidents(ctx, db.ListIssueIncidentsParams{ProjectID: project, AppID: app, Fingerprint: is.Fingerprint})
+	if err != nil {
+		return nil, internalError("list issue incidents", err)
+	}
+	out := make([]IssueIncident, 0, len(rows))
+	for _, r := range rows {
+		role := "related"
+		if r.IsCause {
+			role = "cause"
+		}
+		out = append(out, IssueIncident{
+			ID: r.ID.String(), Ref: r.Ref, Reference: incidents.Reference(r.Ref), Title: r.Title, State: r.State, Severity: r.Severity,
+			StartedAt: r.StartedAt.UTC(), Role: role,
+		})
+	}
 	return out, nil
 }
 

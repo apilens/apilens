@@ -277,8 +277,9 @@ func (s *Service) createDetectorExclusion(ctx context.Context, in *createDetecto
 			return nil, huma.Error422UnprocessableEntity("an app Exclusion takes an app_id and no value")
 		}
 	case "endpoint", "status_code":
-		if in.Detector != string(detect.ErrorBurn) && in.Detector != string(detect.ClientErrorBurst) {
-			return nil, huma.Error422UnprocessableEntity("only Error burn and Client error burst judge endpoints and status codes")
+		latency := in.Detector == string(detect.LatencyRegression)
+		if in.Detector != string(detect.ErrorBurn) && in.Detector != string(detect.ClientErrorBurst) && !(latency && b.Kind == "endpoint") {
+			return nil, huma.Error422UnprocessableEntity("only Error burn and Client error burst judge status codes, and only they and Latency regression judge endpoints")
 		}
 		if b.Kind == "endpoint" {
 			method, path, ok := strings.Cut(b.Value, " ")

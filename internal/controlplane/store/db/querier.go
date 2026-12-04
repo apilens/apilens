@@ -19,6 +19,7 @@ type Querier interface {
 	AcknowledgeApp(ctx context.Context, id uuid.UUID) error
 	// Acknowledges an open Incident. Returns pgx.ErrNoRows when it is not open.
 	AcknowledgeIncident(ctx context.Context, id uuid.UUID) (Incident, error)
+	AddIncidentRelatedIssue(ctx context.Context, arg AddIncidentRelatedIssueParams) error
 	AddIncidentTimelineEntry(ctx context.Context, arg AddIncidentTimelineEntryParams) (IncidentTimeline, error)
 	ArchiveApp(ctx context.Context, id uuid.UUID) error
 	// Records an organization's switch-off on every one of its projects, deleted
@@ -112,6 +113,7 @@ type Querier interface {
 	DeleteEnvironment(ctx context.Context, arg DeleteEnvironmentParams) (int64, error)
 	// Deletes a check and its events.
 	DeleteHealthCheck(ctx context.Context, arg DeleteHealthCheckParams) (int64, error)
+	DeleteIncidentRelatedIssues(ctx context.Context, incidentID uuid.UUID) error
 	DeleteInvitationProjectGrants(ctx context.Context, invitationID uuid.UUID) error
 	DeleteLlmPriceOverride(ctx context.Context, arg DeleteLlmPriceOverrideParams) (int64, error)
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
@@ -155,13 +157,17 @@ type Querier interface {
 	FindActiveMuteForIncident(ctx context.Context, arg FindActiveMuteForIncidentParams) (Mute, error)
 	// The unresolved Incident of this project, environment and app that an Alert
 	// joins: it started or had an Alert trigger since @since, or has the same
-	// cause. The same cause first, then the latest. Returns pgx.ErrNoRows when
-	// there is none.
+	// cause, or an Alert's Fingerprint (when it has one) is the Incident's Cause
+	// or one of its Related issues, however long ago and on whatever endpoint.
+	// The same cause first, then the same Fingerprint, then the latest. Returns
+	// pgx.ErrNoRows when there is none.
 	FindJoinableIncident(ctx context.Context, arg FindJoinableIncidentParams) (Incident, error)
-	// The latest resolved Incident with this cause: what a new Incident is a
-	// Recurrence of. Returns pgx.ErrNoRows when there is none.
+	// The latest resolved Incident with this cause, or whose Cause is the Alert's
+	// Fingerprint: what a new Incident is a Recurrence of. Returns pgx.ErrNoRows
+	// when there is none.
 	FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOriginParams) (Incident, error)
-	// The latest Incident with this cause that resolved at or after @since.
+	// The latest Incident with this cause (or, for an Alert with a Fingerprint,
+	// whose Cause is that Fingerprint) that resolved at or after @since.
 	// Returns pgx.ErrNoRows when there is none.
 	FindReopenableIncident(ctx context.Context, arg FindReopenableIncidentParams) (Incident, error)
 	FinishProjectPurge(ctx context.Context, projectID uuid.UUID) error
@@ -204,6 +210,8 @@ type Querier interface {
 	// One Incident of a project by its number. Returns pgx.ErrNoRows when the
 	// project has none.
 	GetIncidentByRef(ctx context.Context, arg GetIncidentByRefParams) (Incident, error)
+	// The Issue that is an Incident's Cause. Returns pgx.ErrNoRows when there is no Cause.
+	GetIncidentCauseIssue(ctx context.Context, id uuid.UUID) (GetIncidentCauseIssueRow, error)
 	// Whether an Incident's environment is notified: it is production, or its
 	// incident notification switch is on. An environment the project does not
 	// list counts as production.
@@ -226,6 +234,8 @@ type Querier interface {
 	// The email and name of an invitation's inviting user; no row once their
 	// account is deleted.
 	GetInviter(ctx context.Context, id uuid.UUID) (GetInviterRow, error)
+	// An Issue of the project: what a person picks as an Incident's Cause.
+	GetIssueForCause(ctx context.Context, arg GetIssueForCauseParams) (GetIssueForCauseRow, error)
 	// Whether an active project, and its organization, allow storing LLM call
 	// content (P8.3). The edge reads the same pair with the API key.
 	GetLlmContentPolicy(ctx context.Context, id uuid.UUID) (GetLlmContentPolicyRow, error)
@@ -360,6 +370,8 @@ type Querier interface {
 	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
 	// The Incidents that are Recurrences of this one, oldest first.
 	ListIncidentRecurrences(ctx context.Context, id *uuid.UUID) ([]ListIncidentRecurrencesRow, error)
+	// The Issues related to an Incident, the largest share first.
+	ListIncidentRelatedIssues(ctx context.Context, incidentID uuid.UUID) ([]ListIncidentRelatedIssuesRow, error)
 	// What the rules that raised an Incident's Alerts measure (rules since
 	// deleted are gone).
 	ListIncidentRuleCriteria(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentRuleCriteriaRow, error)
@@ -370,6 +382,9 @@ type Querier interface {
 	// before from). Pass the last row's sort key as the after_* cursor to page;
 	// a NULL after_id starts from the top.
 	ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]Incident, error)
+	// The unresolved Incidents whose Cause was never looked for or last looked for
+	// at or before stale_before.
+	ListIncidentsDueCause(ctx context.Context, staleBefore time.Time) ([]ListIncidentsDueCauseRow, error)
 	// The Incidents whose Impact summary needs computing: unresolved ones never
 	// computed or last computed at or before stale_before, and resolved ones not
 	// yet computed since they resolved.
@@ -377,6 +392,10 @@ type Querier interface {
 	// The grants of the invitations with their active projects, by project
 	// name; grants on deleted projects are left out.
 	ListInvitationProjectGrants(ctx context.Context, invitationIds []uuid.UUID) ([]ListInvitationProjectGrantsRow, error)
+	// The Incidents an Issue caused or contributed to, newest first.
+	ListIssueIncidents(ctx context.Context, arg ListIssueIncidentsParams) ([]ListIssueIncidentsRow, error)
+	// The Issues of a project's apps with these Fingerprints.
+	ListIssuesByFingerprints(ctx context.Context, arg ListIssuesByFingerprintsParams) ([]ListIssuesByFingerprintsRow, error)
 	// Active organizations with domain join on for the (lower-case) email
 	// domain that the user is not already a member of.
 	ListJoinableOrganizations(ctx context.Context, arg ListJoinableOrganizationsParams) ([]ListJoinableOrganizationsRow, error)
@@ -556,6 +575,9 @@ type Querier interface {
 	// runs cannot step it at once. Returns pgx.ErrNoRows when the check was
 	// deleted or disabled since it was listed.
 	LockHealthCheck(ctx context.Context, id uuid.UUID) (HealthCheck, error)
+	// An Incident's Cause state, locked until the transaction ends so a refresh
+	// and a person's choice cannot interleave.
+	LockIncidentCause(ctx context.Context, id uuid.UUID) (LockIncidentCauseRow, error)
 	// Serialises the Alerts that group in one project, environment and app: run
 	// first in the transaction that places an Alert.
 	LockIncidentGrouping(ctx context.Context, key string) error
@@ -612,6 +634,7 @@ type Querier interface {
 	// Records the first notification of an event; later calls change nothing.
 	MarkAlertEventNotified(ctx context.Context, arg MarkAlertEventNotifiedParams) (int64, error)
 	MarkAppFirstSeen(ctx context.Context, arg MarkAppFirstSeenParams) error
+	MarkIncidentCauseChecked(ctx context.Context, arg MarkIncidentCauseCheckedParams) error
 	MarkOutboxProcessed(ctx context.Context, id int64) error
 	// Archives the source app and records which app it was merged into.
 	MergeApp(ctx context.Context, arg MergeAppParams) error
@@ -756,6 +779,10 @@ type Querier interface {
 	ScheduleProjectDeletion(ctx context.Context, arg ScheduleProjectDeletionParams) (ScheduleProjectDeletionRow, error)
 	SetAlertEventIncident(ctx context.Context, arg SetAlertEventIncidentParams) error
 	SetAppDefault(ctx context.Context, id uuid.UUID) error
+	// A person's Cause: no refresh replaces it.
+	SetChosenIncidentCause(ctx context.Context, arg SetChosenIncidentCauseParams) (Incident, error)
+	// Sets the Cause the Fingerprint Breakdown found. A person's choice stays.
+	SetDetectedIncidentCause(ctx context.Context, arg SetDetectedIncidentCauseParams) error
 	// Gives each named environment its index in names as its position.
 	SetEnvironmentPositions(ctx context.Context, arg SetEnvironmentPositionsParams) error
 	// Replaces a generated title. Returns pgx.ErrNoRows when a person edited it.
