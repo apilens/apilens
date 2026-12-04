@@ -40,6 +40,7 @@ type detectorEnv struct {
 	seed      bootstrap.Result
 	evaluator *Evaluator
 	notifier  *Notifier
+	jobs      *jobs.Client
 	receivers []*recorder
 	t0        time.Time
 }
@@ -76,7 +77,7 @@ func newDetectorEnv(t *testing.T) *detectorEnv {
 		t.Fatal(err)
 	}
 	sealer := testSealer(t)
-	env := &detectorEnv{t: t, pool: pool, conn: conn, q: q, seed: seed,
+	env := &detectorEnv{t: t, pool: pool, conn: conn, q: q, seed: seed, jobs: jc,
 		t0: time.Now().UTC().Truncate(time.Hour).Add(-8 * time.Hour)}
 	for i := 0; i < 2; i++ {
 		srv := newRecorder(t)
