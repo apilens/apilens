@@ -429,4 +429,8 @@ func TestMuteDoesNotChangeIssueCounts(t *testing.T) {
 	if err := e.conn.QueryRow(context.Background(), `SELECT sum(occurrences) FROM api_errors_1m WHERE source = 'exception'`).Scan(&occurrences); err != nil || occurrences != 5 {
 		t.Fatalf("%d occurrences, %v; want 5", occurrences, err)
 	}
+	var counted int64
+	if err := e.pool.QueryRow(context.Background(), `SELECT COALESCE(sum(occurrences), 0) FROM issue_environment_counts`).Scan(&counted); err != nil || counted != 5 {
+		t.Fatalf("the Issue counts %d occurrences, %v; want 5 as without the Mute", counted, err)
+	}
 }
