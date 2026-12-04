@@ -4982,8 +4982,13 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       description: "A burst of client errors (4xx) well above an endpoint's normal rate, once its app has 24 hours of traffic to learn that rate from.",
       enabled: true,
     };
+    const others = [
+      { key: "latency_regression", name: "Latency regression", description: "An endpoint's p95 latency well above its learned Baseline for three evaluations in a row." },
+      { key: "new_issue", name: "New issue", description: "An error group seen for the first time in an app and environment." },
+      { key: "issue_escalation", name: "Issue escalation", description: "An existing error group whose volume has jumped well above its usual rate." },
+    ].map((x) => ({ ...x, enabled: true }));
     const learning = detectorLearning ? [{ app: "Storefront", environment: "production", until: "2026-12-05T10:00:00Z" }] : [];
-    if (req.method === "GET" && !det[2]) return send(res, 200, { detectors: [out(), burst], learning }), true;
+    if (req.method === "GET" && !det[2]) return send(res, 200, { detectors: [out(), burst, ...others], learning }), true;
     if (req.method !== "PUT" || !det[2]) return problem(res, 405, "method_not_allowed"), true;
     if (!capabilitiesOf(user).includes("alerts.manage")) return problem(res, 403, "forbidden"), true;
     const b = await readBody(req);
