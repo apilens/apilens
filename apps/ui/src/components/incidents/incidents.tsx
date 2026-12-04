@@ -4,7 +4,7 @@ import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
 import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp } from "@/lib/identity";
-import { STATE_LABEL, actorText, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, timelineText } from "@/lib/incidents";
+import { STATE_LABEL, actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, timelineText } from "@/lib/incidents";
 import { formatLatency } from "@/lib/traffic";
 import { formatExact } from "@/lib/passkey-settings";
 import { PageHeader } from "../page-header";
@@ -12,6 +12,7 @@ import { EmptyState, ErrorState } from "../states";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
 import { BreakdownsSection } from "./breakdowns";
+import { IncidentCauseSection } from "./cause";
 import { EvidenceSection } from "./evidence";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
@@ -296,6 +297,8 @@ export function IncidentView({
         )}
       </dl>
 
+      <IncidentCauseSection project={project} incidentRef={incident.ref} cause={incident.cause} related={incident.related_issues} />
+
       <ImpactSection impact={impact} tz={tz} />
 
       <BreakdownsSection project={project} breakdowns={breakdowns} />
@@ -322,11 +325,14 @@ export function IncidentView({
                       {a.source.name}
                     </Link>
                   ) : (
-                    <span title="This rule was deleted">{a.source.name}</span>
+                    <span title={a.source.kind === "rule" ? "This rule was deleted" : undefined}>{a.source.name}</span>
                   )}
                   <span className="inc-actor"> {alertSourceLabel(a.source.kind)}</span>
                 </td>
-                <td data-label="State">{a.state === "triggered" ? "Triggered" : "Resolved"}</td>
+                <td data-label="State">
+                  {a.state === "triggered" ? "Triggered" : "Resolved"}
+                  {alertObserved(a) && <span className="inc-actor"> {alertObserved(a)}</span>}
+                </td>
                 <td data-label="Started" title={formatExact(a.started_at, tz)}>
                   {formatAgo(a.started_at, now)}
                 </td>

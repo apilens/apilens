@@ -1,7 +1,7 @@
 "use server";
 
 // Server Actions of an Incident's respond controls (ticket 09): acknowledge, resolve, reopen,
-// assign, comment and edit the title. Each re-checks its input (a Server Action is a public POST
+// assign, comment, edit the title and choose the Cause. Each re-checks its input (a Server Action is a public POST
 // endpoint), calls the API as the signed-in user and answers a sentence to show, never a raw error.
 // Authorization is the API's (`project#respond_incidents`); the UI only hides what the user can't do.
 import { isProjectSlug } from "@/lib/api-keys";
@@ -49,6 +49,12 @@ export async function commentOnIncident(project: unknown, ref: unknown, body: un
   const text = typeof body === "string" ? body.trim() : "";
   if (!text || text.length > 4000) return { ok: false, error: failure("invalid_request") };
   return run(project, ref, (s, p, r) => s.call((o) => identity().commentOnIncident(p, r, text, o)));
+}
+
+/** Makes an Issue of the Incident's apps the Cause; no refresh replaces it afterwards. */
+export async function setIncidentCause(project: unknown, ref: unknown, issueId: unknown): Promise<RespondResult> {
+  if (!isUserId(issueId)) return { ok: false, error: failure("invalid_request") };
+  return run(project, ref, (s, p, r) => s.call((o) => identity().setIncidentCause(p, r, issueId, o)));
 }
 
 const SEVERITIES: readonly unknown[] = ["critical", "high", "medium", "low"];

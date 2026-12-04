@@ -365,11 +365,21 @@ type Incident struct {
 	ImpactFinal        bool
 	SeverityNotifiedAt *time.Time
 	Breakdowns         []byte
+	CauseFingerprint   *string
+	CauseShare         *float64
+	CauseEdited        bool
+	CauseAt            *time.Time
 }
 
 type IncidentRef struct {
 	ProjectID uuid.UUID
 	LastRef   int32
+}
+
+type IncidentRelatedIssue struct {
+	IncidentID  uuid.UUID
+	Fingerprint string
+	Share       float64
 }
 
 type IncidentTimeline struct {

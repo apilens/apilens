@@ -56,6 +56,8 @@ export function timelineText(e: TimelineEntry): string {
       return String(e.payload.body ?? "");
     case "title_edited":
       return `Title changed to ${String(e.payload.title ?? "")}`;
+    case "cause_changed":
+      return `Cause changed to ${String(e.payload.title ?? "")}`;
     case "severity_changed":
       return `Severity ${e.payload.by === "user" ? "set" : "raised"} from ${capitalised(e.payload.from)} to ${capitalised(e.payload.to)}`;
     case "link_added":
@@ -71,7 +73,18 @@ export function timelineText(e: TimelineEntry): string {
   }
 }
 
-const SOURCE_LABEL: Record<IncidentAlert["source"]["kind"], string> = { rule: "Alert rule", health_check: "Health check", uptime: "Uptime monitor" };
+const SOURCE_LABEL: Record<IncidentAlert["source"]["kind"], string> = {
+  rule: "Alert rule",
+  health_check: "Health check",
+  uptime: "Uptime monitor",
+  detector: "Detector",
+};
+
+/** What a latency Alert saw next to its Baseline, `p95 400 ms vs Baseline 120 ms`; null for any other. */
+export function alertObserved(a: IncidentAlert): string | null {
+  if (a.source.detector !== "latency_regression" || a.baseline == null) return null;
+  return `p95 ${Math.round(a.value)} ms vs Baseline ${Math.round(a.baseline)} ms`;
+}
 
 /** What raised an Alert, for people. */
 export const alertSourceLabel = (kind: IncidentAlert["source"]["kind"]): string => SOURCE_LABEL[kind];
@@ -81,7 +94,7 @@ export const alertSourceLabel = (kind: IncidentAlert["source"]["kind"]): string 
  * app. Null once a rule is deleted.
  */
 export function alertSourceHref(project: string, source: IncidentAlert["source"]): string | null {
-  if (!source.id) return null;
+  if (!source.id || source.kind === "detector") return null;
   switch (source.kind) {
     case "health_check":
       return healthChecksPath(project);

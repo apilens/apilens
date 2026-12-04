@@ -1708,7 +1708,7 @@ export interface NotificationChannel {
 
 /** A built-in Detector and whether the project has it on. */
 export interface DetectorSetting {
-  key: "error_burn" | "client_error_burst" | "new_issue" | "issue_escalation";
+  key: "error_burn" | "client_error_burst" | "latency_regression" | "new_issue" | "issue_escalation";
   name: string;
   description: string;
   enabled: boolean;
@@ -1944,10 +1944,12 @@ export interface IncidentList {
 export interface IncidentAlert {
   id: string;
   /** The rule or health check, or for an uptime monitor the app; null once a rule is deleted. */
-  source: { kind: "rule" | "health_check" | "uptime"; id: string | null; name: string };
-  scope: { app_id: string | null; environment: string };
+  source: { kind: "rule" | "health_check" | "uptime" | "detector"; id: string | null; detector?: string | null; name: string };
+  scope: { app_id: string | null; environment: string; endpoint?: string | null };
   state: "triggered" | "resolved";
   value: number;
+  /** What a Detector judged the value against; null for a rule. */
+  baseline?: number | null;
   started_at: string;
   ended_at: string | null;
 }
@@ -1962,6 +1964,7 @@ export type TimelineKind =
   | "assigned"
   | "commented"
   | "title_edited"
+  | "cause_changed"
   | "severity_changed"
   | "link_added"
   | "link_removed"
@@ -1992,8 +1995,28 @@ export interface TimelineEntry {
   payload: Record<string, unknown>;
 }
 
+/** An Issue that explains an Incident; `share` is the part of the failures it is behind, null for a Cause a person chose. */
+export interface IncidentIssue {
+  id: string;
+  app_id: string;
+  fingerprint: string;
+  title: string;
+  source: "exception" | "response";
+  status_code: number | null;
+  share: number | null;
+}
+
+/** The Issue behind at least half of an Incident's failures, or the one a person chose. */
+export interface IncidentCause extends IncidentIssue {
+  edited: boolean;
+}
+
 /** `GET /projects/{slug}/incidents/{ref}`: the Incident with its Alerts and Timeline, oldest first. */
 export interface IncidentDetail extends IncidentSummary {
+  /** The Issue that explains the Incident, or null when none does. */
+  cause: IncidentCause | null;
+  /** The Issues behind 10 to 50% of the failures, the largest share first. */
+  related_issues: IncidentIssue[] | null;
   /** The one project member the Incident is assigned to. */
   assignee: { user_id: string; name: string } | null;
   /** How many times the Incident reopened. */
@@ -2433,7 +2456,20 @@ export interface IssueSample {
 }
 
 /** `GET /issues/{issue}`. */
+/** An Incident an Issue caused (role cause) or contributed to (role related). */
+export interface IssueIncident {
+  id: string;
+  ref: number;
+  reference: string;
+  title: string;
+  state: IncidentState;
+  severity: IncidentSeverity;
+  started_at: string;
+  role: "cause" | "related";
+}
+
 export interface IssueDetail extends IssueSummary {
+  incidents: IssueIncident[] | null;
   from: string;
   to: string;
   bucket_seconds: number;
@@ -3864,6 +3900,8 @@ export function createClient(config: ClientConfig) {
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/comments`, { ...o, body: { body } }),
     editIncidentTitle: (projectSlug: string, ref: number, title: string, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/title`, { ...o, body: { title } }),
+    setIncidentCause: (projectSlug: string, ref: number, issueId: string, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/cause`, { ...o, body: { issue_id: issueId } }),
     setIncidentSeverity: (projectSlug: string, ref: number, severity: IncidentSeverity, o: Authed) =>
       request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/severity`, { ...o, body: { severity } }),
     addIncidentLink: (projectSlug: string, ref: number, link: { url: string; title: string }, o: Authed) =>
