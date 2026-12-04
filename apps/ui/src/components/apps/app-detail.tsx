@@ -13,7 +13,9 @@ import {
   TRAFFIC_LOAD_FAILED,
   appHealth,
   appHref,
+  appIncidentsHref,
   appIsEmpty,
+  healthSetByIncident,
   formatLastSeen,
   instanceRelease,
   instanceSdk,
@@ -23,7 +25,8 @@ import {
 } from "@/lib/apps";
 import { RANGE_LABEL, formatCount } from "@/lib/consumers";
 import { formatPercent, ratio } from "@/lib/format";
-import type { AppStatus, DeployChange, EndpointTraffic, InstanceEvent, NamedApp, TrafficSummary } from "@/lib/identity";
+import type { AppStatus, DeployChange, EndpointTraffic, IncidentSeverity, InstanceEvent, NamedApp, TrafficSummary } from "@/lib/identity";
+import { HealthIncidentsLink } from "./app-health";
 import { projectSectionHref } from "@/lib/project-settings";
 import { endpointHref, formatLatency } from "@/lib/traffic";
 import { APP_TABPANEL_ID, type AppTab, appTabId } from "@/lib/resources";
@@ -45,6 +48,8 @@ export interface AppDetailProps {
   /** Each read is null when the API could not answer it. */
   status: AppStatus | null;
   summary: TrafficSummary | null;
+  /** The worst Severity of the app's open Incidents; null without one or when the section is off. */
+  openSeverity?: IncidentSeverity | null;
   endpoints: EndpointTraffic[] | null;
   deploys: DeployChange[] | null;
   now: number;
@@ -65,14 +70,14 @@ export interface AppDetailProps {
  * instances and the deploys of the last 7 days. An app that has sent nothing yet shows how to set
  * up the SDK instead.
  */
-export function AppDetailView({ project, projectName, slug, app, status, summary, endpoints, deploys, now, tz, tab = "overview", events = null, resources = null }: AppDetailProps) {
+export function AppDetailView({ project, projectName, slug, app, status, summary, openSeverity = null, endpoints, deploys, now, tz, tab = "overview", events = null, resources = null }: AppDetailProps) {
   const title = app?.name ?? slug;
   return (
     <div className="page ap ap-detail">
       <header className="pagehead">
         <h1 className="cp-lede">{title}</h1>
         {app && app.slug !== app.name ? <code className="ap-slug">{app.slug}</code> : null}
-        {app ? <AppFacts status={status} summary={summary} now={now} /> : null}
+        {app ? <AppFacts project={project} appId={app.id} status={status} summary={summary} openSeverity={openSeverity} now={now} /> : null}
       </header>
 
       {app === null ? (
@@ -164,8 +169,22 @@ function Overview({
 }
 
 /** The header's facts: reporting state, health, SDKs with versions and environments. */
-function AppFacts({ status, summary, now }: { status: AppStatus | null; summary: TrafficSummary | null; now: number }) {
-  const health = summary ? appHealth(summary) : null;
+function AppFacts({
+  project,
+  appId,
+  status,
+  summary,
+  openSeverity,
+  now,
+}: {
+  project: string;
+  appId: string;
+  status: AppStatus | null;
+  summary: TrafficSummary | null;
+  openSeverity: IncidentSeverity | null;
+  now: number;
+}) {
+  const health = summary ? appHealth(summary, openSeverity) : null;
   const sdks = status?.sdks ?? [];
   const envs = status?.environments ?? [];
   return (
@@ -195,6 +214,7 @@ function AppFacts({ status, summary, now }: { status: AppStatus | null; summary:
           ) : (
             <span className="ap-muted">{TRAFFIC_LOAD_FAILED}</span>
           )}
+          {summary && healthSetByIncident(summary, openSeverity) ? <HealthIncidentsLink href={appIncidentsHref(project, appId)} /> : null}
         </dd>
       </div>
       <div>

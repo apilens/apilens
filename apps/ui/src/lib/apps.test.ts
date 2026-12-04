@@ -13,6 +13,9 @@ import {
   sdkUpdate,
   sdkVersions,
   sortBySeverity,
+  appIncidentsHref,
+  healthSetByIncident,
+  worstOpenSeverity,
 } from "./apps";
 
 const NOW = Date.parse("2026-11-05T12:00:00Z");
@@ -48,6 +51,50 @@ describe("formatLastSeen", () => {
 describe("reportingTone", () => {
   it("maps each state to a tone", () => {
     expect(["reporting", "stale", "silent", "never"].map((s) => reportingTone(s as "reporting"))).toEqual(["ok", "warn", "error", "none"]);
+  });
+});
+
+describe("appHealth with open Incidents", () => {
+  const calm = { requests: 1000, server_errors: 0 };
+  const degraded5xx = { requests: 1000, server_errors: 10 };
+  const failing5xx = { requests: 1000, server_errors: 50 };
+  it.each([
+    ["critical", calm, "failing"],
+    ["high", calm, "failing"],
+    ["medium", calm, "degraded"],
+    ["low", calm, "degraded"],
+    ["medium", degraded5xx, "degraded"],
+    ["low", failing5xx, "failing"],
+    ["medium", failing5xx, "failing"],
+    ["high", { requests: 0, server_errors: 0 }, "failing"],
+    ["low", { requests: 0, server_errors: 0 }, "degraded"],
+    [null, calm, "healthy"],
+    [null, degraded5xx, "degraded"],
+    [null, failing5xx, "failing"],
+    [null, { requests: 0, server_errors: 0 }, "idle"],
+  ] as const)("%s Incident over %j is %s", (severity, traffic, want) => {
+    expect(appHealth(traffic, severity)).toBe(want);
+  });
+
+  it("is told by the Incident only when the Incident sets the health", () => {
+    expect(healthSetByIncident(calm, "high")).toBe(true);
+    expect(healthSetByIncident(calm, "low")).toBe(true);
+    expect(healthSetByIncident(failing5xx, "medium")).toBe(false);
+    expect(healthSetByIncident(failing5xx, "critical")).toBe(true);
+    expect(healthSetByIncident(calm, null)).toBe(false);
+  });
+
+  it("takes the worst Severity of the open and acknowledged Incidents of the app in the environment", () => {
+    const i = (state: string, severity: string, environment = "production", app = "a1") => ({ state, severity, environment, apps: [{ id: app }] }) as never;
+    expect(worstOpenSeverity([i("open", "low"), i("acknowledged", "high"), i("resolved", "critical")], "a1", "production")).toBe("high");
+    expect(worstOpenSeverity([i("resolved", "critical")], "a1", "")).toBeNull();
+    expect(worstOpenSeverity([i("open", "critical", "staging")], "a1", "production")).toBeNull();
+    expect(worstOpenSeverity([i("open", "critical", "staging")], "a1", "")).toBe("critical");
+    expect(worstOpenSeverity([i("open", "critical", "production", "a2")], "a1", "")).toBeNull();
+  });
+
+  it("links to the app's open Incidents", () => {
+    expect(appIncidentsHref("shop", "a1")).toBe("/project/shop/incidents?app=a1");
   });
 });
 

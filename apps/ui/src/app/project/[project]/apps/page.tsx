@@ -16,7 +16,7 @@ import {
   isApiError,
 } from "@/lib/identity";
 import { type SearchParams, pageRedirect, parsePage, slicePage } from "@/lib/pagination";
-import { findProject } from "@/lib/scope";
+import { findProject, released } from "@/lib/scope";
 import { resolveTimeZone } from "@/lib/time-zone";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 
@@ -58,7 +58,7 @@ export default async function AppsPage({ params, searchParams }: { params: Promi
   // The active apps: the managed list's when it was read (archived and merged apps stay out).
   const active = cardApps(managed, listed ? (listed.apps ?? []) : null);
   const keep = active ? new Set(active.map((a) => a.id)) : null;
-  const all = traffic ? (traffic.apps ?? []).filter((a) => !keep || keep.has(a.app_id)).map(appRow) : null;
+  const all = traffic ? (traffic.apps ?? []).filter((a) => !keep || keep.has(a.app_id)).map((a) => appRow(a, released(context, "incidents"))) : null;
   const rows = all ? sortApps(searchApps(all, q.q), q.sort, q.dir) : null;
 
   // A page past the end (apps archived or merged away, or a hand-edited URL) lands on the last page.

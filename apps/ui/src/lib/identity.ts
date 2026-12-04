@@ -2680,6 +2680,8 @@ export interface AppTraffic {
   points: { ts: string; requests: number; client_errors: number; server_errors: number }[] | null;
   /** Absent when heartbeats could not be read. */
   reporting?: AppTrafficReporting;
+  /** The worst Severity of the app's open or acknowledged Incidents; null without one. */
+  open_incident_severity?: IncidentSeverity | null;
 }
 
 /** `GET /traffic/apps`: every active app of the project at once. */

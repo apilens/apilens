@@ -18,15 +18,17 @@ const PAGE_SIZE = 100;
 
 // Incidents: the project's Incidents, once this install has released the section (sections.incidents);
 // until then the section shows a Coming soon note. Incidents are recorded either way.
-export default async function IncidentsPage({ params }: { params: Promise<{ project: string }> }) {
+export default async function IncidentsPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { project } = await params;
+  const { app } = await searchParams;
+  const onlyApp = typeof app === "string" && app ? app : undefined;
   const next = incidentsHref(project);
   const context = await getContext(next);
   if (!findProject(context, project)) notFound();
   if (!released(context, "incidents")) {
     return <ComingSoonPage project={project} view="incidents" title="Incidents" blurb="Alert rules on your error rate, latency and traffic, and the incidents they open, with who was affected and when it recovered." />;
   }
-  const list = await read(next, (o) => identity().listIncidents(project, { limit: PAGE_SIZE }, o));
+  const list = await read(next, (o) => identity().listIncidents(project, onlyApp ? { app: onlyApp, state: ["open", "acknowledged"], limit: PAGE_SIZE } : { limit: PAGE_SIZE }, o));
   if (list === 404) notFound();
   return (
     <AppShell context={context} project={project} view="incidents" menu={<IncidentsMenu project={project} />}>

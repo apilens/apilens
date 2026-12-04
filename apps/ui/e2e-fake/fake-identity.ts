@@ -251,7 +251,7 @@
 //   POST /__fake/alerts {ingest_degraded?: boolean} makes the Incidents list report APILens's own ingest as degraded (ticket 18)
 //   PUT  .../incidents/{ref}/cause {issue_id}      makes an Issue the Cause (ticket 15; needs a Cause seeded by /__fake/alerts {cause: rule}: the 412
 //                                                  response Issue at 70%, the KeyError Issue related at 30%); Issue detail lists its incidents with the role
-//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value}, cause?: rule, resolve?: rule, reset?}
+//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value, severity?}, cause?: rule, resolve?: rule, reset?}
 //                                                  test hook: the evaluator's part: add a rule, open an event
 //                                                  (and its Incident) for the rule named `rule` (notified only
 //                                                  when it has a channel), resolve its open one, or forget every
@@ -3208,8 +3208,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (queryDown.has(PROJECT)) return problem(res, 503, "unavailable");
     const range = url.searchParams.get("range") ?? "24h";
     const none = { requests: 0, client_errors: 0, server_errors: 0, error_rate: 0, p50_ms: 0, p95_ms: 0, p99_ms: 0, requests_per_minute: 0, apdex: null };
+    // The worst Severity of each app's open Incidents (in env when given), as the query service reads it (ticket 32).
+    const env = url.searchParams.get("env");
+    const openIncidents = alertEvents.filter((e) => alertRules.some((r) => r.id === e.rule_id)).map(incidentOut).filter((i) => i.state !== "resolved" && (!env || i.environment === env));
     const apps = shopApps.map((app) => {
       const seed = appTraffic.get(app.id);
+      const worst = SEVERITY_RANK.find((s) => openIncidents.some((i) => i.severity === s && i.apps.some((a) => a.id === app.id))) ?? null;
       const st = appStatuses.get(app.id) as Record<string, unknown> | undefined;
       const live = appSdkStats.has(app.id);
       const { range: _r, from: _f, to: _t, current_per_minute: _c, ...summary } = (seed?.summary ?? {}) as Record<string, unknown>;
@@ -3220,6 +3224,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         ...none,
         ...summary,
         points: seed?.points ?? [],
+        open_incident_severity: worst,
         reporting: {
           status: live ? "reporting" : "never",
           last_seen_at: live ? new Date().toISOString() : null,
@@ -4980,13 +4985,13 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
         condition: "gt", threshold: 1, window_s: 300, every_s: 60, cron: null, notify_after_s: 0, resolve_after_s: 0, filters: {}, channel_ids: [], enabled: true, description: "", created_by: null, created_at: now, updated_at: now,
       } as FakeRule);
     }
-    const trigger = b.trigger as { rule?: string; value?: number; minutes_ago?: number } | undefined;
+    const trigger = b.trigger as { rule?: string; value?: number; minutes_ago?: number; severity?: string } | undefined;
     if (trigger) {
       const r = alertRules.find((x) => x.name === trigger.rule);
       if (!r) return problem(res, 404, "not_found"), true;
       const at = new Date(Date.now() - (trigger.minutes_ago ?? 0) * 60_000).toISOString();
       // A rule with no channel notifies nobody (#978).
-      alertEvents.unshift({ id: randomUUID(), ref: ++incidentRef, rule_id: r.id, state: "triggered", value: Number(trigger.value ?? 0), started_at: at, ended_at: null, notified_at: ((r.channel_ids as string[]) ?? []).length ? at : null });
+      alertEvents.unshift({ id: randomUUID(), ref: ++incidentRef, rule_id: r.id, state: "triggered", value: Number(trigger.value ?? 0), started_at: at, ended_at: null, notified_at: ((r.channel_ids as string[]) ?? []).length ? at : null, ...(trigger.severity ? { response: { severity: trigger.severity, entries: [] } } : {}) });
     }
     const seededImpact = b.impact as { rule?: string; value?: FakeEvent["impact"] } | undefined;
     if (seededImpact) {
