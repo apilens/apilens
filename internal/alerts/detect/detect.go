@@ -31,6 +31,16 @@ func (k Key) Name() string {
 	return string(k)
 }
 
+// HasSensitivity reports whether the Detector is judged against a Baseline and
+// so has a Sensitivity to choose.
+func (k Key) HasSensitivity() bool {
+	switch k {
+	case ClientErrorBurst, LatencyRegression, TrafficDrop:
+		return true
+	}
+	return false
+}
+
 const (
 	// EndpointMinRequests and EndpointMinFailures are what an endpoint needs
 	// in a window to be judged on its own; below either, its counts only

@@ -414,7 +414,7 @@ func (e *replayEngine) latency(app, m int) map[string]burnFinding {
 					weekly = append(weekly, p)
 				}
 			}
-			if p, ok := detect.SeasonalRate(weekly, detect.Medium); ok {
+			if p, ok := detect.SeasonalMedian(weekly); ok {
 				baseline = p
 				break
 			}
@@ -426,7 +426,7 @@ func (e *replayEngine) latency(app, m int) map[string]burnFinding {
 			}
 			baseline = p
 		}
-		out[name] = burnFinding{breached: detect.JudgeLatencyRegression(requests, p95, baseline), observed: p95, baseline: baseline, hasData: true}
+		out[name] = burnFinding{breached: detect.JudgeLatencyRegression(requests, p95, baseline, detect.Medium), observed: p95, baseline: baseline, hasData: true}
 	}
 	return out
 }
@@ -476,7 +476,7 @@ func (e *replayEngine) trafficDrop(app, m int) map[string]burnFinding {
 		}
 		observed := sum(ws, m)
 		out[name] = burnFinding{
-			breached: detect.JudgeTrafficDrop(discount*expected, observed),
+			breached: detect.JudgeTrafficDrop(discount*expected, observed, detect.Medium),
 			observed: float64(observed) / detect.TrafficWindow.Minutes(), baseline: expected / detect.TrafficWindow.Minutes(), hasData: true,
 		}
 	}

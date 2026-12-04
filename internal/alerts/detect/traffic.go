@@ -22,24 +22,22 @@ const (
 	// expected: one day is a thin sample, and a weekend follows a weekday.
 	TrafficYesterdayDiscount = 0.5
 
-	// The Medium Sensitivity values of Traffic drop: at least
-	// TrafficMinExpected requests expected in the window, fewer than
-	// TrafficDropRatio of them seen, and few enough that the Baseline rate
-	// makes it a one-in-a-hundred-million chance: it is judged every minute
-	// for every scope, so a looser test fires on noise (ticket 26).
-	TrafficMinExpected  = 10.0
-	TrafficDropRatio    = 0.25
-	TrafficSignificance = 1e-8
+	// TrafficMinExpected is how many requests a scope must expect in the
+	// window to be judged, at every Sensitivity.
+	TrafficMinExpected = 10.0
 )
 
 // JudgeTrafficDrop reports whether observed requests in the window are a drop
-// against the expected count. A scope expecting fewer than TrafficMinExpected
-// requests is never judged: a quiet endpoint going quiet is not news.
-func JudgeTrafficDrop(expected float64, observed uint64) bool {
-	if expected < TrafficMinExpected || float64(observed) >= TrafficDropRatio*expected {
+// against the expected count: fewer than the Sensitivity's DropRatio of them,
+// and few enough that the Baseline rate makes it a chance as small as its
+// Significance (judged every minute for every scope, a looser test fires on
+// noise, ticket 26). A scope expecting fewer than TrafficMinExpected requests
+// is never judged: a quiet endpoint going quiet is not news.
+func JudgeTrafficDrop(expected float64, observed uint64, s Sensitivity) bool {
+	if expected < TrafficMinExpected || float64(observed) >= s.DropRatio()*expected {
 		return false
 	}
-	return PoissonLowerTail(expected, observed) < TrafficSignificance
+	return PoissonLowerTail(expected, observed) < s.Significance()
 }
 
 // Median is the middle of the values, the mean of the two middle ones for an

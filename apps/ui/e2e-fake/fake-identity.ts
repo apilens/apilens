@@ -5033,7 +5033,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     detectorExclusions = detectorExclusions.filter((x) => x.id !== exclusionDelete[2]);
     return send(res, 204), true;
   }
-  const det = path.match(/^\/api\/v1\/projects\/([^/]+)\/(detectors|mutes)(?:\/(error_burn|client_error_burst|latency_regression|new_issue|issue_escalation|exclusions|[0-9a-f-]{36}))?(?:\/(apps|exclusions)(?:\/([0-9a-f-]{36}))?)?$/);
+  const det = path.match(/^\/api\/v1\/projects\/([^/]+)\/(detectors|mutes)(?:\/(error_burn|client_error_burst|latency_regression|new_issue|issue_escalation|traffic_drop|exclusions|[0-9a-f-]{36}))?(?:\/(apps|exclusions)(?:\/([0-9a-f-]{36}))?)?$/);
   if (det) {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated"), true;
@@ -5064,7 +5064,8 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       { key: "latency_regression", name: "Latency regression", description: "An endpoint's p95 latency well above its learned Baseline for three evaluations in a row." },
       { key: "new_issue", name: "New issue", description: "An error group seen for the first time in an app and environment." },
       { key: "issue_escalation", name: "Issue escalation", description: "An existing error group whose volume has jumped well above its usual rate." },
-    ].map((x) => ({ ...x, enabled: true, sensitivity: "medium", has_sensitivity: false, apps: [] }));
+      { key: "traffic_drop", name: "Traffic drop", description: "An endpoint or app whose requests fall far below its learned Baseline." },
+    ].map((x) => ({ ...x, enabled: true, sensitivity: "medium", has_sensitivity: x.key === "latency_regression" || x.key === "traffic_drop", apps: [] }));
     const learning = detectorLearning ? [{ app: "Storefront", environment: "production", until: "2026-12-05T10:00:00Z" }] : [];
     const manage = capabilitiesOf(user).includes("alerts.manage");
     if (kind === "detectors" && req.method === "GET" && !target) {

@@ -109,6 +109,61 @@ func TestAppOverrideWinsOverProject(t *testing.T) {
 	})
 }
 
+// latencyScenario is a 120 ms p95 over 26 hours and 3 minutes at 190 ms: 1.58x
+// the Baseline, so a regression at High (1.5x) and not at Medium (2x) or Low (3x).
+func latencyScenario(t *testing.T) *detectorEnv {
+	e := newDetectorEnv(t)
+	e.latency(-26*60, 0, "GET /orders", 30, 120)
+	e.latency(0, 4, "GET /orders", 30, 190)
+	return e
+}
+
+// trafficScenario is 300 requests a minute for 26 hours and a drop to 40: 200
+// of the 750 expected in the window (a discounted 1500), so a drop at High
+// (under a third) and not at Medium (under a quarter) or Low (under a sixth).
+func trafficScenario(t *testing.T) *detectorEnv {
+	e := newDetectorEnv(t)
+	e.rollup(-history, 0, 1, "GET /orders", 300)
+	e.traffic(0, 14, "GET /orders", 40, 0)
+	return e
+}
+
+// TestSensitivityDecidesLatencyAndTraffic: Latency regression and Traffic drop
+// follow the project's Sensitivity and an app's own override.
+func TestSensitivityDecidesLatencyAndTraffic(t *testing.T) {
+	for _, d := range []struct {
+		detector string
+		scenario func(*testing.T) *detectorEnv
+		last     int
+		// scopes is how many Alerts one breach raises: Traffic drop also
+		// fires for the app's own traffic.
+		scopes int
+	}{
+		{"latency_regression", latencyScenario, 4, 1},
+		{"traffic_drop", trafficScenario, 12, 2},
+	} {
+		for _, tt := range []struct {
+			project, app string
+			alerts       int
+		}{
+			{"high", "", 1}, {"medium", "", 0}, {"low", "", 0},
+			{"low", "high", 1}, {"high", "low", 0},
+		} {
+			t.Run(fmt.Sprintf("%s project %s app %q", d.detector, tt.project, tt.app), func(t *testing.T) {
+				e := d.scenario(t)
+				e.setSensitivity(d.detector, tt.project)
+				if tt.app != "" {
+					e.setAppSensitivity(d.detector, tt.app)
+				}
+				e.runUntil(d.last)
+				if n := e.detectorAlerts(d.detector); n != tt.alerts*d.scopes {
+					t.Fatalf("%d %s alerts, want %d", n, d.detector, tt.alerts*d.scopes)
+				}
+			})
+		}
+	}
+}
+
 func (e *detectorEnv) exclude(detector, kind, value string) {
 	e.t.Helper()
 	p := db.CreateDetectorExclusionParams{ID: uuid.New(), ProjectID: e.seed.ProjectID, Detector: detector, Kind: kind, Value: value}

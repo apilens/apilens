@@ -91,8 +91,9 @@ func (e *Evaluator) trafficDropFindings(ctx context.Context, now time.Time, apps
 			expected, discount = float64(yesterday[s])/yesterdayWindows, detect.TrafficYesterdayDiscount
 		}
 		observed := seen[s]
+		sensitivity, _ := detect.ParseSensitivity(apps[s.app].Sensitivity)
 		out[s] = burnFinding{
-			breached: detect.JudgeTrafficDrop(discount*expected, observed),
+			breached: detect.JudgeTrafficDrop(discount*expected, observed, sensitivity),
 			observed: float64(observed) / detect.TrafficWindow.Minutes(),
 			baseline: expected / detect.TrafficWindow.Minutes(),
 			hasData:  true,

@@ -122,7 +122,7 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 	case detect.ClientErrorBurst:
 		findings, err = e.clientErrorBurstFindings(ctx, now, appNames, excluded)
 	case detect.LatencyRegression:
-		findings, err = e.latencyRegressionFindings(ctx, now)
+		findings, err = e.latencyRegressionFindings(ctx, now, appNames)
 	case detect.TrafficDrop:
 		findings, err = e.trafficDropFindings(ctx, now, appNames)
 	default:

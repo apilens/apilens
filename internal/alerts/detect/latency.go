@@ -12,10 +12,6 @@ const (
 
 	// LatencyEvaluations is how many evaluations in a row must breach.
 	LatencyEvaluations = 3
-
-	// LatencyMultiple is the Medium Sensitivity value: p95 at or above this
-	// many times the Baseline breaches.
-	LatencyMultiple = 2.0
 )
 
 // LatencyNotifyAfter is how long a breach must have lasted when it is
@@ -23,7 +19,8 @@ const (
 const LatencyNotifyAfter = (LatencyEvaluations - 1) * LatencyWindow
 
 // JudgeLatencyRegression reports whether a window of requests with this p95
-// (ms) breaches a Baseline p95 (ms). Too few requests are never judged.
-func JudgeLatencyRegression(requests uint64, p95, baseline float64) bool {
-	return requests >= EndpointMinRequests && baseline > 0 && p95 >= LatencyMultiple*baseline
+// (ms) breaches a Baseline p95 (ms): at or above the Sensitivity's ratio of
+// it. Too few requests are never judged.
+func JudgeLatencyRegression(requests uint64, p95, baseline float64, s Sensitivity) bool {
+	return requests >= EndpointMinRequests && baseline > 0 && p95 >= s.Ratio()*baseline
 }

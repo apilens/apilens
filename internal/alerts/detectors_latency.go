@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/alerts/detect"
+	"github.com/apilens/apilens/internal/controlplane/store/db"
 )
 
 // p95 is the 95th percentile of the t-digest the rollups store (the fourth of
@@ -24,7 +25,7 @@ type latencyWindow struct {
 // Alert needs detect.LatencyEvaluations breaching evaluations in a row,
 // which the detector state counts (detect.LatencyNotifyAfter). An app
 // environment in its Learning period is not judged.
-func (e *Evaluator) latencyRegressionFindings(ctx context.Context, now time.Time) (map[detectorScope]burnFinding, error) {
+func (e *Evaluator) latencyRegressionFindings(ctx context.Context, now time.Time, apps map[uuid.UUID]db.ListDetectorAppsRow) (map[detectorScope]burnFinding, error) {
 	end := now.UTC().Truncate(time.Minute)
 	windowStart := end.Add(-detect.LatencyWindow)
 
@@ -84,6 +85,7 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 
 	for s := range candidates {
 		w := window[s]
+		sensitivity, _ := detect.ParseSensitivity(apps[s.app].Sensitivity)
 		env := detectorScope{project: s.project, app: s.app, env: s.env}
 		var baseline float64
 		switch detect.ModeFor(end.Sub(firstSeen[env])) {
@@ -103,7 +105,7 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 			baseline = t.p95
 		}
 		out[s] = burnFinding{
-			breached: detect.JudgeLatencyRegression(w.requests, w.p95, baseline),
+			breached: detect.JudgeLatencyRegression(w.requests, w.p95, baseline, sensitivity),
 			observed: w.p95,
 			baseline: baseline,
 			hasData:  true,

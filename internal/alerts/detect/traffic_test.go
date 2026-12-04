@@ -22,7 +22,7 @@ func TestJudgeTrafficDrop(t *testing.T) {
 		{"normal traffic", 1500, 1480, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := JudgeTrafficDrop(tc.expected, tc.observed); got != tc.want {
+			if got := JudgeTrafficDrop(tc.expected, tc.observed, Medium); got != tc.want {
 				t.Errorf("JudgeTrafficDrop(%v, %d) = %v, want %v", tc.expected, tc.observed, got, tc.want)
 			}
 		})
@@ -49,5 +49,25 @@ func TestPoissonLowerTail(t *testing.T) {
 func TestTrafficDropName(t *testing.T) {
 	if got := TrafficDrop.Name(); got != "Traffic drop" {
 		t.Errorf("Name = %q", got)
+	}
+}
+
+// A scope expecting 1000 requests is dropping when it sees fewer than a sixth
+// of them at Low, a quarter at Medium and a third at High.
+func TestJudgeTrafficDropBySensitivity(t *testing.T) {
+	for _, c := range []struct {
+		observed uint64
+		want     map[Sensitivity]bool
+	}{
+		{400, map[Sensitivity]bool{Low: false, Medium: false, High: false}},
+		{300, map[Sensitivity]bool{Low: false, Medium: false, High: true}},
+		{200, map[Sensitivity]bool{Low: false, Medium: true, High: true}},
+		{100, map[Sensitivity]bool{Low: true, Medium: true, High: true}},
+	} {
+		for s, want := range c.want {
+			if got := JudgeTrafficDrop(1000, c.observed, s); got != want {
+				t.Errorf("%s seeing %d of 1000: got %v, want %v", s, c.observed, got, want)
+			}
+		}
 	}
 }
