@@ -364,11 +364,21 @@ type Incident struct {
 	ImpactAt           *time.Time
 	ImpactFinal        bool
 	SeverityNotifiedAt *time.Time
+	CauseFingerprint   *string
+	CauseShare         *float64
+	CauseEdited        bool
+	CauseAt            *time.Time
 }
 
 type IncidentRef struct {
 	ProjectID uuid.UUID
 	LastRef   int32
+}
+
+type IncidentRelatedIssue struct {
+	IncidentID  uuid.UUID
+	Fingerprint string
+	Share       float64
 }
 
 type IncidentTimeline struct {
@@ -424,6 +434,8 @@ type Issue struct {
 	ResolvedBy         *uuid.UUID
 	ResolvedBySystem   bool
 	IgnoredBy          *uuid.UUID
+	ServerCaused       *string
+	Example            string
 }
 
 type IssueEnvironmentCount struct {

@@ -4317,6 +4317,29 @@
         ],
         "type": "object"
       },
+      "CauseInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/CauseInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "issue_id": {
+            "description": "An Issue of one of the Incident's apps.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue_id"
+        ],
+        "type": "object"
+      },
       "ChangeRoleInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -9562,6 +9585,69 @@
         ],
         "type": "object"
       },
+      "IncidentCause": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "edited": {
+            "description": "True when a person chose the Cause: no refresh replaces it.",
+            "type": "boolean"
+          },
+          "fingerprint": {
+            "description": "16 hex digits grouping the occurrences.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The Issue's id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "share": {
+            "description": "The share of the Incident's failures the Issue is behind when last looked at; null for a Cause a person chose.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "What raised the Issue.",
+            "enum": [
+              "exception",
+              "response"
+            ],
+            "type": "string"
+          },
+          "status_code": {
+            "description": "The status of the responses, for a response Issue.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edited",
+          "id",
+          "app_id",
+          "fingerprint",
+          "title",
+          "source",
+          "status_code",
+          "share"
+        ],
+        "type": "object"
+      },
       "IncidentDetail": {
         "additionalProperties": false,
         "properties": {
@@ -9596,6 +9682,10 @@
           "assignee": {
             "$ref": "#/components/schemas/IncidentAssignee",
             "description": "The one project member the Incident is assigned to."
+          },
+          "cause": {
+            "$ref": "#/components/schemas/IncidentCause",
+            "description": "The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."
           },
           "environment": {
             "type": "string"
@@ -9642,6 +9732,16 @@
               "INC-42"
             ],
             "type": "string"
+          },
+          "related_issues": {
+            "description": "The Issues behind 10 to 50% of the failures, the largest share first.",
+            "items": {
+              "$ref": "#/components/schemas/IncidentIssue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "reopen_count": {
             "description": "How many times the Incident reopened.",
@@ -9691,6 +9791,8 @@
           }
         },
         "required": [
+          "cause",
+          "related_issues",
           "reopen_count",
           "recurrence_of",
           "recurrences",
@@ -9709,6 +9811,64 @@
           "started_at",
           "resolved_at",
           "impact"
+        ],
+        "type": "object"
+      },
+      "IncidentIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "16 hex digits grouping the occurrences.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The Issue's id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "share": {
+            "description": "The share of the Incident's failures the Issue is behind when last looked at; null for a Cause a person chose.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "What raised the Issue.",
+            "enum": [
+              "exception",
+              "response"
+            ],
+            "type": "string"
+          },
+          "status_code": {
+            "description": "The status of the responses, for a response Issue.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "app_id",
+          "fingerprint",
+          "title",
+          "source",
+          "status_code",
+          "share"
         ],
         "type": "object"
       },
@@ -10710,6 +10870,16 @@
             "description": "Who ignored it: the person's name or email.",
             "type": "string"
           },
+          "incidents": {
+            "description": "The Incidents the Issue caused (role cause) or contributed to (role related), newest first.",
+            "items": {
+              "$ref": "#/components/schemas/IssueIncident"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "last_seen": {
             "description": "Latest occurrence in any environment, to the minute.",
             "format": "date-time",
@@ -10820,6 +10990,7 @@
           "buckets",
           "samples",
           "links",
+          "incidents",
           "id",
           "app_id",
           "app",
@@ -10876,6 +11047,68 @@
           "range_occurrences",
           "first_seen",
           "last_seen"
+        ],
+        "type": "object"
+      },
+      "IssueIncident": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ref": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reference": {
+            "examples": [
+              "INC-42"
+            ],
+            "type": "string"
+          },
+          "role": {
+            "description": "cause: the Issue is the Incident's Cause. related: it is one of the Incident's Related issues.",
+            "enum": [
+              "cause",
+              "related"
+            ],
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "acknowledged",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "reference",
+          "title",
+          "state",
+          "severity",
+          "started_at",
+          "role"
         ],
         "type": "object"
       },
@@ -18008,7 +18241,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification).",
+            "description": "opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification).",
             "type": "string"
           },
           "payload": {
@@ -32855,6 +33088,120 @@
           }
         ],
         "summary": "Assign an Incident",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/incidents/{ref}/cause": {
+      "put": {
+        "description": "Makes an Issue of one of the Incident's apps its Cause. From then on no refresh replaces it; the Cause it replaced becomes a Related issue and the Timeline names who chose. An Issue that is not one of the Incident's apps answers 422. Needs a user session with respond_incidents on the project (editors and above); 403 for viewers and 401 for the read key.",
+        "operationId": "set-incident-cause",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CauseInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Set an Incident's Cause",
         "tags": [
           "Projects"
         ]

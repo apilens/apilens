@@ -69,7 +69,49 @@ func (r *Refresher) Run(ctx context.Context) error {
 			}
 		}
 	}
+	if err := r.refreshCauses(ctx, q, now); err != nil && first == nil {
+		first = err
+	}
 	return first
+}
+
+// refreshCauses looks again for the Cause of every unresolved Incident that
+// has none yet or was last looked at CauseEvery ago.
+func (r *Refresher) refreshCauses(ctx context.Context, q *db.Queries, now time.Time) error {
+	due, err := q.ListIncidentsDueCause(ctx, now.Add(-CauseEvery))
+	if err != nil {
+		return fmt.Errorf("incidents: list due causes: %w", err)
+	}
+	var first error
+	for _, inc := range due {
+		if err := r.refreshCause(ctx, q, inc, now); err != nil {
+			r.logger.Error("incidents: refresh cause", "incident", inc.ID, "error", err)
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	return first
+}
+
+func (r *Refresher) refreshCause(ctx context.Context, q *db.Queries, inc db.ListIncidentsDueCauseRow, now time.Time) error {
+	criteria, err := q.ListIncidentRuleCriteria(ctx, &inc.ID)
+	if err != nil {
+		return fmt.Errorf("rule criteria: %w", err)
+	}
+	rules := make([]RuleCriteria, len(criteria))
+	for i, c := range criteria {
+		rules[i] = RuleCriteria{Metric: c.Metric, Threshold: c.Threshold}
+	}
+	shares, err := r.reader.FingerprintBreakdown(ctx, Scope{
+		ProjectID: inc.ProjectID, Environment: inc.Environment, AppIDs: inc.AppIds, From: inc.StartedAt, To: now, Failure: FailureOf(rules),
+	})
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		return ApplyCause(ctx, q.WithTx(tx), inc.ID, shares, now)
+	})
 }
 
 func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncidentsDueImpactRow, now time.Time) error {

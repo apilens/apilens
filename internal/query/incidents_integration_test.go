@@ -404,6 +404,56 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 		t.Fatalf("the Timeline changed: %d entries, want %d", len(after.Timeline), len(got.Timeline))
 	}
 
+	// An Editor chooses the Cause among the Issues of the Incident's app; the
+	// Cause it replaces becomes a Related issue and the Timeline names who chose.
+	issueIDs := map[string]string{}
+	for _, is := range []struct{ fingerprint, title string }{{"aaaaaaaaaaaaaaaa", "412 Insufficient disk space"}, {"bbbbbbbbbbbbbbbb", "429 Slow down"}} {
+		var id string
+		if err := pool.QueryRow(ctx, `INSERT INTO issues (project_id, app_id, fingerprint, fingerprint_version, source, status_code, title, first_seen, last_seen)
+			VALUES ($1, $2, $3, 1, 'response', 412, $4, now(), now()) RETURNING id`, seed.ProjectID, seed.AppID, is.fingerprint, is.title).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		issueIDs[is.fingerprint] = id
+	}
+	if _, err := pool.Exec(ctx, `UPDATE incidents SET cause_fingerprint = 'aaaaaaaaaaaaaaaa', cause_share = 0.7 WHERE id = $1`, inc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO incident_related_issues (incident_id, fingerprint, share) VALUES ($1, 'bbbbbbbbbbbbbbbb', 0.3)`, inc.ID); err != nil {
+		t.Fatal(err)
+	}
+	type issueRef struct {
+		ID    string   `json:"id"`
+		Title string   `json:"title"`
+		Share *float64 `json:"share"`
+	}
+	type causeIncident struct {
+		Cause *struct {
+			issueRef
+			Edited bool `json:"edited"`
+		} `json:"cause"`
+		RelatedIssues []issueRef `json:"related_issues"`
+		Timeline      []respondEntry `json:"timeline"`
+	}
+	var withCause causeIncident
+	expect(http.StatusOK, do(http.MethodGet, path, member, nil, &withCause), "read the cause")
+	if c := withCause.Cause; c == nil || c.ID != issueIDs["aaaaaaaaaaaaaaaa"] || c.Edited || c.Share == nil || *c.Share != 0.7 ||
+		len(withCause.RelatedIssues) != 1 || withCause.RelatedIssues[0].ID != issueIDs["bbbbbbbbbbbbbbbb"] {
+		t.Fatalf("cause = %+v, related = %+v", withCause.Cause, withCause.RelatedIssues)
+	}
+	setCause := map[string]any{"issue_id": issueIDs["bbbbbbbbbbbbbbbb"]}
+	expect(http.StatusForbidden, do(http.MethodPut, path+"/cause", viewer, setCause, nil), "viewer: set cause")
+	expect(http.StatusUnauthorized, do(http.MethodPut, path+"/cause", uuid.Nil, setCause, nil), "read key: set cause")
+	expect(http.StatusNotFound, do(http.MethodPut, path+"/cause", outsider, setCause, nil), "outsider: set cause")
+	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/cause", member, map[string]any{"issue_id": uuid.NewString()}, nil), "set cause to an unknown issue")
+	expect(http.StatusOK, do(http.MethodPut, path+"/cause", member, setCause, &withCause), "set the cause")
+	if c := withCause.Cause; c == nil || c.ID != issueIDs["bbbbbbbbbbbbbbbb"] || !c.Edited || c.Share != nil ||
+		len(withCause.RelatedIssues) != 1 || withCause.RelatedIssues[0].ID != issueIDs["aaaaaaaaaaaaaaaa"] {
+		t.Fatalf("after set cause: cause = %+v, related = %+v", withCause.Cause, withCause.RelatedIssues)
+	}
+	if e := withCause.Timeline[len(withCause.Timeline)-1]; e.Kind != "cause_changed" || e.Actor.Kind != "user" || e.Actor.Label != "member@example.com" || e.Payload["fingerprint"] != "bbbbbbbbbbbbbbbb" {
+		t.Fatalf("cause entry = %+v", e)
+	}
+
 	// The assignee picker lists the project's members for people who can respond.
 	var members struct {
 		Members []struct {

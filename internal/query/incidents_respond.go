@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -30,6 +31,7 @@ const (
 	IncidentCommentsPath    = IncidentPath + "/comments"
 	IncidentTitlePath       = IncidentPath + "/title"
 	IncidentSeverityPath    = IncidentPath + "/severity"
+	IncidentCausePath       = IncidentPath + "/cause"
 	IncidentAssigneesPath   = IncidentsPath + "/assignees"
 )
 
@@ -62,6 +64,14 @@ type titleInput struct {
 	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
 	Body    struct {
 		Title string `json:"title" minLength:"1" maxLength:"256" doc:"The new title; no generated title replaces it."`
+	}
+}
+
+type causeInput struct {
+	Project string `path:"project" maxLength:"63" doc:"Project slug."`
+	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
+	Body    struct {
+		IssueID string `json:"issue_id" format:"uuid" doc:"An Issue of one of the Incident's apps."`
 	}
 }
 
@@ -105,6 +115,8 @@ func registerIncidentResponse(api huma.API, s *Service, guard *authz.Guard) {
 		"Replaces the title; a title a person edited is never replaced by a generated one."), s.editIncidentTitle)
 	huma.Register(api, op("set-incident-severity", http.MethodPut, IncidentSeverityPath, "Set an Incident's Severity",
 		"Sets the Severity to any value, in any environment. From then on the Severity no longer changes on its own; the Timeline names who set it."), s.setIncidentSeverity)
+	huma.Register(api, op("set-incident-cause", http.MethodPut, IncidentCausePath, "Set an Incident's Cause",
+		"Makes an Issue of one of the Incident's apps its Cause. From then on no refresh replaces it; the Cause it replaced becomes a Related issue and the Timeline names who chose. An Issue that is not one of the Incident's apps answers 422."), s.setIncidentCause)
 	huma.Register(api, op("list-incident-assignees", http.MethodGet, IncidentAssigneesPath, "List who an Incident can be assigned to",
 		"The project's members, for the assignee picker."), s.listIncidentAssignees)
 }
@@ -235,6 +247,24 @@ func (s *Service) assignIncident(ctx context.Context, in *assignInput) (*inciden
 			to = &incidents.Actor{UserID: id, Label: memberName(rows[0].Name, rows[0].Email)}
 		}
 		_, err := incidents.Assign(ctx, q, inc.ID, by, to)
+		return err
+	})
+}
+
+func (s *Service) setIncidentCause(ctx context.Context, in *causeInput) (*incidentOutput, error) {
+	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		id, err := uuid.Parse(in.Body.IssueID)
+		if err != nil {
+			return huma.Error422UnprocessableEntity("issue_id must be an Issue id")
+		}
+		issue, err := q.GetIssueForCause(ctx, db.GetIssueForCauseParams{ProjectID: inc.ProjectID, ID: id})
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && !slices.Contains(inc.AppIds, issue.AppID) {
+			return huma.Error422UnprocessableEntity("issue_id must be an Issue of one of the Incident's apps")
+		}
+		if err != nil {
+			return err
+		}
+		_, err = incidents.ChooseCause(ctx, q, inc, by, incidents.ChosenCause{Fingerprint: issue.Fingerprint, Title: issue.Title})
 		return err
 	})
 }
