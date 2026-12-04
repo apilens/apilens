@@ -44,9 +44,15 @@ func (s detectorScope) key() string {
 	return s.endpoint
 }
 
+// endpointScoped is whether a Detector judges endpoints (the others judge
+// Issues).
+func endpointScoped(key detect.Key) bool {
+	return key == detect.ErrorBurn || key == detect.ClientErrorBurst
+}
+
 func scopeOfState(key detect.Key, st db.DetectorState) detectorScope {
 	s := detectorScope{project: st.ProjectID, app: st.AppID, env: st.Environment}
-	if key == detect.ErrorBurn {
+	if endpointScoped(key) {
 		s.endpoint = st.ScopeKey
 	} else {
 		s.fingerprint = st.ScopeKey
@@ -73,7 +79,7 @@ type burnFinding struct {
 // up the others; it is retried on the next run. Only failing to read is an
 // error.
 func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
-	for _, key := range []detect.Key{detect.ErrorBurn, detect.NewIssue, detect.IssueEscalation} {
+	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.NewIssue, detect.IssueEscalation} {
 		if err := e.runDetector(ctx, key, now); err != nil {
 			return err
 		}
@@ -101,6 +107,8 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 		findings, err = e.newIssueFindings(ctx, now, appNames)
 	case detect.IssueEscalation:
 		findings, err = e.escalationFindings(ctx, now, appNames)
+	case detect.ClientErrorBurst:
+		findings, err = e.clientErrorBurstFindings(ctx, now)
 	default:
 		findings, err = e.errorBurnFindings(ctx, now)
 	}
@@ -119,7 +127,7 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 			continue
 		}
 		f, found := findings[s]
-		if !found && key != detect.ErrorBurn {
+		if !found && !endpointScoped(key) {
 			// An Issue Detector lists every Issue that still breaches, so one
 			// that is missing is clear: resolved, ignored or no longer new.
 			f = burnFinding{hasData: true}

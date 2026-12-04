@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { setDetectorEnabled } from "@/app/project/[project]/settings/detector-actions";
 import { DETECTORS_LOAD_FAILED, DETECTORS_READ_ONLY } from "@/lib/alerts";
 import { PROJECT_SETTINGS } from "@/lib/data";
-import type { DetectorSetting } from "@/lib/identity";
+import type { DetectorSetting, LearningApp } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import { projectHref } from "@/lib/routes";
 import { ObIcon } from "../onboarding/ob";
@@ -14,15 +14,19 @@ import "../org-settings/members.css";
 import "../org-settings/org-settings.css";
 import "./channels.css";
 
+/** `2026-12-05 10:00 UTC`: fixed so the server and the browser render the same text. */
+const learningUntil = (iso: string) => `${new Date(iso).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
 type Note = { tone: "ok" | "err"; text: string } | null;
 
 /**
  * `/project/<project>/settings/detectors`: the built-in Detectors, each with its on/off switch. A
  * Detector is on until a project turns it off; one that is off is not evaluated and raises no
  * Alerts. Project admins (`alerts.manage`) change the switch; everyone else sees the list.
- * `detectors` is null when the API could not answer.
+ * `detectors` is null when the API could not answer. Apps in their Learning period (their first 24
+ * hours of traffic) are listed with when it ends: Detectors judged against a Baseline wait for it.
  */
-export function DetectorsSettings({ project, detectors }: { project: string; detectors: DetectorSetting[] | null }) {
+export function DetectorsSettings({ project, detectors, learning }: { project: string; detectors: DetectorSetting[] | null; learning: LearningApp[] }) {
   const manage = useCan("alerts.manage").allowed;
   return (
     <div className="page page--measure os al-form">
@@ -58,6 +62,15 @@ export function DetectorsSettings({ project, detectors }: { project: string; det
               <DetectorRow key={d.key} project={project} detector={d} manage={manage} />
             ))}
           </ul>
+          {learning.length > 0 ? (
+            <ul className="al-meta" aria-label="Learning period">
+              {learning.map((l) => (
+                <li key={`${l.app}/${l.environment}`}>
+                  {l.app} · {l.environment}: learning until {learningUntil(l.until)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </section>
       )}
     </div>

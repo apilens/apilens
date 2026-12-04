@@ -21,6 +21,8 @@ func (k Key) Name() string {
 		return "New Issue"
 	case IssueEscalation:
 		return "Issue escalation"
+	case ClientErrorBurst:
+		return "Client error burst"
 	}
 	return string(k)
 }

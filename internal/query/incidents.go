@@ -69,7 +69,7 @@ type ImpactSummary struct {
 type AlertSource struct {
 	Kind     string  `json:"kind" enum:"rule,health_check,uptime,detector" doc:"What raised the Alert: an alert rule, a health check, an app environment's uptime monitor, or a Detector."`
 	ID       *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"The rule or health check, or for an uptime monitor the app. Null once a rule is deleted, and for a Detector."`
-	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn" doc:"The Detector's key; null unless the source is a Detector."`
+	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn,client_error_burst,new_issue,issue_escalation" doc:"The Detector's key; null unless the source is a Detector."`
 	Name     string  `json:"name" doc:"The source's name when the Alert triggered."`
 }
 

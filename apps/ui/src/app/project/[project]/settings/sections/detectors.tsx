@@ -1,17 +1,17 @@
 import { DetectorsSettings } from "@/components/alerts/detectors";
 import { ComingSoonCard } from "@/components/coming-soon/coming-soon";
 import { getSession } from "@/lib/auth/server";
-import { type DetectorSetting, identity, isApiError } from "@/lib/identity";
+import { type DetectorList, identity, isApiError } from "@/lib/identity";
 import { released } from "@/lib/scope";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 import type { SectionContext } from "./types";
 
 /** `GET /projects/{slug}/detectors`, or null when the API could not answer or the section is not released. */
-export async function load({ project, context, next }: SectionContext): Promise<DetectorSetting[] | null> {
+export async function load({ project, context, next }: SectionContext): Promise<DetectorList | null> {
   if (!released(context, "detectors")) return null;
   const session = await getSession();
   try {
-    return (await session.call((o) => identity().listDetectors(project, o))).detectors ?? [];
+    return await session.call((o) => identity().listDetectors(project, o));
   } catch (err) {
     if (isSessionExpired(err)) redirectToRefresh(next);
     if (isApiError(err)) return null;
@@ -19,7 +19,7 @@ export async function load({ project, context, next }: SectionContext): Promise<
   }
 }
 
-export function render(detectors: DetectorSetting[] | null, { project, context }: SectionContext) {
+export function render(list: DetectorList | null, { project, context }: SectionContext) {
   if (!released(context, "detectors")) {
     return (
       <div className="page page--measure cs-soon cs-soon--section">
@@ -32,5 +32,5 @@ export function render(detectors: DetectorSetting[] | null, { project, context }
       </div>
     );
   }
-  return <DetectorsSettings project={project} detectors={detectors} />;
+  return <DetectorsSettings project={project} detectors={list && (list.detectors ?? [])} learning={list?.learning ?? []} />;
 }

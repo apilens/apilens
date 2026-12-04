@@ -1708,10 +1708,23 @@ export interface NotificationChannel {
 
 /** A built-in Detector and whether the project has it on. */
 export interface DetectorSetting {
-  key: "error_burn" | "new_issue" | "issue_escalation";
+  key: "error_burn" | "client_error_burst" | "new_issue" | "issue_escalation";
   name: string;
   description: string;
   enabled: boolean;
+}
+
+/** An app environment in its Learning period: Baseline Detectors wait until `until`. */
+export interface LearningApp {
+  app: string;
+  environment: string;
+  until: string;
+}
+
+/** `GET /projects/{slug}/detectors`. */
+export interface DetectorList {
+  detectors: DetectorSetting[] | null;
+  learning: LearningApp[] | null;
 }
 
 /** A channel config: email `{addresses}`, Slack and Teams `{webhook_url}`, webhook `{url, secret}`. */
@@ -3691,7 +3704,7 @@ export function createClient(config: ClientConfig) {
     deleteAlertRule: (projectSlug: string, id: string, o: Authed) =>
       request<void>("DELETE", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, o),
     listDetectors: (projectSlug: string, o: Authed) =>
-      request<{ detectors: DetectorSetting[] | null }>("GET", `/projects/${seg(projectSlug)}/detectors`, o),
+      request<DetectorList>("GET", `/projects/${seg(projectSlug)}/detectors`, o),
     updateDetector: (projectSlug: string, key: string, body: { enabled: boolean }, o: Authed) =>
       request<DetectorSetting>("PUT", `/projects/${seg(projectSlug)}/detectors/${seg(key)}`, { ...o, body }),
     listChannels: (projectSlug: string, o: Authed) =>
