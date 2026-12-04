@@ -11,7 +11,8 @@ func TestJudgeTrafficDrop(t *testing.T) {
 	}{
 		{"300 a minute dropping to 20", 1500, 100, true},
 		{"silence of a busy scope", 100, 0, true},
-		{"just above the minimum expected, silent", 12, 0, true},
+		{"just above the minimum silent scope", 20, 0, true},
+		{"silence of a scope expecting 12 is within noise", 12, 0, false},
 		{"2 requests an hour never fires", 5.0 / 60 * 2, 0, false},
 		{"below the minimum expected", 9, 0, false},
 		{"a dip to 42% is not a drop", 12, 5, false},

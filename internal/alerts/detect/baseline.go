@@ -28,9 +28,11 @@ const (
 	// ClientBurstWindow is the window Client error burst judges.
 	ClientBurstWindow = 5 * time.Minute
 
-	// BurstMinResponses and BurstSignificance hold at every Sensitivity.
+	// BurstMinResponses and BurstSignificance hold at every Sensitivity. The
+	// significance is judged every minute for every endpoint, so it is far
+	// stricter than one test would need (ticket 26).
 	BurstMinResponses = 10
-	BurstSignificance = 0.001
+	BurstSignificance = 1e-8
 )
 
 // BaselineMode is where an endpoint's Baseline comes from.
