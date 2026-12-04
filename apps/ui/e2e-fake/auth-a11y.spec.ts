@@ -67,7 +67,6 @@ test("Welcome: no serious axe violations in light and dark at 1440 and 390 px, f
       next: "/onboarding/welcome",
       no_orgs: true,
       invitations: [{ org_slug: "globex", org_name: "Globex", role: "admin", invited_by_name: "Olive Owner", projects: ["storefront"] }],
-      joinable: [{ slug: "initech", name: "Initech", member_count: 4, member_initials: ["PG", "BL"], projects: ["payments"] }],
     }),
   });
   const { code } = (await res.json()) as { code: string };
@@ -82,8 +81,8 @@ test("Welcome: no serious axe violations in light and dark at 1440 and 390 px, f
       await page.reload();
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      // Each pick changes what the form shows: an invitation, a domain match, then a new organization.
-      for (const pick of [page.getByTestId("welcome-org").first(), page.getByTestId("welcome-org").nth(1), page.getByTestId("welcome-create")]) {
+      // Each pick changes what the form shows: the invitation, then a new organization.
+      for (const pick of [page.getByTestId("welcome-org").first(), page.getByTestId("welcome-create")]) {
         await pick.click();
         expect(await serious(page), `welcome (${theme}, ${width} px)`).toEqual([]);
       }

@@ -303,13 +303,6 @@ type Querier interface {
 	// The grants of the invitations with their active projects, by project
 	// name; grants on deleted projects are left out.
 	ListInvitationProjectGrants(ctx context.Context, invitationIds []uuid.UUID) ([]ListInvitationProjectGrantsRow, error)
-	// Active organizations with domain join on for the (lower-case) email
-	// domain that the user is not already a member of.
-	ListJoinableOrganizations(ctx context.Context, arg ListJoinableOrganizationsParams) ([]ListJoinableOrganizationsRow, error)
-	// ListJoinableOrganizations with the number of active projects and
-	// (non-deleted) members of each, and the display names (name, or email when
-	// the name is blank) of up to three members, owners first then oldest.
-	ListJoinableOrganizationsWithCounts(ctx context.Context, arg ListJoinableOrganizationsWithCountsParams) ([]ListJoinableOrganizationsWithCountsRow, error)
 	// A project's AI price overrides (plan P9.1), as the settings page lists
 	// them and as every read that prices LLM calls applies them.
 	ListLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) ([]LlmPriceOverride, error)

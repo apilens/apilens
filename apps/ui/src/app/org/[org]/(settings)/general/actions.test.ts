@@ -87,28 +87,27 @@ describe("saveOrgName", () => {
 });
 
 describe("saveOrgDomains", () => {
-  it("sends normalized domains and the toggle", async () => {
-    updateOrg.mockResolvedValue({ ...org, allowed_domains: ["acme.com"], domain_join: true });
-    const res = await saveOrgDomains("acme", ["ACME.com", "acme.com"], true);
+  it("sends normalized domains", async () => {
+    updateOrg.mockResolvedValue({ ...org, allowed_domains: ["acme.com"] });
+    const res = await saveOrgDomains("acme", ["ACME.com", "acme.com"]);
     expect(res.ok).toBe(true);
-    expect(updateOrg).toHaveBeenCalledWith("acme", { allowed_domains: ["acme.com"], domain_join: true }, { accessToken: "a" });
+    expect(updateOrg).toHaveBeenCalledWith("acme", { allowed_domains: ["acme.com"] }, { accessToken: "a" });
   });
 
-  it("turns domain join off when no domain is left", async () => {
+  it("never sends domain_join: claiming a domain admits nobody", async () => {
     updateOrg.mockResolvedValue(org);
-    await saveOrgDomains("acme", [], true);
-    expect(updateOrg).toHaveBeenCalledWith("acme", { allowed_domains: [], domain_join: false }, { accessToken: "a" });
+    await saveOrgDomains("acme", ["acme.com"]);
+    expect(updateOrg.mock.calls[0][1]).not.toHaveProperty("domain_join");
   });
 
   it("rejects malformed input without calling the API", async () => {
-    expect(await saveOrgDomains("acme", ["not a domain"], false)).toMatchObject({ ok: false });
-    expect(await saveOrgDomains("acme", ["acme.com"], "yes" as never)).toMatchObject({ ok: false });
+    expect(await saveOrgDomains("acme", ["not a domain"])).toMatchObject({ ok: false });
     expect(updateOrg).not.toHaveBeenCalled();
   });
 
   it("reports domain_not_allowed from the server", async () => {
     updateOrg.mockRejectedValue(new ApiError({ status: 400, code: "domain_not_allowed" }));
-    expect(await saveOrgDomains("acme", ["gmail.com"], false)).toMatchObject({ ok: false, code: "domain_not_allowed" });
+    expect(await saveOrgDomains("acme", ["gmail.com"])).toMatchObject({ ok: false, code: "domain_not_allowed" });
   });
 });
 

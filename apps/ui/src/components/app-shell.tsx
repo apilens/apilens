@@ -130,7 +130,11 @@ export function AppShell({
             )}
             {exit ? <div className="shell-menu-exit" style={{ width: exit }} aria-hidden="true" onAnimationEnd={() => setExit(0)} /> : null}
             <div className="shell-scrim" onClick={() => setDrawer(false)} />
-            <main className="app-main">
+            {/* tabIndex: .app-main scrolls (shell.css:6), and a page whose content is all static
+                — Alert channels' "coming soon" card, Capture with no apps — leaves it with no
+                focusable child, so a keyboard had no way to scroll it (axe
+                scrollable-region-focusable). */}
+            <main className="app-main" tabIndex={0}>
               <CapabilitiesProvider capabilities={context.capabilities} project={account ? undefined : capsProject?.slug}>
                 {project ? <PausedBanner project={project.slug} /> : null}
                 {children}

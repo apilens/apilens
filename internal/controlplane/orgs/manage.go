@@ -58,7 +58,6 @@ type Summary struct {
 type Detail struct {
 	Org
 	AllowedDomains []string
-	DomainJoin     bool
 }
 
 // Update is a partial update of an organization; nil fields are left
@@ -67,7 +66,6 @@ type Update struct {
 	Name           *string
 	Slug           *string
 	AllowedDomains *[]string
-	DomainJoin     *bool
 }
 
 // hostnameRE is a lower-case DNS hostname with at least two labels: labels of
@@ -158,8 +156,8 @@ func (s *Service) Update(ctx context.Context, user uuid.UUID, slug string, u Upd
 		Org:    &o.ID,
 		Target: orgTarget(o.ID, o.Name),
 		Changes: &audit.Changes{
-			Previous: orgValues(cur.Name, cur.AllowedDomains, cur.DomainJoin),
-			Next:     orgValues(o.Name, o.AllowedDomains, o.DomainJoin),
+			Previous: orgValues(cur.Name, cur.AllowedDomains),
+			Next:     orgValues(o.Name, o.AllowedDomains),
 		},
 		Meta: map[string]any{"org_id": o.ID.String(), "slug": o.Slug, "fields": changed(u)},
 	}); err != nil {
@@ -170,7 +168,7 @@ func (s *Service) Update(ctx context.Context, user uuid.UUID, slug string, u Upd
 	}
 	return detail(db.LockMemberOrganizationRow{
 		ID: o.ID, Slug: o.Slug, Name: o.Name, CreatedAt: o.CreatedAt,
-		AllowedDomains: o.AllowedDomains, DomainJoin: o.DomainJoin, Role: cur.Role,
+		AllowedDomains: o.AllowedDomains, Role: cur.Role,
 	}), nil
 }
 
@@ -246,7 +244,9 @@ func (s *Service) validate(u Update) (db.UpdateOrganizationParams, error) {
 		}
 		p.AllowedDomains = domains
 	}
-	p.DomainJoin = u.DomainJoin
+	// Verified-domain join is removed: the column stays for now but is never set on again.
+	off := false
+	p.DomainJoin = &off
 	return p, nil
 }
 
@@ -259,9 +259,6 @@ func changed(u Update) []string {
 	if u.AllowedDomains != nil {
 		out = append(out, "allowed_domains")
 	}
-	if u.DomainJoin != nil {
-		out = append(out, "domain_join")
-	}
 	return out
 }
 
@@ -272,8 +269,8 @@ func orgTarget(id uuid.UUID, name string) audit.Target {
 
 // orgValues are the editable settings of an organization as audit changes
 // record them.
-func orgValues(name string, domains []string, domainJoin bool) map[string]any {
-	return map[string]any{"name": name, "allowed_domains": domains, "domain_join": domainJoin}
+func orgValues(name string, domains []string) map[string]any {
+	return map[string]any{"name": name, "allowed_domains": domains}
 }
 
 // lockMember row-locks the organization slug for user's membership in it.
@@ -296,6 +293,5 @@ func detail(r db.LockMemberOrganizationRow) Detail {
 	return Detail{
 		Org:            Org{ID: r.ID, Slug: r.Slug, Name: r.Name, Role: r.Role, CreatedAt: r.CreatedAt},
 		AllowedDomains: domains,
-		DomainJoin:     r.DomainJoin,
 	}
 }

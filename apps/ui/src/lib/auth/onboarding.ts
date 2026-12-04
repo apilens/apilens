@@ -4,7 +4,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { type JoinableOrg, type MyInvitation, identity } from "../identity";
+import { type MyInvitation, identity } from "../identity";
 import { ONBOARDING_SIGN_UP_PATH, onboardingDecision } from "../onboarding";
 import { isSessionExpired, redirectToRefresh } from "../server-session";
 import { getContext, getSession } from "./server";
@@ -34,16 +34,3 @@ export const getMyInvitations = cache(async (next: string): Promise<MyInvitation
   }
 });
 
-/**
- * `GET /users/me/joinable-orgs` (#283): the organizations the user may join by verified email
- * domain (#329). `next` is the page's own path, for the refresh round trip.
- */
-export const getJoinableOrgs = cache(async (next: string): Promise<JoinableOrg[]> => {
-  const session = await getSession();
-  try {
-    return (await session.call((o) => identity().listJoinableOrgs(o))) ?? [];
-  } catch (err) {
-    if (isSessionExpired(err)) redirectToRefresh(next);
-    throw err;
-  }
-});
