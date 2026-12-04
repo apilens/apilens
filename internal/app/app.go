@@ -397,6 +397,7 @@ func (a *App) initAlerts(context.Context) (modules.Service, error) {
 	}
 	notifier := alerts.NewNotifier(a.pool, a.jobs, alerts.NotifierOptions{
 		PublicUIURL: a.cfg.Identity.PublicUIURL, Sealer: sealer,
+		Poster: alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}),
 	}, a.logger, a.registry)
 	jobs.Register(a.workers, alerts.NewNotifyWorker(notifier))
 	jobs.Register(a.workers, alerts.NewDeliverWorker(notifier))
@@ -559,7 +560,7 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 			return nil, err
 		}
 	}
-	svc.WithAlerts(a.pool, sealer, query.NewTestSender(a.pool, a.jobs, nil, a.cfg.Identity.PublicUIURL)).WithIncidentNotifications(elsewhereJobs{a.jobs})
+	svc.WithAlerts(a.pool, sealer, query.NewTestSender(a.pool, a.jobs, alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}), a.cfg.Identity.PublicUIURL)).WithIncidentNotifications(elsewhereJobs{a.jobs})
 	svc.WithHealthCheckPrivateNetworks(a.cfg.Alerts.HealthChecksAllowPrivate)
 	svc.WithAudit(a.pool, audit.New(a.pool))
 	svc.WithIssues(a.pool)

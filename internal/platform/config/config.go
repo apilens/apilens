@@ -216,12 +216,15 @@ type ExportsConfig struct {
 }
 
 // AlertsConfig configures alerting. HealthChecksAllowPrivate lets active
-// HTTP health checks reach loopback, private and link-local addresses: off
-// by default, since the probes run from the APILens server (server-side
-// request forgery); a self-hosted install checking services on its own
-// network turns it on.
+// HTTP health checks reach loopback, private and link-local addresses, and
+// WebhooksAllowPrivate lets Slack, Teams and webhook notifications (and their
+// test sends) post to them. Both are off by default, since the requests run
+// from the APILens server (server-side request forgery); a self-hosted install
+// whose services or on-call router sit on its own network, or a local demo
+// with a receiver on localhost, turns them on. Channel URLs stay https-only.
 type AlertsConfig struct {
 	HealthChecksAllowPrivate bool `koanf:"health_checks_allow_private"`
+	WebhooksAllowPrivate     bool `koanf:"webhooks_allow_private"`
 }
 
 // JobsConfig configures the River background-job client. Roles that run
