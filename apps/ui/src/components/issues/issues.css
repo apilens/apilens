@@ -30,3 +30,6 @@
 .is-request { margin: 4px 0 8px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .is-request code, .is-stack { font: 400 12px/18px var(--font-mono); }
 .is-stack { margin: 0; padding: 12px; overflow-x: auto; border-radius: 6px; background: var(--surface-2); color: var(--ink); }
+.is-incidents { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.is-incidents li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); }
+.is-incidents__role { font: 500 12px/20px var(--font-sans); color: var(--ink-muted); }

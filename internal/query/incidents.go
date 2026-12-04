@@ -1,6 +1,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -105,7 +106,7 @@ type TimelineActor struct {
 type TimelineEntry struct {
 	ID      int64          `json:"id"`
 	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification)."`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification)."`
 	Actor   TimelineActor  `json:"actor"`
 	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
 }
@@ -123,16 +124,35 @@ type IncidentLink struct {
 	Reference string `json:"reference" example:"INC-42"`
 }
 
+// IncidentIssue is an Issue that explains an Incident.
+type IncidentIssue struct {
+	ID          string   `json:"id" format:"uuid" doc:"The Issue's id."`
+	AppID       string   `json:"app_id" format:"uuid"`
+	Fingerprint string   `json:"fingerprint" doc:"16 hex digits grouping the occurrences."`
+	Title       string   `json:"title"`
+	Source      string   `json:"source" enum:"exception,response" doc:"What raised the Issue."`
+	StatusCode  *uint16  `json:"status_code" required:"true" nullable:"true" doc:"The status of the responses, for a response Issue."`
+	Share       *float64 `json:"share" required:"true" nullable:"true" minimum:"0" maximum:"1" doc:"The share of the Incident's failures the Issue is behind when last looked at; null for a Cause a person chose."`
+}
+
+// IncidentCause is the Issue that explains an Incident.
+type IncidentCause struct {
+	IncidentIssue
+	Edited bool `json:"edited" doc:"True when a person chose the Cause: no refresh replaces it."`
+}
+
 // IncidentDetail is one Incident with its Alerts and Timeline.
 type IncidentDetail struct {
 	IncidentSummary
-	ReopenCount  int32             `json:"reopen_count" doc:"How many times the Incident reopened."`
-	RecurrenceOf *IncidentLink     `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
-	Recurrences  []IncidentLink    `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
-	Assignee     *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
-	Alerts       []IncidentAlert   `json:"alerts" doc:"Oldest first."`
-	Timeline     []TimelineEntry   `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
-	Links        []ExternalLink    `json:"links" doc:"URLs people linked to the Incident, oldest first."`
+	Cause         *IncidentCause    `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
+	RelatedIssues []IncidentIssue   `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
+	ReopenCount   int32             `json:"reopen_count" doc:"How many times the Incident reopened."`
+	RecurrenceOf  *IncidentLink     `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
+	Recurrences   []IncidentLink    `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
+	Assignee      *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
+	Alerts        []IncidentAlert   `json:"alerts" doc:"Oldest first."`
+	Timeline      []TimelineEntry   `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
+	Links         []ExternalLink    `json:"links" doc:"URLs people linked to the Incident, oldest first."`
 }
 
 type listIncidentsInput struct {
@@ -539,6 +559,9 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 		out.Body.Recurrences = append(out.Body.Recurrences, IncidentLink{ID: l.ID.String(), Ref: l.Ref, Reference: incidents.Reference(l.Ref)})
 	}
 	out.Body.Links = links
+	if out.Body.Cause, out.Body.RelatedIssues, err = incidentCauses(ctx, q, inc); err != nil {
+		return nil, err
+	}
 	if inc.AssigneeID != nil {
 		display, err := q.GetNotifyActor(ctx, *inc.AssigneeID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -577,6 +600,39 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 		})
 	}
 	return out, nil
+}
+
+// incidentCauses is an Incident's Cause and Related issues.
+func incidentCauses(ctx context.Context, q *db.Queries, inc db.Incident) (*IncidentCause, []IncidentIssue, error) {
+	var cause *IncidentCause
+	if inc.CauseFingerprint != nil {
+		c, err := q.GetIncidentCauseIssue(ctx, inc.ID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil, internalError("get incident cause", err)
+		}
+		if err == nil {
+			cause = &IncidentCause{IncidentIssue: incidentIssue(c.ID, c.AppID, c.Fingerprint, c.Title, c.Source, c.StatusCode, inc.CauseShare), Edited: inc.CauseEdited}
+		}
+	}
+	rows, err := q.ListIncidentRelatedIssues(ctx, inc.ID)
+	if err != nil {
+		return nil, nil, internalError("list incident related issues", err)
+	}
+	related := make([]IncidentIssue, 0, len(rows))
+	for _, r := range rows {
+		related = append(related, incidentIssue(r.ID, r.AppID, r.Fingerprint, r.Title, r.Source, r.StatusCode, &r.Share))
+	}
+	slices.SortStableFunc(related, func(a, b IncidentIssue) int { return cmp.Compare(*b.Share, *a.Share) })
+	return cause, related, nil
+}
+
+func incidentIssue(id, app uuid.UUID, fingerprint, title, source string, status *int32, share *float64) IncidentIssue {
+	var code *uint16
+	if status != nil {
+		c := uint16(*status)
+		code = &c
+	}
+	return IncidentIssue{ID: id.String(), AppID: app.String(), Fingerprint: fingerprint, Title: title, Source: source, StatusCode: code, Share: share}
 }
 
 // uuidPtr is the string form of an optional id.

@@ -34,3 +34,8 @@
 .inc-link { color: var(--accent-ink); text-decoration: none; }
 .inc-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 640px) { .inc-timeline li { grid-template-columns: 1fr; gap: 2px; } }
+.inc-cause { display: flex; flex-direction: column; gap: var(--space-2); }
+.inc-cause h2, .inc-cause h3 { margin: 0; }
+.inc-cause__card { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
+.inc-cause__related { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.inc-cause__related li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
