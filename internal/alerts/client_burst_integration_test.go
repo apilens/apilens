@@ -188,3 +188,36 @@ func TestClientBurstSameHourOfWeek(t *testing.T) {
 		}
 	})
 }
+
+// TestClientBurstIgnoresServerCaused4xx: a burst of 412 "Insufficient disk
+// space", a suggested server-caused Issue, raises no Client error burst
+// Alert, while a burst of 401 "invalid token" on another endpoint still does.
+func TestClientBurstIgnoresServerCaused4xx(t *testing.T) {
+	e := newDetectorEnv(t)
+	e.steady(-26*60, 0, "GET /uploads", 1)
+	e.steady(-26*60, 0, "GET /login", 1)
+	for m := 0; m < 6; m++ {
+		e.clientErrors(m, m+1, "GET /uploads", 53, 8, 412, `{"message":"Insufficient disk space"}`)
+		e.clientErrors(m, m+1, "GET /login", 53, 8, 401, `{"message":"invalid token"}`)
+	}
+	e.upkeepIssues(8)
+	for m := 1; m <= 6; m++ {
+		e.run(m)
+	}
+	rows, err := e.pool.Query(context.Background(), `SELECT scope_key FROM detector_state WHERE detector = 'client_error_burst'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var scopes []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			t.Fatal(err)
+		}
+		scopes = append(scopes, k)
+	}
+	if len(scopes) != 1 || !strings.Contains(scopes[0], "/login") {
+		t.Fatalf("Client error burst states = %v, want only GET /login", scopes)
+	}
+}

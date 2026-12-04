@@ -251,34 +251,79 @@ type burnScope struct {
 	path         string
 }
 
+type responseFingerprint struct {
+	project, app uuid.UUID
+	fingerprint  string
+}
+
+// serverCausedFingerprints are the 4xx response Fingerprints that count as
+// server failures (suggested or confirmed server-caused, never rejected).
+func (e *Evaluator) serverCausedFingerprints(ctx context.Context) (map[responseFingerprint]bool, []string, error) {
+	pgRows, err := e.pool.Query(ctx, `SELECT project_id, app_id, fingerprint FROM issues
+		WHERE source = 'response' AND status_code < 500 AND server_caused IN ('suggested', 'confirmed')`)
+	if err != nil {
+		return nil, nil, fmt.Errorf("alerts: server-caused fingerprints: %w", err)
+	}
+	defer pgRows.Close()
+	counting := map[responseFingerprint]bool{}
+	var fingerprints []string
+	for pgRows.Next() {
+		var f responseFingerprint
+		if err := pgRows.Scan(&f.project, &f.app, &f.fingerprint); err != nil {
+			return nil, nil, fmt.Errorf("alerts: server-caused fingerprints: %w", err)
+		}
+		counting[f] = true
+		fingerprints = append(fingerprints, f.fingerprint)
+	}
+	return counting, fingerprints, pgRows.Err()
+}
+
+// serverCausedClientErrors counts, per endpoint, the responses of the
+// server-caused 4xx Fingerprints in [from, to). Client error burst leaves
+// them out of its 4xx counts.
+func (e *Evaluator) serverCausedClientErrors(ctx context.Context, from, to time.Time) (map[detectorScope]uint64, error) {
+	counting, fingerprints, err := e.serverCausedFingerprints(ctx)
+	if err != nil || len(fingerprints) == 0 {
+		return nil, err
+	}
+	rows, err := e.ch.Query(ctx, `
+SELECT project_id, app_id, environment, method, path, fingerprint, sum(occurrences)
+FROM api_errors_1m
+WHERE source = 'response' AND status_code >= 400 AND status_code < 500 AND fingerprint IN ? AND bucket >= ? AND bucket < ?
+GROUP BY project_id, app_id, environment, method, path, fingerprint`, fingerprints, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("alerts: server-caused client errors query: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[detectorScope]uint64{}
+	for rows.Next() {
+		var (
+			s            detectorScope
+			method, path string
+			f            responseFingerprint
+			n            uint64
+		)
+		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &f.fingerprint, &n); err != nil {
+			return nil, fmt.Errorf("alerts: scan server-caused client errors: %w", err)
+		}
+		f.project, f.app = s.project, s.app
+		if !counting[f] {
+			continue
+		}
+		s.endpoint = method + " " + path
+		out[s] += n
+	}
+	return out, rows.Err()
+}
+
 // serverCausedFailures counts, per endpoint, the responses of the 4xx
 // Fingerprints that count as server failures (suggested or confirmed
 // server-caused, never rejected) in the 5-minute, 30-minute, 1-hour and
 // 6-hour windows ending at end. They add to the endpoint's 5xx failures.
 func (e *Evaluator) serverCausedFailures(ctx context.Context, end time.Time) (map[burnScope][4]uint64, error) {
-	pgRows, err := e.pool.Query(ctx, `SELECT project_id, app_id, fingerprint FROM issues
-		WHERE source = 'response' AND status_code < 500 AND server_caused IN ('suggested', 'confirmed')`)
+	counting, fingerprints, err := e.serverCausedFingerprints(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("alerts: server-caused fingerprints: %w", err)
-	}
-	type fp struct {
-		project, app uuid.UUID
-		fingerprint  string
-	}
-	counting := map[fp]bool{}
-	var fingerprints []string
-	for pgRows.Next() {
-		var f fp
-		if err := pgRows.Scan(&f.project, &f.app, &f.fingerprint); err != nil {
-			pgRows.Close()
-			return nil, fmt.Errorf("alerts: server-caused fingerprints: %w", err)
-		}
-		counting[f] = true
-		fingerprints = append(fingerprints, f.fingerprint)
-	}
-	pgRows.Close()
-	if err := pgRows.Err(); err != nil {
-		return nil, fmt.Errorf("alerts: server-caused fingerprints: %w", err)
+		return nil, err
 	}
 	if len(fingerprints) == 0 {
 		return nil, nil
@@ -298,7 +343,7 @@ GROUP BY project_id, app_id, environment, method, path, fingerprint`,
 	out := map[burnScope][4]uint64{}
 	for rows.Next() {
 		var s burnScope
-		var f fp
+		var f responseFingerprint
 		var n5, n30, n60, n360 uint64
 		if err := rows.Scan(&s.project, &s.app, &s.env, &s.method, &s.path, &f.fingerprint, &n5, &n30, &n60, &n360); err != nil {
 			return nil, fmt.Errorf("alerts: scan server-caused failures: %w", err)
