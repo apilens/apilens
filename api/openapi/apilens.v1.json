@@ -2555,6 +2555,7 @@
             "enum": [
               "error_burn",
               "client_error_burst",
+              "latency_regression",
               "new_issue",
               "issue_escalation"
             ],
@@ -6488,6 +6489,7 @@
             "enum": [
               "error_burn",
               "client_error_burst",
+              "latency_regression",
               "new_issue",
               "issue_escalation"
             ],
@@ -32010,6 +32012,7 @@
               "enum": [
                 "error_burn",
                 "client_error_burst",
+                "latency_regression",
                 "new_issue",
                 "issue_escalation"
               ],
