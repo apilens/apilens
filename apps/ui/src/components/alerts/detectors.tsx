@@ -449,7 +449,7 @@ function AppOverrides({ project, detector: d, manage, apps }: { project: string;
   if (!manage && overrides.length === 0) return null;
   const state = (v: boolean | null) => (v === null ? "follows the project" : v ? "on" : "off");
   return (
-    <div className="al-meta">
+    <div className="al-overrides">
       {overrides.length > 0 ? (
       <ul aria-label={`App overrides of ${d.name}`}>
         {overrides.map((o) => (
@@ -467,34 +467,41 @@ function AppOverrides({ project, detector: d, manage, apps }: { project: string;
       ) : null}
       {manage ? (
         <form
+          className="al-override-form"
           aria-label={`Override ${d.name} for an app`}
           onSubmit={(ev) => {
             ev.preventDefault();
             run(() => setDetectorAppOverride(project, d.key, app, enabled, level), "Override saved.");
           }}
         >
-          <select className="om-select" aria-label={`App to override for ${d.name}`} value={app} onChange={(e) => setApp(e.target.value)}>
-            <option value="">Choose an app</option>
-            {apps.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          <select className="om-select" aria-label={`${d.name} for the app`} value={enabled} onChange={(e) => setEnabled(e.target.value)}>
-            <option value="follow">Follow the project</option>
-            <option value="on">On</option>
-            <option value="off">Off</option>
-          </select>
-          {d.has_sensitivity ? (
-            <select className="om-select" aria-label={`Sensitivity of ${d.name} for the app`} value={level} onChange={(e) => setLevel(e.target.value)}>
-              <option value="follow">Follow the project</option>
-              {(Object.keys(SENSITIVITY_LABEL) as Sensitivity[]).map((s) => (
-                <option key={s} value={s}>
-                  {SENSITIVITY_LABEL[s]}
+          <Field label="Override for app">
+            <select className="om-select" aria-label={`App to override for ${d.name}`} value={app} onChange={(e) => setApp(e.target.value)}>
+              <option value="">Choose an app</option>
+              {apps.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
                 </option>
               ))}
             </select>
+          </Field>
+          <Field label="Detector">
+            <select className="om-select" aria-label={`${d.name} for the app`} value={enabled} onChange={(e) => setEnabled(e.target.value)}>
+              <option value="follow">Follow the project</option>
+              <option value="on">On</option>
+              <option value="off">Off</option>
+            </select>
+          </Field>
+          {d.has_sensitivity ? (
+            <Field label="Sensitivity">
+              <select className="om-select" aria-label={`Sensitivity of ${d.name} for the app`} value={level} onChange={(e) => setLevel(e.target.value)}>
+                <option value="follow">Follow the project</option>
+                {(Object.keys(SENSITIVITY_LABEL) as Sensitivity[]).map((s) => (
+                  <option key={s} value={s}>
+                    {SENSITIVITY_LABEL[s]}
+                  </option>
+                ))}
+              </select>
+            </Field>
           ) : null}
           <button type="submit" className="ah-btn ah-btn--secondary ah-btn--sm" disabled={pending || app === ""}>
             Save override
