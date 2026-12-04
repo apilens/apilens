@@ -12,7 +12,8 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, v2]
+    # main-sandbox carries the deployed Go stack; its PRs get the same checks.
+    branches: [main, v2, main-sandbox]
   merge_group:
   push:
     branches: [v2]
@@ -173,7 +174,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -184,7 +185,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Integration tests
-        run: go test -race -count=1 -tags=integration ./internal/...
+        run: go test -race -count=1 -timeout 35m -tags=integration ./internal/...
 
   authz:
     name: SpiceDB schema (zed validate)

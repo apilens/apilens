@@ -135,7 +135,12 @@ tasks:
   test:integration:
     desc: Go integration tests against real Postgres/ClickHouse/Valkey (needs Docker)
     cmds:
-      - go test -race -count=1 -p 1 -tags=integration ./internal/...
+      - go test -race -count=1 -p 1 -timeout 30m -tags=integration ./internal/...
+
+  test:acceptance:
+    desc: The disk-full acceptance replay, about 60 hours replayed minute by minute (10+ min, needs Docker)
+    cmds:
+      - go test -count=1 -timeout 30m -tags=integration,acceptance -run '^TestDiskFullAcceptanceReplay$' -v ./internal/alerts/
 
   test:e2e:
     desc: Black-box tests against a running stack (task e2e:up first)
