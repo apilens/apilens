@@ -7,18 +7,21 @@
 // API's (`project#manage_alerts`); the UI only hides what the user can't do.
 import { alertError } from "@/lib/alerts";
 import { isProjectSlug } from "@/lib/api-keys";
-import { type CreateMuteBody, type DetectorExclusion, type DetectorKey, type Sensitivity, identity, isApiError } from "@/lib/identity";
+import { type CreateMuteBody, type DetectorExclusion, identity, isApiError } from "@/lib/identity";
 import { withActionSession } from "@/lib/server-session";
 
 export type DetectorActionResult = { ok: true } | { ok: false; error: string; code?: string };
 
-const DETECTORS: string[] = ["error_burn", "client_error_burst", "latency_regression", "new_issue", "issue_escalation", "traffic_drop"];
-const SENSITIVITIES: string[] = ["low", "medium", "high"];
+const DETECTORS = ["error_burn", "client_error_burst", "latency_regression", "new_issue", "issue_escalation", "traffic_drop"] as const;
+const SENSITIVITIES = ["low", "medium", "high"] as const;
+// The types are derived from the lists the actions check input against, so the two cannot drift.
+export type DetectorKey = (typeof DETECTORS)[number];
+export type Sensitivity = (typeof SENSITIVITIES)[number];
 const KINDS: string[] = ["app", "endpoint", "status_code"];
 const bad: DetectorActionResult = { ok: false, error: alertError("not_found", "detector"), code: "not_found" };
 
-const isDetector = (v: unknown): v is DetectorKey => typeof v === "string" && DETECTORS.includes(v);
-const isSensitivity = (v: unknown): v is Sensitivity => typeof v === "string" && SENSITIVITIES.includes(v);
+const isDetector = (v: unknown): v is DetectorKey => typeof v === "string" && (DETECTORS as readonly string[]).includes(v);
+const isSensitivity = (v: unknown): v is Sensitivity => typeof v === "string" && (SENSITIVITIES as readonly string[]).includes(v);
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 type Session = Parameters<Parameters<typeof withActionSession>[0]>[0];

@@ -15,6 +15,7 @@
 // contracts and named after the spec's conventions (snake_case JSON). `identity.test.ts` checks
 // them against the spec wherever the spec already has the path, so drift fails the tests.
 import "server-only";
+import type { DetectorKey, Sensitivity } from "@/app/project/[project]/settings/detector-actions";
 import { env } from "./env";
 
 // ---------------------------------------------------------------------------------------------
@@ -1706,8 +1707,7 @@ export interface NotificationChannel {
   updated_at: string;
 }
 
-export type DetectorKey = "error_burn" | "client_error_burst" | "latency_regression" | "new_issue" | "issue_escalation" | "traffic_drop";
-export type Sensitivity = "low" | "medium" | "high";
+export type { DetectorKey, Sensitivity };
 
 /** An app's own setting of a Detector; null follows the project's. */
 export interface DetectorAppOverride {
