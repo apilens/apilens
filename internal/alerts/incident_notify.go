@@ -33,6 +33,13 @@ func NotifySeverityRaisedIn(jobs Enqueuer) func(ctx context.Context, tx pgx.Tx, 
 	}
 }
 
+// NotifyIncidentChange announces a transition a person made (resolved or
+// reopened by hand) in the transaction that made it, exactly as the
+// automatic transition would.
+func NotifyIncidentChange(ctx context.Context, jobs Enqueuer, tx pgx.Tx, c IncidentChange) error {
+	return notifyIncident(ctx, db.New(tx), jobs, tx, c)
+}
+
 // incidentMuted reports whether a Mute silences the transition. An Incident
 // that opens or reopens while a Mute covers one of its Alerts is labelled
 // muted, with a "Mute active" entry on its Timeline, and stays silent for the

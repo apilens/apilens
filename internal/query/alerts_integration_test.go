@@ -19,7 +19,10 @@ import (
 	v1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	schema "github.com/apilens/apilens/authz"
 	"github.com/apilens/apilens/internal/alerts"
@@ -36,6 +39,32 @@ import (
 	"github.com/apilens/apilens/internal/query"
 	"github.com/apilens/apilens/internal/testutil"
 )
+
+// fakeJobs records the jobs it is asked to enqueue.
+type fakeJobs struct {
+	mu   sync.Mutex
+	args []river.JobArgs
+}
+
+func (f *fakeJobs) InsertTx(_ context.Context, _ pgx.Tx, args river.JobArgs, _ *river.InsertOpts) (*rivertype.JobInsertResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.args = append(f.args, args)
+	return &rivertype.JobInsertResult{}, nil
+}
+
+// notifications are the Incident notifications enqueued for id, in order.
+func (f *fakeJobs) notifications(id uuid.UUID) []alerts.NotificationKind {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var kinds []alerts.NotificationKind
+	for _, a := range f.args {
+		if n, ok := a.(alerts.NotifyArgs); ok && n.EventID == id {
+			kinds = append(kinds, n.Notification)
+		}
+	}
+	return kinds
+}
 
 // fakeTester records the test notifications it is asked to send, fails
 // them with a DeliveryError while fail is set and with err when set.
@@ -128,6 +157,7 @@ func TestAlertsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester := &fakeTester{}
+	jobs := &fakeJobs{}
 
 	srv := server.New(config.ServerConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
 	api := srv.API()
@@ -142,7 +172,7 @@ func TestAlertsAPI(t *testing.T) {
 	guard := authz.NewGuard(client, authz.NewPGResolver(pool), authz.GuardOptions{}, logger)
 	api.UseMiddleware(query.AuthMiddleware(api, verifier, guard))
 	ingestHealth := &fakeIngestHealth{}
-	query.Register(api, query.NewService(nil, q).WithAlerts(pool, sealer, tester).WithIngestHealth(ingestHealth), guard)
+	query.Register(api, query.NewService(nil, q).WithAlerts(pool, sealer, tester).WithIncidentNotifications(jobs).WithIngestHealth(ingestHealth), guard)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -441,6 +471,6 @@ func TestAlertsAPI(t *testing.T) {
 	}
 	afterRuleDelete()
 	testIngestDegradedNotice(t, do, expect, ingestHealth, base, seed, member)
-	testIncidentRespondAPI(t, ctx, do, expect, pool, base, seed, member, viewer, outsider)
+	testIncidentRespondAPI(t, ctx, do, expect, pool, jobs, base, seed, member, viewer, outsider)
 	testHealthUptimeIncidentsAPI(t, ctx, do, expect, pool, base, seed, member)
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/apilens/apilens/internal/alerts"
@@ -558,7 +559,7 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 			return nil, err
 		}
 	}
-	svc.WithAlerts(a.pool, sealer, query.NewTestSender(a.pool, a.jobs, nil, a.cfg.Identity.PublicUIURL))
+	svc.WithAlerts(a.pool, sealer, query.NewTestSender(a.pool, a.jobs, nil, a.cfg.Identity.PublicUIURL)).WithIncidentNotifications(elsewhereJobs{a.jobs})
 	svc.WithHealthCheckPrivateNetworks(a.cfg.Alerts.HealthChecksAllowPrivate)
 	svc.WithAudit(a.pool, audit.New(a.pool))
 	svc.WithIssues(a.pool)
@@ -932,4 +933,13 @@ func closer(fn func()) modules.Service {
 		fn()
 		return nil
 	})
+}
+
+// elsewhereJobs enqueues kinds this role may not work: the query role
+// enqueues the notifications of Incidents resolved or reopened by hand, and
+// the role that runs the alerts module sends them.
+type elsewhereJobs struct{ *jobs.Client }
+
+func (e elsewhereJobs) InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error) {
+	return e.InsertTxElsewhere(ctx, tx, args, opts)
 }

@@ -5,11 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/apilens/apilens/internal/alerts"
 	"github.com/apilens/apilens/internal/authz"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/identity"
@@ -197,17 +199,31 @@ func (s *Service) acknowledgeIncident(ctx context.Context, in *incidentRefInput)
 }
 
 func (s *Service) resolveIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
-	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
-		_, err := incidents.Resolve(ctx, q, inc.ID, by)
-		return err
+	return s.respondToIncidentTx(ctx, in.Ref, func(tx pgx.Tx, q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		resolved, err := incidents.Resolve(ctx, q, inc.ID, by)
+		if err != nil {
+			return err
+		}
+		return s.notifyIncident(ctx, tx, alerts.IncidentChange{ID: inc.ID, Kind: alerts.NotifyResolved, At: *resolved.ResolvedAt})
 	})
 }
 
 func (s *Service) reopenIncident(ctx context.Context, in *incidentRefInput) (*incidentOutput, error) {
-	return s.respondToIncident(ctx, in.Ref, func(q *db.Queries, inc db.Incident, by incidents.Actor) error {
-		_, err := incidents.Reopen(ctx, q, inc.ID, by)
-		return err
+	return s.respondToIncidentTx(ctx, in.Ref, func(tx pgx.Tx, q *db.Queries, inc db.Incident, by incidents.Actor) error {
+		if _, err := incidents.Reopen(ctx, q, inc.ID, by); err != nil {
+			return err
+		}
+		return s.notifyIncident(ctx, tx, alerts.IncidentChange{ID: inc.ID, Kind: alerts.NotifyReopened, At: time.Now().UTC()})
 	})
+}
+
+// notifyIncident enqueues the notification of a transition made by hand, in
+// its transaction.
+func (s *Service) notifyIncident(ctx context.Context, tx pgx.Tx, c alerts.IncidentChange) error {
+	if s.alerts.jobs == nil {
+		return nil
+	}
+	return alerts.NotifyIncidentChange(ctx, s.alerts.jobs, tx, c)
 }
 
 func (s *Service) commentOnIncident(ctx context.Context, in *commentInput) (*incidentOutput, error) {

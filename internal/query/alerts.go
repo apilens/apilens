@@ -82,8 +82,9 @@ type ChannelTester interface {
 
 type alertDeps struct {
 	pool   AlertPool
-	sealer *idkeys.Sealer // nil: channel writes and tests answer 503
-	tester ChannelTester  // nil: channel tests answer 503
+	sealer *idkeys.Sealer  // nil: channel writes and tests answer 503
+	tester ChannelTester   // nil: channel tests answer 503
+	jobs   alerts.Enqueuer // nil: resolving or reopening by hand notifies nobody
 }
 
 // WithAlerts enables the alert operations; without it they answer 503.
@@ -92,6 +93,13 @@ type alertDeps struct {
 // test notifications; nil makes the test operation answer 503.
 func (s *Service) WithAlerts(pool AlertPool, sealer *idkeys.Sealer, tester ChannelTester) *Service {
 	s.alerts = &alertDeps{pool: pool, sealer: sealer, tester: tester}
+	return s
+}
+
+// WithIncidentNotifications makes resolving and reopening an Incident by hand
+// enqueue its notification through jobs. Call it after WithAlerts.
+func (s *Service) WithIncidentNotifications(jobs alerts.Enqueuer) *Service {
+	s.alerts.jobs = jobs
 	return s
 }
 

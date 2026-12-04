@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/apilens/apilens/internal/alerts"
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/incidents"
@@ -260,7 +261,7 @@ func testIncidentsAPI(t *testing.T, ctx context.Context,
 // rest alone.
 func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	do func(method, path string, user uuid.UUID, body, out any) int, expect func(want, got int, what string),
-	pool *pgxpool.Pool, base string, seed bootstrap.Result, member, viewer, outsider uuid.UUID) {
+	pool *pgxpool.Pool, jobs *fakeJobs, base string, seed bootstrap.Result, member, viewer, outsider uuid.UUID) {
 	t.Helper()
 	// The assignee picker reads the organization's memberships.
 	for user, role := range map[uuid.UUID]string{member: "member", viewer: "viewer"} {
@@ -274,11 +275,13 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	}
 	inc, err := incidents.Open(ctx, db.New(pool), incidents.Alert{
 		ID: alert, Source: incidents.Source{Kind: incidents.SourceRule, ID: uuid.New(), Name: "Cart errors"},
-		ProjectID: seed.ProjectID, AppID: seed.AppID, AppName: "Storefront", Environment: "production", StartedAt: time.Now().UTC(),
+		ProjectID: seed.ProjectID, AppID: seed.AppID, AppName: "Storefront", Environment: "live", StartedAt: time.Now().UTC(),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// "live" is not one of the project's environments, so it counts as
+	// production and its Incident notifies.
 	path := base + "/incidents/" + strconv.Itoa(int(inc.Ref))
 
 	type respondEntry struct {
@@ -391,6 +394,10 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	expect(http.StatusOK, do(http.MethodPost, path+"/reopen", member, nil, &got), "reopen")
 	if got.State != "open" || last(got).Kind != "reopened" {
 		t.Fatalf("after reopen: %+v", got)
+	}
+	// Resolving and reopening by hand notify like their automatic twins.
+	if sent := jobs.notifications(inc.ID); !slices.Equal(sent, []alerts.NotificationKind{alerts.NotifyResolved, alerts.NotifyReopened}) {
+		t.Fatalf("notifications = %v, want resolved then reopened", sent)
 	}
 
 	// The Timeline is append-only: no operation edits or deletes an entry.
