@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -44,6 +45,9 @@ type IncidentDetails struct {
 	Alerts []IncidentAlert
 	// Impact is the Incident's cached Impact summary; nil until computed.
 	Impact *incidents.ImpactSummary
+	// Breakdowns are what the Incident's failures are over-represented in;
+	// nil until computed.
+	Breakdowns *incidents.Breakdowns
 }
 
 // IncidentApp is an app an Incident covers.
@@ -81,6 +85,12 @@ func IncidentNotificationFromRow(kind NotificationKind, row db.GetIncidentNotifi
 		d.Impact = &incidents.ImpactSummary{
 			AffectedConsumers: int(*row.AffectedConsumers), AnonymousShare: *row.AnonymousShare,
 			EndpointCount: int(*row.EndpointCount), PeakFailingShare: *row.PeakFailingShare,
+		}
+	}
+	if row.Breakdowns != nil {
+		var b incidents.Breakdowns
+		if json.Unmarshal(row.Breakdowns, &b) == nil {
+			d.Breakdowns = &b
 		}
 	}
 	byID := map[uuid.UUID]string{}
@@ -162,6 +172,23 @@ func (n Notification) incidentImpactLine() string {
 	return n.Incident.Impact.Line()
 }
 
+// incidentBreakdownLine is the most over-represented value of the Incident's
+// failures, or empty when none stands out.
+func (n Notification) incidentBreakdownLine() string {
+	if n.Incident.Breakdowns == nil {
+		return ""
+	}
+	return n.Incident.Breakdowns.Top()
+}
+
+// incidentThrottled names the Consumers a 429 burst throttled.
+func (n Notification) incidentThrottled() []string {
+	if n.Incident.Breakdowns == nil {
+		return nil
+	}
+	return n.Incident.Breakdowns.Throttled()
+}
+
 func (n Notification) incidentTitle() string {
 	return n.incidentReference() + " " + n.incidentEvent() + ": " + n.Incident.Title
 }
@@ -192,6 +219,12 @@ func (n Notification) incidentFacts() []fact {
 	if line := n.incidentImpactLine(); line != "" {
 		f = append(f, fact{"Impact", line})
 	}
+	if line := n.incidentBreakdownLine(); line != "" {
+		f = append(f, fact{"Biggest change", line})
+	}
+	if names := n.incidentThrottled(); len(names) > 0 {
+		f = append(f, fact{"Throttled consumers", strings.Join(names, ", ")})
+	}
 	f = append(f, fact{"Duration", n.incidentDuration()}, fact{"Started", n.StartedAt.Format(time.RFC1123)})
 	if n.EndedAt != nil {
 		f = append(f, fact{"Resolved", n.EndedAt.Format(time.RFC1123)})
@@ -210,6 +243,8 @@ func (n Notification) incidentEmailData() map[string]any {
 		"apps":        n.incidentApps(),
 		"duration":    n.incidentDuration(),
 		"impact":      n.incidentImpactLine(),
+		"breakdown":   n.incidentBreakdownLine(),
+		"throttled":   strings.Join(n.incidentThrottled(), ", "),
 		"started_at":  n.StartedAt.Format(time.RFC3339),
 		"project":     n.ProjectSlug,
 		"ref":         strconv.Itoa(int(n.Incident.Ref)),
@@ -245,7 +280,10 @@ type webhookIncident struct {
 	UpdatedAt   time.Time    `json:"updated_at"`
 	// Impact is the cached Impact summary; null until it is computed.
 	Impact *webhookImpact `json:"impact"`
-	URL    string         `json:"url"`
+	// Breakdown is the most over-represented value of the failures and, for a
+	// 429 burst, the throttled Consumers; absent until computed.
+	Breakdown *webhookBreakdown `json:"breakdown,omitempty"`
+	URL       string            `json:"url"`
 }
 
 type webhookImpact struct {
@@ -253,6 +291,11 @@ type webhookImpact struct {
 	AnonymousShare    float64 `json:"anonymous_share"`
 	EndpointCount     int     `json:"endpoint_count"`
 	PeakFailingShare  float64 `json:"peak_failing_share"`
+}
+
+type webhookBreakdown struct {
+	Top       string   `json:"top,omitempty"`
+	Throttled []string `json:"throttled,omitempty"`
 }
 
 type webhookApp struct {
@@ -301,6 +344,9 @@ func (n Notification) incidentWebhookPayload() ([]byte, error) {
 			AffectedConsumers: s.AffectedConsumers, AnonymousShare: s.AnonymousShare,
 			EndpointCount: s.EndpointCount, PeakFailingShare: s.PeakFailingShare,
 		}
+	}
+	if top, throttled := n.incidentBreakdownLine(), n.incidentThrottled(); top != "" || len(throttled) > 0 {
+		ev.Incident.Breakdown = &webhookBreakdown{Top: top, Throttled: throttled}
 	}
 	for _, a := range inc.Apps {
 		ev.Incident.Apps = append(ev.Incident.Apps, webhookApp{ID: a.ID, Name: a.Name})
