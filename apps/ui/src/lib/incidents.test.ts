@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownServerCausedActions, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownServerCausedActions, curveShape, evidenceLinks, incidentDuration, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -91,5 +91,44 @@ describe("breakdowns", () => {
   it("offers nothing for a 5xx message or a value that is not a response message", () => {
     expect(breakdownServerCausedActions({ ...message, status_code: 500 })).toEqual([]);
     expect(breakdownServerCausedActions({ ...message, fingerprint: undefined, app_id: undefined })).toEqual([]);
+  });
+});
+
+describe("evidence", () => {
+  const started = Date.parse("2026-12-01T09:00:00Z");
+  const incident = { environment: "production", started_at: "2026-12-01T09:00:00Z", resolved_at: "2026-12-01T09:40:00Z", apps: [{ id: "app-1", name: "Storefront" }] };
+  const samples = [{ role: "worst" as const, request: { method: "POST", path: "/pay" } as never, trace: [] }];
+
+  it("links to Explore, Errors, the endpoint and the app over the incident's window", () => {
+    const links = evidenceLinks("shop", incident, { samples }, [{ id: "app-1", slug: "storefront" }], started + 3_600_000);
+    expect(links.map((l) => l.label)).toEqual(["See the requests in Explore", "Open in Errors", "Endpoint POST /pay", "Open the app"]);
+    const explore = new URL(links[0].href, "http://x");
+    expect(explore.pathname).toBe("/project/shop/explore");
+    expect(explore.searchParams.get("from")).toBe("2026-12-01T09:00:00Z");
+    expect(explore.searchParams.get("to")).toBe("2026-12-01T09:40:00Z");
+    expect(explore.searchParams.get("env")).toBe("production");
+    expect(links[2].href).toContain("path=%2Fpay");
+    expect(links[3].href).toBe("/project/shop/apps/storefront");
+  });
+
+  it("leaves out the endpoint without a worst sample and the app when it is not the project's", () => {
+    const links = evidenceLinks("shop", { ...incident, apps: [] }, { samples: [] }, [], started + 3_600_000);
+    expect(links.map((l) => l.label)).toEqual(["See the requests in Explore", "Open in Errors"]);
+  });
+
+  it("draws the curve and the Alert bands that overlap its window", () => {
+    const w = {
+      from: "2026-12-01T09:00:00Z",
+      to: "2026-12-01T09:10:00Z",
+      points: [
+        { t: "2026-12-01T09:00:00Z", requests: 10, failures: 0, p95_ms: 5 },
+        { t: "2026-12-01T09:05:00Z", requests: 20, failures: 10, p95_ms: 5 },
+      ],
+    };
+    const shape = curveShape(w, [{ alert_id: "a", name: "5xx", start: "2026-12-01T09:05:00Z", end: null }, { alert_id: "b", name: "old", start: "2026-12-01T07:00:00Z", end: "2026-12-01T07:10:00Z" }], 100, 40);
+    expect(shape.max).toBe(20);
+    expect(shape.requests).toBe("0.0,20.0 50.0,0.0");
+    expect(shape.failures).toBe("0.0,40.0 50.0,20.0");
+    expect(shape.bands).toEqual([{ x: 50, width: 50, alertId: "a", name: "5xx" }]);
   });
 });
