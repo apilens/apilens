@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -72,7 +73,7 @@ type ImpactSummary struct {
 type AlertSource struct {
 	Kind     string  `json:"kind" enum:"rule,health_check,uptime,detector" doc:"What raised the Alert: an alert rule, a health check, an app environment's uptime monitor, or a Detector."`
 	ID       *string `json:"id" required:"true" nullable:"true" format:"uuid" doc:"The rule or health check, or for an uptime monitor the app. Null once a rule is deleted, and for a Detector."`
-	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation" doc:"The Detector's key; null unless the source is a Detector."`
+	Detector *string `json:"detector" required:"true" nullable:"true" enum:"error_burn,client_error_burst,latency_regression,new_issue,issue_escalation,traffic_drop" doc:"The Detector's key; null unless the source is a Detector."`
 	Name     string  `json:"name" doc:"The source's name when the Alert triggered."`
 }
 
@@ -172,10 +173,24 @@ type incidentRefInput struct {
 	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
 }
 
+// IngestHealthReader tells whether APILens's own ingest is in trouble for a
+// project; *ingest.ValkeyStats satisfies it.
+type IngestHealthReader interface {
+	Degraded(ctx context.Context, projectID uuid.UUID, now time.Time) (bool, error)
+}
+
+// WithIngestHealth makes the Incidents list report whether ingest is
+// degraded for the project; without it the list never does.
+func (s *Service) WithIngestHealth(r IngestHealthReader) *Service {
+	s.ingestHealth = r
+	return s
+}
+
 type incidentsOutput struct {
 	Body struct {
-		Incidents  []IncidentSummary `json:"incidents" doc:"Unresolved first, then by Severity, then newest first."`
-		NextCursor string            `json:"next_cursor" doc:"Pass as cursor for the next page; empty on the last page."`
+		Incidents      []IncidentSummary `json:"incidents" doc:"Unresolved first, then by Severity, then newest first."`
+		NextCursor     string            `json:"next_cursor" doc:"Pass as cursor for the next page; empty on the last page."`
+		IngestDegraded bool              `json:"ingest_degraded" doc:"True while APILens's own ingest is rejecting records or lagging for the project (the last few minutes). Traffic drop and uptime Alerts are held back then, and the Incidents page shows an \"APILens ingest degraded\" notice."`
 	}
 }
 
@@ -309,6 +324,13 @@ func (s *Service) listIncidents(ctx context.Context, in *listIncidentsInput) (*i
 		return nil, internalError("list incidents", err)
 	}
 	out := &incidentsOutput{}
+	if s.ingestHealth != nil {
+		degraded, err := s.ingestHealth.Degraded(ctx, project, s.now())
+		if err != nil {
+			slog.WarnContext(ctx, "query: ingest health unavailable", "project_id", project, "error", err)
+		}
+		out.Body.IngestDegraded = err == nil && degraded
+	}
 	if len(rows) > limit {
 		rows = rows[:limit]
 		last := rows[len(rows)-1]

@@ -245,6 +245,10 @@ type UptimeChecker struct {
 	// jobs enqueues the alerts.notify job of each event change of an
 	// unmuted environment; nil sends no notifications.
 	jobs Enqueuer
+	// ingest holds back the checks of projects whose ingest is in trouble:
+	// their heartbeats may have been refused by APILens itself. Nil holds
+	// nothing back.
+	ingest IngestHealth
 }
 
 // NewUptimeChecker returns an UptimeChecker. reg may be nil.
@@ -271,6 +275,14 @@ func NewUptimeChecker(pool Pool, logger *slog.Logger, reg prometheus.Registerer)
 // in an environment that is not muted.
 func (c *UptimeChecker) WithNotifications(jobs Enqueuer) *UptimeChecker {
 	c.jobs = jobs
+	return c
+}
+
+// WithIngestHealth makes the checker skip the environments of projects whose
+// ingest is in trouble, so an APILens outage never reads as an app going
+// down. Without it nothing is held back.
+func (c *UptimeChecker) WithIngestHealth(h IngestHealth) *UptimeChecker {
+	c.ingest = h
 	return c
 }
 
@@ -310,9 +322,13 @@ func (c *UptimeChecker) RunOnce(ctx context.Context, now time.Time) (int, error)
 		return 0, fmt.Errorf("alerts: list uptime targets: %w", err)
 	}
 	checked := 0
+	held := newDegradedProjects(ctx, c.ingest, now, func(msg string, args ...any) { c.logger.WarnContext(ctx, msg, args...) })
 	for _, r := range rows {
 		if err := ctx.Err(); err != nil {
 			return checked, err
+		}
+		if held.has(r.ProjectID) {
+			continue
 		}
 		target := UptimeTarget{ProjectID: r.ProjectID, AppID: r.AppID, Environment: r.Environment, LastSeenAt: r.LastSeenAt}
 		t, err := c.Check(ctx, target, now)

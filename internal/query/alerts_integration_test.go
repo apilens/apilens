@@ -141,7 +141,8 @@ func TestAlertsAPI(t *testing.T) {
 	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
 	guard := authz.NewGuard(client, authz.NewPGResolver(pool), authz.GuardOptions{}, logger)
 	api.UseMiddleware(query.AuthMiddleware(api, verifier, guard))
-	query.Register(api, query.NewService(nil, q).WithAlerts(pool, sealer, tester), guard)
+	ingestHealth := &fakeIngestHealth{}
+	query.Register(api, query.NewService(nil, q).WithAlerts(pool, sealer, tester).WithIngestHealth(ingestHealth), guard)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -439,6 +440,7 @@ func TestAlertsAPI(t *testing.T) {
 		t.Fatalf("events after rule delete = %+v", page.Events)
 	}
 	afterRuleDelete()
+	testIngestDegradedNotice(t, do, expect, ingestHealth, base, seed, member)
 	testIncidentRespondAPI(t, ctx, do, expect, pool, base, seed, member, viewer, outsider)
 	testHealthUptimeIncidentsAPI(t, ctx, do, expect, pool, base, seed, member)
 }

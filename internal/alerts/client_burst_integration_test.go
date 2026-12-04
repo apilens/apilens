@@ -131,8 +131,9 @@ func TestClientBurstAgainstTrailingBaseline(t *testing.T) {
 		e.steady(-26*60, -10, "GET /orders", 1)
 		e.requestsAt(e.minute(1), "GET /orders", 8, 8, 0)
 		e.run(6) // the 5 minutes it judges hold only those 8 responses
-		if n := e.alertCount(); n != 0 {
-			t.Fatalf("%d alerts for 8 responses", n)
+		// The endpoint did go quiet, which Traffic drop may report; only Client error burst is judged here.
+		if n := e.detectorAlerts("client_error_burst"); n != 0 {
+			t.Fatalf("%d Client error burst alerts for 8 responses", n)
 		}
 	})
 }

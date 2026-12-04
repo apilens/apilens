@@ -2586,7 +2586,8 @@
               "client_error_burst",
               "latency_regression",
               "new_issue",
-              "issue_escalation"
+              "issue_escalation",
+              "traffic_drop"
             ],
             "type": [
               "string",
@@ -6730,7 +6731,8 @@
               "client_error_burst",
               "latency_regression",
               "new_issue",
-              "issue_escalation"
+              "issue_escalation",
+              "traffic_drop"
             ],
             "type": "string"
           },
@@ -10626,6 +10628,10 @@
               "null"
             ]
           },
+          "ingest_degraded": {
+            "description": "True while APILens's own ingest is rejecting records or lagging for the project (the last few minutes). Traffic drop and uptime Alerts are held back then, and the Incidents page shows an \"APILens ingest degraded\" notice.",
+            "type": "boolean"
+          },
           "next_cursor": {
             "description": "Pass as cursor for the next page; empty on the last page.",
             "type": "string"
@@ -10633,7 +10639,8 @@
         },
         "required": [
           "incidents",
-          "next_cursor"
+          "next_cursor",
+          "ingest_degraded"
         ],
         "type": "object"
       },
@@ -32871,7 +32878,8 @@
                 "client_error_burst",
                 "latency_regression",
                 "new_issue",
-                "issue_escalation"
+                "issue_escalation",
+                "traffic_drop"
               ],
               "type": "string"
             }

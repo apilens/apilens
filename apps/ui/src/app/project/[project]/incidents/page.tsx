@@ -30,7 +30,7 @@ export default async function IncidentsPage({ params }: { params: Promise<{ proj
   if (list === 404) notFound();
   return (
     <AppShell context={context} project={project} view="incidents" menu={<IncidentsMenu project={project} />}>
-      <IncidentsView project={project} incidents={list === null ? null : (list.incidents ?? [])} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
+      <IncidentsView project={project} incidents={list === null ? null : (list.incidents ?? [])} ingestDegraded={list?.ingest_degraded ?? false} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
     </AppShell>
   );
 }
