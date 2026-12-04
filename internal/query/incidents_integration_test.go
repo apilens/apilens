@@ -364,7 +364,7 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/title", member, map[string]any{"title": ""}, nil), "empty title")
 
 	// An Editor sets the Severity; the Timeline names them, and the list puts
-	// a lower Severity after an older one.
+	// an open Incident ahead of a resolved one whatever its Severity.
 	expect(http.StatusOK, do(http.MethodPut, path+"/severity", member, map[string]any{"severity": "low"}, &got), "set the severity")
 	if e := last(got); e.Kind != "severity_changed" || e.Actor.Kind != "user" || e.Actor.Label != "member@example.com" || e.Payload["from"] != "medium" || e.Payload["to"] != "low" {
 		t.Fatalf("severity entry = %+v", e)
@@ -372,8 +372,8 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	expect(http.StatusUnprocessableEntity, do(http.MethodPut, path+"/severity", member, map[string]any{"severity": "urgent"}, nil), "unknown severity")
 	var open apiIncidents
 	expect(http.StatusOK, do(http.MethodGet, base+"/incidents", member, nil, &open), "list incidents by severity")
-	if refs := open.refs(); slices.Index(refs, 4) < 0 || slices.Index(refs, 4) > slices.Index(refs, int(inc.Ref)) {
-		t.Fatalf("incidents by severity = %v, want INC-4 before the newer, low INC-%d", refs, inc.Ref)
+	if refs := open.refs(); slices.Index(refs, 4) < 0 || slices.Index(refs, int(inc.Ref)) > slices.Index(refs, 4) {
+		t.Fatalf("incidents by state = %v, want the open, low INC-%d before the resolved INC-4", refs, inc.Ref)
 	}
 	expect(http.StatusOK, do(http.MethodPut, path+"/severity", member, map[string]any{"severity": "medium"}, &got), "restore the severity")
 
@@ -431,7 +431,7 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 			issueRef
 			Edited bool `json:"edited"`
 		} `json:"cause"`
-		RelatedIssues []issueRef `json:"related_issues"`
+		RelatedIssues []issueRef     `json:"related_issues"`
 		Timeline      []respondEntry `json:"timeline"`
 	}
 	var withCause causeIncident
