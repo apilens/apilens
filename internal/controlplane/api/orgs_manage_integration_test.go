@@ -103,7 +103,7 @@ func TestGetOrg(t *testing.T) {
 		t.Fatalf("status = %d: %s", resp.Code, resp.Body)
 	}
 	d := decode[OrgDetail](t, resp)
-	if d.ID != created.ID || d.Slug != "acme" || d.Name != "Acme" || d.Role != "member" || d.DomainJoin || d.AllowedDomains == nil || len(d.AllowedDomains) != 0 {
+	if d.ID != created.ID || d.Slug != "acme" || d.Name != "Acme" || d.Role != "member" || d.AllowedDomains == nil || len(d.AllowedDomains) != 0 {
 		t.Fatalf("detail = %+v", d)
 	}
 
@@ -129,22 +129,22 @@ func TestUpdateOrg(t *testing.T) {
 		return f.api.Patch(OrgsPath+"/acme", as(u), body)
 	}
 
-	resp := patch(admin, map[string]any{"name": "  Acme Corp ", "allowed_domains": []string{"acme.com", "acme.io", "acme.com"}, "domain_join": true})
+	resp := patch(admin, map[string]any{"name": "  Acme Corp ", "allowed_domains": []string{"acme.com", "acme.io", "acme.com"}})
 	if resp.Code != http.StatusOK {
 		t.Fatalf("admin patch: %d %s", resp.Code, resp.Body)
 	}
 	d := decode[OrgDetail](t, resp)
-	if d.Name != "Acme Corp" || !slices.Equal(d.AllowedDomains, []string{"acme.com", "acme.io"}) || !d.DomainJoin || d.Role != "admin" || d.Slug != "acme" {
+	if d.Name != "Acme Corp" || !slices.Equal(d.AllowedDomains, []string{"acme.com", "acme.io"}) || d.Role != "admin" || d.Slug != "acme" {
 		t.Fatalf("patched = %+v", d)
 	}
 
 	// Omitted fields are unchanged; the current slug is accepted.
-	resp = patch(owner, map[string]any{"slug": "acme", "domain_join": false})
-	if d := decode[OrgDetail](t, resp); resp.Code != http.StatusOK || d.Name != "Acme Corp" || len(d.AllowedDomains) != 2 || d.DomainJoin || d.Role != "owner" {
+	resp = patch(owner, map[string]any{"slug": "acme"})
+	if d := decode[OrgDetail](t, resp); resp.Code != http.StatusOK || d.Name != "Acme Corp" || len(d.AllowedDomains) != 2 || d.Role != "owner" {
 		t.Fatalf("owner patch: %d %s", resp.Code, resp.Body)
 	}
 	got := decode[OrgDetail](t, f.api.Get(OrgsPath+"/acme", as(member)))
-	if got.Name != "Acme Corp" || len(got.AllowedDomains) != 2 || got.DomainJoin {
+	if got.Name != "Acme Corp" || len(got.AllowedDomains) != 2 {
 		t.Fatalf("persisted = %+v", got)
 	}
 

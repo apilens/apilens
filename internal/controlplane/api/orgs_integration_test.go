@@ -117,6 +117,17 @@ func (f *orgsFixture) user(t *testing.T, email string) uuid.UUID {
 	return u.ID
 }
 
+// namedUser creates a user with a verified email and name.
+func (f *orgsFixture) namedUser(t *testing.T, email, name string) uuid.UUID {
+	t.Helper()
+	now := time.Now()
+	u, err := identitydb.New(f.pool).CreateUser(f.ctx, identitydb.CreateUserParams{ID: uuid.New(), Email: email, EmailVerifiedAt: &now, Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.ID
+}
+
 func as(user uuid.UUID) string { return testUserHeader + ": " + user.String() }
 
 // testSignedInHeader is how long ago the test user's session signed in (a
