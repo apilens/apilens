@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"github.com/apilens/apilens/internal/alerts/detect"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 )
 
@@ -184,14 +185,16 @@ func (r *Refresher) severityInput(ctx context.Context, q *db.Queries, id uuid.UU
 	in := SeverityInput{
 		Production: production, FailingShare: s.PeakFailingShare, Consumers: s.AffectedConsumers, AnonymousShare: s.AnonymousShare,
 	}
-	onlyRules := len(alerts) > 0
+	allLatency, anyRule := len(alerts) > 0, false
 	for _, a := range alerts {
 		kind, _ := SourceOf(a.Kind, a.RuleID, a.HealthCheckID, a.MonitorAppID)
-		onlyRules = onlyRules && kind == SourceRule
+		anyRule = anyRule || kind == SourceRule
+		latencyDetector := kind == SourceDetector && a.Detector != nil && *a.Detector == string(detect.LatencyRegression)
+		allLatency = allLatency && (kind == SourceRule || latencyDetector)
 		in.AppDown = in.AppDown || (kind == SourceUptime && a.State == "triggered")
 	}
 	f := FailureOf(rules)
-	in.LatencyOnly = onlyRules && len(rules) > 0 && f.StatusFrom == 0 && f.SlowerThanMs > 0
+	in.LatencyOnly = allLatency && (!anyRule || (f.StatusFrom == 0 && f.SlowerThanMs > 0))
 	return in, nil
 }
 

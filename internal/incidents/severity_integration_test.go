@@ -223,6 +223,20 @@ func TestSeverityLatencyOnlyIsLow(t *testing.T) {
 	}
 }
 
+// TestSeverityLatencyDetectorIsLow: an Incident of the Latency regression
+// Detector is Low like one of a latency rule, since nothing fails.
+func TestSeverityLatencyDetectorIsLow(t *testing.T) {
+	r := newSeverityRun(t, "production", "", 0)
+	if _, err := r.f.pool.Exec(r.f.ctx, `UPDATE alert_events SET kind = 'detector', detector = 'latency_regression', project_id = $2, app_id = $3, environment = 'production' WHERE incident_id = $1`,
+		r.inc.ID, r.f.seed.ProjectID, r.f.seed.AppID); err != nil {
+		t.Fatal(err)
+	}
+	r.f.insert(t, r.f.request(r.f.started.Add(time.Minute), "GET", "/slow", 200, 900, "c1"))
+	if got := r.evaluate(t, 0); got != "low" {
+		t.Fatalf("latency regression Detector Incident: %s, want low", got)
+	}
+}
+
 // TestSeverityByAPerson: after a person sets Severity it no longer changes on
 // its own, the Timeline names the person, and a person may set High in
 // staging.
