@@ -4,7 +4,7 @@ import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
 import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentImpact, IncidentState, IncidentSummary } from "@/lib/identity";
-import { STATE_LABEL, actorText, alertSourceHref, alertSourceLabel, anonymousNudge, incidentDuration, timelineText } from "@/lib/incidents";
+import { STATE_LABEL, actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, incidentDuration, timelineText } from "@/lib/incidents";
 import { formatLatency } from "@/lib/traffic";
 import { formatExact } from "@/lib/passkey-settings";
 import { PageHeader } from "../page-header";
@@ -313,11 +313,14 @@ export function IncidentView({
                       {a.source.name}
                     </Link>
                   ) : (
-                    <span title="This rule was deleted">{a.source.name}</span>
+                    <span title={a.source.kind === "rule" ? "This rule was deleted" : undefined}>{a.source.name}</span>
                   )}
                   <span className="inc-actor"> {alertSourceLabel(a.source.kind)}</span>
                 </td>
-                <td data-label="State">{a.state === "triggered" ? "Triggered" : "Resolved"}</td>
+                <td data-label="State">
+                  {a.state === "triggered" ? "Triggered" : "Resolved"}
+                  {alertObserved(a) && <span className="inc-actor"> {alertObserved(a)}</span>}
+                </td>
                 <td data-label="Started" title={formatExact(a.started_at, tz)}>
                   {formatAgo(a.started_at, now)}
                 </td>

@@ -1708,7 +1708,7 @@ export interface NotificationChannel {
 
 /** A built-in Detector and whether the project has it on. */
 export interface DetectorSetting {
-  key: "error_burn" | "client_error_burst" | "new_issue" | "issue_escalation";
+  key: "error_burn" | "client_error_burst" | "latency_regression" | "new_issue" | "issue_escalation";
   name: string;
   description: string;
   enabled: boolean;
@@ -1848,10 +1848,12 @@ export interface IncidentList {
 export interface IncidentAlert {
   id: string;
   /** The rule or health check, or for an uptime monitor the app; null once a rule is deleted. */
-  source: { kind: "rule" | "health_check" | "uptime"; id: string | null; name: string };
-  scope: { app_id: string | null; environment: string };
+  source: { kind: "rule" | "health_check" | "uptime" | "detector"; id: string | null; detector?: string | null; name: string };
+  scope: { app_id: string | null; environment: string; endpoint?: string | null };
   state: "triggered" | "resolved";
   value: number;
+  /** What a Detector judged the value against; null for a rule. */
+  baseline?: number | null;
   started_at: string;
   ended_at: string | null;
 }
