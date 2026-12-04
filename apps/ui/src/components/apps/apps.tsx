@@ -7,6 +7,7 @@ import {
   REPORTING_HINT,
   REPORTING_LABEL,
   appHref,
+  appIncidentsHref,
   appsHref,
   attentionText,
   formatLastSeen,
@@ -36,7 +37,7 @@ import { PageHeader } from "../page-header";
 import { PageToolbar } from "../page-toolbar";
 import { Pagination } from "../pagination/pagination";
 import { Sparkline } from "../traffic/charts";
-import { AppHealthLine } from "./app-health";
+import { AppHealthLine, HealthIncidentsLink } from "./app-health";
 import { AppActionsMenu, AppManager, AppsReadOnly, ArchivedApps, NewAppsNotice } from "./app-manage";
 import { AppsSearch } from "./apps-search";
 import "../traffic/traffic.css";
@@ -252,7 +253,7 @@ function AppsTable({ project, query: q, rows, managed, per, now }: { project: st
   );
 }
 
-function AppTableRow({ project, row: { app, health, reporting }, managed, query: q, now }: { project: string; row: AppRow; managed: ManagedApp | null; query: AppsQuery; now: number }) {
+function AppTableRow({ project, row: { app, health, reporting, incidentSet }, managed, query: q, now }: { project: string; row: AppRow; managed: ManagedApp | null; query: AppsQuery; now: number }) {
   const prev = app.previous;
   const points = app.points ?? [];
   const envs = app.reporting?.environments ?? [];
@@ -276,6 +277,7 @@ function AppTableRow({ project, row: { app, health, reporting }, managed, query:
             <span className="ap-dot" aria-hidden="true" />
             {HEALTH_LABEL[health]}
           </span>
+          {incidentSet ? <HealthIncidentsLink href={appIncidentsHref(project, app.app_id)} /> : null}
         </span>
       </td>
       <td className="ap-row__status" data-label="SDK status">
@@ -356,7 +358,7 @@ function AppTableRow({ project, row: { app, health, reporting }, managed, query:
   );
 }
 
-function AppCard({ project, row: { app, health, reporting }, managed, query: q, now, tz }: { project: string; row: AppRow; managed: ManagedApp | null; query: AppsQuery; now: number; tz: string }) {
+function AppCard({ project, row: { app, health, reporting, incidentSet }, managed, query: q, now, tz }: { project: string; row: AppRow; managed: ManagedApp | null; query: AppsQuery; now: number; tz: string }) {
   const sdks = app.reporting?.sdks ?? [];
   const series = app.points ?? [];
   return (
@@ -408,6 +410,7 @@ function AppCard({ project, row: { app, health, reporting }, managed, query: q, 
         <Sparkline values={series.map((p) => p.requests)} hover={{ label: "Requests", range: q.range, points: series.map((p) => ({ ts: p.ts, text: formatCount(p.requests) })) }} />
       ) : null}
       <AppHealthLine health={health} summary={app} range={RANGE_LABEL[q.range]} />
+      {incidentSet ? <HealthIncidentsLink href={appIncidentsHref(project, app.app_id)} /> : null}
 
       <div className="ap-card__foot">
         {sdks.length === 0 ? <p className="ap-muted">No SDK reported yet</p> : null}

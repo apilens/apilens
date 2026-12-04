@@ -40,3 +40,12 @@ export function AppHealthLine({ health, summary, range }: { health: AppHealth; s
     </>
   );
 }
+
+/** The link from a health an open Incident set to the app's open Incidents. */
+export function HealthIncidentsLink({ href }: { href: string }) {
+  return (
+    <a className="ap-health-incidents" href={href}>
+      Open Incidents
+    </a>
+  );
+}

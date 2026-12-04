@@ -1350,6 +1350,48 @@ func (q *Queries) ListServerCausedResponseFingerprints(ctx context.Context, arg 
 	return items, nil
 }
 
+const listWorstOpenIncidentSeverityByApp = `-- name: ListWorstOpenIncidentSeverityByApp :many
+SELECT a::uuid AS app_id,
+       (ARRAY['critical', 'high', 'medium', 'low'])[min(array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity))]::text AS severity
+FROM incidents i, unnest(i.app_ids) AS a
+WHERE i.project_id = $1
+  AND i.state <> 'resolved'
+  AND ($2::text IS NULL OR i.environment = $2::text)
+GROUP BY a
+`
+
+type ListWorstOpenIncidentSeverityByAppParams struct {
+	ProjectID   uuid.UUID
+	Environment *string
+}
+
+type ListWorstOpenIncidentSeverityByAppRow struct {
+	AppID    uuid.UUID
+	Severity string
+}
+
+// The worst Severity of each app's unresolved (open or acknowledged) Incidents,
+// in one environment or in all of them when it is NULL.
+func (q *Queries) ListWorstOpenIncidentSeverityByApp(ctx context.Context, arg ListWorstOpenIncidentSeverityByAppParams) ([]ListWorstOpenIncidentSeverityByAppRow, error) {
+	rows, err := q.db.Query(ctx, listWorstOpenIncidentSeverityByApp, arg.ProjectID, arg.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorstOpenIncidentSeverityByAppRow{}
+	for rows.Next() {
+		var i ListWorstOpenIncidentSeverityByAppRow
+		if err := rows.Scan(&i.AppID, &i.Severity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockIncidentCause = `-- name: LockIncidentCause :one
 SELECT project_id, app_ids, cause_fingerprint, cause_edited, endpoint_count
 FROM incidents
