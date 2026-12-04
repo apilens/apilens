@@ -65,7 +65,7 @@ func TestAppTraffic(t *testing.T) {
 	srv := server.New(config.ServerConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
 	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
 	srv.API().UseMiddleware(query.AuthMiddleware(srv.API(), verifier, nil))
-	query.Register(srv.API(), query.NewService(conn, q), nil)
+	query.Register(srv.API(), query.NewService(conn, q).WithAlerts(pool, nil, nil), nil)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -95,6 +95,26 @@ func TestAppTraffic(t *testing.T) {
 	billingApp := mine
 	billingApp.AppID = billing.ID
 	seed.Heartbeat(t, ctx, q, billingApp, seed.Instance{InstanceID: "b-1", SDKName: "apilenss", SDKVersion: "0.0.1", SeenAt: now.Add(-3 * time.Hour)})
+
+	ref := 0
+	incident := func(app uuid.UUID, environment, state, severity string) {
+		t.Helper()
+		ref++
+		resolvedAt := any(nil)
+		if state == "resolved" {
+			resolvedAt = now
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, state, severity, cause_key, started_at, resolved_at, last_alert_at)
+			VALUES ($1, $2, $3, $4, ARRAY[$5]::uuid[], 'Incident', $6, $7, $8, $9, $10, $9)`,
+			uuid.New(), mine.ProjectID, ref, environment, app, state, severity, uuid.NewString(), now, resolvedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	incident(mine.AppID, "production", "open", "low")
+	incident(mine.AppID, "production", "acknowledged", "high")
+	incident(mine.AppID, "staging", "open", "critical")
+	incident(billing.ID, "production", "resolved", "critical")
+	incident(idle.ID, "staging", "open", "medium")
 
 	var out struct {
 		Range         string             `json:"range"`
@@ -149,6 +169,48 @@ func TestAppTraffic(t *testing.T) {
 	if bl.Requests != 2 || bl.ClientErrors != 1 || bl.Previous != nil || bl.Reporting == nil || bl.Reporting.Status != query.StatusSilent {
 		t.Fatalf("billing = %+v", bl)
 	}
+	// The worst open Incident's Severity per app: resolved ones and other environments do not count.
+	severity := func(env string) map[string]string {
+		t.Helper()
+		var got struct {
+			Apps []struct {
+				AppID    string  `json:"app_id"`
+				Severity *string `json:"open_incident_severity"`
+			} `json:"apps"`
+		}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/traffic/apps?range=1h&env="+env, nil)
+		req.Header.Set("Authorization", "Bearer "+mine.ReadKey)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]string{}
+		for _, a := range got.Apps {
+			m[a.AppID] = "none"
+			if a.Severity != nil {
+				m[a.AppID] = *a.Severity
+			}
+		}
+		return m
+	}
+	for _, c := range []struct {
+		env                       string
+		storefront, billing, idle string
+	}{
+		{"", "critical", "none", "medium"},
+		{"production", "high", "none", "none"},
+		{"staging", "critical", "none", "medium"},
+	} {
+		got := severity(c.env)
+		if got[mine.AppID.String()] != c.storefront || got[billing.ID.String()] != c.billing || got[idle.ID.String()] != c.idle {
+			t.Fatalf("env %q severities = %v, want storefront %s billing %s idle %s", c.env, got, c.storefront, c.billing, c.idle)
+		}
+	}
+
 	id := byID[idle.ID.String()]
 	if id.Requests != 0 || id.Apdex != nil || len(id.Points) != len(sf.Points) || id.Reporting == nil || id.Reporting.Status != query.StatusNever {
 		t.Fatalf("idle = %+v", id)

@@ -3666,6 +3666,19 @@
             "description": "The app's display name.",
             "type": "string"
           },
+          "open_incident_severity": {
+            "description": "The worst Severity of the app's open or acknowledged Incidents (in env when given, else in every environment); null without one, or when Incidents cannot be read.",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "p50_ms": {
             "description": "Median response time, in milliseconds.",
             "format": "double",
@@ -3734,7 +3747,8 @@
           "p99_ms",
           "requests_per_minute",
           "apdex",
-          "points"
+          "points",
+          "open_incident_severity"
         ],
         "type": "object"
       },

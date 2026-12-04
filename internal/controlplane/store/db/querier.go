@@ -555,6 +555,9 @@ type Querier interface {
 	// the number of active apps of each (apps_project_slug_active) and when
 	// ingest was paused for it (NULL while ingest is accepted).
 	ListUserProjects(ctx context.Context, userID uuid.UUID) ([]ListUserProjectsRow, error)
+	// The worst Severity of each app's unresolved (open or acknowledged) Incidents,
+	// in one environment or in all of them when it is NULL.
+	ListWorstOpenIncidentSeverityByApp(ctx context.Context, arg ListWorstOpenIncidentSeverityByAppParams) ([]ListWorstOpenIncidentSeverityByAppRow, error)
 	// Keys whose expires_at has passed and whose api_key.expired event is not
 	// written yet, row-locked (keys another run holds are skipped). Revoked
 	// keys, rotated keys and keys of deleted projects get no expired event.

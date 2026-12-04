@@ -263,6 +263,17 @@ WHERE i.id = @id;
 SELECT id, name FROM apps
 WHERE project_id = @project_id AND id = ANY(@ids::uuid[]);
 
+-- name: ListWorstOpenIncidentSeverityByApp :many
+-- The worst Severity of each app's unresolved (open or acknowledged) Incidents,
+-- in one environment or in all of them when it is NULL.
+SELECT a::uuid AS app_id,
+       (ARRAY['critical', 'high', 'medium', 'low'])[min(array_position(ARRAY['critical', 'high', 'medium', 'low'], i.severity))]::text AS severity
+FROM incidents i, unnest(i.app_ids) AS a
+WHERE i.project_id = @project_id
+  AND i.state <> 'resolved'
+  AND (sqlc.narg(environment)::text IS NULL OR i.environment = sqlc.narg(environment)::text)
+GROUP BY a;
+
 -- name: ListIncidentsDueImpact :many
 -- The Incidents whose Impact summary needs computing: unresolved ones never
 -- computed or last computed at or before stale_before, and resolved ones not
