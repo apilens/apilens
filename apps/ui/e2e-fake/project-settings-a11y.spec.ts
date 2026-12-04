@@ -28,6 +28,11 @@ const SECTIONS: readonly [slug: string, title: string][] = [
 const path = (slug: string) => `/project/shop/settings${slug ? `/${slug}` : ""}`;
 
 async function signIn(page: Page, next: string) {
+  await fetch(`${IDENTITY}/__fake/sections`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ incidents: true, errors: true, notification_channels: true, detectors: true }),
+  });
   await fetch(`${IDENTITY}/__fake/project`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   const res = await fetch(`${IDENTITY}/__fake/handoff`, {
     method: "POST",
@@ -41,7 +46,7 @@ async function signIn(page: Page, next: string) {
 
 /** The section's headings in document order, and every card with the level of the heading naming it. */
 const outline = (page: Page) =>
-  page.locator(".psf-main").evaluate((main) => ({
+  page.locator("main.app-main").evaluate((main) => ({
     headings: Array.from(main.querySelectorAll("h1, h2, h3, h4, h5, h6"))
       .filter((h) => !h.closest("dialog, [role=dialog]"))
       .map((h) => Number(h.tagName[1])),
@@ -63,8 +68,8 @@ for (const [slug, title] of SECTIONS) {
         await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
         await page.goto(path(slug));
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        await expect(page.locator(".psf-main").getByRole("heading", { level: 1, name: "Project settings", exact: true })).toBeVisible();
-        await expect(page.locator(".psf-main header.ph").getByRole("heading", { level: 2, name: title, exact: true })).toBeVisible();
+        await expect(page.locator("main.app-main").getByRole("heading", { level: 1, name: "Project settings", exact: true })).toBeVisible();
+        await expect(page.locator("main.app-main header.ph").getByRole("heading", { level: 2, name: title, exact: true })).toBeVisible();
 
         const { headings, cards } = await outline(page);
         expect(headings.filter((l) => l === 1), "one h1").toHaveLength(1);
@@ -78,7 +83,7 @@ for (const [slug, title] of SECTIONS) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${theme} at ${width} px scrolls sideways`).toBe(true);
 
         const { violations } = await new AxeBuilder({ page })
-          .include(".psf-main")
+          .include("main.app-main")
           .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
           .analyze();
         const bad = violations
