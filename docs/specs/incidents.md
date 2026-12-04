@@ -252,6 +252,7 @@ Never across environments. Never across apps in v1.
   - From 24 hours on, Baseline Detectors use the trailing 24 hours.
   - From three weeks on, they use the same hour of the week over up to six weeks, with a robust median/MAD.
 - **Sensitivity levels:** Low, Medium and High map to robust z-score thresholds of 4, 3 and 2.5, and required ratios to the Baseline of 3×, 2× and 1.5×. Users never see the raw numbers.
+  - Tuned by the 30-day false-positive replay (ticket 26): the Client error burst significance is 1e-10, 1e-8 and 1e-6 for Low, Medium and High. Traffic drop uses 1e-8 and, during the first three weeks, compares against the same window yesterday (±30 min) at half weight instead of the 24-hour mean.
 - **The seven Detectors:**
   - **Error burn:** server failures (5xx plus server-caused 4xx) against a hidden 99.5% target. It triggers when both windows of a pair exceed the burn factor: 1 h and 5 min at 14.4×, or 6 h and 30 min at 6×.
   - **Client error burst:** other 4xx. A one-sided binomial test of the observed count against the Baseline 4xx rate, which also requires the Sensitivity ratio and at least 10 such responses. 429 is included, and its Breakdown names the throttled Consumers.
