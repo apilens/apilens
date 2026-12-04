@@ -3,8 +3,8 @@ import { formatSpan, incidentHref, incidentsHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
-import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentImpact, IncidentState, IncidentSummary } from "@/lib/identity";
-import { STATE_LABEL, actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, incidentDuration, timelineText } from "@/lib/incidents";
+import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp } from "@/lib/identity";
+import { STATE_LABEL, actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, timelineText } from "@/lib/incidents";
 import { formatLatency } from "@/lib/traffic";
 import { formatExact } from "@/lib/passkey-settings";
 import { PageHeader } from "../page-header";
@@ -13,6 +13,7 @@ import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
 import { BreakdownsSection } from "./breakdowns";
 import { IncidentCauseSection } from "./cause";
+import { EvidenceSection } from "./evidence";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
@@ -222,6 +223,8 @@ export function IncidentView({
   incident,
   impact = null,
   breakdowns = null,
+  evidence = null,
+  apps = [],
   assignees = null,
   now,
   tz,
@@ -232,6 +235,10 @@ export function IncidentView({
   impact?: IncidentImpact | null;
   /** What changed, ranked per dimension; null when it could not be loaded. */
   breakdowns?: IncidentBreakdowns | null;
+  /** The frozen Evidence (latest version); null when it could not be loaded. */
+  evidence?: IncidentEvidence | null;
+  /** The project's apps, to link the Evidence to the app's page. */
+  apps?: NamedApp[];
   /** The project's members for the assignee picker; null when the viewer cannot respond or they could not be loaded. */
   assignees?: { user_id: string; name: string }[] | null;
   now: number;
@@ -301,6 +308,8 @@ export function IncidentView({
       <ImpactSection impact={impact} tz={tz} />
 
       <BreakdownsSection project={project} breakdowns={breakdowns} />
+
+      <EvidenceSection evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} now={now} tz={tz} />
 
       <h2>Alerts</h2>
       <div className="tr-tablewrap">
