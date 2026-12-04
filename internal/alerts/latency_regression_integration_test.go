@@ -63,6 +63,7 @@ func (e *detectorEnv) latencyAlerts() []alertRow {
 // of 400 ms raises an Alert at the third evaluation that sees it, shown
 // against the Baseline; two minutes of it raise nothing.
 func TestLatencyRegressionNeedsThreeEvaluations(t *testing.T) {
+	t.Parallel()
 	seeded := func(t *testing.T) *detectorEnv {
 		e := newDetectorEnv(t)
 		e.latency(-26*60, 0, "GET /orders", 30, 120)
@@ -123,6 +124,7 @@ func TestLatencyRegressionNeedsThreeEvaluations(t *testing.T) {
 // 230 ms is twice the Baseline and raises an Alert. A median plus 3 robust
 // deviations (189 ms) would have doubled to 378 ms and missed it.
 func TestLatencyRegressionSeasonalBaselineIsTheMedian(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.insert(e.latencyRows(e.t0.Add(-22*24*time.Hour), "GET /orders", 1, 100))
 	for w, ms := range []float64{100, 120, 80, 100, 140, 60} {
@@ -144,6 +146,7 @@ func TestLatencyRegressionSeasonalBaselineIsTheMedian(t *testing.T) {
 // TestLatencyRegressionEndpointMinimum: 5 requests in the window never raise
 // an Alert, however slow they are.
 func TestLatencyRegressionEndpointMinimum(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.latency(-26*60, 0, "GET /orders", 30, 120)
 	e.latency(0, 8, "GET /orders", 5, 900)
@@ -158,6 +161,7 @@ func TestLatencyRegressionEndpointMinimum(t *testing.T) {
 // TestLatencyRegressionLearningPeriod: an app whose traffic is younger than
 // 24 hours raises none.
 func TestLatencyRegressionLearningPeriod(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.latency(-6*60, 0, "GET /orders", 30, 120)
 	e.latency(0, 8, "GET /orders", 30, 400)

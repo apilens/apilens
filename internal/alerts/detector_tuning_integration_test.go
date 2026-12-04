@@ -57,6 +57,7 @@ func (e *detectorEnv) runBurst() {
 // TestSensitivityDecidesTheSameScenario: the same traffic fires Client error
 // burst at High Sensitivity and stays quiet at Low.
 func TestSensitivityDecidesTheSameScenario(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		sensitivity string
 		alerts      int
@@ -75,6 +76,7 @@ func TestSensitivityDecidesTheSameScenario(t *testing.T) {
 // TestAppOverrideWinsOverProject: an app's own Sensitivity beats the
 // project's, both ways, and an app switched off is not evaluated.
 func TestAppOverrideWinsOverProject(t *testing.T) {
+	t.Parallel()
 	t.Run("app High over project Low fires", func(t *testing.T) {
 		e := clientBurstScenario(t)
 		e.setSensitivity("client_error_burst", "low")
@@ -131,6 +133,7 @@ func trafficScenario(t *testing.T) *detectorEnv {
 // TestSensitivityDecidesLatencyAndTraffic: Latency regression and Traffic drop
 // follow the project's Sensitivity and an app's own override.
 func TestSensitivityDecidesLatencyAndTraffic(t *testing.T) {
+	t.Parallel()
 	for _, d := range []struct {
 		detector string
 		scenario func(*testing.T) *detectorEnv
@@ -208,6 +211,7 @@ func (e *detectorEnv) runUntil(last int) {
 // code never contributes to Error burn, and an endpoint that is not excluded
 // still does.
 func TestExclusionsKeepScopesOutOfADetector(t *testing.T) {
+	t.Parallel()
 	t.Run("an excluded endpoint raises nothing, another still does", func(t *testing.T) {
 		e := newDetectorEnv(t)
 		e.traffic(0, 10, "GET /orders", 100, 30)
@@ -271,6 +275,7 @@ func TestExclusionsKeepScopesOutOfADetector(t *testing.T) {
 // TestClientBurstExclusions: an excluded status code leaves a burst of that
 // status out of Client error burst.
 func TestClientBurstExclusions(t *testing.T) {
+	t.Parallel()
 	e := clientBurstScenario(t)
 	e.setSensitivity("client_error_burst", "high")
 	e.exclude("client_error_burst", "status_code", "429")
@@ -317,6 +322,7 @@ func contains(list []string, s string) bool {
 // labelled muted with a "Mute active" Timeline entry and no delivery, its
 // resolution is silent too, and once the Mute ends a new Incident notifies.
 func TestMuteRecordsButDoesNotNotify(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.mute("error_burn", nil, e.minute(-5), e.minute(60))
 	e.traffic(0, 10, "GET /orders", 100, 30)
@@ -358,6 +364,7 @@ func TestMuteRecordsButDoesNotNotify(t *testing.T) {
 
 // TestMuteOnAnAlertRule: a Mute on a rule works like one on a Detector.
 func TestMuteOnAnAlertRule(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	ctx := context.Background()
 	every := int32(60)
@@ -411,6 +418,7 @@ func TestMuteOnAnAlertRule(t *testing.T) {
 // TestMuteDoesNotChangeIssueCounts: a Mute on New Issue silences its
 // notification only; the Issue and its occurrences are recorded as usual.
 func TestMuteDoesNotChangeIssueCounts(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.mute("new_issue", nil, e.minute(-5), e.minute(60))
 	e.exceptions(e.minute(0), 5)

@@ -26,6 +26,7 @@ import (
 // River: the Incident query, unique notify jobs, the per-channel fan-out and
 // the email channel's email.send jobs with its Timeline entry.
 func TestNotifyPostgres(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
 	seed, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"})

@@ -214,6 +214,7 @@ func (e *detectorEnv) webhookTypes(i int) string {
 // TestErrorBurnQuietTraffic: 0.1% 5xx for 6 hours burns the budget far slower
 // than any factor allows and raises nothing.
 func TestErrorBurnQuietTraffic(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	// 100 requests a minute, one failure every 10 minutes: 0.1%.
 	for m := 0; m < 360; m += 10 {
@@ -234,6 +235,7 @@ func TestErrorBurnQuietTraffic(t *testing.T) {
 // resolves when the scope is clear and the Incident 10 clean minutes later,
 // and a replayed evaluation changes nothing.
 func TestErrorBurnOpensNotifiesAndResolves(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.traffic(0, 10, "GET /orders", 100, 30)
 	e.traffic(10, 70, "GET /orders", 100, 0)
@@ -300,6 +302,7 @@ func TestErrorBurnOpensNotifiesAndResolves(t *testing.T) {
 // TestErrorBurnLowVolume: 3 requests with 1 failure raise nothing; the same
 // failures spread over many low-volume endpoints raise an app-level Alert.
 func TestErrorBurnLowVolume(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.traffic(0, 1, "GET /rare", 3, 1)
 	for m := 1; m <= 5; m++ {
@@ -330,6 +333,7 @@ func TestErrorBurnLowVolume(t *testing.T) {
 // TestErrorBurnNoDataIsNotClean: minutes without requests are not counted as
 // zero failures, so a silent app keeps its Incident open.
 func TestErrorBurnNoDataIsNotClean(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.traffic(0, 5, "GET /orders", 100, 30)
 	for m := 1; m <= 5; m++ {
@@ -349,6 +353,7 @@ func TestErrorBurnNoDataIsNotClean(t *testing.T) {
 // TestErrorBurnSwitches: with the Detectors switch off, or Error burn turned
 // off for the project, nothing is evaluated and nothing is raised.
 func TestErrorBurnSwitches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	e := newDetectorEnv(t)
 	e.traffic(0, 10, "GET /orders", 100, 30)
@@ -385,6 +390,7 @@ func TestErrorBurnSwitches(t *testing.T) {
 // TestErrorBurnEvaluationCost200Endpoints measures what Error burn adds to an
 // evaluation for an app with 200 endpoints and 6 hours of traffic.
 func TestErrorBurnEvaluationCost200Endpoints(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	for i := 0; i < 200; i++ {
 		e.traffic(0, 360, fmt.Sprintf("GET /api/v1/resource%d", i), 1, 0)
@@ -444,6 +450,7 @@ func (e *detectorEnv) upkeepIssues(m int) {
 // burst of 401 "invalid token" raises no Issue and no Incident. Rejecting the
 // Fingerprint stops it counting from the next evaluation.
 func TestServerCausedClientErrorsBurnTheErrorBudget(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.clientErrors(0, 10, "POST /uploads", 100, 30, 412, `{"message":"Insufficient disk space"}`)
 	e.clientErrors(0, 10, "POST /login", 100, 30, 401, `{"message":"invalid token"}`)

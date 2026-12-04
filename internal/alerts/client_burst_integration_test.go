@@ -65,6 +65,7 @@ func (e *detectorEnv) steady(from, to int, endpoint string, clientErrorsPerMinut
 // hours raises no Client error burst Alert for a 4xx burst, while Error burn
 // still works for it.
 func TestClientBurstLearningPeriod(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.steady(-360, 0, "GET /orders", 1)
 	e.steady(0, 10, "GET /orders", 20)
@@ -85,6 +86,7 @@ func TestClientBurstLearningPeriod(t *testing.T) {
 // Alert showing the observed rate next to the Baseline; a rise to 3% and 8
 // responses at 100% raise nothing.
 func TestClientBurstAgainstTrailingBaseline(t *testing.T) {
+	t.Parallel()
 	seeded := func(t *testing.T) *detectorEnv {
 		e := newDetectorEnv(t)
 		e.steady(-26*60, 0, "GET /orders", 1) // 2%, 26 hours
@@ -147,6 +149,7 @@ func TestClientBurstAgainstTrailingBaseline(t *testing.T) {
 // 09:00 always has a 4xx peak, that peak raises nothing; the same rate on
 // Sunday at 03:00 raises an Alert.
 func TestClientBurstSameHourOfWeek(t *testing.T) {
+	t.Parallel()
 	const week = 7 * 24 * time.Hour
 	lastWeekday := func(day time.Weekday, hour int) time.Time {
 		d := time.Now().UTC().Add(-time.Hour).Truncate(24 * time.Hour).Add(time.Duration(hour) * time.Hour)
@@ -199,6 +202,7 @@ func TestClientBurstSameHourOfWeek(t *testing.T) {
 // space", a suggested server-caused Issue, raises no Client error burst
 // Alert, while a burst of 401 "invalid token" on another endpoint still does.
 func TestClientBurstIgnoresServerCaused4xx(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.steady(-26*60, 0, "GET /uploads", 1)
 	e.steady(-26*60, 0, "GET /login", 1)

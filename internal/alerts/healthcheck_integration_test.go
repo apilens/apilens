@@ -33,6 +33,7 @@ import (
 // passing probe resolves it. A guarded checker never reaches the local
 // service at all.
 func TestHealthChecksPostgres(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
 	seed, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"})

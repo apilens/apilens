@@ -191,6 +191,7 @@ func countKind(kinds []string, kind incidents.TimelineKind) int {
 }
 
 func TestIncidentGroupsAlertsOfOneApp(t *testing.T) {
+	t.Parallel()
 	g, seed := newGroupingEngine(t)
 	a, b := g.rule(seed.AppID, "production", "Errors"), g.rule(seed.AppID, "production", "Latency")
 	g.step(a, 0, true)
@@ -212,6 +213,7 @@ func TestIncidentGroupsAlertsOfOneApp(t *testing.T) {
 }
 
 func TestIncidentNeverSpansEnvironmentsOrApps(t *testing.T) {
+	t.Parallel()
 	g, seed := newGroupingEngine(t)
 	other := g.app("admin")
 	g.step(g.rule(seed.AppID, "production", "Errors"), 0, true)
@@ -229,6 +231,7 @@ func TestIncidentNeverSpansEnvironmentsOrApps(t *testing.T) {
 }
 
 func TestIncidentStaysOpenWhileAnyAlertFiresThenResolvesAfterTenMinutes(t *testing.T) {
+	t.Parallel()
 	g, seed := newGroupingEngine(t)
 	a, b := g.rule(seed.AppID, "production", "Errors"), g.rule(seed.AppID, "production", "Latency")
 	for m := 0; m < 4; m++ {
@@ -269,6 +272,7 @@ func TestIncidentStaysOpenWhileAnyAlertFiresThenResolvesAfterTenMinutes(t *testi
 }
 
 func TestAlertFiringAgainInsideAnOpenIncidentJoinsIt(t *testing.T) {
+	t.Parallel()
 	g, seed := newGroupingEngine(t)
 	r := g.rule(seed.AppID, "production", "Errors")
 	g.step(r, 0, true)
@@ -301,6 +305,7 @@ func resolvedIncident(g *groupingEngine, r Rule) db.Incident {
 }
 
 func TestSameCauseFiringWithinThirtyMinutesReopens(t *testing.T) {
+	t.Parallel()
 	g, seed := newGroupingEngine(t)
 	r := g.rule(seed.AppID, "production", "Errors")
 	first := resolvedIncident(g, r)
@@ -324,6 +329,7 @@ func TestSameCauseFiringWithinThirtyMinutesReopens(t *testing.T) {
 }
 
 func TestSameCauseFiringAfterThirtyMinutesOpensARecurrence(t *testing.T) {
+	t.Parallel()
 	g, seed := newGroupingEngine(t)
 	r := g.rule(seed.AppID, "production", "Errors")
 	first := resolvedIncident(g, r)
@@ -354,6 +360,7 @@ func TestSameCauseFiringAfterThirtyMinutesOpensARecurrence(t *testing.T) {
 }
 
 func TestManuallyReopenedIncidentWithNoFiringAlertsStaysOpen(t *testing.T) {
+	t.Parallel()
 	g, seed := newGroupingEngine(t)
 	first := resolvedIncident(g, g.rule(seed.AppID, "production", "Errors"))
 	sam := incidents.Actor{UserID: uuid.New(), Label: "Sam"}

@@ -27,6 +27,7 @@ import (
 // uptime event and a notify job, and comes back up. A muted environment
 // records the same events with no notify job.
 func TestUptimePostgres(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
 	seed, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"})

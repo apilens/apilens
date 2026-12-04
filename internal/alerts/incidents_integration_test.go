@@ -29,6 +29,7 @@ import (
 //	minute 5-7  none arrive:     resolving at 5, resolved at 7
 //	minute 8-15 none arrive:     the Incident resolves at 15, 10 minutes after the clear at 5
 func TestRuleOpensAndResolvesIncident(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	logger := testutil.Logger(t)
 	pool := testutil.MigratedPostgres(t)

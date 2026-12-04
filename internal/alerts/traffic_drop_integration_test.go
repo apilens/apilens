@@ -73,6 +73,7 @@ const history = 26 * 60 // minutes of Baseline before the scenario
 // TestTrafficDropEndpoint: an endpoint at 300 requests a minute dropping to
 // 20 raises an Alert showing the observed and expected rate per minute.
 func TestTrafficDropEndpoint(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.rollup(-history, 0, 1, "GET /orders", 300)
 	e.traffic(0, 10, "GET /orders", 20, 0)
@@ -96,6 +97,7 @@ func TestTrafficDropEndpoint(t *testing.T) {
 
 // TestTrafficDropResolves: the Alert resolves once the traffic is back.
 func TestTrafficDropResolves(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.rollup(-history, 0, 1, "GET /orders", 300)
 	e.traffic(0, 5, "GET /orders", 10, 0)
@@ -117,6 +119,7 @@ func TestTrafficDropResolves(t *testing.T) {
 // TestTrafficDropQuietEndpoint: an endpoint expecting 2 requests an hour
 // that goes quiet raises nothing.
 func TestTrafficDropQuietEndpoint(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.rollup(-history, 0, 30, "GET /rare", 1)
 	e.runRange(1, 12)
@@ -128,6 +131,7 @@ func TestTrafficDropQuietEndpoint(t *testing.T) {
 // TestTrafficDropSilentApp: an app that normally reports and sends nothing
 // for 5 minutes raises an app-level Alert.
 func TestTrafficDropSilentApp(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.rollup(-history, 0, 1, "GET /orders", 40)
 	e.rollup(-history, 0, 1, "GET /checkout", 20)
@@ -147,6 +151,7 @@ func TestTrafficDropSilentApp(t *testing.T) {
 
 // TestTrafficDropLearningPeriod: an app younger than 24 hours is never judged.
 func TestTrafficDropLearningPeriod(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.rollup(-4*60, 0, 1, "GET /orders", 300)
 	e.runRange(1, 10)
@@ -158,6 +163,7 @@ func TestTrafficDropLearningPeriod(t *testing.T) {
 // TestTrafficDropSameHourOfWeek: with 4 weeks of history the Baseline is the
 // same hour of the week, not the busier trailing day.
 func TestTrafficDropSameHourOfWeek(t *testing.T) {
+	t.Parallel()
 	week := 7 * 24 * 60
 	seeded := func(t *testing.T, sameHour int) *detectorEnv {
 		e := newDetectorEnv(t)
@@ -202,6 +208,7 @@ func (f *fakeIngestHealth) Degraded(_ context.Context, project uuid.UUID, _ time
 // project the silent app raises nothing; once ingest recovers the condition,
 // which persists, is evaluated normally.
 func TestTrafficDropIngestHoldback(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	health := &fakeIngestHealth{degraded: map[uuid.UUID]bool{e.seed.ProjectID: true}}
 	e.evaluator.WithIngestHealth(health)
@@ -222,6 +229,7 @@ func TestTrafficDropIngestHoldback(t *testing.T) {
 // TestTrafficDropIngestHealthUnreadable: an unreadable signal is not a
 // reason to stay quiet.
 func TestTrafficDropIngestHealthUnreadable(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.evaluator.WithIngestHealth(&fakeIngestHealth{err: errors.New("valkey down")})
 	e.rollup(-history, 0, 1, "GET /orders", 60)
@@ -234,6 +242,7 @@ func TestTrafficDropIngestHealthUnreadable(t *testing.T) {
 // TestUptimeIngestHoldback: while ingest is degraded a silent environment is
 // not marked down; after recovery it is, when it is still silent.
 func TestUptimeIngestHoldback(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	ctx := context.Background()
 	health := &fakeIngestHealth{degraded: map[uuid.UUID]bool{}}
@@ -274,6 +283,7 @@ func TestUptimeIngestHoldback(t *testing.T) {
 // TestTrafficDropHonoursExclusions: an excluded endpoint raises no Alert while
 // the app's own drop still does; an excluded app raises nothing.
 func TestTrafficDropHonoursExclusions(t *testing.T) {
+	t.Parallel()
 	t.Run("endpoint", func(t *testing.T) {
 		e := newDetectorEnv(t)
 		e.rollup(-history, 0, 1, "GET /orders", 300)
@@ -303,6 +313,7 @@ func TestTrafficDropHonoursExclusions(t *testing.T) {
 // TestTrafficDropHonoursMutes: a drop during a Mute opens a muted Incident with
 // a "Mute active" Timeline entry and notifies nobody.
 func TestTrafficDropHonoursMutes(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.rollup(-history, 0, 1, "GET /orders", 300)
 	e.mute("traffic_drop", nil, e.minute(-5), e.minute(120))

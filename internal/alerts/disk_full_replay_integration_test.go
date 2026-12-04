@@ -1,4 +1,7 @@
-//go:build integration
+//go:build integration && acceptance
+
+// Run with: task test:acceptance. It replays about 60 hours minute by minute
+// and takes over ten minutes, so the integration suite leaves it out.
 
 package alerts
 

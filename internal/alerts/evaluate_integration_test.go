@@ -39,6 +39,7 @@ import (
 // Requests outside the window, in another environment or of another app
 // are noise that no metric may count.
 func TestEvaluate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	logger := testutil.Logger(t)
 	pool := testutil.MigratedPostgres(t)

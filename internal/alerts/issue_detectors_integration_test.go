@@ -72,6 +72,7 @@ func (e *detectorEnv) requireNoDetectorAlerts(why string) {
 // occurs 5 times in one minute raises one Alert and one Incident titled after
 // the Issue, and later runs raise nothing more.
 func TestNewIssueFiveOccurrencesRaiseOneAlertAndIncident(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.exceptions(e.minute(0), 5)
 	e.upkeep(3)
@@ -95,6 +96,7 @@ func TestNewIssueFiveOccurrencesRaiseOneAlertAndIncident(t *testing.T) {
 }
 
 func TestNewIssueThreeOccurrencesThenSilenceRaiseNothing(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.exceptions(e.minute(0), 3)
 	e.upkeep(3)
@@ -105,6 +107,7 @@ func TestNewIssueThreeOccurrencesThenSilenceRaiseNothing(t *testing.T) {
 }
 
 func TestNewIssueOneOccurrenceAMinuteForTwoMinutesRaisesAnAlert(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.exceptions(e.minute(0), 1)
 	e.exceptions(e.minute(1), 1)
@@ -116,6 +119,7 @@ func TestNewIssueOneOccurrenceAMinuteForTwoMinutesRaisesAnAlert(t *testing.T) {
 }
 
 func TestIssueDetectorsSkipIgnoredIssues(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.exceptions(e.minute(0), 5)
 	e.upkeep(3)
@@ -129,6 +133,7 @@ func TestIssueDetectorsSkipIgnoredIssues(t *testing.T) {
 // TestIssueEscalationSteadyIssueJumps: a steady 10 an hour for a week that
 // jumps to 200 in an hour (limit 60) raises an escalation Alert.
 func TestIssueEscalationSteadyIssueJumps(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.hourly(8*24, 0, 10)
 	e.exceptions(e.minute(10), 200)
@@ -150,6 +155,7 @@ func TestIssueEscalationSteadyIssueJumps(t *testing.T) {
 // in one hour of each day and is quiet otherwise does not escalate when it
 // bursts again.
 func TestIssueEscalationCronLikeIssueAtItsUsualBurst(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	for day := 8; day >= 1; day-- {
 		e.exceptions(e.minute(0).Add(-time.Duration(day)*24*time.Hour), 100)
@@ -165,6 +171,7 @@ func TestIssueEscalationCronLikeIssueAtItsUsualBurst(t *testing.T) {
 // TestIssueEscalationYoungIssue: an Issue under 7 days old is limited to 10
 // times its maximum hour.
 func TestIssueEscalationYoungIssue(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.hourly(3, 0, 5)
 	e.exceptions(e.minute(10), 60)
@@ -176,6 +183,7 @@ func TestIssueEscalationYoungIssue(t *testing.T) {
 }
 
 func TestIssueEscalationYoungIssueUnderItsLimit(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.hourly(3, 0, 5)
 	e.exceptions(e.minute(10), 40)
@@ -187,6 +195,7 @@ func TestIssueEscalationYoungIssueUnderItsLimit(t *testing.T) {
 }
 
 func TestIssueEscalationIgnoredIssue(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.hourly(3, 0, 5)
 	e.exceptions(e.minute(10), 60)
@@ -201,6 +210,7 @@ func TestIssueEscalationIgnoredIssue(t *testing.T) {
 // TestIssueEscalationLimitsAreRecomputedDaily: running every minute keeps the
 // stored limit; it is recomputed once it is a day old.
 func TestIssueEscalationLimitsAreRecomputedDaily(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.hourly(3, 0, 5)
 	e.exceptions(e.minute(10), 20)
@@ -237,6 +247,7 @@ const diskFull = `{"message":"Insufficient disk space"}`
 // TestNewIssueCoversResponseIssues: a response Issue (a 5xx, or a 4xx that
 // reads like a server fault) is new like an exception.
 func TestNewIssueCoversResponseIssues(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name   string
 		status uint16
@@ -269,6 +280,7 @@ func TestNewIssueCoversResponseIssues(t *testing.T) {
 // TestNewIssueSkipsResponseIssuesNobodyWants: an ordinary 401 has no Issue, a
 // rejected server-caused one and an ignored 5xx are skipped.
 func TestNewIssueSkipsResponseIssuesNobodyWants(t *testing.T) {
+	t.Parallel()
 	e := newDetectorEnv(t)
 	e.clientErrors(0, 1, "POST /login", 100, 30, 401, `{"message":"invalid token"}`)
 	e.clientErrors(0, 1, "POST /uploads", 100, 30, 412, diskFull)
@@ -292,6 +304,7 @@ func TestNewIssueSkipsResponseIssuesNobodyWants(t *testing.T) {
 // ran at 60 an hour for 3 hours and then 900 in the current hour (limit 600)
 // escalates, unless a person rejected it.
 func TestIssueEscalationCoversResponseIssues(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name     string
 		rejected bool

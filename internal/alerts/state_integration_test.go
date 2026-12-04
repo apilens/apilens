@@ -21,6 +21,7 @@ import (
 // against real Postgres and checks that job retries, rolled-back runs and
 // concurrent runs never open a second event or step the state twice.
 func TestRecordEvaluationPostgres(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
 	seed, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"})

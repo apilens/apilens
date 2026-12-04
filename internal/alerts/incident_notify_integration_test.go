@@ -36,6 +36,7 @@ import (
 //	staging:    a burst with the switch off (recorded, nothing sent), then a
 //	            second burst after an admin turned the switch on (sent)
 func TestIncidentNotificationsFollowTheEngine(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	logger := testutil.Logger(t)
 	pool := testutil.MigratedPostgres(t)
