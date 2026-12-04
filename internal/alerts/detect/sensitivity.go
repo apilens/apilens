@@ -32,6 +32,20 @@ func (s Sensitivity) ZScore() float64 {
 	return 3
 }
 
+// Significance is how small the one-sided binomial tail of a Client error
+// burst must be. It is judged every minute for every endpoint, so Medium is
+// far stricter than one test would need (ticket 26); High loosens it so the
+// ticket 19 scenario fires, Low tightens it.
+func (s Sensitivity) Significance() float64 {
+	switch s {
+	case Low:
+		return 1e-10
+	case High:
+		return 1e-6
+	}
+	return 1e-8
+}
+
 // Ratio is how many times the Baseline rate a window must reach to count.
 func (s Sensitivity) Ratio() float64 {
 	switch s {

@@ -28,11 +28,8 @@ const (
 	// ClientBurstWindow is the window Client error burst judges.
 	ClientBurstWindow = 5 * time.Minute
 
-	// BurstMinResponses and BurstSignificance hold at every Sensitivity. The
-	// significance is judged every minute for every endpoint, so it is far
-	// stricter than one test would need (ticket 26).
+	// BurstMinResponses holds at every Sensitivity.
 	BurstMinResponses = 10
-	BurstSignificance = 1e-8
 )
 
 // BaselineMode is where an endpoint's Baseline comes from.
@@ -99,7 +96,7 @@ func JudgeClientErrorBurst(requests, clientErrors uint64, baseline float64, s Se
 	if float64(clientErrors)/float64(requests) < s.Ratio()*baseline {
 		return false
 	}
-	return BinomialTail(requests, clientErrors, baseline) < BurstSignificance
+	return BinomialTail(requests, clientErrors, baseline) < s.Significance()
 }
 
 // BinomialTail is P(X >= k) for X counting successes in n trials of

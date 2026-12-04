@@ -44,3 +44,13 @@ func TestJudgeClientErrorBurstBySensitivity(t *testing.T) {
 		}
 	}
 }
+
+// 75 of 2000 against a 2% Baseline is a 3.7e-7 tail: only High is loose
+// enough to call it, while Medium keeps the ticket 26 budget.
+func TestJudgeClientErrorBurstSignificanceBySensitivity(t *testing.T) {
+	for s, want := range map[Sensitivity]bool{Low: false, Medium: false, High: true} {
+		if got := JudgeClientErrorBurst(2000, 75, 0.02, s); got != want {
+			t.Errorf("%s: JudgeClientErrorBurst = %v, want %v", s, got, want)
+		}
+	}
+}
