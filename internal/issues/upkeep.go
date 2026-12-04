@@ -193,19 +193,7 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 			id, g.lastSeen.UTC()); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE issues SET first_seen = LEAST(first_seen, $2), last_seen = GREATEST(last_seen, $3), updated_at = now() WHERE id = $1`,
-			id, g.firstSeen.UTC(), g.lastSeen.UTC()); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO issue_environment_counts (issue_id, environment, occurrences, first_seen, last_seen)
-			VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (issue_id, environment) DO UPDATE SET
-				occurrences = issue_environment_counts.occurrences + EXCLUDED.occurrences,
-				first_seen = LEAST(issue_environment_counts.first_seen, EXCLUDED.first_seen),
-				last_seen = GREATEST(issue_environment_counts.last_seen, EXCLUDED.last_seen)`,
-			id, g.environment, int64(g.occurrences), g.firstSeen.UTC(), g.lastSeen.UTC()); err != nil {
+		if err := addOccurrences(ctx, tx, id, g.environment, g.occurrences, g.firstSeen, g.lastSeen); err != nil {
 			return err
 		}
 	}
@@ -215,6 +203,25 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// addOccurrences counts occurrences of an Issue in an environment between
+// first and last, and widens the Issue's own first and last seen to them.
+func addOccurrences(ctx context.Context, q dbtx, id uuid.UUID, environment string, occurrences uint64, first, last time.Time) error {
+	if _, err := q.Exec(ctx, `
+		UPDATE issues SET first_seen = LEAST(first_seen, $2), last_seen = GREATEST(last_seen, $3), updated_at = now() WHERE id = $1`,
+		id, first.UTC(), last.UTC()); err != nil {
+		return err
+	}
+	_, err := q.Exec(ctx, `
+		INSERT INTO issue_environment_counts (issue_id, environment, occurrences, first_seen, last_seen)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (issue_id, environment) DO UPDATE SET
+			occurrences = issue_environment_counts.occurrences + EXCLUDED.occurrences,
+			first_seen = LEAST(issue_environment_counts.first_seen, EXCLUDED.first_seen),
+			last_seen = GREATEST(issue_environment_counts.last_seen, EXCLUDED.last_seen)`,
+		id, environment, int64(occurrences), first.UTC(), last.UTC())
+	return err
 }
 
 // autoResolve resolves, as the system, the project's unresolved Issues with no
