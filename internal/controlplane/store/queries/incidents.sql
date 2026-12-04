@@ -224,7 +224,7 @@ ORDER BY id;
 -- Returns pgx.ErrNoRows when the Incident is gone.
 SELECT i.id, i.project_id, i.ref, i.title, i.state, i.severity, i.environment, i.app_ids,
        i.started_at, i.resolved_at, i.updated_at, p.slug AS project_slug,
-       i.affected_consumers, i.anonymous_share, i.endpoint_count, i.peak_failing_share,
+       i.affected_consumers, i.anonymous_share, i.endpoint_count, i.peak_failing_share, i.breakdowns,
        ARRAY(SELECT DISTINCT ch.c FROM (
                  SELECT unnest(r.channel_ids) AS c FROM alert_events e
                  JOIN alert_rules r ON r.id = e.rule_id

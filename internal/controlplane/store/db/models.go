@@ -364,6 +364,7 @@ type Incident struct {
 	ImpactAt           *time.Time
 	ImpactFinal        bool
 	SeverityNotifiedAt *time.Time
+	Breakdowns         []byte
 }
 
 type IncidentRef struct {
@@ -424,6 +425,8 @@ type Issue struct {
 	ResolvedBy         *uuid.UUID
 	ResolvedBySystem   bool
 	IgnoredBy          *uuid.UUID
+	ServerCaused       *string
+	Example            string
 }
 
 type IssueEnvironmentCount struct {

@@ -85,10 +85,15 @@ func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncid
 	if inc.ResolvedAt != nil {
 		to = inc.ResolvedAt.UTC()
 	}
-	impact, err := r.reader.Compute(ctx, Scope{
+	scope := Scope{
 		ProjectID: inc.ProjectID, Environment: inc.Environment, AppIDs: inc.AppIds,
 		From: inc.StartedAt, To: to, Failure: FailureOf(rules),
-	})
+	}
+	impact, err := r.reader.Compute(ctx, scope)
+	if err != nil {
+		return err
+	}
+	breakdowns, err := r.reader.Breakdowns(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -112,6 +117,9 @@ func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncid
 					return fmt.Errorf("announce severity: %w", err)
 				}
 			}
+		}
+		if err := SaveBreakdowns(ctx, tx, inc.ID, breakdowns); err != nil {
+			return err
 		}
 		return tq.SetIncidentImpact(ctx, db.SetIncidentImpactParams{
 			ID: inc.ID, AffectedConsumers: &consumers, AnonymousShare: &s.AnonymousShare, EndpointCount: &endpoints,

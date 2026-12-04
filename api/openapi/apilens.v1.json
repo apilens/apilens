@@ -4145,6 +4145,115 @@
         ],
         "type": "object"
       },
+      "BreakdownDimension": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/BreakdownValue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dimension",
+          "values"
+        ],
+        "type": "object"
+      },
+      "BreakdownValue": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "failure_share": {
+            "format": "double",
+            "type": "number"
+          },
+          "failures": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "highlighted": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lift": {
+            "format": "double",
+            "type": "number"
+          },
+          "server_caused": {
+            "type": "string"
+          },
+          "status_code": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "traffic_share": {
+            "format": "double",
+            "type": "number"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "failures",
+          "failure_share",
+          "traffic_share",
+          "lift",
+          "highlighted"
+        ],
+        "type": "object"
+      },
+      "BreakdownsView": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/BreakdownsView.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "computed": {
+            "description": "False until the Incident's Breakdowns were first computed.",
+            "type": "boolean"
+          },
+          "dimensions": {
+            "description": "Each dimension with its values ranked by how over-represented they are among the failures; empty until computed.",
+            "items": {
+              "$ref": "#/components/schemas/BreakdownDimension"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "computed",
+          "dimensions"
+        ],
+        "type": "object"
+      },
       "CPUUsage": {
         "additionalProperties": false,
         "properties": {
@@ -32855,6 +32964,100 @@
           }
         ],
         "summary": "Assign an Incident",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/incidents/{ref}/breakdowns": {
+      "get": {
+        "description": "What changed: in each dimension (endpoint, status code, response message, Consumer, consumer group, release and app instance) the values ranked by their share of the Incident's failures compared with their share of Baseline traffic, so a value over-represented among the failures comes first and is highlighted. Cached with the Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves; not computed until the first refresh. A 4xx response message carries its server-caused state and what marks it server-caused (app_id, fingerprint). Open to a session that can view the project or to the project's read key.",
+        "operationId": "get-incident-breakdowns",
+        "parameters": [
+          {
+            "description": "Project slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project slug.",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Incident's number: 42 for INC-42.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The Incident's number: 42 for INC-42.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreakdownsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Get an Incident's Breakdowns",
         "tags": [
           "Projects"
         ]
