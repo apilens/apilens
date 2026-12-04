@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, alertSourceHref, alertSourceLabel, anonymousNudge, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, incidentDuration, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -66,10 +66,27 @@ describe("incidents", () => {
     expect(alertSourceLabel("rule")).toBe("Alert rule");
     expect(alertSourceLabel("health_check")).toBe("Health check");
     expect(alertSourceLabel("uptime")).toBe("Uptime monitor");
+    expect(alertSourceLabel("detector")).toBe("Detector");
+    expect(alertSourceHref("shop", { kind: "detector", id: null, detector: "latency_regression", name: "Latency regression" })).toBeNull();
     expect(alertSourceHref("shop", { kind: "rule", id: "r 1", name: "x" })).toBe("/project/shop/incidents/rules/r%201");
     expect(alertSourceHref("shop", { kind: "health_check", id: "c1", name: "x" })).toBe("/project/shop/settings/health-checks");
     expect(alertSourceHref("shop", { kind: "uptime", id: "app-1", name: "x" })).toBe("/project/shop/apps/app-1");
     expect(alertSourceHref("shop", { kind: "rule", id: null, name: "x" })).toBeNull();
+  });
+
+  it("shows a latency Alert's p95 against its Baseline", () => {
+    const alert = {
+      id: "a1",
+      source: { kind: "detector", id: null, detector: "latency_regression", name: "Latency regression" },
+      scope: { app_id: null, environment: "production", endpoint: "GET /orders" },
+      state: "triggered",
+      value: 400.4,
+      baseline: 120.2,
+      started_at: "2026-12-01T09:00:00Z",
+      ended_at: null,
+    } as const;
+    expect(alertObserved(alert)).toBe("p95 400 ms vs Baseline 120 ms");
+    expect(alertObserved({ ...alert, source: { ...alert.source, detector: "error_burn" } })).toBeNull();
   });
 });
 
