@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/identity";
 
-const api = { respondToIncident: vi.fn(), assignIncident: vi.fn(), commentOnIncident: vi.fn(), editIncidentTitle: vi.fn() };
+const api = { respondToIncident: vi.fn(), assignIncident: vi.fn(), commentOnIncident: vi.fn(), editIncidentTitle: vi.fn(), setIncidentCause: vi.fn() };
 
 vi.mock("@/lib/identity", async (orig) => ({ ...(await orig<typeof import("@/lib/identity")>()), identity: () => api }));
 vi.mock("@/lib/server-session", async (orig) => {
@@ -10,7 +10,7 @@ vi.mock("@/lib/server-session", async (orig) => {
   return { ...real, withActionSession: async <T,>(fn: (s: typeof session) => Promise<T>) => fn(session) };
 });
 
-const { assignIncident, commentOnIncident, editIncidentTitle, respondToIncident } = await import("./actions");
+const { assignIncident, commentOnIncident, editIncidentTitle, respondToIncident, setIncidentCause } = await import("./actions");
 
 const A = { accessToken: "a" };
 const USER = "11111111-2222-3333-4444-555555555555";
@@ -32,6 +32,16 @@ describe("incident actions", () => {
     expect((await respondToIncident("shop", 0, "resolve")).ok).toBe(false);
     expect((await respondToIncident("not a slug!", 3, "resolve")).ok).toBe(false);
     expect(api.respondToIncident).not.toHaveBeenCalled();
+  });
+
+  it("sets the Cause to an Issue and refuses anything that is not an Issue id", async () => {
+    api.setIncidentCause.mockResolvedValue({});
+    const issue = "0a1b2c3d-0000-4000-8000-000000000003";
+    await expect(setIncidentCause("shop", 3, issue)).resolves.toEqual({ ok: true });
+    expect(api.setIncidentCause).toHaveBeenCalledWith("shop", 3, issue, A);
+    expect((await setIncidentCause("shop", 3, "disk full")).ok).toBe(false);
+    expect((await setIncidentCause("shop", 3, null)).ok).toBe(false);
+    expect(api.setIncidentCause).toHaveBeenCalledTimes(1);
   });
 
   it("says a changed incident needs a reload", async () => {
