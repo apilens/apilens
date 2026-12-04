@@ -395,7 +395,9 @@ func testIncidentRespondAPI(t *testing.T, ctx context.Context,
 	if got.State != "open" || last(got).Kind != "reopened" {
 		t.Fatalf("after reopen: %+v", got)
 	}
-	// Resolving and reopening by hand notify like their automatic twins.
+	// Of every respond action above (acknowledge, comment, assign, edit title,
+	// set severity, resolve, reopen), exactly resolve and reopen notify, as the
+	// spec lists them: a new action that changes state must appear here.
 	if sent := jobs.notifications(inc.ID); !slices.Equal(sent, []alerts.NotificationKind{alerts.NotifyResolved, alerts.NotifyReopened}) {
 		t.Fatalf("notifications = %v, want resolved then reopened", sent)
 	}
