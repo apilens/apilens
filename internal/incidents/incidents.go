@@ -289,7 +289,8 @@ func open(ctx context.Context, s Store, a Alert, recurrenceOf *uuid.UUID) (db.In
 //
 // It joins the unresolved Incident of the same project, environment and app
 // that started or had an Alert trigger within JoinWindow, or has the same
-// cause. Failing that, it reopens the Incident of the same cause that
+// cause, or whose Cause or Related issue is the Alert's Fingerprint (however
+// long ago it started). Failing that, it reopens the Incident of the same cause that
 // resolved within ReopenWindow. Failing that, it opens a new Incident, which
 // is a Recurrence of the latest resolved Incident of the same cause, if any.
 func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error) {
@@ -301,7 +302,7 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 		return db.Incident{}, 0, fmt.Errorf("incidents: lock grouping: %w", err)
 	}
 	inc, err := s.FindJoinableIncident(ctx, db.FindJoinableIncidentParams{
-		ProjectID: a.ProjectID, Environment: a.Environment, AppID: a.AppID, CauseKey: key, Since: a.At.Add(-JoinWindow),
+		ProjectID: a.ProjectID, Environment: a.Environment, AppID: a.AppID, CauseKey: key, Fingerprint: a.Fingerprint, Since: a.At.Add(-JoinWindow),
 	})
 	switch {
 	case err == nil:
@@ -313,7 +314,7 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 		return db.Incident{}, 0, fmt.Errorf("incidents: find open: %w", err)
 	}
 	inc, err = s.FindReopenableIncident(ctx, db.FindReopenableIncidentParams{
-		ProjectID: a.ProjectID, CauseKey: key, Since: a.At.Add(-ReopenWindow),
+		ProjectID: a.ProjectID, CauseKey: key, Fingerprint: a.Fingerprint, Since: a.At.Add(-ReopenWindow),
 	})
 	switch {
 	case err == nil:
@@ -328,7 +329,7 @@ func Place(ctx context.Context, s Store, a Alert) (db.Incident, Placement, error
 		return db.Incident{}, 0, fmt.Errorf("incidents: find resolved: %w", err)
 	}
 	var origin *uuid.UUID
-	prev, err := s.FindRecurrenceOrigin(ctx, db.FindRecurrenceOriginParams{ProjectID: a.ProjectID, CauseKey: key})
+	prev, err := s.FindRecurrenceOrigin(ctx, db.FindRecurrenceOriginParams{ProjectID: a.ProjectID, CauseKey: key, Fingerprint: a.Fingerprint})
 	switch {
 	case err == nil:
 		origin = &prev.ID

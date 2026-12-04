@@ -12,6 +12,7 @@ import { EmptyState, ErrorState } from "../states";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
 import { BreakdownsSection } from "./breakdowns";
+import { IncidentCauseSection } from "./cause";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
@@ -288,6 +289,8 @@ export function IncidentView({
           </div>
         )}
       </dl>
+
+      <IncidentCauseSection project={project} incidentRef={incident.ref} cause={incident.cause} related={incident.related_issues} />
 
       <ImpactSection impact={impact} tz={tz} />
 

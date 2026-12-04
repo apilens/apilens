@@ -49,6 +49,8 @@ export function timelineText(e: TimelineEntry): string {
       return String(e.payload.body ?? "");
     case "title_edited":
       return `Title changed to ${String(e.payload.title ?? "")}`;
+    case "cause_changed":
+      return `Cause changed to ${String(e.payload.title ?? "")}`;
     case "severity_changed":
       return `Severity ${e.payload.by === "user" ? "set" : "raised"} from ${capitalised(e.payload.from)} to ${capitalised(e.payload.to)}`;
     case "link_added":

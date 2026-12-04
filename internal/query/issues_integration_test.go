@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
@@ -68,6 +69,10 @@ type issueDetail struct {
 			StatusCode int    `json:"status_code"`
 		} `json:"request"`
 	} `json:"samples"`
+	Incidents []struct {
+		Reference string `json:"reference"`
+		Role      string `json:"role"`
+	} `json:"incidents"`
 }
 
 // TestIssues seeds exceptions in two environments and a second project, runs
@@ -219,6 +224,36 @@ func TestIssues(t *testing.T) {
 	if d.Occurrences != 4 || len(d.Samples) != 4 || d.Samples[0].Environment != "production" ||
 		d.Samples[0].StackTrace != trace || d.Samples[0].TraceID == "" || d.Samples[0].Request.Path != "/orders/{id}" || d.Samples[0].Request.StatusCode != 500 {
 		t.Errorf("detail = %+v", d)
+	}
+	if len(d.Incidents) != 0 {
+		t.Errorf("incidents of an Issue no Incident names = %+v", d.Incidents)
+	}
+	// The Issue lists the Incidents it caused or contributed to, with its role.
+	var fp string
+	if err := pool.QueryRow(ctx, `SELECT fingerprint FROM issues WHERE id = $1`, key.ID).Scan(&fp); err != nil {
+		t.Fatal(err)
+	}
+	for ref, role := range map[int]string{1: "cause", 2: "related"} {
+		id := uuid.New()
+		if _, err := pool.Exec(ctx, `INSERT INTO incidents (id, project_id, ref, environment, app_ids, title, cause_key, started_at, last_alert_at, cause_fingerprint)
+			VALUES ($1, $2, $3, 'production', ARRAY[$4::uuid], 'Disk full', 'k', now(), now(), CASE WHEN $5 = 'cause' THEN $6 END)`, id, mine.ProjectID, ref, mine.AppID, role, fp); err != nil {
+			t.Fatal(err)
+		}
+		if role == "related" {
+			if _, err := pool.Exec(ctx, `INSERT INTO incident_related_issues (incident_id, fingerprint, share) VALUES ($1, $2, 0.3)`, id, fp); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if code := get(mine.ReadKey, "/api/v1/issues/"+key.ID+"?range=24h", &d); code != http.StatusOK {
+		t.Fatalf("detail with incidents: status %d", code)
+	}
+	roles := map[string]string{}
+	for _, in := range d.Incidents {
+		roles[in.Reference] = in.Role
+	}
+	if len(roles) != 2 || roles["INC-1"] != "cause" || roles["INC-2"] != "related" {
+		t.Errorf("incident roles = %v, want INC-1 cause and INC-2 related", roles)
 	}
 	if code := get(mine.ReadKey, fmt.Sprintf("/api/v1/issues/%s", out.Issues[0].ID[:0]+"00000000-0000-0000-0000-000000000000"), nil); code != http.StatusNotFound {
 		t.Errorf("unknown issue: status %d", code)
