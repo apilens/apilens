@@ -151,6 +151,11 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "llm_price_override.created": { group: "data", sentence: did("added the AI price", "override") },
   "llm_price_override.updated": { group: "data", sentence: did("changed the AI price", "override") },
   "llm_price_override.deleted": { group: "data", sentence: did("removed the AI price", "override") },
+  "detector_settings.updated": { group: "alerts", sentence: did("updated the settings of Detector") },
+  "detector_exclusion.created": { group: "alerts", sentence: did("added an Exclusion to Detector") },
+  "detector_exclusion.deleted": { group: "alerts", sentence: did("removed an Exclusion from Detector") },
+  "mute.created": { group: "alerts", sentence: did("muted") },
+  "mute.deleted": { group: "alerts", sentence: did("lifted the Mute on") },
 };
 
 /** Who did it, as a sentence starts: their name, "System", or "Someone" when unknown. */

@@ -68,6 +68,7 @@ export function IncidentsView({ project, incidents, ingestDegraded = false, now,
                     <span className="inc-title">
                       <span className="inc-ref">{i.reference}</span>
                       <Link href={incidentHref(project, i.ref)}>{i.title}</Link>
+                      {i.muted ? <span className="inc-muted">Muted</span> : null}
                     </span>
                   </td>
                   <td data-label="State">
@@ -254,6 +255,12 @@ export function IncidentView({
           <dt>Severity</dt>
           <dd>{capitalised(incident.severity)}</dd>
         </div>
+        {incident.muted ? (
+          <div>
+            <dt>Notifications</dt>
+            <dd>Muted</dd>
+          </div>
+        ) : null}
         <div>
           <dt>Assignee</dt>
           <dd>{incident.assignee?.name ?? "Unassigned"}</dd>

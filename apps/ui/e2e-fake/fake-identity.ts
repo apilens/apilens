@@ -4719,6 +4719,13 @@ let ingestDegraded = false;
 /** Whether shop's Error burn Detector is on (the default); reset by `/__fake/alerts` {reset}. */
 let detectorEnabled = true;
 let detectorLearning = false;
+/** The Tuning of the Detectors (ticket 19): Sensitivity, per-app overrides, Exclusions and Mutes. */
+let detectorSensitivity = "medium";
+let detectorOverrides: { app_id: string; app: string; enabled: boolean | null; sensitivity: string | null }[] = [];
+let detectorExclusions: { id: string; detector: string; kind: string; app_id: string | null; app: string | null; value: string; created_at: string }[] = [];
+let detectorMutes: { id: string; detector: string | null; rule_id: string | null; app_id: string | null; app: string | null; endpoint: string | null; starts_at: string; ends_at: string; active: boolean }[] = [];
+const DETECTOR_APP = { id: "0190a1b2-0000-7000-8000-00000000a001", name: "Storefront" };
+let detectorSeq = 0;
 
 /** Shop's alert rules, channels and events (#610), as the alerts API (#609) keeps them. */
 type FakeRule = Record<string, unknown> & { id: string; name: string; app_id: string; metric: string; condition: string; threshold: number; enabled: boolean };
@@ -4957,6 +4964,10 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       detectorEnabled = true;
       detectorLearning = false;
       ingestDegraded = false;
+      detectorSensitivity = "medium";
+      detectorOverrides = [];
+      detectorExclusions = [];
+      detectorMutes = [];
       externalLinks.clear();
     }
     if (typeof b.ingest_degraded === "boolean") ingestDegraded = b.ingest_degraded;
@@ -5014,33 +5025,106 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     return send(res, 204), true;
   }
 
-  const det = path.match(/^\/api\/v1\/projects\/([^/]+)\/detectors(?:\/(error_burn))?$/);
+  const exclusionDelete = path.match(/^\/api\/v1\/projects\/([^/]+)\/detectors\/exclusions\/([0-9a-f-]{36})$/);
+  if (exclusionDelete && req.method === "DELETE") {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated"), true;
+    if (!capabilitiesOf(user).includes("alerts.manage")) return problem(res, 403, "forbidden"), true;
+    detectorExclusions = detectorExclusions.filter((x) => x.id !== exclusionDelete[2]);
+    return send(res, 204), true;
+  }
+  const det = path.match(/^\/api\/v1\/projects\/([^/]+)\/(detectors|mutes)(?:\/(error_burn|client_error_burst|latency_regression|new_issue|issue_escalation|exclusions|[0-9a-f-]{36}))?(?:\/(apps|exclusions)(?:\/([0-9a-f-]{36}))?)?$/);
   if (det) {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated"), true;
     if (decodeURIComponent(det[1]) !== PROJECT) return problem(res, 404, "not_found"), true;
+    const kind = det[2];
+    const target = det[3];
+    const sub = det[4];
+    const subId = det[5];
     const out = () => ({
       key: "error_burn",
       name: "Error burn",
       description: "Server failures (5xx) burning through a 99.5% success target, per app, environment and endpoint.",
       enabled: detectorEnabled,
+      sensitivity: "medium",
+      has_sensitivity: false,
+      apps: [],
     });
-    const burst = {
+    const burst = () => ({
       key: "client_error_burst",
       name: "Client error burst",
       description: "A burst of client errors (4xx) well above an endpoint's normal rate, once its app has 24 hours of traffic to learn that rate from.",
       enabled: true,
-    };
+      sensitivity: detectorSensitivity,
+      has_sensitivity: true,
+      apps: detectorOverrides,
+    });
     const others = [
       { key: "latency_regression", name: "Latency regression", description: "An endpoint's p95 latency well above its learned Baseline for three evaluations in a row." },
       { key: "new_issue", name: "New issue", description: "An error group seen for the first time in an app and environment." },
       { key: "issue_escalation", name: "Issue escalation", description: "An existing error group whose volume has jumped well above its usual rate." },
-    ].map((x) => ({ ...x, enabled: true }));
+    ].map((x) => ({ ...x, enabled: true, sensitivity: "medium", has_sensitivity: false, apps: [] }));
     const learning = detectorLearning ? [{ app: "Storefront", environment: "production", until: "2026-12-05T10:00:00Z" }] : [];
-    if (req.method === "GET" && !det[2]) return send(res, 200, { detectors: [out(), burst, ...others], learning }), true;
-    if (req.method !== "PUT" || !det[2]) return problem(res, 405, "method_not_allowed"), true;
-    if (!capabilitiesOf(user).includes("alerts.manage")) return problem(res, 403, "forbidden"), true;
+    const manage = capabilitiesOf(user).includes("alerts.manage");
+    if (kind === "detectors" && req.method === "GET" && !target) {
+      return send(res, 200, { detectors: [out(), burst(), ...others], learning, apps: [DETECTOR_APP], exclusions: detectorExclusions, mutes: detectorMutes }), true;
+    }
+    if (req.method !== "GET" && !manage) return problem(res, 403, "forbidden"), true;
+    if (kind === "mutes") {
+      if (req.method === "POST" && !target) {
+        const b = await readBody(req);
+        if ((b.detector === undefined) === (b.rule_id === undefined)) return problem(res, 422, "invalid_request"), true;
+        const starts = typeof b.starts_at === "string" ? b.starts_at : new Date().toISOString();
+        const ends = typeof b.ends_at === "string" ? b.ends_at : new Date(Date.parse(starts) + Number(b.duration_minutes) * 60_000).toISOString();
+        const mute = {
+          id: `0190a1b2-0000-7000-8000-${String(++detectorSeq).padStart(12, "0")}`,
+          detector: (b.detector as string | undefined) ?? null,
+          rule_id: (b.rule_id as string | undefined) ?? null,
+          app_id: (b.app_id as string | undefined) ?? null,
+          app: b.app_id === DETECTOR_APP.id ? DETECTOR_APP.name : null,
+          endpoint: (b.endpoint as string | undefined) ?? null,
+          starts_at: starts,
+          ends_at: ends,
+          active: Date.parse(starts) <= Date.now() && Date.parse(ends) > Date.now(),
+        };
+        detectorMutes.push(mute);
+        return send(res, 201, mute), true;
+      }
+      if (req.method === "DELETE" && target) {
+        detectorMutes = detectorMutes.filter((m) => m.id !== target);
+        return send(res, 204), true;
+      }
+      return problem(res, 405, "method_not_allowed"), true;
+    }
+    if (sub === "exclusions" && req.method === "POST" && target) {
+      const b = await readBody(req);
+      if (typeof b.kind !== "string") return problem(res, 422, "invalid_request"), true;
+      const row = {
+        id: `0190a1b2-0000-7000-8000-${String(++detectorSeq).padStart(12, "0")}`,
+        detector: target,
+        kind: b.kind,
+        app_id: (b.app_id as string | undefined) ?? null,
+        app: b.app_id === DETECTOR_APP.id ? DETECTOR_APP.name : null,
+        value: typeof b.value === "string" ? b.value : "",
+        created_at: new Date().toISOString(),
+      };
+      detectorExclusions.push(row);
+      return send(res, 201, row), true;
+    }
+    if (sub === "apps" && req.method === "PUT" && target === "client_error_burst" && subId === DETECTOR_APP.id) {
+      const b = await readBody(req);
+      detectorOverrides = detectorOverrides.filter((o) => o.app_id !== subId);
+      const row = { app_id: subId, app: DETECTOR_APP.name, enabled: (b.enabled as boolean | null) ?? null, sensitivity: (b.sensitivity as string | null) ?? null };
+      if (row.enabled !== null || row.sensitivity !== null) detectorOverrides.push(row);
+      return send(res, 200, row), true;
+    }
+    if (req.method !== "PUT" || !target || sub) return problem(res, 405, "method_not_allowed"), true;
     const b = await readBody(req);
+    if (target === "client_error_burst") {
+      if (typeof b.sensitivity === "string") detectorSensitivity = b.sensitivity;
+      return send(res, 200, burst()), true;
+    }
     if (typeof b.enabled !== "boolean") return problem(res, 422, "invalid_request"), true;
     detectorEnabled = b.enabled;
     return send(res, 200, out()), true;

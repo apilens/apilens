@@ -143,6 +143,18 @@ const (
 	LLMPriceOverrideCreated Kind = "llm_price_override.created"
 	LLMPriceOverrideUpdated Kind = "llm_price_override.updated"
 	LLMPriceOverrideDeleted Kind = "llm_price_override.deleted"
+
+	// DetectorSettingsUpdated: a Detector's on/off or Sensitivity changed,
+	// for the project or for one app (Project settings, Detectors).
+	// DetectorExclusionCreated and DetectorExclusionDeleted: an app, endpoint
+	// or status code was kept out of, or let back into, a Detector.
+	// MuteCreated and MuteDeleted: a Detector or Alert rule was muted, or the
+	// Mute was lifted.
+	DetectorSettingsUpdated  Kind = "detector_settings.updated"
+	DetectorExclusionCreated Kind = "detector_exclusion.created"
+	DetectorExclusionDeleted Kind = "detector_exclusion.deleted"
+	MuteCreated              Kind = "mute.created"
+	MuteDeleted              Kind = "mute.deleted"
 )
 
 var kinds = []Kind{
@@ -164,6 +176,7 @@ var kinds = []Kind{
 	ProjectSlugChanged,
 	ProjectPurged,
 	LLMPriceOverrideCreated, LLMPriceOverrideUpdated, LLMPriceOverrideDeleted,
+	DetectorSettingsUpdated, DetectorExclusionCreated, DetectorExclusionDeleted, MuteCreated, MuteDeleted,
 }
 
 // Kinds returns every known event kind, in catalogue order.

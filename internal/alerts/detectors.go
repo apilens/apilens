@@ -109,6 +109,10 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 	for _, a := range apps {
 		appNames[a.ID] = a
 	}
+	excluded, err := e.loadExclusions(ctx, key)
+	if err != nil {
+		return err
+	}
 	var findings map[detectorScope]burnFinding
 	switch key {
 	case detect.NewIssue:
@@ -116,20 +120,20 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 	case detect.IssueEscalation:
 		findings, err = e.escalationFindings(ctx, now, appNames)
 	case detect.ClientErrorBurst:
-		findings, err = e.clientErrorBurstFindings(ctx, now)
+		findings, err = e.clientErrorBurstFindings(ctx, now, appNames, excluded)
 	case detect.LatencyRegression:
 		findings, err = e.latencyRegressionFindings(ctx, now)
 	case detect.TrafficDrop:
 		findings, err = e.trafficDropFindings(ctx, now, appNames)
 	default:
-		findings, err = e.errorBurnFindings(ctx, now)
+		findings, err = e.errorBurnFindings(ctx, now, excluded)
 	}
 	if err != nil {
 		return err
 	}
 	todo := map[detectorScope]burnFinding{}
 	for s, f := range findings {
-		if a, ok := appNames[s.app]; ok && a.ProjectID == s.project && f.breached {
+		if a, ok := appNames[s.app]; ok && a.ProjectID == s.project && f.breached && !excluded.skips(s.project, s.app, s.endpoint) {
 			todo[s] = f
 		}
 	}
@@ -139,6 +143,10 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 			continue
 		}
 		f, found := findings[s]
+		if excluded.skips(s.project, s.app, s.endpoint) {
+			// A scope that was excluded while firing is clear.
+			f, found = burnFinding{hasData: true}, true
+		}
 		if !found && listsEveryScope(key) {
 			// A Detector that lists every scope it has a verdict for: a
 			// missing one is clear (an Issue resolved, ignored or no longer
@@ -202,10 +210,14 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 // of the minute of now, so the minute still being written is left out. A
 // window's rate counts requests, not minutes, so minutes without data
 // neither dilute it nor count as clean.
-func (e *Evaluator) errorBurnFindings(ctx context.Context, now time.Time) (map[detectorScope]burnFinding, error) {
+func (e *Evaluator) errorBurnFindings(ctx context.Context, now time.Time, x exclusions) (map[detectorScope]burnFinding, error) {
 	end := now.UTC().Truncate(time.Minute)
 	ago := func(d time.Duration) time.Time { return end.Add(-d) }
-	clientFailures, err := e.serverCausedFailures(ctx, end)
+	clientFailures, err := e.serverCausedFailures(ctx, end, x)
+	if err != nil {
+		return nil, err
+	}
+	excludedStatus, err := e.excludedBurnWindows(ctx, x, end)
 	if err != nil {
 		return nil, err
 	}
@@ -238,14 +250,21 @@ GROUP BY project_id, app_id, environment, method, path`,
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &r5, &f5, &r30, &f30, &r60, &f60, &r360, &f6); err != nil {
 			return nil, fmt.Errorf("alerts: scan error burn: %w", err)
 		}
-		extra := clientFailures[burnScope{s.project, s.app, s.env, method, path}]
+		s.endpoint = method + " " + path
+		if x.skips(s.project, s.app, s.endpoint) {
+			out[s] = burnFinding{hasData: true}
+			continue
+		}
+		scope := burnScope{s.project, s.app, s.env, method, path}
+		extra, gone := clientFailures[scope], excludedStatus[scope]
 		f5, f30, f60, f6 = f5+extra[0], f30+extra[1], f60+extra[2], f6+extra[3]
+		r5, r30, r60, r360 = subtract(r5, gone[0].requests), subtract(r30, gone[1].requests), subtract(r60, gone[2].requests), subtract(r360, gone[3].requests)
+		f5, f30, f60, f6 = subtract(f5, gone[0].server), subtract(f30, gone[1].server), subtract(f60, gone[2].server), subtract(f6, gone[3].server)
 		w := detect.Windows{
 			M5: detect.Window{Requests: r5, Failures: f5}, M30: detect.Window{Requests: r30, Failures: f30},
 			H1: detect.Window{Requests: r60, Failures: f60}, H6: detect.Window{Requests: r360, Failures: f6},
 		}
 		breached, observed := detect.JudgeErrorBurn(w)
-		s.endpoint = method + " " + path
 		out[s] = burnFinding{breached: breached, observed: observed, baseline: detect.ErrorBurnTarget, hasData: r5 > 0}
 
 		appScope := detectorScope{project: s.project, app: s.app, env: s.env}
@@ -303,16 +322,16 @@ func (e *Evaluator) serverCausedFingerprints(ctx context.Context) (map[responseF
 // serverCausedClientErrors counts, per endpoint, the responses of the
 // server-caused 4xx Fingerprints in [from, to). Client error burst leaves
 // them out of its 4xx counts.
-func (e *Evaluator) serverCausedClientErrors(ctx context.Context, from, to time.Time) (map[detectorScope]uint64, error) {
+func (e *Evaluator) serverCausedClientErrors(ctx context.Context, from, to time.Time, x exclusions) (map[detectorScope]uint64, error) {
 	counting, fingerprints, err := e.serverCausedFingerprints(ctx)
 	if err != nil || len(fingerprints) == 0 {
 		return nil, err
 	}
 	rows, err := e.ch.Query(ctx, `
-SELECT project_id, app_id, environment, method, path, fingerprint, sum(occurrences)
+SELECT project_id, app_id, environment, method, path, fingerprint, status_code, sum(occurrences)
 FROM api_errors_1m
 WHERE source = 'response' AND status_code >= 400 AND status_code < 500 AND fingerprint IN ? AND bucket >= ? AND bucket < ?
-GROUP BY project_id, app_id, environment, method, path, fingerprint`, fingerprints, from, to)
+GROUP BY project_id, app_id, environment, method, path, fingerprint, status_code`, fingerprints, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: server-caused client errors query: %w", err)
 	}
@@ -323,13 +342,14 @@ GROUP BY project_id, app_id, environment, method, path, fingerprint`, fingerprin
 			s            detectorScope
 			method, path string
 			f            responseFingerprint
+			code         uint16
 			n            uint64
 		)
-		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &f.fingerprint, &n); err != nil {
+		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &f.fingerprint, &code, &n); err != nil {
 			return nil, fmt.Errorf("alerts: scan server-caused client errors: %w", err)
 		}
 		f.project, f.app = s.project, s.app
-		if !counting[f] {
+		if !counting[f] || x.status(s.project, s.app, code) {
 			continue
 		}
 		s.endpoint = method + " " + path
@@ -342,7 +362,7 @@ GROUP BY project_id, app_id, environment, method, path, fingerprint`, fingerprin
 // Fingerprints that count as server failures (suggested or confirmed
 // server-caused, never rejected) in the 5-minute, 30-minute, 1-hour and
 // 6-hour windows ending at end. They add to the endpoint's 5xx failures.
-func (e *Evaluator) serverCausedFailures(ctx context.Context, end time.Time) (map[burnScope][4]uint64, error) {
+func (e *Evaluator) serverCausedFailures(ctx context.Context, end time.Time, x exclusions) (map[burnScope][4]uint64, error) {
 	counting, fingerprints, err := e.serverCausedFingerprints(ctx)
 	if err != nil {
 		return nil, err
@@ -352,11 +372,11 @@ func (e *Evaluator) serverCausedFailures(ctx context.Context, end time.Time) (ma
 	}
 	ago := func(d time.Duration) time.Time { return end.Add(-d) }
 	rows, err := e.ch.Query(ctx, `
-SELECT project_id, app_id, environment, method, path, fingerprint,
+SELECT project_id, app_id, environment, method, path, fingerprint, status_code,
        sumIf(occurrences, bucket >= ?), sumIf(occurrences, bucket >= ?), sumIf(occurrences, bucket >= ?), sum(occurrences)
 FROM api_errors_1m
 WHERE source = 'response' AND status_code >= 400 AND status_code < 500 AND fingerprint IN ? AND bucket >= ? AND bucket < ?
-GROUP BY project_id, app_id, environment, method, path, fingerprint`,
+GROUP BY project_id, app_id, environment, method, path, fingerprint, status_code`,
 		ago(5*time.Minute), ago(30*time.Minute), ago(time.Hour), fingerprints, ago(errorBurnLookback), end)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: server-caused failures query: %w", err)
@@ -366,12 +386,13 @@ GROUP BY project_id, app_id, environment, method, path, fingerprint`,
 	for rows.Next() {
 		var s burnScope
 		var f responseFingerprint
+		var code uint16
 		var n5, n30, n60, n360 uint64
-		if err := rows.Scan(&s.project, &s.app, &s.env, &s.method, &s.path, &f.fingerprint, &n5, &n30, &n60, &n360); err != nil {
+		if err := rows.Scan(&s.project, &s.app, &s.env, &s.method, &s.path, &f.fingerprint, &code, &n5, &n30, &n60, &n360); err != nil {
 			return nil, fmt.Errorf("alerts: scan server-caused failures: %w", err)
 		}
 		f.project, f.app = s.project, s.app
-		if !counting[f] {
+		if !counting[f] || x.status(s.project, s.app, code) {
 			continue
 		}
 		sum := out[s]

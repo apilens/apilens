@@ -13,6 +13,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/incidents"
 )
 
 // rollup records the rollups of perStep requests to the endpoint at every
@@ -267,5 +268,56 @@ func TestUptimeIngestHoldback(t *testing.T) {
 	}
 	if n := uptimeAlerts(); n != 1 {
 		t.Fatalf("%d uptime Alerts after ingest recovered, want 1", n)
+	}
+}
+
+// TestTrafficDropHonoursExclusions: an excluded endpoint raises no Alert while
+// the app's own drop still does; an excluded app raises nothing.
+func TestTrafficDropHonoursExclusions(t *testing.T) {
+	t.Run("endpoint", func(t *testing.T) {
+		e := newDetectorEnv(t)
+		e.rollup(-history, 0, 1, "GET /orders", 300)
+		e.exclude("traffic_drop", "endpoint", "GET /orders")
+		e.traffic(0, 10, "GET /orders", 20, 0)
+		e.runRange(1, 6)
+		alerts := e.trafficAlerts()
+		if _, ok := alerts["GET /orders"]; ok {
+			t.Errorf("Alert for an excluded endpoint: %+v", alerts)
+		}
+		if _, ok := alerts[""]; !ok {
+			t.Errorf("no app-level Alert: %+v", alerts)
+		}
+	})
+	t.Run("app", func(t *testing.T) {
+		e := newDetectorEnv(t)
+		e.rollup(-history, 0, 1, "GET /orders", 300)
+		e.exclude("traffic_drop", "app", "")
+		e.traffic(0, 10, "GET /orders", 20, 0)
+		e.runRange(1, 6)
+		if alerts := e.trafficAlerts(); len(alerts) != 0 {
+			t.Errorf("Alerts for an excluded app: %+v", alerts)
+		}
+	})
+}
+
+// TestTrafficDropHonoursMutes: a drop during a Mute opens a muted Incident with
+// a "Mute active" Timeline entry and notifies nobody.
+func TestTrafficDropHonoursMutes(t *testing.T) {
+	e := newDetectorEnv(t)
+	e.rollup(-history, 0, 1, "GET /orders", 300)
+	e.mute("traffic_drop", nil, e.minute(-5), e.minute(120))
+	e.rollup(0, 10, 1, "GET /orders", 20)
+	e.runRange(1, 6)
+	incs := e.incidents()
+	if len(incs) != 1 || !incs[0].Muted {
+		t.Fatalf("incidents = %+v, want one muted Incident", incs)
+	}
+	if kinds := e.timelineKinds(incs[0]); !contains(kinds, string(incidents.TimelineMuteActive)) {
+		t.Errorf("Timeline = %v, want a mute_active entry", kinds)
+	}
+	for i := range e.receivers {
+		if got := e.webhookTypes(i); got != "" {
+			t.Errorf("channel %d got %q during the Mute, want nothing", i, got)
+		}
 	}
 }

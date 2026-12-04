@@ -58,6 +58,7 @@ type IncidentSummary struct {
 	Apps        []IncidentApp  `json:"apps"`
 	StartedAt   time.Time      `json:"started_at"`
 	ResolvedAt  *time.Time     `json:"resolved_at" required:"true" nullable:"true"`
+	Muted       bool           `json:"muted" doc:"Opened while a Mute covered its Alert: recorded, but nothing was sent about it."`
 	Impact      *ImpactSummary `json:"impact" required:"true" doc:"The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."`
 }
 
@@ -107,7 +108,7 @@ type TimelineActor struct {
 type TimelineEntry struct {
 	ID      int64          `json:"id"`
 	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) or not_notified (payload reason non_production and notification)."`
+	Kind    string         `json:"kind" doc:"opened, alert_joined, alert_resolved, resolved, acknowledged, cause_changed (a person chose the Cause; payload fingerprint, title and previous_fingerprint), reopened (also when the same cause fires again within 30 minutes of resolution), assigned, commented, title_edited, link_added and link_removed (payload link_id, provider, url, title), notification_sent, notification_failed (a delivery to one channel, payload channel_id, channel_name, channel_type, notification and, for a failure, error) not_notified (payload reason non_production and notification) or mute_active (the Incident opened while a Mute covered it; payload mute_id and ends_at)."`
 	Actor   TimelineActor  `json:"actor"`
 	Payload map[string]any `json:"payload" doc:"What the entry says; its shape depends on kind."`
 }
@@ -385,7 +386,7 @@ func incidentSummary(r db.Incident, names map[uuid.UUID]string) IncidentSummary 
 	}
 	return IncidentSummary{
 		ID: r.ID.String(), Ref: r.Ref, Reference: incidents.Reference(r.Ref), Title: r.Title, State: r.State,
-		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt), Impact: impact,
+		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt), Muted: r.Muted, Impact: impact,
 	}
 }
 

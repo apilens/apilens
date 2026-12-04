@@ -257,12 +257,34 @@ type CapturePolicy struct {
 	ResourcesDisabled     []string
 }
 
-type DetectorSetting struct {
+type DetectorAppSetting struct {
+	ProjectID   uuid.UUID
+	Detector    string
+	AppID       uuid.UUID
+	Enabled     *bool
+	Sensitivity *string
+	UpdatedBy   *uuid.UUID
+	UpdatedAt   time.Time
+}
+
+type DetectorExclusion struct {
+	ID        uuid.UUID
 	ProjectID uuid.UUID
 	Detector  string
-	Enabled   bool
-	UpdatedBy *uuid.UUID
-	UpdatedAt time.Time
+	Kind      string
+	AppID     *uuid.UUID
+	Value     string
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+}
+
+type DetectorSetting struct {
+	ProjectID   uuid.UUID
+	Detector    string
+	Enabled     bool
+	UpdatedBy   *uuid.UUID
+	UpdatedAt   time.Time
+	Sensitivity string
 }
 
 type DetectorState struct {
@@ -369,6 +391,20 @@ type Incident struct {
 	CauseShare         *float64
 	CauseEdited        bool
 	CauseAt            *time.Time
+	Muted              bool
+}
+
+type IncidentEvidence struct {
+	IncidentID       uuid.UUID
+	Version          int32
+	SchemaVersion    int16
+	CapturedAt       time.Time
+	Frozen           bool
+	RedactionVersion string
+	WindowStart      time.Time
+	WindowEnd        time.Time
+	Bundle           []byte
+	BundleBytes      int32
 }
 
 type IncidentRef struct {
@@ -480,6 +516,19 @@ type Membership struct {
 	UserID    uuid.UUID
 	Role      string
 	InvitedBy *uuid.UUID
+	CreatedAt time.Time
+}
+
+type Mute struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Detector  *string
+	RuleID    *uuid.UUID
+	AppID     *uuid.UUID
+	Endpoint  *string
+	StartsAt  time.Time
+	EndsAt    time.Time
+	CreatedBy *uuid.UUID
 	CreatedAt time.Time
 }
 
