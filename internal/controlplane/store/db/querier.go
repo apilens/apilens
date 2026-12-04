@@ -535,6 +535,9 @@ type Querier interface {
 	// The organization's deleted projects that can still be restored (purge
 	// not yet due), most recently deleted first.
 	ListScheduledProjects(ctx context.Context, orgID uuid.UUID) ([]ListScheduledProjectsRow, error)
+	// The response Fingerprints of the 4xx Issues of the apps that count as server
+	// failures: suggested or confirmed server-caused, never rejected.
+	ListServerCausedResponseFingerprints(ctx context.Context, arg ListServerCausedResponseFingerprintsParams) ([]string, error)
 	// Uptime from SDK heartbeats (internal/alerts: the alerts.uptime job).
 	// Every environment of an active app of an active project that sent a
 	// heartbeat since @since, with its latest heartbeat: what the uptime job

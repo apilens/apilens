@@ -279,6 +279,12 @@ func TestDetectorSettingsPermissions(t *testing.T) {
 	if tuned.Detectors[0].Sensitivity != "medium" || tuned.Detectors[0].HasSensitivity {
 		t.Fatalf("Error burn = %+v, want medium without a Sensitivity", tuned.Detectors[0])
 	}
+	withSensitivity := map[string]bool{"client_error_burst": true, "latency_regression": true, "traffic_drop": true}
+	for _, d := range tuned.Detectors {
+		if d.HasSensitivity != withSensitivity[d.Key] {
+			t.Errorf("%s has_sensitivity = %v, want %v", d.Key, d.HasSensitivity, withSensitivity[d.Key])
+		}
+	}
 	if len(tuned.Apps) != 1 || tuned.Apps[0].Name != "Storefront" || len(tuned.Exclusions) != 1 || tuned.Exclusions[0].Value != "GET /orders/{id}" ||
 		len(tuned.Mutes) != 1 || !tuned.Mutes[0].Active || tuned.Mutes[0].AppID == nil {
 		t.Fatalf("list = %+v", tuned)

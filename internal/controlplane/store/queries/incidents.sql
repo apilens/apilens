@@ -283,6 +283,15 @@ JOIN alert_rules r ON r.id = e.rule_id
 WHERE e.incident_id = @incident_id
 ORDER BY r.metric, r.threshold;
 
+-- name: ListServerCausedResponseFingerprints :many
+-- The response Fingerprints of the 4xx Issues of the apps that count as server
+-- failures: suggested or confirmed server-caused, never rejected.
+SELECT DISTINCT fingerprint
+FROM issues
+WHERE project_id = @project_id AND app_id = ANY(@app_ids::uuid[])
+  AND source = 'response' AND status_code < 500 AND server_caused IN ('suggested', 'confirmed')
+ORDER BY fingerprint;
+
 -- name: SetIncidentImpact :exec
 -- Caches an Incident's Impact summary. A final summary is never replaced.
 UPDATE incidents

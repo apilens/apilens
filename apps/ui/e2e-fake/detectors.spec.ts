@@ -38,7 +38,7 @@ test.afterEach(async () => {
 test("an admin lists Error burn and turns it off and on", async ({ page }) => {
   await signIn(page);
   await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Detectors" })).toBeVisible();
-  await expect(detectors(page).getByRole("listitem")).toHaveCount(5);
+  await expect(detectors(page).getByRole("listitem")).toHaveCount(6);
   await expect(detectors(page).getByRole("listitem").filter({ hasText: "Client error burst" })).toContainText("On");
   await expect(page.getByRole("list", { name: "Learning period" })).toHaveCount(0);
   await expect(errorBurn(page)).toContainText("On");
@@ -82,6 +82,14 @@ test("with the switch off it says Coming soon", async ({ page }) => {
 });
 
 const burst = (page: Page) => detectors(page).getByRole("listitem").filter({ hasText: "Client error burst" });
+
+test("Latency regression and Traffic drop offer a Sensitivity, Error burn does not", async ({ page }) => {
+  await signIn(page);
+  for (const name of ["Latency regression", "Traffic drop"]) {
+    await expect(page.getByLabel(`Sensitivity of ${name}`, { exact: true })).toHaveValue("medium");
+  }
+  await expect(page.getByLabel("Sensitivity of Error burn", { exact: true })).toHaveCount(0);
+});
 
 test("an admin sets a Sensitivity and overrides it for an app", async ({ page }) => {
   await signIn(page);

@@ -161,6 +161,39 @@ func TestSeverityRiseNotifications(t *testing.T) {
 	}
 }
 
+// TestSeverityRisesWhileAcknowledged: acknowledging an Incident does not
+// freeze Severity; it keeps rising and announcing until the Incident resolves.
+func TestSeverityRisesWhileAcknowledged(t *testing.T) {
+	r := newSeverityRun(t, "production", "server_errors", 1)
+	r.minuteOf(t, 10)
+	r.evaluate(t, 0)
+	ada := incidents.Actor{UserID: uuid.New(), Label: "Ada"}
+	if _, err := r.f.pool.Exec(r.f.ctx, `INSERT INTO users (id, email) VALUES ($1, 'ada@example.com')`, ada.UserID); err != nil {
+		t.Fatal(err)
+	}
+	q := db.New(r.f.pool)
+	if _, err := incidents.Acknowledge(r.f.ctx, q, r.inc.ID, ada); err != nil {
+		t.Fatal(err)
+	}
+	r.minuteOf(t, 60)
+	if got := r.evaluate(t, 5*time.Minute); got != "critical" {
+		t.Fatalf("acknowledged at 60%% failing: %s, want critical", got)
+	}
+	if len(r.raised) != 1 {
+		t.Fatalf("notifications = %d, want 1", len(r.raised))
+	}
+	if _, err := q.ResolveIncident(r.f.ctx, db.ResolveIncidentParams{ID: r.inc.ID, ResolvedAt: r.now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.f.pool.Exec(r.f.ctx, `UPDATE incidents SET severity = 'medium' WHERE id = $1`, r.inc.ID); err != nil {
+		t.Fatal(err)
+	}
+	res, err := incidents.EvaluateSeverity(r.f.ctx, q, r.inc.ID, incidents.SeverityInput{Production: true, FailingShare: 0.6}, r.now)
+	if err != nil || res.Changed {
+		t.Fatalf("EvaluateSeverity on a resolved Incident = %+v, %v, want no change", res, err)
+	}
+}
+
 // TestSeverityCappedOutsideProduction: the same growth in staging stops at Medium.
 func TestSeverityCappedOutsideProduction(t *testing.T) {
 	r := newSeverityRun(t, "staging", "server_errors", 1)
@@ -187,6 +220,20 @@ func TestSeverityLatencyOnlyIsLow(t *testing.T) {
 	}
 	if got := r.changes(t); len(got) != 1 || got[0] != "medium>low by system" {
 		t.Fatalf("Timeline severity changes = %v", got)
+	}
+}
+
+// TestSeverityLatencyDetectorIsLow: an Incident of the Latency regression
+// Detector is Low like one of a latency rule, since nothing fails.
+func TestSeverityLatencyDetectorIsLow(t *testing.T) {
+	r := newSeverityRun(t, "production", "", 0)
+	if _, err := r.f.pool.Exec(r.f.ctx, `UPDATE alert_events SET kind = 'detector', detector = 'latency_regression', project_id = $2, app_id = $3, environment = 'production' WHERE incident_id = $1`,
+		r.inc.ID, r.f.seed.ProjectID, r.f.seed.AppID); err != nil {
+		t.Fatal(err)
+	}
+	r.f.insert(t, r.f.request(r.f.started.Add(time.Minute), "GET", "/slow", 200, 900, "c1"))
+	if got := r.evaluate(t, 0); got != "low" {
+		t.Fatalf("latency regression Detector Incident: %s, want low", got)
 	}
 }
 

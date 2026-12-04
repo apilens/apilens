@@ -35,10 +35,36 @@ var (
 // 4xx response Fingerprint of an app and returns its Issue, creating the Issue
 // from a stored response when the Fingerprint had none. Rejecting ignores the
 // Issue so the choice is remembered; confirming un-ignores it.
+//
+// A created Issue takes in the Fingerprint's earlier occurrences that upkeep
+// skipped while it had no Issue, as far back as the rollups reach.
 func MarkServerCaused(ctx context.Context, pg dbtx, conn driver.Conn, project, app uuid.UUID, fp, state string, user uuid.UUID, now time.Time) (uuid.UUID, error) {
 	if state != Confirmed && state != Rejected {
 		return uuid.Nil, fmt.Errorf("issues: server-caused state %q is neither %s nor %s", state, Confirmed, Rejected)
 	}
+	pool, ok := pg.(interface {
+		Begin(context.Context) (pgx.Tx, error)
+	})
+	if !ok {
+		return uuid.Nil, errors.New("issues: server-caused needs a pool or a transaction")
+	}
+	var id uuid.UUID
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		// The upkeep lock keeps the backfill and the next upkeep from counting the same minute.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('issues.upkeep:' || $1::text, 0))`, project); err != nil {
+			return err
+		}
+		var err error
+		id, err = markServerCaused(ctx, tx, conn, project, app, fp, state, user, now)
+		return err
+	})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
+}
+
+func markServerCaused(ctx context.Context, pg dbtx, conn driver.Conn, project, app uuid.UUID, fp, state string, user uuid.UUID, now time.Time) (uuid.UUID, error) {
 	var id uuid.UUID
 	var source string
 	var status *int32
@@ -69,6 +95,9 @@ func MarkServerCaused(ctx context.Context, pg dbtx, conn driver.Conn, project, a
 		if id, err = insertResponseIssue(ctx, pg, project, app, fp, int16(fingerprint.Version), code, fingerprint.ResponseMessage(body), method, path, "", at, at); err != nil {
 			return uuid.Nil, fmt.Errorf("issues: create issue: %w", err)
 		}
+		if err := backfillOccurrences(ctx, pg, conn, project, app, fp, id); err != nil {
+			return uuid.Nil, err
+		}
 	default:
 		return uuid.Nil, err
 	}
@@ -86,4 +115,49 @@ func MarkServerCaused(ctx context.Context, pg dbtx, conn driver.Conn, project, a
 		return uuid.Nil, fmt.Errorf("issues: set server-caused: %w", err)
 	}
 	return id, nil
+}
+
+// backfillOccurrences counts the occurrences of a response Fingerprint that
+// upkeep has already passed (before its synced-through minute), which it
+// skipped because the Fingerprint had no Issue. Upkeep counts the rest.
+func backfillOccurrences(ctx context.Context, pg dbtx, conn driver.Conn, project, app uuid.UUID, fp string, id uuid.UUID) error {
+	var through time.Time
+	err := pg.QueryRow(ctx, `SELECT synced_through FROM issue_upkeep_state WHERE project_id = $1`, project).Scan(&through)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // upkeep has not run: it will count everything
+	}
+	if err != nil {
+		return fmt.Errorf("issues: upkeep state: %w", err)
+	}
+	rows, err := conn.Query(ctx, `
+		SELECT environment, sum(occurrences), min(bucket), max(bucket) FROM api_errors_1m
+		WHERE project_id = ? AND app_id = ? AND source = 'response' AND fingerprint = ? AND fingerprint_version = ? AND bucket < ?
+		GROUP BY environment`, project, app, fp, uint8(fingerprint.Version), through)
+	if err != nil {
+		return fmt.Errorf("issues: read history: %w", err)
+	}
+	type history struct {
+		environment         string
+		occurrences         uint64
+		firstSeen, lastSeen time.Time
+	}
+	var found []history
+	for rows.Next() {
+		var h history
+		if err := rows.Scan(&h.environment, &h.occurrences, &h.firstSeen, &h.lastSeen); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("issues: read history: %w", err)
+		}
+		found = append(found, h)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("issues: read history: %w", err)
+	}
+	_ = rows.Close()
+	for _, h := range found {
+		if err := addOccurrences(ctx, pg, id, h.environment, h.occurrences, h.firstSeen, h.lastSeen); err != nil {
+			return fmt.Errorf("issues: backfill: %w", err)
+		}
+	}
+	return nil
 }

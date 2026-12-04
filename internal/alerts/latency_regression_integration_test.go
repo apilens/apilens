@@ -118,6 +118,29 @@ func TestLatencyRegressionNeedsThreeEvaluations(t *testing.T) {
 	})
 }
 
+// TestLatencyRegressionSeasonalBaselineIsTheMedian: with six weeks of the
+// same hour at p95 100, 120, 80, 100, 140 and 60 ms (median 100), a p95 of
+// 230 ms is twice the Baseline and raises an Alert. A median plus 3 robust
+// deviations (189 ms) would have doubled to 378 ms and missed it.
+func TestLatencyRegressionSeasonalBaselineIsTheMedian(t *testing.T) {
+	e := newDetectorEnv(t)
+	e.insert(e.latencyRows(e.t0.Add(-22*24*time.Hour), "GET /orders", 1, 100))
+	for w, ms := range []float64{100, 120, 80, 100, 140, 60} {
+		e.insert(e.latencyRows(e.t0.Add(-time.Duration(w+1)*7*24*time.Hour+5*time.Minute), "GET /orders", 1, ms))
+	}
+	e.latency(0, 3, "GET /orders", 30, 230)
+	for m := 1; m <= 3; m++ {
+		e.run(m)
+	}
+	alerts := e.latencyAlerts()
+	if len(alerts) != 1 || alerts[0].state != "triggered" {
+		t.Fatalf("alerts = %+v, want one triggered", alerts)
+	}
+	if b := alerts[0].baseline; b < 95 || b > 105 {
+		t.Errorf("Baseline = %v, want the median, about 100", b)
+	}
+}
+
 // TestLatencyRegressionEndpointMinimum: 5 requests in the window never raise
 // an Alert, however slow they are.
 func TestLatencyRegressionEndpointMinimum(t *testing.T) {

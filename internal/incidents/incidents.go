@@ -42,8 +42,9 @@ const (
 
 // Incident states (incidents.state).
 const (
-	StateOpen     = "open"
-	StateResolved = "resolved"
+	StateOpen         = "open"
+	StateAcknowledged = "acknowledged"
+	StateResolved     = "resolved"
 )
 
 // SourceKind is what raised an Alert.

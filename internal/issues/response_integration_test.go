@@ -166,6 +166,49 @@ func TestRejectingAndConfirmingStick(t *testing.T) {
 	}
 }
 
+// TestConfirmingKeepsTheHistoryUpkeepSkipped: a client error nobody had marked
+// is skipped by upkeep; confirming it backfills its earlier occurrences into
+// the new Issue's counts and first seen, and upkeep then adds only new ones.
+func TestConfirmingKeepsTheHistoryUpkeepSkipped(t *testing.T) {
+	f := newFixture(t)
+	body := `{"message":"invalid token"}`
+	f.insertRequests(t,
+		f.response("production", 401, body, f.minutesAgo(30)),
+		f.response("production", 401, body, f.minutesAgo(20)),
+		f.response("staging", 401, body, f.minutesAgo(10)))
+	f.run(t)
+	if got := f.responseIssues(t); len(got) != 0 {
+		t.Fatalf("issues = %+v, want none for an ordinary 401", got)
+	}
+	user := uuid.New()
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO users (id, email) VALUES ($1, 'rev@example.com')`, user); err != nil {
+		t.Fatal(err)
+	}
+
+	id, err := issues.MarkServerCaused(f.ctx, f.pool, f.conn, f.seed.ProjectID, f.seed.AppID, fingerprint.Response(401, body), issues.Confirmed, user, f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := f.envCounts(t, id)
+	if counts["production"] != 2 || counts["staging"] != 1 {
+		t.Fatalf("counts after confirming = %v, want production 2 and staging 1", counts)
+	}
+	var first time.Time
+	if err := f.pool.QueryRow(f.ctx, `SELECT first_seen FROM issues WHERE id = $1`, id).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	if want := f.minutesAgo(30).Truncate(time.Minute); !first.Equal(want) {
+		t.Errorf("first seen = %v, want %v, the earliest occurrence", first, want)
+	}
+
+	f.now = f.now.Add(10 * time.Minute)
+	f.insertRequests(t, f.response("production", 401, body, f.now.Add(-5*time.Minute)))
+	f.run(t)
+	if counts := f.envCounts(t, id); counts["production"] != 3 || counts["staging"] != 1 {
+		t.Errorf("counts after another occurrence = %v, want production 3 and staging 1, none counted twice", counts)
+	}
+}
+
 func TestBackfillStampsOldErrorResponsesLikeIngest(t *testing.T) {
 	f := newFixture(t)
 	bodies := map[int][]string{

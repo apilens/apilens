@@ -110,8 +110,8 @@ type SeverityResult struct {
 	Notify bool
 }
 
-// EvaluateSeverity applies the Severity the input calls for to an open
-// Incident in the caller's transaction. It never lowers Severity, except at
+// EvaluateSeverity applies the Severity the input calls for to an open or
+// acknowledged Incident in the caller's transaction. It never lowers Severity, except at
 // the first evaluation (before its Impact was ever computed), and leaves an
 // Incident a person set alone.
 func EvaluateSeverity(ctx context.Context, s SeverityStore, id uuid.UUID, in SeverityInput, now time.Time) (SeverityResult, error) {
@@ -119,7 +119,7 @@ func EvaluateSeverity(ctx context.Context, s SeverityStore, id uuid.UUID, in Sev
 	if err != nil {
 		return SeverityResult{}, fmt.Errorf("incidents: lock severity: %w", err)
 	}
-	if cur.SeverityOverridden || cur.State != StateOpen {
+	if cur.SeverityOverridden || (cur.State != StateOpen && cur.State != StateAcknowledged) {
 		return SeverityResult{}, nil
 	}
 	want := SeverityOf(in)

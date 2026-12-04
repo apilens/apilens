@@ -76,6 +76,16 @@ func SeasonalRate(weekly []float64, s Sensitivity) (rate float64, ok bool) {
 	return med + s.ZScore()*1.4826*median(dev), true
 }
 
+// SeasonalMedian is the Baseline of a value judged against a ratio of its
+// normal: the median of the weekly values of the same hour. ok is false with
+// fewer than MinSeasonalSamples weeks.
+func SeasonalMedian(weekly []float64) (value float64, ok bool) {
+	if len(weekly) < MinSeasonalSamples {
+		return 0, false
+	}
+	return median(weekly), true
+}
+
 func median(v []float64) float64 {
 	s := slices.Clone(v)
 	slices.Sort(s)

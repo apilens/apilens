@@ -436,13 +436,9 @@ func (s *Service) getIncidentImpact(ctx context.Context, in *incidentRefInput) (
 	if err != nil {
 		return nil, internalError("get incident", err)
 	}
-	criteria, err := q.ListIncidentRuleCriteria(ctx, &inc.ID)
+	failure, err := incidents.FailureForIncident(ctx, q, inc.ID, project, inc.AppIds)
 	if err != nil {
-		return nil, internalError("list incident rules", err)
-	}
-	rules := make([]incidents.RuleCriteria, len(criteria))
-	for i, c := range criteria {
-		rules[i] = incidents.RuleCriteria{Metric: c.Metric, Threshold: c.Threshold}
+		return nil, internalError("incident failures", err)
 	}
 	to := s.now().UTC()
 	if inc.ResolvedAt != nil {
@@ -450,7 +446,7 @@ func (s *Service) getIncidentImpact(ctx context.Context, in *incidentRefInput) (
 	}
 	impact, err := incidents.NewReader(s.ch).Compute(ctx, incidents.Scope{
 		ProjectID: project, Environment: inc.Environment, AppIDs: inc.AppIds, From: inc.StartedAt, To: to,
-		Failure: incidents.FailureOf(rules),
+		Failure: failure,
 	})
 	if err != nil {
 		return nil, internalError("compute incident impact", err)

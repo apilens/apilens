@@ -1,14 +1,19 @@
 package incidents
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
+
+	"github.com/apilens/apilens/internal/alerts/detect"
+	"github.com/apilens/apilens/internal/controlplane/store/db"
 )
 
 // Impact is who and what an Incident hurt (ADR 0014). It is computed from the
@@ -24,10 +29,20 @@ type RuleCriteria struct {
 // Failure says which responses hurt a Consumer: a status code in
 // [StatusFrom, StatusTo] (StatusTo 0 is no upper bound, StatusFrom 0 no
 // status test), or a response slower than SlowerThanMs (0 is no latency test).
+//
+// ServerCaused lists the response Fingerprints of 4xx Issues that count as
+// server failures: they hurt although the status is below StatusFrom.
 type Failure struct {
 	StatusFrom, StatusTo uint16
 	SlowerThanMs         float64
+	ServerCaused         []string
+	// BurstEndpoints are the endpoints of Client error burst Alerts, whose 4xx
+	// responses count whatever the status test says.
+	BurstEndpoints []Endpoint
 }
+
+// Endpoint is a method and a path.
+type Endpoint struct{ Method, Path string }
 
 var latencyMetrics = map[string]bool{"p50": true, "p75": true, "p95": true}
 
@@ -67,6 +82,130 @@ func FailureOf(rules []RuleCriteria) Failure {
 	return f
 }
 
+// FailureStore is the control-plane subset FailureForIncident reads; a
+// *db.Queries satisfies it.
+type FailureStore interface {
+	ListIncidentRuleCriteria(ctx context.Context, incidentID *uuid.UUID) ([]db.ListIncidentRuleCriteriaRow, error)
+	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]db.ListIncidentAlertsRow, error)
+	ListServerCausedResponseFingerprints(ctx context.Context, arg db.ListServerCausedResponseFingerprintsParams) ([]string, error)
+}
+
+// FailureForIncident is what hurts a Consumer of an Incident, from what raised
+// its Alerts: a rule's criteria (FailureOf), and for a Detector the failures
+// it judges. Error burn, New Issue and Issue escalation are server failures,
+// 5xx and server-caused 4xx; Client error burst is 4xx; Latency regression is
+// a response slower than the Sensitivity-independent Medium ratio of the
+// Baseline. Any other Alert counts every 4xx and 5xx.
+func FailureForIncident(ctx context.Context, s FailureStore, id, project uuid.UUID, apps []uuid.UUID) (Failure, error) {
+	alerts, err := s.ListIncidentAlerts(ctx, &id)
+	if err != nil {
+		return Failure{}, fmt.Errorf("incidents: alerts: %w", err)
+	}
+	var parts []Failure
+	var rules bool
+	var serverCaused []string
+	for _, a := range alerts {
+		kind, _ := SourceOf(a.Kind, a.RuleID, a.HealthCheckID, a.MonitorAppID)
+		if kind == SourceRule {
+			rules = true
+			continue
+		}
+		key := ""
+		if kind == SourceDetector && a.Detector != nil {
+			key = *a.Detector
+		}
+		switch detect.Key(key) {
+		case detect.ErrorBurn, detect.NewIssue, detect.IssueEscalation:
+			if serverCaused == nil {
+				if serverCaused, err = s.ListServerCausedResponseFingerprints(ctx, db.ListServerCausedResponseFingerprintsParams{ProjectID: project, AppIds: apps}); err != nil {
+					return Failure{}, fmt.Errorf("incidents: server-caused fingerprints: %w", err)
+				}
+				serverCaused = hexOnly(serverCaused)
+			}
+			parts = append(parts, Failure{StatusFrom: 500, ServerCaused: serverCaused})
+		case detect.ClientErrorBurst:
+			method, path, found := strings.Cut(strings.TrimSpace(deref(a.Endpoint)), " ")
+			if !found {
+				parts = append(parts, Failure{StatusFrom: 400, StatusTo: 499})
+				break
+			}
+			parts = append(parts, Failure{BurstEndpoints: []Endpoint{{method, path}}})
+		case detect.LatencyRegression:
+			if a.Baseline != nil && *a.Baseline > 0 {
+				parts = append(parts, Failure{SlowerThanMs: *a.Baseline * detect.Medium.Ratio()})
+			}
+		default:
+			parts = append(parts, Failure{StatusFrom: 400})
+		}
+	}
+	if rules {
+		criteria, err := s.ListIncidentRuleCriteria(ctx, &id)
+		if err != nil {
+			return Failure{}, fmt.Errorf("incidents: rule criteria: %w", err)
+		}
+		list := make([]RuleCriteria, len(criteria))
+		for i, c := range criteria {
+			list[i] = RuleCriteria{Metric: c.Metric, Threshold: c.Threshold}
+		}
+		parts = append(parts, FailureOf(list))
+	}
+	if len(parts) == 0 {
+		return FailureOf(nil), nil
+	}
+	f := parts[0]
+	for _, p := range parts[1:] {
+		f = f.union(p)
+	}
+	return f, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// hexOnly keeps the Fingerprints that are safe to write into a query as
+// literals (Fingerprints are hexadecimal).
+func hexOnly(fingerprints []string) []string {
+	out := make([]string, 0, len(fingerprints))
+	for _, fp := range fingerprints {
+		if fp != "" && strings.Trim(fp, "0123456789abcdef") == "" {
+			out = append(out, fp)
+		}
+	}
+	return out
+}
+
+func compareEndpoints(a, b Endpoint) int {
+	return cmp.Or(strings.Compare(a.Method, b.Method), strings.Compare(a.Path, b.Path))
+}
+
+// union is the Failure that counts what either counts.
+func (f Failure) union(o Failure) Failure {
+	switch {
+	case f.StatusFrom == 0:
+		f.StatusFrom, f.StatusTo = o.StatusFrom, o.StatusTo
+	case o.StatusFrom > 0:
+		f.StatusFrom = min(f.StatusFrom, o.StatusFrom)
+		if f.StatusTo != 0 && (o.StatusTo == 0 || o.StatusTo > f.StatusTo) {
+			f.StatusTo = o.StatusTo
+		}
+	}
+	if o.SlowerThanMs > 0 && (f.SlowerThanMs == 0 || o.SlowerThanMs < f.SlowerThanMs) {
+		f.SlowerThanMs = o.SlowerThanMs
+	}
+	f.ServerCaused = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(f.ServerCaused), o.ServerCaused...))))
+	f.BurstEndpoints = slices.Compact(slices.SortedFunc(slices.Values(append(slices.Clone(f.BurstEndpoints), o.BurstEndpoints...)), compareEndpoints))
+	return f
+}
+
+// quote writes s as a ClickHouse string literal.
+func quote(s string) string {
+	return "'" + strings.NewReplacer("\\", "\\\\", "'", "\\'").Replace(s) + "'"
+}
+
 // condition is the SQL test of a failed or degraded request row. The values
 // are numbers, so formatting them in is safe.
 func (f Failure) condition() string {
@@ -77,6 +216,20 @@ func (f Failure) condition() string {
 			c += fmt.Sprintf(" AND status_code <= %d", f.StatusTo)
 		}
 		parts = append(parts, "("+c+")")
+	}
+	if f.StatusFrom > 400 && len(f.ServerCaused) > 0 {
+		quoted := make([]string, len(f.ServerCaused))
+		for i, fp := range f.ServerCaused {
+			quoted[i] = "'" + fp + "'"
+		}
+		parts = append(parts, "(status_code >= 400 AND status_code < 500 AND fingerprint IN ("+strings.Join(quoted, ", ")+"))")
+	}
+	if len(f.BurstEndpoints) > 0 {
+		pairs := make([]string, len(f.BurstEndpoints))
+		for i, e := range f.BurstEndpoints {
+			pairs[i] = "(" + quote(e.Method) + ", " + quote(e.Path) + ")"
+		}
+		parts = append(parts, "(status_code >= 400 AND status_code < 500 AND (method, path) IN ("+strings.Join(pairs, ", ")+"))")
 	}
 	if f.SlowerThanMs > 0 {
 		parts = append(parts, fmt.Sprintf("response_time_ms > %s", fmt.Sprint(f.SlowerThanMs)))

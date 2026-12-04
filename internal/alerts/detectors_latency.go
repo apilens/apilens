@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/alerts/detect"
+	"github.com/apilens/apilens/internal/controlplane/store/db"
 )
 
 // p95 is the 95th percentile of the t-digest the rollups store (the fourth of
@@ -24,7 +25,7 @@ type latencyWindow struct {
 // Alert needs detect.LatencyEvaluations breaching evaluations in a row,
 // which the detector state counts (detect.LatencyNotifyAfter). An app
 // environment in its Learning period is not judged.
-func (e *Evaluator) latencyRegressionFindings(ctx context.Context, now time.Time) (map[detectorScope]burnFinding, error) {
+func (e *Evaluator) latencyRegressionFindings(ctx context.Context, now time.Time, apps map[uuid.UUID]db.ListDetectorAppsRow) (map[detectorScope]burnFinding, error) {
 	end := now.UTC().Truncate(time.Minute)
 	windowStart := end.Add(-detect.LatencyWindow)
 
@@ -50,7 +51,7 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &w.requests, &w.p95); err != nil {
 			return nil, fmt.Errorf("alerts: scan latency regression: %w", err)
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		window[s] = w
 		out[s] = burnFinding{hasData: w.requests > 0}
 		if w.requests >= detect.EndpointMinRequests {
@@ -84,13 +85,14 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 
 	for s := range candidates {
 		w := window[s]
+		sensitivity, _ := detect.ParseSensitivity(apps[s.app].Sensitivity)
 		env := detectorScope{project: s.project, app: s.app, env: s.env}
 		var baseline float64
 		switch detect.ModeFor(end.Sub(firstSeen[env])) {
 		case detect.Learning:
 			continue
 		case detect.SameHourOfWeek:
-			if p, ok := detect.SeasonalRate(weekly[s], detect.Medium); ok {
+			if p, ok := detect.SeasonalMedian(weekly[s]); ok {
 				baseline = p
 				break
 			}
@@ -103,7 +105,7 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 			baseline = t.p95
 		}
 		out[s] = burnFinding{
-			breached: detect.JudgeLatencyRegression(w.requests, w.p95, baseline),
+			breached: detect.JudgeLatencyRegression(w.requests, w.p95, baseline, sensitivity),
 			observed: w.p95,
 			baseline: baseline,
 			hasData:  true,
@@ -133,7 +135,7 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &w.requests, &w.p95); err != nil {
 			return nil, fmt.Errorf("alerts: scan trailing latency: %w", err)
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		out[s] = w
 	}
 	return out, rows.Err()
@@ -142,16 +144,11 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 // sameHourOfWeekP95 is each endpoint's p95 in the hour containing at, for
 // each of the previous detect.SeasonalWeeks weeks that had requests in it.
 func (e *Evaluator) sameHourOfWeekP95(ctx context.Context, projects []uuid.UUID, at time.Time) (map[detectorScope][]float64, error) {
-	hour := at.UTC().Truncate(time.Hour)
-	hours := make([]time.Time, 0, detect.SeasonalWeeks)
-	for w := 1; w <= detect.SeasonalWeeks; w++ {
-		hours = append(hours, hour.Add(-time.Duration(w)*7*24*time.Hour))
-	}
 	rows, err := e.ch.Query(ctx, `
 SELECT project_id, app_id, environment, method, path, sum(requests), `+p95+`
 FROM api_requests_1h
 WHERE project_id IN ? AND bucket IN ?
-GROUP BY project_id, app_id, environment, method, path, bucket`, projects, hours)
+GROUP BY project_id, app_id, environment, method, path, bucket`, projects, seasonalHours(at))
 	if err != nil {
 		return nil, fmt.Errorf("alerts: seasonal latency query: %w", err)
 	}
@@ -169,7 +166,7 @@ GROUP BY project_id, app_id, environment, method, path, bucket`, projects, hours
 		if w.requests == 0 {
 			continue
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		out[s] = append(out[s], w.p95)
 	}
 	return out, rows.Err()

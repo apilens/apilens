@@ -1,6 +1,7 @@
 package incidents_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/apilens/apilens/internal/incidents"
@@ -24,7 +25,7 @@ func TestFailureOf(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := incidents.FailureOf(c.rules); got != c.want {
+			if got := incidents.FailureOf(c.rules); !reflect.DeepEqual(got, c.want) {
 				t.Fatalf("FailureOf = %+v, want %+v", got, c.want)
 			}
 		})

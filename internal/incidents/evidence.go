@@ -597,19 +597,15 @@ func (c *Capturer) Run(ctx context.Context) error {
 
 func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) error {
 	q := db.New(c.pool)
-	criteria, err := q.ListIncidentRuleCriteria(ctx, &inc.ID)
+	failure, err := FailureForIncident(ctx, q, inc.ID, inc.ProjectID, inc.AppIDs)
 	if err != nil {
-		return fmt.Errorf("rule criteria: %w", err)
-	}
-	rules := make([]RuleCriteria, len(criteria))
-	for i, cr := range criteria {
-		rules[i] = RuleCriteria{Metric: cr.Metric, Threshold: cr.Threshold}
+		return err
 	}
 	to := now
 	if inc.ResolvedAt != nil {
 		to = inc.ResolvedAt.UTC()
 	}
-	scope := Scope{ProjectID: inc.ProjectID, Environment: inc.Environment, AppIDs: inc.AppIDs, From: inc.StartedAt, To: to, Failure: FailureOf(rules)}
+	scope := Scope{ProjectID: inc.ProjectID, Environment: inc.Environment, AppIDs: inc.AppIDs, From: inc.StartedAt, To: to, Failure: failure}
 
 	impact, err := c.reader.Compute(ctx, scope)
 	if err != nil {

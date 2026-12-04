@@ -26,6 +26,17 @@ func TestSensitivityThresholds(t *testing.T) {
 	}
 }
 
+func TestHasSensitivity(t *testing.T) {
+	for k, want := range map[Key]bool{
+		ErrorBurn: false, NewIssue: false, IssueEscalation: false,
+		ClientErrorBurst: true, LatencyRegression: true, TrafficDrop: true,
+	} {
+		if got := k.HasSensitivity(); got != want {
+			t.Errorf("%s.HasSensitivity() = %v, want %v", k, got, want)
+		}
+	}
+}
+
 func TestSeasonalRateBySensitivity(t *testing.T) {
 	weekly := []float64{0.01, 0.02, 0.03, 0.02, 0.04, 0.01}
 	low, _ := SeasonalRate(weekly, Low)

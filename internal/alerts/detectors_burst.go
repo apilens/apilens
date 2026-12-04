@@ -48,7 +48,7 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &c.requests, &c.clientErrors); err != nil {
 			return nil, fmt.Errorf("alerts: scan client error burst: %w", err)
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		if x.skips(s.project, s.app, s.endpoint) {
 			continue
 		}
@@ -186,7 +186,7 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &c.requests, &c.clientErrors); err != nil {
 			return nil, fmt.Errorf("alerts: scan trailing baseline: %w", err)
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		g := gone[burnScope{s.project, s.app, s.env, method, path}]
 		c.requests, c.clientErrors = subtract(c.requests, g.requests), subtract(c.clientErrors, g.client)
 		c.clientErrors = subtract(c.clientErrors, serverCaused[s])
@@ -198,13 +198,10 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 // sameHourOfWeekRates is each endpoint's 4xx rate in the hour containing at,
 // for each of the previous detect.SeasonalWeeks weeks that had requests in it.
 func (e *Evaluator) sameHourOfWeekRates(ctx context.Context, projects []uuid.UUID, at time.Time, x exclusions) (map[detectorScope][]float64, error) {
-	hour := at.UTC().Truncate(time.Hour)
-	hours := make([]time.Time, 0, detect.SeasonalWeeks)
+	hours := seasonalHours(at)
 	serverCaused := map[time.Time]map[detectorScope]uint64{}
 	gone := map[time.Time]map[burnScope]excludedResponses{}
-	for w := 1; w <= detect.SeasonalWeeks; w++ {
-		h := hour.Add(-time.Duration(w) * 7 * 24 * time.Hour)
-		hours = append(hours, h)
+	for _, h := range hours {
 		counts, err := e.serverCausedClientErrors(ctx, h, h.Add(time.Hour), x)
 		if err != nil {
 			return nil, err
@@ -237,7 +234,7 @@ GROUP BY project_id, app_id, environment, method, path, bucket`, projects, hours
 		if c.requests == 0 {
 			continue
 		}
-		s.endpoint = method + " " + path
+		s = endpointScope(s.project, s.app, s.env, method, path)
 		g := gone[bucket.UTC()][burnScope{s.project, s.app, s.env, method, path}]
 		c.requests, c.clientErrors = subtract(c.requests, g.requests), subtract(c.clientErrors, g.client)
 		c.clientErrors = subtract(c.clientErrors, serverCaused[bucket.UTC()][s])

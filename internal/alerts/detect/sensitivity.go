@@ -32,8 +32,8 @@ func (s Sensitivity) ZScore() float64 {
 	return 3
 }
 
-// Significance is how small the one-sided binomial tail of a Client error
-// burst must be. It is judged every minute for every endpoint, so Medium is
+// Significance is how small the one-sided tail of a Client error burst or a
+// Traffic drop must be. It is judged every minute for every endpoint, so Medium is
 // far stricter than one test would need (ticket 26); High loosens it so the
 // ticket 19 scenario fires, Low tightens it.
 func (s Sensitivity) Significance() float64 {
@@ -46,7 +46,11 @@ func (s Sensitivity) Significance() float64 {
 	return 1e-8
 }
 
-// Ratio is how many times the Baseline rate a window must reach to count.
+// DropRatio is the share of its expected requests a scope must fall below to
+// be a Traffic drop: a quarter at Medium, the same scale as Ratio.
+func (s Sensitivity) DropRatio() float64 { return 0.5 / s.Ratio() }
+
+// Ratio is how many times the Baseline a window must reach to count.
 func (s Sensitivity) Ratio() float64 {
 	switch s {
 	case Low:

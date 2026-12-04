@@ -337,7 +337,7 @@ func (e *replayEngine) errorBurn(app, m int) map[string]burnFinding {
 	return out
 }
 
-func seasonalHours(m int) []int {
+func replaySeasonalHours(m int) []int {
 	hour := (m - 1) / 60
 	var hours []int
 	for w := 1; w <= detect.SeasonalWeeks; w++ {
@@ -365,7 +365,7 @@ func (e *replayEngine) clientBurst(app, m int) map[string]burnFinding {
 			continue
 		case detect.SameHourOfWeek:
 			var weekly []float64
-			for _, h := range seasonalHours(m) {
+			for _, h := range replaySeasonalHours(m) {
 				if r := span(s.req, h*60, h*60+60); r > 0 {
 					weekly = append(weekly, float64(span(s.client, h*60, h*60+60))/float64(r))
 				}
@@ -409,12 +409,12 @@ func (e *replayEngine) latency(app, m int) map[string]burnFinding {
 			continue
 		case detect.SameHourOfWeek:
 			var weekly []float64
-			for _, h := range seasonalHours(m) {
+			for _, h := range replaySeasonalHours(m) {
 				if n, p := s.p95(h*60, h*60+60); n > 0 {
 					weekly = append(weekly, p)
 				}
 			}
-			if p, ok := detect.SeasonalRate(weekly, detect.Medium); ok {
+			if p, ok := detect.SeasonalMedian(weekly); ok {
 				baseline = p
 				break
 			}
@@ -426,7 +426,7 @@ func (e *replayEngine) latency(app, m int) map[string]burnFinding {
 			}
 			baseline = p
 		}
-		out[name] = burnFinding{breached: detect.JudgeLatencyRegression(requests, p95, baseline), observed: p95, baseline: baseline, hasData: true}
+		out[name] = burnFinding{breached: detect.JudgeLatencyRegression(requests, p95, baseline, detect.Medium), observed: p95, baseline: baseline, hasData: true}
 	}
 	return out
 }
@@ -461,7 +461,7 @@ func (e *replayEngine) trafficDrop(app, m int) map[string]burnFinding {
 			continue
 		case detect.SameHourOfWeek:
 			var samples []float64
-			for _, h := range seasonalHours(m) {
+			for _, h := range replaySeasonalHours(m) {
 				if n := sum(h*60, h*60+60); n > 0 {
 					samples = append(samples, float64(n))
 				}
@@ -476,7 +476,7 @@ func (e *replayEngine) trafficDrop(app, m int) map[string]burnFinding {
 		}
 		observed := sum(ws, m)
 		out[name] = burnFinding{
-			breached: detect.JudgeTrafficDrop(discount*expected, observed),
+			breached: detect.JudgeTrafficDrop(discount*expected, observed, detect.Medium),
 			observed: float64(observed) / detect.TrafficWindow.Minutes(), baseline: expected / detect.TrafficWindow.Minutes(), hasData: true,
 		}
 	}

@@ -104,7 +104,7 @@ func registerDetectors(api huma.API, s *Service, guard *authz.Guard) {
 func detectorSetting(key detect.Key, enabled bool, sensitivity string) DetectorSetting {
 	return DetectorSetting{
 		Key: string(key), Name: key.Name(), Description: detectorDescriptions[key], Enabled: enabled,
-		Sensitivity: sensitivity, HasSensitivity: key == detect.ClientErrorBurst, Apps: []DetectorAppOverride{},
+		Sensitivity: sensitivity, HasSensitivity: key.HasSensitivity(), Apps: []DetectorAppOverride{},
 	}
 }
 
