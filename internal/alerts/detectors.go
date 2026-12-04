@@ -47,7 +47,15 @@ func (s detectorScope) key() string {
 // endpointScoped is whether a Detector judges endpoints (the others judge
 // Issues).
 func endpointScoped(key detect.Key) bool {
-	return key == detect.ErrorBurn || key == detect.ClientErrorBurst
+	return key == detect.ErrorBurn || key == detect.ClientErrorBurst || key == detect.TrafficDrop
+}
+
+// listsEveryScope is whether a Detector's findings hold every scope it has a
+// verdict for, so a scope with a state but no finding is clear: an Issue
+// Detector lists the Issues that still breach, Traffic drop the scopes that
+// still have a Baseline.
+func listsEveryScope(key detect.Key) bool {
+	return !endpointScoped(key) || key == detect.TrafficDrop
 }
 
 func scopeOfState(key detect.Key, st db.DetectorState) detectorScope {
@@ -79,7 +87,7 @@ type burnFinding struct {
 // up the others; it is retried on the next run. Only failing to read is an
 // error.
 func (e *Evaluator) RunDetectors(ctx context.Context, now time.Time) error {
-	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.NewIssue, detect.IssueEscalation} {
+	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.NewIssue, detect.IssueEscalation, detect.TrafficDrop} {
 		if err := e.runDetector(ctx, key, now); err != nil {
 			return err
 		}
@@ -109,6 +117,8 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 		findings, err = e.escalationFindings(ctx, now, appNames)
 	case detect.ClientErrorBurst:
 		findings, err = e.clientErrorBurstFindings(ctx, now)
+	case detect.TrafficDrop:
+		findings, err = e.trafficDropFindings(ctx, now, appNames)
 	default:
 		findings, err = e.errorBurnFindings(ctx, now)
 	}
@@ -127,9 +137,10 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 			continue
 		}
 		f, found := findings[s]
-		if !found && !endpointScoped(key) {
-			// An Issue Detector lists every Issue that still breaches, so one
-			// that is missing is clear: resolved, ignored or no longer new.
+		if !found && listsEveryScope(key) {
+			// A Detector that lists every scope it has a verdict for: a
+			// missing one is clear (an Issue resolved, ignored or no longer
+			// new; a scope without a Baseline).
 			f = burnFinding{hasData: true}
 		}
 		if !f.hasData {
@@ -139,7 +150,16 @@ func (e *Evaluator) runDetector(ctx context.Context, key detect.Key, now time.Ti
 	}
 
 	scopes := make([]detectorScope, 0, len(todo))
+	var held *degradedProjects
+	if key == detect.TrafficDrop {
+		held = newDegradedProjects(ctx, e.ingest, now, func(msg string, args ...any) { e.logger.WarnContext(ctx, msg, args...) })
+	}
 	for s := range todo {
+		// While APILens's own ingest is in trouble silence is not the app's
+		// fault: nothing opens and nothing resolves for the project.
+		if held != nil && held.has(s.project) {
+			continue
+		}
 		scopes = append(scopes, s)
 	}
 	sort.Slice(scopes, func(i, j int) bool {

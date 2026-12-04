@@ -181,6 +181,9 @@ type Evaluator struct {
 	jobs Enqueuer
 	// detectors is whether RunDue evaluates the built-in Detectors.
 	detectors bool
+	// ingest holds back Traffic drop for projects whose ingest is in
+	// trouble; nil holds nothing back.
+	ingest IngestHealth
 }
 
 // NewEvaluator returns an Evaluator. reg may be nil.

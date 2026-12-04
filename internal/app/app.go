@@ -401,9 +401,14 @@ func (a *App) initAlerts(context.Context) (modules.Service, error) {
 	if a.cfg.Sections.Detectors {
 		evaluator = evaluator.WithDetectors()
 	}
+	var ingestHealth alerts.IngestHealth
+	if a.valkey != nil {
+		ingestHealth = ingest.NewValkeyStats(a.valkey)
+		evaluator = evaluator.WithIngestHealth(ingestHealth)
+	}
 	jobs.Register(a.workers, alerts.NewEvaluateWorker(evaluator, a.logger))
 	a.workers.Periodic(alerts.EvaluateInterval, alerts.EvaluateArgs{})
-	uptime := alerts.NewUptimeChecker(a.pool, a.logger, a.registry).WithNotifications(a.jobs)
+	uptime := alerts.NewUptimeChecker(a.pool, a.logger, a.registry).WithNotifications(a.jobs).WithIngestHealth(ingestHealth)
 	jobs.Register(a.workers, alerts.NewUptimeWorker(uptime, a.logger))
 	a.workers.Periodic(alerts.UptimeInterval, alerts.UptimeArgs{})
 	prober := alerts.NewProber(alerts.ProberOptions{AllowPrivateNetworks: a.cfg.Alerts.HealthChecksAllowPrivate})
@@ -518,7 +523,8 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 	api.UseMiddleware(query.AuthMiddleware(api, a.verifier, guard))
 	svc := query.NewService(a.chConn, a.queries).WithQuota(a.cfg.Ingest.Quota)
 	if a.valkey != nil {
-		svc.WithIngestStats(ingest.NewValkeyStats(a.valkey))
+		stats := ingest.NewValkeyStats(a.valkey)
+		svc.WithIngestStats(stats).WithIngestHealth(stats)
 	}
 	store, err := query.NewLocalExportStore(a.cfg.Exports.Dir)
 	if err != nil {

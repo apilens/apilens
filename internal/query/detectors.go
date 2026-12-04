@@ -27,7 +27,7 @@ const (
 
 // DetectorSetting is a Detector and its setting in a project.
 type DetectorSetting struct {
-	Key         string `json:"key" enum:"error_burn,client_error_burst,new_issue,issue_escalation"`
+	Key         string `json:"key" enum:"error_burn,client_error_burst,new_issue,issue_escalation,traffic_drop"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Enabled     bool   `json:"enabled" doc:"Detectors are on until a project turns them off."`
@@ -38,6 +38,7 @@ var detectorDescriptions = map[detect.Key]string{
 	detect.ClientErrorBurst: "A burst of client errors (4xx) well above an endpoint's normal rate, once its app has 24 hours of traffic to learn that rate from.",
 	detect.NewIssue:         "A never-seen exception that reaches 5 occurrences or keeps occurring for 2 minutes.",
 	detect.IssueEscalation:  "An Issue whose current hour exceeds its hourly limit, recomputed daily from the previous week.",
+	detect.TrafficDrop:      "An endpoint or app whose requests fall far below their Baseline while at least 10 were expected, or an app that normally reports and sends nothing for 5 minutes. Held back while APILens's own ingest is degraded.",
 }
 
 // LearningApp is an app environment still in its Learning period: the
@@ -57,7 +58,7 @@ type detectorsOutput struct {
 
 type updateDetectorInput struct {
 	Project  string `path:"project" maxLength:"63" doc:"Project slug."`
-	Detector string `path:"detector" enum:"error_burn,client_error_burst,new_issue,issue_escalation"`
+	Detector string `path:"detector" enum:"error_burn,client_error_burst,new_issue,issue_escalation,traffic_drop"`
 	Body     struct {
 		Enabled bool `json:"enabled"`
 	}
@@ -102,7 +103,7 @@ func (s *Service) listDetectors(ctx context.Context, _ *projectPathInput) (*dete
 	}
 	out := &detectorsOutput{}
 	out.Body.Detectors = []DetectorSetting{}
-	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.NewIssue, detect.IssueEscalation} {
+	for _, key := range []detect.Key{detect.ErrorBurn, detect.ClientErrorBurst, detect.NewIssue, detect.IssueEscalation, detect.TrafficDrop} {
 		on, set := enabled[string(key)]
 		out.Body.Detectors = append(out.Body.Detectors, detectorSetting(key, on || !set))
 	}

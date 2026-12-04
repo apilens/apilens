@@ -4,10 +4,12 @@ package query_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,8 +56,9 @@ type apiIncident struct {
 }
 
 type apiIncidents struct {
-	Incidents  []apiIncident `json:"incidents"`
-	NextCursor string        `json:"next_cursor"`
+	Incidents      []apiIncident `json:"incidents"`
+	NextCursor     string        `json:"next_cursor"`
+	IngestDegraded bool          `json:"ingest_degraded"`
 }
 
 func (l apiIncidents) refs() []int {
@@ -477,6 +480,52 @@ func testHealthUptimeIncidentsAPI(t *testing.T, ctx context.Context,
 		if len(got.Alerts) != 1 || got.Alerts[0].Source.Kind != kind || got.Alerts[0].Source.ID == nil || *got.Alerts[0].Source.ID != want ||
 			got.Alerts[0].Scope.AppID == nil || *got.Alerts[0].Scope.AppID != seed.AppID.String() || got.Alerts[0].State != "triggered" {
 			t.Errorf("%s incident alerts = %+v, want source id %s", kind, got.Alerts, want)
+		}
+	}
+}
+
+// fakeIngestHealth reports the projects in degraded, or err.
+type fakeIngestHealth struct {
+	mu       sync.Mutex
+	degraded map[uuid.UUID]bool
+	err      error
+}
+
+func (f *fakeIngestHealth) Degraded(_ context.Context, project uuid.UUID, _ time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.degraded[project], f.err
+}
+
+func (f *fakeIngestHealth) set(project uuid.UUID, degraded bool, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.degraded, f.err = map[uuid.UUID]bool{project: degraded}, err
+}
+
+// testIngestDegradedNotice reads the "APILens ingest degraded" flag of the
+// Incidents list: set while the project's ingest is in trouble, clear once it
+// recovers, and clear when the signal cannot be read.
+func testIngestDegradedNotice(t *testing.T,
+	do func(method, path string, user uuid.UUID, body, out any) int, expect func(want, got int, what string),
+	health *fakeIngestHealth, base string, seed bootstrap.Result, member uuid.UUID) {
+	t.Helper()
+	for _, tc := range []struct {
+		name     string
+		degraded bool
+		err      error
+		want     bool
+	}{
+		{"healthy ingest", false, nil, false},
+		{"degraded ingest", true, nil, true},
+		{"recovered ingest", false, nil, false},
+		{"unreadable signal", true, errors.New("valkey down"), false},
+	} {
+		health.set(seed.ProjectID, tc.degraded, tc.err)
+		var l apiIncidents
+		expect(http.StatusOK, do(http.MethodGet, base+"/incidents", member, nil, &l), "list incidents: "+tc.name)
+		if l.IngestDegraded != tc.want {
+			t.Errorf("%s: ingest_degraded = %v, want %v", tc.name, l.IngestDegraded, tc.want)
 		}
 	}
 }
