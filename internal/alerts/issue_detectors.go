@@ -24,7 +24,13 @@ type issueRef struct {
 	firstSeen time.Time
 }
 
-// loadIssues reads the exception Issues that are not ignored with one of the
+// detectableIssue selects the Issues the Issue Detectors judge: exceptions, 5xx
+// responses, and the 4xx responses that count as server failures unless a
+// person rejected them.
+const detectableIssue = `(source = 'exception' OR (source = 'response' AND server_caused IS DISTINCT FROM 'rejected'
+	AND (status_code >= 500 OR server_caused IN ('suggested', 'confirmed'))))`
+
+// loadIssues reads the detectable Issues that are not ignored with one of the
 // Fingerprints, in the apps of appNames. An Issue that is ignored, or whose
 // app is not evaluated, never triggers an Issue Detector.
 func (e *Evaluator) loadIssues(ctx context.Context, fingerprints []string, appNames map[uuid.UUID]db.ListDetectorAppsRow) (map[issueKey]issueRef, error) {
@@ -35,7 +41,7 @@ func (e *Evaluator) loadIssues(ctx context.Context, fingerprints []string, appNa
 	rows, err := e.pool.Query(ctx, `
 SELECT id, project_id, app_id, fingerprint_version, fingerprint, title, first_seen
 FROM issues
-WHERE source = 'exception' AND status <> 'ignored' AND fingerprint = ANY($1)`, fingerprints)
+WHERE `+detectableIssue+` AND status <> 'ignored' AND fingerprint = ANY($1)`, fingerprints)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: list issues: %w", err)
 	}
@@ -64,7 +70,7 @@ WHERE source = 'exception' AND status <> 'ignored' AND fingerprint = ANY($1)`, f
 func (e *Evaluator) newIssueFindings(ctx context.Context, now time.Time, appNames map[uuid.UUID]db.ListDetectorAppsRow) (map[detectorScope]burnFinding, error) {
 	end := now.UTC().Truncate(time.Minute)
 	since := end.Add(-detect.NewIssueWindow)
-	rows, err := e.pool.Query(ctx, `SELECT fingerprint FROM issues WHERE source = 'exception' AND first_seen >= $1`, since)
+	rows, err := e.pool.Query(ctx, `SELECT fingerprint FROM issues WHERE `+detectableIssue+` AND first_seen >= $1`, since)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: list new issues: %w", err)
 	}
@@ -89,7 +95,7 @@ func (e *Evaluator) newIssueFindings(ctx context.Context, now time.Time, appName
 	counts, err := e.ch.Query(ctx, `
 SELECT project_id, app_id, environment, fingerprint_version, fingerprint, sum(occurrences), uniqExact(bucket)
 FROM api_errors_1m
-WHERE source = 'exception' AND bucket >= ? AND bucket < ? AND fingerprint IN ?
+WHERE source IN ('exception', 'response') AND bucket >= ? AND bucket < ? AND fingerprint IN ?
 GROUP BY project_id, app_id, environment, fingerprint_version, fingerprint`, since, end, fingerprints)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: new issue query: %w", err)
@@ -135,7 +141,7 @@ func (e *Evaluator) escalationFindings(ctx context.Context, now time.Time, appNa
 	rows, err := e.ch.Query(ctx, `
 SELECT project_id, app_id, environment, fingerprint_version, fingerprint, sum(occurrences)
 FROM api_errors_1h
-WHERE source = 'exception' AND bucket = ?
+WHERE source IN ('exception', 'response') AND bucket = ?
 GROUP BY project_id, app_id, environment, fingerprint_version, fingerprint`, hour)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: escalation query: %w", err)
@@ -236,7 +242,7 @@ SELECT issue_id, environment, hourly_limit, computed_at FROM issue_escalation_li
 	history, err := e.ch.Query(ctx, `
 SELECT project_id, app_id, environment, fingerprint_version, fingerprint, bucket, sum(occurrences)
 FROM api_errors_1h
-WHERE source = 'exception' AND bucket >= ? AND bucket < ? AND fingerprint IN ?
+WHERE source IN ('exception', 'response') AND bucket >= ? AND bucket < ? AND fingerprint IN ?
 GROUP BY project_id, app_id, environment, fingerprint_version, fingerprint, bucket`, from, hour, fingerprints)
 	if err != nil {
 		return nil, fmt.Errorf("alerts: escalation history query: %w", err)

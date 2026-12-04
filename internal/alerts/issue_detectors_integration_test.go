@@ -231,3 +231,86 @@ func TestIssueEscalationLimitsAreRecomputedDaily(t *testing.T) {
 		t.Errorf("stale limit recomputed at %v, want %v", got, e.minute(36))
 	}
 }
+
+const diskFull = `{"message":"Insufficient disk space"}`
+
+// TestNewIssueCoversResponseIssues: a response Issue (a 5xx, or a 4xx that
+// reads like a server fault) is new like an exception.
+func TestNewIssueCoversResponseIssues(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		status uint16
+		body   string
+	}{
+		{"a server-caused 4xx", 412, diskFull},
+		{"a 5xx", 503, `{"message":"upstream unavailable"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newDetectorEnv(t)
+			e.clientErrors(0, 1, "POST /uploads", 100, 30, tt.status, tt.body)
+			e.upkeepIssues(5)
+			for m := 5; m <= 7; m++ {
+				e.run(m)
+			}
+			if n := e.detectorAlerts("new_issue"); n != 1 {
+				t.Fatalf("%d new_issue alerts, want 1", n)
+			}
+			var fp string
+			if err := e.pool.QueryRow(context.Background(), `SELECT fingerprint FROM alert_events WHERE detector = 'new_issue'`).Scan(&fp); err != nil {
+				t.Fatal(err)
+			}
+			if want := fingerprint.Response(tt.status, tt.body); fp != want {
+				t.Errorf("alert fingerprint = %q, want the response Issue's %q", fp, want)
+			}
+		})
+	}
+}
+
+// TestNewIssueSkipsResponseIssuesNobodyWants: an ordinary 401 has no Issue, a
+// rejected server-caused one and an ignored 5xx are skipped.
+func TestNewIssueSkipsResponseIssuesNobodyWants(t *testing.T) {
+	e := newDetectorEnv(t)
+	e.clientErrors(0, 1, "POST /login", 100, 30, 401, `{"message":"invalid token"}`)
+	e.clientErrors(0, 1, "POST /uploads", 100, 30, 412, diskFull)
+	e.clientErrors(0, 1, "GET /orders", 100, 30, 503, `{"message":"upstream unavailable"}`)
+	e.upkeepIssues(5)
+	if _, err := e.pool.Exec(context.Background(), `UPDATE issues SET server_caused = 'rejected' WHERE status_code = 412`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(context.Background(), `UPDATE issues SET status = 'ignored', ignored_at = now() WHERE status_code = 503`); err != nil {
+		t.Fatal(err)
+	}
+	for m := 5; m <= 7; m++ {
+		e.run(m)
+	}
+	if n := e.detectorAlerts("new_issue"); n != 0 {
+		t.Fatalf("%d new_issue alerts, want none for a 401, a rejected 412 and an ignored 503", n)
+	}
+}
+
+// TestIssueEscalationCoversResponseIssues: a server-caused response Issue that
+// ran at 60 an hour for 3 hours and then 900 in the current hour (limit 600)
+// escalates, unless a person rejected it.
+func TestIssueEscalationCoversResponseIssues(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		rejected bool
+		alerts   int
+	}{{"escalates", false, 1}, {"rejected stays quiet", true, 0}} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newDetectorEnv(t)
+			e.clientErrors(-180, 0, "POST /uploads", 100, 1, 412, diskFull)
+			e.clientErrors(0, 30, "POST /uploads", 100, 30, 412, diskFull)
+			e.upkeepIssues(30)
+			if tt.rejected {
+				if _, err := e.pool.Exec(context.Background(), `UPDATE issues SET server_caused = 'rejected'`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.run(30)
+			if n := e.detectorAlerts("issue_escalation"); n != tt.alerts {
+				t.Fatalf("%d issue_escalation alerts, want %d", n, tt.alerts)
+			}
+		})
+	}
+}
