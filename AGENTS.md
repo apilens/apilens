@@ -1,3 +1,7 @@
+## Branches
+
+Base Go and console work on `main-sandbox`, the deployed Go stack: diff, rebase and open PRs against it. `main` is the older Django/Next stack.
+
 ## Agent skills
 
 ### Issue tracker
