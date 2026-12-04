@@ -131,6 +131,7 @@ func (e *Edge) flushStats(ctx context.Context, t tally) {
 		}
 	}
 	call := t[uuid.Nil]
+	e.flushHealth(ctx, call, t)
 	usage, _ := e.stats.(UsageStore)
 	writeUsage := usage != nil && (len(breakdowns) > 0 || (call != nil && call.bytes > 0))
 	if len(deltas) == 0 && !writeUsage {
