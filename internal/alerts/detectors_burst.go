@@ -18,6 +18,10 @@ func (e *Evaluator) clientErrorBurstFindings(ctx context.Context, now time.Time)
 	end := now.UTC().Truncate(time.Minute)
 	windowStart := end.Add(-detect.ClientBurstWindow)
 
+	serverCaused, err := e.serverCausedClientErrors(ctx, windowStart, end)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := e.ch.Query(ctx, `
 SELECT project_id, app_id, environment, method, path, sum(requests), sum(client_errors)
 FROM api_requests_1m
@@ -40,6 +44,7 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 			return nil, fmt.Errorf("alerts: scan client error burst: %w", err)
 		}
 		s.endpoint = method + " " + path
+		c.clientErrors = subtract(c.clientErrors, serverCaused[s])
 		window[s] = c
 		if c.clientErrors >= detect.BurstMinResponses {
 			candidates[s] = true
@@ -107,6 +112,14 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 
 type rateCounts struct{ requests, clientErrors uint64 }
 
+// subtract is a - b, never below zero.
+func subtract(a, b uint64) uint64 {
+	if b > a {
+		return 0
+	}
+	return a - b
+}
+
 // firstSeen is when each app environment of the projects first had traffic,
 // to the hour (the hourly rollup keeps it for a year).
 func (e *Evaluator) firstSeen(ctx context.Context, projects []uuid.UUID) (map[detectorScope]time.Time, error) {
@@ -135,6 +148,10 @@ GROUP BY project_id, app_id, environment`, projects)
 
 // rateBetween is each endpoint's request and 4xx counts in [from, to).
 func (e *Evaluator) rateBetween(ctx context.Context, projects []uuid.UUID, from, to time.Time) (map[detectorScope]rateCounts, error) {
+	serverCaused, err := e.serverCausedClientErrors(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := e.ch.Query(ctx, `
 SELECT project_id, app_id, environment, method, path, sum(requests), sum(client_errors)
 FROM api_requests_1m
@@ -155,6 +172,7 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 			return nil, fmt.Errorf("alerts: scan trailing baseline: %w", err)
 		}
 		s.endpoint = method + " " + path
+		c.clientErrors = subtract(c.clientErrors, serverCaused[s])
 		out[s] = c
 	}
 	return out, rows.Err()
@@ -165,11 +183,18 @@ GROUP BY project_id, app_id, environment, method, path`, projects, from, to)
 func (e *Evaluator) sameHourOfWeekRates(ctx context.Context, projects []uuid.UUID, at time.Time) (map[detectorScope][]float64, error) {
 	hour := at.UTC().Truncate(time.Hour)
 	hours := make([]time.Time, 0, detect.SeasonalWeeks)
+	serverCaused := map[time.Time]map[detectorScope]uint64{}
 	for w := 1; w <= detect.SeasonalWeeks; w++ {
-		hours = append(hours, hour.Add(-time.Duration(w)*7*24*time.Hour))
+		h := hour.Add(-time.Duration(w) * 7 * 24 * time.Hour)
+		hours = append(hours, h)
+		counts, err := e.serverCausedClientErrors(ctx, h, h.Add(time.Hour))
+		if err != nil {
+			return nil, err
+		}
+		serverCaused[h] = counts
 	}
 	rows, err := e.ch.Query(ctx, `
-SELECT project_id, app_id, environment, method, path, sum(requests), sum(client_errors)
+SELECT project_id, app_id, environment, method, path, bucket, sum(requests), sum(client_errors)
 FROM api_requests_1h
 WHERE project_id IN ? AND bucket IN ?
 GROUP BY project_id, app_id, environment, method, path, bucket`, projects, hours)
@@ -182,15 +207,17 @@ GROUP BY project_id, app_id, environment, method, path, bucket`, projects, hours
 		var (
 			s            detectorScope
 			method, path string
+			bucket       time.Time
 			c            rateCounts
 		)
-		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &c.requests, &c.clientErrors); err != nil {
+		if err := rows.Scan(&s.project, &s.app, &s.env, &method, &path, &bucket, &c.requests, &c.clientErrors); err != nil {
 			return nil, fmt.Errorf("alerts: scan seasonal baseline: %w", err)
 		}
 		if c.requests == 0 {
 			continue
 		}
 		s.endpoint = method + " " + path
+		c.clientErrors = subtract(c.clientErrors, serverCaused[bucket.UTC()][s])
 		out[s] = append(out[s], float64(c.clientErrors)/float64(c.requests))
 	}
 	return out, rows.Err()

@@ -1812,6 +1812,32 @@ export interface IncidentImpact {
   peak_failing_share: number;
 }
 
+export type BreakdownDimensionKey = "endpoint" | "status" | "message" | "consumer" | "group" | "release" | "instance";
+
+export interface BreakdownValue {
+  value: string;
+  label: string;
+  failures: number;
+  /** The fraction, 0 to 1, of the Incident's failures that had the value. */
+  failure_share: number;
+  /** The fraction, 0 to 1, of Baseline traffic that had it. */
+  traffic_share: number;
+  /** failure_share over traffic_share; above 1 is over-represented. */
+  lift: number;
+  highlighted: boolean;
+  /** A response message value also names what marks it server-caused. */
+  app_id?: string;
+  fingerprint?: string;
+  status_code?: number;
+  server_caused?: "suggested" | "confirmed" | "rejected";
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/breakdowns`: what changed, ranked per dimension; not computed until the first 5-minute refresh. */
+export interface IncidentBreakdowns {
+  computed: boolean;
+  dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null;
+}
+
 /** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
 export interface IncidentList {
   incidents: IncidentSummary[] | null;
@@ -3764,6 +3790,8 @@ export function createClient(config: ClientConfig) {
       request<IncidentDetail>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}`, o),
     getIncidentImpact: (projectSlug: string, ref: number, o: Authed) =>
       request<IncidentImpact>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/impact`, o),
+    getIncidentBreakdowns: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentBreakdowns>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/breakdowns`, o),
     respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
       request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
     assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentSummary, TimelineEntry } from "./identity";
-import { actorText, alertSourceHref, alertSourceLabel, anonymousNudge, incidentDuration, incidentRef, timelineText } from "./incidents";
+import { actorText, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownServerCausedActions, incidentDuration, incidentRef, timelineText } from "./incidents";
 
 const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: 1,
@@ -80,5 +80,17 @@ describe("impact", () => {
     expect(anonymousNudge({ requests: 10, failures: 5, share: 0.5 })).not.toBeNull();
     expect(anonymousNudge({ requests: 10, failures: 2, share: 0.2 })).toBeNull();
     expect(anonymousNudge({ requests: 0, failures: 0, share: 0 })).toBeNull();
+  });
+});
+
+describe("breakdowns", () => {
+  const message = { value: "ab", label: "Disk full", failures: 5, failure_share: 1, traffic_share: 0.1, lift: 10, highlighted: true, app_id: "a", fingerprint: "ab", status_code: 412 };
+  it("offers confirm and reject for a 4xx message with no server-caused choice yet", () => {
+    expect(breakdownServerCausedActions(message).map((a) => a.to)).toEqual(["confirmed", "rejected"]);
+    expect(breakdownServerCausedActions({ ...message, server_caused: "confirmed" }).map((a) => a.to)).toEqual(["rejected"]);
+  });
+  it("offers nothing for a 5xx message or a value that is not a response message", () => {
+    expect(breakdownServerCausedActions({ ...message, status_code: 500 })).toEqual([]);
+    expect(breakdownServerCausedActions({ ...message, fingerprint: undefined, app_id: undefined })).toEqual([]);
   });
 });

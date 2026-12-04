@@ -364,6 +364,7 @@ type Incident struct {
 	ImpactAt           *time.Time
 	ImpactFinal        bool
 	SeverityNotifiedAt *time.Time
+	Breakdowns         []byte
 	CauseFingerprint   *string
 	CauseShare         *float64
 	CauseEdited        bool

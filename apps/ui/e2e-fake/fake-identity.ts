@@ -240,6 +240,7 @@
 //   POST .../incidents/{ref}/(acknowledge|resolve|reopen|comments), PUT .../(assignee|title|severity)   respond actions (ticket 09):
 //                                                  403 without incidents.respond, 409 for a state that does not allow it
 //   GET  .../incidents/{ref}/impact                 the Impact /__fake/alerts {impact: {rule, value}} seeded (empty when unseeded)
+//   GET  .../incidents/{ref}/breakdowns             the Breakdowns /__fake/alerts {breakdowns: {rule, value}} seeded (not computed when unseeded)
 //   GET  .../incidents/assignees                   {members} the assignee picker lists
 //   GET /api/v1/projects/shop/detectors, PUT .../detectors/error_burn {enabled}
 //                                                  shop's Error burn switch (on by default); writes answer 403
@@ -4728,6 +4729,8 @@ type FakeEvent = {
   notified_at: string | null;
   /** The Impact `/__fake/alerts {impact}` seeded, as the API reads it from raw requests. */
   impact?: { consumers: unknown[]; anonymous: unknown; endpoints: unknown[]; peak_failing_share: number };
+  /** The Breakdowns `/__fake/alerts {breakdowns}` seeded, as the refresh job caches them (ticket 21). */
+  breakdowns?: { dimensions: { dimension: string; values: Record<string, unknown>[] }[] };
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
   /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */
   cause?: { issue: string; edited: boolean };
@@ -4978,6 +4981,13 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       if (!latest) return problem(res, 404, "not_found"), true;
       latest.cause = { issue: CAUSE_ISSUES[0].id, edited: false };
     }
+    const seededBreakdowns = b.breakdowns as { rule?: string; value?: FakeEvent["breakdowns"] } | undefined;
+    if (seededBreakdowns) {
+      const r = alertRules.find((x) => x.name === seededBreakdowns.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.breakdowns = seededBreakdowns.value;
+    }
     if (typeof b.resolve === "string") {
       const r = alertRules.find((x) => x.name === b.resolve);
       const open = alertEvents.find((e) => e.rule_id === r?.id && e.state === "triggered");
@@ -5030,7 +5040,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     });
     return true;
   }
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title|severity|cause|impact))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title|severity|cause|impact|breakdowns))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
@@ -5052,7 +5062,7 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     return send(res, 200, { members: INCIDENT_MEMBERS }), true;
   }
-  if (incidentAction && incidentAction !== "impact") {
+  if (incidentAction && incidentAction !== "impact" && incidentAction !== "breakdowns") {
     if (req.method !== (incidentAction === "assignee" || incidentAction === "title" || incidentAction === "severity" || incidentAction === "cause" ? "PUT" : "POST")) return problem(res, 405, "method_not_allowed"), true;
     if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
     const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
@@ -5068,6 +5078,12 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     if (incidentRefPath) {
       const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
       if (incidentAction === "impact") return found ? send(res, 200, found.impact ?? { consumers: [], anonymous: { requests: 0, failures: 0, share: 0 }, endpoints: [], peak_failing_share: 0 }) : problem(res, 404, "not_found"), true;
+      if (incidentAction === "breakdowns") {
+        if (!found) return problem(res, 404, "not_found"), true;
+        const seeded = found.breakdowns;
+        const withState = seeded?.dimensions.map((d) => ({ ...d, values: d.values.map((v) => (v.fingerprint === "aaaaaaaaaaaaaaaa" ? { ...v, server_caused: responseServerCaused } : v)) }));
+        return send(res, 200, seeded ? { computed: true, dimensions: withState } : { computed: false, dimensions: [] }), true;
+      }
       return found ? send(res, 200, incidentDetailOut(found)) : problem(res, 404, "not_found"), true;
     }
     const states = url.searchParams.getAll("state");

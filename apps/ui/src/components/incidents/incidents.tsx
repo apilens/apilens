@@ -3,7 +3,7 @@ import { formatSpan, incidentHref, incidentsHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
-import type { IncidentAlert, IncidentDetail, IncidentImpact, IncidentState, IncidentSummary } from "@/lib/identity";
+import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentImpact, IncidentState, IncidentSummary } from "@/lib/identity";
 import { STATE_LABEL, actorText, alertSourceHref, alertSourceLabel, anonymousNudge, incidentDuration, timelineText } from "@/lib/incidents";
 import { formatLatency } from "@/lib/traffic";
 import { formatExact } from "@/lib/passkey-settings";
@@ -11,6 +11,7 @@ import { PageHeader } from "../page-header";
 import { EmptyState, ErrorState } from "../states";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
+import { BreakdownsSection } from "./breakdowns";
 import { IncidentCauseSection } from "./cause";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
@@ -214,6 +215,7 @@ export function IncidentView({
   project,
   incident,
   impact = null,
+  breakdowns = null,
   assignees = null,
   now,
   tz,
@@ -222,6 +224,8 @@ export function IncidentView({
   incident: IncidentDetail;
   /** Who and what the Incident hurt; null when it has not been computed or could not be loaded. */
   impact?: IncidentImpact | null;
+  /** What changed, ranked per dimension; null when it could not be loaded. */
+  breakdowns?: IncidentBreakdowns | null;
   /** The project's members for the assignee picker; null when the viewer cannot respond or they could not be loaded. */
   assignees?: { user_id: string; name: string }[] | null;
   now: number;
@@ -289,6 +293,8 @@ export function IncidentView({
       <IncidentCauseSection project={project} incidentRef={incident.ref} cause={incident.cause} related={incident.related_issues} />
 
       <ImpactSection impact={impact} tz={tz} />
+
+      <BreakdownsSection project={project} breakdowns={breakdowns} />
 
       <h2>Alerts</h2>
       <div className="tr-tablewrap">
