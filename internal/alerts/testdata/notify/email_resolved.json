@@ -4,6 +4,7 @@
     "template": "incident",
     "data": {
       "apps": "storefront",
+      "breakdown": "",
       "duration": "35 minutes",
       "ended_at": "2026-11-04T10:05:00Z",
       "environment": "production",
@@ -15,6 +16,7 @@
       "severity": "High",
       "started_at": "2026-11-04T09:30:00Z",
       "state": "Resolved",
+      "throttled": "",
       "title": "Checkout <5xx> rate & more on storefront · production"
     }
   },
@@ -23,6 +25,7 @@
     "template": "incident",
     "data": {
       "apps": "storefront",
+      "breakdown": "",
       "duration": "35 minutes",
       "ended_at": "2026-11-04T10:05:00Z",
       "environment": "production",
@@ -34,6 +37,7 @@
       "severity": "High",
       "started_at": "2026-11-04T09:30:00Z",
       "state": "Resolved",
+      "throttled": "",
       "title": "Checkout <5xx> rate & more on storefront · production"
     }
   }

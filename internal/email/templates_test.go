@@ -51,8 +51,10 @@ var sampleData = map[string]map[string]any{
 	"incident": {
 		"reference": "INC-42", "event": "opened", "title": "Checkout <5xx> rate on storefront · production",
 		"severity": "High", "state": "Open", "environment": "production", "apps": "storefront, billing",
-		"impact": "38 consumers · 4 endpoints · 41% failing",
-		"duration": "2 minutes", "started_at": "2026-11-04T09:30:00Z", "ended_at": "", "project": "shop", "ref": "42",
+		"impact":    "38 consumers · 4 endpoints · 41% failing",
+		"breakdown": "release v2: 83% of failures, 10% of traffic",
+		"throttled": "Acme, Globex",
+		"duration":  "2 minutes", "started_at": "2026-11-04T09:30:00Z", "ended_at": "", "project": "shop", "ref": "42",
 	},
 	"project_change": {
 		"change": "api_key_created", "project": "Shop <EU>", "slug": "shop-eu", "actor": "Ada Lovelace",
