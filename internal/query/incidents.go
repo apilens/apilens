@@ -35,6 +35,7 @@ const (
 	IncidentPath           = IncidentsPath + "/{ref}"
 	IncidentImpactPath     = IncidentPath + "/impact"
 	IncidentBreakdownsPath = IncidentPath + "/breakdowns"
+	IncidentEvidencePath   = IncidentPath + "/evidence"
 )
 
 // IncidentApp is an app an Incident covers.
@@ -186,6 +187,8 @@ func registerIncidents(api huma.API, s *Service, guard *authz.Guard) {
 		"Who and what the Incident hurt: its Affected consumers with their requests, failures and first and last affected time, the Anonymous traffic bucket with its share of the failures, the endpoints affected with their failing share and p95, and the peak failing share. Read from the raw requests of the Incident's window and scope."), s.getIncidentImpact)
 	huma.Register(api, op("get-incident-breakdowns", IncidentBreakdownsPath, "Get an Incident's Breakdowns",
 		"What changed: in each dimension (endpoint, status code, response message, Consumer, consumer group, release and app instance) the values ranked by their share of the Incident's failures compared with their share of Baseline traffic, so a value over-represented among the failures comes first and is highlighted. Cached with the Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves; not computed until the first refresh. A 4xx response message carries its server-caused state and what marks it server-caused (app_id, fingerprint)."), s.getIncidentBreakdowns)
+	huma.Register(api, op("get-incident-evidence", IncidentEvidencePath, "Get an Incident's Evidence",
+		"The whole Evidence bundle in one call: the Breakdowns, the first, latest and worst failing request with redacted payloads and headers, each sample's trace, the metric curve around the start and the end with the Alert bands, the Affected consumers and summaries of the linked Issues. Captured when the Incident opens and every 5 minutes while it is open, frozen when it resolves, and kept for 400 days after the raw telemetry expires. A reopened Incident captures into a new version; version selects an earlier one. Evidence is as redacted as live data, under the redaction policy current at capture (redaction_version)."), s.getIncidentEvidence)
 	registerIncidentResponse(api, s, guard)
 	registerExternalLinks(api, s, guard)
 }
@@ -410,6 +413,36 @@ func (s *Service) getIncidentImpact(ctx context.Context, in *incidentRefInput) (
 		return nil, internalError("compute incident impact", err)
 	}
 	return &incidentImpactOutput{Body: impact}, nil
+}
+
+type incidentEvidenceInput struct {
+	Project string `path:"project" maxLength:"63" doc:"Project slug."`
+	Ref     int32  `path:"ref" minimum:"1" doc:"The Incident's number: 42 for INC-42."`
+	Version int    `query:"version" minimum:"0" doc:"The Evidence version to read; 0 or absent is the latest."`
+}
+
+type incidentEvidenceOutput struct{ Body incidents.EvidenceView }
+
+func (s *Service) getIncidentEvidence(ctx context.Context, in *incidentEvidenceInput) (*incidentEvidenceOutput, error) {
+	q, project, err := s.alertScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inc, err := q.GetIncidentByRef(ctx, db.GetIncidentByRefParams{ProjectID: project, Ref: in.Ref})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, huma.Error404NotFound("incident not found")
+	}
+	if err != nil {
+		return nil, internalError("get incident", err)
+	}
+	view, err := incidents.LoadEvidence(ctx, s.alerts.pool, inc.ID, in.Version)
+	if errors.Is(err, incidents.ErrNoEvidenceVersion) {
+		return nil, huma.Error404NotFound("evidence version not found")
+	}
+	if err != nil {
+		return nil, internalError("load incident evidence", err)
+	}
+	return &incidentEvidenceOutput{Body: view}, nil
 }
 
 type incidentBreakdownsOutput struct{ Body incidents.BreakdownsView }
