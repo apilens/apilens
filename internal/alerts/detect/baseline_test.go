@@ -95,3 +95,12 @@ func TestBinomialTail(t *testing.T) {
 		t.Errorf("BinomialTail(5,0,0.1) = %v, want 1", got)
 	}
 }
+
+func TestSeasonalMedianIsNotInflatedByNoise(t *testing.T) {
+	if got, ok := SeasonalMedian([]float64{100, 120, 80, 100, 140, 60}); !ok || got != 100 {
+		t.Errorf("SeasonalMedian = %v, %v, want 100, true", got, ok)
+	}
+	if _, ok := SeasonalMedian([]float64{100, 120}); ok {
+		t.Error("SeasonalMedian with 2 weeks is ok, want not")
+	}
+}

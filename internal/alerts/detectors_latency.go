@@ -90,7 +90,7 @@ GROUP BY project_id, app_id, environment, method, path`, windowStart, end)
 		case detect.Learning:
 			continue
 		case detect.SameHourOfWeek:
-			if p, ok := detect.SeasonalRate(weekly[s], detect.Medium); ok {
+			if p, ok := detect.SeasonalMedian(weekly[s]); ok {
 				baseline = p
 				break
 			}
