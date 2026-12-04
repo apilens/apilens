@@ -5790,8 +5790,10 @@
             "enum": [
               "error_burn",
               "client_error_burst",
+              "latency_regression",
               "new_issue",
-              "issue_escalation"
+              "issue_escalation",
+              "traffic_drop"
             ],
             "type": "string"
           },
@@ -6899,8 +6901,10 @@
             "enum": [
               "error_burn",
               "client_error_burst",
+              "latency_regression",
               "new_issue",
-              "issue_escalation"
+              "issue_escalation",
+              "traffic_drop"
             ],
             "type": "string"
           },
@@ -14011,8 +14015,10 @@
             "enum": [
               "error_burn",
               "client_error_burst",
+              "latency_regression",
               "new_issue",
-              "issue_escalation"
+              "issue_escalation",
+              "traffic_drop"
             ],
             "type": [
               "string",
@@ -33510,8 +33516,10 @@
               "enum": [
                 "error_burn",
                 "client_error_burst",
+                "latency_regression",
                 "new_issue",
-                "issue_escalation"
+                "issue_escalation",
+                "traffic_drop"
               ],
               "type": "string"
             }
@@ -33635,8 +33643,10 @@
               "enum": [
                 "error_burn",
                 "client_error_burst",
+                "latency_regression",
                 "new_issue",
-                "issue_escalation"
+                "issue_escalation",
+                "traffic_drop"
               ],
               "type": "string"
             }

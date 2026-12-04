@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apilens/apilens/internal/fingerprint"
 	"github.com/apilens/apilens/internal/pipeline"
 )
 
@@ -24,11 +25,15 @@ func (e *detectorEnv) requestRows(ts time.Time, endpoint string, n, clientErrors
 		case i < clientErrors+serverErrors:
 			status = 500
 		}
-		rows = append(rows, pipeline.RequestRow{
+		row := pipeline.RequestRow{
 			ProjectID: e.seed.ProjectID, AppID: e.seed.AppID, Environment: "production",
 			Timestamp: ts.Add(time.Duration(i%50) * time.Second), Method: method, Path: path, RawPath: path,
 			StatusCode: uint16(status), ResponseTimeMs: 10, Sampled: true,
-		})
+		}
+		if status >= 400 {
+			row.Fingerprint, row.FingerprintVersion = fingerprint.Response(row.StatusCode, ""), fingerprint.Version
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }
