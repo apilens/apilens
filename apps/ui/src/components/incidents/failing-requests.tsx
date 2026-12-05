@@ -45,7 +45,7 @@ function prettyBody(text: string): string {
   }
 }
 
-function Headers({ text }: { text: string }) {
+export function Headers({ text }: { text: string }) {
   const pairs = parseHeaders(text);
   if (!pairs) return <pre className="inc-code">{text}</pre>;
   return (
@@ -61,7 +61,7 @@ function Headers({ text }: { text: string }) {
 }
 
 /** One side of the exchange: its headers and body, each folded away when empty. */
-function Half({ title, headers, body, empty }: { title: string; headers: string; body: string; empty: string }) {
+export function Half({ title, headers, body, empty }: { title: string; headers: string; body: string; empty: string }) {
   return (
     <section className="inc-half" aria-label={title}>
       <h4>{title}</h4>
@@ -83,7 +83,7 @@ function Half({ title, headers, body, empty }: { title: string; headers: string;
 }
 
 /** What one span says about itself: where it ran, how it ended, its attributes and its events (an exception's stack among them). */
-function SpanDetail({ span }: { span: TraceSpan }) {
+export function SpanDetail({ span }: { span: TraceSpan }) {
   const attrs = Object.entries(span.attributes ?? {});
   const events = span.events ?? [];
   return (
@@ -127,14 +127,14 @@ function SpanDetail({ span }: { span: TraceSpan }) {
   );
 }
 
-type Live = { kind: "loading" } | { kind: "detail"; data: RequestDetailRead } | { kind: "gone" };
+export type Live = { kind: "loading" } | { kind: "detail"; data: RequestDetailRead } | { kind: "gone" };
 
 /**
  * The request as the request log still keeps it: its trace's spans and logs (exceptions with their
  * stacks among them). "gone" once the raw request has expired or could not be read; the page then
  * shows only what the Evidence froze.
  */
-function useLiveDetail(project: string, id: string | null): Live {
+export function useLiveDetail(project: string, id: string | null): Live {
   const [live, setLive] = useState<Live>({ kind: "loading" });
   useEffect(() => {
     if (!id) return setLive({ kind: "gone" });
@@ -198,7 +198,7 @@ function ExceptionBlockView({ block, outerFirst }: { block: ExceptionBlock; oute
 }
 
 /** The exceptions the request's trace logged, each with its stack: the raised one first, then its causes. */
-function Exceptions({ logs }: { logs: TraceLog[] }) {
+export function Exceptions({ logs }: { logs: TraceLog[] }) {
   const errors = exceptionLogs(logs);
   if (errors.length === 0) return <p className="inc-note">The trace logged no exception. The failure is in the response.</p>;
   return (
@@ -216,7 +216,7 @@ function Exceptions({ logs }: { logs: TraceLog[] }) {
 }
 
 /** What the request's trace logged besides its exceptions, in order: the steps leading to the failure. */
-function TraceLogs({ logs, tz }: { logs: TraceLog[]; tz: string }) {
+export function TraceLogs({ logs, tz }: { logs: TraceLog[]; tz: string }) {
   const lines = logs.filter((l) => l.logger_name !== EXCEPTION_LOGGER).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   if (lines.length === 0) return <p className="inc-note">The trace logged nothing else.</p>;
   return (
@@ -236,7 +236,7 @@ function TraceLogs({ logs, tz }: { logs: TraceLog[]; tz: string }) {
 }
 
 /** The request's trace as a waterfall; a click on a span shows its detail under it. Failed spans open first. */
-function Trace({ role, spans }: { role: EvidenceRole; spans: TraceSpan[] }) {
+export function Trace({ role, spans }: { role: EvidenceRole; spans: TraceSpan[] }) {
   const { rows } = useMemo(() => waterfall(spans), [spans]);
   const firstFailed = rows.find((r) => spanFailed(r.span))?.span.span_id ?? rows[0]?.span.span_id ?? null;
   const [picked, setPicked] = useState<string | null>(null);
