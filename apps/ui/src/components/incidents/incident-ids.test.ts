@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineEntry } from "@/lib/identity";
-import { incidentTimeline, timelineBar, timelineTick } from "@/lib/incidents";
+import { incidentFacts, incidentTimeline, incidentTitle, splitDimensions, timelineBar, timelineTick } from "@/lib/incidents";
 import { groupTimeline } from "./activity";
 import { evidenceRequestId } from "./failing-requests";
 
@@ -52,5 +52,32 @@ describe("incident timeline", () => {
     expect(timelineTick(20 * 60_000)).toBe("20m");
     expect(timelineTick(6 * 3_600_000)).toBe("6h");
     expect(timelineTick(3 * 24 * 3_600_000)).toBe("3d");
+  });
+});
+
+describe("incident page facts", () => {
+  const v = (label: string, failures: number, failure_share: number) => ({ value: label, label, failures, failure_share, traffic_share: 0.05, lift: failure_share / 0.05, highlighted: true });
+  const breakdowns = {
+    computed: true,
+    dimensions: [
+      { dimension: "status" as const, values: [v("500", 260, 1)] },
+      { dimension: "endpoint" as const, values: [v("GET /boom", 130, 0.5), v("GET /boom/handled", 130, 0.5)] },
+    ],
+  };
+  it("counts failures once, from the breakdown, not the wider curve", () => {
+    const f = incidentFacts(breakdowns, { consumers: [], endpoints: [{} as never, {} as never], anonymous: { requests: 10, failures: 260, share: 1 } }, 427);
+    expect(f).toEqual({ failures: 260, endpoints: 2, status: { label: "500", share: 1 }, consumers: 0, anonymousShare: 1 });
+  });
+  it("falls back to the curve before the breakdown is computed", () => {
+    expect(incidentFacts({ computed: false, dimensions: null }, null, 42).failures).toBe(42);
+  });
+  it("says a value every failure shares once, and keeps dimensions with a spread", () => {
+    const { common, split } = splitDimensions(breakdowns.dimensions);
+    expect(common.map((c) => c.dimension)).toEqual(["status"]);
+    expect(split.map((d) => d.dimension)).toEqual(["endpoint"]);
+  });
+  it("drops the frozen endpoint count from a title", () => {
+    expect(incidentTitle("500 on example-fastapi · 1 endpoint")).toBe("500 on example-fastapi");
+    expect(incidentTitle("No heartbeats on example-spring · production")).toBe("No heartbeats on example-spring · production");
   });
 });

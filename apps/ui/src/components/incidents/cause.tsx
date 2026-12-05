@@ -14,14 +14,17 @@ const issueLink = (project: string, issue: IncidentIssue) => issueHref(project, 
 
 function IssueName({ project, issue }: { project: string; issue: IncidentIssue }) {
   return (
-    <>
-      <Link className="inc-link" href={issueLink(project, issue)}>
-        {issue.title}
-      </Link>
-      {issue.source === "response" && issue.status_code && !issue.title.startsWith(String(issue.status_code)) ? <span className="inc-actor"> {issue.status_code} response</span> : null}
-      {issue.source === "response" && issue.status_code && issue.title.startsWith(String(issue.status_code)) ? <span className="inc-actor"> · error response</span> : null}
-    </>
+    <Link className="inc-link" href={issueLink(project, issue)}>
+      {issue.title}
+    </Link>
   );
+}
+
+/** What kind of Issue it is and how much of the failures it is behind, on one quiet line. */
+function issueMeta(issue: IncidentIssue, share: string): string {
+  const named = issue.status_code !== null && issue.title.startsWith(String(issue.status_code));
+  const kind = issue.source === "response" ? (issue.status_code && !named ? `${issue.status_code} response` : "Error response") : "Exception";
+  return [kind, share].filter(Boolean).join(" · ");
 }
 
 /**
@@ -56,21 +59,19 @@ export function IncidentCauseSection({ project, incidentRef, cause, related }: {
           <strong>
             <IssueName project={project} issue={cause} />
           </strong>
-          <span className="inc-actor">
-            {cause.edited ? "Chosen by a person" : cause.share === null ? "" : `Behind ${formatPercent(cause.share, { digits: 0 })} of the failures`}
-          </span>
+          <span className="inc-actor">{issueMeta(cause, cause.edited ? "chosen by a person" : cause.share === null ? "" : `behind ${formatPercent(cause.share, { digits: 0 })} of the failures`)}</span>
         </div>
       ) : (
         <p className="inc-note">No single Issue is behind half of the failures.</p>
       )}
       {relatedIssues.length > 0 ? (
         <>
-          <h3>Related issues</h3>
+          <h3>Also involved</h3>
           <ul className="inc-cause__related" aria-label="Related issues">
             {relatedIssues.map((issue) => (
               <li key={issue.id}>
                 <IssueName project={project} issue={issue} />
-                {issue.share === null ? null : <span className="inc-actor"> {formatPercent(issue.share, { digits: 0 })} of the failures</span>}
+                <span className="inc-actor">{issueMeta(issue, issue.share === null ? "" : `${formatPercent(issue.share, { digits: 0 })} of the failures`)}</span>
                 {allowed ? (
                   <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => choose(issue)} disabled={pending} aria-label={`Make ${issue.title} the cause`}>
                     Make cause

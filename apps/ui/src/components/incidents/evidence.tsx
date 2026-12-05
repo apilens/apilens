@@ -24,15 +24,11 @@ export function IncidentChart({ evidence, tz }: { evidence: IncidentEvidence | n
   const w = windows.find((x) => x.around === "incident") ?? windows[0];
   if (!w) return <p className="inc-note">No traffic was recorded around the incident.</p>;
   const shape = curveShape(w, evidence.curve.alert_bands, CURVE_WIDTH, CURVE_HEIGHT);
-  const points = w.points ?? [];
-  const failures = points.reduce((n, p) => n + p.failures, 0);
-  const requests = points.reduce((n, p) => n + p.requests, 0);
   return (
     <figure className="inc-chart">
       <figcaption className="inc-chart__head">
-        <span className="inc-chart__title">{AROUND_LABEL[w.around]}</span>
-        <span className="inc-legend inc-legend--req">Requests {formatCount(requests)}</span>
-        <span className="inc-legend inc-legend--fail">Failures {formatCount(failures)}</span>
+        <span className="inc-legend inc-legend--req">Requests</span>
+        <span className="inc-legend inc-legend--fail">Failures</span>
         {shape.bands.length > 0 ? <span className="inc-legend inc-legend--band">Alert firing</span> : null}
       </figcaption>
       <div className="inc-chart__plot">
@@ -86,12 +82,10 @@ export function EvidenceSection({
   return (
     <section id="evidence" className="inc-section" aria-labelledby="inc-evidence-h">
       <div className="inc-section__head">
-        <h2 id="inc-evidence-h">Evidence</h2>
+        <h2 id="inc-evidence-h">A failing request</h2>
         {evidence?.captured ? (
-          <p className="inc-note">
-            Version {evidence.version} · {evidence.frozen ? "frozen when the incident resolved" : "refreshed every 5 minutes while the incident is open"} · captured{" "}
-            <span title={formatExact(evidence.captured_at, tz)}>{formatAgo(evidence.captured_at, now)}</span> · redaction {evidence.redaction_version}
-            {evidence.truncated ? " · cut to fit its size cap" : ""}
+          <p className="inc-actor" title={`Evidence version ${evidence.version} · redaction ${evidence.redaction_version}${evidence.truncated ? " · cut to fit its size cap" : ""}`}>
+            {evidence.frozen ? "Kept when the incident resolved" : "Refreshed every 5 minutes"} · captured <span title={formatExact(evidence.captured_at, tz)}>{formatAgo(evidence.captured_at, now)}</span>
           </p>
         ) : null}
       </div>

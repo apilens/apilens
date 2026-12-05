@@ -7,7 +7,9 @@ import { formatExact } from "@/lib/passkey-settings";
 import { IncidentComment } from "./respond";
 
 /** Rows shown before "Show all". */
-const FOLDED = 6;
+const FOLDED = 5;
+/** Alerts joining and resolving: the Alerts block already shows them, so Activity hides them until asked. */
+const ALERT_KINDS = new Set(["alert_joined", "alert_resolved"]);
 
 type Row = { entry: TimelineEntry; text: string; actor: string; count: number };
 
@@ -27,10 +29,12 @@ export function groupTimeline(entries: readonly TimelineEntry[]): Row[] {
   return rows;
 }
 
-/** The Activity column: a comment box, then what happened, newest first, folded after a few rows. */
+/** The Activity column: a comment box, then what people and APILens did, newest first, folded after a few rows. Alert events show on request. */
 export function IncidentActivity({ project, incidentRef, timeline, tz }: { project: string; incidentRef: number; timeline: TimelineEntry[]; tz: string }) {
   const [all, setAll] = useState(false);
-  const rows = groupTimeline(timeline);
+  const [alerts, setAlerts] = useState(false);
+  const alertCount = timeline.filter((e) => ALERT_KINDS.has(e.kind)).length;
+  const rows = groupTimeline(alerts ? timeline : timeline.filter((e) => !ALERT_KINDS.has(e.kind)));
   const shown = all ? rows : rows.slice(0, FOLDED);
   return (
     <section className="inc-side__block" aria-labelledby="inc-activity-h">
@@ -56,11 +60,18 @@ export function IncidentActivity({ project, incidentRef, timeline, tz }: { proje
           </li>
         ))}
       </ol>
-      {rows.length > FOLDED ? (
-        <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => setAll(!all)}>
-          {all ? "Show less" : `Show all ${rows.length}`}
-        </button>
-      ) : null}
+      <div className="inc-activity__more">
+        {rows.length > FOLDED ? (
+          <button type="button" className="inc-linkbtn" onClick={() => setAll(!all)}>
+            {all ? "Show less" : `Show all ${rows.length}`}
+          </button>
+        ) : null}
+        {alertCount > 0 ? (
+          <button type="button" className="inc-linkbtn" onClick={() => setAlerts(!alerts)} aria-pressed={alerts}>
+            {alerts ? "Hide alert events" : `Show ${alertCount} alert events`}
+          </button>
+        ) : null}
+      </div>
     </section>
   );
 }

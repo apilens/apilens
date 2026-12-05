@@ -1,15 +1,15 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { formatSpan, incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
 import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp } from "@/lib/identity";
-import { DIMENSION_LABEL, STATE_LABEL, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration } from "@/lib/incidents";
-import { formatLatency } from "@/lib/traffic";
+import { DIMENSION_LABEL, STATE_LABEL, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
-import { BreakdownsSection } from "./breakdowns";
+import { BreakdownServerCaused } from "./breakdown-actions";
 import { IncidentCauseSection } from "./cause";
 import { IncidentActivity } from "./activity";
 import { EvidenceSection, IncidentChart } from "./evidence";
@@ -23,157 +23,122 @@ function StateTag({ state }: { state: IncidentState }) {
 
 const sourceHref = (project: string, a: IncidentAlert) => alertSourceHref(project, a.source);
 const appNames = (i: IncidentSummary) => (i.apps ?? []).map((a) => a.name).join(", ");
-const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export { IncidentsView } from "./incident-list";
 
 const pct = (share: number) => formatPercent(share, { digits: 0 });
+const plural = (n: number, one: string, many = `${one}s`) => `${formatCount(n)} ${n === 1 ? one : many}`;
 
 /**
- * What the Incident hurt: its Affected consumers, the Anonymous traffic bucket (with a nudge to
- * report Consumers from the SDK when most failures carry none), the endpoints affected and the peak
- * failing share. Read from the raw requests of the Incident's window.
+ * The incident in one sentence, from facts read once so the page never shows two counts of the
+ * same thing: how many requests failed, where, for how long, what they answered and who it hit.
  */
-function ImpactSection({ impact, tz }: { impact: IncidentImpact | null; tz: string }) {
-  if (impact === null) {
-    return (
-      <>
-        <h2>Impact</h2>
-        <p className="inc-note">We couldn’t load the impact just now.</p>
-      </>
-    );
-  }
-  const consumers = impact.consumers ?? [];
-  const endpoints = impact.endpoints ?? [];
-  const nudge = anonymousNudge(impact.anonymous);
-  if (consumers.length === 0 && endpoints.length === 0 && impact.anonymous.failures === 0) {
-    return (
-      <>
-        <h2>Impact</h2>
-        <p className="inc-note">No failed or degraded responses in this incident’s window.</p>
-      </>
-    );
-  }
-  return (
-    <>
-      <h2>Impact</h2>
-      <dl className="inc-meta">
-        <div>
-          <dt>Affected consumers</dt>
-          <dd>{formatCount(consumers.length)}</dd>
-        </div>
-        <div>
-          <dt>Endpoints affected</dt>
-          <dd>{formatCount(endpoints.length)}</dd>
-        </div>
-        <div>
-          <dt>Peak failing share</dt>
-          <dd>{pct(impact.peak_failing_share)}</dd>
-        </div>
-      </dl>
-      {consumers.length > 0 && (
-        <div className="tr-tablewrap">
-          <table className="tr-table" aria-label="Affected consumers">
-            <thead>
-              <tr>
-                <th scope="col">Consumer</th>
-                <th scope="col" className="tr-num">
-                  Requests
-                </th>
-                <th scope="col" className="tr-num">
-                  Failures
-                </th>
-                <th scope="col">First affected</th>
-                <th scope="col">Last affected</th>
-              </tr>
-            </thead>
-            <tbody>
-              {consumers.map((c) => (
-                <tr key={c.id} className="tr-row">
-                  <td data-label="Consumer">{c.name || c.id}</td>
-                  <td className="tr-num" data-label="Requests">
-                    {formatCount(c.requests)}
-                  </td>
-                  <td className="tr-num" data-label="Failures">
-                    {formatCount(c.failures)}
-                  </td>
-                  <td data-label="First affected">{formatExact(c.first_at, tz)}</td>
-                  <td data-label="Last affected">{formatExact(c.last_at, tz)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {impact.anonymous.requests > 0 && (
-        <section className="inc-anon" aria-label="Anonymous traffic">
-          <h3>Anonymous traffic</h3>
-          <p>
-            {formatCount(impact.anonymous.requests)} requests, {formatCount(impact.anonymous.failures)} failures, {pct(impact.anonymous.share)} of the failures
-          </p>
-          {nudge && <p className="inc-note">{nudge}</p>}
-        </section>
-      )}
-      {endpoints.length > 0 && (
-        <div className="tr-tablewrap">
-          <table className="tr-table" aria-label="Endpoints affected">
-            <thead>
-              <tr>
-                <th scope="col">Endpoint</th>
-                <th scope="col" className="tr-num">
-                  Failing share
-                </th>
-                <th scope="col" className="tr-num">
-                  p95
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {endpoints.map((e) => (
-                <tr key={`${e.method} ${e.path}`} className="tr-row">
-                  <td data-label="Endpoint">
-                    <span className="inc-ref">{e.method}</span> {e.path}
-                  </td>
-                  <td className="tr-num" data-label="Failing share">
-                    {pct(e.failing_share)}
-                  </td>
-                  <td className="tr-num" data-label="p95">
-                    {formatLatency(e.p95_ms)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </>
-  );
+function Summary({ incident, facts, now }: { incident: IncidentDetail; facts: ReturnType<typeof incidentFacts>; now: number }) {
+  const parts: ReactNode[] = [];
+  parts.push(facts.failures === null ? <>Requests are failing</> : <><b>{plural(facts.failures, "failed request")}</b></>);
+  if (facts.endpoints) parts.push(<> on <b>{plural(facts.endpoints, "endpoint")}</b></>);
+  const app = appNames(incident);
+  if (app) parts.push(<> of {app}</>);
+  if (incident.environment) parts.push(<> in {incident.environment}</>);
+  const lasted = formatSpan(incidentDuration(incident, now));
+  parts.push(incident.resolved_at ? <>, over {lasted}.</> : <>, for {lasted} so far.</>);
+  if (facts.status) parts.push(facts.status.share >= 0.999 ? <> All answered <b>{facts.status.label}</b>.</> : <> Mostly <b>{facts.status.label}</b> ({pct(facts.status.share)}).</>);
+  if (facts.consumers) parts.push(<> <b>{plural(facts.consumers, "consumer")}</b> hit.</>);
+  else if (facts.anonymousShare !== null) parts.push(<> No identified consumer was hit.</>);
+  return <p className="inc-summary">{parts.map((p, i) => <span key={i}>{p}</span>)}</p>;
 }
 
-/** The value most behind the failures in each dimension, as a share bar: the Incident's "tags". */
-function TopSignals({ breakdowns }: { breakdowns: IncidentBreakdowns | null }) {
-  const tops = (breakdowns?.dimensions ?? []).map((d) => ({ dimension: d.dimension, top: (d.values ?? [])[0] })).filter((d): d is { dimension: typeof d.dimension; top: NonNullable<typeof d.top> } => Boolean(d.top));
-  if (!breakdowns?.computed || tops.length === 0) return <p className="inc-note">The breakdown appears a few minutes after the incident opens.</p>;
+/**
+ * What the failures have in common. A trait every failure shares is said once, as a tag; a
+ * dimension where they spread shows its top values with their share, flagged when a value fails
+ * far more than its share of normal traffic. Replaces separate impact and breakdown tables.
+ */
+function SharedTraits({ project, breakdowns, impact, now }: { project: string; breakdowns: IncidentBreakdowns | null; impact: IncidentImpact | null; now: number }) {
+  if (breakdowns === null) return <p className="inc-note">We couldn’t load what the failures have in common just now.</p>;
+  if (!breakdowns.computed) return <p className="inc-note">This fills in a few minutes after the incident opens.</p>;
+  const { common, split } = splitDimensions(breakdowns.dimensions);
+  if (common.length === 0 && split.length === 0) return <p className="inc-note">No failed responses to compare.</p>;
+  const consumers = impact?.consumers ?? [];
+  const nudge = impact ? anonymousNudge(impact.anonymous) : null;
   return (
-    <ul className="inc-signals" aria-label="What the failures have in common">
-      {tops.map(({ dimension, top }) => (
-        <li key={dimension}>
-          <span className="inc-signals__dim">{DIMENSION_LABEL[dimension]}</span>
-          <span className="inc-signals__bar" aria-hidden="true">
-            <span style={{ width: `${Math.max(2, Math.round(top.failure_share * 100))}%` }} />
-          </span>
-          <span className="inc-signals__pct">{pct(top.failure_share)}</span>
-          <span className="inc-signals__val" title={top.label}>
-            {top.label}
-          </span>
-        </li>
-      ))}
-      <li className="inc-signals__more">
-        <a className="inc-link" href="#breakdowns">
-          See all breakdowns
-        </a>
-      </li>
-    </ul>
+    <>
+      {common.length > 0 ? (
+        <dl className="inc-common" aria-label="Every failure had">
+          {common.map(({ dimension, value }) => (
+            <div key={dimension}>
+              <dt>{DIMENSION_LABEL[dimension]}</dt>
+              <dd title={value.label}>{value.label}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {split.map(({ dimension, values }) => {
+        // A flag on every value says nothing; flag only the values that stand out from the rest.
+        const flag = values.some((v) => !v.highlighted);
+        return (
+        <table key={dimension} className="inc-split" aria-label={`Failures by ${DIMENSION_LABEL[dimension].toLowerCase()}`}>
+          <thead>
+            <tr>
+              <th scope="col">{DIMENSION_LABEL[dimension]}</th>
+              <th scope="col" className="inc-split__bar">
+                <span className="inc-sr">Share of failures</span>
+              </th>
+              <th scope="col" className="tr-num">
+                Failures
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {values.map((v) => (
+              <tr key={v.value}>
+                <th scope="row">
+                  <span className="inc-split__label" title={v.label}>
+                    {v.label}
+                  </span>
+                  {flag && v.highlighted && v.lift >= 1.5 ? <span className="inc-split__hot" title={`${pct(v.failure_share)} of failures, ${pct(v.traffic_share)} of normal traffic`}>{v.lift >= 10 ? "10×+" : `${v.lift.toFixed(1)}×`} usual</span> : null}
+                  {dimension === "message" ? <BreakdownServerCaused project={project} value={v} /> : null}
+                </th>
+                <td className="inc-split__bar">
+                  <span className="inc-split__track" aria-hidden="true">
+                    <span style={{ width: `${Math.max(2, Math.round(v.failure_share * 100))}%` }} />
+                  </span>
+                  <span className="inc-split__pct">{pct(v.failure_share)}</span>
+                </td>
+                <td className="tr-num">{formatCount(v.failures)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        );
+      })}
+      {consumers.length > 0 ? (
+        <table className="inc-split" aria-label="Consumers hit">
+          <thead>
+            <tr>
+              <th scope="col">Consumer</th>
+              <th scope="col" className="inc-split__bar">
+                Last hit
+              </th>
+              <th scope="col" className="tr-num">
+                Failures
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {consumers.slice(0, 5).map((c) => (
+              <tr key={c.id}>
+                <th scope="row">{c.name || c.id}</th>
+                <td className="inc-split__bar inc-actor">{formatAgo(c.last_at, now)}</td>
+                <td className="tr-num">
+                  {formatCount(c.failures)} <span className="inc-actor">of {formatCount(c.requests)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {nudge ? <p className="inc-note">{nudge}</p> : null}
+    </>
   );
 }
 
@@ -232,11 +197,11 @@ function AlertsBlock({ project, alerts, now, tz }: { project: string; alerts: In
 }
 
 /**
- * `/project/<project>/incidents/<ref>`: one Incident, laid out the way an issue page is. The header
- * says what broke, where and for how long, with its totals; the action bar sits under it. The main
- * column opens with the chart and what the failures have in common, then the Evidence (the failing
- * requests with their payloads and traces), Impact and Breakdowns. The side column holds the facts,
- * the Cause, the Alerts, links and the Activity.
+ * `/project/<project>/incidents/<ref>`: one Incident, read top to bottom as answers. The header says
+ * what broke in one sentence; the action bar sits under it. Then: how it went (the chart), what the
+ * failures have in common, and one failing request in full (exception, payloads, trace, logs).
+ * The side column holds the cause, the alerts, the dates, links and the activity. Each fact appears
+ * once.
  */
 export function IncidentView({
   project,
@@ -264,73 +229,48 @@ export function IncidentView({
   now: number;
   tz: string;
 }) {
-  const lasted = formatSpan(incidentDuration(incident, now));
   const curve = (evidence?.curve.windows ?? []).find((w) => w.around === "incident");
-  const failures = curve ? (curve.points ?? []).reduce((n, p) => n + p.failures, 0) : null;
-  const scope = [appNames(incident), incident.environment].filter(Boolean).join(" · ");
+  const facts = incidentFacts(breakdowns, impact, curve ? (curve.points ?? []).reduce((n, p) => n + p.failures, 0) : null);
   return (
     <div className="page inc inc-detail">
       <header className="inc-head">
-        <div className="inc-head__main">
-          <p className="inc-head__ref">
-            <span className="inc-ref">{incident.reference}</span>
-            <StateTag state={incident.state} />
-            <span className={`inc-sev inc-sev--${incident.severity}`}>{capitalised(incident.severity)}</span>
-            {incident.muted ? <span className="inc-sev">Muted</span> : null}
-          </p>
-          <h1 className="inc-head__title">{incident.title}</h1>
-          <p className="inc-head__scope">
-            {scope}
-            {scope ? " · " : ""}
-            <span title={formatExact(incident.started_at, tz)}>started {formatAgo(incident.started_at, now)}</span> ·{" "}
-            {incident.resolved_at ? <span title={formatExact(incident.resolved_at, tz)}>resolved after {lasted}</span> : <>open for {lasted}</>}
-          </p>
-        </div>
-        <dl className="inc-head__totals">
-          <div>
-            <dt>Failures</dt>
-            <dd>{failures === null ? "–" : formatCount(failures)}</dd>
-          </div>
-          <div>
-            <dt>Consumers</dt>
-            <dd>{impact ? formatCount((impact.consumers ?? []).length) : "–"}</dd>
-          </div>
-          <div>
-            <dt>Endpoints</dt>
-            <dd>{impact ? formatCount((impact.endpoints ?? []).length) : "–"}</dd>
-          </div>
-        </dl>
+        <p className="inc-head__ref">
+          <span className="inc-ref">{incident.reference}</span>
+          <StateTag state={incident.state} />
+          {incident.muted ? <span className="inc-sev">Muted</span> : null}
+          <span className="inc-actor" title={formatExact(incident.started_at, tz)}>
+            started {formatAgo(incident.started_at, now)}
+          </span>
+        </p>
+        <h1 className="inc-head__title">{incidentTitle(incident.title)}</h1>
+        <Summary incident={incident} facts={facts} now={now} />
       </header>
 
       <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} assignee={incident.assignee} assignees={assignees} />
 
       <div className="inc-layout">
         <div className="inc-main">
-          <section className="inc-overview" aria-label="Overview">
+          <section className="inc-section" aria-labelledby="inc-chart-h">
+            <h2 id="inc-chart-h">Failures over time</h2>
             <IncidentChart evidence={evidence} tz={tz} />
-            <TopSignals breakdowns={breakdowns} />
           </section>
 
-          <nav className="inc-jump inc-jump--page" aria-label="Sections">
-            <span>Jump to</span>
-            <a href="#evidence">Evidence</a>
-            <a href="#impact">Impact</a>
-            <a href="#breakdowns">Breakdowns</a>
-          </nav>
+          <section className="inc-section" aria-labelledby="inc-traits-h">
+            <h2 id="inc-traits-h">What the failures have in common</h2>
+            <SharedTraits project={project} breakdowns={breakdowns} impact={impact} now={now} />
+          </section>
 
           <EvidenceSection project={project} evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} apps={apps} environment={incident.environment} now={now} tz={tz} />
-
-          <section id="impact" className="inc-section">
-            <ImpactSection impact={impact} tz={tz} />
-          </section>
-
-          <section id="breakdowns" className="inc-section">
-            <BreakdownsSection project={project} breakdowns={breakdowns} />
-          </section>
         </div>
 
         <aside className="inc-side" aria-label="Incident details">
-          <section className="inc-side__block" aria-label="Details">
+          <div className="inc-side__block">
+            <IncidentCauseSection project={project} incidentRef={incident.ref} cause={incident.cause} related={incident.related_issues} />
+          </div>
+
+          <AlertsBlock project={project} alerts={incident.alerts ?? []} now={now} tz={tz} />
+
+          <section className="inc-side__block" aria-label="Dates">
             <dl className="inc-side__facts">
               <div>
                 <dt>Started</dt>
@@ -342,14 +282,6 @@ export function IncidentView({
                   <dd>{formatExact(incident.resolved_at, tz)}</dd>
                 </div>
               ) : null}
-              <div>
-                <dt>Environment</dt>
-                <dd>{incident.environment}</dd>
-              </div>
-              <div>
-                <dt>Apps</dt>
-                <dd>{appNames(incident) || "None"}</dd>
-              </div>
               {incident.reopen_count > 0 ? (
                 <div>
                   <dt>Reopened</dt>
@@ -384,15 +316,12 @@ export function IncidentView({
             </dl>
           </section>
 
-          <div className="inc-side__block">
-            <IncidentCauseSection project={project} incidentRef={incident.ref} cause={incident.cause} related={incident.related_issues} />
-          </div>
-
-          <AlertsBlock project={project} alerts={incident.alerts ?? []} now={now} tz={tz} />
-
-          <div className="inc-side__block">
+          <details className="inc-side__block inc-fold" open={(incident.links ?? []).length > 0}>
+            <summary>
+              Links <span className="inc-count">{(incident.links ?? []).length}</span>
+            </summary>
             <ExternalLinks project={project} target={{ kind: "incident", ref: incident.ref }} links={incident.links} />
-          </div>
+          </details>
 
           <IncidentActivity project={project} incidentRef={incident.ref} timeline={incident.timeline ?? []} tz={tz} />
         </aside>

@@ -35,7 +35,7 @@ test("an editor changes the Cause to a Related issue and the Timeline names them
   await signIn(page, "member");
   const cause = page.getByRole("region", { name: "Cause" });
   await expect(cause.getByRole("group", { name: "Cause card" })).toContainText("412 Insufficient disk space");
-  await expect(cause.getByRole("group", { name: "Cause card" })).toContainText("Behind 70% of the failures");
+  await expect(cause.getByRole("group", { name: "Cause card" })).toContainText("behind 70% of the failures");
   const related = cause.getByRole("list", { name: "Related issues" });
   await expect(related.getByRole("listitem")).toHaveCount(1);
   await expect(related).toContainText("KeyError: order not found");
@@ -43,14 +43,14 @@ test("an editor changes the Cause to a Related issue and the Timeline names them
 
   await related.getByRole("button", { name: "Make KeyError: order not found the cause" }).click();
   await expect(cause.getByRole("group", { name: "Cause card" })).toContainText("KeyError: order not found");
-  await expect(cause.getByRole("group", { name: "Cause card" })).toContainText("Chosen by a person");
+  await expect(cause.getByRole("group", { name: "Cause card" })).toContainText("chosen by a person");
   await expect(related).toContainText("412 Insufficient disk space");
   const last = page.getByRole("list", { name: "Timeline" }).getByRole("listitem").last();
   await expect(last).toContainText("Cause changed to KeyError: order not found");
   await expect(last).toContainText("Fake User");
 
   await page.reload();
-  await expect(cause.getByRole("group", { name: "Cause card" })).toContainText("Chosen by a person");
+  await expect(cause.getByRole("group", { name: "Cause card" })).toContainText("chosen by a person");
 });
 
 test("a viewer reads the Cause and Related issues but cannot change them", async ({ page }) => {

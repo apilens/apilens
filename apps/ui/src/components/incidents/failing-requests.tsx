@@ -21,6 +21,8 @@ import "./incidents.css";
 const ROLES: EvidenceRole[] = ["worst", "first", "latest"];
 const TAB_LABEL: Record<EvidenceRole, string> = { worst: "Worst", first: "First", latest: "Latest" };
 
+type Part = "exception" | "request" | "response" | "trace" | "logs";
+
 const asSpan = (s: EvidenceSpan): TraceSpan => ({ ...s, events: s.events ?? [], links: [] });
 
 /**
@@ -64,17 +66,16 @@ export function Headers({ text }: { text: string }) {
 export function Half({ title, headers, body, empty }: { title: string; headers: string; body: string; empty: string }) {
   return (
     <section className="inc-half" aria-label={title}>
-      <h4>{title}</h4>
       {!headers && !body ? <p className="inc-note">{empty}</p> : null}
       {body ? (
         <details className="inc-sample__part" open>
-          <summary>{title} body</summary>
+          <summary>Body</summary>
           <pre className="inc-code">{prettyBody(body)}</pre>
         </details>
       ) : null}
       {headers ? (
         <details className="inc-sample__part">
-          <summary>{title} headers</summary>
+          <summary>Headers</summary>
           <Headers text={headers} />
         </details>
       ) : null}
@@ -289,6 +290,7 @@ export function FailingRequests({ project, samples, apps, environment, tz }: { p
   const router = useRouter();
   const list = ROLES.map((r) => samples.find((s) => s.role === r)).filter((s): s is EvidenceSample => Boolean(s));
   const [role, setRole] = useState<EvidenceRole>(list[0]?.role ?? "worst");
+  const [part, setPart] = useState<Part | null>(null);
   const [drawer, setDrawer] = useState<string | null>(null);
   const picked = list.find((s) => s.role === role) ?? list[0];
   const live = useLiveDetail(project, picked ? evidenceRequestId(picked.request) : null);
@@ -308,20 +310,20 @@ export function FailingRequests({ project, samples, apps, environment, tz }: { p
   const toExplore = (conds: ReturnType<typeof makeCond>[], extra: { from?: string; to?: string } = around) =>
     exploreUrl(project, { range: "24h", ...extra, conds: [envCond, ...conds].filter((c): c is NonNullable<typeof c> => c !== null) });
   const failed = r.status_code >= 500 ? "5xx" : r.status_code >= 400 ? "4xx" : "ok";
+  const errors = detail ? exceptionLogs(logs) : [];
+  const fallback: Part = live.kind === "gone" || (detail && errors.length === 0) ? "response" : "exception";
+  const shown = part ?? fallback;
+  const parts: { key: Part; text: string; count?: number }[] = [
+    { key: "exception", text: "Exception", count: detail ? errors.length : undefined },
+    { key: "request", text: "Request" },
+    { key: "response", text: "Response" },
+    { key: "trace", text: "Trace", count: spans.length },
+    ...(detail ? [{ key: "logs" as Part, text: "Logs", count: logs.filter((l) => l.logger_name !== EXCEPTION_LOGGER).length }] : []),
+  ];
+  const facts = [formatExact(r.timestamp, tz), formatLatency(r.response_time_ms), r.consumer_id || "Anonymous", r.release ? `release ${r.release}` : ""].filter(Boolean);
 
   return (
     <div className="inc-fr">
-      <div className="inc-tabs" role="tablist" aria-label="Failing requests">
-        {list.map((s) => (
-          <button key={s.role} type="button" role="tab" aria-selected={s.role === sample.role} className={`inc-tab${s.role === sample.role ? " is-active" : ""}`} onClick={() => setRole(s.role)}>
-            {TAB_LABEL[s.role]}
-            <span className="inc-tab__meta">
-              {s.request.status_code} · {formatLatency(s.request.response_time_ms)}
-            </span>
-          </button>
-        ))}
-      </div>
-
       <section className="inc-sample" aria-label={SAMPLE_LABEL[sample.role]}>
         <h3 className="inc-sr">{SAMPLE_LABEL[sample.role]}</h3>
         <div className="inc-sample__top">
@@ -334,89 +336,58 @@ export function FailingRequests({ project, samples, apps, environment, tz }: { p
               {r.raw_path || r.path}
             </span>
           </p>
-          <div className="inc-sample__actions">
-            {id ? (
-              <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => setDrawer(id)}>
-                Open request
+          {list.length > 1 ? (
+            <div className="inc-pick" role="group" aria-label="Which failing request">
+              {list.map((s) => (
+                <button key={s.role} type="button" aria-pressed={s.role === sample.role} onClick={() => setRole(s.role)} title={`${s.request.status_code} · ${formatLatency(s.request.response_time_ms)}`}>
+                  {TAB_LABEL[s.role]}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <p className="inc-sample__facts">
+          {facts.join(" · ")}
+          {id ? (
+            <>
+              {" · "}
+              <button type="button" className="inc-linkbtn" onClick={() => setDrawer(id)}>
+                Full request
               </button>
-            ) : null}
-            {traceCond ? (
-              <Link className="ah-btn ah-btn--ghost ah-btn--sm" href={toExplore([traceCond])}>
+            </>
+          ) : null}
+          {traceCond ? (
+            <>
+              {" · "}
+              <Link className="inc-link" href={toExplore([traceCond])}>
                 Trace in Explore
               </Link>
-            ) : null}
-          </div>
-        </div>
-        <dl className="inc-facts">
-          <div>
-            <dt>When</dt>
-            <dd>{formatExact(r.timestamp, tz)}</dd>
-          </div>
-          <div>
-            <dt>Duration</dt>
-            <dd>{formatLatency(r.response_time_ms)}</dd>
-          </div>
-          <div>
-            <dt>Consumer</dt>
-            <dd>{r.consumer_id || "Anonymous"}</dd>
-          </div>
-          {r.release ? (
-            <div>
-              <dt>Release</dt>
-              <dd>{r.release}</dd>
-            </div>
+            </>
           ) : null}
-          {r.instance ? (
-            <div>
-              <dt>Instance</dt>
-              <dd className="inc-mono" title={r.instance}>
-                {r.instance.slice(0, 8)}
-              </dd>
-            </div>
-          ) : null}
-          {r.trace_id ? (
-            <div>
-              <dt>Trace</dt>
-              <dd className="inc-mono" title={r.trace_id}>
-                {r.trace_id.slice(0, 12)}…
-              </dd>
-            </div>
-          ) : null}
-        </dl>
+        </p>
 
-        <nav className="inc-jump" aria-label="Jump to">
-          <span>Jump to</span>
-          <a href="#inc-exception">Exception</a>
-          <a href="#inc-payload">Payload</a>
-          <a href="#inc-trace">Trace</a>
-          <a href="#inc-logs">Logs</a>
-        </nav>
-
-        <div id="inc-exception" className="inc-block">
-          <h4>Exception</h4>
-          {live.kind === "loading" ? <p className="inc-note">Reading the trace…</p> : live.kind === "gone" ? <p className="inc-note">The raw request has expired, so its exception is no longer kept. The payload and trace below were frozen with the evidence.</p> : <Exceptions logs={logs} />}
+        <div className="inc-parts" role="tablist" aria-label="Request parts">
+          {parts.map((p) => (
+            <button key={p.key} type="button" role="tab" aria-selected={p.key === shown} className={p.key === shown ? "is-active" : undefined} onClick={() => setPart(p.key)}>
+              {p.text}
+              {p.count ? <span className="inc-parts__n">{p.count}</span> : null}
+            </button>
+          ))}
         </div>
 
-        <div id="inc-payload" className="inc-halves">
-          <Half title="Request" headers={r.request_headers} body={r.request_payload} empty="No headers or body were captured for the request." />
-          <Half title="Response" headers={r.response_headers} body={r.response_payload} empty="No headers or body were captured for the response." />
-        </div>
-
-        <div id="inc-trace" className="inc-trace-wrap">
-          <h4>
-            Trace <span className="inc-actor">{spans.length === 1 ? "1 span" : `${spans.length} spans`}</span>
-          </h4>
-          <Trace key={sample.role} role={sample.role} spans={spans} />
-        </div>
-
-        {detail ? (
-          <div id="inc-logs" className="inc-block">
-            <h4>
-              Logs <span className="inc-actor">of this trace</span>
-            </h4>
+        <div className="inc-part" role="tabpanel" aria-label={parts.find((p) => p.key === shown)?.text}>
+          {shown === "exception" ? (
+            live.kind === "loading" ? <p className="inc-note">Reading the trace…</p> : live.kind === "gone" ? <p className="inc-note">The raw request has expired, so its exception is no longer kept. Its payloads and trace were kept with the incident.</p> : <Exceptions logs={logs} />
+          ) : shown === "request" ? (
+            <Half title="Request" headers={r.request_headers} body={r.request_payload} empty="No headers or body were captured for the request." />
+          ) : shown === "response" ? (
+            <Half title="Response" headers={r.response_headers} body={r.response_payload} empty="No headers or body were captured for the response." />
+          ) : shown === "trace" ? (
+            <Trace key={sample.role} role={sample.role} spans={spans} />
+          ) : (
             <TraceLogs logs={logs} tz={tz} />
-          </div>
-        ) : null}
+          )}
+        </div>
       </section>
 
       {drawer ? (

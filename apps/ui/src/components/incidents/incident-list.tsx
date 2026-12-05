@@ -3,7 +3,7 @@ import { formatSpan, incidentHref, incidentsHref } from "@/lib/alerts";
 import { formatCount } from "@/lib/consumers";
 import { formatAgo } from "@/lib/first-data";
 import type { IncidentState, IncidentSummary } from "@/lib/identity";
-import { INCIDENT_VIEW_LABEL as VIEW_LABEL, INCIDENT_VIEW_STATES as VIEW_STATES, type IncidentView, STATE_LABEL, incidentDuration, incidentTimeline, timelineBar, timelineTick } from "@/lib/incidents";
+import { INCIDENT_VIEW_LABEL as VIEW_LABEL, INCIDENT_VIEW_STATES as VIEW_STATES, type IncidentView, STATE_LABEL, incidentDuration, incidentTimeline, incidentTitle, timelineBar, timelineTick } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { StreamAssignee, StreamChoice, StreamHead } from "../stream/stream";
 import { ErrorState } from "../states";
@@ -146,7 +146,7 @@ function IncidentRow({ project, incident: i, axis, now, tz }: { project: string;
           </span>
           <div className="inl-text">
             <Link className="inl-title" href={incidentHref(project, i.ref)}>
-              {i.title}
+              {incidentTitle(i.title)}
             </Link>
             <span className="inl-meta">
               <span className="st-id">{i.reference}</span>

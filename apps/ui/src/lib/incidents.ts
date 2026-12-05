@@ -8,7 +8,7 @@ import { NO_FILTERS } from "./explore-filters";
 import { isoSecond } from "./explore-timeline";
 import { formatPercent } from "./format";
 import { healthChecksPath } from "./health-checks";
-import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceRole, IncidentAlert, IncidentEvidence, IncidentState, IncidentSummary, NamedApp, TimelineEntry } from "./identity";
+import type { AnonymousTraffic, BreakdownDimensionKey, BreakdownValue, CurvePoint, CurveWindow, EvidenceRole, IncidentAlert, IncidentBreakdowns, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp, TimelineEntry } from "./identity";
 import { serverCausedActions } from "./issues";
 import { projectHref } from "./routes";
 import { endpointHref } from "./traffic";
@@ -261,4 +261,49 @@ export function timelineTick(msBefore: number): string {
   if (h < 1) return `${Math.round(msBefore / 60_000)}m`;
   if (h < 48) return `${Math.round(h)}h`;
   return `${Math.round(h / 24)}d`;
+}
+
+/**
+ * The facts the incident page opens with, read once so every part of the page agrees: how many
+ * requests failed (the breakdown's own total, else the incident window of the curve), on how many
+ * endpoints, what they answered, and who was hit. A field is null when nothing says it yet.
+ */
+export function incidentFacts(breakdowns: Pick<IncidentBreakdowns, "computed" | "dimensions"> | null, impact: Pick<IncidentImpact, "consumers" | "endpoints" | "anonymous"> | null, curveFailures: number | null) {
+  const dims = breakdowns?.computed ? (breakdowns.dimensions ?? []) : [];
+  const values = (key: BreakdownDimensionKey) => dims.find((d) => d.dimension === key)?.values ?? [];
+  const sum = (key: BreakdownDimensionKey) => values(key).reduce((n, v) => n + v.failures, 0);
+  const counted = sum("status") || sum("endpoint");
+  const status = values("status")[0] ?? null;
+  const endpoints = impact ? (impact.endpoints ?? []).length : values("endpoint").length || null;
+  return {
+    failures: counted > 0 ? counted : curveFailures,
+    endpoints,
+    status: status ? { label: status.label, share: status.failure_share } : null,
+    consumers: impact ? (impact.consumers ?? []).length : null,
+    anonymousShare: impact && impact.anonymous.failures > 0 ? impact.anonymous.share : null,
+  };
+}
+
+/**
+ * The dimensions worth reading: one whose top value holds every failure is a shared trait (`common`,
+ * said once), one with a spread is a breakdown (`split`, its top values). Empty dimensions drop.
+ */
+export function splitDimensions(dimensions: IncidentBreakdowns["dimensions"], top = 5) {
+  const common: { dimension: BreakdownDimensionKey; value: BreakdownValue }[] = [];
+  const split: { dimension: BreakdownDimensionKey; values: BreakdownValue[] }[] = [];
+  for (const d of dimensions ?? []) {
+    const vs = d.values ?? [];
+    if (vs.length === 0) continue;
+    if (vs.length === 1 || vs[0].failure_share >= 0.999) common.push({ dimension: d.dimension, value: vs[0] });
+    else split.push({ dimension: d.dimension, values: vs.slice(0, top) });
+  }
+  return { common, split };
+}
+
+/**
+ * An Incident's title as the page shows it: without the endpoint count it was named with (`· 1
+ * endpoint`), which is frozen at open and soon disagrees with the live count shown beside it.
+ */
+export function incidentTitle(title: string): string {
+  return title.replace(/\s*·\s*\d+ endpoints?$/, "");
 }
