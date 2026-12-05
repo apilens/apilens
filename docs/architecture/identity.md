@@ -773,7 +773,6 @@ the UI shows.
 | `api_keys.revoke` | `project#manage_keys` | revoking keys |
 | `capture.manage` | `project#manage_capture` | editing an app's remote capture policy |
 | `alerts.manage` | `project#manage_alerts` | creating, changing and deleting alert rules and notification channels, sending test notifications |
-| `incidents.respond` | `project#respond_incidents` | acknowledging, resolving, reopening, assigning and commenting on incidents; resolving and ignoring issues |
 | `access.manage` | `project#manage_access` | granting, changing and removing project roles and changing the default access on Access › Members |
 | `audit.read` | `project#view_audit` | the project's activity log (Access › Activity) |
 | `ai.content.read` | `project#read_ai_content` | the prompts and replies of LLM calls (AI call detail, Sessions); without it they show as hidden by permission |

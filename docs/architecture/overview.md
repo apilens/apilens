@@ -287,11 +287,6 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `llm_price_override.created` | an AI price override is added in Project settings, AI pricing (changes: `provider`, `model`, `operation`, `kind`, `discount_pct`, `rates`, `effective_from`, `note`) |
 | `llm_price_override.updated` | an AI price override is changed (changes: the fields that changed) |
 | `llm_price_override.deleted` | an AI price override is removed |
-| `detector_settings.updated` | a Detector's on/off or Sensitivity changes, for the project or one app (changes: `enabled`, `sensitivity`) |
-| `detector_exclusion.created` | an app, endpoint or status code is kept out of a Detector (changes: `detector`, `kind`, `value`) |
-| `detector_exclusion.deleted` | an Exclusion is removed |
-| `mute.created` | a Detector or Alert rule is muted (changes: `detector` or `rule_id`, `app_id`, `endpoint`, `starts_at`, `ends_at`) |
-| `mute.deleted` | a Mute is lifted before it ends |
 | `project_member.added` | a direct project role is granted to an organization member (metadata has the project and `role`) |
 | `project_member.role_changed` | a direct project role changes (metadata has `from` and `to`) |
 | `project_member.removed` | a direct project role is removed (metadata has `role` and `self` when people removed their own grant) |
