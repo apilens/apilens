@@ -3,19 +3,19 @@ import { formatSpan, incidentHref, incidentsHref } from "@/lib/alerts";
 import { formatCount } from "@/lib/consumers";
 import { formatAgo } from "@/lib/first-data";
 import type { IncidentState, IncidentSummary } from "@/lib/identity";
-import { STATE_LABEL, incidentDuration } from "@/lib/incidents";
+import { INCIDENT_VIEW_LABEL as VIEW_LABEL, INCIDENT_VIEW_STATES as VIEW_STATES, type IncidentView, STATE_LABEL, incidentDuration } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
-import { StreamAssignee, StreamChoice, StreamHead, StreamTabs } from "../stream/stream";
+import { StreamAssignee, StreamChoice, StreamHead } from "../stream/stream";
 import { ErrorState } from "../states";
 
-/** The list's views: unresolved (open and acknowledged) first, as the default. */
-export const INCIDENT_VIEWS = ["unresolved", "acknowledged", "resolved", "all"] as const;
-export type IncidentView = (typeof INCIDENT_VIEWS)[number];
-const VIEW_LABEL: Record<IncidentView, string> = { unresolved: "Unresolved", acknowledged: "Acknowledged", resolved: "Resolved", all: "All" };
-const VIEW_STATES: Record<IncidentView, readonly IncidentState[]> = { unresolved: ["open", "acknowledged"], acknowledged: ["acknowledged"], resolved: ["resolved"], all: ["open", "acknowledged", "resolved"] };
+export { incidentView } from "@/lib/incidents";
 
-/** The view in a `?view=` value; anything else is the default. */
-export const incidentView = (v: unknown): IncidentView => (INCIDENT_VIEWS.includes(v as IncidentView) ? (v as IncidentView) : "unresolved");
+const VIEW_LEAD: Record<IncidentView, string> = {
+  unresolved: "What is broken now: open and acknowledged, each grouping the alerts that fired together.",
+  acknowledged: "Someone is on these.",
+  resolved: "Recovered; each reopens if the same cause comes back within 30 minutes.",
+  all: "Every incident of the project, unresolved first.",
+};
 
 const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const STATE_CHIP: Record<IncidentState, string> = { open: "st-chip--error", acknowledged: "st-chip--accent", resolved: "st-chip--ok" };
@@ -30,8 +30,8 @@ function listHref(project: string, view: IncidentView, env: string) {
 }
 
 /**
- * `/project/<project>/incidents`: the project's Incidents as a stream. View tabs (Unresolved,
- * Acknowledged, Resolved, All) with counts, an environment choice, then one row per Incident: its
+ * `/project/<project>/incidents`: the project's Incidents as a stream. The view (Unresolved,
+ * Acknowledged, Resolved, All) is picked in the section menu and titles the page; an environment choice, then one row per Incident: its
  * severity stripe, title and scope, state, when an Alert last fired in it, how old it is, how long
  * it lasted, who it hurt, its Severity and assignee. `incidents` is null when the API could not
  * answer; it holds every state, and the view filters it. `ingestDegraded` shows the notice that
@@ -58,21 +58,12 @@ export function IncidentsView({
   tz: string;
 }) {
   const all = incidents ?? [];
-  const inView = (v: IncidentView) => all.filter((i) => VIEW_STATES[v].includes(i.state));
-  const rows = inView(view);
+  const rows = all.filter((i) => VIEW_STATES[view].includes(i.state));
   return (
     <div className="page st">
-      <StreamHead
-        title="Incidents"
-        lead="What broke and for how long: each incident groups the alerts that fired together."
-        tabs={<StreamTabs label="Views" tabs={INCIDENT_VIEWS.map((v) => ({ key: v, text: VIEW_LABEL[v], href: listHref(project, v, env), current: v === view, count: incidents === null ? undefined : inView(v).length }))} />}
-      />
+      <StreamHead title={VIEW_LABEL[view]} lead={`${incidents === null ? "" : `${rows.length} ${rows.length === 1 ? "incident" : "incidents"} · `}${VIEW_LEAD[view]}`} />
       <div className="st-bar">
         <StreamChoice label="Environment" options={[{ key: "", text: "All", href: listHref(project, view, ""), current: env === "" }, ...environments.map((e) => ({ key: e, text: e, href: listHref(project, view, e), current: e === env }))]} />
-        <span className="st-bar__spacer" />
-        <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={`${incidentsHref(project)}/rules`}>
-          Alert rules
-        </Link>
       </div>
       <div className="st-body">
         {ingestDegraded && (

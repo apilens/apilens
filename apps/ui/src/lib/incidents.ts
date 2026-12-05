@@ -15,6 +15,15 @@ import { endpointHref } from "./traffic";
 
 export const STATE_LABEL: Record<IncidentState, string> = { open: "Open", acknowledged: "Acknowledged", resolved: "Resolved" };
 
+/** The Incidents list's views, Unresolved (open and acknowledged) first as the default. */
+export const INCIDENT_VIEWS = ["unresolved", "acknowledged", "resolved", "all"] as const;
+export type IncidentView = (typeof INCIDENT_VIEWS)[number];
+export const INCIDENT_VIEW_LABEL: Record<IncidentView, string> = { unresolved: "Unresolved", acknowledged: "Acknowledged", resolved: "Resolved", all: "All" };
+export const INCIDENT_VIEW_STATES: Record<IncidentView, readonly IncidentState[]> = { unresolved: ["open", "acknowledged"], acknowledged: ["acknowledged"], resolved: ["resolved"], all: ["open", "acknowledged", "resolved"] };
+
+/** The view in a `?view=` value; anything else is the default. */
+export const incidentView = (v: unknown): IncidentView => (INCIDENT_VIEWS.includes(v as IncidentView) ? (v as IncidentView) : "unresolved");
+
 /** The Incident number in a `/incidents/<ref>` segment, or null when it is not a positive whole number. */
 export function incidentRef(segment: string | undefined): number | null {
   return segment && /^[1-9]\d{0,9}$/.test(segment) ? Number(segment) : null;

@@ -26,7 +26,7 @@ test.afterEach(() => post("/__fake/sections", {}));
 
 test("the Incidents page shows the ingest degraded notice only while it lasts", async ({ page }) => {
   await signIn(page, "/project/shop/incidents");
-  await expect(page.getByRole("heading", { name: "Incidents", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Unresolved", level: 1 })).toBeVisible();
   await expect(page.getByText("APILens ingest degraded")).toHaveCount(0);
 
   await post("/__fake/alerts", { ingest_degraded: true });
