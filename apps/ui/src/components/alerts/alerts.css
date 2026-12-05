@@ -97,3 +97,51 @@ a.al-name:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
   .al-table td.al-first { display: block; padding-bottom: var(--space-2); }
   .al-table td.al-first::before { content: none; }
 }
+/* Monitors: alert rules and Detectors listed alike, and one rule's page (overview first, then its
+   settings). Each row names its type; the state sits in the last column. */
+.al-type { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--surface-2); font: 500 11px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; vertical-align: middle; }
+.al-name--sm { font-size: 13px; }
+.al-monitors td:first-child { width: 34%; }
+.al-monitors td { vertical-align: top; }
+.al-monitor-group { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-8); }
+.al-monitor-group__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.al-monitor-group__head h2 { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+
+.al-overview { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
+.al-overview__state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.al-overview__state .al-meta { margin: 0; }
+.al-sentences { display: flex; flex-direction: column; margin: 0; border-top: 1px solid var(--border); }
+.al-sentences div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); font: 400 13px/20px var(--font-sans); }
+.al-sentences div:last-child { border-bottom: 0; padding-bottom: 0; }
+.al-sentences dt { font-weight: 600; color: var(--ink); }
+.al-sentences dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.al-panel { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--card-gap); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
+.al-panel__head h2 { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
+.al-panel__head p { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.al-incidents--rows { gap: 0; }
+.al-incidents--rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name state" "meta state"; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+.al-incidents--rows li:first-child { border-top: 0; }
+.al-incidents--rows .al-name { grid-area: name; font-size: 13px; }
+.al-incidents--rows .al-meta { grid-area: meta; }
+.al-incidents--rows .al-state { grid-area: state; align-self: center; }
+.al-state { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 11px; font: 500 12px/16px var(--font-sans); background: var(--surface-2); color: var(--ink-muted); white-space: nowrap; }
+.al-state--open { background: var(--error-soft); color: var(--error); }
+.al-state--acknowledged { background: var(--accent-soft); color: var(--accent-ink); }
+.al-settings-h { margin: var(--space-8) 0 var(--space-3); font: 600 15px/22px var(--font-sans); color: var(--ink); }
+
+.al-detector { align-items: center; }
+.al-detector .al-name .al-type { margin-left: var(--space-2); }
+.al-detector > .ah-badge { flex: none; }
+.al-detector > .al-meta { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; }
+.al-detector > .al-meta .om-select { width: auto; height: 32px; }
+/* A Detector's app override sits under the row, compact, so the list still reads as a list. */
+.al-detector .al-overrides { padding-top: var(--space-2); border-top: 1px dashed var(--border); }
+.al-detector .al-override-form { gap: var(--space-2); }
+.al-detector .al-override-form .om-select { height: 32px; font-size: 13px; }
+.al-detector .al-override-form > .al-meta { flex: 0 1 200px; }
+
+/* Edge to edge: the title band spans the page, everything under it keeps the gutter. */
+.page.al { padding: 0 0 var(--space-12); }
+.page.al > .st-head { padding-bottom: var(--space-4); margin-bottom: var(--space-4); }
+.page.al > :not(.st-head) { margin-left: var(--page-gutter); margin-right: var(--page-gutter); }
+.al-head-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

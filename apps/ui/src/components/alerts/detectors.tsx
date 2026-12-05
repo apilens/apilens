@@ -22,6 +22,7 @@ import { PageHeader } from "../page-header";
 import "../org-settings/members.css";
 import "../org-settings/org-settings.css";
 import "./channels.css";
+import "./alerts.css";
 
 /** `2026-12-05 10:00 UTC`: fixed so the server and the browser render the same text. */
 const learningUntil = (iso: string) => `${new Date(iso).toISOString().slice(0, 16).replace("T", " ")} UTC`;
@@ -95,7 +96,9 @@ export function DetectorsSettings({
         <section className="os-card" aria-labelledby="al-detectors-h">
           <div className="os-card__head">
             <h2 id="al-detectors-h">Detectors</h2>
-            <p>{detectors.length === 1 ? "1 Detector." : `${detectors.length} Detectors.`}</p>
+            <p>
+              {detectors.filter((d) => d.enabled).length} of {detectors.length === 1 ? "1 Detector" : `${detectors.length} Detectors`} on.
+            </p>
           </div>
           <ul className="al-channels" aria-label="Detectors">
             {detectors.map((d) => (
@@ -382,12 +385,17 @@ function DetectorRow({ project, detector: d, manage, apps }: { project: string; 
   };
 
   return (
-    <li className="al-channel">
+    <li className="al-channel al-detector">
       <div className="al-channel__who">
-        <span className="al-name">{d.name}</span>
+        <span className="al-name">
+          {d.name} <span className="al-type">Detector</span>
+        </span>
         <span className="al-meta">{d.description}</span>
+        <span className="al-meta">
+          Notifies every notification channel{(d.apps ?? []).length > 0 ? ` · overridden for ${(d.apps ?? []).length === 1 ? "1 app" : `${(d.apps ?? []).length} apps`}` : ""}.
+        </span>
       </div>
-      <span className="al-meta">{d.enabled ? "On" : "Off"}</span>
+      <span className={`ah-badge ${d.enabled ? "ah-badge--ok" : "al-badge--none"}`}>{d.enabled ? "On" : "Off"}</span>
       {d.has_sensitivity ? (
         manage ? (
           <span className="al-meta">

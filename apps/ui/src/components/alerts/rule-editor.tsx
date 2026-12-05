@@ -28,7 +28,7 @@ import { environmentWarning } from "@/lib/rule-preview";
 import { ObIcon } from "../onboarding/ob";
 import "../org-settings/members.css";
 import { AlertsHeader } from "./common";
-import { RuleIncidents } from "./rule-incidents";
+import { RuleIncidents, RuleOverview } from "./rule-incidents";
 import { RulePreview } from "./rule-preview";
 
 type Status = { tone: "ok" | "err"; text: string } | null;
@@ -189,6 +189,14 @@ export function RuleEditor({
           <span>{RULES_READ_ONLY}</span>
         </p>
       )}
+
+      {editing ? (
+        <>
+          <RuleOverview rule={rule} app={apps.find((a) => a.id === rule.app_id)?.name ?? "an unknown app"} channels={channels} />
+          <RuleIncidents project={project} incidents={incidents ?? null} />
+          <h2 className="al-settings-h">Settings</h2>
+        </>
+      ) : null}
 
       <form className="al-form" onSubmit={submit} noValidate aria-label={editing ? `Edit ${rule.name}` : "New alert rule"}>
         <section className="os-card" aria-labelledby={`${id}-scope-h`}>
@@ -378,7 +386,6 @@ export function RuleEditor({
         ) : null}
       </form>
 
-      {editing ? <RuleIncidents project={project} incidents={incidents ?? null} /> : null}
     </div>
   );
 }
