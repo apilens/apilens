@@ -18,7 +18,8 @@ function IssueName({ project, issue }: { project: string; issue: IncidentIssue }
       <Link className="inc-link" href={issueLink(project, issue)}>
         {issue.title}
       </Link>
-      {issue.source === "response" && issue.status_code ? <span className="inc-actor"> {issue.status_code} response</span> : null}
+      {issue.source === "response" && issue.status_code && !issue.title.startsWith(String(issue.status_code)) ? <span className="inc-actor"> {issue.status_code} response</span> : null}
+      {issue.source === "response" && issue.status_code && issue.title.startsWith(String(issue.status_code)) ? <span className="inc-actor"> · error response</span> : null}
     </>
   );
 }

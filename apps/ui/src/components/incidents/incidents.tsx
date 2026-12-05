@@ -4,7 +4,7 @@ import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
 import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp } from "@/lib/identity";
-import { STATE_LABEL, actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, timelineText } from "@/lib/incidents";
+import { DIMENSION_LABEL, STATE_LABEL, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration } from "@/lib/incidents";
 import { formatLatency } from "@/lib/traffic";
 import { formatExact } from "@/lib/passkey-settings";
 import { PageHeader } from "../page-header";
@@ -13,7 +13,8 @@ import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
 import { BreakdownsSection } from "./breakdowns";
 import { IncidentCauseSection } from "./cause";
-import { EvidenceSection } from "./evidence";
+import { IncidentActivity } from "./activity";
+import { EvidenceSection, IncidentChart } from "./evidence";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
@@ -215,9 +216,93 @@ function ImpactSection({ impact, tz }: { impact: IncidentImpact | null; tz: stri
   );
 }
 
+/** The value most behind the failures in each dimension, as a share bar: the Incident's "tags". */
+function TopSignals({ breakdowns }: { breakdowns: IncidentBreakdowns | null }) {
+  const tops = (breakdowns?.dimensions ?? []).map((d) => ({ dimension: d.dimension, top: (d.values ?? [])[0] })).filter((d): d is { dimension: typeof d.dimension; top: NonNullable<typeof d.top> } => Boolean(d.top));
+  if (!breakdowns?.computed || tops.length === 0) return <p className="inc-note">The breakdown appears a few minutes after the incident opens.</p>;
+  return (
+    <ul className="inc-signals" aria-label="What the failures have in common">
+      {tops.map(({ dimension, top }) => (
+        <li key={dimension}>
+          <span className="inc-signals__dim">{DIMENSION_LABEL[dimension]}</span>
+          <span className="inc-signals__bar" aria-hidden="true">
+            <span style={{ width: `${Math.max(2, Math.round(top.failure_share * 100))}%` }} />
+          </span>
+          <span className="inc-signals__pct">{pct(top.failure_share)}</span>
+          <span className="inc-signals__val" title={top.label}>
+            {top.label}
+          </span>
+        </li>
+      ))}
+      <li className="inc-signals__more">
+        <a className="inc-link" href="#breakdowns">
+          See all breakdowns
+        </a>
+      </li>
+    </ul>
+  );
+}
+
+type AlertGroup = { key: string; alert: IncidentAlert; count: number; firing: number; endpoints: string[] };
+
+/** Alerts of the same source in one row, with how many fired and how many still fire. */
+function groupAlerts(alerts: readonly IncidentAlert[]): AlertGroup[] {
+  const groups = new Map<string, AlertGroup>();
+  for (const a of alerts) {
+    const key = `${a.source.kind}:${a.source.id ?? a.source.name}`;
+    const g = groups.get(key) ?? { key, alert: a, count: 0, firing: 0, endpoints: [] };
+    g.count++;
+    if (a.state === "triggered") g.firing++;
+    if (a.scope.endpoint && !g.endpoints.includes(a.scope.endpoint)) g.endpoints.push(a.scope.endpoint);
+    if (Date.parse(a.started_at) < Date.parse(g.alert.started_at)) g.alert = a;
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+
+function AlertsBlock({ project, alerts, now, tz }: { project: string; alerts: IncidentAlert[]; now: number; tz: string }) {
+  return (
+    <section className="inc-side__block" aria-labelledby="inc-alerts-h">
+      <h2 id="inc-alerts-h">Alerts</h2>
+      <table className="inc-alerts" aria-label="Alerts">
+        <tbody>
+          {groupAlerts(alerts).map(({ key, alert: a, count, firing, endpoints }) => (
+            <tr key={key}>
+              <td>
+                {sourceHref(project, a) ? (
+                  <Link className="inc-link" href={sourceHref(project, a)!}>
+                    {a.source.name}
+                  </Link>
+                ) : (
+                  <span title={a.source.kind === "rule" ? "This rule was deleted" : undefined}>{a.source.name}</span>
+                )}
+                {count > 1 ? <span className="inc-count"> ×{count}</span> : null}
+                <span className="inc-actor inc-alerts__sub">
+                  {alertSourceLabel(a.source.kind)}
+                  {endpoints.length > 0 ? ` · ${endpoints.join(", ")}` : ""}
+                  {alertObserved(a) ? ` · ${alertObserved(a)}` : ""}
+                </span>
+              </td>
+              <td className="inc-alerts__state">
+                <span className={firing > 0 ? "inc-sev inc-sev--high" : "inc-sev"}>{firing > 0 ? (count > 1 ? `${firing} firing` : "Firing") : "Resolved"}</span>
+                <span className="inc-actor inc-alerts__sub" title={formatExact(a.started_at, tz)}>
+                  {formatAgo(a.started_at, now)}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 /**
- * `/project/<project>/incidents/<ref>`: one Incident with its header, the Alerts that joined it
- * (each linking to its rule while the rule exists) and its Timeline, oldest first.
+ * `/project/<project>/incidents/<ref>`: one Incident, laid out the way an issue page is. The header
+ * says what broke, where and for how long, with its totals; the action bar sits under it. The main
+ * column opens with the chart and what the failures have in common, then the Evidence (the failing
+ * requests with their payloads and traces), Impact and Breakdowns. The side column holds the facts,
+ * the Cause, the Alerts, links and the Activity.
  */
 export function IncidentView({
   project,
@@ -238,7 +323,7 @@ export function IncidentView({
   breakdowns?: IncidentBreakdowns | null;
   /** The frozen Evidence (latest version); null when it could not be loaded. */
   evidence?: IncidentEvidence | null;
-  /** The project's apps, to link the Evidence to the app's page. */
+  /** The project's apps, to link the Evidence to the app's page and name apps in the request drawer. */
   apps?: NamedApp[];
   /** The project's members for the assignee picker; null when the viewer cannot respond or they could not be loaded. */
   assignees?: { user_id: string; name: string }[] | null;
@@ -246,130 +331,138 @@ export function IncidentView({
   tz: string;
 }) {
   const lasted = formatSpan(incidentDuration(incident, now));
+  const curve = (evidence?.curve.windows ?? []).find((w) => w.around === "incident");
+  const failures = curve ? (curve.points ?? []).reduce((n, p) => n + p.failures, 0) : null;
+  const scope = [appNames(incident), incident.environment].filter(Boolean).join(" · ");
   return (
-    <div className="page inc">
-      <PageHeader title={incident.title} lead={incident.reference} badge={<StateTag state={incident.state} />} />
+    <div className="page inc inc-detail">
+      <header className="inc-head">
+        <div className="inc-head__main">
+          <p className="inc-head__ref">
+            <span className="inc-ref">{incident.reference}</span>
+            <StateTag state={incident.state} />
+            <span className={`inc-sev inc-sev--${incident.severity}`}>{capitalised(incident.severity)}</span>
+            {incident.muted ? <span className="inc-sev">Muted</span> : null}
+          </p>
+          <h1 className="inc-head__title">{incident.title}</h1>
+          <p className="inc-head__scope">
+            {scope}
+            {scope ? " · " : ""}
+            <span title={formatExact(incident.started_at, tz)}>started {formatAgo(incident.started_at, now)}</span> ·{" "}
+            {incident.resolved_at ? <span title={formatExact(incident.resolved_at, tz)}>resolved after {lasted}</span> : <>open for {lasted}</>}
+          </p>
+        </div>
+        <dl className="inc-head__totals">
+          <div>
+            <dt>Failures</dt>
+            <dd>{failures === null ? "–" : formatCount(failures)}</dd>
+          </div>
+          <div>
+            <dt>Consumers</dt>
+            <dd>{impact ? formatCount((impact.consumers ?? []).length) : "–"}</dd>
+          </div>
+          <div>
+            <dt>Endpoints</dt>
+            <dd>{impact ? formatCount((impact.endpoints ?? []).length) : "–"}</dd>
+          </div>
+        </dl>
+      </header>
+
       <IncidentRespond project={project} incidentRef={incident.ref} state={incident.state} title={incident.title} severity={incident.severity} assignee={incident.assignee} assignees={assignees} />
-      <dl className="inc-meta">
-        <div>
-          <dt>Severity</dt>
-          <dd>{capitalised(incident.severity)}</dd>
-        </div>
-        {incident.muted ? (
-          <div>
-            <dt>Notifications</dt>
-            <dd>Muted</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt>Assignee</dt>
-          <dd>{incident.assignee?.name ?? "Unassigned"}</dd>
-        </div>
-        <div>
-          <dt>Environment</dt>
-          <dd>{incident.environment}</dd>
-        </div>
-        <div>
-          <dt>Apps</dt>
-          <dd>{appNames(incident) || "None"}</dd>
-        </div>
-        <div>
-          <dt>Started</dt>
-          <dd title={formatExact(incident.started_at, tz)}>{formatAgo(incident.started_at, now)}</dd>
-        </div>
-        <div>
-          <dt>{incident.resolved_at ? "Resolved" : "Open for"}</dt>
-          <dd title={incident.resolved_at ? formatExact(incident.resolved_at, tz) : undefined}>
-            {incident.resolved_at ? `${formatAgo(incident.resolved_at, now)}, after ${lasted}` : lasted}
-          </dd>
-        </div>
-        {incident.recurrence_of && (
-          <div>
-            <dt>Recurrence of</dt>
-            <dd>
-              <Link className="inc-link" href={incidentHref(project, incident.recurrence_of.ref)}>
-                {incident.recurrence_of.reference}
-              </Link>
-            </dd>
-          </div>
-        )}
-        {(incident.recurrences ?? []).length > 0 && (
-          <div>
-            <dt>Recurred as</dt>
-            <dd>
-              {(incident.recurrences ?? []).map((r, i) => (
-                <span key={r.id}>
-                  {i > 0 && ", "}
-                  <Link className="inc-link" href={incidentHref(project, r.ref)}>
-                    {r.reference}
-                  </Link>
-                </span>
-              ))}
-            </dd>
-          </div>
-        )}
-      </dl>
 
-      <IncidentCauseSection project={project} incidentRef={incident.ref} cause={incident.cause} related={incident.related_issues} />
+      <div className="inc-layout">
+        <div className="inc-main">
+          <section className="inc-overview" aria-label="Overview">
+            <IncidentChart evidence={evidence} tz={tz} />
+            <TopSignals breakdowns={breakdowns} />
+          </section>
 
-      <ImpactSection impact={impact} tz={tz} />
+          <nav className="inc-jump inc-jump--page" aria-label="Sections">
+            <span>Jump to</span>
+            <a href="#evidence">Evidence</a>
+            <a href="#impact">Impact</a>
+            <a href="#breakdowns">Breakdowns</a>
+          </nav>
 
-      <BreakdownsSection project={project} breakdowns={breakdowns} />
+          <EvidenceSection project={project} evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} apps={apps} environment={incident.environment} now={now} tz={tz} />
 
-      <EvidenceSection evidence={evidence} links={evidenceLinks(project, incident, evidence ?? { samples: [] }, apps, now)} now={now} tz={tz} />
+          <section id="impact" className="inc-section">
+            <ImpactSection impact={impact} tz={tz} />
+          </section>
 
-      <h2>Alerts</h2>
-      <div className="tr-tablewrap">
-        <table className="tr-table" aria-label="Alerts">
-          <thead>
-            <tr>
-              <th scope="col">Source</th>
-              <th scope="col">State</th>
-              <th scope="col">Started</th>
-              <th scope="col">Ended</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(incident.alerts ?? []).map((a) => (
-              <tr key={a.id} className="tr-row">
-                <td data-label="Source">
-                  {sourceHref(project, a) ? (
-                    <Link className="inc-link" href={sourceHref(project, a)!}>
-                      {a.source.name}
+          <section id="breakdowns" className="inc-section">
+            <BreakdownsSection project={project} breakdowns={breakdowns} />
+          </section>
+        </div>
+
+        <aside className="inc-side" aria-label="Incident details">
+          <section className="inc-side__block" aria-label="Details">
+            <dl className="inc-side__facts">
+              <div>
+                <dt>Started</dt>
+                <dd>{formatExact(incident.started_at, tz)}</dd>
+              </div>
+              {incident.resolved_at ? (
+                <div>
+                  <dt>Resolved</dt>
+                  <dd>{formatExact(incident.resolved_at, tz)}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>Environment</dt>
+                <dd>{incident.environment}</dd>
+              </div>
+              <div>
+                <dt>Apps</dt>
+                <dd>{appNames(incident) || "None"}</dd>
+              </div>
+              {incident.reopen_count > 0 ? (
+                <div>
+                  <dt>Reopened</dt>
+                  <dd>{incident.reopen_count === 1 ? "Once" : `${incident.reopen_count} times`}</dd>
+                </div>
+              ) : null}
+              {incident.recurrence_of && (
+                <div>
+                  <dt>Recurrence of</dt>
+                  <dd>
+                    <Link className="inc-link" href={incidentHref(project, incident.recurrence_of.ref)}>
+                      {incident.recurrence_of.reference}
                     </Link>
-                  ) : (
-                    <span title={a.source.kind === "rule" ? "This rule was deleted" : undefined}>{a.source.name}</span>
-                  )}
-                  <span className="inc-actor"> {alertSourceLabel(a.source.kind)}</span>
-                </td>
-                <td data-label="State">
-                  {a.state === "triggered" ? "Triggered" : "Resolved"}
-                  {alertObserved(a) && <span className="inc-actor"> {alertObserved(a)}</span>}
-                </td>
-                <td data-label="Started" title={formatExact(a.started_at, tz)}>
-                  {formatAgo(a.started_at, now)}
-                </td>
-                <td data-label="Ended" title={a.ended_at ? formatExact(a.ended_at, tz) : undefined}>
-                  {a.ended_at ? formatAgo(a.ended_at, now) : "Still firing"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  </dd>
+                </div>
+              )}
+              {(incident.recurrences ?? []).length > 0 && (
+                <div>
+                  <dt>Recurred as</dt>
+                  <dd>
+                    {(incident.recurrences ?? []).map((r, i) => (
+                      <span key={r.id}>
+                        {i > 0 && ", "}
+                        <Link className="inc-link" href={incidentHref(project, r.ref)}>
+                          {r.reference}
+                        </Link>
+                      </span>
+                    ))}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </section>
+
+          <div className="inc-side__block">
+            <IncidentCauseSection project={project} incidentRef={incident.ref} cause={incident.cause} related={incident.related_issues} />
+          </div>
+
+          <AlertsBlock project={project} alerts={incident.alerts ?? []} now={now} tz={tz} />
+
+          <div className="inc-side__block">
+            <ExternalLinks project={project} target={{ kind: "incident", ref: incident.ref }} links={incident.links} />
+          </div>
+
+          <IncidentActivity project={project} incidentRef={incident.ref} timeline={incident.timeline ?? []} tz={tz} />
+        </aside>
       </div>
-
-      <ExternalLinks project={project} target={{ kind: "incident", ref: incident.ref }} links={incident.links} />
-
-      <h2>Timeline</h2>
-      <ol className="inc-timeline" aria-label="Timeline">
-        {(incident.timeline ?? []).map((e) => (
-          <li key={e.id}>
-            <time dateTime={e.at}>{formatExact(e.at, tz)}</time>
-            <span>{timelineText(e)}</span>
-            <span className="inc-actor">{actorText(e)}</span>
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }
