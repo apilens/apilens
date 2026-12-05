@@ -48,6 +48,7 @@ import (
 // The same calls a day earlier, and calls outside the window, of staging
 // or of another app, are noise for the window.
 func TestEvaluateAI(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	logger := testutil.Logger(t)
 	pool := testutil.MigratedPostgres(t)

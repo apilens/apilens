@@ -21,7 +21,8 @@ const SECTIONS: readonly [slug: string, title: string][] = [
   ["retention", "Retention"],
   ["ingest", "Ingest health"],
   ["usage", "Usage"],
-  ["alerts", "Alert channels"],
+  ["alerts", "Notification channels"],
+  ["detectors", "Detectors"],
   ["health-checks", "Health checks"],
   ["integrations", "Integrations"],
   ["danger", "Danger zone"],
@@ -30,6 +31,11 @@ const SECTIONS: readonly [slug: string, title: string][] = [
 const path = (slug: string) => `/project/shop/settings${slug ? `/${slug}` : ""}`;
 
 async function signIn(page: Page, next: string) {
+  await fetch(`${IDENTITY}/__fake/sections`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ incidents: true, errors: true, notification_channels: true, detectors: true }),
+  });
   await fetch(`${IDENTITY}/__fake/project`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   const res = await fetch(`${IDENTITY}/__fake/handoff`, {
     method: "POST",

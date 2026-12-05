@@ -41,6 +41,8 @@ var timeColumn = map[string]string{
 	"api_deploys":               "deployed_at",
 	"api_requests_1m":           "bucket",
 	"api_requests_1h":           "bucket",
+	"api_errors_1m":             "bucket",
+	"api_errors_1h":             "bucket",
 	"api_consumers":             "",
 	"app_instance_resources":    "ts",
 	"app_instance_resources_1h": "bucket",
@@ -152,6 +154,12 @@ func (f *fixture) fill(t *testing.T, p bootstrap.Result) {
 	rule := uuid.New()
 	exec(t, f.pool, `INSERT INTO alert_rules (id, project_id, app_id, environment, name, metric, condition, threshold, window_s, every_s)
 		VALUES ($1, $2, $3, 'production', 'Errors', 'errors', 'gt', 1, 300, 60)`, rule, p.ProjectID, p.AppID)
+	incident := uuid.New()
+	exec(t, f.pool, `INSERT INTO incident_refs (project_id, last_ref) VALUES ($1, 1)`, p.ProjectID)
+	exec(t, f.pool, `INSERT INTO incidents (id, project_id, ref, environment, title, cause_key, started_at, last_alert_at)
+		VALUES ($1, $2, 1, 'production', 'Errors on app', 'src:rule', now(), now())`, incident, p.ProjectID)
+	exec(t, f.pool, `INSERT INTO incident_timeline (incident_id, kind, actor_kind) VALUES ($1, 'opened', 'rule')`, incident)
+	exec(t, f.pool, `INSERT INTO alert_events (id, rule_id, state, value, incident_id) VALUES ($1, NULL, 'triggered', 1, $2)`, uuid.New(), incident)
 	exec(t, f.pool, `INSERT INTO request_exports (id, project_id, range_from, range_to, status, row_limit, file_key, signing_key)
 		VALUES ($1, $2, now() - interval '1 hour', now(), 'completed', 10, $3, $4)`, uuid.New(), p.ProjectID, "export-"+p.ProjectSlug, make([]byte, 32))
 

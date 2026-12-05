@@ -1,0 +1,32 @@
+{{- /* Data: reference, event (opened|resolved|reopened), title, severity, state, environment, apps, impact (empty until computed), breakdown, throttled (empty unless computed and a 429 burst), duration, started_at, ended_at (empty until resolved), project (slug), ref. */ -}}
+{{define "subject"}}{{.reference}} {{.event}}: {{.title}}{{end -}}
+{{template "layout" .}}
+{{- define "content" -}}
+Incident {{.reference}} {{.event}}: {{.title}}
+
+Severity: {{.severity}}
+State: {{.state}}
+Environment: {{.environment}}
+{{- if .apps}}
+Apps: {{.apps}}
+{{- end}}
+{{- if .impact}}
+Impact: {{.impact}}
+{{- end}}
+{{- if .breakdown}}
+Biggest change: {{.breakdown}}
+{{- end}}
+{{- if .throttled}}
+Throttled consumers: {{.throttled}}
+{{- end}}
+Duration: {{.duration}}
+Started: {{datetime .started_at}}
+{{- if .ended_at}}
+Resolved: {{datetime .ended_at}}
+{{- end}}
+
+View the incident:
+{{link (print "/project/" (seg .project) "/incidents/" .ref)}}
+
+You get this email because this address is on a notification channel of an alert rule behind the incident.
+{{- end}}

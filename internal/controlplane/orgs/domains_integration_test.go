@@ -5,6 +5,7 @@ package orgs
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -77,12 +78,12 @@ func TestUpdateAllowedDomainsIntegration(t *testing.T) {
 		if _, err := pool.Exec(ctx, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'admin')`, acme.ID, mia); err != nil {
 			t.Fatal(err)
 		}
-		got, err := svc.Update(ctx, mia, acme.Slug, Update{AllowedDomains: domains("acme.dev"), DomainJoin: boolPtr(true)})
+		got, err := svc.Update(ctx, mia, acme.Slug, Update{AllowedDomains: domains("acme.dev")})
 		if err != nil {
 			t.Fatalf("update: %v", err)
 		}
-		if !got.DomainJoin {
-			t.Fatal("domain join not saved")
+		if !slices.Equal(got.AllowedDomains, []string{"acme.dev"}) {
+			t.Fatalf("allowed domains = %v", got.AllowedDomains)
 		}
 	})
 
@@ -107,5 +108,3 @@ func TestUpdateAllowedDomainsIntegration(t *testing.T) {
 		}
 	})
 }
-
-func boolPtr(v bool) *bool { return &v }

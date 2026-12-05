@@ -51,9 +51,11 @@ type Service struct {
 	quota   IngestQuota // ingest limits reported by ingest-status
 	now     func() time.Time
 
-	ingestStats IngestStatsReader // nil: app ingest-stats answers 503
-	exports     *exportDeps       // nil: the export operations answer 503
-	alerts      *alertDeps        // nil: the alert operations answer 503
+	ingestStats  IngestStatsReader  // nil: app ingest-stats answers 503
+	ingestHealth IngestHealthReader // nil: the Incidents list never reports degraded ingest
+	exports      *exportDeps        // nil: the export operations answer 503
+	alerts       *alertDeps         // nil: the alert operations answer 503
+	issues       db.DBTX            // nil: the Issue operations answer 503
 
 	healthChecksPrivate bool // health check URLs may point to private addresses
 

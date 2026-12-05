@@ -21,6 +21,7 @@ import (
 // against real Postgres and checks that job retries, rolled-back runs and
 // concurrent runs never open a second event or step the state twice.
 func TestRecordEvaluationPostgres(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
 	seed, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"})
@@ -56,7 +57,7 @@ func TestRecordEvaluationPostgres(t *testing.T) {
 	}
 	events := func(r Rule) []db.AlertEvent {
 		t.Helper()
-		rows, err := pool.Query(ctx, `SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details FROM alert_events WHERE rule_id = $1 ORDER BY started_at`, r.ID)
+		rows, err := pool.Query(ctx, `SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint FROM alert_events WHERE rule_id = $1 ORDER BY started_at`, r.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

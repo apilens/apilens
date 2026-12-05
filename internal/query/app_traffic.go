@@ -70,21 +70,22 @@ type AppReporting struct {
 
 // AppTraffic is one app of the Apps overview.
 type AppTraffic struct {
-	AppID             string            `json:"app_id" format:"uuid" doc:"The app's id."`
-	Slug              string            `json:"slug" doc:"The app's slug, the name SDKs send."`
-	Name              string            `json:"name" doc:"The app's display name."`
-	Requests          uint64            `json:"requests" doc:"Requests in the range."`
-	ClientErrors      uint64            `json:"client_errors" doc:"4xx responses, expected status codes of each endpoint left out."`
-	ServerErrors      uint64            `json:"server_errors" doc:"5xx responses, expected status codes of each endpoint left out."`
-	ErrorRate         float64           `json:"error_rate" doc:"(client_errors + server_errors) / requests; 0 without requests."`
-	P50Ms             float64           `json:"p50_ms" doc:"Median response time, in milliseconds."`
-	P95Ms             float64           `json:"p95_ms" doc:"95th percentile response time, in milliseconds."`
-	P99Ms             float64           `json:"p99_ms" doc:"99th percentile response time, in milliseconds."`
-	RequestsPerMinute float64           `json:"requests_per_minute" doc:"requests / minutes of the active span, as get-traffic-summary."`
-	Apdex             *float64          `json:"apdex" required:"true" nullable:"true" doc:"Apdex score from 0 to 1, as get-traffic-summary; null without requests."`
-	Previous          *AppTrafficTotals `json:"previous,omitempty" doc:"The same totals over the window of the same length just before the range; left out when the app had no requests then."`
-	Points            []AppTrafficPoint `json:"points" doc:"Requests and errors per bucket of the range (bucket_seconds wide), oldest first, zero-filled."`
-	Reporting         *AppReporting     `json:"reporting,omitempty" doc:"Whether the app's SDKs are reporting; left out when heartbeats cannot be read."`
+	AppID                string            `json:"app_id" format:"uuid" doc:"The app's id."`
+	Slug                 string            `json:"slug" doc:"The app's slug, the name SDKs send."`
+	Name                 string            `json:"name" doc:"The app's display name."`
+	Requests             uint64            `json:"requests" doc:"Requests in the range."`
+	ClientErrors         uint64            `json:"client_errors" doc:"4xx responses, expected status codes of each endpoint left out."`
+	ServerErrors         uint64            `json:"server_errors" doc:"5xx responses, expected status codes of each endpoint left out."`
+	ErrorRate            float64           `json:"error_rate" doc:"(client_errors + server_errors) / requests; 0 without requests."`
+	P50Ms                float64           `json:"p50_ms" doc:"Median response time, in milliseconds."`
+	P95Ms                float64           `json:"p95_ms" doc:"95th percentile response time, in milliseconds."`
+	P99Ms                float64           `json:"p99_ms" doc:"99th percentile response time, in milliseconds."`
+	RequestsPerMinute    float64           `json:"requests_per_minute" doc:"requests / minutes of the active span, as get-traffic-summary."`
+	Apdex                *float64          `json:"apdex" required:"true" nullable:"true" doc:"Apdex score from 0 to 1, as get-traffic-summary; null without requests."`
+	Previous             *AppTrafficTotals `json:"previous,omitempty" doc:"The same totals over the window of the same length just before the range; left out when the app had no requests then."`
+	Points               []AppTrafficPoint `json:"points" doc:"Requests and errors per bucket of the range (bucket_seconds wide), oldest first, zero-filled."`
+	Reporting            *AppReporting     `json:"reporting,omitempty" doc:"Whether the app's SDKs are reporting; left out when heartbeats cannot be read."`
+	OpenIncidentSeverity *string           `json:"open_incident_severity" required:"true" nullable:"true" enum:"critical,high,medium,low" doc:"The worst Severity of the app's open or acknowledged Incidents (in env when given, else in every environment); null without one, or when Incidents cannot be read."`
 }
 
 type appTrafficOutput struct {
@@ -168,6 +169,11 @@ func (s *Service) appTraffic(ctx context.Context, in *appTrafficInput) (*appTraf
 		reporting = appReportings(rows, now.UTC())
 	}
 
+	openSeverity, err := s.openIncidentSeverities(ctx, p.ProjectID, in.Env)
+	if err != nil {
+		return nil, err
+	}
+
 	out := &appTrafficOutput{}
 	b := &out.Body
 	b.Range, b.From, b.To, b.BucketSeconds = w.name, w.from, w.to, int(cw.bucket.Seconds())
@@ -192,6 +198,9 @@ func (s *Service) appTraffic(ctx context.Context, in *appTrafficInput) (*appTraf
 			pt.TS = ts
 			row.Points = append(row.Points, pt)
 		}
+		if sev, ok := openSeverity[a.ID]; ok {
+			row.OpenIncidentSeverity = &sev
+		}
 		if reporting != nil {
 			row.Reporting = reporting[a.ID]
 			if row.Reporting == nil {
@@ -199,6 +208,27 @@ func (s *Service) appTraffic(ctx context.Context, in *appTrafficInput) (*appTraf
 			}
 		}
 		b.Apps = append(b.Apps, row)
+	}
+	return out, nil
+}
+
+// openIncidentSeverities is each app's worst open Incident Severity in env ("" for every
+// environment). Without the alert pool no app has one.
+func (s *Service) openIncidentSeverities(ctx context.Context, project uuid.UUID, env string) (map[uuid.UUID]string, error) {
+	if s.alerts == nil || s.alerts.pool == nil {
+		return nil, nil
+	}
+	arg := db.ListWorstOpenIncidentSeverityByAppParams{ProjectID: project}
+	if env != "" {
+		arg.Environment = &env
+	}
+	rows, err := db.New(s.alerts.pool).ListWorstOpenIncidentSeverityByApp(ctx, arg)
+	if err != nil {
+		return nil, internalError("open incident severities", err)
+	}
+	out := make(map[uuid.UUID]string, len(rows))
+	for _, r := range rows {
+		out[r.AppID] = r.Severity
 	}
 	return out, nil
 }

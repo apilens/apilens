@@ -102,6 +102,11 @@ x-apilens-env: &apilens-env
   APILENS_INGEST__MAX_PAYLOAD_BYTES_LIMIT: ${APILENS_INGEST__MAX_PAYLOAD_BYTES_LIMIT:-1048576}
   APILENS_INGEST__RECORD_KEY_IP: ${APILENS_INGEST__RECORD_KEY_IP:-true}
   APILENS_AUDIT__RETENTION: ${APILENS_AUDIT__RETENTION:-400}
+  # Console sections released early (see .env.example).
+  APILENS_SECTIONS__INCIDENTS: ${APILENS_SECTIONS__INCIDENTS:-false}
+  APILENS_SECTIONS__ERRORS: ${APILENS_SECTIONS__ERRORS:-false}
+  APILENS_SECTIONS__NOTIFICATION_CHANNELS: ${APILENS_SECTIONS__NOTIFICATION_CHANNELS:-false}
+  APILENS_SECTIONS__DETECTORS: ${APILENS_SECTIONS__DETECTORS:-false}
   # Telemetry retention in days, per signal. `migrate` applies it to the
   # ClickHouse TTLs; shortening a period deletes data and needs
   # `migrate -confirm-retention-change`.

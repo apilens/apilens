@@ -72,9 +72,9 @@ test("filters by action group and person, in the URL, and clears them", async ({
   await expect(rows(page).getByRole("button")).toHaveText([
     "Priya Patel updated alert rule Checkout p95 over 800 ms",
     "Priya Patel created health check GET /healthz",
-    "Priya Patel created alert channel #payments-oncall",
+    "Priya Patel created notification channel #payments-oncall",
     "Priya Patel created alert rule Checkout p95 over 800 ms",
-    "Priya Patel updated alert channel #payments-oncall",
+    "Priya Patel updated notification channel #payments-oncall",
     "Fake User deleted health check GET /status",
   ]);
   await expect(log(page).getByRole("button", { name: "Export CSV" })).toBeDisabled();

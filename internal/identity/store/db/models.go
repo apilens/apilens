@@ -25,6 +25,29 @@ type AlertEvent struct {
 	MonitorEnvironment *string
 	HealthCheckID      *uuid.UUID
 	Details            []byte
+	IncidentID         *uuid.UUID
+	SourceName         string
+	ProjectID          *uuid.UUID
+	AppID              *uuid.UUID
+	Environment        *string
+	Endpoint           *string
+	Detector           *string
+	Baseline           *float64
+	Fingerprint        *string
+}
+
+type AlertIncidentSource struct {
+	EventID     uuid.UUID
+	ProjectID   uuid.UUID
+	AppID       uuid.UUID
+	AppName     string
+	Environment interface{}
+	Kind        string
+	SourceID    interface{}
+	SourceName  string
+	State       string
+	StartedAt   time.Time
+	EndedAt     *time.Time
 }
 
 type AlertRule struct {
@@ -234,6 +257,47 @@ type CapturePolicy struct {
 	ResourcesDisabled     []string
 }
 
+type DetectorAppSetting struct {
+	ProjectID   uuid.UUID
+	Detector    string
+	AppID       uuid.UUID
+	Enabled     *bool
+	Sensitivity *string
+	UpdatedBy   *uuid.UUID
+	UpdatedAt   time.Time
+}
+
+type DetectorExclusion struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Detector  string
+	Kind      string
+	AppID     *uuid.UUID
+	Value     string
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+}
+
+type DetectorSetting struct {
+	ProjectID   uuid.UUID
+	Detector    string
+	Enabled     bool
+	UpdatedBy   *uuid.UUID
+	UpdatedAt   time.Time
+	Sensitivity string
+}
+
+type DetectorState struct {
+	ProjectID   uuid.UUID
+	Detector    string
+	AppID       uuid.UUID
+	Environment string
+	ScopeKey    string
+	Status      string
+	StatusSince time.Time
+	EvaluatedAt time.Time
+}
+
 type EndpointSetting struct {
 	AppID               uuid.UUID
 	Method              string
@@ -246,17 +310,35 @@ type EndpointSetting struct {
 }
 
 type Environment struct {
-	ID           uuid.UUID
-	ProjectID    uuid.UUID
-	Name         string
-	CreatedAt    time.Time
-	IsProduction bool
-	Color        *string
-	Position     int32
-	HiddenAt     *time.Time
-	Source       string
-	FirstSeenAt  *time.Time
-	LastSeenAt   *time.Time
+	ID                    uuid.UUID
+	ProjectID             uuid.UUID
+	Name                  string
+	CreatedAt             time.Time
+	IsProduction          bool
+	Color                 *string
+	Position              int32
+	HiddenAt              *time.Time
+	Source                string
+	FirstSeenAt           *time.Time
+	LastSeenAt            *time.Time
+	IncidentNotifications bool
+}
+
+type ExternalLink struct {
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+	IncidentID        *uuid.UUID
+	IssueID           *uuid.UUID
+	Provider          string
+	ExternalID        string
+	Url               string
+	Title             string
+	RemoteState       *string
+	RemoteStateReason *string
+	SyncState         *string
+	LastSyncedAt      *time.Time
+	CreatedBy         *uuid.UUID
+	CreatedAt         time.Time
 }
 
 type HealthCheck struct {
@@ -274,6 +356,77 @@ type HealthCheck struct {
 	CreatedBy      *uuid.UUID
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+type Incident struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	Ref                int32
+	Environment        string
+	AppIds             []uuid.UUID
+	Title              string
+	TitleEdited        bool
+	State              string
+	Severity           string
+	SeverityOverridden bool
+	CauseKey           string
+	StartedAt          time.Time
+	ResolvedAt         *time.Time
+	LastAlertAt        time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	AssigneeID         *uuid.UUID
+	ClearSince         *time.Time
+	ReopenCount        int32
+	RecurrenceOf       *uuid.UUID
+	AffectedConsumers  *int32
+	AnonymousShare     *float64
+	EndpointCount      *int32
+	PeakFailingShare   *float64
+	ImpactAt           *time.Time
+	ImpactFinal        bool
+	SeverityNotifiedAt *time.Time
+	Breakdowns         []byte
+	CauseFingerprint   *string
+	CauseShare         *float64
+	CauseEdited        bool
+	CauseAt            *time.Time
+	Muted              bool
+}
+
+type IncidentEvidence struct {
+	IncidentID       uuid.UUID
+	Version          int32
+	SchemaVersion    int16
+	CapturedAt       time.Time
+	Frozen           bool
+	RedactionVersion string
+	WindowStart      time.Time
+	WindowEnd        time.Time
+	Bundle           []byte
+	BundleBytes      int32
+}
+
+type IncidentRef struct {
+	ProjectID uuid.UUID
+	LastRef   int32
+}
+
+type IncidentRelatedIssue struct {
+	IncidentID  uuid.UUID
+	Fingerprint string
+	Share       float64
+}
+
+type IncidentTimeline struct {
+	ID          int64
+	IncidentID  uuid.UUID
+	At          time.Time
+	Kind        string
+	ActorKind   string
+	ActorUserID *uuid.UUID
+	ActorLabel  string
+	Payload     []byte
 }
 
 type Invitation struct {
@@ -294,6 +447,52 @@ type InvitationProjectGrant struct {
 	InvitationID uuid.UUID
 	ProjectID    uuid.UUID
 	Role         string
+}
+
+type Issue struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	AppID              uuid.UUID
+	Fingerprint        string
+	FingerprintVersion int16
+	Source             string
+	StatusCode         *int32
+	Title              string
+	Culprit            string
+	Status             string
+	Regressed          bool
+	RegressedAt        *time.Time
+	FirstSeen          time.Time
+	LastSeen           time.Time
+	ResolvedAt         *time.Time
+	IgnoredAt          *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	ResolvedBy         *uuid.UUID
+	ResolvedBySystem   bool
+	IgnoredBy          *uuid.UUID
+	ServerCaused       *string
+	Example            string
+}
+
+type IssueEnvironmentCount struct {
+	IssueID     uuid.UUID
+	Environment string
+	Occurrences int64
+	FirstSeen   time.Time
+	LastSeen    time.Time
+}
+
+type IssueEscalationLimit struct {
+	IssueID     uuid.UUID
+	Environment string
+	HourlyLimit float64
+	ComputedAt  time.Time
+}
+
+type IssueUpkeepState struct {
+	ProjectID     uuid.UUID
+	SyncedThrough time.Time
 }
 
 type LlmPriceOverride struct {
@@ -317,6 +516,19 @@ type Membership struct {
 	UserID    uuid.UUID
 	Role      string
 	InvitedBy *uuid.UUID
+	CreatedAt time.Time
+}
+
+type Mute struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Detector  *string
+	RuleID    *uuid.UUID
+	AppID     *uuid.UUID
+	Endpoint  *string
+	StartsAt  time.Time
+	EndsAt    time.Time
+	CreatedBy *uuid.UUID
 	CreatedAt time.Time
 }
 

@@ -18,7 +18,7 @@ type Status = { tone: "ok" | "err"; text: string } | null;
 
 /**
  * `/project/<project>/settings/integrations` (#820): the project's source repository link, which turns
- * commit and release ids on Changes into links, and a pointer to Alert channels for
+ * commit and release ids on Changes into links, and a pointer to Notification channels for
  * notifications. Holders of `project.update` edit; viewers see the link read-only.
  */
 export function IntegrationsSettings({ project, projectName, loaded }: { project: string; projectName: string; loaded: Project | null }) {
@@ -44,12 +44,12 @@ export function IntegrationsSettings({ project, projectName, loaded }: { project
       <section className="os-card" aria-labelledby="int-notify">
         <div className="os-card__head">
           <h2 id="int-notify">Notifications</h2>
-          <p>Slack, Microsoft Teams, webhooks and email are alert channels: add them where alerts are sent.</p>
+          <p>Slack, Microsoft Teams, webhooks and email are notification channels: add them where alerts are sent.</p>
         </div>
         <div className="os-card__body">
           <p className="int-line">
             <Link className="cp-link" href={projectHref(project, "settings", "alerts")}>
-              Go to Alert channels
+              Go to Notification channels
             </Link>
           </p>
         </div>

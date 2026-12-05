@@ -59,10 +59,12 @@ describe("updateEnvironment", () => {
     expect(api.updateEnvironment).toHaveBeenCalledWith("shop", "staging", { color: "teal", is_production: false, hidden: true }, O);
     await updateEnvironment("shop", "staging", { color: "none" });
     expect(api.updateEnvironment).toHaveBeenLastCalledWith("shop", "staging", { color: "none" }, O);
+    await updateEnvironment("shop", "staging", { incident_notifications: true });
+    expect(api.updateEnvironment).toHaveBeenLastCalledWith("shop", "staging", { incident_notifications: true }, O);
   });
 
   it("refuses unknown fields, bad values and empty patches", async () => {
-    for (const patch of [{ color: "#fff" }, { hidden: "yes" }, { position: 1 }, {}, null]) {
+    for (const patch of [{ color: "#fff" }, { hidden: "yes" }, { incident_notifications: "on" }, { position: 1 }, {}, null]) {
       await expect(updateEnvironment("shop", "staging", patch)).resolves.toMatchObject({ ok: false, code: "invalid_request" });
     }
     await expect(updateEnvironment("shop", "../x", { hidden: true })).resolves.toMatchObject({ ok: false, code: "not_found" });

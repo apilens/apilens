@@ -184,7 +184,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	rows := make([]pipeline.RequestRow, 0, len(recs))
 	for _, rec := range recs {
 		method := strings.ToUpper(strings.TrimSpace(rec.Method))
-		path := short(rec.Path)
+		path := short(canonicalRoute(rec.Path))
 		rows = append(rows, pipeline.RequestRow{
 			ProjectID:        p.ProjectID,
 			AppID:            apps[strings.TrimSpace(rec.AppID)],
@@ -217,6 +217,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 			InstanceID:       truncate(strings.TrimSpace(rec.InstanceID), maxInstanceIDChars),
 		})
 	}
+	stampResponseFingerprints(rows)
 	if err := e.sink.SubmitRequests(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 		for _, row := range rows {
@@ -316,7 +317,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			Message:        truncate(redactSecrets(rec.Message), maxLogMessageChars),
 			LoggerName:     short(rec.LoggerName),
 			EndpointMethod: truncate(strings.ToUpper(strings.TrimSpace(rec.EndpointMethod)), 16),
-			EndpointPath:   short(rec.EndpointPath),
+			EndpointPath:   short(canonicalRoute(rec.EndpointPath)),
 			StatusCode:     clampStatus(rec.StatusCode),
 			ConsumerID:     truncate(strings.TrimSpace(rec.ConsumerID), 256),
 			ConsumerName:   truncate(strings.TrimSpace(rec.ConsumerName), 256),
@@ -330,6 +331,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if len(rows) > 0 {
+		stampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {

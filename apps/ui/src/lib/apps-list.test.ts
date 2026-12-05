@@ -10,7 +10,6 @@ import {
   sortHref,
 } from "./apps-list";
 import type { AppTraffic } from "./identity";
-
 function app(slug: string, over: Partial<AppTraffic> = {}): AppTraffic {
   return {
     app_id: `id-${slug}`,
@@ -30,6 +29,18 @@ function app(slug: string, over: Partial<AppTraffic> = {}): AppTraffic {
     ...over,
   };
 }
+
+describe("appRow with Incidents", () => {
+  it("raises health with the app's open Incident when the section is released", () => {
+    const a = app("down", { open_incident_severity: "high" });
+    expect(appRow(a)).toMatchObject({ health: "failing", incidentSet: true });
+    expect(appRow(app("slow", { open_incident_severity: "low" }))).toMatchObject({ health: "degraded", incidentSet: true });
+  });
+  it("reads the 5xx share alone with the section switched off or without an Incident", () => {
+    expect(appRow(app("down", { open_incident_severity: "critical" }), false)).toMatchObject({ health: "healthy", incidentSet: false });
+    expect(appRow(app("calm"))).toMatchObject({ health: "healthy", incidentSet: false });
+  });
+});
 
 describe("parseAppsQuery", () => {
   it("defaults to 24h, all environments, worst first, as a table", () => {

@@ -10,8 +10,6 @@ import type {
   AlertStatus,
   ChannelConfig,
   ChannelType,
-  Incident,
-  IncidentsRange,
 } from "./identity";
 import type { PageOptions } from "./pagination";
 import { formatAgo } from "./first-data";
@@ -24,9 +22,8 @@ import { projectHref } from "./routes";
 export const CHANNELS_SECTION = "alerts";
 
 const base = (project: string) => projectHref(project);
-export const incidentsHref = (project: string, range?: IncidentsRange) =>
-  `${base(project)}/incidents${range && range !== INCIDENTS_RANGE ? `?range=${range}` : ""}`;
-export const incidentHref = (project: string, ruleId: string) => `${base(project)}/incidents/${encodeURIComponent(ruleId)}`;
+export const incidentsHref = (project: string) => `${base(project)}/incidents`;
+export const incidentHref = (project: string, ref: number) => `${base(project)}/incidents/${ref}`;
 export const rulesHref = (project: string) => `${base(project)}/incidents/rules`;
 export const newRuleHref = (project: string) => `${base(project)}/incidents/rules/new`;
 export const ruleHref = (project: string, id: string) => `${base(project)}/incidents/rules/${encodeURIComponent(id)}`;
@@ -43,23 +40,6 @@ export const OPEN_PAGING: PageOptions = { keys: { page: "opage", per: "oper" } }
 export const RESOLVED_PAGING: PageOptions = {};
 /** How many of a rule's incidents one page of its timeline shows. */
 export const EVENTS_PAGE = 25;
-
-export const INCIDENTS_RANGE: IncidentsRange = "7d";
-export const INCIDENTS_RANGES: { value: IncidentsRange; label: string }[] = [
-  { value: "24h", label: "24 hours" },
-  { value: "7d", label: "7 days" },
-  { value: "30d", label: "30 days" },
-];
-
-/** The `?range=` of the incidents page, or the default. */
-export function incidentsRange(value: unknown): IncidentsRange {
-  return INCIDENTS_RANGES.some((r) => r.value === value) ? (value as IncidentsRange) : INCIDENTS_RANGE;
-}
-
-/** How many incidents are open: the sidebar's badge. */
-export function openCount(incidents: readonly Pick<Incident, "open">[] | null | undefined): number {
-  return (incidents ?? []).filter((i) => i.open).length;
-}
 
 /** The badge text: nothing at zero, `99+` past 99. */
 export function badgeText(open: number): string {
@@ -560,17 +540,19 @@ export function checkChannelDraft(d: ChannelDraft, editing = false): ChannelChec
 // ---------------------------------------------------------------- copy
 
 /** The sentence a failed alert write shows, by error code. */
-export function alertError(code: string | undefined, what: "rule" | "channel" = "rule"): string {
+export function alertError(code: string | undefined, what: "rule" | "channel" | "detector" = "rule"): string {
   switch (code) {
     case "conflict":
       return "This project already has a channel with that name.";
     case "validation_failed":
     case "bad_request":
     case "invalid_request":
+      if (what === "detector") return "That Detector can’t be changed. Reload the page and try again.";
       return what === "rule" ? "Some fields are not valid. Check the highlighted fields and try again." : "Check the channel details and try again.";
     case "forbidden":
       return "Only project admins can change alerts. Ask a project admin.";
     case "not_found":
+      if (what === "detector") return "That Detector no longer exists. Reload the page to see the current Detectors.";
       return what === "rule" ? "That rule no longer exists. Reload the page to see the current rules." : "That channel no longer exists. Reload the page to see the current channels.";
     case "authz_unavailable":
     case "network_error":
@@ -597,7 +579,7 @@ export function testError(status: number, code: string | undefined, detail?: str
 export const INCIDENTS_LOAD_FAILED = "We couldn’t load incidents just now.";
 export const RULES_LOAD_FAILED = "We couldn’t load alert rules just now.";
 export const CHANNELS_LOAD_FAILED = "We couldn’t load notification channels just now.";
-export const READ_ONLY = "You can see alerts. Only project admins can change rules and channels.";
-
-/** Whether Incidents is open: while it is "Coming soon", the shell shows no open-incidents badge. */
-export const INCIDENTS_OPEN = false;
+export const DETECTORS_LOAD_FAILED = "We couldn’t load Detectors just now.";
+export const DETECTORS_READ_ONLY = "You can see these Detectors but not change them. Only project admins can change their settings, Exclusions and Mutes.";
+export const RULES_READ_ONLY = "You can see these rules but not change them. Only project admins can create, edit, enable, disable and delete them.";
+export const READ_ONLY = "You can see these channels but not change them. Only project admins can add, edit, delete and test them.";

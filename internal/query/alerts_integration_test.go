@@ -19,7 +19,10 @@ import (
 	v1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	schema "github.com/apilens/apilens/authz"
 	"github.com/apilens/apilens/internal/alerts"
@@ -28,6 +31,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/identity/keys"
+	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/server"
@@ -35,6 +39,32 @@ import (
 	"github.com/apilens/apilens/internal/query"
 	"github.com/apilens/apilens/internal/testutil"
 )
+
+// fakeJobs records the jobs it is asked to enqueue.
+type fakeJobs struct {
+	mu   sync.Mutex
+	args []river.JobArgs
+}
+
+func (f *fakeJobs) InsertTx(_ context.Context, _ pgx.Tx, args river.JobArgs, _ *river.InsertOpts) (*rivertype.JobInsertResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.args = append(f.args, args)
+	return &rivertype.JobInsertResult{}, nil
+}
+
+// notifications are the Incident notifications enqueued for id, in order.
+func (f *fakeJobs) notifications(id uuid.UUID) []alerts.NotificationKind {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var kinds []alerts.NotificationKind
+	for _, a := range f.args {
+		if n, ok := a.(alerts.NotifyArgs); ok && n.EventID == id {
+			kinds = append(kinds, n.Notification)
+		}
+	}
+	return kinds
+}
 
 // fakeTester records the test notifications it is asked to send, fails
 // them with a DeliveryError while fail is set and with err when set.
@@ -101,9 +131,9 @@ func TestAlertsAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admin, member, outsider := uuid.New(), uuid.New(), uuid.New()
-	for i, u := range []uuid.UUID{admin, member, outsider} {
-		email := []string{"admin@example.com", "member@example.com", "outsider@example.com"}[i]
+	admin, member, viewer, outsider := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for i, u := range []uuid.UUID{admin, member, viewer, outsider} {
+		email := []string{"admin@example.com", "member@example.com", "viewer@example.com", "outsider@example.com"}[i]
 		if _, err := pool.Exec(ctx, `INSERT INTO users (id, email) VALUES ($1, $2)`, u, email); err != nil {
 			t.Fatal(err)
 		}
@@ -115,6 +145,7 @@ func TestAlertsAPI(t *testing.T) {
 		orgRoleDefault(seed.ProjectID.String(), "default_viewer", seed.OrgID.String(), "viewer"),
 		touch("organization", seed.OrgID.String(), "admin", "user", admin.String()),
 		touch("organization", seed.OrgID.String(), "member", "user", member.String()),
+		touch("organization", seed.OrgID.String(), "viewer", "user", viewer.String()),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +157,7 @@ func TestAlertsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester := &fakeTester{}
+	jobs := &fakeJobs{}
 
 	srv := server.New(config.ServerConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
 	api := srv.API()
@@ -139,7 +171,8 @@ func TestAlertsAPI(t *testing.T) {
 	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
 	guard := authz.NewGuard(client, authz.NewPGResolver(pool), authz.GuardOptions{}, logger)
 	api.UseMiddleware(query.AuthMiddleware(api, verifier, guard))
-	query.Register(api, query.NewService(nil, q).WithAlerts(pool, sealer, tester), guard)
+	ingestHealth := &fakeIngestHealth{}
+	query.Register(api, query.NewService(nil, q).WithAlerts(pool, sealer, tester).WithIncidentNotifications(jobs).WithIngestHealth(ingestHealth), guard)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -196,6 +229,7 @@ func TestAlertsAPI(t *testing.T) {
 
 	// Channels: admins write, members and the read key read.
 	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/channels", member, slack, nil), "member creates channel")
+	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/channels", viewer, slack, nil), "viewer creates channel")
 	expect(http.StatusNotFound, do(http.MethodPost, base+"/alerts/channels", outsider, slack, nil), "outsider creates channel")
 	var ops, oncall channel
 	expect(http.StatusCreated, do(http.MethodPost, base+"/alerts/channels", admin, slack, &ops), "admin creates slack channel")
@@ -216,7 +250,7 @@ func TestAlertsAPI(t *testing.T) {
 	var channels struct {
 		Channels []channel `json:"channels"`
 	}
-	for _, u := range []uuid.UUID{member, uuid.Nil} {
+	for _, u := range []uuid.UUID{member, viewer, uuid.Nil} {
 		expect(http.StatusOK, do(http.MethodGet, base+"/alerts/channels", u, nil, &channels), "list channels")
 		// Listed ORDER BY name, whose order between "#ops" and "On-call" depends on the
 		// database collation (byte order vs locale-aware): check the set, not the order.
@@ -247,6 +281,7 @@ func TestAlertsAPI(t *testing.T) {
 
 	// Test notifications.
 	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/channels/"+ops.ID+"/test", member, nil, nil), "member tests channel")
+	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/channels/"+ops.ID+"/test", viewer, nil, nil), "viewer tests channel")
 	expect(http.StatusOK, do(http.MethodPost, base+"/alerts/channels/"+ops.ID+"/test", admin, nil, nil), "admin tests channel")
 	sent := tester.sentSoFar()
 	if len(sent) != 1 || sent[0].Type != alerts.ChannelSlack || sent[0].ProjectID != seed.ProjectID ||
@@ -287,6 +322,7 @@ func TestAlertsAPI(t *testing.T) {
 		"channel_ids": []string{ops.ID, oncall.ID},
 	}
 	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/rules", member, newRule, nil), "member creates rule")
+	expect(http.StatusForbidden, do(http.MethodPost, base+"/alerts/rules", viewer, newRule, nil), "viewer creates rule")
 	expect(http.StatusUnauthorized, do(http.MethodPost, base+"/alerts/rules", uuid.Nil, newRule, nil), "read key creates rule")
 	var slow rule
 	expect(http.StatusCreated, do(http.MethodPost, base+"/alerts/rules", admin, newRule, &slow), "admin creates rule")
@@ -327,6 +363,9 @@ func TestAlertsAPI(t *testing.T) {
 		"filters": map[string]any{"group": "  Acme Corp ", "endpoint": "POST /checkout"},
 	}
 	expect(http.StatusForbidden, do(http.MethodPut, base+"/alerts/rules/"+slow.ID, member, update, nil), "member replaces rule")
+	expect(http.StatusForbidden, do(http.MethodPut, base+"/alerts/rules/"+slow.ID, viewer, update, nil), "viewer replaces rule")
+	expect(http.StatusForbidden, do(http.MethodDelete, base+"/alerts/rules/"+slow.ID, viewer, nil, nil), "viewer deletes rule")
+	expect(http.StatusForbidden, do(http.MethodDelete, base+"/alerts/rules/"+slow.ID, member, nil, nil), "member deletes rule")
 	var updated rule
 	expect(http.StatusOK, do(http.MethodPut, base+"/alerts/rules/"+slow.ID, admin, update, &updated), "admin replaces rule")
 	if updated.EveryS != nil || updated.Cron == nil || updated.Enabled || len(updated.ChannelIDs) != 1 || updated.ChannelIDs[0] != oncall.ID ||
@@ -343,11 +382,24 @@ func TestAlertsAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if _, err := incidents.Open(ctx, q, incidents.Alert{
+			ID: e.ID, Source: incidents.Source{Kind: incidents.SourceRule, ID: ruleID, Name: slow.Name},
+			ProjectID: seed.ProjectID, AppID: seed.AppID, AppName: "Storefront", Environment: "production", StartedAt: started,
+		}); err != nil {
+			t.Fatal(err)
+		}
 		return e
 	}
 	for i, started := range []time.Time{now.Add(-10 * 24 * time.Hour), now.Add(-3 * time.Hour), now.Add(-2 * time.Hour)} {
 		e := open(started, 900+float64(i))
-		if _, err := q.ResolveAlertEvent(ctx, db.ResolveAlertEventParams{ID: e.ID, EndedAt: started.Add(10 * time.Minute)}); err != nil {
+		ended, err := q.ResolveAlertEvent(ctx, db.ResolveAlertEventParams{ID: e.ID, EndedAt: started.Add(10 * time.Minute)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := incidents.AlertResolved(ctx, q, ended, incidents.ActorRule); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := incidents.ResolveQuiet(ctx, q, ended.EndedAt.Add(incidents.AutoResolveAfter)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -397,33 +449,11 @@ func TestAlertsAPI(t *testing.T) {
 	expect(http.StatusUnprocessableEntity, do(http.MethodGet, base+"/alerts/events?cursor=!!", member, nil, nil), "bad cursor")
 	expect(http.StatusNotFound, do(http.MethodGet, base+"/alerts/events", outsider, nil, nil), "outsider lists events")
 
-	var incidents struct {
-		Range     string `json:"range"`
-		Incidents []struct {
-			RuleID string `json:"rule_id"`
-			Status string `json:"status"`
-			Open   bool   `json:"open"`
-			Events int64  `json:"events"`
-			Latest event  `json:"latest"`
-		} `json:"incidents"`
-	}
-	expect(http.StatusOK, do(http.MethodGet, base+"/incidents", member, nil, &incidents), "incidents")
-	if incidents.Range != "7d" || len(incidents.Incidents) != 1 {
-		t.Fatalf("incidents = %+v", incidents)
-	}
-	inc := incidents.Incidents[0]
-	// The event from ten days ago is outside the 7d range.
-	if inc.RuleID != slow.ID || inc.Status != "triggered" || !inc.Open || inc.Events != 3 || inc.Latest.ID != latest.ID.String() {
-		t.Fatalf("incident = %+v", inc)
-	}
-	expect(http.StatusOK, do(http.MethodGet, base+"/incidents?range=30d", uuid.Nil, nil, &incidents), "incidents 30d")
-	if len(incidents.Incidents) != 1 || incidents.Incidents[0].Events != 4 {
-		t.Fatalf("incidents 30d = %+v", incidents)
-	}
-	expect(http.StatusNotFound, do(http.MethodGet, base+"/incidents", outsider, nil, nil), "outsider incidents")
+	afterRuleDelete := testIncidentsAPI(t, ctx, do, expect, pool, base, seed, other, member, outsider)
 
 	// Deleting a channel takes it off the rules that notify it.
 	expect(http.StatusForbidden, do(http.MethodDelete, base+"/alerts/channels/"+oncall.ID, member, nil, nil), "member deletes channel")
+	expect(http.StatusForbidden, do(http.MethodDelete, base+"/alerts/channels/"+oncall.ID, viewer, nil, nil), "viewer deletes channel")
 	expect(http.StatusNoContent, do(http.MethodDelete, base+"/alerts/channels/"+oncall.ID, admin, nil, nil), "admin deletes channel")
 	expect(http.StatusNotFound, do(http.MethodDelete, base+"/alerts/channels/"+oncall.ID, admin, nil, nil), "delete channel twice")
 	expect(http.StatusOK, do(http.MethodGet, base+"/alerts/rules/"+slow.ID, member, nil, &got), "rule after channel delete")
@@ -431,7 +461,7 @@ func TestAlertsAPI(t *testing.T) {
 		t.Fatalf("rule still notifies the deleted channel: %v", got.ChannelIDs)
 	}
 
-	// Deleting a rule deletes its events.
+	// Deleting a rule keeps its Alerts with their Incidents, and resolves the one still firing.
 	expect(http.StatusForbidden, do(http.MethodDelete, base+"/alerts/rules/"+slow.ID, member, nil, nil), "member deletes rule")
 	expect(http.StatusNoContent, do(http.MethodDelete, base+"/alerts/rules/"+slow.ID, admin, nil, nil), "admin deletes rule")
 	expect(http.StatusNotFound, do(http.MethodGet, base+"/alerts/rules/"+slow.ID, member, nil, nil), "deleted rule")
@@ -439,4 +469,8 @@ func TestAlertsAPI(t *testing.T) {
 	if len(page.Events) != 0 {
 		t.Fatalf("events after rule delete = %+v", page.Events)
 	}
+	afterRuleDelete()
+	testIngestDegradedNotice(t, do, expect, ingestHealth, base, seed, member)
+	testIncidentRespondAPI(t, ctx, do, expect, pool, jobs, base, seed, member, viewer, outsider)
+	testHealthUptimeIncidentsAPI(t, ctx, do, expect, pool, base, seed, member)
 }

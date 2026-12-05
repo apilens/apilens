@@ -21,6 +21,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/apilens/apilens/internal/alerts"
@@ -54,7 +55,9 @@ import (
 	identitydb "github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/identity/token"
 	"github.com/apilens/apilens/internal/identity/twofactor"
+	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/ingest"
+	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/llmreconcile"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/authn"
@@ -94,6 +97,9 @@ const (
 	modExports    = "exports"
 	modPurge      = "purge"
 	modLlmLink    = "llm-reconcile"
+	modIssues     = "issues-upkeep"
+	modImpact     = "incident-impact"
+	modEvidence   = "incident-evidence"
 )
 
 // PlannedTargets are roles of the target architecture that later milestones
@@ -193,8 +199,13 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	// a periodic job over ClickHouse; like purge it runs in the all-in-one
 	// process until the M4 worker role exists.
 	m.Register(modLlmLink, a.initLlmReconcile, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	// Issues are kept fresh from the error rollups every minute, also in the
+	// all-in-one process until the M4 worker role exists.
+	m.Register(modIssues, a.initIssues, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modImpact, a.initIncidentImpact, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modEvidence, a.initIncidentEvidence, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modImpact, modEvidence))
 	return a
 }
 
@@ -386,13 +397,22 @@ func (a *App) initAlerts(context.Context) (modules.Service, error) {
 	}
 	notifier := alerts.NewNotifier(a.pool, a.jobs, alerts.NotifierOptions{
 		PublicUIURL: a.cfg.Identity.PublicUIURL, Sealer: sealer,
+		Poster: alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}),
 	}, a.logger, a.registry)
 	jobs.Register(a.workers, alerts.NewNotifyWorker(notifier))
 	jobs.Register(a.workers, alerts.NewDeliverWorker(notifier))
 	evaluator := alerts.NewEvaluator(a.chConn, a.pool, a.logger, a.registry).WithNotifications(a.jobs)
+	if a.cfg.Sections.Detectors {
+		evaluator = evaluator.WithDetectors()
+	}
+	var ingestHealth alerts.IngestHealth
+	if a.valkey != nil {
+		ingestHealth = ingest.NewValkeyStats(a.valkey)
+		evaluator = evaluator.WithIngestHealth(ingestHealth)
+	}
 	jobs.Register(a.workers, alerts.NewEvaluateWorker(evaluator, a.logger))
 	a.workers.Periodic(alerts.EvaluateInterval, alerts.EvaluateArgs{})
-	uptime := alerts.NewUptimeChecker(a.pool, a.logger, a.registry).WithNotifications(a.jobs)
+	uptime := alerts.NewUptimeChecker(a.pool, a.logger, a.registry).WithNotifications(a.jobs).WithIngestHealth(ingestHealth)
 	jobs.Register(a.workers, alerts.NewUptimeWorker(uptime, a.logger))
 	a.workers.Periodic(alerts.UptimeInterval, alerts.UptimeArgs{})
 	prober := alerts.NewProber(alerts.ProberOptions{AllowPrivateNetworks: a.cfg.Alerts.HealthChecksAllowPrivate})
@@ -426,6 +446,35 @@ func (a *App) initPurge(context.Context) (modules.Service, error) {
 	jobs.Register(a.workers, purge.NewWorker(purger, a.logger))
 	jobs.Register(a.workers, purge.NewContentWorker(a.chConn).WithSwitches(db.New(a.pool)))
 	a.workers.Periodic(purge.Interval, purge.Args{})
+	return nil, nil
+}
+
+// initIssues registers the minute job that keeps Issues and their counts
+// fresh from the ClickHouse error rollups.
+func (a *App) initIssues(context.Context) (modules.Service, error) {
+	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, issues.Options{})))
+	a.workers.Periodic(issues.Interval, issues.Args{})
+	return nil, nil
+}
+
+// initIncidentImpact registers the minute job that keeps the Impact summary of
+// every Incident fresh from the raw requests.
+func (a *App) initIncidentImpact(context.Context) (modules.Service, error) {
+	refresher := incidents.NewRefresher(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.RefreshOptions{OnSeverityRaised: alerts.NotifySeverityRaisedIn(a.jobs)})
+	jobs.Register(a.workers, incidents.NewImpactWorker(refresher))
+	a.workers.Periodic(incidents.RefreshInterval, incidents.ImpactArgs{})
+	return nil, nil
+}
+
+// initIncidentEvidence registers the minute job that captures the Evidence of
+// open and just-resolved Incidents, and the daily job that deletes Evidence
+// past its retention.
+func (a *App) initIncidentEvidence(context.Context) (modules.Service, error) {
+	capturer := incidents.NewCapturer(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.CaptureOptions{})
+	jobs.Register(a.workers, incidents.NewEvidenceWorker(capturer))
+	a.workers.Periodic(incidents.EvidenceInterval, incidents.EvidenceArgs{})
+	jobs.Register(a.workers, incidents.NewEvidenceRetentionWorker(a.pool, a.logger))
+	a.workers.Periodic(incidents.EvidenceRetentionInterval, incidents.EvidenceRetentionArgs{})
 	return nil, nil
 }
 
@@ -490,7 +539,8 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 	api.UseMiddleware(query.AuthMiddleware(api, a.verifier, guard))
 	svc := query.NewService(a.chConn, a.queries).WithQuota(a.cfg.Ingest.Quota)
 	if a.valkey != nil {
-		svc.WithIngestStats(ingest.NewValkeyStats(a.valkey))
+		stats := ingest.NewValkeyStats(a.valkey)
+		svc.WithIngestStats(stats).WithIngestHealth(stats)
 	}
 	store, err := query.NewLocalExportStore(a.cfg.Exports.Dir)
 	if err != nil {
@@ -510,9 +560,10 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 			return nil, err
 		}
 	}
-	svc.WithAlerts(a.pool, sealer, query.NewTestSender(a.pool, a.jobs, nil, a.cfg.Identity.PublicUIURL))
+	svc.WithAlerts(a.pool, sealer, query.NewTestSender(a.pool, a.jobs, alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}), a.cfg.Identity.PublicUIURL)).WithIncidentNotifications(elsewhereJobs{a.jobs})
 	svc.WithHealthCheckPrivateNetworks(a.cfg.Alerts.HealthChecksAllowPrivate)
 	svc.WithAudit(a.pool, audit.New(a.pool))
+	svc.WithIssues(a.pool)
 	query.Register(api, svc, guard)
 	return nil, nil
 }
@@ -585,6 +636,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 
 		SensitiveActionMaxAge: a.cfg.Identity.SensitiveActionMaxAge,
 		AuditRetentionDays:    a.cfg.Audit.Retention,
+		Sections:              a.cfg.Sections,
 
 		// Invitation emails are enqueued here and sent by the role that
 		// runs the email worker (identity).
@@ -882,4 +934,13 @@ func closer(fn func()) modules.Service {
 		fn()
 		return nil
 	})
+}
+
+// elsewhereJobs enqueues kinds this role may not work: the query role
+// enqueues the notifications of Incidents resolved or reopened by hand, and
+// the role that runs the alerts module sends them.
+type elsewhereJobs struct{ *jobs.Client }
+
+func (e elsewhereJobs) InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error) {
+	return e.InsertTxElsewhere(ctx, tx, args, opts)
 }

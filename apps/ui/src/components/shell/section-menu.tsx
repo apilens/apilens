@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { type KeyboardEvent, type MouseEvent, useId, useState } from "react";
 import { type SectionMenuSpec, activeHref, incidentsMenu } from "@/lib/section-menus";
 import { useShellOpenIncidents } from "./shell-context";
@@ -87,8 +87,10 @@ export function SectionMenu({ title, groups }: SectionMenuProps) {
   );
 }
 
-/** Incidents' menu: Incidents (badge: the open count the shell keeps) and Alert rules. */
+/** Incidents' menu: the list's views (Unresolved badged with the open count the shell keeps) and Alert rules. */
 export function IncidentsMenu({ project }: { project: string }) {
   const open = useShellOpenIncidents();
-  return <SectionMenu {...incidentsMenu(project, open)} />;
+  const path = usePathname() ?? "";
+  const view = useSearchParams()?.get("view") ?? "";
+  return <SectionMenu {...incidentsMenu(project, open, { path, view })} />;
 }

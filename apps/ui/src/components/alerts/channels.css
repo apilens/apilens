@@ -1,0 +1,42 @@
+/* Notification channels (project settings). Tokens from tokens.css only. */
+.al-lead { margin: var(--space-2) 0 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); max-width: 680px; }
+.al-notice { display: flex; gap: 10px; align-items: flex-start; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); font: 400 14px/22px var(--font-sans); color: var(--ink); }
+.al-notice p { margin: 0; }
+.al-notice svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--ink-muted); }
+.al-notice--error { border-color: color-mix(in srgb, var(--error) 35%, var(--border)); background: var(--error-soft); }
+.al-notice--error svg { color: var(--error); }
+.al-name { display: block; font: 500 14px/20px var(--font-sans); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.al-meta { display: block; margin-top: 2px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
+.al-muted { color: var(--ink-muted); }
+.al-form .os-card + .os-card { margin-top: var(--card-gap); }
+.al-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-4); }
+.al-form .ob-f { margin-top: var(--space-4); min-width: 0; }
+.al-form .ob-in { height: 40px; font-size: 14px; }
+.al-form .om-select { width: 100%; height: 40px; font-size: 14px; }
+.al-hint { margin: 6px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.al-form .ob-err { margin-top: 6px; }
+.al-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-6); }
+.al-foot .os-status { margin-right: auto; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.al-foot .os-status.err { color: var(--error); }
+.al-foot .os-status.ok { color: var(--ok); }
+.al-channels { margin: 0; padding: 0; list-style: none; }
+.al-channel { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3); padding: var(--space-4) var(--space-6); border-top: 1px solid var(--border); }
+.al-channel:first-child { border-top: 0; }
+.al-channel__who { flex: 1 1 220px; min-width: 0; }
+.al-channel__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.al-channel .al-edit { flex: 1 1 100%; }
+.al-channel__note { flex: 1 1 100%; margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.al-channel__note.err { color: var(--error); }
+.al-channel__note.ok { color: var(--ok); }
+.al-overrides { flex: 1 1 100%; min-width: 0; }
+.al-overrides ul { display: grid; gap: var(--space-2); margin: 0 0 var(--space-3); padding: 0; list-style: none; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.al-overrides li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.al-override-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
+.al-override-form > .al-meta { flex: 1 1 180px; max-width: 260px; margin-top: 0; }
+.al-override-form .al-channel__note { flex-basis: 100%; }
+
+@media (max-width: 760px) {
+  .al-grid { grid-template-columns: minmax(0, 1fr); }
+  .al-channel { padding: var(--space-4); }
+  .al-override-form > .al-meta { flex-basis: 100%; max-width: none; }
+}

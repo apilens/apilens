@@ -8,6 +8,7 @@ import {
   queryPairs,
   rangeKeys,
   sameWindow,
+  timelineOrigin,
   timelineSteps,
   toCsv,
   toJson,
@@ -70,6 +71,23 @@ describe("timelineSteps", () => {
       ["in ", 0],
       ["orphan", 0],
     ]);
+  });
+});
+
+describe("timelineOrigin", () => {
+  const sp = (id: string, parent: string, ms: number, dur: number) =>
+    ({ span_id: id, parent_span_id: parent, name: id, kind: "", service_name: "", start: `2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`, duration_ms: dur, status: "ok", status_code: 0, status_message: "", attributes: null, events: null, links: null }) as TraceSpan;
+  const spans = [sp("root", "", 0, 100), sp("a", "root", 10, 20), sp("b", "root", 40, 20), sp("c", "root", 70, 20)];
+  const requestEnd = "2026-11-05T10:00:00.100Z"; // SDKs stamp the request when it finishes
+
+  it("gives sequential child spans their own offsets from the request's span, not the request's end", () => {
+    const origin = timelineOrigin(spans, "root", requestEnd);
+    expect(timelineSteps(spans, [], origin).map((s) => s.offset)).toEqual([0, 10, 40, 70]);
+  });
+
+  it("falls back to the earliest span, then to the request's time", () => {
+    expect(timelineOrigin(spans, "unrecorded", requestEnd)).toBe(spans[0].start);
+    expect(timelineOrigin([], "root", requestEnd)).toBe(requestEnd);
   });
 });
 

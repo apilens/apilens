@@ -259,6 +259,7 @@ DELETE FROM alert_events
 WHERE rule_id IN (SELECT r.id FROM alert_rules r WHERE r.project_id = $1::uuid)
    OR health_check_id IN (SELECT h.id FROM health_checks h WHERE h.project_id = $1::uuid)
    OR monitor_app_id IN (SELECT a.id FROM apps a WHERE a.project_id = $1::uuid)
+   OR incident_id IN (SELECT i.id FROM incidents i WHERE i.project_id = $1::uuid)
 `
 
 // The Purge* deletes below run in this order in one transaction, children
@@ -389,6 +390,32 @@ DELETE FROM health_checks WHERE project_id = $1
 
 func (q *Queries) PurgeProjectHealthChecks(ctx context.Context, projectID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, purgeProjectHealthChecks, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const purgeProjectIncidentRefs = `-- name: PurgeProjectIncidentRefs :execrows
+DELETE FROM incident_refs WHERE project_id = $1
+`
+
+func (q *Queries) PurgeProjectIncidentRefs(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeProjectIncidentRefs, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const purgeProjectIncidents = `-- name: PurgeProjectIncidents :execrows
+DELETE FROM incidents WHERE project_id = $1
+`
+
+// The Timeline goes with its Incidents (ON DELETE CASCADE). Run after
+// PurgeProjectAlertEvents, which holds the Alerts pointing at them.
+func (q *Queries) PurgeProjectIncidents(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeProjectIncidents, projectID)
 	if err != nil {
 		return 0, err
 	}

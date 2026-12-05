@@ -1,36 +1,44 @@
 [
   {
     "to": "oncall@example.com",
-    "template": "alert_resolved",
+    "template": "incident",
     "data": {
-      "app": "storefront",
+      "apps": "storefront",
+      "breakdown": "",
+      "duration": "35 minutes",
       "ended_at": "2026-11-04T10:05:00Z",
       "environment": "production",
-      "event": "0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41",
-      "metric": "Error rate (4xx + 5xx)",
+      "event": "resolved",
+      "impact": "38 consumers · 4 endpoints · 41% failing",
       "project": "shop",
-      "rule": "Checkout <5xx> rate & more",
+      "ref": "42",
+      "reference": "INC-42",
+      "severity": "High",
       "started_at": "2026-11-04T09:30:00Z",
-      "threshold": "> 5%",
-      "value": "1.2%",
-      "window": "5 minutes"
+      "state": "Resolved",
+      "throttled": "",
+      "title": "Checkout <5xx> rate & more on storefront · production"
     }
   },
   {
     "to": "ops@example.com",
-    "template": "alert_resolved",
+    "template": "incident",
     "data": {
-      "app": "storefront",
+      "apps": "storefront",
+      "breakdown": "",
+      "duration": "35 minutes",
       "ended_at": "2026-11-04T10:05:00Z",
       "environment": "production",
-      "event": "0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41",
-      "metric": "Error rate (4xx + 5xx)",
+      "event": "resolved",
+      "impact": "38 consumers · 4 endpoints · 41% failing",
       "project": "shop",
-      "rule": "Checkout <5xx> rate & more",
+      "ref": "42",
+      "reference": "INC-42",
+      "severity": "High",
       "started_at": "2026-11-04T09:30:00Z",
-      "threshold": "> 5%",
-      "value": "1.2%",
-      "window": "5 minutes"
+      "state": "Resolved",
+      "throttled": "",
+      "title": "Checkout <5xx> rate & more on storefront · production"
     }
   }
 ]

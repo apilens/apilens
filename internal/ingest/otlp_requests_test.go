@@ -45,6 +45,37 @@ func TestOTLPServerSpansBecomeRequests(t *testing.T) {
 	}
 }
 
+func TestOTLPServerSpanSizesFallBackToCapturedBodies(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		attrs           []*commonpb.KeyValue
+		wantReq, wantRs uint64
+	}{
+		{"java: bodies without size attributes", []*commonpb.KeyValue{
+			str("apilens.request.body", `{"a":1}`), str("apilens.response.body", `{"ok":true}`)}, 7, 11},
+		{"no bodies", nil, 0, 0},
+		{"reported sizes win", []*commonpb.KeyValue{
+			num("http.request.body.size", 100), num("http.response.body.size", 200), str("apilens.request.body", "x")}, 100, 200},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sink := &fakeSink{}
+			h := newEdge(t, fakeVerifier{}, sink)
+			attrs := append([]*commonpb.KeyValue{str("http.request.method", "POST"), str("http.route", "/x"), num("http.response.status_code", 200)}, c.attrs...)
+			server := &tracepb.Span{TraceId: traceID, SpanId: spanID, Name: "POST /x", Kind: tracepb.Span_SPAN_KIND_SERVER,
+				StartTimeUnixNano: startNs, EndTimeUnixNano: startNs + 1_000_000, Attributes: attrs}
+			req := &coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{
+				{Resource: resource("storefront"), ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{server}}}},
+			}}
+			if rec := otlpPost(t, h, "/otlp/v1/traces", req); rec.Code != 200 || len(sink.requests) != 1 {
+				t.Fatalf("code = %d, requests = %d", rec.Code, len(sink.requests))
+			}
+			if r := sink.requests[0]; r.RequestSize != c.wantReq || r.ResponseSize != c.wantRs {
+				t.Fatalf("sizes = %d/%d, want %d/%d", r.RequestSize, r.ResponseSize, c.wantReq, c.wantRs)
+			}
+		})
+	}
+}
+
 func TestRequestPath(t *testing.T) {
 	for _, c := range []struct{ route, raw, want string }{
 		{"/orders/{id}", "/orders/7", "/orders/{id}"},
@@ -57,6 +88,35 @@ func TestRequestPath(t *testing.T) {
 		if got := requestPath(c.route, cleanPath(c.raw)); got != c.want {
 			t.Errorf("requestPath(%q, %q) = %q, want %q", c.route, c.raw, got, c.want)
 		}
+	}
+}
+
+func TestCanonicalRoute(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"/users/:id", "/users/{id}"},
+		{"/users/{id}", "/users/{id}"},
+		{"/users/:id/posts/:postId", "/users/{id}/posts/{postId}"},
+		{"/users/{id}/posts/{postId}", "/users/{id}/posts/{postId}"},
+		{"/users/:id/", "/users/{id}/"},
+		{"/:tenant/orders/{id}", "/{tenant}/orders/{id}"},
+		{"/users/:user_id", "/users/{user_id}"},
+		{"/health", "/health"},
+		{"/", "/"},
+		{"", ""},
+		{"/time/12:30", "/time/12:30"},
+		{"/users/:", "/users/:"},
+	} {
+		if got := canonicalRoute(c.in); got != c.want {
+			t.Errorf("canonicalRoute(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestRequestPathUnifiesPlaceholderStyles(t *testing.T) {
+	colon := requestPath("/users/:id", cleanPath("/users/7"))
+	brace := requestPath("/users/{id}", cleanPath("/users/7"))
+	if colon != brace || brace != "/users/{id}" {
+		t.Fatalf("colon = %q, brace = %q", colon, brace)
 	}
 }
 

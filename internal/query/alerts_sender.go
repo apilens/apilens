@@ -35,16 +35,17 @@ func NewTestSender(pool AlertPool, jobs ExportJobs, poster *alerts.Poster, uiURL
 	return &TestSender{pool: pool, jobs: jobs, poster: poster, uiURL: uiURL, now: time.Now}
 }
 
-// TestNotificationFor is the notification a test sends: a triggered sample
-// rule, so every channel shows the layout real alerts use.
+// TestNotificationFor is the notification a test sends: a sample Incident
+// that just opened, so every channel shows the layout real ones use.
 func TestNotificationFor(n TestNotification, uiURL string, now time.Time) alerts.Notification {
-	value := 0.12
 	return alerts.Notification{
-		Kind: alerts.NotifyTriggered, EventID: uuid.Nil, RuleName: "Test notification from APILens",
-		ProjectSlug: n.ProjectSlug, AppName: "Example app", Environment: "test",
-		Metric: alerts.MetricErrorRate, Condition: alerts.ConditionGT, Threshold: 0.05, WindowS: 300,
-		Value: &value, StartedAt: now.UTC(),
-		URL: strings.TrimSuffix(uiURL, "/") + "/" + url.PathEscape(n.ProjectSlug) + "/incidents",
+		Kind: alerts.NotifyOpened, EventID: uuid.Nil, ProjectSlug: n.ProjectSlug, Environment: "test",
+		StartedAt: now.UTC(),
+		URL:       strings.TrimSuffix(uiURL, "/") + "/project/" + url.PathEscape(n.ProjectSlug) + "/incidents",
+		Incident: &alerts.IncidentDetails{
+			Title: "Test notification from APILens", State: "open", Severity: "medium",
+			Apps: []alerts.IncidentApp{{Name: "Example app"}}, UpdatedAt: now.UTC(), AsOf: now.UTC(),
+		},
 	}
 }
 

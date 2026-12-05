@@ -53,6 +53,24 @@ type Config struct {
 	// Integrations configures links to outside tools.
 	Integrations IntegrationsConfig `koanf:"integrations"`
 	Project      ProjectConfig      `koanf:"project"`
+	// Sections releases console sections that are still being built.
+	Sections SectionsConfig `koanf:"sections"`
+}
+
+// SectionsConfig releases the sections of the incidents work
+// (docs/specs/incidents.md) one at a time, so each can ship before the
+// whole feature is ready. A section that is off shows "Coming soon"; every
+// switch is off by default.
+type SectionsConfig struct {
+	// Incidents shows the Incidents pages and the open-incident badge.
+	Incidents bool `koanf:"incidents"`
+	// Errors shows the Errors page (Issues).
+	Errors bool `koanf:"errors"`
+	// NotificationChannels shows the Notification channels settings.
+	NotificationChannels bool `koanf:"notification_channels"`
+	// Detectors shows the Detector settings and lets the built-in
+	// Detectors evaluate and notify.
+	Detectors bool `koanf:"detectors"`
 }
 
 // AccessConfig configures project access management.
@@ -198,12 +216,15 @@ type ExportsConfig struct {
 }
 
 // AlertsConfig configures alerting. HealthChecksAllowPrivate lets active
-// HTTP health checks reach loopback, private and link-local addresses: off
-// by default, since the probes run from the APILens server (server-side
-// request forgery); a self-hosted install checking services on its own
-// network turns it on.
+// HTTP health checks reach loopback, private and link-local addresses, and
+// WebhooksAllowPrivate lets Slack, Teams and webhook notifications (and their
+// test sends) post to them. Both are off by default, since the requests run
+// from the APILens server (server-side request forgery); a self-hosted install
+// whose services or on-call router sit on its own network, or a local demo
+// with a receiver on localhost, turns them on. Channel URLs stay https-only.
 type AlertsConfig struct {
 	HealthChecksAllowPrivate bool `koanf:"health_checks_allow_private"`
+	WebhooksAllowPrivate     bool `koanf:"webhooks_allow_private"`
 }
 
 // JobsConfig configures the River background-job client. Roles that run
@@ -515,6 +536,11 @@ func Defaults() map[string]any {
 		"access.max_direct_members_per_project": 500,
 
 		"integrations.allow_any_repository_host": false,
+
+		"sections.incidents":             false,
+		"sections.errors":                false,
+		"sections.notification_channels": false,
+		"sections.detectors":             false,
 
 		"identity.rate_limits.trusted_proxies":                   []string{},
 		"identity.rate_limits.email_start_per_email.limit":       5,

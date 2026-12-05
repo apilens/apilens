@@ -54,16 +54,6 @@ func TestOrganizationMembershipAndInvitationQueries(t *testing.T) {
 	if _, err := q.CreateMembership(ctx, db.CreateMembershipParams{OrgID: org.ID, UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
-	joinable, err := q.ListJoinableOrganizations(ctx, db.ListJoinableOrganizationsParams{Domain: "acme.com", UserID: joiner})
-	if err != nil || len(joinable) != 1 || joinable[0].ID != org.ID {
-		t.Fatalf("joinable for joiner = %+v, %v", joinable, err)
-	}
-	if joinable, err := q.ListJoinableOrganizations(ctx, db.ListJoinableOrganizationsParams{Domain: "acme.com", UserID: owner}); err != nil || len(joinable) != 0 {
-		t.Fatalf("members must not see their own org as joinable: %+v, %v", joinable, err)
-	}
-	if joinable, err := q.ListJoinableOrganizations(ctx, db.ListJoinableOrganizationsParams{Domain: "globex.com", UserID: joiner}); err != nil || len(joinable) != 0 {
-		t.Fatalf("other domains = %+v, %v; want none", joinable, err)
-	}
 	if _, err := q.CreateMembership(ctx, db.CreateMembershipParams{OrgID: org.ID, UserID: joiner, Role: "member", InvitedBy: &owner}); err != nil {
 		t.Fatal(err)
 	}

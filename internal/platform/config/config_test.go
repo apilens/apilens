@@ -553,6 +553,41 @@ func TestAuthzEnv(t *testing.T) {
 	}
 }
 
+func TestAlertsPrivateNetworks(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Alerts != (AlertsConfig{}) {
+		t.Errorf("default alerts = %+v, want private networks refused", cfg.Alerts)
+	}
+	cfg, err = Load("", []string{kekEnv, "APILENS_ALERTS__HEALTH_CHECKS_ALLOW_PRIVATE=true", "APILENS_ALERTS__WEBHOOKS_ALLOW_PRIVATE=true"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (AlertsConfig{HealthChecksAllowPrivate: true, WebhooksAllowPrivate: true}); cfg.Alerts != want {
+		t.Errorf("alerts = %+v, want %+v", cfg.Alerts, want)
+	}
+}
+
+func TestSections(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sections != (SectionsConfig{}) {
+		t.Errorf("sections = %+v, want every section off by default", cfg.Sections)
+	}
+	env := []string{kekEnv, "APILENS_SECTIONS__INCIDENTS=true", "APILENS_SECTIONS__NOTIFICATION_CHANNELS=true"}
+	if cfg, err = Load("", env, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := SectionsConfig{Incidents: true, NotificationChannels: true}
+	if cfg.Sections != want {
+		t.Errorf("sections = %+v, want %+v", cfg.Sections, want)
+	}
+}
+
 func TestAuthzValidation(t *testing.T) {
 	tests := []struct {
 		name    string

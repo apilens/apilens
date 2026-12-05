@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,10 +127,88 @@ func TestRuleDelays(t *testing.T) {
 // fakeTx is an in-memory TxStore. It does not roll back; the integration
 // test covers transactions.
 type fakeTx struct {
-	state  *db.AlertRuleState
-	events []db.AlertEvent
-	gone   bool
-	failAt string
+	state      *db.AlertRuleState
+	events     []db.AlertEvent
+	gone       bool
+	failAt     string
+	incidents  []db.Incident
+	timeline   []string
+	clearSince *time.Time
+}
+
+func (f *fakeTx) GetRuleIncidentScope(context.Context, uuid.UUID) (db.GetRuleIncidentScopeRow, error) {
+	return db.GetRuleIncidentScopeRow{ProjectID: uuid.New(), AppID: uuid.New(), Environment: "production", RuleName: "Checkout 5xx", AppName: "shop"}, nil
+}
+
+func (f *fakeTx) NextIncidentRef(context.Context, uuid.UUID) (int32, error) {
+	return int32(len(f.incidents) + 1), nil
+}
+
+func (f *fakeTx) CreateIncident(_ context.Context, a db.CreateIncidentParams) (db.Incident, error) {
+	inc := db.Incident{ID: a.ID, ProjectID: a.ProjectID, Ref: a.Ref, Title: a.Title, State: "open", StartedAt: a.StartedAt}
+	f.incidents = append(f.incidents, inc)
+	return inc, nil
+}
+
+func (f *fakeTx) ResolveIncident(_ context.Context, a db.ResolveIncidentParams) (db.Incident, error) {
+	for i, inc := range f.incidents {
+		if inc.ID == a.ID && inc.State != "resolved" {
+			f.incidents[i].State = "resolved"
+			return f.incidents[i], nil
+		}
+	}
+	return db.Incident{}, pgx.ErrNoRows
+}
+
+func (f *fakeTx) LockIncidentGrouping(context.Context, string) error { return nil }
+
+func (f *fakeTx) FindJoinableIncident(context.Context, db.FindJoinableIncidentParams) (db.Incident, error) {
+	return db.Incident{}, pgx.ErrNoRows
+}
+
+func (f *fakeTx) FindReopenableIncident(context.Context, db.FindReopenableIncidentParams) (db.Incident, error) {
+	return db.Incident{}, pgx.ErrNoRows
+}
+
+func (f *fakeTx) FindRecurrenceOrigin(context.Context, db.FindRecurrenceOriginParams) (db.Incident, error) {
+	return db.Incident{}, pgx.ErrNoRows
+}
+
+func (f *fakeTx) JoinIncident(context.Context, db.JoinIncidentParams) (db.Incident, error) {
+	return db.Incident{}, errors.New("unexpected join")
+}
+
+func (f *fakeTx) ReopenIncidentForAlert(context.Context, db.ReopenIncidentForAlertParams) (db.Incident, error) {
+	return db.Incident{}, errors.New("unexpected reopen")
+}
+
+func (f *fakeTx) SetIncidentClearSince(_ context.Context, a db.SetIncidentClearSinceParams) error {
+	f.clearSince = &a.ClearSince
+	return nil
+}
+
+func (f *fakeTx) AddIncidentTimelineEntry(_ context.Context, a db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error) {
+	f.timeline = append(f.timeline, a.Kind)
+	return db.IncidentTimeline{}, nil
+}
+
+func (f *fakeTx) SetAlertEventIncident(_ context.Context, a db.SetAlertEventIncidentParams) error {
+	for i, e := range f.events {
+		if e.ID == a.ID {
+			f.events[i].IncidentID = a.IncidentID
+		}
+	}
+	return nil
+}
+
+func (f *fakeTx) CountTriggeredIncidentAlerts(_ context.Context, id *uuid.UUID) (int64, error) {
+	var n int64
+	for _, e := range f.events {
+		if e.IncidentID != nil && *e.IncidentID == *id && e.State == "triggered" {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (f *fakeTx) LockAlertRule(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
@@ -180,6 +259,42 @@ func (f *fakeTx) ResolveAlertEvent(_ context.Context, a db.ResolveAlertEventPara
 		}
 	}
 	return db.AlertEvent{}, pgx.ErrNoRows
+}
+
+// A rule's event opens an Incident when it triggers; when the event
+// resolves the Incident only becomes clear, and resolves after 10 minutes.
+func TestRecordEvaluationOpensAndResolvesIncident(t *testing.T) {
+	ctx := context.Background()
+	t0 := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
+	rule := Rule{ID: uuid.New()}
+	f := &fakeTx{}
+	eval := func(v float64, min int) {
+		t.Helper()
+		at := t0.Add(time.Duration(min) * time.Minute)
+		res := Result{Window: WindowAt(at, 300), Value: &v, Requests: 10, Breached: v > 1}
+		if _, err := recordEvaluation(ctx, f, rule, res, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eval(0, 1)
+	if len(f.incidents) != 0 {
+		t.Fatalf("incidents before a breach = %d", len(f.incidents))
+	}
+	eval(5, 2)
+	eval(5, 3)
+	if len(f.incidents) != 1 || f.incidents[0].State != "open" || f.incidents[0].Ref != 1 || f.incidents[0].Title != "Checkout 5xx on shop · production" {
+		t.Fatalf("incidents after a breach = %+v", f.incidents)
+	}
+	if f.events[0].IncidentID == nil || *f.events[0].IncidentID != f.incidents[0].ID {
+		t.Errorf("alert not joined to its incident: %+v", f.events[0])
+	}
+	eval(0, 4)
+	if f.incidents[0].State != "open" || f.clearSince == nil || !f.clearSince.Equal(t0.Add(4*time.Minute)) {
+		t.Fatalf("incident after recovery = %+v, clear since %v, want open and clear since minute 4", f.incidents[0], f.clearSince)
+	}
+	if want := []string{"opened", "alert_joined", "alert_resolved"}; !slices.Equal(f.timeline, want) {
+		t.Errorf("timeline = %v, want %v", f.timeline, want)
+	}
 }
 
 func TestRecordEvaluation(t *testing.T) {

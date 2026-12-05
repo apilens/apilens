@@ -17,6 +17,10 @@ type Querier interface {
 	// the membership in the same transaction.
 	AcceptInvitation(ctx context.Context, id uuid.UUID) (Invitation, error)
 	AcknowledgeApp(ctx context.Context, id uuid.UUID) error
+	// Acknowledges an open Incident. Returns pgx.ErrNoRows when it is not open.
+	AcknowledgeIncident(ctx context.Context, id uuid.UUID) (Incident, error)
+	AddIncidentRelatedIssue(ctx context.Context, arg AddIncidentRelatedIssueParams) error
+	AddIncidentTimelineEntry(ctx context.Context, arg AddIncidentTimelineEntryParams) (IncidentTimeline, error)
 	ArchiveApp(ctx context.Context, id uuid.UUID) error
 	// Records an organization's switch-off on every one of its projects, deleted
 	// ones included (they can be restored with their content), and returns them
@@ -37,6 +41,8 @@ type Querier interface {
 	// ended by the same heartbeat (same container_id and at) counted once.
 	CountAppInstanceRestarts(ctx context.Context, arg CountAppInstanceRestartsParams) (int64, error)
 	CountLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) (int64, error)
+	// Unresolved Incidents of a project: the sidebar badge.
+	CountOpenIncidents(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// Owners whose account is not deleted: a deleted owner cannot act for the
 	// organization, so it does not count towards the last-owner rule.
 	CountOrgOwners(ctx context.Context, orgID uuid.UUID) (int64, error)
@@ -51,10 +57,15 @@ type Querier interface {
 	CountSDKAppsSince(ctx context.Context, arg CountSDKAppsSinceParams) (int64, error)
 	// Environments ingest registered in the project since @since.
 	CountSDKEnvironmentsSince(ctx context.Context, arg CountSDKEnvironmentsSinceParams) (int64, error)
+	// How many of an Incident's Alerts are still triggered.
+	CountTriggeredIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) (int64, error)
 	// Inserts a key and returns it with its creator.
 	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (CreateAPIKeyRow, error)
 	// Alert rules.
 	CreateAlertRule(ctx context.Context, arg CreateAlertRuleParams) (AlertRule, error)
+	// Fails with a unique violation (detector_exclusions_unique) when the
+	// Exclusion exists.
+	CreateDetectorExclusion(ctx context.Context, arg CreateDetectorExclusionParams) (DetectorExclusion, error)
 	// Adds the environment unless the project already has one of that name. It
 	// goes last in the project's order; production and prod are marked as
 	// production.
@@ -62,6 +73,7 @@ type Querier interface {
 	// Active HTTP health checks (internal/alerts: the alerts.health_checks job;
 	// internal/query: the health check operations).
 	CreateHealthCheck(ctx context.Context, arg CreateHealthCheckParams) (HealthCheck, error)
+	CreateIncident(ctx context.Context, arg CreateIncidentParams) (Incident, error)
 	// token_hash is the SHA-256 of the emailed token, never the token itself.
 	// An invitation is pending while accepted_at IS NULL AND revoked_at IS NULL.
 	// Fails on invitations_org_email_pending if the address already has a
@@ -75,6 +87,7 @@ type Querier interface {
 	// layer locks the organization (LockOrganization), checks CountOrgOwners and
 	// only then demotes or removes an owner, in one transaction.
 	CreateMembership(ctx context.Context, arg CreateMembershipParams) (Membership, error)
+	CreateMute(ctx context.Context, arg CreateMuteParams) (Mute, error)
 	// Notification channels. config_enc is the channel's JSON config sealed with
 	// the identity key-encryption key (internal/alerts: SealChannelConfig); it is
 	// never returned by the API.
@@ -88,17 +101,23 @@ type Querier interface {
 	CreateProject(ctx context.Context, arg CreateProjectParams) (CreateProjectRow, error)
 	CreateRequestExport(ctx context.Context, arg CreateRequestExportParams) (RequestExport, error)
 	CreateSavedView(ctx context.Context, arg CreateSavedViewParams) (SavedView, error)
-	// Deletes a rule and, by cascade, its events.
+	// Deletes a rule. Its events stay (alert_events.rule_id goes NULL) so past
+	// Incidents keep their Alerts; resolve any open one first.
 	DeleteAlertRule(ctx context.Context, arg DeleteAlertRuleParams) (int64, error)
 	DeleteApp(ctx context.Context, id uuid.UUID) error
 	DeleteAppAlias(ctx context.Context, arg DeleteAppAliasParams) error
 	DeleteAppAliasesTo(ctx context.Context, appID uuid.UUID) error
+	DeleteDetectorAppSetting(ctx context.Context, arg DeleteDetectorAppSettingParams) (int64, error)
+	DeleteDetectorExclusion(ctx context.Context, arg DeleteDetectorExclusionParams) (DetectorExclusion, error)
+	DeleteDetectorState(ctx context.Context, arg DeleteDetectorStateParams) error
 	DeleteEnvironment(ctx context.Context, arg DeleteEnvironmentParams) (int64, error)
 	// Deletes a check and its events.
 	DeleteHealthCheck(ctx context.Context, arg DeleteHealthCheckParams) (int64, error)
+	DeleteIncidentRelatedIssues(ctx context.Context, incidentID uuid.UUID) error
 	DeleteInvitationProjectGrants(ctx context.Context, invitationID uuid.UUID) error
 	DeleteLlmPriceOverride(ctx context.Context, arg DeleteLlmPriceOverrideParams) (int64, error)
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
+	DeleteMute(ctx context.Context, arg DeleteMuteParams) (Mute, error)
 	DeleteNotificationChannel(ctx context.Context, arg DeleteNotificationChannelParams) (int64, error)
 	DeleteOrgSSOConnection(ctx context.Context, orgID uuid.UUID) (int64, error)
 	// Drops the grants of the address's pending invitation to the organization
@@ -132,6 +151,25 @@ type Querier interface {
 	// Records why a run stopped; the next run resumes at the same step.
 	FailProjectPurge(ctx context.Context, arg FailProjectPurgeParams) error
 	FailRequestExport(ctx context.Context, arg FailRequestExportParams) (int64, error)
+	// A Mute covering one of the Incident's firing Alerts at a moment;
+	// pgx.ErrNoRows when none does. A Detector's Mute covers its Alerts of the
+	// Mute's app and endpoint, a rule's covers the rule's.
+	FindActiveMuteForIncident(ctx context.Context, arg FindActiveMuteForIncidentParams) (Mute, error)
+	// The unresolved Incident of this project, environment and app that an Alert
+	// joins: it started or had an Alert trigger since @since, or has the same
+	// cause, or an Alert's Fingerprint (when it has one) is the Incident's Cause
+	// or one of its Related issues, however long ago and on whatever endpoint.
+	// The same cause first, then the same Fingerprint, then the latest. Returns
+	// pgx.ErrNoRows when there is none.
+	FindJoinableIncident(ctx context.Context, arg FindJoinableIncidentParams) (Incident, error)
+	// The latest resolved Incident with this cause, or whose Cause is the Alert's
+	// Fingerprint: what a new Incident is a Recurrence of. Returns pgx.ErrNoRows
+	// when there is none.
+	FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOriginParams) (Incident, error)
+	// The latest Incident with this cause (or, for an Alert with a Fingerprint,
+	// whose Cause is that Fingerprint) that resolved at or after @since.
+	// Returns pgx.ErrNoRows when there is none.
+	FindReopenableIncident(ctx context.Context, arg FindReopenableIncidentParams) (Incident, error)
 	FinishProjectPurge(ctx context.Context, projectID uuid.UUID) error
 	// Resolves an ingest key to its project. Revoked and expired keys never
 	// match; a key of a deleted project matches with project_deleted set, and
@@ -144,11 +182,6 @@ type Querier interface {
 	// An active project of an active organization by id; no row when either is
 	// missing. Callers have authorized the user on it (authz guard).
 	GetActiveProject(ctx context.Context, id uuid.UUID) (GetActiveProjectRow, error)
-	// What a notification about an event says: the event, its rule, app and
-	// project, and the rule's latest evaluated value (NULL before the first or
-	// when the window had no data). Returns pgx.ErrNoRows when the event (or its
-	// rule) was deleted.
-	GetAlertEventNotification(ctx context.Context, id uuid.UUID) (GetAlertEventNotificationRow, error)
 	// One rule of a project. Returns pgx.ErrNoRows when the project has no such
 	// rule.
 	GetAlertRule(ctx context.Context, arg GetAlertRuleParams) (AlertRule, error)
@@ -169,14 +202,29 @@ type Querier interface {
 	// users (ADR 0005); identity owns every write.
 	GetContextUser(ctx context.Context, id uuid.UUID) (User, error)
 	GetDefaultApp(ctx context.Context, projectID uuid.UUID) (GetDefaultAppRow, error)
+	// A scope's state; pgx.ErrNoRows when it is ok.
+	GetDetectorState(ctx context.Context, arg GetDetectorStateParams) (DetectorState, error)
 	// The settings row of one endpoint of an app; no row means the defaults.
 	GetEndpointSettings(ctx context.Context, arg GetEndpointSettingsParams) (EndpointSetting, error)
 	GetHealthCheck(ctx context.Context, arg GetHealthCheckParams) (HealthCheck, error)
-	// What a notification about a health check event says: the event (with the
-	// failed request's details), its check, app and project, and the channels
-	// it goes to, which are every notification channel of the project. Returns
-	// pgx.ErrNoRows when the event is not a health check event or was deleted.
-	GetHealthCheckEventNotification(ctx context.Context, id uuid.UUID) (GetHealthCheckEventNotificationRow, error)
+	// One Incident of a project by its number. Returns pgx.ErrNoRows when the
+	// project has none.
+	GetIncidentByRef(ctx context.Context, arg GetIncidentByRefParams) (Incident, error)
+	// The Issue that is an Incident's Cause. Returns pgx.ErrNoRows when there is no Cause.
+	GetIncidentCauseIssue(ctx context.Context, id uuid.UUID) (GetIncidentCauseIssueRow, error)
+	// Whether an Incident's environment is notified: it is production, or its
+	// incident notification switch is on. An environment the project does not
+	// list counts as production.
+	GetIncidentEnvironmentNotifies(ctx context.Context, id uuid.UUID) (bool, error)
+	// An Incident's id and number: what a link to it needs.
+	GetIncidentLink(ctx context.Context, id uuid.UUID) (GetIncidentLinkRow, error)
+	GetIncidentMuted(ctx context.Context, id uuid.UUID) (bool, error)
+	// What a notification about an Incident says: the Incident, its project's
+	// slug, and the channels it goes to: the notification channels of the rules
+	// of its Alerts, which still exist, plus every channel of the project when
+	// an Alert is a health check's, an uptime monitor's or a Detector's (they have no rule).
+	// Returns pgx.ErrNoRows when the Incident is gone.
+	GetIncidentNotification(ctx context.Context, id uuid.UUID) (GetIncidentNotificationRow, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
 	// As GetInvitationByTokenHash, by id.
 	GetInvitationByID(ctx context.Context, id uuid.UUID) (GetInvitationByIDRow, error)
@@ -186,6 +234,8 @@ type Querier interface {
 	// The email and name of an invitation's inviting user; no row once their
 	// account is deleted.
 	GetInviter(ctx context.Context, id uuid.UUID) (GetInviterRow, error)
+	// An Issue of the project: what a person picks as an Incident's Cause.
+	GetIssueForCause(ctx context.Context, arg GetIssueForCauseParams) (GetIssueForCauseRow, error)
 	// Whether an active project, and its organization, allow storing LLM call
 	// content (P8.3). The edge reads the same pair with the API key.
 	GetLlmContentPolicy(ctx context.Context, id uuid.UUID) (GetLlmContentPolicyRow, error)
@@ -206,6 +256,8 @@ type Querier interface {
 	GetNotifyActor(ctx context.Context, id uuid.UUID) (string, error)
 	// A rule's open (triggered) event. Returns pgx.ErrNoRows when none is open.
 	GetOpenAlertEvent(ctx context.Context, ruleID uuid.UUID) (AlertEvent, error)
+	// A scope's open Alert; pgx.ErrNoRows when none is open.
+	GetOpenDetectorAlertEvent(ctx context.Context, arg GetOpenDetectorAlertEventParams) (AlertEvent, error)
 	// A check's open event. Returns pgx.ErrNoRows when none is open.
 	GetOpenHealthCheckEvent(ctx context.Context, healthCheckID uuid.UUID) (AlertEvent, error)
 	// An environment's open uptime event. Returns pgx.ErrNoRows when none is
@@ -236,15 +288,13 @@ type Querier interface {
 	GetPurgeCandidate(ctx context.Context, id uuid.UUID) (GetPurgeCandidateRow, error)
 	GetRecentlyDeletedApp(ctx context.Context, arg GetRecentlyDeletedAppParams) (GetRecentlyDeletedAppRow, error)
 	GetRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
+	// What an Incident opened by a rule's Alert is scoped to and named after.
+	// Returns pgx.ErrNoRows when the rule was deleted.
+	GetRuleIncidentScope(ctx context.Context, ruleID uuid.UUID) (GetRuleIncidentScopeRow, error)
 	GetSavedView(ctx context.Context, arg GetSavedViewParams) (SavedView, error)
 	// An active app of an active project, with the project slug that authorizing
 	// a settings change on it needs.
 	GetSettingsApp(ctx context.Context, id uuid.UUID) (GetSettingsAppRow, error)
-	// What a notification about an uptime event says: the event, its app,
-	// project and monitor (muted), and the channels it goes to, which are every
-	// notification channel of the project. Returns pgx.ErrNoRows when the event
-	// is not an uptime event or was deleted.
-	GetUptimeEventNotification(ctx context.Context, id uuid.UUID) (GetUptimeEventNotificationRow, error)
 	// An environment's monitor. Returns pgx.ErrNoRows before the job first
 	// sees the environment (and while it was never muted).
 	GetUptimeMonitor(ctx context.Context, arg GetUptimeMonitorParams) (UptimeMonitor, error)
@@ -261,16 +311,15 @@ type Querier interface {
 	// internal/controlplane/outbox.Emit, in the same transaction as the change
 	// the row describes. The relay (#291) reads rows in id order.
 	InsertOutbox(ctx context.Context, arg InsertOutboxParams) (int64, error)
+	// Whether an Incident's environment is production; one the project does not
+	// list counts as production.
+	IsIncidentEnvironmentProduction(ctx context.Context, id uuid.UUID) (bool, error)
+	// An Alert joins the Incident: it fires, so the Incident is no longer clear.
+	JoinIncident(ctx context.Context, arg JoinIncidentParams) (Incident, error)
 	// A project's incidents feed, newest first, with the rule each belongs to.
 	// Pass the last row's started_at and id as the cursor to page; NULLs start
 	// from the newest. rule_id and state narrow the feed when set.
 	ListAlertEvents(ctx context.Context, arg ListAlertEventsParams) ([]ListAlertEventsRow, error)
-	// A project's events grouped by rule: one row per rule of an active app
-	// with an event started at or after since, or one still open, with how
-	// many such events it has, its latest event and its trigger/resolve status
-	// ('ok' before the first evaluation). Rules with an open event come first,
-	// then by their latest event, newest first.
-	ListAlertIncidents(ctx context.Context, arg ListAlertIncidentsParams) ([]ListAlertIncidentsRow, error)
 	// Alert rule evaluation state.
 	// The latest evaluation of every evaluated rule of a project.
 	ListAlertRuleStates(ctx context.Context, projectID uuid.UUID) ([]AlertRuleState, error)
@@ -287,8 +336,24 @@ type Querier interface {
 	// The latest metadata report of an active app per environment, without the
 	// route list: what the app settings page shows next to the capture policy.
 	ListAppMetadata(ctx context.Context, appID uuid.UUID) ([]ListAppMetadataRow, error)
+	// The names of a project's apps among ids.
+	ListAppNames(ctx context.Context, arg ListAppNamesParams) ([]ListAppNamesRow, error)
 	// When any key last sent records for each app of the project.
 	ListAppsLastSeen(ctx context.Context, projectID uuid.UUID) ([]ListAppsLastSeenRow, error)
+	// A project's per-app overrides of its Detectors.
+	ListDetectorAppSettings(ctx context.Context, projectID uuid.UUID) ([]DetectorAppSetting, error)
+	// The active apps of every active project where a Detector is on, with the
+	// Sensitivity it runs at: an app's own setting wins over the project's, and
+	// no settings row means on at medium. What the Detector evaluates and names
+	// Incidents after.
+	ListDetectorApps(ctx context.Context, detector string) ([]ListDetectorAppsRow, error)
+	ListDetectorExclusions(ctx context.Context, projectID uuid.UUID) ([]DetectorExclusion, error)
+	// Every project's Exclusions of one Detector: what the engine leaves out.
+	ListDetectorExclusionsOf(ctx context.Context, detector string) ([]DetectorExclusion, error)
+	// A project's Detector switches; a Detector without a row is on.
+	ListDetectorSettings(ctx context.Context, projectID uuid.UUID) ([]DetectorSetting, error)
+	// Every scope of a Detector that is not ok.
+	ListDetectorStates(ctx context.Context, detector string) ([]DetectorState, error)
 	// Every enabled rule of an active app of an active project: what the
 	// evaluator runs.
 	ListEnabledAlertRules(ctx context.Context) ([]AlertRule, error)
@@ -300,15 +365,45 @@ type Querier interface {
 	// Every enabled check of an active app of an active project: what the job
 	// probes.
 	ListHealthChecksToRun(ctx context.Context) ([]ListHealthChecksToRunRow, error)
+	// An Incident's Alerts, oldest first, with the app of the rule, health
+	// check or Detector that raised each (NULL once the rule is deleted).
+	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
+	// The Incidents that are Recurrences of this one, oldest first.
+	ListIncidentRecurrences(ctx context.Context, id *uuid.UUID) ([]ListIncidentRecurrencesRow, error)
+	// The Issues related to an Incident, the largest share first.
+	ListIncidentRelatedIssues(ctx context.Context, incidentID uuid.UUID) ([]ListIncidentRelatedIssuesRow, error)
+	// What the rules that raised an Incident's Alerts measure (rules since
+	// deleted are gone).
+	ListIncidentRuleCriteria(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentRuleCriteriaRow, error)
+	// An Incident's Timeline, oldest first.
+	ListIncidentTimeline(ctx context.Context, incidentID uuid.UUID) ([]IncidentTimeline, error)
+	// A project's Incidents: unresolved first, then by Severity, then newest
+	// first. The range keeps Incidents active in it (started by to, not resolved
+	// before from). Pass the last row's sort key as the after_* cursor to page;
+	// a NULL after_id starts from the top.
+	ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]Incident, error)
+	// The unresolved Incidents whose Cause was never looked for or last looked for
+	// at or before stale_before.
+	ListIncidentsDueCause(ctx context.Context, staleBefore time.Time) ([]ListIncidentsDueCauseRow, error)
+	// The Incidents whose Impact summary needs computing: unresolved ones never
+	// computed or last computed at or before stale_before, and resolved ones not
+	// yet computed since they resolved.
+	ListIncidentsDueImpact(ctx context.Context, staleBefore time.Time) ([]ListIncidentsDueImpactRow, error)
 	// The grants of the invitations with their active projects, by project
 	// name; grants on deleted projects are left out.
 	ListInvitationProjectGrants(ctx context.Context, invitationIds []uuid.UUID) ([]ListInvitationProjectGrantsRow, error)
+	// The Incidents an Issue caused or contributed to, newest first.
+	ListIssueIncidents(ctx context.Context, arg ListIssueIncidentsParams) ([]ListIssueIncidentsRow, error)
+	// The Issues of a project's apps with these Fingerprints.
+	ListIssuesByFingerprints(ctx context.Context, arg ListIssuesByFingerprintsParams) ([]ListIssuesByFingerprintsRow, error)
 	// A project's AI price overrides (plan P9.1), as the settings page lists
 	// them and as every read that prices LLM calls applies them.
 	ListLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) ([]LlmPriceOverride, error)
 	// The Apps page: active, archived and recently deleted apps with their
 	// origin.
 	ListManagedApps(ctx context.Context, arg ListManagedAppsParams) ([]ListManagedAppsRow, error)
+	// A project's Mutes that have not ended.
+	ListMutes(ctx context.Context, arg ListMutesParams) ([]Mute, error)
 	ListNotificationChannels(ctx context.Context, projectID uuid.UUID) ([]NotificationChannel, error)
 	// The channels a rule notifies (alert_rules.channel_ids), for sending.
 	// Channels of other projects are never returned.
@@ -433,6 +528,9 @@ type Querier interface {
 	// The organization's deleted projects that can still be restored (purge
 	// not yet due), most recently deleted first.
 	ListScheduledProjects(ctx context.Context, orgID uuid.UUID) ([]ListScheduledProjectsRow, error)
+	// The response Fingerprints of the 4xx Issues of the apps that count as server
+	// failures: suggested or confirmed server-caused, never rejected.
+	ListServerCausedResponseFingerprints(ctx context.Context, arg ListServerCausedResponseFingerprintsParams) ([]string, error)
 	// Uptime from SDK heartbeats (internal/alerts: the alerts.uptime job).
 	// Every environment of an active app of an active project that sent a
 	// heartbeat since @since, with its latest heartbeat: what the uptime job
@@ -450,6 +548,9 @@ type Querier interface {
 	// the number of active apps of each (apps_project_slug_active) and when
 	// ingest was paused for it (NULL while ingest is accepted).
 	ListUserProjects(ctx context.Context, userID uuid.UUID) ([]ListUserProjectsRow, error)
+	// The worst Severity of each app's unresolved (open or acknowledged) Incidents,
+	// in one environment or in all of them when it is NULL.
+	ListWorstOpenIncidentSeverityByApp(ctx context.Context, arg ListWorstOpenIncidentSeverityByAppParams) ([]ListWorstOpenIncidentSeverityByAppRow, error)
 	// Keys whose expires_at has passed and whose api_key.expired event is not
 	// written yet, row-locked (keys another run holds are skipped). Revoked
 	// keys, rotated keys and keys of deleted projects get no expired event.
@@ -466,10 +567,22 @@ type Querier interface {
 	// cannot step its state at once. Returns pgx.ErrNoRows when the rule was
 	// deleted.
 	LockAlertRule(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// Serialises the evaluations of one scope for the rest of the transaction,
+	// so two runs cannot step it at once.
+	LockDetectorScope(ctx context.Context, scope string) error
 	// Locks an enabled check for the transaction that records a probe, so two
 	// runs cannot step it at once. Returns pgx.ErrNoRows when the check was
 	// deleted or disabled since it was listed.
 	LockHealthCheck(ctx context.Context, id uuid.UUID) (HealthCheck, error)
+	// An Incident's Cause state, locked until the transaction ends so a refresh
+	// and a person's choice cannot interleave.
+	LockIncidentCause(ctx context.Context, id uuid.UUID) (LockIncidentCauseRow, error)
+	// Serialises the Alerts that group in one project, environment and app: run
+	// first in the transaction that places an Alert.
+	LockIncidentGrouping(ctx context.Context, key string) error
+	// An Incident's Severity state, locked until the transaction ends so two
+	// evaluations or a person's change cannot interleave.
+	LockIncidentSeverity(ctx context.Context, id uuid.UUID) (LockIncidentSeverityRow, error)
 	// Serialises a project's override writes for the rest of the transaction,
 	// so two concurrent creates cannot both pass the 200 cap.
 	LockLlmPriceOverrides(ctx context.Context, lockKey string) error
@@ -520,9 +633,16 @@ type Querier interface {
 	// Records the first notification of an event; later calls change nothing.
 	MarkAlertEventNotified(ctx context.Context, arg MarkAlertEventNotifiedParams) (int64, error)
 	MarkAppFirstSeen(ctx context.Context, arg MarkAppFirstSeenParams) error
+	MarkIncidentCauseChecked(ctx context.Context, arg MarkIncidentCauseCheckedParams) error
 	MarkOutboxProcessed(ctx context.Context, id int64) error
 	// Archives the source app and records which app it was merged into.
 	MergeApp(ctx context.Context, arg MergeAppParams) error
+	// Incidents (ADR 0012, 0015): what a person responds to. Alerts (alert_events)
+	// join an Incident through alert_events.incident_id; the Timeline is
+	// append-only, so only INSERT and SELECT are defined for it.
+	// The next reference number of a project. Run in the transaction that opens
+	// the Incident: concurrent openings of one project queue on the counter row.
+	NextIncidentRef(ctx context.Context, projectID uuid.UUID) (int32, error)
 	// Wakes the relay. A NOTIFY sent inside a transaction is delivered on commit
 	// only, and never on rollback.
 	NotifyOutbox(ctx context.Context) error
@@ -530,6 +650,10 @@ type Querier interface {
 	// Opens a triggered event for a rule. A rule has at most one open event, so
 	// this fails with a unique violation (alert_events_open) while one is open.
 	OpenAlertEvent(ctx context.Context, arg OpenAlertEventParams) (AlertEvent, error)
+	// Opens a triggered Alert of a Detector. A scope has at most one open Alert,
+	// so this fails with a unique violation (alert_events_detector_open) while
+	// one is open.
+	OpenDetectorAlertEvent(ctx context.Context, arg OpenDetectorAlertEventParams) (AlertEvent, error)
 	// Opens a check's event with the failed request's details. A check has at
 	// most one open event, so this fails with a unique violation
 	// (alert_events_health_check_open) while one is open.
@@ -580,6 +704,10 @@ type Querier interface {
 	PurgeProjectEndpointSettings(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectEnvironments(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectHealthChecks(ctx context.Context, projectID uuid.UUID) (int64, error)
+	PurgeProjectIncidentRefs(ctx context.Context, projectID uuid.UUID) (int64, error)
+	// The Timeline goes with its Incidents (ON DELETE CASCADE). Run after
+	// PurgeProjectAlertEvents, which holds the Alerts pointing at them.
+	PurgeProjectIncidents(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectInvitationGrants(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectMembers(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectNotificationChannels(ctx context.Context, projectID uuid.UUID) (int64, error)
@@ -600,6 +728,10 @@ type Querier interface {
 	// Run in the same transaction as DeleteNotificationChannel.
 	RemoveChannelFromAlertRules(ctx context.Context, arg RemoveChannelFromAlertRulesParams) (int64, error)
 	RenameApp(ctx context.Context, arg RenameAppParams) error
+	// Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
+	ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, error)
+	// The same cause fires again after the Incident resolved.
+	ReopenIncidentForAlert(ctx context.Context, arg ReopenIncidentForAlertParams) (Incident, error)
 	RepointAppAliases(ctx context.Context, arg RepointAppAliasesParams) error
 	// Apps merged into the source follow it to the target.
 	RepointMergedApps(ctx context.Context, arg RepointMergedAppsParams) error
@@ -613,12 +745,17 @@ type Querier interface {
 	ReservePurgedProjectSlug(ctx context.Context, arg ReservePurgedProjectSlugParams) error
 	// Resolves an open event. Returns pgx.ErrNoRows when it is not open.
 	ResolveAlertEvent(ctx context.Context, arg ResolveAlertEventParams) (AlertEvent, error)
+	// Resolves an unresolved Incident. Returns pgx.ErrNoRows when it already is.
+	ResolveIncident(ctx context.Context, arg ResolveIncidentParams) (Incident, error)
 	// Resolves a project slug (globally unique among active projects) to its
 	// id, its active organization and its current (canonical) slug, for
 	// authorization of /…/{project} paths. A slug no active project uses falls
 	// back to project_slug_history: a renamed project's old slug resolves to it
 	// until another project takes the slug.
 	ResolveProjectSlug(ctx context.Context, slug string) (ResolveProjectSlugRow, error)
+	// Resolves the unresolved Incidents that have had no firing Alert since
+	// @clear_before.
+	ResolveQuietIncidents(ctx context.Context, arg ResolveQuietIncidentsParams) ([]Incident, error)
 	// Brings an archived, merged or deleted app back; acknowledges it.
 	RestoreApp(ctx context.Context, id uuid.UUID) error
 	RestoreProject(ctx context.Context, id uuid.UUID) (int64, error)
@@ -639,9 +776,26 @@ type Querier interface {
 	// Soft-deletes the project and schedules its purge grace_seconds from now
 	// (0: at once). The slug stays reserved until the purge (projects_slug_reserved).
 	ScheduleProjectDeletion(ctx context.Context, arg ScheduleProjectDeletionParams) (ScheduleProjectDeletionRow, error)
+	SetAlertEventIncident(ctx context.Context, arg SetAlertEventIncidentParams) error
 	SetAppDefault(ctx context.Context, id uuid.UUID) error
+	// A person's Cause: no refresh replaces it.
+	SetChosenIncidentCause(ctx context.Context, arg SetChosenIncidentCauseParams) (Incident, error)
+	// Sets the Cause the Fingerprint Breakdown found. A person's choice stays.
+	SetDetectedIncidentCause(ctx context.Context, arg SetDetectedIncidentCauseParams) error
 	// Gives each named environment its index in names as its position.
 	SetEnvironmentPositions(ctx context.Context, arg SetEnvironmentPositionsParams) error
+	// Replaces a generated title. Returns pgx.ErrNoRows when a person edited it.
+	SetGeneratedIncidentTitle(ctx context.Context, arg SetGeneratedIncidentTitleParams) (Incident, error)
+	// Assigns the Incident to a user, or to nobody when assignee_id is NULL.
+	SetIncidentAssignee(ctx context.Context, arg SetIncidentAssigneeParams) (Incident, error)
+	// Records when the last Alert of an unresolved Incident cleared.
+	SetIncidentClearSince(ctx context.Context, arg SetIncidentClearSinceParams) error
+	// Caches an Incident's Impact summary. A final summary is never replaced.
+	SetIncidentImpact(ctx context.Context, arg SetIncidentImpactParams) error
+	SetIncidentMuted(ctx context.Context, arg SetIncidentMutedParams) error
+	SetIncidentSeverity(ctx context.Context, arg SetIncidentSeverityParams) error
+	// A person's title: generated titles never replace it afterwards.
+	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
 	// Changes an organization's switch; 0 rows when it already had that value.
 	SetOrgLlmContent(ctx context.Context, arg SetOrgLlmContentParams) (int64, error)
 	SetProjectDefaultAccess(ctx context.Context, arg SetProjectDefaultAccessParams) (string, error)
@@ -730,6 +884,10 @@ type Querier interface {
 	// none yet.
 	UpsertAppMetadata(ctx context.Context, arg UpsertAppMetadataParams) error
 	UpsertCapturePolicy(ctx context.Context, arg UpsertCapturePolicyParams) (UpsertCapturePolicyRow, error)
+	// A NULL enabled or sensitivity defers to the project's setting.
+	UpsertDetectorAppSetting(ctx context.Context, arg UpsertDetectorAppSettingParams) (DetectorAppSetting, error)
+	UpsertDetectorSetting(ctx context.Context, arg UpsertDetectorSettingParams) (DetectorSetting, error)
+	UpsertDetectorState(ctx context.Context, arg UpsertDetectorStateParams) error
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)
 	UpsertEnvironment(ctx context.Context, arg UpsertEnvironmentParams) (UpsertEnvironmentRow, error)
 	// Creates or replaces an organization's OIDC connection. created_at and

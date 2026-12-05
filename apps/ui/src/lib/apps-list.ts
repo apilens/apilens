@@ -2,7 +2,7 @@
 // searched, sorted and paged across all of them, as a table (the default) or cards. Its state is
 // in the URL: `?range=&env=&q=&sort=&dir=&view=` and the shared `?page=&per=`. Pure helpers,
 // unit-tested in apps-list.test.ts.
-import { type AppHealth, type AttentionInput, appHealth, attentionRank, appsHref } from "./apps";
+import { type AppHealth, type AttentionInput, appHealth, appsHref, attentionRank, healthSetByIncident } from "./apps";
 import type { AppReporting, AppTraffic, QueryRange } from "./identity";
 import { matchesQuery } from "./list-search";
 import type { ParamsInput } from "./pagination";
@@ -79,10 +79,14 @@ export interface AppRow {
   app: AppTraffic;
   health: AppHealth;
   reporting: AppReporting | null;
+  /** True when an open Incident, not the 5xx share, sets the health. */
+  incidentSet: boolean;
 }
 
-export function appRow(app: AppTraffic): AppRow {
-  return { app, health: appHealth(app), reporting: app.reporting?.status ?? null };
+/** `incidents` is whether the Incidents section is released; without it health reads the 5xx share alone. */
+export function appRow(app: AppTraffic, incidents = true): AppRow {
+  const severity = incidents ? (app.open_incident_severity ?? null) : null;
+  return { app, health: appHealth(app, severity), reporting: app.reporting?.status ?? null, incidentSet: healthSetByIncident(app, severity) };
 }
 
 export function attentionOf(r: AppRow): AttentionInput {

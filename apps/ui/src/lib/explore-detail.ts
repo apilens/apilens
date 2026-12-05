@@ -111,6 +111,19 @@ export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceL
   return out;
 }
 
+/**
+ * Where the Timeline's offsets count from: the start of the request's own span, else the earliest
+ * span, else the request's timestamp. SDKs stamp a request when it finishes, so counting from its
+ * timestamp would put every span before zero.
+ */
+export function timelineOrigin(spans: readonly TraceSpan[], requestSpanId: string, requestAt: string): string {
+  const own = requestSpanId ? spans.find((s) => s.span_id === requestSpanId) : undefined;
+  if (own) return own.start;
+  const starts = spans.filter((s) => !Number.isNaN(Date.parse(s.start)));
+  if (!starts.length) return requestAt;
+  return starts.reduce((a, b) => (Date.parse(b.start) < Date.parse(a.start) ? b : a)).start;
+}
+
 /** How many Timeline steps show before "Show N more". */
 export const TIMELINE_FIRST = 50;
 

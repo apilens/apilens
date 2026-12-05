@@ -13,7 +13,8 @@ describe("PROJECT_SECTIONS", () => {
       "Data: AI pricing",
       "Data: Ingest health",
       "Data: Usage",
-      "Alerting: Alert channels",
+      "Alerting: Notification channels",
+    "Alerting: Detectors",
       "Alerting: Health checks",
       "More: Integrations",
       "More: Danger zone",
@@ -39,7 +40,7 @@ describe("projectSection", () => {
 
   it("resolves sections by slug", () => {
     expect(projectSection(["ingest"])?.label).toBe("Ingest health");
-    expect(projectSection(["alerts"])?.label).toBe("Alert channels");
+    expect(projectSection(["alerts"])?.label).toBe("Notification channels");
     expect(projectSection(["health-checks"])?.label).toBe("Health checks");
   });
 

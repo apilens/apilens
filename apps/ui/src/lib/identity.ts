@@ -15,6 +15,7 @@
 // contracts and named after the spec's conventions (snake_case JSON). `identity.test.ts` checks
 // them against the spec wherever the spec already has the path, so drift fails the tests.
 import "server-only";
+import type { DetectorKey, Sensitivity } from "@/app/project/[project]/settings/detector-actions";
 import { env } from "./env";
 
 // ---------------------------------------------------------------------------------------------
@@ -606,6 +607,17 @@ export interface ContextOrg {
   projects: ContextProject[];
 }
 
+/**
+ * The console sections this install has released (`sections.*` in the server configuration),
+ * the same for every user. A section that is off shows "Coming soon".
+ */
+export interface Sections {
+  incidents: boolean;
+  errors: boolean;
+  notification_channels: boolean;
+  detectors: boolean;
+}
+
 /** `GET /users/me/context` (#286): everything the app shell needs in one call. */
 export interface UserContext {
   user: User;
@@ -614,6 +626,8 @@ export interface UserContext {
   onboarding: OnboardingState;
   /** Allowed actions keyed by project slug. */
   capabilities: Record<string, string[]>;
+  /** Absent from a server that predates the switches: then no section is released. */
+  sections?: Sections;
 }
 
 /** `GET /users/me/sessions` item (SessionInfo in the spec): one live sign-in of the user. */
@@ -1053,6 +1067,8 @@ export interface AuditAction {
 
 /** Time range of the traffic operations, ending now. */
 export type QueryRange = "1h" | "6h" | "24h" | "7d";
+/** The ranges the Issue reads take: the dashboard ranges and 30 days. */
+export type IssueRange = QueryRange | "30d";
 
 /** One row of `GET /requests`, newest first. */
 export interface RequestRow {
@@ -1678,6 +1694,80 @@ export interface NotificationChannel {
   updated_at: string;
 }
 
+export type { DetectorKey, Sensitivity };
+
+/** An app's own setting of a Detector; null follows the project's. */
+export interface DetectorAppOverride {
+  app_id: string;
+  app: string;
+  enabled: boolean | null;
+  sensitivity: Sensitivity | null;
+}
+
+/** A built-in Detector and whether the project has it on. */
+export interface DetectorSetting {
+  key: DetectorKey;
+  name: string;
+  description: string;
+  enabled: boolean;
+  /** Medium until changed; only Detectors with `has_sensitivity` use it. */
+  sensitivity?: Sensitivity;
+  has_sensitivity?: boolean;
+  apps?: DetectorAppOverride[] | null;
+}
+
+/** Keeps an app, an endpoint or a status code out of one Detector. */
+export interface DetectorExclusion {
+  id: string;
+  detector: DetectorKey;
+  kind: "app" | "endpoint" | "status_code";
+  app_id: string | null;
+  app: string | null;
+  value: string;
+  created_at: string;
+}
+
+/** Silences a Detector or an Alert rule from `starts_at` to `ends_at`. */
+export interface Mute {
+  id: string;
+  detector: DetectorKey | null;
+  rule_id: string | null;
+  app_id: string | null;
+  app: string | null;
+  endpoint: string | null;
+  starts_at: string;
+  ends_at: string;
+  active: boolean;
+}
+
+export interface CreateMuteBody {
+  detector?: DetectorKey;
+  rule_id?: string;
+  app_id?: string;
+  endpoint?: string;
+  starts_at?: string;
+  ends_at?: string;
+  duration_minutes?: number;
+}
+
+/** An app environment in its Learning period: Baseline Detectors wait until `until`. */
+export interface LearningApp {
+  app: string;
+  environment: string;
+  until: string;
+}
+
+/** `GET /projects/{slug}/detectors`. */
+export interface DetectorList {
+  detectors: DetectorSetting[] | null;
+  learning: LearningApp[] | null;
+  apps?: { id: string; name: string }[] | null;
+  exclusions?: DetectorExclusion[] | null;
+  mutes?: Mute[] | null;
+  /** The project's Alert rules, which a Mute can name; read next to the Detectors. */
+  rules?: { id: string; name: string }[];
+}
+
 /** A channel config: email `{addresses}`, Slack and Teams `{webhook_url}`, webhook `{url, secret}`. */
 export type ChannelConfig = { addresses: string[] } | { webhook_url: string } | { url: string; secret: string };
 
@@ -1697,30 +1787,306 @@ export interface AlertEvent {
   notified_at: string | null;
 }
 
-/** A rule's events in `GET /projects/{slug}/incidents`. */
-export interface Incident {
-  rule_id: string;
-  rule_name: string;
-  app_id: string;
+export type IncidentState = "open" | "acknowledged" | "resolved";
+export type IncidentSeverity = "critical" | "high" | "medium" | "low";
+
+/** An Incident in `GET /projects/{slug}/incidents`: what a person responds to, grouping Alerts. */
+export interface IncidentSummary {
+  id: string;
+  /** The number in the project: 42 for INC-42. */
+  ref: number;
+  reference: string;
+  title: string;
+  state: IncidentState;
+  severity: IncidentSeverity;
   environment: string;
-  metric: AlertMetric;
-  condition: AlertCondition;
-  threshold: number;
-  status: AlertStatus;
-  /** The latest event is still triggered. */
-  open: boolean;
-  /** Events started in the range, plus one still open from before it. */
-  events: number;
-  first_started_at: string;
-  latest: AlertEvent;
+  apps: { id: string; name: string }[] | null;
+  started_at: string;
+  resolved_at: string | null;
+  /** Opened while a Mute covered its Alert: recorded, nothing sent. */
+  muted?: boolean;
+  /** The cached Impact summary; null until first computed. */
+  impact?: ImpactSummary | null;
+  /** When an Alert last joined the Incident or changed in it. */
+  last_alert_at?: string;
+  /** How many times the Incident reopened. */
+  reopen_count?: number;
+  /** The one project member the Incident is assigned to. */
+  assignee?: { user_id: string; name: string } | null;
 }
 
-export type IncidentsRange = "24h" | "7d" | "30d";
+/** What an Incident caches of its Impact: refreshed every 5 minutes while open, final once resolved. */
+export interface ImpactSummary {
+  affected_consumers: number;
+  /** 0..1 of the failures that came from Anonymous traffic. */
+  anonymous_share: number;
+  endpoint_count: number;
+  /** 0..1: the highest share of one minute's requests that failed. */
+  peak_failing_share: number;
+}
 
-/** `GET /projects/{slug}/incidents`: open ones first, then by latest event, newest first. */
-export interface Incidents {
-  range: IncidentsRange;
-  incidents: Incident[] | null;
+/** A Consumer that received at least one failed or degraded response. */
+export interface AffectedConsumer {
+  id: string;
+  name: string;
+  group: string;
+  requests: number;
+  failures: number;
+  first_at: string;
+  last_at: string;
+}
+
+/** Requests that carry no Consumer, counted as one bucket. */
+export interface AnonymousTraffic {
+  requests: number;
+  failures: number;
+  /** 0..1 of all the failures. */
+  share: number;
+}
+
+export interface AffectedEndpoint {
+  method: string;
+  path: string;
+  requests: number;
+  failures: number;
+  failing_share: number;
+  p95_ms: number;
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/impact`: who and what the Incident hurt. */
+export interface IncidentImpact {
+  consumers: AffectedConsumer[] | null;
+  anonymous: AnonymousTraffic;
+  endpoints: AffectedEndpoint[] | null;
+  peak_failing_share: number;
+}
+
+export type BreakdownDimensionKey = "endpoint" | "status" | "message" | "consumer" | "group" | "release" | "instance";
+
+export interface BreakdownValue {
+  value: string;
+  label: string;
+  failures: number;
+  /** The fraction, 0 to 1, of the Incident's failures that had the value. */
+  failure_share: number;
+  /** The fraction, 0 to 1, of Baseline traffic that had it. */
+  traffic_share: number;
+  /** failure_share over traffic_share; above 1 is over-represented. */
+  lift: number;
+  highlighted: boolean;
+  /** A response message value also names what marks it server-caused. */
+  app_id?: string;
+  fingerprint?: string;
+  status_code?: number;
+  server_caused?: "suggested" | "confirmed" | "rejected";
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/breakdowns`: what changed, ranked per dimension; not computed until the first 5-minute refresh. */
+export interface IncidentBreakdowns {
+  computed: boolean;
+  dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null;
+}
+
+/** A request an Incident keeps as Evidence, redacted with the policy current at capture. */
+export interface EvidenceRequest {
+  timestamp: string;
+  app_id: string;
+  method: string;
+  path: string;
+  raw_path: string;
+  status_code: number;
+  response_time_ms: number;
+  consumer_id: string;
+  release: string;
+  instance: string;
+  request_headers: string;
+  request_payload: string;
+  response_headers: string;
+  response_payload: string;
+  trace_id: string;
+  span_id: string;
+}
+
+/** A span of a sample's trace. */
+export interface EvidenceSpan {
+  span_id: string;
+  parent_span_id: string;
+  name: string;
+  kind: string;
+  service_name: string;
+  start: string;
+  duration_ms: number;
+  status: string;
+  status_code: number;
+  status_message: string;
+  attributes: Record<string, string> | null;
+  events: TraceSpanEvent[] | null;
+}
+
+export type EvidenceRole = "first" | "latest" | "worst";
+
+export interface EvidenceSample {
+  role: EvidenceRole;
+  request: EvidenceRequest;
+  trace: EvidenceSpan[] | null;
+}
+
+/** One minute of the metric curve; failures are the 4xx and 5xx responses. */
+export interface CurvePoint {
+  t: string;
+  requests: number;
+  failures: number;
+  p95_ms: number;
+}
+
+export interface CurveWindow {
+  around: "start" | "end" | "incident";
+  from: string;
+  to: string;
+  points: CurvePoint[] | null;
+}
+
+export interface AlertBand {
+  alert_id: string;
+  name: string;
+  start: string;
+  /** Null while the Alert fires. */
+  end: string | null;
+}
+
+export interface EvidenceIssue {
+  id: string;
+  app_id: string;
+  title: string;
+  fingerprint: string;
+  source: string;
+  status: string;
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/evidence`: one version of what explains an Incident, whole. */
+export interface IncidentEvidence {
+  captured: boolean;
+  version: number;
+  versions: number[] | null;
+  schema_version: number;
+  captured_at: string;
+  /** True once the Incident resolved: a frozen version never changes. */
+  frozen: boolean;
+  redaction_version: string;
+  window: { start: string; end: string };
+  breakdowns: { dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null };
+  samples: EvidenceSample[] | null;
+  curve: { resolution_s: number; windows: CurveWindow[] | null; alert_bands: AlertBand[] | null };
+  affected_consumers: { consumers: AffectedConsumer[] | null; count: number; anonymous: AnonymousTraffic };
+  issues: EvidenceIssue[] | null;
+  /** True when the bundle was cut to fit its size cap. */
+  truncated: boolean;
+}
+
+/** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
+export interface IncidentList {
+  incidents: IncidentSummary[] | null;
+  next_cursor: string;
+  /** True while APILens's own ingest is rejecting records or lagging for the project: Traffic drop and uptime Alerts are held back. */
+  ingest_degraded: boolean;
+}
+
+/** One source's breach inside an Incident. */
+export interface IncidentAlert {
+  id: string;
+  /** The rule or health check, or for an uptime monitor the app; null once a rule is deleted. */
+  source: { kind: "rule" | "health_check" | "uptime" | "detector"; id: string | null; detector?: string | null; name: string };
+  scope: { app_id: string | null; environment: string; endpoint?: string | null };
+  state: "triggered" | "resolved";
+  value: number;
+  /** What a Detector judged the value against; null for a rule. */
+  baseline?: number | null;
+  started_at: string;
+  ended_at: string | null;
+}
+
+export type TimelineKind =
+  | "opened"
+  | "alert_joined"
+  | "alert_resolved"
+  | "resolved"
+  | "acknowledged"
+  | "reopened"
+  | "assigned"
+  | "commented"
+  | "title_edited"
+  | "cause_changed"
+  | "severity_changed"
+  | "link_added"
+  | "link_removed"
+  | "notification_sent"
+  | "notification_failed"
+  | "not_notified"
+  | "mute_active";
+
+/** A URL pasted onto an Incident or an Issue (ticket 24). The remote and sync fields stay null until automatic sync exists. */
+export interface ExternalLink {
+  id: string;
+  provider: "github" | "generic";
+  /** `owner/repo#number` for a GitHub link; empty for a generic one. */
+  external_id: string;
+  url: string;
+  title: string;
+  remote_state: string | null;
+  remote_state_reason: string | null;
+  sync_state: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+}
+
+export interface TimelineEntry {
+  id: number;
+  at: string;
+  kind: TimelineKind;
+  actor: { kind: "user" | "system" | "detector" | "rule" | "health_check" | "uptime"; user_id: string | null; label: string };
+  payload: Record<string, unknown>;
+}
+
+/** An Issue that explains an Incident; `share` is the part of the failures it is behind, null for a Cause a person chose. */
+export interface IncidentIssue {
+  id: string;
+  app_id: string;
+  fingerprint: string;
+  title: string;
+  source: "exception" | "response";
+  status_code: number | null;
+  share: number | null;
+}
+
+/** The Issue behind at least half of an Incident's failures, or the one a person chose. */
+export interface IncidentCause extends IncidentIssue {
+  edited: boolean;
+}
+
+/** `GET /projects/{slug}/incidents/{ref}`: the Incident with its Alerts and Timeline, oldest first. */
+export interface IncidentDetail extends IncidentSummary {
+  /** The Issue that explains the Incident, or null when none does. */
+  cause: IncidentCause | null;
+  /** The Issues behind 10 to 50% of the failures, the largest share first. */
+  related_issues: IncidentIssue[] | null;
+  /** The one project member the Incident is assigned to. */
+  assignee: { user_id: string; name: string } | null;
+  /** How many times the Incident reopened. */
+  reopen_count: number;
+  /** The earlier Incident with the same cause that this one is a Recurrence of. */
+  recurrence_of: IncidentLink | null;
+  /** The later Incidents that are Recurrences of this one, oldest first. */
+  recurrences: IncidentLink[] | null;
+  alerts: IncidentAlert[] | null;
+  timeline: TimelineEntry[] | null;
+  links: ExternalLink[] | null;
+}
+
+/** Another Incident of the project, as a link. */
+export interface IncidentLink {
+  id: string;
+  ref: number;
+  reference: string;
 }
 
 /** Requests split by status class, as the consumers operations report them. */
@@ -2074,6 +2440,98 @@ export interface AnonymousCallers {
   callers: AnonymousCaller[] | null;
 }
 
+/** An Issue's occurrences in one environment (`GET /issues`). */
+export interface IssueEnvironment {
+  name: string;
+  /** Since the Issue was first seen. */
+  occurrences: number;
+  range_occurrences: number;
+  first_seen: string;
+  last_seen: string;
+}
+
+/** One Issue of `GET /issues`: exceptions grouped by Fingerprint, one per app across environments. */
+export interface IssueSummary {
+  id: string;
+  app_id: string;
+  app: string;
+  app_name: string;
+  source: "exception" | "response";
+  title: string;
+  culprit: string;
+  fingerprint: string;
+  fingerprint_version: number;
+  status: "unresolved" | "resolved" | "ignored";
+  first_seen: string;
+  last_seen: string;
+  /** In the range (and environment). */
+  occurrences: number;
+  affected_consumers: number;
+  /** Occurrences per bucket of the response's `buckets`. */
+  series: number[];
+  environments: IssueEnvironment[];
+  /** Resolved, then seen again; cleared by the next triage action. */
+  regressed: boolean;
+  regressed_at?: string;
+  resolved_at?: string;
+  /** A person's name or email, or "system" for the 14-day auto-resolve. */
+  resolved_by?: string;
+  ignored_at?: string;
+  ignored_by?: string;
+  /** A response Issue: the status code its responses carry. */
+  status_code?: number;
+  /** A 4xx response Issue: suggested by keywords until a person confirms or rejects it. */
+  server_caused?: "suggested" | "confirmed" | "rejected";
+  /** A response Issue: one redacted example of the raw response message. */
+  example?: string;
+}
+
+/** `GET /issues`. */
+export interface IssueList {
+  range: string;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: string[];
+  issues: IssueSummary[];
+}
+
+/** One occurrence of an Issue: its stack trace and the request that raised it. */
+export interface IssueSample {
+  timestamp: string;
+  environment: string;
+  message: string;
+  stack_trace: string;
+  trace_id: string;
+  release: string;
+  request: { method: string; path: string; status_code: number; consumer_id: string };
+  /** Id of that request for `GET /requests/{id}`; empty when the request is not kept. Absent from older servers. */
+  request_id?: string;
+}
+
+/** `GET /issues/{issue}`. */
+/** An Incident an Issue caused (role cause) or contributed to (role related). */
+export interface IssueIncident {
+  id: string;
+  ref: number;
+  reference: string;
+  title: string;
+  state: IncidentState;
+  severity: IncidentSeverity;
+  started_at: string;
+  role: "cause" | "related";
+}
+
+export interface IssueDetail extends IssueSummary {
+  incidents: IssueIncident[] | null;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: string[];
+  samples: IssueSample[];
+  links: ExternalLink[] | null;
+}
+
 /** One SDK-reported group of `GET /consumer-groups`. */
 export interface ConsumerGroupTraffic extends StatusSplit {
   group: string;
@@ -2217,6 +2675,8 @@ export interface AppTraffic {
   points: { ts: string; requests: number; client_errors: number; server_errors: number }[] | null;
   /** Absent when heartbeats could not be read. */
   reporting?: AppTrafficReporting;
+  /** The worst Severity of the app's open or acknowledged Incidents; null without one. */
+  open_incident_severity?: IncidentSeverity | null;
 }
 
 /** `GET /traffic/apps`: every active app of the project at once. */
@@ -2434,6 +2894,8 @@ export interface Environment {
   /** Hidden environments still ingest; pickers leave them out by default. */
   hidden: boolean;
   hidden_at: string | null;
+  /** Whether Incidents of a non-production environment notify; production ones always do. */
+  incident_notifications: boolean;
   /** `sdk` when ingest registered it, `dashboard` when someone added it. */
   source: "sdk" | "dashboard";
   first_seen_at: string | null;
@@ -2460,6 +2922,8 @@ export interface UpdateEnvironmentRequest {
   is_production?: boolean;
   color?: EnvironmentColor | "none";
   hidden?: boolean;
+  /** Needs `alerts.manage` (project admins), not just `project.update`. */
+  incident_notifications?: boolean;
   /** Past the end moves it last. */
   position?: number;
 }
@@ -3450,6 +3914,20 @@ export function createClient(config: ClientConfig) {
       request<AlertRule>("PUT", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, { ...o, body }),
     deleteAlertRule: (projectSlug: string, id: string, o: Authed) =>
       request<void>("DELETE", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, o),
+    listDetectors: (projectSlug: string, o: Authed) =>
+      request<DetectorList>("GET", `/projects/${seg(projectSlug)}/detectors`, o),
+    updateDetector: (projectSlug: string, key: string, body: { enabled?: boolean; sensitivity?: Sensitivity }, o: Authed) =>
+      request<DetectorSetting>("PUT", `/projects/${seg(projectSlug)}/detectors/${seg(key)}`, { ...o, body }),
+    updateDetectorApp: (projectSlug: string, key: string, appId: string, body: { enabled: boolean | null; sensitivity: Sensitivity | null }, o: Authed) =>
+      request<DetectorAppOverride>("PUT", `/projects/${seg(projectSlug)}/detectors/${seg(key)}/apps/${seg(appId)}`, { ...o, body }),
+    createDetectorExclusion: (projectSlug: string, key: string, body: { kind: DetectorExclusion["kind"]; app_id?: string; value?: string }, o: Authed) =>
+      request<DetectorExclusion>("POST", `/projects/${seg(projectSlug)}/detectors/${seg(key)}/exclusions`, { ...o, body }),
+    deleteDetectorExclusion: (projectSlug: string, id: string, o: Authed) =>
+      request<void>("DELETE", `/projects/${seg(projectSlug)}/detectors/exclusions/${seg(id)}`, o),
+    createMute: (projectSlug: string, body: CreateMuteBody, o: Authed) =>
+      request<Mute>("POST", `/projects/${seg(projectSlug)}/mutes`, { ...o, body }),
+    deleteMute: (projectSlug: string, id: string, o: Authed) =>
+      request<void>("DELETE", `/projects/${seg(projectSlug)}/mutes/${seg(id)}`, o),
     listChannels: (projectSlug: string, o: Authed) =>
       request<{ channels: NotificationChannel[] | null }>("GET", `/projects/${seg(projectSlug)}/alerts/channels`, o),
     createChannel: (projectSlug: string, body: { type: ChannelType; name: string; config: ChannelConfig }, o: Authed) =>
@@ -3462,8 +3940,43 @@ export function createClient(config: ClientConfig) {
       request<{ sent: boolean }>("POST", `/projects/${seg(projectSlug)}/alerts/channels/${seg(id)}/test`, o),
     listAlertEvents: (projectSlug: string, q: { rule_id?: string; state?: "triggered" | "resolved"; limit?: number; cursor?: string }, o: Authed) =>
       request<{ events: AlertEvent[] | null; next_cursor: string }>("GET", `/projects/${seg(projectSlug)}/alerts/events`, { ...o, query: q }),
-    incidents: (projectSlug: string, q: { range?: IncidentsRange; limit?: number }, o: Authed) =>
-      request<Incidents>("GET", `/projects/${seg(projectSlug)}/incidents`, { ...o, query: q }),
+    listIncidents: (
+      projectSlug: string,
+      q: { state?: IncidentState[]; environment?: string; app?: string; rule?: string; from?: string; to?: string; limit?: number; cursor?: string },
+      o: Authed,
+    ) => request<IncidentList>("GET", `/projects/${seg(projectSlug)}/incidents`, { ...o, query: q }),
+    incidentOpenCount: (projectSlug: string, o: Authed) =>
+      request<{ open: number }>("GET", `/projects/${seg(projectSlug)}/incidents/open-count`, o),
+    getIncident: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}`, o),
+    getIncidentImpact: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentImpact>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/impact`, o),
+    getIncidentBreakdowns: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentBreakdowns>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/breakdowns`, o),
+    getIncidentEvidence: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentEvidence>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/evidence`, o),
+    respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
+    assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/assignee`, { ...o, body: { user_id: userId } }),
+    commentOnIncident: (projectSlug: string, ref: number, body: string, o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/comments`, { ...o, body: { body } }),
+    editIncidentTitle: (projectSlug: string, ref: number, title: string, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/title`, { ...o, body: { title } }),
+    setIncidentCause: (projectSlug: string, ref: number, issueId: string, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/cause`, { ...o, body: { issue_id: issueId } }),
+    setIncidentSeverity: (projectSlug: string, ref: number, severity: IncidentSeverity, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/severity`, { ...o, body: { severity } }),
+    addIncidentLink: (projectSlug: string, ref: number, link: { url: string; title: string }, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/links`, { ...o, body: link }),
+    removeIncidentLink: (projectSlug: string, ref: number, linkId: string, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("DELETE", `/projects/${seg(projectSlug)}/incidents/${ref}/links/${seg(linkId)}`, o),
+    addIssueLink: (projectSlug: string, issueId: string, link: { url: string; title: string }, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("POST", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/links`, { ...o, body: link }),
+    removeIssueLink: (projectSlug: string, issueId: string, linkId: string, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("DELETE", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/links/${seg(linkId)}`, o),
+    incidentAssignees: (projectSlug: string, o: Authed) =>
+      request<{ members: { user_id: string; name: string }[] | null }>("GET", `/projects/${seg(projectSlug)}/incidents/assignees`, o),
     aiPresence: (projectSlug: string, o: Authed) => request<AiPresence>("GET", "/ai/presence", { ...o, query: { project: projectSlug } }),
     aiCalls: (
       projectSlug: string,
@@ -3532,6 +4045,17 @@ export function createClient(config: ClientConfig) {
     ) => request<ConsumerGroupsTraffic>("GET", "/consumer-groups", { ...o, query: { project: projectSlug, ...q } }),
     listAnonymousCallers: (projectSlug: string, q: { range?: QueryRange; env?: string; limit?: number; from?: string; to?: string }, o: Authed) =>
       request<AnonymousCallers>("GET", "/anonymous-callers", { ...o, query: { project: projectSlug, ...q } }),
+
+    listIssues: (projectSlug: string, q: { range?: IssueRange; env?: string; status?: string; source?: "exception" | "response"; app?: string; sort?: "last_seen" | "occurrences"; limit?: number }, o: Authed) =>
+      request<IssueList>("GET", "/issues", { ...o, query: { project: projectSlug, ...q } }),
+    getIssue: (projectSlug: string, issueId: string, q: { range?: IssueRange; env?: string }, o: Authed) =>
+      request<IssueDetail>("GET", `/issues/${seg(issueId)}`, { ...o, query: { project: projectSlug, ...q } }),
+
+    setIssueStatus: (projectSlug: string, issueId: string, status: IssueSummary["status"], o: Authed) =>
+      request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/status`, { ...o, body: { status } }),
+
+    setServerCaused: (projectSlug: string, body: { app_id: string; fingerprint: string; state: "confirmed" | "rejected" }, o: Authed) =>
+      request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/server-caused`, { ...o, body }),
 
     projectApps: (projectSlug: string, o: Authed) =>
       request<ProjectApps>("GET", "/project", { ...o, query: { project: projectSlug } }),

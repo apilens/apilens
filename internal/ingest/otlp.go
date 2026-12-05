@@ -380,6 +380,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// Server spans' requests fill Traffic, Endpoints and Performance (see
 	// otlp_requests.go); like exception logs they are not counted as records.
 	if len(reqRows) > 0 {
+		stampResponseFingerprints(reqRows)
 		if err := e.sink.SubmitRequests(r.Context(), reqRows); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return
@@ -388,6 +389,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// Exception logs make OTLP exceptions show in Errors like the SDKs' own.
 	// They derive from accepted spans and are not counted as records.
 	if len(excLogs) > 0 {
+		stampFingerprints(excLogs)
 		if err := e.sink.SubmitLogs(r.Context(), excLogs); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return
@@ -440,7 +442,7 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		TraceID:       traceID,
 		SpanID:        spanID,
 		ParentSpanID:  hexID(hex.EncodeToString(sp.GetParentSpanId()), spanIDHexLen),
-		Name:          short(sp.GetName()),
+		Name:          short(spanName(sp, attrs)),
 		Kind:          spanKind(sp.GetKind()),
 		ServiceName:   short(ri.service),
 		DurationMs:    durationMs,
@@ -453,6 +455,18 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		Events:        events,
 		Links:         links,
 	}, true, eventsCut || linksCut
+}
+
+// spanName names a server span by its route template ("GET /users/{id}") when
+// the span carries both a method and a route, whatever the instrumentation
+// called it (OpenTelemetry Java names spans by raw path or just "HTTP GET").
+func spanName(sp *tracepb.Span, attrs map[string]string) string {
+	route := attrs["http.route"]
+	method := strings.ToUpper(firstNonEmpty(attrs["http.request.method"], attrs["http.method"]))
+	if sp.GetKind() != tracepb.Span_SPAN_KIND_SERVER || route == "" || method == "" {
+		return sp.GetName()
+	}
+	return method + " " + route
 }
 
 // otlpSpanEvents converts OTLP span events into the JSON span schema so both
@@ -549,7 +563,7 @@ func exceptionLogs(sp *tracepb.Span, row pipeline.SpanRow) []pipeline.LogRow {
 			Message:        exceptionMessage(typ, msg),
 			LoggerName:     exceptionLogger,
 			EndpointMethod: truncate(strings.ToUpper(row.Attributes["http.request.method"]), 16),
-			EndpointPath:   short(firstNonEmpty(row.Attributes["http.route"], row.Attributes["url.path"])),
+			EndpointPath:   short(canonicalRoute(firstNonEmpty(row.Attributes["http.route"], row.Attributes["url.path"]))),
 			StatusCode:     row.StatusCode,
 			TraceID:        row.TraceID,
 			SpanID:         row.SpanID,
@@ -682,6 +696,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(rows) > 0 {
+		stampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {
@@ -736,7 +751,7 @@ func logRow(lr *logspb.LogRecord, ri resourceInfo, scope string, now time.Time) 
 		LoggerName:     short(scope),
 		Payload:        stack,
 		EndpointMethod: truncate(strings.ToUpper(attrs["http.request.method"]), 16),
-		EndpointPath:   short(firstNonEmpty(attrs["http.route"], attrs["url.path"])),
+		EndpointPath:   short(canonicalRoute(firstNonEmpty(attrs["http.route"], attrs["url.path"]))),
 		StatusCode:     statusCode,
 		TraceID:        hexID(hex.EncodeToString(lr.GetTraceId()), traceIDHexLen),
 		SpanID:         hexID(hex.EncodeToString(lr.GetSpanId()), spanIDHexLen),

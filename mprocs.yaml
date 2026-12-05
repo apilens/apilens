@@ -23,6 +23,15 @@ procs:
       APILENS_EMAIL__PORT: "1025"
       APILENS_EMAIL__TLS: none
       APILENS_EMAIL__FROM: APILens <no-reply@apilens.local>
+      # Incidents, Errors, channels and Detectors are behind section switches.
+      APILENS_SECTIONS__INCIDENTS: "true"
+      APILENS_SECTIONS__ERRORS: "true"
+      APILENS_SECTIONS__NOTIFICATION_CHANNELS: "true"
+      APILENS_SECTIONS__DETECTORS: "true"
+      # Development only: lets health checks and Slack, Teams and webhook
+      # channels reach receivers on localhost (channel URLs stay https-only).
+      APILENS_ALERTS__HEALTH_CHECKS_ALLOW_PRIVATE: "true"
+      APILENS_ALERTS__WEBHOOKS_ALLOW_PRIVATE: "true"
   web:
     shell: pnpm --filter ui dev
     env:

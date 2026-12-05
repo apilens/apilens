@@ -16,6 +16,7 @@ import (
 	"github.com/apilens/apilens/internal/identity"
 	identitydb "github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/server"
 )
 
@@ -54,13 +55,24 @@ type OnboardingState struct {
 	Completed bool    `json:"completed" doc:"Whether onboarding is finished."`
 }
 
+// Sections are the console sections this install has released
+// (sections.* in the configuration). The console shows "Coming soon" for a
+// section that is off.
+type Sections struct {
+	Incidents            bool `json:"incidents" doc:"Whether the Incidents pages and the open-incident badge are released."`
+	Errors               bool `json:"errors" doc:"Whether the Errors page (issues) is released."`
+	NotificationChannels bool `json:"notification_channels" doc:"Whether the Notification channels settings are released."`
+	Detectors            bool `json:"detectors" doc:"Whether the Detector settings are released and built-in detectors run."`
+}
+
 // UserContext is the response body of GET /api/v1/users/me/context.
 type UserContext struct {
 	User            identity.Me         `json:"user"`
 	Orgs            []ContextOrg        `json:"orgs" doc:"The organizations the user belongs to, ordered by name."`
 	LastProjectSlug *string             `json:"last_project_slug" doc:"The project the user last opened (preferences.last_project_slug, set with PATCH /api/v1/users/me); null when unset or no longer visible to the user."`
 	Onboarding      OnboardingState     `json:"onboarding"`
-	Capabilities    map[string][]string `json:"capabilities" doc:"Per project slug, the actions the user may perform there (project.read, project.update, project.delete, api_keys.create, api_keys.revoke, capture.manage, alerts.manage, access.manage, audit.read, ai.content.read, members.invite, members.remove, billing.manage). Every project in orgs has an entry, listing actions in this order. Computed from SpiceDB; the UI gates on these, the server still checks every request."`
+	Sections        Sections            `json:"sections" doc:"The console sections this install has released; the same for every user."`
+	Capabilities    map[string][]string `json:"capabilities" doc:"Per project slug, the actions the user may perform there (project.read, project.update, project.delete, api_keys.create, api_keys.revoke, capture.manage, alerts.manage, incidents.respond, access.manage, audit.read, ai.content.read, members.invite, members.remove, billing.manage). Every project in orgs has an entry, listing actions in this order. Computed from SpiceDB; the UI gates on these, the server still checks every request."`
 }
 
 // UserContextOutput is the response of GET /api/v1/users/me/context.
@@ -70,13 +82,21 @@ type UserContextOutput struct {
 
 // Context serves GET /api/v1/users/me/context.
 type Context struct {
-	svc    ContextService
-	logger *slog.Logger
+	svc      ContextService
+	logger   *slog.Logger
+	sections Sections
 }
 
 // NewContext returns the user context endpoint over svc.
 func NewContext(svc ContextService, logger *slog.Logger) *Context {
 	return &Context{svc: svc, logger: logger}
+}
+
+// WithSections reports the released console sections with every context
+// (all off when never called).
+func (c *Context) WithSections(s config.SectionsConfig) *Context {
+	c.sections = Sections(s)
+	return c
 }
 
 // Register mounts the operation. It declares the session scheme, so
@@ -113,7 +133,9 @@ func (c *Context) get(ctx context.Context, _ *struct{}) (*UserContextOutput, err
 		c.logger.ErrorContext(ctx, "get user context", "error", err)
 		return nil, identity.Err(identity.CodeInternal)
 	}
-	return &UserContextOutput{Body: toUserContext(uc, p.AMR)}, nil
+	out := toUserContext(uc, p.AMR)
+	out.Sections = c.sections
+	return &UserContextOutput{Body: out}, nil
 }
 
 func toUserContext(uc usercontext.Context, amr []string) UserContext {

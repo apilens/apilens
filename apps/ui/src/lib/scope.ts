@@ -1,9 +1,14 @@
 // The app shell's tenancy, read from `GET /users/me/context` (#286): which organization and
 // project a URL points at, and how the shell labels them. Pure; safe in Client Components.
-import type { ContextOrg, ContextProject, OrgRole, ProjectRole, User, UserContext } from "./identity";
+import type { ContextOrg, ContextProject, OrgRole, ProjectRole, Sections, User, UserContext } from "./identity";
 import { orgHref, projectHref } from "./routes";
 
-export type { ContextOrg, ContextProject, ProjectRole, UserContext };
+export type { ContextOrg, ContextProject, ProjectRole, Sections, UserContext };
+
+/** Whether this install has released `section`; a server that predates the switches releases none. */
+export function released(ctx: UserContext, section: keyof Sections): boolean {
+  return ctx.sections?.[section] === true;
+}
 
 /** The organization and project a `/project/<project>/...` URL points at, when the user can see it. */
 export function findProject(ctx: UserContext, slug: string): { org: ContextOrg; project: ContextProject } | undefined {

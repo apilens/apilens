@@ -4,36 +4,51 @@
   "headers": {
     "Content-Type": "application/json",
     "User-Agent": "APILens-Alerts/1",
-    "X-APILens-Delivery": "1243c357-6267-5f12-aac8-a0de1dccf1dc",
-    "X-APILens-Event": "alert.resolved",
-    "X-APILens-Signature": "v1=da878a55c4bcb3e7f6216620aebd5a4df5515fe7a2d3c7532f4c136bdefe46c5",
+    "X-APILens-Delivery": "f1fb5a90-aefb-5942-a5cd-318a848497ef",
+    "X-APILens-Event": "incident.resolved",
+    "X-APILens-Signature": "v1=75597b63cb433e5a86d9a5c7660744d8e56844c951328a8bd4baa2d079eab4f7",
     "X-APILens-Timestamp": "1793786760"
   },
   "body": {
-    "type": "alert.resolved",
-    "event": {
+    "type": "incident.resolved",
+    "incident": {
       "id": "0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41",
+      "reference": "INC-42",
+      "title": "Checkout <5xx> rate & more on storefront · production",
       "state": "resolved",
-      "value": 0.012,
+      "severity": "high",
+      "environment": "production",
+      "apps": [
+        {
+          "id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
+          "name": "storefront"
+        }
+      ],
       "started_at": "2026-11-04T09:30:00Z",
-      "ended_at": "2026-11-04T10:05:00Z"
+      "resolved_at": "2026-11-04T10:05:00Z",
+      "updated_at": "2026-11-04T10:05:00Z",
+      "impact": {
+        "affected_consumers": 38,
+        "anonymous_share": 0.25,
+        "endpoint_count": 4,
+        "peak_failing_share": 0.41
+      },
+      "url": "https://app.example.com/project/shop/incidents/42"
     },
-    "rule": {
-      "id": "5d1e0c44-2f6b-4a8e-b0a3-91c7e2d4f600",
-      "name": "Checkout <5xx> rate & more",
-      "metric": "error_rate",
-      "condition": "gt",
-      "threshold": 0.05,
-      "window_s": 300
-    },
-    "app": {
-      "id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
-      "name": "storefront"
-    },
-    "project": "shop",
-    "environment": "production",
-    "url": "https://app.example.com/shop/incidents?event=0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41",
-    "title": "Resolved: Checkout <5xx> rate & more",
-    "summary": "Error rate (4xx + 5xx) on storefront (production) is no longer > 5% over the last 5 minutes."
+    "alerts": [
+      {
+        "id": "3c6f0a8e-9d2b-4c71-a5e4-7b1d2f903a66",
+        "source": {
+          "kind": "rule",
+          "id": "5d1e0c44-2f6b-4a8e-b0a3-91c7e2d4f600",
+          "name": "Checkout <5xx> rate & more"
+        },
+        "state": "resolved",
+        "value": 0.125,
+        "started_at": "2026-11-04T09:30:00Z",
+        "ended_at": "2026-11-04T10:05:00Z"
+      }
+    ],
+    "project": "shop"
   }
 }

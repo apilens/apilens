@@ -46,7 +46,7 @@ func (q *Queries) EnsureUptimeMonitor(ctx context.Context, arg EnsureUptimeMonit
 }
 
 const getOpenUptimeEvent = `-- name: GetOpenUptimeEvent :one
-SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details FROM alert_events
+SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint FROM alert_events
 WHERE kind = 'uptime' AND monitor_app_id = $1::uuid AND monitor_environment = $2::text AND state = 'triggered'
 `
 
@@ -73,58 +73,15 @@ func (q *Queries) GetOpenUptimeEvent(ctx context.Context, arg GetOpenUptimeEvent
 		&i.MonitorEnvironment,
 		&i.HealthCheckID,
 		&i.Details,
-	)
-	return i, err
-}
-
-const getUptimeEventNotification = `-- name: GetUptimeEventNotification :one
-SELECT e.id, e.state, e.value, e.started_at, e.ended_at, e.notified_at,
-       m.environment, m.muted, a.project_id, a.id AS app_id, a.name AS app_name, p.slug AS project_slug,
-       ARRAY(SELECT c.id FROM notification_channels c WHERE c.project_id = a.project_id ORDER BY c.name)::uuid[] AS channel_ids
-FROM alert_events e
-JOIN uptime_monitors m ON m.app_id = e.monitor_app_id AND m.environment = e.monitor_environment
-JOIN apps a ON a.id = e.monitor_app_id
-JOIN projects p ON p.id = a.project_id
-WHERE e.id = $1 AND e.kind = 'uptime'
-`
-
-type GetUptimeEventNotificationRow struct {
-	ID          uuid.UUID
-	State       string
-	Value       float64
-	StartedAt   time.Time
-	EndedAt     *time.Time
-	NotifiedAt  *time.Time
-	Environment string
-	Muted       bool
-	ProjectID   uuid.UUID
-	AppID       uuid.UUID
-	AppName     string
-	ProjectSlug string
-	ChannelIds  []uuid.UUID
-}
-
-// What a notification about an uptime event says: the event, its app,
-// project and monitor (muted), and the channels it goes to, which are every
-// notification channel of the project. Returns pgx.ErrNoRows when the event
-// is not an uptime event or was deleted.
-func (q *Queries) GetUptimeEventNotification(ctx context.Context, id uuid.UUID) (GetUptimeEventNotificationRow, error) {
-	row := q.db.QueryRow(ctx, getUptimeEventNotification, id)
-	var i GetUptimeEventNotificationRow
-	err := row.Scan(
-		&i.ID,
-		&i.State,
-		&i.Value,
-		&i.StartedAt,
-		&i.EndedAt,
-		&i.NotifiedAt,
-		&i.Environment,
-		&i.Muted,
+		&i.IncidentID,
+		&i.SourceName,
 		&i.ProjectID,
 		&i.AppID,
-		&i.AppName,
-		&i.ProjectSlug,
-		&i.ChannelIds,
+		&i.Environment,
+		&i.Endpoint,
+		&i.Detector,
+		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }
@@ -208,7 +165,7 @@ func (q *Queries) ListUptimeTargets(ctx context.Context, since time.Time) ([]Lis
 const openUptimeEvent = `-- name: OpenUptimeEvent :one
 INSERT INTO alert_events (id, kind, monitor_app_id, monitor_environment, value, started_at)
 VALUES ($1, 'uptime', $2::uuid, $3::text, $4, $5)
-RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details
+RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint
 `
 
 type OpenUptimeEventParams struct {
@@ -244,6 +201,15 @@ func (q *Queries) OpenUptimeEvent(ctx context.Context, arg OpenUptimeEventParams
 		&i.MonitorEnvironment,
 		&i.HealthCheckID,
 		&i.Details,
+		&i.IncidentID,
+		&i.SourceName,
+		&i.ProjectID,
+		&i.AppID,
+		&i.Environment,
+		&i.Endpoint,
+		&i.Detector,
+		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }

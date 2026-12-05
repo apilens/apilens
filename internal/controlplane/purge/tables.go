@@ -15,6 +15,8 @@ var ClickHouseTables = []string{
 	"api_deploys",     // deploy markers
 	"api_requests_1m", // per-minute rollups
 	"api_requests_1h", // per-hour rollups
+	"api_errors_1m",   // per-minute exception rollups by Fingerprint
+	"api_errors_1h",   // per-hour exception rollups by Fingerprint
 	"api_consumers",   // consumers seen
 	// runtime resources (M7)
 	"app_instance_resources",    // per-heartbeat CPU, memory and runtime
