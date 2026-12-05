@@ -10629,6 +10629,11 @@
             "$ref": "#/components/schemas/ImpactSummary",
             "description": "The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."
           },
+          "last_alert_at": {
+            "description": "When an Alert last joined the Incident or changed in it.",
+            "format": "date-time",
+            "type": "string"
+          },
           "links": {
             "description": "URLs people linked to the Incident, oldest first.",
             "items": {
@@ -10728,10 +10733,8 @@
         "required": [
           "cause",
           "related_issues",
-          "reopen_count",
           "recurrence_of",
           "recurrences",
-          "assignee",
           "alerts",
           "timeline",
           "links",
@@ -10746,7 +10749,10 @@
           "started_at",
           "resolved_at",
           "muted",
-          "impact"
+          "impact",
+          "last_alert_at",
+          "reopen_count",
+          "assignee"
         ],
         "type": "object"
       },
@@ -10845,6 +10851,10 @@
               "null"
             ]
           },
+          "assignee": {
+            "$ref": "#/components/schemas/IncidentAssignee",
+            "description": "The one project member the Incident is assigned to."
+          },
           "environment": {
             "type": "string"
           },
@@ -10855,6 +10865,11 @@
           "impact": {
             "$ref": "#/components/schemas/ImpactSummary",
             "description": "The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."
+          },
+          "last_alert_at": {
+            "description": "When an Alert last joined the Incident or changed in it.",
+            "format": "date-time",
+            "type": "string"
           },
           "muted": {
             "description": "Opened while a Mute covered its Alert: recorded, but nothing was sent about it.",
@@ -10870,6 +10885,11 @@
               "INC-42"
             ],
             "type": "string"
+          },
+          "reopen_count": {
+            "description": "How many times the Incident reopened.",
+            "format": "int32",
+            "type": "integer"
           },
           "resolved_at": {
             "format": "date-time",
@@ -10915,7 +10935,10 @@
           "started_at",
           "resolved_at",
           "muted",
-          "impact"
+          "impact",
+          "last_alert_at",
+          "reopen_count",
+          "assignee"
         ],
         "type": "object"
       },
@@ -12170,6 +12193,10 @@
             "$ref": "#/components/schemas/IssueRequest",
             "description": "The request that raised it."
           },
+          "request_id": {
+            "description": "Id of that request for GET /api/v1/requests/{id}; empty when the request is not kept.",
+            "type": "string"
+          },
           "stack_trace": {
             "description": "The stack trace.",
             "type": "string"
@@ -12191,7 +12218,8 @@
           "stack_trace",
           "trace_id",
           "release",
-          "request"
+          "request",
+          "request_id"
         ],
         "type": "object"
       },

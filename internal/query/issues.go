@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 
@@ -137,6 +138,7 @@ type IssueSample struct {
 	TraceID     string       `json:"trace_id" doc:"Trace of the request that raised it; empty when unknown."`
 	Release     string       `json:"release" doc:"Release of the app."`
 	Request     IssueRequest `json:"request" doc:"The request that raised it."`
+	RequestID   string       `json:"request_id" doc:"Id of that request for GET /api/v1/requests/{id}; empty when the request is not kept."`
 }
 
 type issueDetailOutput struct {
@@ -677,5 +679,64 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 		}
 		out = append(out, e)
 	}
-	return out, cur.Err()
+	if err := cur.Err(); err != nil {
+		return nil, internalError("issue samples", err)
+	}
+	return out, s.sampleRequestIDs(ctx, project, w, r, out)
+}
+
+// sampleRequestIDs fills the request id of each sample from the app's request in the sample's
+// trace, so the page can open the request with its headers, bodies, spans and logs. A sample whose
+// request is not kept (expired, sampled out, or no trace) keeps an empty id.
+func (s *Service) sampleRequestIDs(ctx context.Context, project uuid.UUID, w issueWindow, r issueRow, samples []IssueSample) error {
+	traces := []string{}
+	for _, e := range samples {
+		if e.TraceID != "" && !slices.Contains(traces, e.TraceID) {
+			traces = append(traces, e.TraceID)
+		}
+	}
+	if len(traces) == 0 {
+		return nil
+	}
+	qctx, cancel := queryCtx(ctx)
+	defer cancel()
+	// A request starts before the exception it raises is logged: look a minute either side of the window.
+	cur, err := s.ch.Query(qctx, `SELECT trace_id, timestamp, span_id, method, path FROM api_requests
+		WHERE project_id = ? AND app_id = ? AND trace_id IN ? AND timestamp >= ? AND timestamp < ?`,
+		project, r.key.app, traces, w.from.Add(-time.Minute), w.to.Add(time.Minute))
+	if err != nil {
+		return internalError("issue sample requests", err)
+	}
+	defer func() { _ = cur.Close() }()
+	type req struct {
+		id           string
+		method, path string
+	}
+	byTrace := map[string][]req{}
+	for cur.Next() {
+		var (
+			trace, span, method, path string
+			at                        time.Time
+		)
+		if err := cur.Scan(&trace, &at, &span, &method, &path); err != nil {
+			return internalError("issue sample requests", err)
+		}
+		byTrace[trace] = append(byTrace[trace], req{id: requestID{ms: at.UnixMilli(), traceID: trace, spanID: span}.encode(), method: method, path: path})
+	}
+	if err := cur.Err(); err != nil {
+		return internalError("issue sample requests", err)
+	}
+	for i, e := range samples {
+		reqs := byTrace[e.TraceID]
+		for _, q := range reqs {
+			if q.method == e.Request.Method && q.path == e.Request.Path {
+				samples[i].RequestID = q.id
+				break
+			}
+		}
+		if samples[i].RequestID == "" && len(reqs) > 0 {
+			samples[i].RequestID = reqs[0].id
+		}
+	}
+	return nil
 }

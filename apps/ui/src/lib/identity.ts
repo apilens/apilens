@@ -1807,6 +1807,12 @@ export interface IncidentSummary {
   muted?: boolean;
   /** The cached Impact summary; null until first computed. */
   impact?: ImpactSummary | null;
+  /** When an Alert last joined the Incident or changed in it. */
+  last_alert_at?: string;
+  /** How many times the Incident reopened. */
+  reopen_count?: number;
+  /** The one project member the Incident is assigned to. */
+  assignee?: { user_id: string; name: string } | null;
 }
 
 /** What an Incident caches of its Impact: refreshed every 5 minutes while open, final once resolved. */
@@ -2499,6 +2505,8 @@ export interface IssueSample {
   trace_id: string;
   release: string;
   request: { method: string; path: string; status_code: number; consumer_id: string };
+  /** Id of that request for `GET /requests/{id}`; empty when the request is not kept. Absent from older servers. */
+  request_id?: string;
 }
 
 /** `GET /issues/{issue}`. */

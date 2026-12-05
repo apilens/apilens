@@ -48,18 +48,21 @@ type IncidentApp struct {
 
 // IncidentSummary is an Incident in the list.
 type IncidentSummary struct {
-	ID          string         `json:"id" format:"uuid"`
-	Ref         int32          `json:"ref" doc:"The number in the project: 42 for INC-42."`
-	Reference   string         `json:"reference" example:"INC-42"`
-	Title       string         `json:"title"`
-	State       string         `json:"state" enum:"open,acknowledged,resolved"`
-	Severity    string         `json:"severity" enum:"critical,high,medium,low"`
-	Environment string         `json:"environment"`
-	Apps        []IncidentApp  `json:"apps"`
-	StartedAt   time.Time      `json:"started_at"`
-	ResolvedAt  *time.Time     `json:"resolved_at" required:"true" nullable:"true"`
-	Muted       bool           `json:"muted" doc:"Opened while a Mute covered its Alert: recorded, but nothing was sent about it."`
-	Impact      *ImpactSummary `json:"impact" required:"true" doc:"The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."`
+	ID          string            `json:"id" format:"uuid"`
+	Ref         int32             `json:"ref" doc:"The number in the project: 42 for INC-42."`
+	Reference   string            `json:"reference" example:"INC-42"`
+	Title       string            `json:"title"`
+	State       string            `json:"state" enum:"open,acknowledged,resolved"`
+	Severity    string            `json:"severity" enum:"critical,high,medium,low"`
+	Environment string            `json:"environment"`
+	Apps        []IncidentApp     `json:"apps"`
+	StartedAt   time.Time         `json:"started_at"`
+	ResolvedAt  *time.Time        `json:"resolved_at" required:"true" nullable:"true"`
+	Muted       bool              `json:"muted" doc:"Opened while a Mute covered its Alert: recorded, but nothing was sent about it."`
+	Impact      *ImpactSummary    `json:"impact" required:"true" doc:"The cached Impact summary: refreshed every 5 minutes while the Incident is open and final once it resolves. Null until first computed."`
+	LastAlertAt time.Time         `json:"last_alert_at" doc:"When an Alert last joined the Incident or changed in it."`
+	ReopenCount int32             `json:"reopen_count" doc:"How many times the Incident reopened."`
+	Assignee    *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
 }
 
 // ImpactSummary is what an Incident caches of its Impact.
@@ -146,15 +149,13 @@ type IncidentCause struct {
 // IncidentDetail is one Incident with its Alerts and Timeline.
 type IncidentDetail struct {
 	IncidentSummary
-	Cause         *IncidentCause    `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
-	RelatedIssues []IncidentIssue   `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
-	ReopenCount   int32             `json:"reopen_count" doc:"How many times the Incident reopened."`
-	RecurrenceOf  *IncidentLink     `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
-	Recurrences   []IncidentLink    `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
-	Assignee      *IncidentAssignee `json:"assignee" required:"true" doc:"The one project member the Incident is assigned to."`
-	Alerts        []IncidentAlert   `json:"alerts" doc:"Oldest first."`
-	Timeline      []TimelineEntry   `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
-	Links         []ExternalLink    `json:"links" doc:"URLs people linked to the Incident, oldest first."`
+	Cause         *IncidentCause  `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
+	RelatedIssues []IncidentIssue `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
+	RecurrenceOf  *IncidentLink   `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
+	Recurrences   []IncidentLink  `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
+	Alerts        []IncidentAlert `json:"alerts" doc:"Oldest first."`
+	Timeline      []TimelineEntry `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
+	Links         []ExternalLink  `json:"links" doc:"URLs people linked to the Incident, oldest first."`
 }
 
 type listIncidentsInput struct {
@@ -343,9 +344,13 @@ func (s *Service) listIncidents(ctx context.Context, in *listIncidentsInput) (*i
 	if err != nil {
 		return nil, err
 	}
+	assignees, err := assigneeNames(ctx, q, rows)
+	if err != nil {
+		return nil, err
+	}
 	out.Body.Incidents = make([]IncidentSummary, 0, len(rows))
 	for _, r := range rows {
-		out.Body.Incidents = append(out.Body.Incidents, incidentSummary(r, names))
+		out.Body.Incidents = append(out.Body.Incidents, incidentSummary(r, names, assignees))
 	}
 	return out, nil
 }
@@ -370,7 +375,7 @@ func appNames(ctx context.Context, q *db.Queries, project uuid.UUID, rows []db.I
 	return names, nil
 }
 
-func incidentSummary(r db.Incident, names map[uuid.UUID]string) IncidentSummary {
+func incidentSummary(r db.Incident, names map[uuid.UUID]string, assignees map[uuid.UUID]string) IncidentSummary {
 	var impact *ImpactSummary
 	if r.AffectedConsumers != nil && r.AnonymousShare != nil && r.EndpointCount != nil && r.PeakFailingShare != nil {
 		impact = &ImpactSummary{
@@ -387,7 +392,34 @@ func incidentSummary(r db.Incident, names map[uuid.UUID]string) IncidentSummary 
 	return IncidentSummary{
 		ID: r.ID.String(), Ref: r.Ref, Reference: incidents.Reference(r.Ref), Title: r.Title, State: r.State,
 		Severity: r.Severity, Environment: r.Environment, Apps: apps, StartedAt: r.StartedAt.UTC(), ResolvedAt: utcPtr(r.ResolvedAt), Muted: r.Muted, Impact: impact,
+		LastAlertAt: r.LastAlertAt.UTC(), ReopenCount: r.ReopenCount, Assignee: assigneeOf(r.AssigneeID, assignees),
 	}
+}
+
+func assigneeOf(id *uuid.UUID, names map[uuid.UUID]string) *IncidentAssignee {
+	if id == nil {
+		return nil
+	}
+	return &IncidentAssignee{UserID: id.String(), Name: names[*id]}
+}
+
+// assigneeNames reads the display names of the members the Incidents are assigned to.
+func assigneeNames(ctx context.Context, q *db.Queries, rows []db.Incident) (map[uuid.UUID]string, error) {
+	names := map[uuid.UUID]string{}
+	for _, r := range rows {
+		if r.AssigneeID == nil {
+			continue
+		}
+		if _, ok := names[*r.AssigneeID]; ok {
+			continue
+		}
+		display, err := q.GetNotifyActor(ctx, *r.AssigneeID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, internalError("get assignee", err)
+		}
+		names[*r.AssigneeID] = display
+	}
+	return names, nil
 }
 
 func (s *Service) countOpenIncidents(ctx context.Context, _ *projectPathInput) (*openCountOutput, error) {
@@ -571,8 +603,11 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 	}
 
 	out := &incidentOutput{}
-	out.Body.IncidentSummary = incidentSummary(inc, names)
-	out.Body.ReopenCount = inc.ReopenCount
+	assignees, err := assigneeNames(ctx, q, []db.Incident{inc})
+	if err != nil {
+		return nil, err
+	}
+	out.Body.IncidentSummary = incidentSummary(inc, names, assignees)
 	if inc.RecurrenceOf != nil {
 		origin, err := q.GetIncidentLink(ctx, *inc.RecurrenceOf)
 		if err != nil {
@@ -591,13 +626,6 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 	out.Body.Links = links
 	if out.Body.Cause, out.Body.RelatedIssues, err = incidentCauses(ctx, q, inc); err != nil {
 		return nil, err
-	}
-	if inc.AssigneeID != nil {
-		display, err := q.GetNotifyActor(ctx, *inc.AssigneeID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return nil, internalError("get assignee", err)
-		}
-		out.Body.Assignee = &IncidentAssignee{UserID: inc.AssigneeID.String(), Name: display}
 	}
 	out.Body.Alerts = make([]IncidentAlert, 0, len(alertRows))
 	for _, a := range alertRows {
