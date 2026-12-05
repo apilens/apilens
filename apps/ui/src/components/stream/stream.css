@@ -1,0 +1,73 @@
+/* The issue stream: the list pages of Incidents and Errors. A title band with view tabs on its
+   bottom edge, a filter row, then rows that read left to right: what it is, then when, how
+   much and who has it. Edge to edge like the detail pages; each band carries the gutter. */
+.page.st { padding: 0; gap: 0; display: flex; flex-direction: column; min-height: 100%; }
+.st-head { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--page-gutter) var(--page-gutter) 0; border-bottom: 1px solid var(--border); background: var(--surface-1); }
+.st-head__row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.st-head h1 { margin: 0; font: 600 20px/28px var(--font-sans); letter-spacing: -0.01em; color: var(--ink); }
+.st-head p { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.st-tabs { display: flex; gap: var(--space-4); overflow-x: auto; margin-bottom: -1px; }
+.st-tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 8px 0 10px; border-bottom: 2px solid transparent; font: 500 13px/20px var(--font-sans); color: var(--ink-muted); text-decoration: none; white-space: nowrap; }
+.st-tabs a:hover { color: var(--ink); }
+.st-tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+.st-tabs a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-tabs__count { padding: 0 6px; border-radius: 9px; background: var(--surface-2); font: 500 11px/18px var(--font-mono); color: var(--ink-muted); }
+
+.st-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--page-gutter); border-bottom: 1px solid var(--border); }
+.st-bar__spacer { flex: 1; }
+.st-seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-control, 6px); overflow: hidden; background: var(--surface-1); }
+.st-seg a { padding: 4px 10px; border-left: 1px solid var(--border); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); text-decoration: none; white-space: nowrap; }
+.st-seg a:first-child { border-left: 0; }
+.st-seg a[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.st-seg a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.st-label { font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
+
+.st-body { padding: var(--space-4) var(--page-gutter) var(--space-12); display: flex; flex-direction: column; gap: var(--space-3); }
+.st-notice { padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.st-wrap { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow-x: auto; }
+.st-table { width: 100%; min-width: 860px; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.st-table thead th { position: sticky; top: 0; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); font: 600 11px/16px var(--font-sans); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); text-align: left; white-space: nowrap; }
+.st-table td, .st-table tbody th { padding: 10px 12px; border-top: 1px solid var(--border); vertical-align: middle; text-align: left; font-weight: 400; }
+.st-table tbody tr:first-child td, .st-table tbody tr:first-child th { border-top: 0; }
+.st-table tbody tr:hover { background: var(--surface-2); }
+.st-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-when { white-space: nowrap; color: var(--ink-muted); }
+
+/* The first cell: a severity stripe, the title, then a muted line of ids and scope. */
+.st-item { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 12px; }
+.st-item::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 3px; border-radius: 2px; background: var(--border); }
+.st-item--critical::before { background: var(--error); }
+.st-item--high::before { background: var(--warn); }
+.st-item--medium::before { background: var(--accent); }
+.st-item__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-2); min-width: 0; }
+.st-item__title a { font: 600 14px/20px var(--font-sans); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.st-item__title a:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.st-item__title em { font-style: normal; font-weight: 400; color: var(--ink-muted); overflow-wrap: anywhere; }
+.st-item__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); min-width: 0; }
+.st-item__meta > :not(.st-chip):not(:first-child)::before { content: "·"; margin-right: var(--space-2); color: var(--ink-muted); }
+.st-id { font: 500 12px/18px var(--font-mono); color: var(--ink-muted); }
+.st-loc { font-family: var(--font-mono); font-size: 11.5px; overflow-wrap: anywhere; }
+
+.st-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font: 500 11.5px/16px var(--font-sans); background: var(--surface-2); color: var(--ink-muted); white-space: nowrap; }
+.st-chip--error { background: var(--error-soft); color: var(--error); }
+.st-chip--warn { background: var(--warn-soft); color: var(--warn); }
+.st-chip--accent { background: var(--accent-soft); color: var(--accent-ink); }
+.st-chip--ok { background: var(--ok-soft); color: var(--ok); }
+
+.st-who { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--ink-muted); }
+.st-avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); font: 600 10px/1 var(--font-sans); text-transform: uppercase; }
+.st-avatar--none { background: transparent; border: 1px dashed var(--border-strong, var(--border)); }
+.st-spark { display: block; width: 96px; height: 24px; }
+.st-spark path { fill: var(--accent-soft); stroke: none; }
+.st-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.st-empty { padding: var(--space-8) var(--space-4); text-align: center; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
+@media (max-width: 860px) {
+  .st-head, .st-bar, .st-body { padding-left: var(--space-4); padding-right: var(--space-4); }
+}
+.st-choice { display: inline-flex; align-items: center; gap: 6px; }
+.st-sr-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.is-stream__actions { white-space: nowrap; text-align: right !important; }
+.is-stream__actions .is-actions { display: inline-flex; flex-direction: row; flex-wrap: nowrap; gap: 4px; }
+.is-stream__actions .ah-btn { opacity: .7; }
+.st-table tbody tr:hover .is-stream__actions .ah-btn, .is-stream__actions .ah-btn:focus-visible { opacity: 1; }
+.is-example { font-family: var(--font-mono); font-size: 11.5px; }

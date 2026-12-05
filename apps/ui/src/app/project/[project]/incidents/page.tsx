@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { ComingSoonPage } from "@/components/coming-soon/coming-soon";
-import { IncidentsView } from "@/components/incidents/incidents";
+import { IncidentsView, incidentView } from "@/components/incidents/incident-list";
 import { IncidentsMenu } from "@/components/shell/section-menu";
 import { getContext } from "@/lib/auth/server";
 import { incidentsHref } from "@/lib/alerts";
@@ -20,19 +20,22 @@ const PAGE_SIZE = 100;
 // until then the section shows a Coming soon note. Incidents are recorded either way.
 export default async function IncidentsPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { project } = await params;
-  const { app } = await searchParams;
+  const { app, view: rawView, env: rawEnv } = await searchParams;
   const onlyApp = typeof app === "string" && app ? app : undefined;
+  const view = incidentView(rawView);
+  const env = typeof rawEnv === "string" ? rawEnv : "";
   const next = incidentsHref(project);
   const context = await getContext(next);
-  if (!findProject(context, project)) notFound();
+  const found = findProject(context, project);
+  if (!found) notFound();
   if (!released(context, "incidents")) {
     return <ComingSoonPage project={project} view="incidents" title="Incidents" blurb="Alert rules on your error rate, latency and traffic, and the incidents they open, with who was affected and when it recovered." />;
   }
-  const list = await read(next, (o) => identity().listIncidents(project, onlyApp ? { app: onlyApp, state: ["open", "acknowledged"], limit: PAGE_SIZE } : { limit: PAGE_SIZE }, o));
+  const list = await read(next, (o) => identity().listIncidents(project, { ...(onlyApp ? { app: onlyApp } : {}), ...(env ? { environment: env } : {}), limit: PAGE_SIZE }, o));
   if (list === 404) notFound();
   return (
     <AppShell context={context} project={project} view="incidents" menu={<IncidentsMenu project={project} />}>
-      <IncidentsView project={project} incidents={list === null ? null : (list.incidents ?? [])} ingestDegraded={list?.ingest_degraded ?? false} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
+      <IncidentsView project={project} incidents={list === null ? null : (list.incidents ?? [])} view={view} env={env} environments={found.project.environments ?? []} ingestDegraded={list?.ingest_degraded ?? false} now={Date.now()} tz={resolveTimeZone(context.user.preferences)} />
     </AppShell>
   );
 }

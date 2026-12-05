@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { ComingSoonPage } from "@/components/coming-soon/coming-soon";
-import { IssuesView } from "@/components/issues/issues";
+import { IssuesView } from "@/components/issues/issue-stream";
 import { getContext } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
 import { issuesHref, parseIssuesQuery } from "@/lib/issues";

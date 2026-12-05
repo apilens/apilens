@@ -10,7 +10,7 @@ import { useCan } from "@/lib/permissions";
 type Actionable = Pick<IssueSummary, "id" | "title" | "status" | "source" | "status_code" | "server_caused" | "app_id" | "fingerprint">;
 
 /**
- * Resolve, Ignore, Unresolve and Unignore for people with `incidents.respond`; nothing for everyone
+ * Resolve, Archive, Unresolve and Unarchive for people with `incidents.respond`; nothing for everyone
  * else. A 4xx response Issue also offers Confirm and Reject server-caused.
  */
 export function IssueActions({ project, issue }: { project: string; issue: Actionable }) {

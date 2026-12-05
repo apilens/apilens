@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatSpan, incidentHref, incidentsHref } from "@/lib/alerts";
+import { formatSpan, incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
@@ -7,8 +7,6 @@ import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidenc
 import { DIMENSION_LABEL, STATE_LABEL, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration } from "@/lib/incidents";
 import { formatLatency } from "@/lib/traffic";
 import { formatExact } from "@/lib/passkey-settings";
-import { PageHeader } from "../page-header";
-import { EmptyState, ErrorState } from "../states";
 import "../traffic/traffic.css";
 import { ExternalLinks } from "../external-links";
 import { BreakdownsSection } from "./breakdowns";
@@ -27,71 +25,7 @@ const sourceHref = (project: string, a: IncidentAlert) => alertSourceHref(projec
 const appNames = (i: IncidentSummary) => (i.apps ?? []).map((a) => a.name).join(", ");
 const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/**
- * `/project/<project>/incidents`: the project's Incidents, unresolved first and then newest, each
- * with its state, Severity, scope, when it started and how long it lasted or has lasted so far.
- * `incidents` is null when the API could not answer. `ingestDegraded` shows the "APILens ingest
- * degraded" notice: APILens itself is rejecting records, so Traffic drop and uptime Alerts are held
- * back. `now` is the load time, so relative times render the same on the server and in the browser.
- */
-export function IncidentsView({ project, incidents, ingestDegraded = false, now, tz }: { project: string; incidents: IncidentSummary[] | null; ingestDegraded?: boolean; now: number; tz: string }) {
-  return (
-    <div className="page inc">
-      <PageHeader title="Incidents" lead="What went wrong, and for how long: each Incident groups the alerts that tripped together." />
-      {ingestDegraded && (
-        <div className="inc-notice" role="status">
-          <strong>APILens ingest degraded.</strong> APILens is rejecting or delaying records for this project, so traffic drop and uptime alerts are held back until it recovers.
-        </div>
-      )}
-      {incidents === null ? (
-        <ErrorState text="We couldn’t load incidents just now." href={incidentsHref(project)} />
-      ) : incidents.length === 0 ? (
-        <EmptyState>No incidents yet. One opens when an alert rule breaches its threshold.</EmptyState>
-      ) : (
-        <div className="tr-tablewrap">
-          <table className="tr-table" aria-label="Incidents">
-            <thead>
-              <tr>
-                <th scope="col">Incident</th>
-                <th scope="col">State</th>
-                <th scope="col">Severity</th>
-                <th scope="col">Scope</th>
-                <th scope="col">Started</th>
-                <th scope="col" className="tr-num">
-                  Duration
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {incidents.map((i) => (
-                <tr key={i.id} className="tr-row">
-                  <td data-label="Incident">
-                    <span className="inc-title">
-                      <span className="inc-ref">{i.reference}</span>
-                      <Link href={incidentHref(project, i.ref)}>{i.title}</Link>
-                      {i.muted ? <span className="inc-muted">Muted</span> : null}
-                    </span>
-                  </td>
-                  <td data-label="State">
-                    <StateTag state={i.state} />
-                  </td>
-                  <td data-label="Severity">{capitalised(i.severity)}</td>
-                  <td data-label="Scope">{[appNames(i), i.environment].filter(Boolean).join(" · ")}</td>
-                  <td data-label="Started" title={formatExact(i.started_at, tz)}>
-                    {formatAgo(i.started_at, now)}
-                  </td>
-                  <td className="tr-num" data-label="Duration">
-                    {formatSpan(incidentDuration(i, now))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
+export { IncidentsView } from "./incident-list";
 
 const pct = (share: number) => formatPercent(share, { digits: 0 });
 
