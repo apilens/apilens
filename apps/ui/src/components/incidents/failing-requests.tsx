@@ -157,7 +157,7 @@ export function useLiveDetail(project: string, id: string | null): Live {
 /** Frames of a block shown before "Show all frames": the app's own frames, else the last few. */
 const SHOWN_FRAMES = 6;
 
-function ExceptionBlockView({ block, outerFirst }: { block: ExceptionBlock; outerFirst: boolean }) {
+export function ExceptionBlockView({ block, outerFirst }: { block: ExceptionBlock; outerFirst: boolean }) {
   const [all, setAll] = useState(false);
   const inApp = block.frames.filter((f) => f.inApp && !f.note);
   // Innermost frame first, the way the error reads from where it was raised; Python prints the outermost first.
@@ -212,6 +212,19 @@ export function Exceptions({ logs }: { logs: TraceLog[] }) {
         );
       })}
     </>
+  );
+}
+
+/** One stack trace as stored (Python, Node or Java text): its blocks with their frames, or the text as is when it does not parse. */
+export function StackTraceView({ text }: { text: string }) {
+  const parsed = parseException(text);
+  if (parsed.blocks.length === 0) return <pre className="inc-code inc-code--stack">{text}</pre>;
+  return (
+    <div className="inc-exc-group">
+      {parsed.blocks.map((b, j) => (
+        <ExceptionBlockView key={j} block={b} outerFirst={parsed.format === "python"} />
+      ))}
+    </div>
   );
 }
 

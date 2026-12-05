@@ -18,17 +18,17 @@ export const ISSUE_SOURCE_LABEL: Record<IssueSource, string> = { exception: "Exc
 
 export type ServerCaused = "suggested" | "confirmed" | "rejected";
 
-export const ISSUE_STATUS_LABEL: Record<IssueStatus, string> = { unresolved: "Unresolved", resolved: "Resolved", ignored: "Ignored" };
+export const ISSUE_STATUS_LABEL: Record<IssueStatus, string> = { unresolved: "Unresolved", resolved: "Resolved", ignored: "Archived" };
 
 /** The triage actions an Issue in `status` offers: the button text and the status it moves to. */
 export function issueActions(status: IssueStatus): { label: string; to: IssueStatus }[] {
   switch (status) {
     case "unresolved":
-      return [{ label: "Resolve", to: "resolved" }, { label: "Ignore", to: "ignored" }];
+      return [{ label: "Resolve", to: "resolved" }, { label: "Archive", to: "ignored" }];
     case "resolved":
-      return [{ label: "Unresolve", to: "unresolved" }, { label: "Ignore", to: "ignored" }];
+      return [{ label: "Unresolve", to: "unresolved" }, { label: "Archive", to: "ignored" }];
     case "ignored":
-      return [{ label: "Unignore", to: "unresolved" }];
+      return [{ label: "Unarchive", to: "unresolved" }];
   }
 }
 

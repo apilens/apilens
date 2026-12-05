@@ -43,9 +43,9 @@ describe("environmentsText", () => {
 
 describe("issueActions", () => {
   it("offers what each status can move to", () => {
-    expect(issueActions("unresolved")).toEqual([{ label: "Resolve", to: "resolved" }, { label: "Ignore", to: "ignored" }]);
-    expect(issueActions("resolved")).toEqual([{ label: "Unresolve", to: "unresolved" }, { label: "Ignore", to: "ignored" }]);
-    expect(issueActions("ignored")).toEqual([{ label: "Unignore", to: "unresolved" }]);
+    expect(issueActions("unresolved")).toEqual([{ label: "Resolve", to: "resolved" }, { label: "Archive", to: "ignored" }]);
+    expect(issueActions("resolved")).toEqual([{ label: "Unresolve", to: "unresolved" }, { label: "Archive", to: "ignored" }]);
+    expect(issueActions("ignored")).toEqual([{ label: "Unarchive", to: "unresolved" }]);
   });
 });
 

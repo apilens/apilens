@@ -1,10 +1,8 @@
 import Link from "next/link";
-import { incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
-import type { IssueDetail, IssueList, IssueSample, IssueSummary } from "@/lib/identity";
+import type { IssueList, IssueSummary } from "@/lib/identity";
 import {
   ISSUES_LOAD_FAILED,
-  ISSUE_LOAD_FAILED,
   ISSUE_RANGES,
   ISSUE_RANGE_LABEL,
   ISSUE_SORTS,
@@ -14,13 +12,11 @@ import {
   ISSUE_STATUS_LABEL,
   type IssuesQuery,
   environmentsText,
-  issueHistory,
   issueHref,
   issuesHref,
   serverCausedLabel,
 } from "@/lib/issues";
 import { formatCount } from "@/lib/first-data";
-import { ExternalLinks } from "../external-links";
 import { PageHeader } from "../page-header";
 import { IssueActions } from "./issue-actions";
 import { EmptyState, ErrorState } from "../states";
@@ -131,137 +127,4 @@ function IssueRow({ project, q, issue, now }: { project: string; q: IssuesQuery;
   );
 }
 
-/**
- * `/project/<project>/errors/<issue>`: occurrences over time, counts per environment, affected
- * consumers, and the latest sample events with their stack trace and the request that raised them.
- */
-export function IssueDetailView({ project, query: q, issue, now }: { project: string; query: IssuesQuery; issue: IssueDetail | null; now: number }) {
-  const back = issuesHref(project, q);
-  if (issue === null) {
-    return (
-      <div className="page is">
-        <PageHeader title="Issue" />
-        <ErrorState text={ISSUE_LOAD_FAILED} href={back} />
-      </div>
-    );
-  }
-  const history = issueHistory(issue);
-  return (
-    <div className="page is">
-      <PageHeader title={issue.title} lead={`${issue.culprit} · ${issue.app_name}`} />
-      <p>
-        <Link href={back}>All issues</Link>
-      </p>
-      <div className="is-status" aria-label="Triage">
-        <Badges issue={issue} />
-        {history ? (
-          <span>
-            {STATUS_LABEL[issue.status]} by {history.who} <span title={history.at}>{formatAgo(history.at, now)}</span>
-          </span>
-        ) : null}
-        <IssueActions project={project} issue={issue} />
-      </div>
-      <dl className="is-facts">
-        {issue.source === "response" ? (
-          <div>
-            <dt>Status</dt>
-            <dd>{issue.status_code}</dd>
-          </div>
-        ) : null}
-        {issue.example ? (
-          <div>
-            <dt>Example message</dt>
-            <dd>{issue.example}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt>Occurrences</dt>
-          <dd>{formatCount(issue.occurrences)}</dd>
-        </div>
-        <div>
-          <dt>Affected consumers</dt>
-          <dd>{formatCount(issue.affected_consumers)}</dd>
-        </div>
-        <div>
-          <dt>First seen</dt>
-          <dd title={issue.first_seen}>{formatAgo(issue.first_seen, now)}</dd>
-        </div>
-        <div>
-          <dt>Last seen</dt>
-          <dd title={issue.last_seen}>{formatAgo(issue.last_seen, now)}</dd>
-        </div>
-      </dl>
-      <section aria-label="Occurrences over time" className="is-chart">
-        <h2>Occurrences in the last {ISSUE_RANGE_LABEL[q.range]}</h2>
-        <Sparkline values={issue.series} />
-      </section>
-      <section aria-label="Environments">
-        <h2>Environments</h2>
-        <table className="is-table">
-          <thead>
-            <tr>
-              <th scope="col">Environment</th>
-              <th scope="col">In range</th>
-              <th scope="col">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {issue.environments.map((e) => (
-              <tr key={e.name}>
-                <th scope="row">{e.name}</th>
-                <td>{formatCount(e.range_occurrences)}</td>
-                <td>{formatCount(e.occurrences)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-      {(issue.incidents ?? []).length > 0 && (
-        <section aria-label="Incidents">
-          <h2>Incidents</h2>
-          <ul className="is-incidents">
-            {(issue.incidents ?? []).map((i) => (
-              <li key={i.id}>
-                <Link href={incidentHref(project, i.ref)}>
-                  {i.reference} {i.title}
-                </Link>
-                <span className="is-incidents__role">{i.role === "cause" ? "Cause" : "Related"}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <ExternalLinks project={project} target={{ kind: "issue", id: issue.id }} links={issue.links} />
-      {issue.source === "response" ? null : (
-        <section aria-label="Sample events">
-          <h2>Sample events</h2>
-          {issue.samples.length === 0 ? <EmptyState>No events in this range.</EmptyState> : issue.samples.map((s) => <Sample key={`${s.timestamp}-${s.trace_id}-${s.message}`} sample={s} now={now} />)}
-        </section>
-      )}
-    </div>
-  );
-}
-
-function Sample({ sample: s, now }: { sample: IssueSample; now: number }) {
-  return (
-    <article className="is-sample">
-      <header>
-        <strong>{s.message}</strong>
-        <span title={s.timestamp}>
-          {formatAgo(s.timestamp, now)} · {s.environment}
-          {s.release ? ` · ${s.release}` : ""}
-        </span>
-      </header>
-      <p className="is-request">
-        Raised by{" "}
-        <code>
-          {s.request.method} {s.request.path}
-        </code>{" "}
-        ({s.request.status_code})
-        {s.request.consumer_id ? ` for ${s.request.consumer_id}` : ""}
-        {s.trace_id ? <> · trace <code>{s.trace_id}</code></> : null}
-      </p>
-      {s.stack_trace ? <pre className="is-stack">{s.stack_trace}</pre> : null}
-    </article>
-  );
-}
+export { IssueDetailView } from "./issue-detail";
