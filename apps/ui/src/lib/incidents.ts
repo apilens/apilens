@@ -228,3 +228,37 @@ export function curveShape(w: Pick<CurveWindow, "from" | "to" | "points">, bands
       .map((b) => ({ x: x(b.start), width: Math.max(2, x(b.end) - x(b.start)), alertId: b.alertId, name: b.name })),
   };
 }
+
+const HOUR = 3_600_000;
+/** The spans the incident timeline snaps to, so its axis reads in round numbers. */
+const TIMELINE_SPANS = [HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, 24 * HOUR, 3 * 24 * HOUR, 7 * 24 * HOUR, 30 * 24 * HOUR];
+
+/**
+ * The shared time axis of the incident list: ending now, starting far enough back to hold the
+ * oldest start (up to 30 days; older ones run off the left edge). `ticks` are the axis labels,
+ * oldest first, as ms before now.
+ */
+export function incidentTimeline(starts: readonly string[], now: number): { from: number; span: number; ticks: number[] } {
+  const oldest = starts.reduce((m, s) => Math.min(m, Date.parse(s)), now);
+  const need = (now - oldest) * 1.05;
+  const span = TIMELINE_SPANS.find((s) => s >= need) ?? TIMELINE_SPANS[TIMELINE_SPANS.length - 1];
+  return { from: now - span, span, ticks: [span, (span * 2) / 3, span / 3, 0] };
+}
+
+/** Where one Incident sits on the axis, as percentages; `clipped` when it began before the axis does. */
+export function timelineBar(i: Pick<IncidentSummary, "started_at" | "resolved_at">, axis: { from: number; span: number }, now: number): { left: number; width: number; clipped: boolean } {
+  const start = Date.parse(i.started_at);
+  const end = i.resolved_at ? Date.parse(i.resolved_at) : now;
+  const pct = (t: number) => Math.min(100, Math.max(0, ((t - axis.from) / axis.span) * 100));
+  const left = pct(start);
+  return { left, width: Math.max(0.8, pct(end) - left), clipped: start < axis.from };
+}
+
+/** An axis label: `now`, or how long before now, in the largest whole unit (`6h`, `3d`). */
+export function timelineTick(msBefore: number): string {
+  if (msBefore <= 0) return "now";
+  const h = msBefore / HOUR;
+  if (h < 1) return `${Math.round(msBefore / 60_000)}m`;
+  if (h < 48) return `${Math.round(h)}h`;
+  return `${Math.round(h / 24)}d`;
+}

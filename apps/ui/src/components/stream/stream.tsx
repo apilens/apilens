@@ -2,18 +2,27 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import "./stream.css";
 
-/** The title band of a list page, with its view tabs on the bottom edge. */
-export function StreamHead({ title, lead, tabs, actions }: { title: string; lead?: string; tabs?: ReactNode; actions?: ReactNode }) {
+/**
+ * The title band of a list page: the title with its count beside it, controls on the right, and
+ * view tabs (when the page has them) on the bottom edge with more controls at their right.
+ */
+export function StreamHead({ title, count, lead, tabs, actions, tabActions }: { title: string; count?: number; lead?: string; tabs?: ReactNode; actions?: ReactNode; tabActions?: ReactNode }) {
   return (
-    <header className="st-head">
+    <header className={`st-head${tabs ? " st-head--tabs" : ""}`}>
       <div className="st-head__row">
-        <div>
+        <div className="st-head__title">
           <h1>{title}</h1>
+          {count === undefined ? null : <span className="st-count">{count}</span>}
           {lead ? <p>{lead}</p> : null}
         </div>
-        {actions}
+        {actions ? <div className="st-head__actions">{actions}</div> : null}
       </div>
-      {tabs}
+      {tabs ? (
+        <div className="st-head__tabrow">
+          {tabs}
+          {tabActions ? <div className="st-head__actions">{tabActions}</div> : null}
+        </div>
+      ) : null}
     </header>
   );
 }
@@ -32,19 +41,44 @@ export function StreamTabs({ label, tabs }: { label: string; tabs: { key: string
   );
 }
 
-/** A segmented choice of links (environment, range, sort), the current one highlighted. */
-export function StreamChoice({ label, options }: { label: string; options: { key: string; text: string; href: string; current: boolean }[] }) {
+type Option = { key: string; text: string; href: string; current: boolean };
+
+/**
+ * One choice of a filter (environment, source, sort) as a compact menu: `Environment: All`, which
+ * opens the options as links. Server rendered, no script; the choice lives in the URL.
+ */
+export function StreamChoice({ label, options }: { label: string; options: Option[] }) {
+  const current = options.find((o) => o.current) ?? options[0];
   return (
-    <span className="st-choice">
-      <span className="st-label">{label}</span>{" "}
-      <nav className="st-seg" aria-label={label}>
+    <details className="st-menu">
+      <summary aria-label={`${label}: ${current?.text ?? ""}`}>
+        <span className="st-menu__label">{label}</span>
+        <span className="st-menu__value">{current?.text}</span>
+        <svg viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 4.5 6 7.5 9 4.5" />
+        </svg>
+      </summary>
+      <nav className="st-menu__list" aria-label={label}>
         {options.map((o) => (
           <Link key={o.key} href={o.href} aria-current={o.current ? "true" : undefined}>
             {o.text}
           </Link>
         ))}
       </nav>
-    </span>
+    </details>
+  );
+}
+
+/** A short choice drawn inline as segments (time range): every option is one click away. */
+export function StreamSegments({ label, options }: { label: string; options: Option[] }) {
+  return (
+    <nav className="st-seg" aria-label={label}>
+      {options.map((o) => (
+        <Link key={o.key} href={o.href} aria-current={o.current ? "true" : undefined}>
+          {o.text}
+        </Link>
+      ))}
+    </nav>
   );
 }
 
@@ -56,37 +90,33 @@ const initials = (name: string) =>
     .map((w) => w[0])
     .join("");
 
-/** Who has it: initials and a name, or a dashed empty circle. */
+/** Who has it: initials with the name on hover. Nothing when no one does. */
 export function StreamAssignee({ name }: { name: string | null | undefined }) {
-  if (!name) {
-    return (
-      <span className="st-who" title="Unassigned">
-        <span className="st-avatar st-avatar--none" aria-hidden="true" />
-        <span className="st-sr-text">Unassigned</span>
-      </span>
-    );
-  }
+  if (!name) return <span className="st-sr-text">Unassigned</span>;
   return (
-    <span className="st-who" title={name}>
+    <span className="st-who" title={`Assigned to ${name}`}>
       <span className="st-avatar" aria-hidden="true">
         {initials(name)}
       </span>
-      {name}
+      <span className="st-sr-text">Assigned to {name}</span>
     </span>
   );
 }
 
-/** A small area sparkline of counts, scaled to its own highest value. */
+/** A small bar chart of counts, scaled to its own highest value; empty buckets show as a baseline. */
 export function StreamSpark({ values, label }: { values: readonly number[]; label: string }) {
-  const W = 96;
-  const H = 24;
-  if (values.length < 2) return <span className="st-when">–</span>;
+  const W = 120;
+  const H = 28;
+  if (values.length < 2) return <span className="st-quiet">–</span>;
   const max = Math.max(1, ...values);
-  const pts = values.map((v, i) => `${((i / (values.length - 1)) * W).toFixed(1)},${(H - 1 - (v / max) * (H - 2)).toFixed(1)}`);
+  const step = W / values.length;
+  const bw = Math.max(1, step - 1);
   return (
     <svg className="st-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}>
-      <path d={`M0,${H} L${pts.join(" L")} L${W},${H} Z`} />
-      <polyline points={pts.join(" ")} />
+      <line x1="0" x2={W} y1={H - 0.5} y2={H - 0.5} />
+      {values.map((v, i) =>
+        v > 0 ? <rect key={i} x={(i * step).toFixed(2)} width={bw.toFixed(2)} y={(H - 1 - Math.max(2, (v / max) * (H - 2))).toFixed(2)} height={Math.max(2, (v / max) * (H - 2)).toFixed(2)} rx="0.5" /> : null,
+      )}
     </svg>
   );
 }
