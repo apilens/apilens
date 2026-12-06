@@ -162,13 +162,13 @@ type Querier interface {
 	// The same cause first, then the same Fingerprint, then the latest. Returns
 	// pgx.ErrNoRows when there is none.
 	FindJoinableIncident(ctx context.Context, arg FindJoinableIncidentParams) (Incident, error)
-	// The latest resolved Incident with this cause, or whose Cause is the Alert's
-	// Fingerprint: what a new Incident is a Recurrence of. Returns pgx.ErrNoRows
-	// when there is none.
+	// The latest resolved Incident of this project, environment and app with this
+	// cause, or whose Cause is the Alert's Fingerprint: what a new Incident is a
+	// Recurrence of. Returns pgx.ErrNoRows when there is none.
 	FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOriginParams) (Incident, error)
-	// The latest Incident with this cause (or, for an Alert with a Fingerprint,
-	// whose Cause is that Fingerprint) that resolved at or after @since.
-	// Returns pgx.ErrNoRows when there is none.
+	// The latest Incident of this project, environment and app with this cause
+	// (or, for an Alert with a Fingerprint, whose Cause is that Fingerprint) that
+	// resolved at or after @since. Returns pgx.ErrNoRows when there is none.
 	FindReopenableIncident(ctx context.Context, arg FindReopenableIncidentParams) (Incident, error)
 	FinishProjectPurge(ctx context.Context, projectID uuid.UUID) error
 	// Resolves an ingest key to its project. Revoked and expired keys never

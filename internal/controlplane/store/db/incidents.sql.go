@@ -304,23 +304,32 @@ func (q *Queries) FindJoinableIncident(ctx context.Context, arg FindJoinableInci
 
 const findRecurrenceOrigin = `-- name: FindRecurrenceOrigin :one
 SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted FROM incidents
-WHERE project_id = $1 AND state = 'resolved'
-  AND (cause_key = $2 OR ($3::text <> '' AND cause_fingerprint = $3::text))
+WHERE project_id = $1 AND environment = $2
+  AND app_ids = ARRAY[$3::uuid] AND state = 'resolved'
+  AND (cause_key = $4 OR ($5::text <> '' AND cause_fingerprint = $5::text))
 ORDER BY resolved_at DESC, id
 LIMIT 1
 `
 
 type FindRecurrenceOriginParams struct {
 	ProjectID   uuid.UUID
+	Environment string
+	AppID       uuid.UUID
 	CauseKey    string
 	Fingerprint string
 }
 
-// The latest resolved Incident with this cause, or whose Cause is the Alert's
-// Fingerprint: what a new Incident is a Recurrence of. Returns pgx.ErrNoRows
-// when there is none.
+// The latest resolved Incident of this project, environment and app with this
+// cause, or whose Cause is the Alert's Fingerprint: what a new Incident is a
+// Recurrence of. Returns pgx.ErrNoRows when there is none.
 func (q *Queries) FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOriginParams) (Incident, error) {
-	row := q.db.QueryRow(ctx, findRecurrenceOrigin, arg.ProjectID, arg.CauseKey, arg.Fingerprint)
+	row := q.db.QueryRow(ctx, findRecurrenceOrigin,
+		arg.ProjectID,
+		arg.Environment,
+		arg.AppID,
+		arg.CauseKey,
+		arg.Fingerprint,
+	)
 	var i Incident
 	err := row.Scan(
 		&i.ID,
@@ -362,9 +371,10 @@ func (q *Queries) FindRecurrenceOrigin(ctx context.Context, arg FindRecurrenceOr
 
 const findReopenableIncident = `-- name: FindReopenableIncident :one
 SELECT id, project_id, ref, environment, app_ids, title, title_edited, state, severity, severity_overridden, cause_key, started_at, resolved_at, last_alert_at, created_at, updated_at, assignee_id, clear_since, reopen_count, recurrence_of, affected_consumers, anonymous_share, endpoint_count, peak_failing_share, impact_at, impact_final, severity_notified_at, breakdowns, cause_fingerprint, cause_share, cause_edited, cause_at, muted FROM incidents
-WHERE project_id = $1 AND state = 'resolved'
-  AND (cause_key = $2 OR ($3::text <> '' AND cause_fingerprint = $3::text))
-  AND resolved_at >= $4::timestamptz
+WHERE project_id = $1 AND environment = $2
+  AND app_ids = ARRAY[$3::uuid] AND state = 'resolved'
+  AND (cause_key = $4 OR ($5::text <> '' AND cause_fingerprint = $5::text))
+  AND resolved_at >= $6::timestamptz
 ORDER BY resolved_at DESC, id
 LIMIT 1
 FOR UPDATE
@@ -372,17 +382,21 @@ FOR UPDATE
 
 type FindReopenableIncidentParams struct {
 	ProjectID   uuid.UUID
+	Environment string
+	AppID       uuid.UUID
 	CauseKey    string
 	Fingerprint string
 	Since       time.Time
 }
 
-// The latest Incident with this cause (or, for an Alert with a Fingerprint,
-// whose Cause is that Fingerprint) that resolved at or after @since.
-// Returns pgx.ErrNoRows when there is none.
+// The latest Incident of this project, environment and app with this cause
+// (or, for an Alert with a Fingerprint, whose Cause is that Fingerprint) that
+// resolved at or after @since. Returns pgx.ErrNoRows when there is none.
 func (q *Queries) FindReopenableIncident(ctx context.Context, arg FindReopenableIncidentParams) (Incident, error) {
 	row := q.db.QueryRow(ctx, findReopenableIncident,
 		arg.ProjectID,
+		arg.Environment,
+		arg.AppID,
 		arg.CauseKey,
 		arg.Fingerprint,
 		arg.Since,

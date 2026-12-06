@@ -43,11 +43,12 @@ LIMIT 1
 FOR UPDATE;
 
 -- name: FindReopenableIncident :one
--- The latest Incident with this cause (or, for an Alert with a Fingerprint,
--- whose Cause is that Fingerprint) that resolved at or after @since.
--- Returns pgx.ErrNoRows when there is none.
+-- The latest Incident of this project, environment and app with this cause
+-- (or, for an Alert with a Fingerprint, whose Cause is that Fingerprint) that
+-- resolved at or after @since. Returns pgx.ErrNoRows when there is none.
 SELECT * FROM incidents
-WHERE project_id = @project_id AND state = 'resolved'
+WHERE project_id = @project_id AND environment = @environment
+  AND app_ids = ARRAY[@app_id::uuid] AND state = 'resolved'
   AND (cause_key = @cause_key OR (@fingerprint::text <> '' AND cause_fingerprint = @fingerprint::text))
   AND resolved_at >= @since::timestamptz
 ORDER BY resolved_at DESC, id
@@ -55,11 +56,12 @@ LIMIT 1
 FOR UPDATE;
 
 -- name: FindRecurrenceOrigin :one
--- The latest resolved Incident with this cause, or whose Cause is the Alert's
--- Fingerprint: what a new Incident is a Recurrence of. Returns pgx.ErrNoRows
--- when there is none.
+-- The latest resolved Incident of this project, environment and app with this
+-- cause, or whose Cause is the Alert's Fingerprint: what a new Incident is a
+-- Recurrence of. Returns pgx.ErrNoRows when there is none.
 SELECT * FROM incidents
-WHERE project_id = @project_id AND state = 'resolved'
+WHERE project_id = @project_id AND environment = @environment
+  AND app_ids = ARRAY[@app_id::uuid] AND state = 'resolved'
   AND (cause_key = @cause_key OR (@fingerprint::text <> '' AND cause_fingerprint = @fingerprint::text))
 ORDER BY resolved_at DESC, id
 LIMIT 1;

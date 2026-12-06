@@ -98,6 +98,89 @@ func TestReferences(t *testing.T) {
 	})
 }
 
+// TestFingerprintAlertStaysInItsEnvironmentAndApp: an Issue Alert never
+// reopens, or becomes a Recurrence of, a resolved Incident in another
+// environment or app, even with the same Fingerprint (ADR 0015).
+func TestFingerprintAlertStaysInItsEnvironmentAndApp(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.MigratedPostgres(t)
+	t0 := time.Now().UTC().Truncate(time.Minute).Add(-3 * time.Hour)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	type shop struct{ project, app, other uuid.UUID }
+	newShop := func(t *testing.T, org, project string) shop {
+		t.Helper()
+		seed, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: org, ProjectSlug: project, AppSlug: "storefront", Environment: "production"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := db.New(pool).UpsertApp(ctx, db.UpsertAppParams{ID: uuid.New(), ProjectID: seed.ProjectID, Slug: "admin", Name: "admin"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return shop{project: seed.ProjectID, app: seed.AppID, other: other.ID}
+	}
+	place := func(t *testing.T, s shop, app uuid.UUID, env string, m int) (db.Incident, incidents.Placement) {
+		t.Helper()
+		var inc db.Incident
+		var placed incidents.Placement
+		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			var err error
+			inc, placed, err = incidents.Place(ctx, db.New(tx), incidents.Alert{
+				ID: insertAlert(t, ctx, tx), Source: incidents.Source{Kind: incidents.SourceDetector, Key: "issue_escalation", Name: "Issue escalation"},
+				ProjectID: s.project, AppID: app, AppName: "storefront", Environment: env, Endpoint: "POST /upload",
+				Fingerprint: diskFull, IssueTitle: "412 Insufficient disk space", StartedAt: at(m),
+			})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inc, placed
+	}
+	resolve := func(t *testing.T, id uuid.UUID, m int) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `UPDATE incidents SET state = 'resolved', resolved_at = $2 WHERE id = $1`, id, at(m)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantNew := func(t *testing.T, name string, inc db.Incident, placed incidents.Placement, first uuid.UUID) {
+		t.Helper()
+		if placed != incidents.Opened || inc.ID == first {
+			t.Errorf("%s: placement %v on %s, want a new Incident", name, placed, inc.ID)
+		}
+		if inc.RecurrenceOf != nil {
+			t.Errorf("%s: Recurrence of %s, want none", name, *inc.RecurrenceOf)
+		}
+	}
+
+	t.Run("inside the reopen window", func(t *testing.T) {
+		s := newShop(t, "acme", "shop")
+		first, _ := place(t, s, s.app, "production", 0)
+		resolve(t, first.ID, 10)
+		inc, placed := place(t, s, s.app, "staging", 20)
+		wantNew(t, "staging", inc, placed, first.ID)
+		inc, placed = place(t, s, s.other, "production", 21)
+		wantNew(t, "other app", inc, placed, first.ID)
+		if inc, placed = place(t, s, s.app, "production", 22); placed != incidents.Reopened || inc.ID != first.ID {
+			t.Errorf("same app and environment: placement %v on %s, want %s reopened", placed, inc.ID, first.ID)
+		}
+	})
+
+	t.Run("after the reopen window", func(t *testing.T) {
+		s := newShop(t, "globex", "store")
+		first, _ := place(t, s, s.app, "production", 0)
+		resolve(t, first.ID, 10)
+		inc, placed := place(t, s, s.app, "staging", 60)
+		wantNew(t, "staging", inc, placed, first.ID)
+		inc, placed = place(t, s, s.other, "production", 61)
+		wantNew(t, "other app", inc, placed, first.ID)
+		inc, placed = place(t, s, s.app, "production", 62)
+		if placed != incidents.Opened || inc.RecurrenceOf == nil || *inc.RecurrenceOf != first.ID {
+			t.Errorf("same app and environment: placement %v, Recurrence of %v, want a new Recurrence of %s", placed, inc.RecurrenceOf, first.ID)
+		}
+	})
+}
+
 // insertAlert adds a bare resolved alert event for a throwaway rule-less
 // threshold Alert and returns its id.
 func insertAlert(t *testing.T, ctx context.Context, tx pgx.Tx) uuid.UUID {
