@@ -1,7 +1,9 @@
 // The name typed on the create-account form (#326), kept in this browser until the account exists.
-// The account is created when its code is verified, so the name can only be saved then: by the
-// code page, or by the organization step when the emailed link was opened in another tab. Storage
-// can be blocked; the name can then be set in account settings. Client-safe.
+// The account is created when its code is verified, so the name can only be saved then, by the
+// code page. It is cleared once that save confirms, never before: whatever reaches the name step
+// instead -- a failed save, or an emailed link redeemed on the server, which cannot read this
+// storage -- prefills the form from what is still kept. Storage can be blocked; the name can then
+// be set in account settings. Client-safe.
 
 const KEY = "apilens.pending-name";
 
@@ -16,20 +18,6 @@ export function rememberPendingName(email: string, name: string): void {
     window.localStorage.setItem(KEY, JSON.stringify({ email: email.trim().toLowerCase(), name }));
   } catch {
     // Blocked storage: the name can be set in account settings.
-  }
-}
-
-/** The name kept for `email`, removed as it is read; null when there is none. */
-export function takePendingName(email: string): string | null {
-  try {
-    const raw = window.localStorage.getItem(KEY);
-    if (!raw) return null;
-    const saved = JSON.parse(raw) as { email?: unknown; name?: unknown };
-    if (saved.email !== email.trim().toLowerCase() || typeof saved.name !== "string" || !saved.name.trim()) return null;
-    window.localStorage.removeItem(KEY);
-    return saved.name;
-  } catch {
-    return null;
   }
 }
 
