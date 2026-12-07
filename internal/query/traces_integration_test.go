@@ -63,8 +63,10 @@ func TestTracesAndDependencies(t *testing.T) {
 	stripe := pipeline.Dependency{Kind: "http", System: "http", Target: "api.stripe.com", Operation: "POST", Calls: 1, TotalMs: 400, MaxMs: 400, Errors: 1}
 	theirReq := req("/orders/{id}", 5000, true, pg(100, 4000, 400))
 	theirReq.ProjectID, theirReq.AppID = theirs.ProjectID, theirs.AppID
+	slowReq := req("/orders/{id}", 900, true, pg(2, 200, 120), stripe)
+	slowReq.TraceID, slowReq.SpanID, slowReq.ConsumerID = slow, "roota", "acme"
 	if err := ins.Requests(ctx, []pipeline.RequestRow{
-		req("/orders/{id}", 900, true, pg(2, 200, 120), stripe),
+		slowReq,
 		req("/orders/{id}", 40, false, pg(1, 5, 5)), // sampled out: still counted
 		req("/orders/{id}", 60, false),              // called nothing
 		req("/health", 1, false),
@@ -129,6 +131,22 @@ func TestTracesAndDependencies(t *testing.T) {
 	}
 	if code := get(mine.ReadKey, "/api/v1/traces?app=nope", nil); code != http.StatusUnprocessableEntity {
 		t.Errorf("traces with a bad app = %d, want 422", code)
+	}
+
+	// One trace names the request that made it.
+	var one struct {
+		Requests []struct {
+			ID         string `json:"id"`
+			SpanID     string `json:"span_id"`
+			Path       string `json:"path"`
+			ConsumerID string `json:"consumer_id"`
+		} `json:"requests"`
+	}
+	if code := get(mine.ReadKey, "/api/v1/traces/"+slow, &one); code != http.StatusOK || len(one.Requests) != 1 ||
+		one.Requests[0].ID == "" || one.Requests[0].SpanID != "roota" || one.Requests[0].Path != "/orders/{id}" || one.Requests[0].ConsumerID != "acme" {
+		t.Errorf("trace requests = %d %+v, want the one slow request", code, one.Requests)
+	} else if code := get(mine.ReadKey, "/api/v1/requests/"+one.Requests[0].ID, nil); code != http.StatusOK {
+		t.Errorf("request by the trace's request id = %d, want 200", code)
 	}
 
 	type depRow struct {

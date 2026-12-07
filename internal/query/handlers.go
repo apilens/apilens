@@ -778,10 +778,11 @@ const (
 
 type traceOutput struct {
 	Body struct {
-		TraceID   string     `json:"trace_id" doc:"The trace id asked for."`
-		Spans     []spanOut  `json:"spans" doc:"Spans of the trace in the project, oldest first (at most 10000)."`
-		Logs      []traceLog `json:"logs" doc:"Log records correlated with the trace, oldest first (at most 2000)."`
-		Truncated bool       `json:"truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
+		TraceID   string         `json:"trace_id" doc:"The trace id asked for."`
+		Spans     []spanOut      `json:"spans" doc:"Spans of the trace in the project, oldest first (at most 10000)."`
+		Logs      []traceLog     `json:"logs" doc:"Log records correlated with the trace, oldest first (at most 2000)."`
+		Requests  []traceRequest `json:"requests" doc:"API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace."`
+		Truncated bool           `json:"truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
 	}
 }
 
@@ -798,8 +799,11 @@ func (s *Service) trace(ctx context.Context, in *traceInput) (*traceOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	if len(out.Body.Spans) == 0 && len(out.Body.Logs) == 0 {
-		return nil, huma.Error404NotFound("no spans or logs for this trace in the project")
+	if out.Body.Requests, err = s.traceRequests(qctx, p.ProjectID, in.TraceID); err != nil {
+		return nil, err
+	}
+	if len(out.Body.Spans) == 0 && len(out.Body.Logs) == 0 && len(out.Body.Requests) == 0 {
+		return nil, huma.Error404NotFound("no spans, logs or requests for this trace in the project")
 	}
 	return out, nil
 }

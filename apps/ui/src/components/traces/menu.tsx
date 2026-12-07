@@ -1,0 +1,96 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { DEPENDENCY_KINDS, KIND_LABEL, MIN_DURATIONS, type TracesQuery, tracesHref } from "@/lib/traces";
+import { formatLatency } from "@/lib/traffic";
+import { Icon } from "../icons";
+import { SidePanel } from "../shell/side-panel";
+import { Item } from "../traffic/facet-item";
+import { TracesTimeRange } from "./time-range";
+import "../explore/explore.css";
+import "../traffic/traffic.css";
+
+/**
+ * The Traces sidebar, the AI view's facet panel: Time Range, then Environment; on Traces the
+ * traces' Outcome, Duration and Order, on Dependencies the Kind. One value per section; picking
+ * one narrows the page to it, again lets it go.
+ */
+export function TracesMenu({ project, query: q, environments }: { project: string; query: TracesQuery; environments: readonly string[] }) {
+  const href = (patch: Partial<TracesQuery>) => tracesHref(project, { ...q, dep: "", ...patch });
+  const list = q.tab === "traces";
+  const any = Boolean(q.env || q.method || q.path || (list ? q.status || q.min || q.consumer || q.sort !== "latest" : q.kind));
+  const cleared = { env: "", method: "", path: "", consumer: "", status: "", min: 0, sort: "latest", kind: "" } as const;
+  const envs = q.env && !environments.includes(q.env) ? [...environments, q.env] : environments;
+  return (
+    <SidePanel
+      title="Traces"
+      actions={
+        any ? (
+          <Link className="exf-reset" href={href(cleared)} scroll={false} prefetch={false}>
+            Reset
+          </Link>
+        ) : null
+      }
+    >
+      <div className="exf" role="region" aria-label="Filters">
+        <div className="exf-scroll">
+          <TracesTimeRange project={project} query={q} />
+          {envs.length > 0 ? (
+            <Section title="Environment">
+              <ul className="exf-list tr-flist">
+                {envs.map((e) => (
+                  <Item key={e} on={q.env === e} href={href({ env: q.env === e ? "" : e })} only={href({ env: e })} label={e} />
+                ))}
+              </ul>
+            </Section>
+          ) : null}
+          {list ? (
+            <>
+              <Section title="Outcome">
+                <ul className="exf-list tr-flist">
+                  <Item on={q.status === "ok"} href={href({ status: q.status === "ok" ? "" : "ok" })} only={href({ status: "ok" })} label="No failed span" />
+                  <Item on={q.status === "error"} href={href({ status: q.status === "error" ? "" : "error" })} only={href({ status: "error" })} label="Has a failed span" />
+                </ul>
+              </Section>
+              <Section title="Duration">
+                <ul className="exf-list tr-flist">
+                  {MIN_DURATIONS.map((ms) => (
+                    <Item key={ms} on={q.min === ms} href={href({ min: q.min === ms ? 0 : ms })} only={href({ min: ms })} label={`At least ${formatLatency(ms)}`} />
+                  ))}
+                </ul>
+              </Section>
+              <Section title="Order">
+                <ul className="exf-list tr-flist">
+                  <Item on={q.sort === "slowest"} href={href({ sort: q.sort === "slowest" ? "latest" : "slowest" })} only={href({ sort: "slowest" })} label="Slowest first" />
+                </ul>
+              </Section>
+            </>
+          ) : (
+            <Section title="Kind">
+              <ul className="exf-list tr-flist">
+                {DEPENDENCY_KINDS.map((k) => (
+                  <Item key={k} on={q.kind === k} href={href({ kind: q.kind === k ? "" : k })} only={href({ kind: k })} label={KIND_LABEL[k]} />
+                ))}
+              </ul>
+            </Section>
+          )}
+        </div>
+      </div>
+    </SidePanel>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className="exf-facet tr-facet" open>
+      <summary className="exf-facet__head">
+        <span className="exf-facet__title">
+          <span className="tr-facet__btn">
+            <span className="exf-facet__name">{title}</span>
+            <Icon name="chevronDown" />
+          </span>
+        </span>
+      </summary>
+      <div className="exf-facet__body">{children}</div>
+    </details>
+  );
+}

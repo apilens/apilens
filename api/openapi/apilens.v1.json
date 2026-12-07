@@ -19752,6 +19752,16 @@
               "null"
             ]
           },
+          "requests": {
+            "description": "API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace.",
+            "items": {
+              "$ref": "#/components/schemas/TraceRequest"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "spans": {
             "description": "Spans of the trace in the project, oldest first (at most 10000).",
             "items": {
@@ -19775,7 +19785,65 @@
           "trace_id",
           "spans",
           "logs",
+          "requests",
           "truncated"
+        ],
+        "type": "object"
+      },
+      "TraceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "consumer_id": {
+            "description": "Consumer that made the request; empty when unidentified.",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Environment the request ran in.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Request id, as GET /api/v1/requests/{id} takes it.",
+            "type": "string"
+          },
+          "method": {
+            "description": "HTTP method.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Route template.",
+            "type": "string"
+          },
+          "response_time_ms": {
+            "description": "Response time in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "span_id": {
+            "description": "Span id of the request's own span; empty when the SDK sent none.",
+            "type": "string"
+          },
+          "status_code": {
+            "description": "HTTP response status.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timestamp": {
+            "description": "When the request was recorded (UTC).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "span_id",
+          "method",
+          "path",
+          "status_code",
+          "timestamp",
+          "response_time_ms",
+          "consumer_id",
+          "environment"
         ],
         "type": "object"
       },

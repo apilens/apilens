@@ -896,6 +896,8 @@ span.rd-j-tog { cursor: default; }
 .exd-step__lvl { flex: none; font: 500 10px/14px var(--font-mono); text-transform: lowercase; color: var(--warn); }
 .exd-step--error .exd-step__lvl { color: var(--error); }
 .exd-step__svc { flex: none; font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
+.exd-tl__open { color: var(--accent-ink); text-decoration: none; }
+.exd-tl__open:hover { text-decoration: underline; }
 .exd-tl__more { justify-self: stretch; justify-content: center; margin-top: 4px; }
 /* AI calls on the Timeline (ADR 0011): a compact chip on the call's span, its detail, the head's sum. */
 .exd-ai-chip { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }

@@ -1,0 +1,22 @@
+/* The Traces view (ADR 0012). Tables, tabs and chips are Traffic's and the AI view's; this adds
+   the sampling note, the per-kind totals, the N+1 hint and the trace page's head. */
+.tc-note { margin: 0 0 12px; }
+.tc-table code { overflow-wrap: anywhere; }
+.tc-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0 0 16px; padding: 0; list-style: none; }
+.tc-kinds li { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); min-width: 0; }
+.tc-kinds__label { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.tc-kinds__value { font: 500 20px/28px var(--font-sans); color: var(--ink); font-variant-numeric: tabular-nums; }
+.tc-kinds__meta { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.tc-n1 { margin-left: 6px; padding: 0 5px; border: 1px solid var(--warn); border-radius: 4px; font: 500 10px/14px var(--font-mono); color: var(--warn); cursor: help; }
+
+/* One trace's page: what made it, then the waterfall. */
+.tc-made { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 20px; font: 400 13px/20px var(--font-sans); }
+.tc-made > div { display: contents; }
+.tc-made dt { color: var(--ink-muted); }
+.tc-made dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.tc-made a { color: var(--accent-ink); text-decoration: none; }
+.tc-made a:hover { text-decoration: underline; }
+.tc-back { display: inline-block; margin: 0 0 12px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); text-decoration: none; }
+.tc-back:hover { color: var(--ink); }
+.tc-requests { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.tc-trace .exd-tl { max-width: 1100px; }

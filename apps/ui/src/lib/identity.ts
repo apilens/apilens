@@ -1261,7 +1261,120 @@ export interface TraceRead {
   trace_id: string;
   spans: TraceSpan[] | null;
   logs: TraceLog[] | null;
+  /** The API requests of the trace, oldest first (at most 20). Absent from older servers. */
+  requests?: TraceRequest[] | null;
   truncated: boolean;
+}
+
+/** One API request of a trace: which endpoint and consumer made it, and the id that opens it. */
+export interface TraceRequest {
+  id: string;
+  span_id: string;
+  method: string;
+  path: string;
+  status_code: number;
+  timestamp: string;
+  response_time_ms: number;
+  consumer_id: string;
+  environment: string;
+}
+
+/** One trace of `GET /traces` (ADR 0012): the trace index folded to one row. */
+export interface TraceRow {
+  trace_id: string;
+  start: string;
+  duration_ms: number;
+  spans: number;
+  errors: number;
+  /** False when the trace's root span was not stored; the duration is then first span to last. */
+  has_root: boolean;
+  root_name: string;
+  root_status_code: number;
+  /** The endpoint that made the trace; empty for a trace no request started. */
+  method: string;
+  path: string;
+  consumer_id: string;
+  environment: string;
+  services: string[];
+  db_calls: number;
+  db_ms: number;
+  http_calls: number;
+  http_ms: number;
+}
+
+/** `GET /traces`: stored traces. Detailed traces are sampled, so this is not every request. */
+export interface Traces {
+  range: string;
+  from: string;
+  to: string;
+  total: number;
+  traces: TraceRow[];
+}
+
+export type DependencyKind = "db" | "http" | "cache" | "queue" | "other";
+
+/** One dependency of `GET /dependencies`: exact numbers from the never-sampled request summaries. */
+export interface DependencyRow {
+  kind: DependencyKind;
+  system: string;
+  target: string;
+  operation: string;
+  /** Requests that called it at least once. */
+  requests: number;
+  calls: number;
+  errors: number;
+  total_ms: number;
+  avg_ms: number;
+  max_ms: number;
+  /** Calls per request that called it; a high number is the N+1 signal. */
+  calls_per_request: number;
+  request_p50_ms: number;
+  request_p95_ms: number;
+  /** Its time over all request time in scope, 0 to 1; null when there were no requests. */
+  share_of_request_ms: number | null;
+  share_of_requests: number | null;
+}
+
+export interface DependencyKindTotal {
+  kind: DependencyKind;
+  calls: number;
+  errors: number;
+  total_ms: number;
+}
+
+/** `GET /dependencies`: what the project (or one endpoint) calls, largest total time first. */
+export interface Dependencies {
+  range: string;
+  from: string;
+  to: string;
+  requests: number;
+  request_ms: number;
+  kinds: DependencyKindTotal[];
+  dependencies: DependencyRow[];
+  /** Dependencies past the 200 shown. */
+  more: number;
+}
+
+/** One stored call of a dependency, from `GET /dependencies/spans`. */
+export interface DependencySpan {
+  trace_id: string;
+  span_id: string;
+  name: string;
+  service_name: string;
+  start: string;
+  duration_ms: number;
+  status: string;
+  method: string;
+  path: string;
+  consumer_id: string;
+  attributes: Record<string, string> | null;
+}
+
+export interface DependencySpans {
+  range: string;
+  from: string;
+  to: string;
+  spans: DependencySpan[];
 }
 
 /**
@@ -4007,6 +4120,52 @@ export function createClient(config: ClientConfig) {
     ) => request<AiSessions>("GET", "/ai/sessions", { ...o, query: { project: projectSlug, ...q } }),
     aiSession: (projectSlug: string, key: string, q: { env?: string; app?: string }, o: Authed) =>
       request<AiSession>("GET", `/ai/sessions/${seg(key)}`, { ...o, query: { project: projectSlug, ...q } }),
+    trace: (projectSlug: string, traceId: string, o: Authed) => request<TraceRead>("GET", `/traces/${seg(traceId)}`, { ...o, query: { project: projectSlug } }),
+    traces: (
+      projectSlug: string,
+      q: {
+        range?: QueryRange;
+        env?: string;
+        from?: string;
+        to?: string;
+        app?: string;
+        method?: string;
+        path?: string;
+        consumer?: string;
+        status?: "ok" | "error";
+        min_duration_ms?: number;
+        sort?: "latest" | "slowest";
+        limit?: number;
+        offset?: number;
+      },
+      o: Authed,
+    ) => request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
+    dependencies: (
+      projectSlug: string,
+      q: { range?: QueryRange; env?: string; from?: string; to?: string; app?: string; method?: string; path?: string; kind?: DependencyKind },
+      o: Authed,
+    ) => request<Dependencies>("GET", "/dependencies", { ...o, query: { project: projectSlug, ...q } }),
+    dependencySpans: (
+      projectSlug: string,
+      q: {
+        range?: QueryRange;
+        env?: string;
+        from?: string;
+        to?: string;
+        app?: string;
+        method?: string;
+        path?: string;
+        kind: DependencyKind;
+        system?: string;
+        target?: string;
+        has_target?: boolean;
+        operation?: string;
+        status?: "ok" | "error";
+        sort?: "slowest" | "latest";
+        limit?: number;
+      },
+      o: Authed,
+    ) => request<DependencySpans>("GET", "/dependencies/spans", { ...o, query: { project: projectSlug, ...q } }),
     aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
     aiToolsAgents: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>

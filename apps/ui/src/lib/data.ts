@@ -44,6 +44,8 @@ export const VIEWS = [
   { slug: "traffic", label: "Traffic", section: "Monitor" },
   { slug: "errors", label: "Errors", section: "Monitor" },
   { slug: "performance", label: "Performance", section: "Monitor" },
+  // Stored traces and what the requests call (ADR 0012).
+  { slug: "traces", label: "Traces", section: "Monitor" },
   { slug: "consumers", label: "Consumers", section: "Monitor" },
   // Offered once the project has an LLM call (useAiPresence); ADR 0011.
   { slug: "ai", label: "AI", section: "Monitor" },

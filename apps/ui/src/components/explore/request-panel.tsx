@@ -8,6 +8,7 @@ import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText,
 import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
+import { isTraceId, traceHref } from "@/lib/traces";
 import type { LlmCall, LlmCallsSummary, RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
 import { ESTIMATED_NOTE, callModel, chipLabel, chipText, costText, summaryText, tokenRows } from "@/lib/llm-calls";
 import {
@@ -284,6 +285,7 @@ export function RequestPanel({
               llmNote={load.data.llm_unavailable ? "unavailable" : load.data.llm_truncated ? "truncated" : null}
               pricingNote={pricingDegradedNote(load.data)}
               sampled={load.data.request.sampled !== false}
+              openHref={isTraceId(load.data.request.trace_id) ? traceHref(project, load.data.request.trace_id) : undefined}
             />
           ) : tab === "services" ? (
             <ServicesTab key={id} project={project} request={load.data.request} spans={load.data.spans ?? []} />
@@ -877,7 +879,7 @@ function ErrorBody({ text, start, more }: { text: string; start: string; more: b
  * opens to the call's detail; a call whose span was not recorded is a row of its own, with a note
  * when the request's spans were sampled out. The head adds up the request's calls.
  */
-function Timeline({
+export function Timeline({
   spans,
   logs,
   at: requestAt,
@@ -888,6 +890,8 @@ function Timeline({
   llmNote,
   pricingNote = "",
   sampled,
+  empty,
+  openHref,
 }: {
   spans: TraceSpan[];
   logs: TraceLog[];
@@ -900,6 +904,10 @@ function Timeline({
   /** Said when some of the project's price overrides could not be read (pricing_degraded). */
   pricingNote?: string;
   sampled: boolean;
+  /** What to say when there is nothing to show, in place of the request drawer's wording (the trace page). */
+  empty?: string;
+  /** The trace's own page, linked from the head as "Open trace"; left out on that page. */
+  openHref?: string;
 }) {
   const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
   const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls), [spans, logs, at, llmCalls]);
@@ -907,7 +915,7 @@ function Timeline({
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
   const id = useId();
   if (!steps.length) {
-    return <p className="rd-empty">{traced ? "No spans or logs were reported for this request’s trace." : "This request has no trace id, so there are no spans or logs to show."}</p>;
+    return <p className="rd-empty">{empty ? empty : traced ? "No spans or logs were reported for this request’s trace." : "This request has no trace id, so there are no spans or logs to show."}</p>;
   }
   const shown = all ? steps : steps.slice(0, TIMELINE_FIRST);
   // The waterfall's scale: from the earliest step (or the request) to the latest end.
@@ -930,7 +938,17 @@ function Timeline({
         <span>
           {nSpans} {nSpans === 1 ? "span" : "spans"} · {nLogs} {nLogs === 1 ? "log" : "logs"}
         </span>
-        <span>{formatLatency(range)}</span>
+        <span>
+          {formatLatency(range)}
+          {openHref ? (
+            <>
+              {" · "}
+              <a className="exd-tl__open" href={openHref}>
+                Open trace
+              </a>
+            </>
+          ) : null}
+        </span>
       </p>
       {llmSummary && llmSummary.calls ? <p className="exd-tl__ai">{summaryText(llmSummary)}</p> : null}
       {llmNote === "unavailable" ? <p className="exd-tl__note">This request’s AI calls couldn’t be loaded just now. Reopen it to try again.</p> : null}

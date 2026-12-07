@@ -474,3 +474,43 @@ func (s *Service) dependencySpans(ctx context.Context, in *dependencySpansInput)
 	}
 	return out, nil
 }
+
+// maxTraceRequests caps the requests a trace read answers. A trace has one
+// request per service it passed through, so twenty is already unusual.
+const maxTraceRequests = 20
+
+// traceRequest is one API request of a trace: enough to say which endpoint
+// and consumer made the trace and to open the request itself.
+type traceRequest struct {
+	ID             string    `json:"id" doc:"Request id, as GET /api/v1/requests/{id} takes it."`
+	SpanID         string    `json:"span_id" doc:"Span id of the request's own span; empty when the SDK sent none."`
+	Method         string    `json:"method" doc:"HTTP method."`
+	Path           string    `json:"path" doc:"Route template."`
+	StatusCode     uint16    `json:"status_code" doc:"HTTP response status."`
+	Timestamp      time.Time `json:"timestamp" doc:"When the request was recorded (UTC)."`
+	ResponseTimeMs float64   `json:"response_time_ms" doc:"Response time in milliseconds."`
+	ConsumerID     string    `json:"consumer_id" doc:"Consumer that made the request; empty when unidentified."`
+	Environment    string    `json:"environment" doc:"Environment the request ran in."`
+}
+
+// traceRequests reads the requests of one trace of a project, oldest first.
+func (s *Service) traceRequests(ctx context.Context, project uuid.UUID, traceID string) ([]traceRequest, error) {
+	out := []traceRequest{}
+	rows, err := s.ch.Query(ctx, `
+		SELECT span_id, method, path, status_code, timestamp, response_time_ms, consumer_id, environment
+		FROM api_requests WHERE project_id = ? AND trace_id = ? ORDER BY timestamp LIMIT ?`,
+		project, traceID, maxTraceRequests)
+	if err != nil {
+		return nil, internalError("trace requests", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var r traceRequest
+		if err := rows.Scan(&r.SpanID, &r.Method, &r.Path, &r.StatusCode, &r.Timestamp, &r.ResponseTimeMs, &r.ConsumerID, &r.Environment); err != nil {
+			return nil, internalError("trace requests scan", err)
+		}
+		r.ID = requestID{ms: r.Timestamp.UnixMilli(), traceID: traceID, spanID: r.SpanID}.encode()
+		out = append(out, r)
+	}
+	return out, wrapErr("trace requests rows", rows.Err())
+}

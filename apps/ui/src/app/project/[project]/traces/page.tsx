@@ -1,0 +1,70 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { AppShell } from "@/components/app-shell";
+import { TracesMenu } from "@/components/traces/menu";
+import { type TracesData, TracesView } from "@/components/traces/traces-view";
+import { getContext } from "@/lib/auth/server";
+import { CONSUMER_RANGES, DEFAULT_RANGE } from "@/lib/consumers";
+import { identity } from "@/lib/identity";
+import { type SearchParams, parsePage } from "@/lib/pagination";
+import { findProject } from "@/lib/scope";
+import { withScopeDefaults } from "@/lib/scope-defaults";
+import { read, readPage } from "@/lib/server-read";
+import { MAX_TRACE_OFFSET, type TracesQuery, listParams, parseDepKey, parseTracesQuery, scopeParams, tracesHref } from "@/lib/traces";
+
+export const metadata: Metadata = { title: "Traces" };
+
+const answer = <T,>(v: T | null | 404): T | null => (v === null || v === 404 ? null : v);
+
+/** The open tab's reads: a page of traces, or the dependencies and the open one's stored calls. */
+async function load(project: string, q: TracesQuery, params: SearchParams, next: string): Promise<TracesData> {
+  const api = identity();
+  const scope = scopeParams(q);
+  if (q.tab === "dependencies") {
+    const open = q.dep ? parseDepKey(q.dep) : null;
+    const [deps, examples] = await Promise.all([
+      read(next, (o) => api.dependencies(project, { ...scope, ...(q.kind ? { kind: q.kind } : {}) }, o)),
+      open
+        ? read(next, (o) =>
+            api.dependencySpans(project, { ...scope, kind: open.kind, system: open.system, target: open.target, has_target: true, ...(open.operation ? { operation: open.operation } : {}), sort: "slowest", limit: 20 }, o),
+          )
+        : Promise.resolve(undefined),
+    ]);
+    return { tab: "dependencies", deps: answer(deps), examples: examples === undefined ? undefined : answer(examples) };
+  }
+  const page = parsePage(params);
+  const list = await readPage(
+    page,
+    MAX_TRACE_OFFSET,
+    (offset) => read(next, (o) => api.traces(project, { ...scope, ...listParams(q), limit: page.per, offset }, o)),
+    (l) => ({ rows: l.traces.length, total: l.total }),
+  );
+  return { tab: "traces", list: answer(list) };
+}
+
+// The Traces view (ADR 0012): the project's stored traces, latest or slowest first (Traces), and
+// what its requests call, exact from the never-sampled request summaries (Dependencies).
+export default async function TracesPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<SearchParams> }) {
+  const { project } = await params;
+  const raw = await searchParams;
+  const next = tracesHref(project, parseTracesQuery(raw));
+  const context = await getContext(next);
+  const found = findProject(context, project);
+  if (!found) notFound();
+  const { params: sp } = await withScopeDefaults(raw, {
+    environments: found.project.environments ?? [],
+    firstAt: async () => {
+      const s = await read(next, (o) => identity().ingestStatus(project, o));
+      return s === null || s === 404 ? null : s.first_at;
+    },
+    ranges: CONSUMER_RANGES,
+    fallbackRange: DEFAULT_RANGE,
+  });
+  const q = parseTracesQuery(sp);
+  const data = await load(project, q, sp, next);
+  return (
+    <AppShell context={context} project={project} view="traces" menu={<TracesMenu project={project} query={q} environments={found.project.environments ?? []} />}>
+      <TracesView project={project} query={q} params={sp} data={data} />
+    </AppShell>
+  );
+}
