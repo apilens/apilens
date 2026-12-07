@@ -53,30 +53,18 @@ const STALE = "That invitation was already accepted or revoked. The list has bee
 test.beforeEach(() => fakeProfile("Ada Lovelace"));
 test.afterAll(() => fakeProfile("Fake User"));
 
-// The first project used to be created silently as "my-api" at `<org>-api`: a name nobody chose,
-// which also disagreed with its own address. It is asked for now, beside the organization.
-test("creating an organization names its first project, prefilled from the organization's address", async ({ page }) => {
+// Supabase's /new, then /new/<org>: Welcome creates the organization only, and its first project
+// is the next step, on the organization's own "Create a project" page. No "invite your team" step.
+test("creating an organization goes on to create its first project", async ({ page }) => {
   await signIn(page);
-  const orgName = page.getByLabel("Organization name");
-  const project = page.getByLabel("Project name");
-  await orgName.fill("Lovelace Labs");
-  // Until it is edited, the project follows the organization's address.
-  await expect(project).toHaveValue("lovelace-labs-api");
-  await orgName.fill("Analytical Engines");
-  await expect(project).toHaveValue("analytical-engines-api");
-
-  // Edited, it keeps its own name, and its address follows that name instead.
-  await project.fill("Checkout API");
-  await expect(page.locator(".wc-project-url")).toHaveText("/project/checkout-api");
-  await orgName.fill("Analytical Engines Two");
-  await expect(project).toHaveValue("Checkout API");
-
+  await expect(page.getByLabel("Project name")).toHaveCount(0);
+  await page.getByLabel("Organization name").fill("Lovelace Labs");
   await page.getByRole("button", { name: "Create organization" }).click();
-  await page.waitForURL((url) => url.pathname === "/onboarding/invite");
-  expect(new URL(page.url()).searchParams.get("next")).toMatch(/^\/project\/checkout-api\//);
-  await page.getByRole("button", { name: "Skip for now" }).click();
+
+  await page.waitForURL((url) => url.pathname === "/org/lovelace-labs/projects/new");
+  await page.getByLabel("Project name").fill("Checkout API");
+  await page.getByRole("button", { name: "Create project" }).click();
   await page.waitForURL((url) => url.pathname.startsWith("/project/checkout-api/"));
-  await expect(page.getByRole("button", { name: /^Project Checkout API\. Switch project/ })).toBeVisible();
 });
 
 test("without an organization it offers only creating one, named after the user", async ({ page }) => {
@@ -164,58 +152,6 @@ test("a shared email domain offers nothing: an invitation is the only way in", a
   expect(res.status(), "the join endpoint is gone").toBe(404);
 });
 
-test("creating an organization creates my-api with it and lands in the project", async ({ page }) => {
-  await signIn(page);
-  await page.getByLabel("Organization name").fill("Lovelace Labs");
-  await expect(page.getByRole("textbox", { name: /^Address/ })).toHaveValue("lovelace-labs");
-  await expect(page.locator(".ob-in .r")).toContainText("Available");
-
-  await page.getByRole("button", { name: "Create organization" }).click();
-  await page.waitForURL((url) => url.pathname === "/project/my-api/traffic");
-
-  // Nothing sends to the new project yet, so it opens asking for the SDK (#333).
-  await expect(page).toHaveURL(/[?&]setup=later\b/);
-  const reminder = page.locator(".setup-reminder");
-  await expect(reminder).toContainText("add the APILens SDK");
-  await expect(reminder.getByRole("link", { name: "API keys" })).toBeVisible();
-
-  // Onboarding is finished: Welcome now sends the user back to their project — and a user coming
-  // back is not nagged again.
-  await page.goto(PAGE);
-  await page.waitForURL((url) => url.pathname === "/project/my-api/traffic");
-  await expect(page.locator(".setup-reminder")).toHaveCount(0);
-});
-
-// Project addresses are unique per deployment, so the organization above took the only `my-api`
-// (these tests are serial, in order, against one fake). The next one still gets a first project,
-// at the address the API offers, and lands in it — without the retry it would get none.
-test("the next organization's first project takes the address the API offers", async ({ page }) => {
-  await signIn(page);
-  await page.getByLabel("Organization name").fill("Second Labs");
-  await expect(page.locator(".ob-in .r")).toContainText("Available");
-
-  await page.getByRole("button", { name: "Create organization" }).click();
-  await page.waitForURL((url) => url.pathname === "/project/my-api-api/traffic");
-
-  await page.goto(PAGE);
-  await page.waitForURL((url) => url.pathname === "/project/my-api-api/traffic");
-});
-
-// Review Focus: a failed first project is not a failed sign-up. Neither `my-api` nor the address
-// offered instead is free here, so the organization is all the user gets — and that is enough.
-test("a first project with no free address still completes onboarding", async ({ page }) => {
-  await signIn(page);
-  await page.getByLabel("Organization name").fill("Every Address Taken");
-  await expect(page.getByRole("textbox", { name: /^Address/ })).toHaveValue("every-address-taken");
-
-  await page.getByRole("button", { name: "Create organization" }).click();
-  await page.waitForURL((url) => url.pathname === "/org/every-address-taken");
-  await expect(page.getByRole("link", { name: "Create your first project" })).toBeVisible();
-
-  await page.goto(PAGE);
-  await page.waitForURL((url) => url.pathname === "/org/every-address-taken");
-});
-
 // A card the screen is still showing can be stale: the invitation may have been accepted,
 // revoked or expired elsewhere. Accepting it then answers 409 `invitation_not_pending` or 404,
 // and the screen must say so and reload what is on offer.
@@ -259,18 +195,3 @@ test("a revoked invitation leaves the next one picked, not the create form", asy
   await expect(page.getByRole("button", { name: "Join Hooli" })).toBeEnabled();
 });
 
-// Review Focus: a failed first project is not a failed sign-up. The organization exists and
-// onboarding is complete, so the user lands on it and its empty state offers the first project.
-test("a failed first project still completes onboarding, on the organization page", async ({ page }) => {
-  await signIn(page);
-  // The fake answers 500 to `POST /orgs/project-fails/projects`.
-  await page.getByLabel("Organization name").fill("Project Fails");
-  await expect(page.getByRole("textbox", { name: /^Address/ })).toHaveValue("project-fails");
-
-  await page.getByRole("button", { name: "Create organization" }).click();
-  await page.waitForURL((url) => url.pathname === "/org/project-fails");
-  await expect(page.getByRole("link", { name: "Create your first project" })).toBeVisible();
-
-  await page.goto(PAGE);
-  await page.waitForURL((url) => url.pathname === "/org/project-fails");
-});
