@@ -1264,6 +1264,11 @@ export interface TraceRead {
   /** The API requests of the trace, oldest first (at most 20). Absent from older servers. */
   requests?: TraceRequest[] | null;
   truncated: boolean;
+  /** The trace's LLM calls, oldest first (at most 600); never sampled. Absent from older servers. */
+  llm_calls?: LlmCall[] | null;
+  llm_truncated?: boolean;
+  llm_unavailable?: boolean;
+  pricing_degraded?: boolean;
 }
 
 /** One API request of a trace: which endpoint and consumer made it, and the id that opens it. */

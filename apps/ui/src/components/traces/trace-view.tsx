@@ -23,6 +23,7 @@ export function TraceView({ project, trace }: { project: string; trace: TraceRea
   const lead = leadRequest(requests);
   const spans = trace.spans ?? [];
   const logs = trace.logs ?? [];
+  const llmCalls = trace.llm_calls ?? [];
   const services = [...new Set(spans.map((s) => s.service_name).filter(Boolean))];
   return (
     <div className="page tr tc tc-trace">
@@ -91,6 +92,8 @@ export function TraceView({ project, trace }: { project: string; trace: TraceRea
           </div>
         ) : null}
       </dl>
+      {trace.llm_unavailable ? <p className="exd-tl__note">This trace’s AI calls couldn’t be loaded just now. Reload to try again.</p> : null}
+      {trace.llm_truncated ? <p className="exd-tl__note">This trace has more than 600 AI calls; the first 600 show here.</p> : null}
       {trace.truncated ? <p className="exd-tl__note">This trace is larger than what one page shows; its first 10,000 spans and 2,000 logs are here.</p> : null}
       <Timeline
         spans={spans}
@@ -98,9 +101,10 @@ export function TraceView({ project, trace }: { project: string; trace: TraceRea
         at={lead?.timestamp ?? spans[0]?.start ?? ""}
         requestSpanId={lead?.span_id ?? ""}
         traced
-        llmCalls={[]}
+        llmCalls={llmCalls}
         llmNote={null}
-        sampled
+        pricingNote={trace.pricing_degraded ? "Some of this project’s AI prices couldn’t be read, so some costs here may be at list price." : ""}
+        sampled={spans.length > 0 || llmCalls.length === 0}
         empty="This trace’s spans were not kept: the request was not sampled, did not fail and was not slow. Its request above still has the exact numbers."
       />
     </div>

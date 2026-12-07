@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -783,6 +784,11 @@ type traceOutput struct {
 		Logs      []traceLog     `json:"logs" doc:"Log records correlated with the trace, oldest first (at most 2000)."`
 		Requests  []traceRequest `json:"requests" doc:"API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace."`
 		Truncated bool           `json:"truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
+
+		LlmCalls        []LLMCallOut `json:"llm_calls" nullable:"false" doc:"LLM calls of the trace in the project, oldest first, each priced (at most 600). They are never sampled, so they are here even when the trace's spans were not kept."`
+		LlmTruncated    bool         `json:"llm_truncated" doc:"True when the trace had more than 600 LLM calls and the rest were left out."`
+		PricingDegraded bool         `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some LLM call costs may be at list price."`
+		LlmFailed       bool         `json:"llm_unavailable" doc:"True when the LLM calls could not be read; the rest of the trace is still complete."`
 	}
 }
 
@@ -802,8 +808,17 @@ func (s *Service) trace(ctx context.Context, in *traceInput) (*traceOutput, erro
 	if out.Body.Requests, err = s.traceRequests(qctx, p.ProjectID, in.TraceID); err != nil {
 		return nil, err
 	}
-	if len(out.Body.Spans) == 0 && len(out.Body.Logs) == 0 && len(out.Body.Requests) == 0 {
-		return nil, huma.Error404NotFound("no spans, logs or requests for this trace in the project")
+	out.Body.LlmCalls = []LLMCallOut{}
+	if calls, cut, degraded, callsErr := s.traceLlmCalls(qctx, p.ProjectID, in.TraceID); callsErr != nil {
+		// The trace stays whole (e.g. a query role ahead of its migration); the page says so.
+		slog.Warn("llm calls of trace unavailable", "error", callsErr)
+		out.Body.LlmFailed = true
+	} else {
+		out.Body.LlmCalls, out.Body.LlmTruncated = calls, cut
+		out.Body.PricingDegraded = degraded && len(calls) > 0
+	}
+	if len(out.Body.Spans) == 0 && len(out.Body.Logs) == 0 && len(out.Body.Requests) == 0 && len(out.Body.LlmCalls) == 0 {
+		return nil, huma.Error404NotFound("no spans, logs, requests or LLM calls for this trace in the project")
 	}
 	return out, nil
 }

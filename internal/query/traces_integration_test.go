@@ -149,6 +149,43 @@ func TestTracesAndDependencies(t *testing.T) {
 		t.Errorf("request by the trace's request id = %d, want 200", code)
 	}
 
+	// The trace's LLM calls come with it, whatever made them and each provider
+	// response once; a trace with nothing but an LLM call is still a trace.
+	const aiOnly = "dddddddddddddddddddddddddddddddd"
+	llm := func(trace, span, response, attribution string, offset time.Duration) pipeline.LlmCallRow {
+		return pipeline.LlmCallRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(offset),
+			TraceID: trace, SpanID: span, ResponseID: response, Attribution: attribution, Provider: "openai",
+			RequestModel: "gpt-4o-mini", ResponseModel: "gpt-4o-mini", Operation: "chat", InputTokens: 10, OutputTokens: 5, Status: "ok", DurationMs: 50}
+	}
+	theirCall := llm(slow, "l9", "resp-9", "request", 0)
+	theirCall.ProjectID, theirCall.AppID = theirs.ProjectID, theirs.AppID
+	if err := ins.LlmCalls(ctx, []pipeline.LlmCallRow{
+		llm(slow, "l1", "resp-1", "request", 100*time.Millisecond),
+		llm(slow, "l1", "resp-1", "request", 100*time.Millisecond), // reported twice
+		llm(slow, "l2", "resp-2", "job", 2*time.Second),
+		llm(aiOnly, "l3", "resp-3", "none", 0),
+		theirCall,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var withCalls struct {
+		LlmCalls []struct {
+			SpanID string `json:"span_id"`
+		} `json:"llm_calls"`
+		LlmUnavailable bool `json:"llm_unavailable"`
+	}
+	if code := get(mine.ReadKey, "/api/v1/traces/"+slow, &withCalls); code != http.StatusOK || withCalls.LlmUnavailable ||
+		len(withCalls.LlmCalls) != 2 || withCalls.LlmCalls[0].SpanID != "l1" || withCalls.LlmCalls[1].SpanID != "l2" {
+		t.Errorf("trace llm calls = %d %+v, want l1 then l2", code, withCalls)
+	}
+	withCalls.LlmCalls = nil
+	if code := get(mine.ReadKey, "/api/v1/traces/"+aiOnly, &withCalls); code != http.StatusOK || len(withCalls.LlmCalls) != 1 {
+		t.Errorf("trace with only an llm call = %d %+v, want 200 with one call", code, withCalls)
+	}
+	if code := get(theirs.ReadKey, "/api/v1/traces/"+aiOnly, nil); code != http.StatusNotFound {
+		t.Errorf("another project's read of the trace = %d, want 404", code)
+	}
+
 	type depRow struct {
 		Kind            string   `json:"kind"`
 		System          string   `json:"system"`

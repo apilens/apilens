@@ -79,7 +79,8 @@
 .ai-turn.is-loop { border-color: var(--warn); }
 .ai-turn__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font: 400 13px/20px var(--font-sans); color: var(--ink); }
 .ai-turn__n { font-weight: 600; }
-.ai-turn__req { margin-left: auto; color: var(--ink); }
+.ai-turn__req { margin-left: auto; display: inline-flex; gap: 12px; }
+.ai-turn__req a { color: var(--ink); }
 .ai-loop { padding: 0 6px; border-radius: 4px; font: 500 11px/18px var(--font-sans); color: var(--warn); border: 1px solid currentColor; }
 .ai-loop-text { color: var(--warn); }
 .ai-bar { position: relative; height: 8px; margin: 10px 0 4px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }

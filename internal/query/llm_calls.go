@@ -152,6 +152,49 @@ func (s *Service) requestLlmCalls(ctx context.Context, project uuid.UUID, sc llm
 	return calls, false, pr.Degraded, nil
 }
 
+// traceLlmCalls reads every LLM call of a trace in the project, whatever made
+// it (a request, a job, another service of the trace), priced, oldest first,
+// each provider response once. The trace page shows them next to the spans:
+// LLM calls are never sampled, so they are there even when the spans are not.
+func (s *Service) traceLlmCalls(ctx context.Context, project uuid.UUID, traceID string) (calls []LLMCallOut, truncated, degraded bool, err error) {
+	calls = []LLMCallOut{}
+	pr, err := s.llmPricer(ctx, project)
+	if err != nil {
+		return nil, false, false, err
+	}
+	rows, err := s.ch.Query(ctx, `
+		SELECT `+llmCallColumns+`
+		FROM api_llm_calls
+		WHERE project_id = ? AND trace_id = ?
+		ORDER BY timestamp LIMIT ?`,
+		project, traceID, maxRequestLlmCalls+1)
+	if err != nil {
+		return nil, false, false, err
+	}
+	defer func() { _ = rows.Close() }()
+	seen := map[string]bool{}
+	for rows.Next() {
+		c, err := scanLlmCall(rows, pr)
+		if err != nil {
+			return nil, false, false, err
+		}
+		if c.ResponseID != "" {
+			if seen[c.ResponseID] {
+				continue
+			}
+			seen[c.ResponseID] = true
+		}
+		calls = append(calls, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, false, err
+	}
+	if len(calls) > maxRequestLlmCalls {
+		return calls[:maxRequestLlmCalls], true, pr.Degraded, nil
+	}
+	return calls, false, pr.Degraded, nil
+}
+
 // llmCallColumns are the columns scanLlmCall reads, in its order; a read
 // may select more after them and pass their destinations as extra.
 const llmCallColumns = `timestamp, app_id, span_id, response_id, attribution, provider, request_model, response_model,

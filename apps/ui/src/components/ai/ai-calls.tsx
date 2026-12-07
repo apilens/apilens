@@ -7,6 +7,7 @@ import { SetPriceLink } from "./set-price";
 import { callModel, costText, formatCost, formatTokens, inputTokens, outputTokens } from "@/lib/llm-calls";
 import { projectHref } from "@/lib/routes";
 import { type SearchParams, parsePage } from "@/lib/pagination";
+import { isTraceId, traceHref } from "@/lib/traces";
 import { formatLatency, scopeText } from "@/lib/traffic";
 import { DrawerHead } from "../consumers/consumers";
 import { LlmCallDetail } from "../explore/request-panel";
@@ -199,6 +200,11 @@ export function CallDrawerView({ project, q, drawer }: { project: string; q: AiQ
           <a className="ai-open" href={request}>
             Open the request that made this call
           </a>
+        ) : null}
+        {isTraceId(c.trace_id) ? (
+          <Link className="ai-open" href={traceHref(project, c.trace_id)} prefetch={false}>
+            Open the trace this call ran in
+          </Link>
         ) : null}
         {note ? <p className="tr-fnote">{note}</p> : null}
         <section className="ai-tx__sec" aria-labelledby="ai-tx-h">
