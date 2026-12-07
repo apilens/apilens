@@ -117,7 +117,9 @@ export function Welcome({
    * nothing pending — an invitee who has just accepted — had it settled for them, so a radio
    * group of one plus "create another" offers a choice that isn't one.
    */
-  const settled = cards.length === 1 && cards[0].kind === "member";
+  // Settled only while not creating: the title, the form and the button must agree, or the
+  // button reads "Create organization" over a screen that never asked for its name.
+  const settled = !creating && cards.length === 1 && cards[0].kind === "member";
 
   const submit = () =>
     startBusy(async () => {
