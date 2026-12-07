@@ -7,6 +7,7 @@
 // `PendingInvitations` lists this project's pending invitations under the members table, with who
 // sent each, when its link expires, resend (once every 5 minutes, counting down) and revoke.
 // Results go to the page's status line, never a toast.
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useId, useState, useTransition } from "react";
 import { inviteToProject, resendProjectInvitation, revokeProjectInvitation } from "@/app/project/[project]/access/invite-actions";
@@ -17,16 +18,26 @@ import type { Invitation, InviteRole, ProjectRole } from "@/lib/identity";
 import { type InviteChip, addInviteChips, inviteChipsError, inviteEntries, sendInvitesLabel } from "@/lib/invite-input";
 import { formatDay, formatWait, inviterName, isExpired, resendWait } from "@/lib/invitations";
 import { ROLE_LABELS } from "@/lib/project-access";
-import { PROJECT_INVITE_ORG_ROLES, PROJECT_INVITE_ORG_ROLE_HELP, grantOn } from "@/lib/project-invite";
+import { grantOn } from "@/lib/project-invite";
 import { useCan } from "@/lib/permissions";
 import { roleLabel } from "@/lib/scope";
 import type { Announce } from "./manage";
 import { RolePicker } from "./manage";
 import { useTimeZone } from "@/lib/time-zone-context";
+import { orgHref } from "@/lib/routes";
+import { ObIcon } from "../onboarding/ob";
 import "../org-settings/invitations.css";
 import "./invite.css";
 
 /** The organization a project belongs to. */
+/**
+ * Someone invited from a project joins its organization at the lowest role. A Member would also be a
+ * default editor of every project whose default access lets members edit -- this one included -- so
+ * the project role picked here could be overridden; a Viewer never is. Organization membership
+ * proper is the Team invite's business.
+ */
+const ORG_ROLE: InviteRole = "viewer";
+
 export interface OrgRef {
   slug: string;
   name: string;
@@ -60,23 +71,17 @@ export function InviteToProject({
   onPending: (pending: boolean) => void;
 }) {
   const router = useRouter();
-  const [orgRole, setOrgRole] = useState<InviteRole>("member");
-  const [chips, setChips] = useState<InviteChip[]>(() => addInviteChips([], emails.join(" "), "member"));
+  const [chips, setChips] = useState<InviteChip[]>(() => addInviteChips([], emails.join(" "), ORG_ROLE));
   const [draft, setDraft] = useState("");
   const [role, setRole] = useState<ProjectRole>("viewer");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const ids = { emails: useId(), err: useId(), org: useId(), orgHelp: useId() };
+  const ids = { emails: useId(), err: useId() };
   // What would be sent: the chips plus the address still being typed.
-  const all = addInviteChips(chips, draft, orgRole);
+  const all = addInviteChips(chips, draft, ORG_ROLE);
   const count = all.filter((c) => c.valid && !c.problem).length;
 
   useEffect(() => onPending(pending), [pending, onPending]);
-
-  const pickOrgRole = (r: InviteRole) => {
-    setOrgRole(r);
-    setChips((list) => list.map((c) => ({ ...c, role: r })));
-  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -121,8 +126,7 @@ export function InviteToProject({
             setDraft(d);
             setError(null);
           }}
-          role={orgRole}
-          roles={PROJECT_INVITE_ORG_ROLES}
+          role={ORG_ROLE}
           chipRoles={false}
           invalid={error !== null}
           describedBy={error ? ids.err : undefined}
@@ -130,22 +134,18 @@ export function InviteToProject({
           autoFocus
         />
       </div>
-      <div className="ob-f">
-        <label className="ob-l" htmlFor={ids.org}>
-          Organization role<small>for everyone invited</small>
-        </label>
-        <select id={ids.org} className="om-select om-select--wide" value={orgRole} disabled={pending} aria-describedby={ids.orgHelp} onChange={(e) => pickOrgRole(e.target.value as InviteRole)}>
-          {PROJECT_INVITE_ORG_ROLES.map((r) => (
-            <option key={r} value={r}>
-              {roleLabel(r)}
-            </option>
-          ))}
-        </select>
-        <p className="os-help" id={ids.orgHelp}>
-          {PROJECT_INVITE_ORG_ROLE_HELP[orgRole as "member" | "viewer"]}
+      <RolePicker value={role} onChange={setRole} name="am-invite-role" disabled={pending} legend={`Role on ${projectName}`} />
+      <div className="ob-notice" role="status" aria-live="polite">
+        <ObIcon name="info" />
+        <p>
+          They become {role === "viewer" ? "a" : "an"} {ROLE_LABELS[role]} on {projectName} and join {org.name} as a Viewer. To make someone a full member of{" "}
+          {org.name}, invite them from{" "}
+          <Link className="cp-link" href={orgHref(org.slug, "team")}>
+            Team
+          </Link>
+          .
         </p>
       </div>
-      <RolePicker value={role} onChange={setRole} name="am-invite-role" disabled={pending} legend={`Role on ${projectName}`} />
       {error ? (
         <p id={ids.err} className="ob-err" role="alert">
           {error}

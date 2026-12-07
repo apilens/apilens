@@ -56,18 +56,21 @@ test("invites someone new: the pending row appears, revoking removes it", async 
 
   const d = await startInvite(page, "new.person@example.com");
   await expect(d.getByRole("list", { name: "Addresses to invite" })).toContainText("new.person@example.com");
-  // One control sets the organization role for everyone invited here. Each address used to carry a
-  // second one of its own, so a single invitee showed two controls for the same choice.
+  // One choice: the role on this project. No role per address and no organization role -- they join
+  // the organization as a Viewer, which never edits through a project's default access, so the role
+  // picked here is the role they get.
   await expect(d.getByRole("combobox", { name: /^Role for / })).toHaveCount(0);
-  await expect(d.getByRole("combobox", { name: "Organization role" })).toHaveValue("member");
+  await expect(d.getByRole("combobox", { name: /Organization role/ })).toHaveCount(0);
+  await expect(d.getByRole("status").filter({ hasText: "They become a Viewer on shop and join Acme as a Viewer." })).toBeVisible();
   await d.getByRole("radio", { name: /Editor/ }).check();
+  await expect(d.getByRole("status").filter({ hasText: "They become an Editor on shop and join Acme as a Viewer." })).toBeVisible();
   await d.getByRole("button", { name: "Send invitation" }).click();
   await expect(d).toBeHidden();
   await expect(status(page)).toHaveText("Invited new.person@example.com to Acme. They become an Editor on shop once they accept.");
 
   const row = pendingRow(page, "new.person@example.com");
   await expect(row.locator('td[data-label="Role on shop"]')).toHaveText("Editor");
-  await expect(row.locator('td[data-label="Organization role"]')).toHaveText("Member");
+  await expect(row.locator('td[data-label="Organization role"]')).toHaveText("Viewer");
   await expect(row.locator('td[data-label="Invited by"]')).toHaveText("Fake User");
   // Just sent: resending waits out the 5-minute cooldown.
   await expect(row.getByRole("button", { name: /Resend invitation to new.person@example.com in 4:5\d/ })).toBeDisabled();
@@ -96,7 +99,6 @@ test("shows each refused address's reason next to it and sends the rest", async 
   const emails = d.getByRole("textbox", { name: /Email addresses/ });
   await emails.fill("ada@example.com");
   await emails.press("Enter");
-  await d.getByRole("combobox", { name: "Organization role" }).selectOption("viewer");
   await d.getByRole("button", { name: "Send 2 invitations" }).click();
 
   // Ada is already in Acme: her chip stays with the reason, tied to the address.
