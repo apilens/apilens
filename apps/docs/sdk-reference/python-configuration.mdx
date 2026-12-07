@@ -91,6 +91,7 @@ Accepted by `ApiLensMiddleware` (FastAPI), `instrument_app`/`instrument_flask`, 
 | `sample_rate` | `1.0` | Fraction (0.0–1.0) of requests whose detail (headers, bodies, spans) is kept. The base record is always sent, and a request that raised or answered 5xx is always kept. See [Sampling](/sdk-reference/sampling). |
 | `sample_on_request` | `None` | `(RequestInfo) -> bool \| float \| None` evaluated before the handler; overrides `sample_rate` per request. |
 | `sample_on_response` | `None` | `(ResponseInfo) -> bool \| float \| None` evaluated after the response; can drop a kept request's detail, never un-drop one. |
+| `continue_trace_sampling` | `True` | When the calling service sent its sample rate (`tracestate: apilens=r:<rate>`), decide with that rate in place of `sample_rate`, so every service on a trace keeps or drops it together. `False` always decides with this service's own `sample_rate`. See [Whole traces across services](/sdk-reference/sampling#whole-traces-across-services). |
 | `capture_spans` | `True` | Automatic tracing. Exception logs are sent even when it is off. |
 | `capture_db_spans` | `True` | Database statements (SQLAlchemy, Django ORM, psycopg, asyncpg) become `db` spans with literals replaced by `?`. Needs `capture_spans`. |
 | `capture_logs` | `"errors"` | Ship `ERROR` log records (with `logger.exception` stacks) to the trace; `"off"` disables. See [Logging integrations](/sdk-reference/exceptions#logging-integrations). |
@@ -153,6 +154,7 @@ parsed values as a dict.
 | `APILENS_CAPTURE_LLM_CALLS` | `capture_llm_calls` | bool | `true` |
 | `APILENS_CAPTURE_DEPENDENCIES` | `capture_dependencies` | bool | `true` |
 | `APILENS_KEEP_SLOW_TRACES` | `keep_slow_traces` | bool | `true` |
+| `APILENS_CONTINUE_TRACE_SAMPLING` | `continue_trace_sampling` | bool | `true` |
 | `APILENS_CAPTURE_LLM_CONTENT` | `capture_llm_content` | bool | `false` |
 | `APILENS_INJECT_STREAM_USAGE` | `inject_stream_usage` | bool | `false` |
 

@@ -8,7 +8,7 @@ import java.util.Map;
  * Recent latency per endpoint, to tell a slow request from a normal one (ADR 0012).
  *
  * <p>A request is slow when it took longer than twice the endpoint's recent p95 (its last 100
- * requests) and longer than {@link #SLOW_FLOOR_MS}. The request being judged is added after the
+ * requests) and longer than {@link #SLOW_FLOOR_MS} (or the higher floor the remote policy asks for). The request being judged is added after the
  * verdict, so it is compared with what came before it. A slow request keeps its spans even when
  * sampling dropped its detail ({@code keepSlowTraces}).
  */
@@ -30,18 +30,27 @@ public final class SlowTracker {
   private final Map<String, Ring> recent = new HashMap<>();
 
   /** Records one finished request; true when it was slow. */
-  public synchronized boolean observe(String method, String path, double durationMs) {
+  public boolean observe(String method, String path, double durationMs) {
+    return observe(method, path, durationMs, SLOW_FLOOR_MS);
+  }
+
+  /**
+   * Same as {@link #observe(String, String, double)} with a floor the remote policy raised
+   * ({@code slow_trace_ms}). A floor below {@link #SLOW_FLOOR_MS} is ignored.
+   */
+  public synchronized boolean observe(String method, String path, double durationMs, double floorMs) {
+    double floor = Math.max(SLOW_FLOOR_MS, floorMs);
     String key = method + " " + path;
     Ring ring = recent.get(key);
     if (ring == null) {
       // Past the bound new endpoints are not tracked: only the floor decides.
       if (recent.size() >= MAX_ENDPOINTS) {
-        return durationMs > SLOW_FLOOR_MS;
+        return durationMs > floor;
       }
       ring = new Ring();
       recent.put(key, ring);
     }
-    double threshold = SLOW_FLOOR_MS;
+    double threshold = floor;
     if (ring.size >= MIN_SAMPLES) {
       double[] ordered = Arrays.copyOf(ring.values, ring.size);
       Arrays.sort(ordered);

@@ -154,6 +154,8 @@ public class ApiLensProperties {
   private boolean defaultExclusions = true;
   /** Fraction (0.0-1.0) of requests whose detail is kept; metrics always count every request. */
   private double sampleRate = 1.0;
+  /** Whether a request follows the sample rate its caller's trace was decided at. */
+  private boolean continueTraceSampling = true;
   /** Order of the servlet filter registration, or of the WebFlux {@code WebFilter}. */
   private int filterOrder = Integer.MAX_VALUE - 100;
 
@@ -240,6 +242,7 @@ public class ApiLensProperties {
         .excludeUserAgents(excludeUserAgents)
         .defaultExclusions(defaultExclusions)
         .sampleRate(sampleRate)
+        .continueTraceSampling(continueTraceSampling)
         .build();
   }
 
@@ -655,6 +658,14 @@ public class ApiLensProperties {
 
   public void setSampleRate(double sampleRate) {
     this.sampleRate = sampleRate;
+  }
+
+  public boolean isContinueTraceSampling() {
+    return continueTraceSampling;
+  }
+
+  public void setContinueTraceSampling(boolean continueTraceSampling) {
+    this.continueTraceSampling = continueTraceSampling;
   }
 
   public String getLlmCallsPath() {

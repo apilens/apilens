@@ -16,7 +16,7 @@ ADR numbers 0013 to 0017 are referenced from code on other branches, so this one
 - Every span record carries `sample_rate`, a number in (0, 1]: the probability that this request's detail was stored. Absent means 1.
   - A request that failed (raised, or answered 5xx) is always kept, so its spans carry 1.
   - A slow request carries 1 when slow traces are kept (ADR 0012), because it is kept whatever the draw.
-  - A request kept or dropped by a sampling callback's own verdict carries 1.
+  - A request a sampling callback said to keep carries 1, or the remote rate when that narrowed it. A callback that answered with a probability carries that probability.
   - Every other request carries the rate its trace was decided at.
 - Ingest stores `sampling_weight = 1 / sample_rate` on `api_spans` (`Float64`, default 1). A rate that is missing, not finite, not positive or above 1 is stored as weight 1; the weight is capped at 10 000.
 - OTLP spans carry weight 1 unless their `tracestate` has the OpenTelemetry `ot=th:` threshold, which is converted to a weight.

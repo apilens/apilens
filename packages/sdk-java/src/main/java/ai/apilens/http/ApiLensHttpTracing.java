@@ -118,9 +118,22 @@ public final class ApiLensHttpTracing {
       return trace.traceId();
     }
 
-    /** The W3C header that makes the downstream service's span a child of this one. */
+    /**
+     * The W3C header that makes the downstream service's span a child of this one. Its flag is
+     * {@code 01} when the request's detail was kept at request start, {@code 00} otherwise.
+     */
     public String traceparent() {
-      return "00-" + trace.traceId() + "-" + spanId + "-01";
+      return "00-" + trace.traceId() + "-" + spanId + (trace.sampled() ? "-01" : "-00");
+    }
+
+    /**
+     * The {@code tracestate} header to send with {@link #traceparent()}: {@code apilens=r:<rate>}
+     * first, carrying the rate this trace is sampled at so the downstream service reaches the
+     * same decision, then the other members of {@code existing} (the request's own {@code
+     * tracestate}, may be null) in their order.
+     */
+    public String tracestate(String existing) {
+      return trace.tracestate(existing);
     }
 
     /** Records the span: {@code statusCode} 0 when no response arrived, {@code error} when it threw. */

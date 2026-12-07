@@ -127,6 +127,12 @@ export type ApiLensSpanRecord = {
   root_path?: string;
   consumer_id?: string;
   consumer_group?: string;
+  /**
+   * The probability, in (0, 1], that this request's detail was stored (ADR
+   * 0018). Left out when it is 1: a failed request, a slow one kept as a
+   * slow trace, one a sampling callback kept, or no sampling at all.
+   */
+  sample_rate?: number;
 };
 
 /** One log, as sent to `POST /v1/logs` (`{"logs": [...]}`). */
@@ -613,6 +619,14 @@ export type ApiLensExpressConfig = ApiLensClientConfig & {
    * detail. Its headers and bodies stay dropped. `APILENS_KEEP_SLOW_TRACES`.
    */
   keepSlowTraces?: boolean;
+  /**
+   * Default true: when the caller sends `tracestate: apilens=r:<rate>` (an
+   * API Lens SDK upstream does), that rate decides this request's detail in
+   * place of `sampleRate`, so a trace is kept or dropped as a whole. False
+   * for a service that must not follow its callers.
+   * `APILENS_CONTINUE_TRACE_SAMPLING`.
+   */
+  continueTraceSampling?: boolean;
   /**
    * `Error.stackTraceLimit` applied at init (default 50, V8's own is 10) so
    * the exception log carries deep stacks. Never lowers a limit the app

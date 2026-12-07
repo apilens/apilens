@@ -56,6 +56,8 @@ public final class ApiLensExchangeFilterFunction implements ExchangeFilterFuncti
         ClientRequest.Builder builder = ClientRequest.from(request);
         if (addTraceparent) {
           builder.header("traceparent", span.traceparent());
+          String tracestate = span.tracestate(String.join(",", request.headers().getOrEmpty("tracestate")));
+          builder.headers(headers -> headers.set("tracestate", tracestate));
         }
         if (llm != null) {
           builder.body(copyingBody(request.body(), llm));

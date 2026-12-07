@@ -28,12 +28,15 @@ from typing import TYPE_CHECKING, Any
 from ._exception import MAX_EXCEPTION_MESSAGE, MAX_EXCEPTION_PAYLOAD, truncate_head_tail
 from .deps import record_dependency, request_dependencies, set_dependencies_enabled, slow_tracker
 from .models import LogRecord, SpanRecord
+from ._policy import Policy
 from .trace import (
     current_span_budget,
     current_span_id,
     current_trace_id,
+    current_tracestate,
     detail_sampled,
     generate_span_id,
+    traceparent_for,
 )
 
 if TYPE_CHECKING:
@@ -65,11 +68,22 @@ def env_spans_enabled() -> bool:
 class _SpanRecorder:
     """Where captured spans and error logs are sent; set by the middleware."""
 
-    def __init__(self, client: "ApiLensClient", *, app_id: str, environment: str, service_name: str) -> None:
+    def __init__(
+        self,
+        client: "ApiLensClient",
+        *,
+        app_id: str,
+        environment: str,
+        service_name: str,
+        sample_rate: float = 1.0,
+    ) -> None:
         self.client = client
         self.app_id = app_id
         self.environment = environment
         self.service_name = service_name
+        # The service's local ``sample_rate``: the rate of the traces it
+        # starts outside a request (jobs), sent downstream in ``tracestate``.
+        self.sample_rate = sample_rate
 
 
 _recorder: _SpanRecorder | None = None
@@ -84,11 +98,13 @@ def configure_spans(
     service_name: str = "",
     instrument_http: bool = True,
     instrument_db: bool = True,
+    sample_rate: float = 1.0,
 ) -> None:
     """Register the destination for spans (called by the middlewares).
 
     ``instrument_db`` (the ``capture_db_spans`` option) turns database spans
-    on or off process-wide (see :mod:`.db_spans`)."""
+    on or off process-wide (see :mod:`.db_spans`). ``sample_rate`` is the
+    middleware's, the rate of the traces this service starts in a job."""
     global _recorder
     with _recorder_lock:
         _recorder = _SpanRecorder(
@@ -96,6 +112,7 @@ def configure_spans(
             app_id=app_id,
             environment=environment or client.config.environment,
             service_name=service_name,
+            sample_rate=sample_rate,
         )
     set_dependencies_enabled(getattr(client.config, "capture_dependencies", True))
     if instrument_http:
@@ -138,12 +155,20 @@ class _HeldSpans:
         self.spans: list[SpanRecord] = []
         self.capped = 0
         self.keep: bool | None = None
-        self.stamp: dict[str, str] | None = None
+        self.stamp: dict[str, Any] | None = None
         self.lock = threading.Lock()
 
 
-def _stamp_span(span: SpanRecord, stamp: dict[str, str] | None) -> None:
+# Stamp key of the request's sampling weight (``SpanRecord.sample_rate``);
+# present only when it is below 1.
+_SAMPLE_RATE = "sample_rate"
+
+
+def _stamp_span(span: SpanRecord, stamp: dict[str, Any] | None) -> None:
     if stamp:
+        rate = stamp.get(_SAMPLE_RATE)
+        if rate is not None and 0.0 < rate < 1.0:
+            span.sample_rate = rate
         # A job's stamp says so (``jobs.job_stamp``); a request's is the default.
         span.attribution = stamp.get("attribution") or "request"
         span.root_method = stamp.get("root_method", "")
@@ -211,7 +236,10 @@ def finish_request_detail(
     kept: bool,
     sampled: bool,
     response_time_ms: float,
-) -> tuple[bool, dict[str, str]]:
+    failed: bool = False,
+    rate: float = 1.0,
+    policy: Policy | None = None,
+) -> tuple[bool, dict[str, Any]]:
     """Settle a finished request's dependency summary and child spans.
 
     Called by the middlewares once the route template, consumer and sample
@@ -224,7 +252,14 @@ def finish_request_detail(
     Spans are kept when the request is (``kept``), and also when sampling
     dropped it at the start (``sampled`` False) but it turned out slow: see
     ``keep_slow_traces``. A request ``sample_on_response`` dropped stays
-    dropped.
+    dropped. The remote ``policy`` only narrows that: it can turn slow
+    keeping off and raise the 1 s floor (``slow_trace_ms``).
+
+    Every span of the request, its server span included, carries the
+    ``sample_rate`` its detail had of being stored (ADR 0018): 1 for a
+    request that failed (``failed``: it raised or answered 5xx) and for a
+    slow one while slow traces are kept, because those are kept whatever the
+    draw; ``rate`` otherwise, the rate the sampling decision was made at.
     """
     ctx.deps = request_dependencies()
     stamp = {
@@ -233,10 +268,17 @@ def finish_request_detail(
         "consumer_id": ctx.consumer_id or "",
         "consumer_group": ctx.consumer_group or "",
     }
-    slow = slow_tracker.observe(stamp["root_method"], stamp["root_path"], response_time_ms)
+    floor_ms = policy.slow_trace_ms if policy is not None else None
+    slow = slow_tracker.observe(stamp["root_method"], stamp["root_path"], response_time_ms, floor_ms)
     recorder = _recorder
-    keep_slow = recorder is not None and getattr(recorder.client.config, "keep_slow_traces", True)
+    keep_slow = (
+        recorder is not None
+        and getattr(recorder.client.config, "keep_slow_traces", True)
+        and (policy is None or policy.keep_slow_traces)
+    )
     keep_spans = kept or (slow and keep_slow and not sampled)
+    if not (failed or (slow and keep_slow)) and 0.0 < rate < 1.0:
+        stamp[_SAMPLE_RATE] = rate
     release_child_spans(token, keep_spans, stamp)
     return keep_spans, stamp
 
@@ -253,7 +295,7 @@ def record_span(
     status_code: int = 0,
     attributes: dict[str, Any] | None = None,
     end_time: datetime | None = None,
-    stamp: dict[str, str] | None = None,
+    stamp: dict[str, Any] | None = None,
 ) -> None:
     """Queue one finished span (no-op when spans are not configured).
 
@@ -467,6 +509,22 @@ def _outbound_ids(url: str) -> tuple[str, str, str, bool]:
     return trace_id, current_span_id(), generate_span_id(), traced
 
 
+def _propagate(headers: Any, span_id: str) -> None:
+    """Add the trace context to an outbound call's headers, unless the caller
+    set its own ``traceparent``: a ``traceparent`` whose flag says whether
+    this request's detail was kept, and the trace's sample rate as the first
+    ``tracestate`` member (the caller's other members are kept)."""
+    if "traceparent" in headers:
+        return
+    traceparent = traceparent_for(span_id)
+    if not traceparent:
+        return
+    headers["traceparent"] = traceparent
+    tracestate = current_tracestate(headers.get("tracestate") or "")
+    if tracestate:
+        headers["tracestate"] = tracestate
+
+
 # Set while an outer requests send that is an LLM call runs, so its redirect
 # hops (which re-enter Session.send) are not counted as more calls.
 _in_requests_send: contextvars.ContextVar[bool] = contextvars.ContextVar("apilens_in_requests_send", default=False)
@@ -495,7 +553,7 @@ def _patch_requests() -> None:
         # An LLM call, or a redirect hop of one.
         llm = call is not None or not outer
         if traced:
-            request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
+            _propagate(request.headers, span_id)
         method = request.method or "GET"
         started = time.perf_counter()
         guard = _in_requests_send.set(True) if call is not None else None
@@ -555,7 +613,7 @@ def _patch_httpx_module(httpx) -> None:
             return original_sync(self, request, **kwargs)
         llm = call is not None
         if traced:
-            request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
+            _propagate(request.headers, span_id)
         method = request.method or "GET"
         started = time.perf_counter()
         try:
@@ -592,7 +650,7 @@ def _patch_httpx_module(httpx) -> None:
             return await original_async(self, request, **kwargs)
         llm = call is not None
         if traced:
-            request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
+            _propagate(request.headers, span_id)
         method = request.method or "GET"
         started = time.perf_counter()
         try:

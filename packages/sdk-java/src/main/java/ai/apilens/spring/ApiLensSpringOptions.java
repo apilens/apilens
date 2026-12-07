@@ -40,6 +40,7 @@ public final class ApiLensSpringOptions {
   private final BiFunction<RequestInfo, byte[], byte[]> maskRequestBody;
   private final BiFunction<ResponseInfo, byte[], byte[]> maskResponseBody;
   private final double sampleRate;
+  private final boolean continueTraceSampling;
   private final RequestSampler sampleOnRequest;
   private final ResponseSampler sampleOnResponse;
   private final CaptureProfile captureProfile;
@@ -81,6 +82,7 @@ public final class ApiLensSpringOptions {
     this.maskRequestBody = builder.maskRequestBody;
     this.maskResponseBody = builder.maskResponseBody;
     this.sampleRate = builder.sampleRate;
+    this.continueTraceSampling = builder.continueTraceSampling;
     this.sampleOnRequest = builder.sampleOnRequest;
     this.sampleOnResponse = builder.sampleOnResponse;
     this.captureProfile = builder.captureProfile;
@@ -140,6 +142,7 @@ public final class ApiLensSpringOptions {
     set(env.list("APILENS_REDACT_BODY_FIELDS"), builder::redactBodyFields);
     set(env.bool("APILENS_DEFAULT_EXCLUSIONS"), builder::defaultExclusions);
     set(env.number("APILENS_SAMPLE_RATE"), builder::sampleRate);
+    set(env.bool("APILENS_CONTINUE_TRACE_SAMPLING"), builder::continueTraceSampling);
     set(env.bool("APILENS_CAPTURE_IP"), builder::captureIp);
     set(env.bool("APILENS_ANONYMIZE_IP"), builder::anonymizeIp);
     set(env.bool("APILENS_CAPTURE_SPANS"), builder::captureSpans);
@@ -180,6 +183,7 @@ public final class ApiLensSpringOptions {
         .maskRequestBody(maskRequestBody)
         .maskResponseBody(maskResponseBody)
         .sampleRate(sampleRate)
+        .continueTraceSampling(continueTraceSampling)
         .sampleOnRequest(sampleOnRequest)
         .sampleOnResponse(sampleOnResponse);
   }
@@ -293,6 +297,17 @@ public final class ApiLensSpringOptions {
     return sampleRate;
   }
 
+  /**
+   * Whether a request follows the sampling of the trace it belongs to. When on (the default)
+   * and the caller is an API Lens SDK that sent its root's rate ({@code tracestate:
+   * apilens=r:<rate>}), that rate replaces {@link #sampleRate()} for the request, so every
+   * service on the trace keeps or drops it together. Turn it off for a service that must not
+   * follow its callers; it still passes its own rate on.
+   */
+  public boolean continueTraceSampling() {
+    return continueTraceSampling;
+  }
+
   /** Request-stage sampling callback, run before the handler; {@code null} when unset. */
   public RequestSampler sampleOnRequest() {
     return sampleOnRequest;
@@ -328,6 +343,7 @@ public final class ApiLensSpringOptions {
     private BiFunction<RequestInfo, byte[], byte[]> maskRequestBody;
     private BiFunction<ResponseInfo, byte[], byte[]> maskResponseBody;
     private double sampleRate = 1.0;
+    private boolean continueTraceSampling = true;
     private RequestSampler sampleOnRequest;
     private ResponseSampler sampleOnResponse;
 
@@ -454,6 +470,12 @@ public final class ApiLensSpringOptions {
      */
     public Builder sampleRate(double sampleRate) {
       this.sampleRate = Sampler.validateRate(sampleRate);
+      return this;
+    }
+
+    /** Whether an incoming {@code tracestate: apilens=r:<rate>} replaces {@code sampleRate}. */
+    public Builder continueTraceSampling(boolean continueTraceSampling) {
+      this.continueTraceSampling = continueTraceSampling;
       return this;
     }
 

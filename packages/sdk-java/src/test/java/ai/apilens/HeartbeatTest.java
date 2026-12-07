@@ -2,6 +2,7 @@ package ai.apilens;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -305,6 +306,67 @@ class HeartbeatTest {
     RemotePolicy half = new RemotePolicy(true, 0.5, true, true, true, null);
     assertTrue(half.keeps(() -> 0.49));
     assertFalse(half.keeps(() -> 0.5));
+  }
+
+  @Test
+  void remoteSampleRateCapsTheTraceRate() {
+    RemotePolicy quarter = new RemotePolicy(true, 0.25, true, true, true, null);
+    assertEquals(0.25, quarter.limitSampleRate(1.0));
+    assertEquals(0.1, quarter.limitSampleRate(0.1), "a higher remote rate never raises the trace's rate");
+    assertEquals(0.5, RemotePolicy.CAPTURE_EVERYTHING.limitSampleRate(0.5));
+  }
+
+  @Test
+  void remoteSlowSettingsParseAndOnlyNarrow() {
+    assertTrue(RemotePolicy.CAPTURE_EVERYTHING.keepSlowTraces());
+    assertNull(RemotePolicy.CAPTURE_EVERYTHING.slowTraceMs());
+    assertEquals(1000.0, RemotePolicy.CAPTURE_EVERYTHING.slowFloorMs());
+
+    Map<String, Object> wire = new LinkedHashMap<>(RemotePolicy.CAPTURE_EVERYTHING.toWire());
+    assertEquals(true, wire.get("keep_slow_traces"));
+    assertFalse(wire.containsKey("slow_trace_ms"), "left out when unset");
+    wire.put("keep_slow_traces", false);
+    wire.put("slow_trace_ms", 5000);
+    RemotePolicy parsed = RemotePolicy.fromJson(MAPPER.valueToTree(wire));
+    assertFalse(parsed.keepSlowTraces());
+    assertEquals(5000, parsed.slowTraceMs());
+    assertEquals(5000.0, parsed.slowFloorMs());
+    assertEquals(parsed, RemotePolicy.fromJson(MAPPER.valueToTree(parsed.toWire())), "round trip");
+    assertEquals(600_000.0, policyWith(wire, "slow_trace_ms", 600_000).slowFloorMs());
+    assertEquals(1000.0, policyWith(wire, "slow_trace_ms", 1000).slowFloorMs());
+
+    // A missing or malformed slow field narrows nothing, and the rest of the policy still applies.
+    wire.remove("keep_slow_traces");
+    wire.remove("slow_trace_ms");
+    wire.put("sample_rate", 0.5);
+    RemotePolicy absent = RemotePolicy.fromJson(MAPPER.valueToTree(wire));
+    assertTrue(absent.keepSlowTraces());
+    assertNull(absent.slowTraceMs());
+    assertEquals(0.5, absent.sampleRate());
+    for (Object bad : new Object[] {"false", 0, 1.5}) {
+      assertTrue(policyWith(wire, "keep_slow_traces", bad).keepSlowTraces(), "keep_slow_traces " + bad);
+    }
+    for (Object bad : new Object[] {999, 600_001, -1, 0, 2500.5, "5000", true}) {
+      RemotePolicy policy = policyWith(wire, "slow_trace_ms", bad);
+      assertNull(policy.slowTraceMs(), "slow_trace_ms " + bad);
+      assertEquals(1000.0, policy.slowFloorMs(), "the floor is never lowered");
+      assertEquals(0.5, policy.sampleRate());
+    }
+    wire.put("slow_trace_ms", null);
+    assertNull(RemotePolicy.fromJson(MAPPER.valueToTree(wire)).slowTraceMs());
+
+    assertThrows(IllegalArgumentException.class,
+        () -> new RemotePolicy(true, 1.0, true, true, true, null, null, true, 999));
+    assertThrows(IllegalArgumentException.class,
+        () -> new RemotePolicy(true, 1.0, true, true, true, null, null, true, 600_001));
+  }
+
+  private static RemotePolicy policyWith(Map<String, Object> wire, String field, Object value) {
+    Map<String, Object> copy = new LinkedHashMap<>(wire);
+    copy.put(field, value);
+    RemotePolicy policy = RemotePolicy.fromJson(MAPPER.valueToTree(copy));
+    assertNotNull(policy, field + "=" + value + " must not void the policy");
+    return policy;
   }
 
   // ---- metadata ---------------------------------------------------------

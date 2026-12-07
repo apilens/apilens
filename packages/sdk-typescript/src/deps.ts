@@ -264,19 +264,23 @@ export class SlowTracker {
     return this.recent.size;
   }
 
-  /** Record one finished request; true when it was slow. */
-  observe(method: string, path: string, durationMs: number): boolean {
+  /**
+   * Record one finished request; true when it was slow. `floorMs` (the
+   * remote policy's `slow_trace_ms`) can raise the floor, never lower it.
+   */
+  observe(method: string, path: string, durationMs: number, floorMs?: number | null): boolean {
+    const floor = typeof floorMs === "number" && floorMs > this.floorMs ? floorMs : this.floorMs;
     const key = `${method}\0${path}`;
     let entry = this.recent.get(key);
     if (!entry) {
       if (this.recent.size >= SLOW_MAX_ENDPOINTS) {
-        return durationMs > this.floorMs;
+        return durationMs > floor;
       }
       entry = { ring: [], next: 0 };
       this.recent.set(key, entry);
     }
     const ring = entry.ring;
-    let threshold = this.floorMs;
+    let threshold = floor;
     if (ring.length >= SLOW_MIN_SAMPLES) {
       const ordered = [...ring].sort((a, b) => a - b);
       const p95 = ordered[Math.min(ordered.length - 1, Math.floor(ordered.length * 0.95))];

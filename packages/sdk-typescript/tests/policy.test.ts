@@ -61,6 +61,7 @@ describe("parseRemotePolicy", () => {
     })).toEqual({
       enabled: false, sampleRate: 0.2, captureHeaders: false,
       captureRequestBody: false, captureResponseBody: true, maxPayloadBytes: 512,
+      keepSlowTraces: true, slowTraceMs: null,
     });
   });
 

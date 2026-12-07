@@ -18,18 +18,26 @@ import java.util.function.DoubleSupplier;
  *
  * <ul>
  *   <li>{@code enabled=false}: no request, span or log records are sent (heartbeats continue).
- *   <li>{@code sampleRate}: keeps that fraction of the requests the local sampler keeps; the
- *       others are sent as base records with {@code sampled=false}, like local sampling.
+ *   <li>{@code sampleRate}: caps the rate a trace is decided at ({@code min(rate, sampleRate)},
+ *       one deterministic decision, see {@link Sampler#traceSampled}); requests it drops are sent
+ *       as base records with {@code sampled=false}, like local sampling.
  *   <li>{@code captureHeaders}, {@code captureRequestBody}, {@code captureResponseBody}: {@code
  *       false} turns that part off; {@code true} never turns on what the local config has off.
  *   <li>{@code maxPayloadBytes}: the smaller of it and the local {@code maxPayloadBytes}; {@code
  *       null} leaves the local cap.
  *   <li>{@code resources}: runtime resources sampling ({@link Resources}); it can stop sampling,
  *       lengthen the interval or skip collectors, never the reverse.
+ *   <li>{@code keepSlowTraces}: {@code false} stops keeping the spans of slow requests; {@code
+ *       true} never turns on what the local {@code keepSlowTraces} has off.
+ *   <li>{@code slowTraceMs}: raises the 1 s floor below which a request is never slow; {@code
+ *       null} leaves it.
  * </ul>
  *
  * @param maxPayloadBytes cap on each captured body in bytes, or {@code null} for no remote cap
  * @param resources the {@code resources} part; {@link Resources#UNRESTRICTED} when absent
+ * @param keepSlowTraces whether slow requests may keep their spans; true when absent
+ * @param slowTraceMs slow floor in milliseconds ({@value #MIN_SLOW_TRACE_MS} to {@value
+ *     #MAX_SLOW_TRACE_MS}), or {@code null} for the SDK's own floor
  */
 public record RemotePolicy(
     boolean enabled,
@@ -38,7 +46,14 @@ public record RemotePolicy(
     boolean captureRequestBody,
     boolean captureResponseBody,
     Integer maxPayloadBytes,
-    Resources resources) {
+    Resources resources,
+    boolean keepSlowTraces,
+    Integer slowTraceMs) {
+  /** Lowest {@code slow_trace_ms} honoured: the SDK's own slow floor. */
+  public static final int MIN_SLOW_TRACE_MS = 1000;
+  /** Highest {@code slow_trace_ms} honoured. */
+  public static final int MAX_SLOW_TRACE_MS = 600_000;
+
   /** What an app without a saved policy gets, and what applies before the first heartbeat. */
   public static final RemotePolicy CAPTURE_EVERYTHING = new RemotePolicy(true, 1.0, true, true, true, null);
 
@@ -54,7 +69,24 @@ public record RemotePolicy(
         Resources.UNRESTRICTED);
   }
 
+  /** A policy without slow trace settings (slow keeping allowed, the SDK's own floor). */
+  public RemotePolicy(
+      boolean enabled,
+      double sampleRate,
+      boolean captureHeaders,
+      boolean captureRequestBody,
+      boolean captureResponseBody,
+      Integer maxPayloadBytes,
+      Resources resources) {
+    this(enabled, sampleRate, captureHeaders, captureRequestBody, captureResponseBody, maxPayloadBytes,
+        resources, true, null);
+  }
+
   public RemotePolicy {
+    if (slowTraceMs != null && (slowTraceMs < MIN_SLOW_TRACE_MS || slowTraceMs > MAX_SLOW_TRACE_MS)) {
+      throw new IllegalArgumentException(
+          "slowTraceMs must be between " + MIN_SLOW_TRACE_MS + " and " + MAX_SLOW_TRACE_MS);
+    }
     if (resources == null) {
       resources = Resources.UNRESTRICTED;
     }
@@ -98,7 +130,32 @@ public record RemotePolicy(
     }
     return new RemotePolicy(
         enabled.asBoolean(), sampleRate, headers.asBoolean(), requestBody.asBoolean(),
-        responseBody.asBoolean(), cap, Resources.fromJson(policy.get("resources")));
+        responseBody.asBoolean(), cap, Resources.fromJson(policy.get("resources")),
+        keepSlowTraces(policy.get("keep_slow_traces")), slowTraceMs(policy.get("slow_trace_ms")));
+  }
+
+  // A missing or malformed slow setting narrows nothing: slow keeping stays allowed and the
+  // floor stays where the SDK has it.
+  private static boolean keepSlowTraces(JsonNode node) {
+    return node == null || !node.isBoolean() || node.asBoolean();
+  }
+
+  private static Integer slowTraceMs(JsonNode node) {
+    if (node == null || !node.isIntegralNumber() || !node.canConvertToInt()) {
+      return null;
+    }
+    int value = node.asInt();
+    return value >= MIN_SLOW_TRACE_MS && value <= MAX_SLOW_TRACE_MS ? value : null;
+  }
+
+  /** The rate a trace is decided at given its own {@code rate}: never above {@link #sampleRate()}. */
+  public double limitSampleRate(double rate) {
+    return Math.min(rate, sampleRate);
+  }
+
+  /** The slow floor in milliseconds: {@code slowTraceMs} when set, never below 1 s. */
+  public double slowFloorMs() {
+    return slowTraceMs == null ? MIN_SLOW_TRACE_MS : Math.max(MIN_SLOW_TRACE_MS, slowTraceMs);
   }
 
   /** The body cap to use given the local {@code maxPayloadBytes}: never larger than it. */
@@ -113,7 +170,11 @@ public record RemotePolicy(
    * Whether a request the local sampler kept is also kept by {@link #sampleRate()}. {@code
    * random} returns uniform draws in {@code [0, 1)} and is only called when {@code 0 < sampleRate
    * < 1}.
+   *
+   * @deprecated the SDK no longer makes this second, independent draw: the remote rate caps the
+   *     rate of the one deterministic decision ({@link #limitSampleRate}).
    */
+  @Deprecated
   public boolean keeps(DoubleSupplier random) {
     if (sampleRate >= 1.0) {
       return true;
@@ -124,7 +185,10 @@ public record RemotePolicy(
     return random.getAsDouble() < sampleRate;
   }
 
-  /** The policy in its wire form (snake_case keys, {@code max_payload_bytes} may be null). */
+  /**
+   * The policy in its wire form (snake_case keys, {@code max_payload_bytes} may be null, {@code
+   * slow_trace_ms} is left out when unset).
+   */
   public Map<String, Object> toWire() {
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("enabled", enabled);
@@ -134,6 +198,10 @@ public record RemotePolicy(
     out.put("capture_response_body", captureResponseBody);
     out.put("max_payload_bytes", maxPayloadBytes);
     out.put("resources", resources.toWire());
+    out.put("keep_slow_traces", keepSlowTraces);
+    if (slowTraceMs != null) {
+      out.put("slow_trace_ms", slowTraceMs);
+    }
     return out;
   }
 

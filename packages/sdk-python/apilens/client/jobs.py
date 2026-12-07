@@ -9,7 +9,8 @@ record is ever sent for it, so it is not in the request log or its metrics.
 
 Inside a request the request stays the root: a job started there is part of
 that request's trace. A job inside a job belongs to the outer one. A job's
-child spans share the per-request cap (``MAX_SPANS_PER_REQUEST``).
+child spans share the per-request cap (``MAX_SPANS_PER_REQUEST``). A job is
+not sampled: its spans are always sent, with a ``sample_rate`` of 1.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import contextvars
 import time
 
 from . import spans
-from .trace import _live_trace, begin_request_trace, end_request_trace
+from .trace import _live_trace, begin_request_trace, end_request_trace, set_trace_sampling
 
 JOB_KIND = "job"
 MAX_JOB_NAME_CHARS = 256
@@ -65,6 +66,9 @@ def begin_job(name: str, *, enqueued_by: str = "") -> _Job | None:
         job.attributes["apilens.job.enqueued_by_trace"] = enqueued_by[:64]
     job.started = time.perf_counter()
     job.trace_id, job.span_id, _parent, job.trace_token = begin_request_trace(None)
+    # A job's spans are always kept (nothing samples it), so its outbound
+    # calls say ``01``; the services it calls sample at this service's rate.
+    set_trace_sampling(True, getattr(spans._recorder, "sample_rate", None))
     job.stamp_token = spans.stamp_child_spans(job.stamp)
     _send_llm_calls_at_once()
     return job

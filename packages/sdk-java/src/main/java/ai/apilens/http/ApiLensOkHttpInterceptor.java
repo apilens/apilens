@@ -58,7 +58,10 @@ public final class ApiLensOkHttpInterceptor implements Interceptor {
       return chain.proceed(request);
     }
     if (span != null && request.header("traceparent") == null) {
-      request = request.newBuilder().header("traceparent", span.traceparent()).build();
+      request = request.newBuilder()
+          .header("traceparent", span.traceparent())
+          .header("tracestate", span.tracestate(String.join(",", request.headers("tracestate"))))
+          .build();
     }
     LlmCall llm = target == null ? null : LlmHttp.begin(target, request::header, null, null,
         span == null ? "" : span.traceId(), span == null ? "" : span.spanId());

@@ -33,7 +33,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiFunction;
 import java.util.function.DoubleSupplier;
 import java.util.logging.Level;
@@ -62,7 +61,6 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
   private final Sampler sampler;
   // Recent latency per endpoint: a slow request keeps its spans (keepSlowTraces).
   private final SlowTracker slowTracker = new SlowTracker();
-  private final DoubleSupplier random;
 
   public ApiLensSpringFilter(ApiLensClient client, ApiLensSpringOptions options) {
     this(client, options, null);
@@ -75,7 +73,10 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     this(client, options, consumerResolver, null);
   }
 
-  /** {@code random} replaces the sampling PRNG in tests; {@code null} uses the default. */
+  /**
+   * {@code random} is no longer used: sampling is deterministic in the trace id (ADR 0018). Kept
+   * for callers in this package.
+   */
   ApiLensSpringFilter(
       ApiLensClient client,
       ApiLensSpringOptions options,
@@ -93,12 +94,10 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
         this.options.excludeUserAgents(),
         this.options.defaultExclusions(),
         true);
-    this.random = random == null ? () -> ThreadLocalRandom.current().nextDouble() : random;
     this.sampler = new Sampler(
         this.options.sampleRate(),
         this.options.sampleOnRequest(),
-        this.options.sampleOnResponse(),
-        this.random);
+        this.options.sampleOnResponse());
     if (client != null && this.options.enabled()) {
       // Heartbeats go out for the environment this filter records under.
       client.registerApp(client.config().appId(), this.options.environment());
@@ -140,7 +139,19 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     RemotePolicy policy = client.remotePolicy();
     // Sampling runs before any body buffering: a request dropped here is not wrapped, so its
     // body is never copied. The response is still wrapped for the base record's response size.
-    Sampler.RequestDecision sampling = sampler.onRequest(() -> requestInfo(request));
+    // The decision is a function of the trace id and the trace's rate (ADR 0018): the rate the
+    // caller's root decided at when it sent one (tracestate apilens=r:), else the local
+    // sampleRate. The remote sample rate caps it, as part of the same decision.
+    TraceContext trace = TraceContext.begin(request.getHeader("traceparent"));
+    Double incomingRate = options.continueTraceSampling()
+        ? TraceContext.parseTracestateRate(request.getHeader("tracestate"))
+        : null;
+    double traceRate = incomingRate != null ? incomingRate : options.sampleRate();
+    Sampler.RequestDecision sampling =
+        sampler.onRequest(() -> requestInfo(request), trace.traceId(), traceRate, policy.sampleRate());
+    // What outbound calls pass on: the trace's rate, and whether detail is kept as of now.
+    trace.sampling(traceRate, sampling.state() == Sampler.State.IN
+        || sampling.state() == Sampler.State.PENDING && Sampler.traceSampled(trace.traceId(), sampling.rate()));
     int maxPayloadBytes = policy.limitPayloadBytes(options.maxPayloadBytes());
     HttpServletRequest requestWrapper = sampling.mayKeep() && policy.captureRequestBody()
         ? wrapRequest(request, maxPayloadBytes)
@@ -152,7 +163,6 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     Exception capturedException = null;
     Error capturedError = null;
 
-    TraceContext trace = TraceContext.begin(request.getHeader("traceparent"));
     // LLM calls made during the request are held until it is captured, then stamped with its
     // endpoint and consumer.
     LlmContext.beginRequest(trace, sampling.mayKeep());
@@ -303,13 +313,17 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     boolean threw = isError || resolvedException != null;
     // Sampled out: the base record is still sent (sampled=false) so metrics stay exact, but
     // without headers, bodies or span. The trace context was still made current.
-    // The remote sample rate applies on top of the local decision, so it only ever drops more.
+    // The remote sample rate already capped the rate the trace was decided at, so it only ever
+    // drops more.
     // Errors are never sampled (D1): a request that threw or answered 5xx is always kept, even
     // at sampleRate 0 or when a sampling callback drops it. Remote enabled=false still wins,
     // because shouldNotFilter bypasses the filter entirely.
-    Sampler.Outcome outcome = threw ? Sampler.Outcome.KEPT : sampler.decide(sampling, () -> new SampleResponseInfo(
-        requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()));
-    boolean sampled = threw || outcome == Sampler.Outcome.KEPT && policy.keeps(random);
+    Sampler.Verdict verdict = threw
+        ? new Sampler.Verdict(Sampler.Outcome.KEPT, 1.0)
+        : sampler.verdict(sampling, () -> new SampleResponseInfo(
+            requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()));
+    Sampler.Outcome outcome = verdict.outcome();
+    boolean sampled = outcome == Sampler.Outcome.KEPT;
     llmContent.set(sampled);
     int maxPayloadBytes = policy.limitPayloadBytes(options.maxPayloadBytes());
     boolean captureHeaders = sampled && options.captureHeaders() && policy.captureHeaders();
@@ -367,10 +381,15 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     // A request sampling dropped keeps its spans when it was slow (keepSlowTraces): the record
     // above stays sampled=false, without headers or bodies. One sampleOnResponse dropped stays
     // dropped.
-    boolean slow = slowTracker.observe(method, endpointPath, elapsedMs);
+    // The remote policy only narrows slow keeping: it can turn it off and raise the 1 s floor.
+    boolean slow = slowTracker.observe(method, endpointPath, elapsedMs, policy.slowFloorMs());
+    boolean keepSlow = slow && client.config().keepSlowTraces() && policy.keepSlowTraces();
     boolean keepSpans = options.captureSpans()
-        && (sampled
-            || slow && client.config().keepSlowTraces() && outcome != Sampler.Outcome.DROPPED_ON_RESPONSE);
+        && (sampled || keepSlow && outcome != Sampler.Outcome.DROPPED_ON_RESPONSE);
+    // The probability that this request's detail was stored (ADR 0018): 1 for a request kept
+    // whatever the draw (failed or slow), else the rate the sampler decided at (the trace's rate
+    // or a callback's verdict, within the remote cap). Every span of the request carries it.
+    double spanSampleRate = threw || keepSlow ? 1.0 : verdict.sampleRate();
 
     if (keepSpans) {
       client.captureSpan(SpanRecord.builder()
@@ -388,13 +407,15 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
           .projectSlug(client.config().projectSlug())
           .appId(client.config().appId())
           .build()
-          .attributedTo(method, endpointPath, consumer));
+          .attributedTo(method, endpointPath, consumer)
+          .withSampleRate(spanSampleRate));
     }
     // Child spans (outbound HTTP, database) are kept or dropped with the request's server span,
     // each stamped with the request's endpoint and consumer; a kept request's spans past the
     // per-request cap are counted as span_cap drops.
     trace.releaseChildSpans(keepSpans,
-        span -> client.captureSpan(span.attributedTo(method, endpointPath, consumer)),
+        span -> client.captureSpan(
+            span.attributedTo(method, endpointPath, consumer).withSampleRate(spanSampleRate)),
         client::countSpanCapDrops);
 
     // The exception log does not depend on span capture (D2): captureSpans=false turns spans

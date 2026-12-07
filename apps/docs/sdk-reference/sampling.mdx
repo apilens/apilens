@@ -18,6 +18,8 @@ APILens derives traffic counts, error rates and latency percentiles from the req
 | Server span and child spans | sent | dropped |
 | Exception log | sent | sent |
 
+Numbers that can only come from spans, such as the percentiles of one database call or the numbers per span name, are scaled from the stored spans back to all traffic. Those are estimates and each one carries a reliability label (`exact`, `high` or `low`). The exact numbers always come from the request records. See [estimates from stored spans](/dashboard/traces#estimates-from-stored-spans).
+
 The request log shows sampled-out requests like any other; their detail panes are empty. Trace context is still continued and propagated downstream for a sampled-out request, so child services make their own decision.
 
 ## Errors are never sampled
@@ -37,6 +39,7 @@ Sampling is not [exclusion](/sdk-reference/exclusions). An excluded path (health
 | `sample_rate` | `sampleRate` | `sampleRate` (`apilens.sample-rate`) | `1.0` |
 | `sample_on_request` | `sampleOnRequest` | `sampleOnRequest` (`RequestSampler`) | none |
 | `sample_on_response` | `sampleOnResponse` | `sampleOnResponse` (`ResponseSampler`) | none |
+| `continue_trace_sampling` | `continueTraceSampling` | `continueTraceSampling` | `true` |
 
 `sample_rate` can also be set with the `APILENS_SAMPLE_RATE` environment variable in every SDK. A rate outside `0.0`–`1.0` fails at startup, never per request. Django reads `APILENS_SAMPLE_RATE`, `APILENS_SAMPLE_ON_REQUEST` and `APILENS_SAMPLE_ON_RESPONSE` from settings (a callable or its dotted path). Spring properties cannot hold callbacks, so Java registers them with an `ApiLensSpringOptionsCustomizer` bean.
 
@@ -72,7 +75,22 @@ A callback that throws (or returns something unusable) is logged once and treate
 **Java defers the rate when a response callback is set.** If `sampleOnRequest` has no opinion and a `sampleOnResponse` callback exists, the Java SDK rolls `sampleRate` *after* the response callback, so `sampleRate(0.1)` plus a response callback that returns `KEEP` for errors keeps every error. Python and TypeScript roll the rate at request time; use the portable pattern in [Keep every error, sample the rest](#keep-every-error-sample-the-rest) to get the same result in all three.
 </Note>
 
-The app's [remote capture policy](/ingest/heartbeat) can only narrow sampling: its sample rate lowers what your local settings keep, never raises it.
+The app's [remote capture policy](/ingest/heartbeat) can only narrow sampling: its sample rate lowers what your local settings keep, never raises it. The same holds for slow traces: `keep_slow_traces: false` in the policy turns slow keeping off, and `slow_trace_ms` (1000 to 600000) raises the 1 s floor, never lowers it. See [Remote capture policy](/getting-started/data-privacy#remote-capture-policy).
+
+## Whole traces across services
+
+The rate decision is not a random draw. It is a function of the trace id, the same in every SDK: the last 13 hex digits of the trace id are read as a number, and the trace is kept when that number is below `rate × 2^52`. So:
+
+- Two services with the same rate keep exactly the same traces.
+- A service with a lower rate keeps a subset of what a service with a higher rate keeps.
+- The service that starts a trace sets its rate. Its outbound calls carry `tracestate: apilens=r:<rate>`, and a service that receives it decides with that rate in place of its own and passes it on. Turn this off for one service with `continue_trace_sampling` / `continueTraceSampling` set to false (`APILENS_CONTINUE_TRACE_SAMPLING=false`).
+- The remote capture policy still only narrows: the rate used is the lower of the trace's rate and the policy's sample rate. Setting one rate for the project in the policy is the simplest way to keep whole traces.
+
+The sampled flag of an incoming `traceparent` is not used. Browsers and third parties send it at rates you did not choose. The outgoing `traceparent` flag is accurate: `01` when the request's detail was kept when it arrived, `00` otherwise.
+
+Failed and slow requests keep their spans whatever the decision, in each service on its own. A trace can therefore be whole in the service that failed and sampled out in the others.
+
+Each stored span records the rate its request was kept at (`sample_rate`; 1 for a failed or slow request). APILens uses it to scale numbers computed from stored spans back to all traffic, see [estimates from stored spans](/dashboard/traces#estimates-from-stored-spans).
 
 ## Sample a fixed fraction
 

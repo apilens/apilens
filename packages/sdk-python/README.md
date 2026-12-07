@@ -472,7 +472,9 @@ read. Turn them off with `capture_db_spans=False` (Django:
 `apilens.current_trace_id()`, `current_span_id()`, and `current_traceparent()`
 return the active context (empty strings outside a request). Use
 `current_traceparent()` if you propagate the trace across a boundary the SDK
-doesn't patch (a message queue, a gRPC call, a manually built client).
+doesn't patch (a message queue, a gRPC call, a manually built client). Send
+`apilens.current_tracestate()` as the `tracestate` header next to it, so the
+service on the other side samples the trace at the same rate.
 
 ### Turning tracing on and off
 
@@ -655,6 +657,7 @@ Accepted by `ApiLensASGIMiddleware` / `ApiLensWSGIMiddleware`, and by the
 | `sample_rate` | `1.0` | Fraction (0.0–1.0) of requests whose detail — headers, bodies, spans, auto error log — is kept. Failed requests (exception or 5xx) are always kept. See [sampling](#sampling). A value outside the range raises at startup. |
 | `sample_on_request` | `None` | `(RequestInfo) -> bool \| float \| None` evaluated before the handler; overrides `sample_rate` per request. See [sampling](#sampling). |
 | `sample_on_response` | `None` | `(ResponseInfo) -> bool \| float \| None` evaluated after the response; can drop a kept request's detail, never un-drop one, and never drops a failed request. See [sampling](#sampling). |
+| `continue_trace_sampling` | `True` | When the caller sent its sample rate (`tracestate: apilens=r:<rate>`), decide with that rate instead of `sample_rate`, so every service keeps or drops the same traces. `False`: always decide with this service's own `sample_rate`. |
 | `route_resolver` | `None` | `(scope_or_environ) -> str \| None` returning the route template for a request; overrides the framework template. See [endpoint grouping](#endpoint-grouping-path-templating). |
 | `parametrize_paths` | `True` | Heuristic templating fallback (`/orders/123` → `/orders/{id}`) when no framework template is known. `APILENS_PARAMETRIZE_PATHS=false` (env var) disables it. |
 
@@ -675,8 +678,26 @@ policy turns this off.
 
 `1.0` (the default) sends exactly what earlier SDK versions sent, and `0.0`
 sends the base record only. A sampled-out request still continues the
-caller's `traceparent` and propagates it downstream, so child services decide
-independently.
+caller's `traceparent` and propagates it downstream.
+
+The decision is made from the trace id, not a random draw, so every service
+that sees the same trace at the same rate makes the same choice and a trace is
+kept or dropped as a whole. The service that starts a trace sends its rate on
+outbound calls (`tracestate: apilens=r:<rate>`, next to `traceparent`), and a
+service that receives it decides with that rate instead of its own
+`sample_rate`, then passes it on. Set `continue_trace_sampling=False` to
+always decide with the local `sample_rate`. The remote policy still caps the
+rate each service decides at. The outbound `traceparent` ends in `-01` when
+this request's detail was kept at request start and `-00` when it was not.
+
+Each span carries the `sample_rate` its request was kept at, when that is
+below 1, so the server can estimate totals from sampled spans. It is 1 (not
+sent) for a failed request, for a slow request kept by `keep_slow_traces`,
+and when sampling is off. A probability returned by `sample_on_request` or
+`sample_on_response` is also decided from the trace id.
+
+The remote policy can turn `keep_slow_traces` off and raise the 1 s slow
+floor (`slow_trace_ms`); it can never turn slow keeping on or lower the floor.
 
 `sample_on_request` decides per request, at request start — before the handler
 runs and before any body is buffered. It receives an `apilens.RequestInfo`
@@ -836,6 +857,7 @@ parsed values as a dict.
 | `APILENS_CAPTURE_LLM_CALLS` | `capture_llm_calls` | bool | `true` |
 | `APILENS_CAPTURE_DEPENDENCIES` | `capture_dependencies` | bool | `true` |
 | `APILENS_KEEP_SLOW_TRACES` | `keep_slow_traces` | bool | `true` |
+| `APILENS_CONTINUE_TRACE_SAMPLING` | `continue_trace_sampling` | bool | `true` |
 | `APILENS_CAPTURE_LLM_CONTENT` | `capture_llm_content` | bool | `false` |
 | `APILENS_INJECT_STREAM_USAGE` | `inject_stream_usage` | bool | `false` |
 

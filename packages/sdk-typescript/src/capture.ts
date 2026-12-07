@@ -26,7 +26,7 @@ import { slowTracker } from "./deps.js";
 import { applyStackTraceLimit } from "./exception.js";
 import { RequestExcluder } from "./exclusions.js";
 import { effectiveConfig } from "./metadata.js";
-import { Sampler } from "./sampling.js";
+import { parseTracestateRate, Sampler, type SampleOutcome } from "./sampling.js";
 import {
   RequestSpans,
   SpanRecorder,
@@ -35,7 +35,7 @@ import {
   instrumentOutboundHttp,
   type SpanStamp,
 } from "./spans.js";
-import { beginRequestTrace, runWithTrace, type TraceContext } from "./trace.js";
+import { beginRequestTrace, parseTraceparent, runWithTrace, type TraceContext } from "./trace.js";
 import { instrumentLlmCalls } from "./llm/index.js";
 import {
   beginRequestScope,
@@ -245,6 +245,10 @@ export class RequestCapture {
   private sampled: boolean;
   /** The decision made when the request arrived, before `sampleOnResponse`. */
   private readonly sampledAtStart: boolean;
+  /** That decision with the probability it was made at (ADR 0018). */
+  private readonly startOutcome: SampleOutcome;
+  /** The trace id the decision is a function of (undefined: a random draw). */
+  private readonly decisionTraceId?: string;
   private readonly responseChunks: Buffer[] = [];
   private responseSize = 0;
   private bufferedSize = 0;
@@ -277,15 +281,43 @@ export class RequestCapture {
 
     // Decided before any response body is buffered. Sampled-out requests are
     // still recorded (base fields only), so metrics are unaffected.
-    this.sampled = core.sampler.decideRequest(() => ({
-      method: this.method,
-      path: this.rawPath,
-      query: this.query(),
-      userAgent: this.userAgent,
-      headers,
-      clientIp: this.ipAddress,
-    }));
-    this.sampledAtStart = this.sampled;
+    //
+    // One decision, a function of the trace id (ADR 0018): the rate is the
+    // caller's (`tracestate: apilens=r:<rate>` of a continued trace) or the
+    // local one, capped by the remote policy's. Without span capture the
+    // caller's trace id still decides when it sent one.
+    const incomingTraceId = this.trace
+      ? (this.trace.parentSpanId ? this.trace.traceId : undefined)
+      : parseTraceparent(headers.traceparent)?.traceId;
+    this.decisionTraceId = this.trace?.traceId ?? incomingTraceId;
+    const decided = core.sampler.decideAtStart(
+      () => ({
+        method: this.method,
+        path: this.rawPath,
+        query: this.query(),
+        userAgent: this.userAgent,
+        headers,
+        clientIp: this.ipAddress,
+      }),
+      {
+        traceId: this.decisionTraceId,
+        // Only with a valid `traceparent`: a tracestate alone means nothing.
+        incomingRate:
+          core.continueTraceSampling && incomingTraceId !== undefined
+            ? parseTracestateRate(headers.tracestate)
+            : undefined,
+        remoteRate: core.client.remoteSampleRate(),
+      },
+    );
+    this.startOutcome = decided;
+    this.sampled = decided.sampled;
+    this.sampledAtStart = decided.sampled;
+    if (this.trace) {
+      // What outbound calls tell the next service: the truthful sampled
+      // flag, and the trace's rate (before the remote cap) to decide with.
+      this.trace.sampled = decided.sampled;
+      this.trace.sampleRate = decided.traceRate;
+    }
     if (this.llm?.request) {
       // What its LLM calls' content follows if the request is never recorded.
       this.llm.request.sampled = this.sampled;
@@ -421,17 +453,20 @@ export class RequestCapture {
       // and error log whatever the sample rate or callbacks decided.
       const failed = threw || statusCode >= 500;
 
-      this.sampled = failed || core.sampler.decideResponse(this.sampled, () => ({
-        method,
-        route: path,
-        rawPath,
-        statusCode,
-        responseTimeMs,
-        consumerId: consumer?.consumer_id || "",
-        consumerName: consumer?.consumer_name || "",
-        consumerGroup: consumer?.consumer_group || "",
-        sampled: this.sampled,
-      }));
+      const outcome: SampleOutcome = failed
+        ? { sampled: true, rate: 1 }
+        : core.sampler.decideAtEnd(this.startOutcome, () => ({
+            method,
+            route: path,
+            rawPath,
+            statusCode,
+            responseTimeMs,
+            consumerId: consumer?.consumer_id || "",
+            consumerName: consumer?.consumer_name || "",
+            consumerGroup: consumer?.consumer_group || "",
+            sampled: this.sampled,
+          }), this.decisionTraceId);
+      this.sampled = outcome.sampled;
       const sampled = this.sampled;
 
       const contentLength = toNumber(responseHeaders["content-length"], 0);
@@ -516,7 +551,8 @@ export class RequestCapture {
         sampled,
         // Counted for every request: the summary does not follow sampling.
         deps: this.requestSpans?.dependencies(),
-      }, { keep: failed });
+        // The remote rate was part of the decision made at request start.
+      }, { keep: failed, sampleDecided: true });
 
       if (this.llm?.request) {
         // Their content follows the request's final sample decision, the
@@ -528,15 +564,22 @@ export class RequestCapture {
       // Spans are detail: only for a sampled-in (or failed) request, or one
       // sampling dropped when it arrived that turned out slow. A request
       // `sampleOnResponse` dropped stays dropped.
-      const slow = slowTracker.observe(method, path, responseTimeMs);
+      // The remote policy only narrows the slow rule: it can turn it off and
+      // raise the 1 s floor.
+      const slow = slowTracker.observe(method, path, responseTimeMs, client.remoteSlowTraceMs());
+      const slowKept = slow && core.keepSlowTraces && client.remoteKeepSlowTraces();
       const spanRecorder = core.spanRecorder;
       if (spanRecorder && this.requestSpans && trace) {
-        const keepSpans = kept || (slow && core.keepSlowTraces && !this.sampledAtStart);
+        // `sampledAtStart` covers every start-time drop, the remote rate's too.
+        const keepSpans = kept || (slowKept && !this.sampledAtStart);
         const stamp: SpanStamp = {
           rootMethod: method,
           rootPath: path,
           consumerId: consumer?.consumer_id || "",
           consumerGroup: consumer?.consumer_group || "",
+          // The probability these spans were stored: 1 for a request kept
+          // whatever the draw (failed, or slow), else the decision's rate.
+          sampleRate: failed || slowKept ? 1 : outcome.rate,
         };
         this.requestSpans.finish(keepSpans, stamp);
         if (keepSpans) {
@@ -607,6 +650,8 @@ export class CaptureCore {
   readonly captureDependencies: boolean;
   /** Whether a slow request sampled out keeps its spans (`keepSlowTraces`). */
   readonly keepSlowTraces: boolean;
+  /** Whether an incoming `tracestate: apilens=r:<rate>` replaces `sampleRate`. */
+  readonly continueTraceSampling: boolean;
   /** Whether requests hold their LLM calls for attribution (`captureLlmCalls`). */
   readonly captureLlmCalls: boolean;
   /** Where this middleware's requests send their LLM calls. */
@@ -654,7 +699,10 @@ export class CaptureCore {
       sampleOnRequest: config.sampleOnRequest,
       sampleOnResponse: config.sampleOnResponse,
       logger: client.config.logger,
+      // Only for a request without a trace id (span capture off).
+      random: () => client.randomFn(),
     });
+    this.continueTraceSampling = config.continueTraceSampling !== false;
     // Heuristic fallback for unmatched routes; APILENS_PARAMETRIZE_PATHS=false
     // overrides it. Matched framework routes are always used.
     this.parametrizePaths = config.parametrizePaths !== false;

@@ -10,6 +10,7 @@
 
 import type { ResourcesPolicy } from "./resources/sampler.js";
 import { COLLECTOR_NAMES } from "./resources/types.js";
+import { traceSampled } from "./sampling.js";
 import type { ApiLensRecord } from "./types.js";
 
 export type { ResourcesPolicy } from "./resources/sampler.js";
@@ -24,6 +25,13 @@ export type RemotePolicy = {
   captureResponseBody: boolean;
   /** Cap on each captured body in bytes; null: no cap beyond the SDK's own. */
   maxPayloadBytes: number | null;
+  /** False: a slow request sampled out no longer keeps its spans (ADR 0018). */
+  keepSlowTraces: boolean;
+  /**
+   * Requests at or under this many milliseconds are never slow; it can only
+   * raise the SDK's 1 s floor. null: the SDK's floor.
+   */
+  slowTraceMs: number | null;
   /**
    * Runtime resources sampling (M7); undefined when the response has none,
    * and then only the local config applies.
@@ -39,7 +47,13 @@ export const CAPTURE_EVERYTHING: Readonly<RemotePolicy> = Object.freeze({
   captureRequestBody: true,
   captureResponseBody: true,
   maxPayloadBytes: null,
+  keepSlowTraces: true,
+  slowTraceMs: null,
 });
+
+export const MIN_SLOW_TRACE_MS = 1000;
+export const MAX_SLOW_TRACE_MS = 600_000;
+const TRACE_ID_RE = /^[0-9a-f]{32}$/i;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -93,6 +107,17 @@ export function parseRemotePolicy(body: unknown): RemotePolicy | undefined {
     maxPayloadBytes = Math.floor(raw.max_payload_bytes);
   }
 
+  // Out of range is malformed: it narrows nothing.
+  let slowTraceMs: number | null = null;
+  if (
+    typeof raw.slow_trace_ms === "number"
+    && Number.isFinite(raw.slow_trace_ms)
+    && raw.slow_trace_ms >= MIN_SLOW_TRACE_MS
+    && raw.slow_trace_ms <= MAX_SLOW_TRACE_MS
+  ) {
+    slowTraceMs = Math.floor(raw.slow_trace_ms);
+  }
+
   return {
     enabled: flag(raw.enabled),
     sampleRate,
@@ -100,6 +125,8 @@ export function parseRemotePolicy(body: unknown): RemotePolicy | undefined {
     captureRequestBody: flag(raw.capture_request_body),
     captureResponseBody: flag(raw.capture_response_body),
     maxPayloadBytes,
+    keepSlowTraces: flag(raw.keep_slow_traces),
+    slowTraceMs,
     resources: parseResourcesPolicy(raw.resources),
   };
 }
@@ -128,7 +155,13 @@ function truncateToBytes(value: string, maxBytes: number): string {
  * goes from true to false, never the reverse. A request sampled out by the
  * remote rate keeps its base record (it still counts in metrics), exactly
  * like local sampling. A failed request (`keep`: the handler threw or it
- * answered 5xx) is never sampled out by the remote rate.
+ * answered 5xx) is never sampled out by the remote rate, and neither is a
+ * record whose sampling decision already included it (the middleware decides
+ * once, when the request arrives).
+ *
+ * The rate is decided from the record's trace id (ADR 0018), so it agrees
+ * with every other decision made for that trace; `random` is used only for a
+ * record without one.
  */
 export function applyRemotePolicy(
   record: ApiLensRecord,
@@ -140,8 +173,14 @@ export function applyRemotePolicy(
     return false;
   }
 
-  if (!keep && record.sampled && policy.sampleRate < 1 && !(random() < policy.sampleRate)) {
-    record.sampled = false;
+  if (!keep && record.sampled && policy.sampleRate < 1) {
+    const traceId = record.trace_id;
+    const kept = typeof traceId === "string" && TRACE_ID_RE.test(traceId)
+      ? traceSampled(traceId, policy.sampleRate)
+      : random() < policy.sampleRate;
+    if (!kept) {
+      record.sampled = false;
+    }
   }
   if (!record.sampled) {
     record.request_payload = "";

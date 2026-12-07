@@ -85,7 +85,14 @@ export type {
   SampleResponseInfo,
   SamplerOptions,
 } from "./sampling.js";
-export { Sampler, validateSampleRate } from "./sampling.js";
+export {
+  buildTracestate,
+  formatSampleRate,
+  parseTracestateRate,
+  Sampler,
+  traceSampled,
+  validateSampleRate,
+} from "./sampling.js";
 export type {
   BodyMasker,
   HeaderMap,
@@ -128,6 +135,7 @@ export {
   currentSpanId,
   currentTraceId,
   currentTraceparent,
+  currentTracestate,
   formatTraceparent,
   generateSpanId,
   generateTraceId,

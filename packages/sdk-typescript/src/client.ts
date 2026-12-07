@@ -1116,6 +1116,21 @@ class ApiLensClient {
     return this.remotePolicyState ? { ...this.remotePolicyState } : null;
   }
 
+  /** The remote policy's sample rate (1 before the first heartbeat). */
+  public remoteSampleRate(): number {
+    return this.remotePolicyState?.sampleRate ?? 1;
+  }
+
+  /** False when the remote policy turned slow traces off. */
+  public remoteKeepSlowTraces(): boolean {
+    return this.remotePolicyState?.keepSlowTraces !== false;
+  }
+
+  /** The remote policy's slow floor in milliseconds, or null when it sets none. */
+  public remoteSlowTraceMs(): number | null {
+    return this.remotePolicyState?.slowTraceMs ?? null;
+  }
+
   /** `localMaxBytes` narrowed by the remote policy's `max_payload_bytes`. */
   public payloadLimit(localMaxBytes: number): number {
     return narrowPayloadBytes(localMaxBytes, this.remotePolicyState);
@@ -1169,9 +1184,14 @@ class ApiLensClient {
   /**
    * Queue one request record; true when it was queued with its detail
    * (sampled in). `options.keep` marks a failed request, which the remote
-   * policy's sample rate never samples out.
+   * policy's sample rate never samples out. `options.sampleDecided` says the
+   * record's `sampled` already includes the remote rate (the middleware
+   * decides once, at request start), so it is not applied again.
    */
-  public capture(payload: ApiLensRecordInput, options: { keep?: boolean } = {}): boolean {
+  public capture(
+    payload: ApiLensRecordInput,
+    options: { keep?: boolean; sampleDecided?: boolean } = {},
+  ): boolean {
     return this.captureRecord(
       normalizeRecord(
         payload,
@@ -1184,7 +1204,10 @@ class ApiLensClient {
   }
 
   /** Queue one request record; true when it was queued with its detail (sampled in). */
-  public captureRecord(record: ApiLensRecord, options: { keep?: boolean } = {}): boolean {
+  public captureRecord(
+    record: ApiLensRecord,
+    options: { keep?: boolean; sampleDecided?: boolean } = {},
+  ): boolean {
     if (!this.isEnabled()) {
       return false;
     }
@@ -1196,8 +1219,10 @@ class ApiLensClient {
     record.instance_id = this.instanceId;
 
     // The remote policy only narrows: it can drop the record, sample it out
-    // or strip detail, never add any back.
-    if (this.remotePolicyState && !applyRemotePolicy(record, this.remotePolicyState, this.randomFn, options.keep === true)) {
+    // or strip detail, never add any back. Its rate is decided from the
+    // record's trace id, like every sampling decision (ADR 0018).
+    const rateDone = options.keep === true || options.sampleDecided === true;
+    if (this.remotePolicyState && !applyRemotePolicy(record, this.remotePolicyState, this.randomFn, rateDone)) {
       return false;
     }
 

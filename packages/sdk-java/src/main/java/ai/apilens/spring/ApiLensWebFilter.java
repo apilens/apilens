@@ -27,7 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.DoubleSupplier;
@@ -91,7 +90,6 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
   private final Sampler sampler;
   // Recent latency per endpoint: a slow request keeps its spans (keepSlowTraces).
   private final SlowTracker slowTracker = new SlowTracker();
-  private final DoubleSupplier random;
   private int order = Integer.MAX_VALUE - 100;
 
   public ApiLensWebFilter(ApiLensClient client, ApiLensSpringOptions options) {
@@ -105,7 +103,10 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     this(client, options, consumerResolver, null);
   }
 
-  /** {@code random} replaces the sampling PRNG in tests; {@code null} uses the default. */
+  /**
+   * {@code random} is no longer used: sampling is deterministic in the trace id (ADR 0018). Kept
+   * for callers in this package.
+   */
   ApiLensWebFilter(
       ApiLensClient client,
       ApiLensSpringOptions options,
@@ -123,12 +124,10 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
         this.options.excludeUserAgents(),
         this.options.defaultExclusions(),
         true);
-    this.random = random == null ? () -> ThreadLocalRandom.current().nextDouble() : random;
     this.sampler = new Sampler(
         this.options.sampleRate(),
         this.options.sampleOnRequest(),
-        this.options.sampleOnResponse(),
-        this.random);
+        this.options.sampleOnResponse());
     if (client != null && this.options.enabled()) {
       // Heartbeats go out for the environment this filter records under.
       client.registerApp(client.config().appId(), this.options.environment());
@@ -217,7 +216,19 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     RemotePolicy policy = client.remotePolicy();
     // Sampling runs before the handler: a request dropped here never has a body byte copied.
     // Both streams are still decorated, with a zero cap, to count the bytes for the base record.
-    Sampler.RequestDecision sampling = sampler.onRequest(() -> requestInfo(request));
+    // The decision is a function of the trace id and the trace's rate (ADR 0018): the rate the
+    // caller's root decided at when it sent one (tracestate apilens=r:), else the local
+    // sampleRate. The remote sample rate caps it, as part of the same decision.
+    TraceContext trace = TraceContext.begin(request.getHeaders().getFirst("traceparent"));
+    Double incomingRate = options.continueTraceSampling()
+        ? TraceContext.parseTracestateRate(request.getHeaders().getFirst("tracestate"))
+        : null;
+    double traceRate = incomingRate != null ? incomingRate : options.sampleRate();
+    Sampler.RequestDecision sampling =
+        sampler.onRequest(() -> requestInfo(request), trace.traceId(), traceRate, policy.sampleRate());
+    // What outbound calls pass on: the trace's rate, and whether detail is kept as of now.
+    trace.sampling(traceRate, sampling.state() == Sampler.State.IN
+        || sampling.state() == Sampler.State.PENDING && Sampler.traceSampled(trace.traceId(), sampling.rate()));
     int maxPayloadBytes = policy.limitPayloadBytes(options.maxPayloadBytes());
     boolean mayCapture = sampling.mayKeep() && options.capturePayloads() && maxPayloadBytes > 0;
     BodyRecorder requestBody = new BodyRecorder(
@@ -226,7 +237,6 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
         mayCapture && options.logResponseBody() && policy.captureResponseBody() ? maxPayloadBytes : 0);
     Instant startedAt = Instant.now();
     long startedNanos = System.nanoTime();
-    TraceContext trace = TraceContext.begin(request.getHeaders().getFirst("traceparent"));
     exchange.getAttributes().put(TRACE_CONTEXT_ATTRIBUTE, trace);
     // LLM calls made during the request are held until it is captured, then stamped with its
     // endpoint and consumer.
@@ -305,21 +315,24 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     Throwable handled = failure == null ? recordedException(exchange) : null;
     boolean threw = isError || handled != null;
     // Sampled out: the base record is still sent (sampled=false) so metrics stay exact, but
-    // without headers, bodies or span. The remote sample rate only ever drops more.
+    // without headers, bodies or span. The remote sample rate capped the rate the trace was
+    // decided at, so it only ever drops more.
     // Errors are never sampled (D1): a request that failed or answered 5xx is always kept, even
     // at sampleRate 0 or when a sampling callback drops it. Remote enabled=false still wins,
     // because shouldNotFilter bypasses the filter entirely.
-    Sampler.Outcome outcome;
-    boolean sampled;
+    Sampler.Verdict verdict;
     try {
-      outcome = threw ? Sampler.Outcome.KEPT : sampler.decide(sampling, () -> new SampleResponseInfo(
-          requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()));
-      sampled = threw || outcome == Sampler.Outcome.KEPT && policy.keeps(random);
+      verdict = threw
+          ? new Sampler.Verdict(Sampler.Outcome.KEPT, 1.0)
+          : sampler.verdict(sampling, () -> new SampleResponseInfo(
+              requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()));
     } catch (RuntimeException ex) {
       LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
           consumer, false);
       throw ex;
     }
+    Sampler.Outcome outcome = verdict.outcome();
+    boolean sampled = outcome == Sampler.Outcome.KEPT;
     // LLM calls are never sampled: they carry the endpoint and consumer whatever the verdict.
     // Their content (opt-in prompts and replies) follows it.
     LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
@@ -377,10 +390,15 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     // A request sampling dropped keeps its spans when it was slow (keepSlowTraces): the record
     // above stays sampled=false, without headers or bodies. One sampleOnResponse dropped stays
     // dropped.
-    boolean slow = slowTracker.observe(method, endpointPath, elapsedMs);
+    // The remote policy only narrows slow keeping: it can turn it off and raise the 1 s floor.
+    boolean slow = slowTracker.observe(method, endpointPath, elapsedMs, policy.slowFloorMs());
+    boolean keepSlow = slow && client.config().keepSlowTraces() && policy.keepSlowTraces();
     boolean keepSpans = options.captureSpans()
-        && (sampled
-            || slow && client.config().keepSlowTraces() && outcome != Sampler.Outcome.DROPPED_ON_RESPONSE);
+        && (sampled || keepSlow && outcome != Sampler.Outcome.DROPPED_ON_RESPONSE);
+    // The probability that this request's detail was stored (ADR 0018): 1 for a request kept
+    // whatever the draw (failed or slow), else the rate the sampler decided at (the trace's rate
+    // or a callback's verdict, within the remote cap). Every span of the request carries it.
+    double spanSampleRate = threw || keepSlow ? 1.0 : verdict.sampleRate();
 
     if (keepSpans) {
       client.captureSpan(SpanRecord.builder()
@@ -398,13 +416,15 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
           .projectSlug(client.config().projectSlug())
           .appId(client.config().appId())
           .build()
-          .attributedTo(method, endpointPath, consumer));
+          .attributedTo(method, endpointPath, consumer)
+          .withSampleRate(spanSampleRate));
     }
     // Child spans (outbound HTTP, database) are kept or dropped with the request's server span,
     // each stamped with the request's endpoint and consumer; a kept request's spans past the
     // per-request cap are counted as span_cap drops.
     trace.releaseChildSpans(keepSpans,
-        span -> client.captureSpan(span.attributedTo(method, endpointPath, consumer)),
+        span -> client.captureSpan(
+            span.attributedTo(method, endpointPath, consumer).withSampleRate(spanSampleRate)),
         client::countSpanCapDrops);
 
     // The exception log does not depend on span capture (D2): captureSpans=false turns spans

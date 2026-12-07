@@ -366,7 +366,8 @@ describe("Express tracing (e2e)", () => {
     const [record] = sent(calls, "/v1/requests", "requests");
     expect(record.sampled).toBe(false);
     expect(record.trace_id).toMatch(HEX32);
-    expect(seen[0]).toMatch(new RegExp(`^00-${record.trace_id}-[0-9a-f]{16}-01$`));
+    // The flag is truthful (ADR 0018): this request's detail was dropped.
+    expect(seen[0]).toMatch(new RegExp(`^00-${record.trace_id}-[0-9a-f]{16}-00$`));
     expect(sent(calls, "/v1/traces", "spans")).toEqual([]);
     expect(sent(calls, "/v1/logs", "logs")).toEqual([]);
   });

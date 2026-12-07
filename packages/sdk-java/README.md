@@ -278,7 +278,9 @@ named `METHOD /route/template`), sent to `/traces`. An incoming W3C
   spans (`kind=http`, named `METHOD url`, attributes `http.method` and
   `http.url` with the query string and userinfo stripped, the response status,
   `error` when the call threw or answered 5xx) and send a `traceparent` header
-  so downstream services join the trace. Spring Boot instruments every
+  so downstream services join the trace, with a `tracestate` header that
+  carries the trace's sample rate (see
+  [Trace-consistent sampling](#trace-consistent-sampling)). Spring Boot instruments every
   `RestTemplateBuilder`, `RestClient.Builder` and `WebClient.Builder` and wraps
   `java.net.http.HttpClient` beans. By hand: add
   `new ApiLensClientHttpRequestInterceptor(ApiLensHttpTracing.of(client))` to a
@@ -298,7 +300,9 @@ named `METHOD /route/template`), sent to `/traces`. An incoming W3C
   together). Spans past it are not sent and are counted as `span_cap` drops,
   reported in the heartbeat and shown in Ingest health.
 - **Propagating the trace by hand.** Send `TraceContext.currentTraceparent()`
-  as the `traceparent` header on other outbound calls.
+  as the `traceparent` header on other outbound calls, and
+  `TraceContext.current().tracestate(existing)` as `tracestate` so the service
+  you call samples the trace the same way.
 
 ### Dependency summary
 
@@ -335,7 +339,9 @@ stays `sampled: false`, without headers or bodies. A request `sampleOnResponse`
 dropped stays dropped.
 
 Off with `apilens.keep-slow-traces=false`, `keepSlowTraces(false)` or env
-`APILENS_KEEP_SLOW_TRACES=false`.
+`APILENS_KEEP_SLOW_TRACES=false`. The [remote capture policy](#remote-capture-policy)
+can also turn it off (`keep_slow_traces: false`) and raise the 1 s floor
+(`slow_trace_ms`); it never turns it on or lowers the floor.
 
 ### Automatic error capture
 
@@ -513,6 +519,7 @@ fails at startup.
 | `excludeUserAgents` | `[]` | Regexes for `User-Agent` values to skip entirely, e.g. `^uptimerobot`. Case-insensitive search. `APILENS_EXCLUDE_USER_AGENTS` (comma-separated env var) adds to it. |
 | `defaultExclusions` | `true` | Skip the [built-in health/probe exclusions](#default-exclusions) (applied before `excludePaths`). `false` turns them off; your own `excludePaths` / `excludeUserAgents` still apply. |
 | `sampleRate` | `1.0` | Fraction (0.0–1.0) of requests whose detail — headers, bodies, span — is kept. Errors are always kept. See [sampling](#sampling). A value outside the range fails at startup. |
+| `continueTraceSampling` | `true` | Follow the sample rate of the trace a request belongs to: when the caller is an API Lens SDK, the rate its root decided at replaces `sampleRate` for that request. `false` makes the service decide at its own `sampleRate`. Env `APILENS_CONTINUE_TRACE_SAMPLING`. See [Trace-consistent sampling](#trace-consistent-sampling). |
 | `sampleOnRequest` | `null` | `RequestSampler` evaluated before the handler; overrides `sampleRate` per request. See [sampling](#sampling). |
 | `sampleOnResponse` | `null` | `ResponseSampler` evaluated after the response; can drop a kept request's detail, never un-drop one. See [sampling](#sampling). |
 | `enabled` | `true` | `false` makes the filter pass every request through untouched. |
@@ -528,8 +535,8 @@ Sampling never changes metrics. Every request still sends its base record
 and latency charts stay exact. A sampled-out request only loses its detail:
 headers, bodies, its span and its automatic error log, and its record carries
 `sampled: false`. Its request body is never buffered. The trace context is
-still propagated to the handler and downstream services, so they can decide
-independently.
+still propagated to the handler and downstream services, which reach the same
+decision (see [Trace-consistent sampling](#trace-consistent-sampling)).
 
 Errors are never sampled. A request whose handler threw, or that answered 5xx,
 is always kept with its span and its exception log, whatever `sampleRate`, the
@@ -548,8 +555,8 @@ detail is kept. Two callbacks refine it, each returning a `SampleDecision`:
   `SampleResponseInfo` (`request`, `route`, `statusCode`, `responseTimeMs`,
   `consumer`, `requestDecision`). It can drop a request but cannot keep one the
   request stage dropped. `UNDECIDED` keeps the prior decision. When it is set,
-  the `sampleRate` roll for requests the request stage left undecided happens
-  after it, so it can keep every error even at a low rate.
+  the `sampleRate` decision for requests the request stage left undecided
+  happens after it, so it can keep every error even at a low rate.
 
 A callback that throws or returns `null` counts as `UNDECIDED` (logged once);
 exceptions never reach the handler.
@@ -569,6 +576,47 @@ ApiLensSpringOptionsCustomizer apiLensSampling() {
           : SampleDecision.UNDECIDED);
 }
 ```
+
+#### Trace-consistent sampling
+
+The rate decision is not a random draw. It is a function of the trace id: the
+last 13 hex digits of the trace id, read as a number, are compared with
+`rate * 2^52`, and the request is kept when the number is smaller
+(`Sampler.traceSampled(traceId, rate)`). Every API Lens SDK computes the same
+answer, so a trace that crosses several services is kept in all of them or in
+none. `SampleDecision.probability(p)` is decided the same way with `p` as the
+rate.
+
+- **The rate travels with the trace.** Outbound calls send
+  `tracestate: apilens=r:<rate>` next to `traceparent`, where `<rate>` is the
+  rate the trace was decided at. Other `tracestate` members are kept, after
+  the `apilens` one.
+- **A request follows its caller's rate.** When an incoming request carries
+  `apilens=r:<rate>`, that rate replaces `sampleRate` for the request and is
+  the one passed on. A member with a rate that is not a number between 0 and 1
+  is ignored. `continueTraceSampling(false)`
+  (`apilens.continue-trace-sampling=false`,
+  `APILENS_CONTINUE_TRACE_SAMPLING=false`) turns this off for a service that
+  must not follow its callers; it then decides at its own `sampleRate` and
+  passes that on.
+- **The remote sample rate caps it.** The rate used is the smaller of the
+  trace's rate and the remote policy's `sample_rate`, in the same decision.
+  The rate passed on is the trace's rate, not the capped one.
+- **The `traceparent` flag tells the truth.** Outbound `traceparent` ends in
+  `-01` when this request's detail was kept at request start and `-00` when it
+  was not. The flag of an incoming `traceparent` is not used.
+- **Spans carry their weight.** Every span of a request carries
+  `sample_rate`, the probability that the request's detail was stored, so
+  APILens can scale counts back up. For a request kept by the rate that is the
+  rate its trace was decided at. A sampling callback's `KEEP` carries 1, or
+  the remote `sample_rate` when that is below 1 (the request is then kept by
+  its trace id at that rate). A callback's `probability(p)` carries the
+  smaller of `p` and the remote rate; at the response stage it narrows what
+  the request stage decided at. A failed request and a slow request whose
+  spans were kept because it was slow carry 1. The field is left out when it
+  is 1.
+
+Failed and slow requests are still kept whatever the rate, in each service.
 
 ### Default exclusions
 
@@ -671,6 +719,7 @@ variable overrides `application.properties`.
 | `APILENS_EXCLUDE_USER_AGENTS` | `excludeUserAgents` | list, **added to** the configured value | none |
 | `APILENS_DEFAULT_EXCLUSIONS` | `defaultExclusions` | bool | `true` |
 | `APILENS_SAMPLE_RATE` | `sampleRate` | double 0.0–1.0 | `1.0` |
+| `APILENS_CONTINUE_TRACE_SAMPLING` | `continueTraceSampling` | bool | `true` |
 | `APILENS_CAPTURE_IP` | `captureIp` | bool; `false` wins over code | `true` |
 | `APILENS_ANONYMIZE_IP` | `anonymizeIp` | bool; `true` wins over code | `false` |
 | `APILENS_CAPTURE_SPANS` | `captureSpans` | bool | `true` |
@@ -769,6 +818,7 @@ description and default.
 | `apilens.exclude-user-agents` | empty | User-Agent regexes of requests not captured at all. |
 | `apilens.default-exclusions` | `true` | Built-in health-check/probe/static-file exclusions. |
 | `apilens.sample-rate` | `1.0` | Fraction of requests whose detail is kept. |
+| `apilens.continue-trace-sampling` | `true` | Follow the sample rate received from the calling service's trace; see [Trace-consistent sampling](#trace-consistent-sampling). |
 | `apilens.filter-order` | `Integer.MAX_VALUE - 100` | Servlet filter / `WebFilter` order. |
 
 \* The default applies only when `apilens.capture-profile` does not set the
@@ -956,9 +1006,11 @@ so a change in APILens reaches the app within one heartbeat interval. It can onl
 | Policy field | Effect |
 |---|---|
 | `enabled: false` | No request, span or log records are sent; the filter bypasses requests. Heartbeats continue. |
-| `sample_rate` | Keeps that fraction of the requests local sampling keeps; the rest send only the base record (`sampled: false`). |
+| `sample_rate` | Caps the rate a trace is decided at: the smaller of it and the trace's rate (`sampleRate`, or the rate received from the caller) is used in the one decision. Requests it drops send only the base record (`sampled: false`). |
 | `capture_headers`, `capture_request_body`, `capture_response_body` | `false` turns that part off; `true` never turns on what is off locally. |
 | `max_payload_bytes` | The smaller of it and `maxPayloadBytes`; `null` keeps the local cap. |
+| `keep_slow_traces` | `false` stops keeping the spans of slow requests; `true` (or absent) never turns on what `keepSlowTraces` has off. |
+| `slow_trace_ms` | Raises the 1 s floor below which a request is never slow (1000 to 600000); `null`, absent or out of range keeps 1 s. It never lowers the floor. |
 | `resources` | `enabled: false` stops resource sampling; `min_interval_s` lengthens `resourcesInterval` (never shortens it); `disabled_collectors` skips collectors (`process.cpu`, `process.memory`, `process.pss`, `container.cpu`, `container.memory`, `runtime`, `pools`, `processes`). |
 
 ---

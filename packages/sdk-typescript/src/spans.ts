@@ -27,6 +27,7 @@ import type * as nodeModule from "node:module";
 
 import type { ApiLensClient } from "./client.js";
 import { builtin, processEnv } from "./runtime.js";
+import { buildTracestate } from "./sampling.js";
 import {
   currentTraceContext,
   formatTraceparent,
@@ -121,7 +122,17 @@ export type SpanStamp = {
   rootPath: string;
   consumerId: string;
   consumerGroup: string;
+  /**
+   * The probability that the request's detail was stored (ADR 0018), sent as
+   * `sample_rate` when it is not 1.
+   */
+  sampleRate?: number;
 };
+
+/** `sample_rate` for the wire: only a rate in (0, 1), since absent means 1. */
+function wireSampleRate(rate: number | undefined): { sample_rate?: number } {
+  return typeof rate === "number" && rate > 0 && rate < 1 ? { sample_rate: rate } : {};
+}
 
 /** Where one middleware's spans and error logs go. */
 export class SpanRecorder {
@@ -175,6 +186,7 @@ export class SpanRecorder {
             root_path: stamp.rootPath || "",
             consumer_id: stamp.consumerId || "",
             consumer_group: stamp.consumerGroup || "",
+            ...wireSampleRate(stamp.sampleRate),
           }
         : {}),
     };
@@ -416,7 +428,15 @@ function traceClientRequest(req: http.ClientRequest, ctx: TraceContext): void {
   const protocol = String(req.protocol || "http:");
   const call = beginCall(ctx, req.method, `${protocol}//${host}${req.path || "/"}`);
   if (!req.headersSent && req.getHeader("traceparent") === undefined) {
-    req.setHeader("traceparent", formatTraceparent(ctx.traceId, call.spanId));
+    req.setHeader("traceparent", formatTraceparent(ctx.traceId, call.spanId, ctx.sampled !== false));
+    if (ctx.sampleRate !== undefined) {
+      // The trace's rate, so the callee keeps or drops the same traces.
+      const existing = req.getHeader("tracestate");
+      req.setHeader(
+        "tracestate",
+        buildTracestate(ctx.sampleRate, typeof existing === "number" ? String(existing) : existing),
+      );
+    }
   }
   // Wrapping emit instead of adding listeners keeps Node's semantics: an
   // unhandled 'error' still throws, an unread response is still dumped.
@@ -485,6 +505,30 @@ function hasHeader(headers: string | string[] | undefined, name: string): boolea
   return false;
 }
 
+/**
+ * Put `tracestate: apilens=r:<rate>` on an undici request, in front of the
+ * members of a `tracestate` the caller already set (its own `apilens`
+ * member replaced).
+ */
+function setUndiciTracestate(request: UndiciRequest, rate: number): void {
+  const headers = request.headers;
+  if (Array.isArray(headers)) {
+    for (let i = 0; i + 1 < headers.length; i += 2) {
+      if (String(headers[i]).toLowerCase() === "tracestate") {
+        headers[i + 1] = buildTracestate(rate, String(headers[i + 1]));
+        return;
+      }
+    }
+  } else if (typeof headers === "string" && hasHeader(headers, "tracestate")) {
+    const lines = headers.split("\r\n");
+    const at = lines.findIndex((line) => line.toLowerCase().startsWith("tracestate:"));
+    lines[at] = `tracestate: ${buildTracestate(rate, lines[at].slice("tracestate:".length))}`;
+    request.headers = lines.join("\r\n");
+    return;
+  }
+  request.addHeader?.("tracestate", buildTracestate(rate));
+}
+
 function onUndiciCreate(message: unknown): void {
   const request = (message as { request?: UndiciRequest } | undefined)?.request;
   const ctx = currentTraceContext();
@@ -494,7 +538,10 @@ function onUndiciCreate(message: unknown): void {
   try {
     const call = beginCall(ctx, request.method || "GET", `${String(request.origin || "")}${request.path || "/"}`);
     if (typeof request.addHeader === "function" && !hasHeader(request.headers, "traceparent")) {
-      request.addHeader("traceparent", formatTraceparent(ctx.traceId, call.spanId));
+      request.addHeader("traceparent", formatTraceparent(ctx.traceId, call.spanId, ctx.sampled !== false));
+      if (ctx.sampleRate !== undefined) {
+        setUndiciTracestate(request, ctx.sampleRate);
+      }
     }
     undiciCalls.set(request as object, call);
   } catch {

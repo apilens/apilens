@@ -31,6 +31,8 @@ public final class SpanRecord {
   private final String rootPath;
   private final String consumerId;
   private final String consumerGroup;
+  // The probability that this request's detail was stored, in (0, 1]; 1 is not sent (ADR 0018).
+  private final double sampleRate;
 
   private SpanRecord(Builder builder) {
     this.timestamp = builder.timestamp == null ? Instant.now() : builder.timestamp;
@@ -54,9 +56,17 @@ public final class SpanRecord {
     this.rootPath = "";
     this.consumerId = "";
     this.consumerGroup = "";
+    this.sampleRate = 1.0;
   }
 
-  private SpanRecord(SpanRecord span, String rootMethod, String rootPath, String consumerId, String consumerGroup) {
+  private SpanRecord(
+      SpanRecord span,
+      String attribution,
+      String rootMethod,
+      String rootPath,
+      String consumerId,
+      String consumerGroup,
+      double sampleRate) {
     this.timestamp = span.timestamp;
     this.environment = span.environment;
     this.traceId = span.traceId;
@@ -73,11 +83,12 @@ public final class SpanRecord {
     this.attributes = span.attributes;
     this.release = span.release;
     this.commit = span.commit;
-    this.attribution = "request";
-    this.rootMethod = Strings.clean(rootMethod).toUpperCase();
-    this.rootPath = Strings.clean(rootPath);
-    this.consumerId = Strings.clean(consumerId);
-    this.consumerGroup = Strings.clean(consumerGroup);
+    this.attribution = attribution;
+    this.rootMethod = rootMethod;
+    this.rootPath = rootPath;
+    this.consumerId = consumerId;
+    this.consumerGroup = consumerGroup;
+    this.sampleRate = sampleRate;
   }
 
   /**
@@ -85,8 +96,25 @@ public final class SpanRecord {
    * request's method, route template and consumer ({@code consumer} may be null).
    */
   public SpanRecord attributedTo(String rootMethod, String rootPath, ApiLensConsumer consumer) {
-    return new SpanRecord(this, rootMethod, rootPath,
-        consumer == null ? "" : consumer.id(), consumer == null ? "" : consumer.group());
+    return new SpanRecord(this, "request", Strings.clean(rootMethod).toUpperCase(), Strings.clean(rootPath),
+        Strings.clean(consumer == null ? "" : consumer.id()),
+        Strings.clean(consumer == null ? "" : consumer.group()), sampleRate);
+  }
+
+  /**
+   * This span with the probability that its request's detail was stored (ADR 0018): the rate the
+   * trace was decided at, or 1 for a request kept whatever the rate (failed, slow, or decided by
+   * a sampling callback). The framework filters stamp it on every span of a request. A value
+   * outside {@code (0, 1]} counts as 1.
+   */
+  public SpanRecord withSampleRate(double sampleRate) {
+    double rate = sampleRate > 0.0 && sampleRate < 1.0 ? sampleRate : 1.0;
+    return new SpanRecord(this, attribution, rootMethod, rootPath, consumerId, consumerGroup, rate);
+  }
+
+  /** The probability that this span's request detail was stored, in {@code (0, 1]}. */
+  public double sampleRate() {
+    return sampleRate;
   }
 
   public static Builder builder() {
@@ -122,6 +150,9 @@ public final class SpanRecord {
       out.put("root_path", rootPath);
       out.put("consumer_id", consumerId);
       out.put("consumer_group", consumerGroup);
+    }
+    if (sampleRate != 1.0) {
+      out.put("sample_rate", sampleRate);
     }
     return out;
   }

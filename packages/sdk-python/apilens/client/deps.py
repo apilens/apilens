@@ -234,7 +234,8 @@ class SlowTracker:
 
     A request is slow when it took longer than twice the endpoint's recent
     p95 (its last ``_SLOW_WINDOW`` requests) and longer than
-    :data:`SLOW_FLOOR_MS`. The request being judged is added after the
+    :data:`SLOW_FLOOR_MS` (or the higher ``floor_ms`` of the remote policy's
+    ``slow_trace_ms``). The request being judged is added after the
     verdict, so it is compared with what came before it.
     """
 
@@ -243,17 +244,19 @@ class SlowTracker:
         # endpoint -> [ring of durations, next write index]
         self._recent: dict[tuple[str, str], list] = {}
 
-    def observe(self, method: str, path: str, duration_ms: float) -> bool:
-        """Record one finished request; True when it was slow."""
+    def observe(self, method: str, path: str, duration_ms: float, floor_ms: float | None = None) -> bool:
+        """Record one finished request; True when it was slow. ``floor_ms``
+        can only raise the floor."""
+        floor_ms = SLOW_FLOOR_MS if floor_ms is None else max(SLOW_FLOOR_MS, floor_ms)
         key = (method, path)
         with self._lock:
             entry = self._recent.get(key)
             if entry is None:
                 if len(self._recent) >= _SLOW_MAX_ENDPOINTS:
-                    return duration_ms > SLOW_FLOOR_MS
+                    return duration_ms > floor_ms
                 entry = self._recent[key] = [[], 0]
             ring = entry[0]
-            threshold = SLOW_FLOOR_MS
+            threshold = floor_ms
             if len(ring) >= _SLOW_MIN_SAMPLES:
                 ordered = sorted(ring)
                 p95 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))]

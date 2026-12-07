@@ -6,7 +6,7 @@ from .client._sanitize import RequestInfo, ResponseInfo
 from .client.middleware import normalize_consumer
 from .client.llm import instrument_llm_calls, job, set_agent, set_conversation
 from .client.spans import instrument_outbound_http
-from .client.trace import current_span_id, current_trace_id, current_traceparent
+from .client.trace import current_span_id, current_trace_id, current_traceparent, current_tracestate
 from .django import ApiLensDjangoMiddleware
 from .fastapi import ApiLensGatewayMiddleware, ApiLensMiddleware, set_consumer, track_consumer
 from .litestar import ApiLensPlugin
@@ -38,6 +38,7 @@ __all__ = [
     "current_trace_id",
     "current_span_id",
     "current_traceparent",
+    "current_tracestate",
     "instrument_outbound_http",
     "instrument_llm_calls",
     "job",

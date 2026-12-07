@@ -173,9 +173,14 @@ class SpanRecord:
     root_path: str = ""
     consumer_id: str = ""
     consumer_group: str = ""
+    # The probability that this request's detail was stored (ADR 0018), in
+    # (0, 1]; ingest weighs the span by its inverse. Sent only when not 1.
+    sample_rate: float = 1.0
 
     def to_wire(self) -> dict[str, object]:
         wire = self._base_wire()
+        if 0.0 < self.sample_rate < 1.0:
+            wire["sample_rate"] = float(self.sample_rate)
         if self.attribution:
             wire["attribution"] = self.attribution
             wire["root_method"] = self.root_method

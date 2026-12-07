@@ -80,6 +80,7 @@ class ApiLensGatewayMiddleware(ApiLensASGIMiddleware):
         sample_rate: float = 1.0,
         sample_on_request: SampleOnRequest | None = None,
         sample_on_response: SampleOnResponse | None = None,
+        continue_trace_sampling: bool = True,
         get_consumer: Callable[..., Any] | None = None,
         flush_on_shutdown: bool = True,
         shutdown_timeout: float = 5.0,
@@ -135,6 +136,7 @@ class ApiLensGatewayMiddleware(ApiLensASGIMiddleware):
             sample_rate=sample_rate,
             sample_on_request=sample_on_request,
             sample_on_response=sample_on_response,
+            continue_trace_sampling=continue_trace_sampling,
             get_consumer=get_consumer,
             route_resolver=starlette_route_template,
             flush_on_shutdown=flush_on_shutdown,
@@ -169,6 +171,7 @@ def instrument_app(
     sample_rate: float = 1.0,
     sample_on_request: SampleOnRequest | None = None,
     sample_on_response: SampleOnResponse | None = None,
+    continue_trace_sampling: bool = True,
 ):
     """Compatibility wrapper: prefer apilens.frameworks.fastapi.instrument_fastapi."""
     return instrument_fastapi(
@@ -192,6 +195,7 @@ def instrument_app(
         sample_rate=sample_rate,
         sample_on_request=sample_on_request,
         sample_on_response=sample_on_response,
+        continue_trace_sampling=continue_trace_sampling,
     )
 
 

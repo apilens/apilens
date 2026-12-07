@@ -20,7 +20,7 @@ from .client._exclusions import RequestExcluder
 from .client._metadata import start_django_metadata
 from .client._routes import django_route_template, resolve_endpoint_path
 from .client._policy import policy_for
-from .client._sampling import RequestSampler, ResponseSampler
+from .client._sampling import RequestSampler, ResponseSampler, decide_request
 from .client._sanitize import (
     ContentTypeFilter,
     Redactor,
@@ -320,6 +320,11 @@ class ApiLensDjangoMiddleware:
         # request's detail but never un-drop one. ``None`` (or an exception,
         # logged once) keeps the request-stage decision.
         self.response_sampler = ResponseSampler(_resolve_body_masker(settings, "APILENS_SAMPLE_ON_RESPONSE"))
+        # APILENS_CONTINUE_TRACE_SAMPLING (default True): follow the sample
+        # rate of the service that started the trace (``tracestate:
+        # apilens=r:<rate>``) instead of APILENS_SAMPLE_RATE, so a trace is
+        # kept or dropped as a whole (ADR 0018).
+        self.continue_trace_sampling = bool(_setting(settings, "CONTINUE_TRACE_SAMPLING", True, env))
         # Heuristic path parametrization when the URL resolver gives no route
         # (env APILENS_PARAMETRIZE_PATHS wins over this setting).
         self.parametrize_paths = bool(getattr(settings, "APILENS_PARAMETRIZE_PATHS", True))
@@ -338,6 +343,7 @@ class ApiLensDjangoMiddleware:
                 environment=self.environment,
                 service_name=getattr(settings, "APILENS_SERVICE_NAME", "") or self.app_id,
                 instrument_db=self.capture_db_spans,
+                sample_rate=self.sampler.rate,
             )
         # Calls to LLM providers are captured with their tokens and cost
         # (``capture_llm_calls`` on the client config, default on).
@@ -418,7 +424,8 @@ class ApiLensDjangoMiddleware:
             request_headers = {}
         # Sampled out: base record only. Trace context above still propagates.
         # Decided before the body is read, so a sampled-out body never is.
-        sampled = self.sampler.decide(
+        sampled, detail_rate = decide_request(
+            self.sampler,
             lambda: RequestInfo(
                 method=method,
                 path=clean_path,
@@ -427,7 +434,11 @@ class ApiLensDjangoMiddleware:
                 query=query,
                 client_ip=ip_address,
             ),
-            policy.sample_rate,
+            cap=policy.sample_rate,
+            trace_id=trace_id,
+            tracestate=request.META.get("HTTP_TRACESTATE"),
+            continued=bool(parent_span_id),
+            continue_trace_sampling=self.continue_trace_sampling,
         )
         sampled_token = set_detail_sampled(sampled)
         # Child spans are held until the response: only then is it known
@@ -537,11 +548,22 @@ class ApiLensDjangoMiddleware:
             is_error = _is_error(captured_exc, status_code)
             # Errors are never sampled: a failing request is kept whatever
             # sample_rate or sample_on_response said.
-            kept = is_error or self.response_sampler.decide(sampled, lambda: response_info)
+            kept, detail_rate = (
+                (True, 1.0)
+                if is_error
+                else self.response_sampler.decide_with_rate(sampled, lambda: response_info, trace_id, detail_rate)
+            )
             # Its dependency summary goes on the request record either way;
             # its spans are kept with it, or when it was slow.
             keep_spans, span_stamp = finish_request_detail(
-                held_spans_token, ctx, kept=kept, sampled=sampled, response_time_ms=response_time_ms
+                held_spans_token,
+                ctx,
+                kept=kept,
+                sampled=sampled,
+                response_time_ms=response_time_ms,
+                failed=is_error,
+                rate=detail_rate,
+                policy=policy,
             )
             if not kept:
                 # Dropped after the response: base record only, as if it had

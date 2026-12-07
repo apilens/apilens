@@ -377,8 +377,9 @@ code you get:
 - **child spans for outbound HTTP** made with `http`/`https` (`request`, `get`,
   so axios and most clients) and `fetch`/undici (observed through
   `diagnostics_channel`), with the W3C `traceparent` header injected so
-  downstream services join the same trace. Span names carry the URL without
-  query string or credentials;
+  downstream services join the same trace, and `tracestate` carrying the
+  trace's sample rate (see [sampling a whole trace](#sampling-a-whole-trace)).
+  Span names carry the URL without query string or credentials;
 - **database spans** (`kind: "db"`) for every `pg` and `mysql2` statement
   (pools and `mysql2/promise` included), with `db.system`, `db.operation` and
   `db.statement`. The statement is obfuscated before it leaves the process:
@@ -485,10 +486,13 @@ with the request's `root_method`, `root_path` (the route template),
 
 A request slower than 1 s and slower than twice its endpoint's recent p95
 (its last 100 requests, once there are 20) keeps its spans even when
-`sampleRate` or `sampleOnRequest` dropped its detail. Its record still says
-`sampled: false` and its headers and bodies stay dropped. A request
-`sampleOnResponse` or the remote policy dropped stays dropped. Turn it off
-with `keepSlowTraces: false` (env `APILENS_KEEP_SLOW_TRACES=false`).
+`sampleRate`, `sampleOnRequest`, the caller's rate or the remote policy's
+`sample_rate` dropped its detail. Its record still says `sampled: false` and
+its headers and bodies stay dropped. A request `sampleOnResponse` dropped
+stays dropped. Turn it off with `keepSlowTraces: false` (env
+`APILENS_KEEP_SLOW_TRACES=false`). The remote policy can turn it off too
+(`keep_slow_traces: false`) and raise the 1 s floor (`slow_trace_ms`); it
+cannot turn it on or lower the floor.
 
 ### Propagating the trace
 
@@ -748,6 +752,7 @@ options.
 | `sampleRate` | `1` | Fraction (0–1) of requests whose detail — headers, bodies, spans — is kept; failed requests are always kept. See [sampling](#sampling). A value outside the range throws at startup. |
 | `sampleOnRequest` | `undefined` | `(info) => boolean \| number \| undefined` evaluated before the handler; overrides `sampleRate` per request. See [sampling](#sampling). |
 | `sampleOnResponse` | `undefined` | `(info) => boolean \| number \| undefined` evaluated after the response; can drop a kept request's detail, never un-drop one. See [sampling](#sampling). |
+| `continueTraceSampling` | `true` | When the caller sends `tracestate: apilens=r:<rate>` (an API Lens SDK upstream does), that rate decides this request's detail in place of `sampleRate`, so a trace is kept or dropped as a whole. `false` makes this service decide with its own `sampleRate`. See [sampling a whole trace](#sampling-a-whole-trace). |
 | `routeResolver` | — | **Not in the JS SDK**: the template always comes from the framework route, else the heuristic. |
 | `parametrizePaths` | `true` | Heuristic templating fallback (`/orders/123` → `/orders/{id}`) when no framework template is known. `APILENS_PARAMETRIZE_PATHS=false` (env var) disables it. |
 
@@ -770,7 +775,43 @@ missing when it was sampled out at request start, since it was not buffered).
 
 `1` (the default) keeps everything, and `0` sends the base record only. A
 sampled-out request still continues the caller's `traceparent` and propagates
-it downstream, so child services decide independently.
+it downstream.
+
+#### Sampling a whole trace
+
+The decision is not a random draw. It is a function of the trace id, the same
+in every API Lens SDK: take the last 13 hex digits of the trace id as a
+number `R`, and keep the request when `R < rate * 2^52`. So:
+
+- the same trace gets the same answer in every service at the same rate;
+- a service at a lower rate keeps a subset of what a higher rate keeps;
+- about `rate` of all traces are kept, as before.
+
+The service that starts a trace also tells the next one its rate. Every
+outbound call that carries `traceparent` carries
+`tracestate: apilens=r:<rate>` too (other vendors' members are kept, after
+ours). A service that receives it decides with that rate in place of its own
+`sampleRate`, and passes the same rate on, so a trace is kept or dropped as a
+whole. Set `continueTraceSampling: false` (env
+`APILENS_CONTINUE_TRACE_SAMPLING=false`) on a service that must use its own
+`sampleRate` whatever its callers do; it then passes its own rate on.
+
+The remote policy's `sample_rate` caps whichever rate applies: the request is
+decided once, when it arrives, at `min(rate, remote sample_rate)`. The rate
+passed downstream is the uncapped one.
+
+The `traceparent` sent downstream ends `-01` when this request's detail was
+kept when it arrived and `-00` when it was dropped. The flag of an incoming
+`traceparent` is not used.
+
+A request with no trace id (span capture off and no incoming `traceparent`)
+is decided by a random draw.
+
+Each span carries `sample_rate`, the probability its request's detail was
+stored, so the dashboard can estimate totals from sampled spans. It is left
+out when it is 1: with no sampling, for a failed request, for a slow request
+kept as a [slow trace](#slow-requests-keep-their-spans), and when
+`sampleOnRequest` returned `true`.
 
 `sampleOnRequest` decides per request, at request start — before the handler
 runs. It receives `{ method, path, query, userAgent, headers, clientIp }` (the
@@ -911,6 +952,7 @@ the parsed values and `resolveConfig(config)` the effective config.
 | `APILENS_CAPTURE_LLM_CALLS` | `captureLlmCalls` | bool | `true` |
 | `APILENS_CAPTURE_DEPENDENCIES` | `captureDependencies` | bool | `true` |
 | `APILENS_KEEP_SLOW_TRACES` | `keepSlowTraces` | bool | `true` |
+| `APILENS_CONTINUE_TRACE_SAMPLING` | `continueTraceSampling` | bool | `true` |
 | `APILENS_CAPTURE_LLM_CONTENT` | `captureLlmContent` | bool | `false` |
 | `APILENS_INJECT_STREAM_USAGE` | `injectStreamUsage` | bool | `false` |
 
@@ -1110,7 +1152,13 @@ capture policy.
   `client.remotePolicy` returns the policy in force. It can only make capture
   *narrower* than your local config:
   - `enabled: false` stops all records, spans and logs for the app (heartbeats continue);
-  - `sample_rate` samples out more requests (base record still sent);
+  - `sample_rate` samples out more requests (base record still sent). It
+    caps the rate the request is decided at, in the one decision made from
+    the trace id;
+  - `keep_slow_traces: false` stops slow requests keeping their spans;
+    `true` never turns on what `keepSlowTraces: false` turned off;
+  - `slow_trace_ms` (1000 to 600000) raises the 1 s floor under which a
+    request is never slow, never lowers it;
   - `capture_headers` / `capture_request_body` / `capture_response_body`
     `false` turn those off; `true` never turns on what you disabled locally;
   - `max_payload_bytes` lowers your body cap, never raises it;
