@@ -1382,6 +1382,140 @@ export interface DependencySpans {
   spans: DependencySpan[];
 }
 
+/** The scope the dependency reads share. */
+export interface DependencyScopeQuery {
+  range?: QueryRange;
+  env?: string;
+  from?: string;
+  to?: string;
+  app?: string;
+  method?: string;
+  path?: string;
+}
+
+/** One dependency, or every dependency of a kind, system or operation; `has_target` matches an empty target exactly. */
+export interface DependencyFilterQuery {
+  kind?: DependencyKind;
+  system?: string;
+  target?: string;
+  has_target?: boolean;
+  operation?: string;
+}
+
+/** Where the time of a set of requests went (`GET /dependencies/timeseries`), all in summed milliseconds. */
+export interface DependencyTime {
+  requests: number;
+  request_ms: number;
+  db_ms: number;
+  http_ms: number;
+  cache_ms: number;
+  queue_ms: number;
+  other_ms: number;
+  /** AI calls attributed to the requests; they are not dependencies. */
+  ai_ms: number;
+  /** request_ms less the dependency and AI time, never below 0. */
+  app_ms: number;
+  /** Calls, failed calls and time of the dependency the read named (every dependency without one). */
+  calls: number;
+  errors: number;
+  total_ms: number;
+}
+
+export interface DependencyTimePoint extends DependencyTime {
+  ts: string;
+}
+
+/** `GET /dependencies/timeseries`: exact, from the request and dependency rollups. */
+export interface DependencyTimeseries {
+  range: QueryRange;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  totals: DependencyTime;
+  points: DependencyTimePoint[];
+}
+
+/** One endpoint that calls a dependency (`GET /dependencies/endpoints`). */
+export interface DependencyEndpoint {
+  method: string;
+  path: string;
+  /** Every request of the endpoint in the window. */
+  requests: number;
+  request_ms: number;
+  /** Requests that called the dependency at least once. */
+  calling_requests: number;
+  calls: number;
+  errors: number;
+  total_ms: number;
+  avg_ms: number;
+  calls_per_request: number;
+  /** errors / calls, 0 to 1. */
+  error_rate: number;
+  /** Its time over the endpoint's own response time; null when the endpoint has none. */
+  share_of_request_ms: number | null;
+  share_of_requests: number | null;
+}
+
+export interface DependencyEndpoints {
+  range: string;
+  from: string;
+  to: string;
+  endpoints: DependencyEndpoint[];
+  more: number;
+}
+
+/** One app's dependency time (`GET /dependencies/apps`). */
+export interface DependencyApp {
+  app_id: string;
+  slug: string;
+  name: string;
+  requests: number;
+  request_ms: number;
+  dependency_ms: number;
+  db_ms: number;
+  http_ms: number;
+  other_ms: number;
+  calls: number;
+  errors: number;
+  /** dependency_ms / request_ms; null when the app has no response time. */
+  share_of_request_ms: number | null;
+}
+
+export interface DependencyApps {
+  range: string;
+  from: string;
+  to: string;
+  apps: DependencyApp[];
+}
+
+/** One consumer's dependency time (`GET /dependencies/consumers`), read from the request rows. */
+export interface DependencyConsumer {
+  consumer_id: string;
+  consumer_name: string;
+  requests: number;
+  request_ms: number;
+  /** Requests that carry a dependency summary; 0 means none was counted for the consumer. */
+  summary_requests: number;
+  calling_requests: number;
+  calls: number;
+  errors: number;
+  total_ms: number;
+  db_ms: number;
+  http_ms: number;
+  /** Null when no request of the consumer carries a dependency summary. */
+  db_ms_per_request: number | null;
+  http_ms_per_request: number | null;
+  total_ms_per_request: number | null;
+}
+
+export interface DependencyConsumers {
+  range: string;
+  from: string;
+  to: string;
+  consumers: DependencyConsumer[];
+  more: number;
+}
+
 /**
  * The filters of `GET /requests` (#576), as query parameters: equality on env, app (id, #974),
  * method, path, consumer, group and IP; case-insensitive substrings on the URL and the bodies; status codes,
@@ -4174,6 +4308,14 @@ export function createClient(config: ClientConfig) {
       },
       o: Authed,
     ) => request<DependencySpans>("GET", "/dependencies/spans", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyTimeseries: (projectSlug: string, q: DependencyScopeQuery & DependencyFilterQuery, o: Authed) =>
+      request<DependencyTimeseries>("GET", "/dependencies/timeseries", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyEndpoints: (projectSlug: string, q: DependencyScopeQuery & DependencyFilterQuery & { limit?: number }, o: Authed) =>
+      request<DependencyEndpoints>("GET", "/dependencies/endpoints", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyApps: (projectSlug: string, q: Omit<DependencyScopeQuery, "app">, o: Authed) =>
+      request<DependencyApps>("GET", "/dependencies/apps", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyConsumers: (projectSlug: string, q: DependencyScopeQuery & DependencyFilterQuery & { limit?: number }, o: Authed) =>
+      request<DependencyConsumers>("GET", "/dependencies/consumers", { ...o, query: { project: projectSlug, ...q } }),
     aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
     aiToolsAgents: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>

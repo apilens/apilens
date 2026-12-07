@@ -20,3 +20,22 @@
 .tc-back:hover { color: var(--ink); }
 .tc-requests { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .tc-trace .exd-tl { max-width: 1100px; }
+
+/* Where the time goes, and one dependency's detail: the stacked parts and their shares. */
+.tc-fill-app { fill: var(--chart-neutral); background: var(--chart-neutral); }
+.tc-fill-db { fill: var(--chart-accent); background: var(--chart-accent); }
+.tc-fill-http { fill: var(--chart-warn); background: var(--chart-warn); }
+.tc-fill-other { fill: var(--chart-muted); background: var(--chart-muted); }
+.tc-fill-ai { fill: var(--info); background: var(--info); }
+.tc-shares { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; padding: 0; list-style: none; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.tc-shares li { display: inline-flex; align-items: baseline; gap: 6px; }
+.tc-shares .tr-swatch { align-self: center; }
+.tc-shares strong { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tc-time { margin: 0 0 20px; }
+.tc-charts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 0 0 20px; }
+.tc-links { white-space: nowrap; }
+.tc-links a { color: var(--accent-ink); text-decoration: none; }
+.tc-links a:hover { text-decoration: underline; }
+@media (max-width: 900px) {
+  .tc-charts { grid-template-columns: minmax(0, 1fr); }
+}

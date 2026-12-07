@@ -5,6 +5,7 @@ import { TracesMenu } from "@/components/traces/menu";
 import { type TracesData, TracesView } from "@/components/traces/traces-view";
 import { getContext } from "@/lib/auth/server";
 import { CONSUMER_RANGES, DEFAULT_RANGE } from "@/lib/consumers";
+import { depFilter } from "@/lib/dependencies";
 import { identity } from "@/lib/identity";
 import { type SearchParams, parsePage } from "@/lib/pagination";
 import { findProject } from "@/lib/scope";
@@ -16,21 +17,26 @@ export const metadata: Metadata = { title: "Traces" };
 
 const answer = <T,>(v: T | null | 404): T | null => (v === null || v === 404 ? null : v);
 
-/** The open tab's reads: a page of traces, or the dependencies and the open one's stored calls. */
+/** The open tab's reads: a page of traces, or the dependencies, where the time goes, and the open dependency's detail. */
 async function load(project: string, q: TracesQuery, params: SearchParams, next: string): Promise<TracesData> {
   const api = identity();
   const scope = scopeParams(q);
   if (q.tab === "dependencies") {
     const open = q.dep ? parseDepKey(q.dep) : null;
-    const [deps, examples] = await Promise.all([
+    const dep = open ? depFilter(open) : null;
+    const none = Promise.resolve(undefined);
+    // The breakdown and the open dependency's chart are one read: its calls are of `dep`, its parts of the whole scope.
+    const [deps, time, apps, callers, consumers, examples] = await Promise.all([
       read(next, (o) => api.dependencies(project, { ...scope, ...(q.kind ? { kind: q.kind } : {}) }, o)),
-      open
-        ? read(next, (o) =>
-            api.dependencySpans(project, { ...scope, kind: open.kind, system: open.system, target: open.target, has_target: true, ...(open.operation ? { operation: open.operation } : {}), sort: "slowest", limit: 20 }, o),
-          )
-        : Promise.resolve(undefined),
+      read(next, (o) => api.dependencyTimeseries(project, { ...scope, ...(dep ?? {}) }, o)),
+      // Per app only across apps: one app's page has nothing to compare.
+      q.app ? none : read(next, (o) => api.dependencyApps(project, { range: scope.range, env: scope.env, from: scope.from, to: scope.to, method: scope.method, path: scope.path }, o)),
+      dep ? read(next, (o) => api.dependencyEndpoints(project, { ...scope, ...dep, limit: 20 }, o)) : none,
+      dep ? read(next, (o) => api.dependencyConsumers(project, { ...scope, ...dep, limit: 20 }, o)) : none,
+      dep ? read(next, (o) => api.dependencySpans(project, { ...scope, ...dep, sort: "slowest", limit: 20 }, o)) : none,
     ]);
-    return { tab: "dependencies", deps: answer(deps), examples: examples === undefined ? undefined : answer(examples) };
+    const maybe = <T,>(v: T | null | 404 | undefined) => (v === undefined ? undefined : answer(v));
+    return { tab: "dependencies", deps: answer(deps), time: answer(time), apps: maybe(apps), callers: maybe(callers), consumers: maybe(consumers), examples: maybe(examples) };
   }
   const page = parsePage(params);
   const list = await readPage(

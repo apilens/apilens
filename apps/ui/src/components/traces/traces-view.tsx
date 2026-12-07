@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
-import type { Dependencies, DependencySpans, Traces } from "@/lib/identity";
+import { failureShare, hasBreakdown, shownParts, timeShares } from "@/lib/dependencies";
+import type { Dependencies, DependencyApps, DependencyConsumers, DependencyEndpoints, DependencyRow, DependencySpans, DependencyTimeseries, Traces } from "@/lib/identity";
 import { type SearchParams, parsePage } from "@/lib/pagination";
 import { projectHref } from "@/lib/routes";
 import {
@@ -25,6 +26,7 @@ import { formatLatency, scopeText } from "@/lib/traffic";
 import { CallTime } from "../ai/when";
 import { Pagination } from "../pagination/pagination";
 import { ErrorState } from "../states";
+import { DependencyCallsChart, TimeSplitChart } from "./dependency-charts";
 import { TracesTabs } from "./tabs";
 import "../explore/explore.css";
 import "../traffic/traffic.css";
@@ -32,7 +34,18 @@ import "../ai/ai.css";
 import "./traces.css";
 
 /** What the open tab read: its own answer (null when the API could not answer). */
-export type TracesData = { tab: "traces"; list: Traces | null } | { tab: "dependencies"; deps: Dependencies | null; examples: DependencySpans | null | undefined };
+export type TracesData = { tab: "traces"; list: Traces | null } | DependenciesData;
+
+/** The Dependencies tab's reads. `undefined` is a read the page did not make: the per-app one under an app filter, the detail ones without an open dependency. */
+export interface DependenciesData {
+  tab: "dependencies";
+  deps: Dependencies | null;
+  time: DependencyTimeseries | null;
+  apps: DependencyApps | null | undefined;
+  callers: DependencyEndpoints | null | undefined;
+  consumers: DependencyConsumers | null | undefined;
+  examples: DependencySpans | null | undefined;
+}
 
 /** The Traces view (ADR 0012): its tabs over the page's scope, then the open tab. */
 export function TracesView({ project, query: q, params, data }: { project: string; query: TracesQuery; params: SearchParams; data: TracesData }) {
@@ -52,7 +65,7 @@ export function TracesView({ project, query: q, params, data }: { project: strin
           ))}
         </ul>
       ) : null}
-      {data.tab === "traces" ? <TraceList project={project} query={q} params={params} list={data.list} /> : <DependenciesTab project={project} query={q} deps={data.deps} examples={data.examples} />}
+      {data.tab === "traces" ? <TraceList project={project} query={q} params={params} list={data.list} /> : <DependenciesTab project={project} query={q} data={data} />}
     </div>
   );
 }
@@ -140,22 +153,34 @@ function TraceList({ project, query: q, params, list }: { project: string; query
 
 /**
  * What the window's requests call, by summed time. Exact: the SDK counts every call on every
- * request, sampled or not. A row opens the dependency's stored calls, each leading to its trace.
+ * request, sampled or not. First where the time goes, then the dependencies; a row opens one
+ * dependency: its chart, the endpoints and consumers that call it, and its stored calls.
  */
-function DependenciesTab({ project, query: q, deps, examples }: { project: string; query: TracesQuery; deps: Dependencies | null; examples: DependencySpans | null | undefined }) {
+function DependenciesTab({ project, query: q, data }: { project: string; query: TracesQuery; data: DependenciesData }) {
+  const { deps, time, apps, examples } = data;
   const scope = scopeText(q);
   if (deps === null) return <ErrorState text="Dependencies couldn’t be loaded just now." href={tracesHref(project, q)} />;
+  const open = q.dep ? parseDepKey(q.dep) : null;
+  const breakdown = (
+    <>
+      <TimeBreakdown query={q} time={time} />
+      {apps && apps.apps.length > 1 ? <AppShares project={project} query={q} apps={apps} /> : null}
+    </>
+  );
   if (!deps.dependencies.length) {
     return (
-      <p className="tr-empty" role="status">
-        {q.kind ? `No ${KIND_LABEL[q.kind].toLowerCase()} calls` : "No database, HTTP, cache or queue calls"} were reported by {formatCount(deps.requests)} {deps.requests === 1 ? "request" : "requests"} in {scope}. An SDK with dependency summaries
-        reports them on every request.
-      </p>
+      <>
+        {breakdown}
+        <p className="tr-empty" role="status">
+          {q.kind ? `No ${KIND_LABEL[q.kind].toLowerCase()} calls` : "No database, HTTP, cache or queue calls"} were reported by {formatCount(deps.requests)} {deps.requests === 1 ? "request" : "requests"} in {scope}. An SDK with dependency
+          summaries reports them on every request.
+        </p>
+      </>
     );
   }
-  const open = q.dep ? parseDepKey(q.dep) : null;
   return (
     <>
+      {breakdown}
       <ul className="tc-kinds" aria-label="Time by kind">
         {deps.kinds.map((k) => (
           <li key={k.kind}>
@@ -238,6 +263,7 @@ function DependenciesTab({ project, query: q, deps, examples }: { project: strin
         </div>
         {deps.more ? <p className="tr-fnote ai-more">{formatCount(deps.more)} more with less time are not listed; narrow the kind or the endpoint to see them.</p> : null}
       </section>
+      {open ? <DependencyDetail project={project} query={q} open={open} data={data} /> : null}
       {open ? (
         <section className="tr-sec tr-sec--table" aria-label="Stored calls">
           <div className="tr-sec__head">
@@ -287,6 +313,274 @@ function DependenciesTab({ project, query: q, deps, examples }: { project: strin
               </div>
             </div>
           )}
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Where the response time of the scope's requests went: app code, database, outbound HTTP and the
+ * rest, as shares of the window and stacked over time. Nothing is drawn when no dependency or AI
+ * time was counted: the whole time would read as app code, which an SDK without summaries cannot say.
+ */
+function TimeBreakdown({ query: q, time }: { query: TracesQuery; time: DependencyTimeseries | null }) {
+  if (time === null) {
+    return (
+      <p className="tr-empty" role="status">
+        The time breakdown couldn’t be loaded just now.
+      </p>
+    );
+  }
+  const t = time.totals;
+  if (!hasBreakdown(t)) return null;
+  const endpoint = q.method || q.path ? `${q.method} ${q.path}`.trim() : "";
+  return (
+    <section className="tr-sec tc-time" aria-label="Where the time goes">
+      <div className="tr-sec__head">
+        <h2>Where the time goes</h2>
+        <span className="tr-sec__meta">
+          {formatLatency(t.request_ms)} of response time over {formatCount(t.requests)} {t.requests === 1 ? "request" : "requests"}
+          {endpoint ? ` to ${endpoint}` : ""} in {scopeText(q)}
+        </span>
+      </div>
+      <ul className="tc-shares" aria-label="Share of response time">
+        {timeShares(t).map((s) => (
+          <li key={s.key}>
+            <span className={`tr-swatch ${s.className}`} aria-hidden="true" />
+            {s.label}
+            <strong>{shareText(s.share)}</strong>
+            {formatLatency(s.ms)}
+          </li>
+        ))}
+      </ul>
+      <TimeSplitChart points={time.points} range={time.range} parts={shownParts(t)} />
+      <p className="tr-fnote ai-more">App code is the response time left after the dependencies{t.ai_ms > 0 ? " and AI calls" : ""}. Calls that run in parallel can add up to more than the response time.</p>
+    </section>
+  );
+}
+
+/** Each app's time in dependencies, for a project with more than one app. A row scopes the page to the app. */
+function AppShares({ project, query: q, apps }: { project: string; query: TracesQuery; apps: DependencyApps }) {
+  return (
+    <section className="tr-sec tr-sec--table" aria-label="Apps">
+      <div className="tr-sec__head">
+        <h2>Apps</h2>
+        <span className="tr-sec__meta">Time in dependencies per app, most first</span>
+      </div>
+      <div className="tr-tablewrap">
+        <div className="tr-scroll">
+          <table className="tr-table ai-table tc-table" aria-label="Apps">
+            <thead>
+              <tr>
+                <th scope="col">App</th>
+                <th scope="col" className="tr-num">
+                  Requests
+                </th>
+                <th scope="col" className="tr-num">
+                  Response time
+                </th>
+                <th scope="col" className="tr-num">
+                  Database
+                </th>
+                <th scope="col" className="tr-num">
+                  Outbound HTTP
+                </th>
+                <th scope="col" className="tr-num">
+                  Other
+                </th>
+                <th scope="col" className="tr-num">
+                  In dependencies
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {apps.apps.map((a) => (
+                <tr key={a.app_id} className="tr-row">
+                  <td>
+                    <Link className="tr-ep__link" href={tracesHref(project, { ...q, app: a.app_id, dep: "" })} scroll={false} prefetch={false}>
+                      {a.name || a.slug}
+                    </Link>
+                  </td>
+                  <td className="tr-num">{formatCount(a.requests)}</td>
+                  <td className="tr-num">{formatLatency(a.request_ms)}</td>
+                  <td className="tr-num">{formatLatency(a.db_ms)}</td>
+                  <td className="tr-num">{formatLatency(a.http_ms)}</td>
+                  <td className="tr-num">{formatLatency(a.other_ms)}</td>
+                  <td className="tr-num">{shareText(a.share_of_request_ms)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The open dependency: its calls and time over the window, then the endpoints and the consumers
+ * that call it. Exact numbers; the stored example calls follow it.
+ */
+function DependencyDetail({ project, query: q, open, data }: { project: string; query: TracesQuery; open: Pick<DependencyRow, "kind" | "system" | "target" | "operation">; data: DependenciesData }) {
+  const { time, callers, consumers } = data;
+  const scope = scopeText(q);
+  const http = open.kind === "http";
+  const failed = (calls: number, errors: number) => (errors ? `${formatCount(errors)} (${shareText(failureShare(calls, errors))})` : "0");
+  const t = time?.totals;
+  return (
+    <>
+      <section className="tr-sec" aria-label="Dependency over time">
+        <div className="tr-sec__head">
+          <h2>
+            <code>{depName(open)}</code> over time
+          </h2>
+          {t && t.calls > 0 ? (
+            <span className="tr-sec__meta">
+              {formatCount(t.calls)} {t.calls === 1 ? "call" : "calls"}, {formatLatency(t.total_ms)} in {scope}
+              {http ? ` · ${shareText(failureShare(t.calls, t.errors))} of calls failed` : t.errors ? ` · ${formatCount(t.errors)} failed` : ""}
+            </span>
+          ) : null}
+        </div>
+        {!time ? (
+          <ErrorState text="Its chart couldn’t be loaded just now." href={tracesHref(project, q)} />
+        ) : time.totals.calls === 0 ? (
+          <p className="tr-empty" role="status">
+            No call of it was counted in {scope}.
+          </p>
+        ) : (
+          <DependencyCallsChart points={time.points} range={time.range} />
+        )}
+      </section>
+      <section className="tr-sec tr-sec--table" aria-label="Endpoints that call it">
+        <div className="tr-sec__head">
+          <h2>Endpoints that call it</h2>
+          <span className="tr-sec__meta">Most time in it first</span>
+        </div>
+        {callers === null || callers === undefined ? (
+          <ErrorState text="Its endpoints couldn’t be loaded just now." href={tracesHref(project, q)} />
+        ) : !callers.endpoints.length ? (
+          <p className="tr-empty" role="status">
+            No endpoint called it in {scope}.
+          </p>
+        ) : (
+          <div className="tr-tablewrap">
+            <div className="tr-scroll">
+              <table className="tr-table ai-table tc-table" aria-label="Endpoints that call it">
+                <thead>
+                  <tr>
+                    <th scope="col">Endpoint</th>
+                    <th scope="col" className="tr-num">
+                      Requests
+                    </th>
+                    <th scope="col" className="tr-num">
+                      Calls
+                    </th>
+                    <th scope="col" className="tr-num">
+                      Per request
+                    </th>
+                    <th scope="col" className="tr-num">
+                      {http ? "Failures" : "Failed"}
+                    </th>
+                    <th scope="col" className="tr-num">
+                      Time
+                    </th>
+                    <th scope="col" className="tr-num">
+                      Of endpoint time
+                    </th>
+                    <th scope="col" aria-label="Open" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {callers.endpoints.map((e) => {
+                    const scoped = q.method.toUpperCase() === e.method && q.path === e.path;
+                    return (
+                      <tr key={`${e.method} ${e.path}`} className="tr-row">
+                        <td>
+                          <code>{`${e.method} ${e.path}`.trim()}</code>
+                        </td>
+                        <td className="tr-num" title={`${formatCount(e.calling_requests)} of them called it`}>
+                          {formatCount(e.requests)}
+                        </td>
+                        <td className="tr-num">{formatCount(e.calls)}</td>
+                        <td className="tr-num">{perRequestText(e.calls_per_request)}</td>
+                        <td className="tr-num">{http ? (e.errors ? shareText(failureShare(e.calls, e.errors)) : "0%") : failed(e.calls, e.errors)}</td>
+                        <td className="tr-num">{formatLatency(e.total_ms)}</td>
+                        <td className="tr-num">{shareText(e.share_of_request_ms)}</td>
+                        <td className="tc-links">
+                          <Link href={tracesHref(project, { ...q, tab: "traces", method: e.method, path: e.path, dep: "" })} prefetch={false}>
+                            Traces
+                          </Link>
+                          {scoped ? null : (
+                            <>
+                              {" · "}
+                              <Link href={tracesHref(project, { ...q, method: e.method, path: e.path })} scroll={false} prefetch={false}>
+                                Dependencies
+                              </Link>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        {callers?.more ? <p className="tr-fnote ai-more">{formatCount(callers.more)} more with less time in it are not listed.</p> : null}
+      </section>
+      {consumers?.consumers.length ? (
+        <section className="tr-sec tr-sec--table" aria-label="Consumers that trigger it">
+          <div className="tr-sec__head">
+            <h2>Consumers that trigger it</h2>
+            <span className="tr-sec__meta">Identified consumers, most time in it first</span>
+          </div>
+          <div className="tr-tablewrap">
+            <div className="tr-scroll">
+              <table className="tr-table ai-table tc-table" aria-label="Consumers that trigger it">
+                <thead>
+                  <tr>
+                    <th scope="col">Consumer</th>
+                    <th scope="col" className="tr-num">
+                      Requests
+                    </th>
+                    <th scope="col" className="tr-num">
+                      Calls
+                    </th>
+                    <th scope="col" className="tr-num">
+                      {http ? "Failures" : "Failed"}
+                    </th>
+                    <th scope="col" className="tr-num">
+                      Time
+                    </th>
+                    <th scope="col" className="tr-num">
+                      Per request
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {consumers.consumers.map((c) => (
+                    <tr key={c.consumer_id} className="tr-row">
+                      <td>
+                        <Link className="tr-ep__link" href={tracesHref(project, { ...q, tab: "traces", consumer: c.consumer_id, dep: "" })} prefetch={false}>
+                          {c.consumer_name || c.consumer_id}
+                        </Link>
+                      </td>
+                      <td className="tr-num" title={`${formatCount(c.calling_requests)} of them called it`}>
+                        {formatCount(c.requests)}
+                      </td>
+                      <td className="tr-num">{formatCount(c.calls)}</td>
+                      <td className="tr-num">{http ? (c.errors ? shareText(failureShare(c.calls, c.errors)) : "0%") : failed(c.calls, c.errors)}</td>
+                      <td className="tr-num">{formatLatency(c.total_ms)}</td>
+                      <td className="tr-num">{c.total_ms_per_request === null ? "–" : formatLatency(c.total_ms_per_request)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {consumers.more ? <p className="tr-fnote ai-more">{formatCount(consumers.more)} more with less time in it are not listed.</p> : null}
         </section>
       ) : null}
     </>

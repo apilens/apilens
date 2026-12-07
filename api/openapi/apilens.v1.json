@@ -6334,6 +6334,426 @@
         ],
         "type": "object"
       },
+      "DependencyAppRow": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "description": "The app's id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "calls": {
+            "description": "Dependency calls those requests made.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "db_ms": {
+            "description": "The database part of it.",
+            "format": "double",
+            "type": "number"
+          },
+          "dependency_ms": {
+            "description": "Summed duration of the dependency calls those requests made.",
+            "format": "double",
+            "type": "number"
+          },
+          "errors": {
+            "description": "Calls that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "http_ms": {
+            "description": "The outbound HTTP part of it.",
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "The app's display name.",
+            "type": "string"
+          },
+          "other_ms": {
+            "description": "The rest: cache, queue and other.",
+            "format": "double",
+            "type": "number"
+          },
+          "request_ms": {
+            "description": "Their summed response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests the app served in the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "share_of_request_ms": {
+            "description": "dependency_ms / request_ms (0 to 1; above 1 is possible when calls run in parallel). Null when the app has no response time in the window.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "The app's slug, the name SDKs send.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "slug",
+          "name",
+          "requests",
+          "request_ms",
+          "dependency_ms",
+          "db_ms",
+          "http_ms",
+          "other_ms",
+          "calls",
+          "errors",
+          "share_of_request_ms"
+        ],
+        "type": "object"
+      },
+      "DependencyAppsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DependencyAppsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apps": {
+            "description": "The project's active apps that served requests in the window, by dependency time.",
+            "items": {
+              "$ref": "#/components/schemas/DependencyAppRow"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "apps"
+        ],
+        "type": "object"
+      },
+      "DependencyConsumerRow": {
+        "additionalProperties": false,
+        "properties": {
+          "calling_requests": {
+            "description": "Requests that called a dependency the filter names at least once.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "calls": {
+            "description": "Calls to the dependencies the filter names (every dependency without one).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "consumer_id": {
+            "description": "The consumer's id.",
+            "type": "string"
+          },
+          "consumer_name": {
+            "description": "Its latest name; empty when none was sent.",
+            "type": "string"
+          },
+          "db_ms": {
+            "description": "Summed duration of the consumer's database calls, whatever the filter.",
+            "format": "double",
+            "type": "number"
+          },
+          "db_ms_per_request": {
+            "description": "db_ms / requests. Null when no request of the consumer carries a dependency summary.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "errors": {
+            "description": "Those calls that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "http_ms": {
+            "description": "Summed duration of its outbound HTTP calls, whatever the filter.",
+            "format": "double",
+            "type": "number"
+          },
+          "http_ms_per_request": {
+            "description": "http_ms / requests. Null when no request of the consumer carries a dependency summary.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "request_ms": {
+            "description": "Their summed response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests of the consumer in scope.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "summary_requests": {
+            "description": "Those that carry a dependency summary (called at least one dependency). 0 means no dependency was counted for the consumer, which is also what an SDK that does not count them sends.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_ms": {
+            "description": "Their summed duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "total_ms_per_request": {
+            "description": "total_ms / requests. Null when no request of the consumer carries a dependency summary.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "consumer_id",
+          "consumer_name",
+          "requests",
+          "request_ms",
+          "summary_requests",
+          "calling_requests",
+          "calls",
+          "errors",
+          "total_ms",
+          "db_ms",
+          "http_ms",
+          "db_ms_per_request",
+          "http_ms_per_request",
+          "total_ms_per_request"
+        ],
+        "type": "object"
+      },
+      "DependencyConsumersOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DependencyConsumersOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "consumers": {
+            "description": "Identified consumers by the time their requests spent in the dependencies the filter names; with a filter, only consumers that called one.",
+            "items": {
+              "$ref": "#/components/schemas/DependencyConsumerRow"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "more": {
+            "description": "Consumers beyond those listed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "consumers",
+          "more"
+        ],
+        "type": "object"
+      },
+      "DependencyEndpointRow": {
+        "additionalProperties": false,
+        "properties": {
+          "avg_ms": {
+            "description": "Mean duration of one call.",
+            "format": "double",
+            "type": "number"
+          },
+          "calling_requests": {
+            "description": "Requests that called the dependency at least once. With a filter that spans several dependencies, a request is counted once per dependency it called.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "calls": {
+            "description": "Calls the endpoint made to the dependency.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "calls_per_request": {
+            "description": "calls / calling_requests: mean calls per request that called it.",
+            "format": "double",
+            "type": "number"
+          },
+          "error_rate": {
+            "description": "errors / calls (0 to 1).",
+            "format": "double",
+            "type": "number"
+          },
+          "errors": {
+            "description": "Calls that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "method": {
+            "description": "HTTP method of the endpoint.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Its route template.",
+            "type": "string"
+          },
+          "request_ms": {
+            "description": "Their summed response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests the endpoint served in the window, whether or not they called the dependency.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "share_of_request_ms": {
+            "description": "total_ms / request_ms: the share of the endpoint's response time spent in the dependency (0 to 1; above 1 is possible when calls run in parallel). Null when the endpoint has no response time in the window.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "share_of_requests": {
+            "description": "calling_requests / requests. Null without requests.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total_ms": {
+            "description": "Summed duration of the calls, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "requests",
+          "request_ms",
+          "calling_requests",
+          "calls",
+          "errors",
+          "total_ms",
+          "avg_ms",
+          "calls_per_request",
+          "error_rate",
+          "share_of_request_ms",
+          "share_of_requests"
+        ],
+        "type": "object"
+      },
+      "DependencyEndpointsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DependencyEndpointsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "endpoints": {
+            "description": "The endpoints that called the dependency, by the time they spent in it.",
+            "items": {
+              "$ref": "#/components/schemas/DependencyEndpointRow"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "more": {
+            "description": "Endpoints beyond those listed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "endpoints",
+          "more"
+        ],
+        "type": "object"
+      },
       "DependencyKindRow": {
         "additionalProperties": false,
         "properties": {
@@ -6577,6 +6997,231 @@
           "from",
           "to",
           "spans"
+        ],
+        "type": "object"
+      },
+      "DependencyTime": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_ms": {
+            "description": "Summed duration of the AI calls attributed to them. The AI rollup does not separate the calls a request made after its response was sent, so those are in it too.",
+            "format": "double",
+            "type": "number"
+          },
+          "app_ms": {
+            "description": "What is left for the app's own code: request_ms less the dependency and AI time, never below 0 (calls that run in parallel can sum to more than the response time).",
+            "format": "double",
+            "type": "number"
+          },
+          "cache_ms": {
+            "description": "Summed duration of their cache calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "calls": {
+            "description": "Calls to the dependencies kind, system, target and operation name (every dependency without them).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "db_ms": {
+            "description": "Summed duration of their database calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "errors": {
+            "description": "Those calls that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "http_ms": {
+            "description": "Summed duration of their outbound HTTP calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "other_ms": {
+            "description": "Summed duration of their other dependency calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "queue_ms": {
+            "description": "Summed duration of their queue calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "request_ms": {
+            "description": "Their summed response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests in scope, whether or not they called a dependency.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_ms": {
+            "description": "Their summed duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "requests",
+          "request_ms",
+          "db_ms",
+          "http_ms",
+          "cache_ms",
+          "queue_ms",
+          "other_ms",
+          "ai_ms",
+          "app_ms",
+          "calls",
+          "errors",
+          "total_ms"
+        ],
+        "type": "object"
+      },
+      "DependencyTimePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_ms": {
+            "description": "Summed duration of the AI calls attributed to them. The AI rollup does not separate the calls a request made after its response was sent, so those are in it too.",
+            "format": "double",
+            "type": "number"
+          },
+          "app_ms": {
+            "description": "What is left for the app's own code: request_ms less the dependency and AI time, never below 0 (calls that run in parallel can sum to more than the response time).",
+            "format": "double",
+            "type": "number"
+          },
+          "cache_ms": {
+            "description": "Summed duration of their cache calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "calls": {
+            "description": "Calls to the dependencies kind, system, target and operation name (every dependency without them).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "db_ms": {
+            "description": "Summed duration of their database calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "errors": {
+            "description": "Those calls that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "http_ms": {
+            "description": "Summed duration of their outbound HTTP calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "other_ms": {
+            "description": "Summed duration of their other dependency calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "queue_ms": {
+            "description": "Summed duration of their queue calls.",
+            "format": "double",
+            "type": "number"
+          },
+          "request_ms": {
+            "description": "Their summed response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests in scope, whether or not they called a dependency.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_ms": {
+            "description": "Their summed duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "ts": {
+            "description": "Start of the bucket.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "requests",
+          "request_ms",
+          "db_ms",
+          "http_ms",
+          "cache_ms",
+          "queue_ms",
+          "other_ms",
+          "ai_ms",
+          "app_ms",
+          "calls",
+          "errors",
+          "total_ms"
+        ],
+        "type": "object"
+      },
+      "DependencyTimeseriesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DependencyTimeseriesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bucket_seconds": {
+            "description": "Width of each point, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "description": "Start of the window (inclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "points": {
+            "description": "One point per bucket, oldest first, zero-filled.",
+            "items": {
+              "$ref": "#/components/schemas/DependencyTimePoint"
+            },
+            "type": "array"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive, bucket-aligned).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/DependencyTime",
+            "description": "The whole window."
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "bucket_seconds",
+          "totals",
+          "points"
         ],
         "type": "object"
       },
@@ -26393,6 +27038,565 @@
         ]
       }
     },
+    "/api/v1/dependencies/apps": {
+      "get": {
+        "description": "Per active app of the project that served requests in the window: its requests and their summed response time, the time they spent in dependencies (database, outbound HTTP, the rest) and that time's share of the response time. Exact: read from the request and dependency rollups. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-dependency-apps",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests to this route template; empty means every endpoint.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only requests to this route template; empty means every endpoint.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyAppsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Each app's dependency time",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/dependencies/consumers": {
+      "get": {
+        "description": "Per identified consumer in scope: its requests, and the database and outbound HTTP time they spent, in total and per request; with kind, system, target or operation, the calls to those dependencies and only the consumers that made them. Exact, but not from a rollup: the dependency rollups carry no consumer, so this reads the dependency summary of every request row in the window (never sampled), as GET /api/v1/consumers reads its requests. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-dependency-consumers",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only requests of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests to this route template; empty means every endpoint.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only requests to this route template; empty means every endpoint.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only dependencies of this kind; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only dependencies of this kind; empty means all.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "System of the dependency, as GET /api/v1/dependencies names it; empty means every system.",
+            "explode": false,
+            "in": "query",
+            "name": "system",
+            "schema": {
+              "description": "System of the dependency, as GET /api/v1/dependencies names it; empty means every system.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Its target; without has_target, empty means every target.",
+            "explode": false,
+            "in": "query",
+            "name": "target",
+            "schema": {
+              "description": "Its target; without has_target, empty means every target.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Match target exactly, so an empty target means the dependency without one.",
+            "explode": false,
+            "in": "query",
+            "name": "has_target",
+            "schema": {
+              "description": "Match target exactly, so an empty target means the dependency without one.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Its operation; empty means every operation.",
+            "explode": false,
+            "in": "query",
+            "name": "operation",
+            "schema": {
+              "description": "Its operation; empty means every operation.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most consumers to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "description": "Most consumers to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyConsumersOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Each consumer's dependency time",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/dependencies/endpoints": {
+      "get": {
+        "description": "For the dependencies kind, system, target and operation name: each endpoint that called them in the window, with its calls, errors and time, calls per request, and the share of the endpoint's own response time spent there. Exact: read from the dependency rollup, counted on every request, sampled or not. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-dependency-endpoints",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only requests of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests to this route template; empty means every endpoint.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only requests to this route template; empty means every endpoint.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only dependencies of this kind; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only dependencies of this kind; empty means all.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "System of the dependency, as GET /api/v1/dependencies names it; empty means every system.",
+            "explode": false,
+            "in": "query",
+            "name": "system",
+            "schema": {
+              "description": "System of the dependency, as GET /api/v1/dependencies names it; empty means every system.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Its target; without has_target, empty means every target.",
+            "explode": false,
+            "in": "query",
+            "name": "target",
+            "schema": {
+              "description": "Its target; without has_target, empty means every target.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Match target exactly, so an empty target means the dependency without one.",
+            "explode": false,
+            "in": "query",
+            "name": "has_target",
+            "schema": {
+              "description": "Match target exactly, so an empty target means the dependency without one.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Its operation; empty means every operation.",
+            "explode": false,
+            "in": "query",
+            "name": "operation",
+            "schema": {
+              "description": "Its operation; empty means every operation.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most endpoints to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Most endpoints to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyEndpointsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The endpoints that call a dependency",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/dependencies/spans": {
       "get": {
         "description": "Stored spans that are calls to one dependency, slowest or latest first: the statements and URLs behind a row of GET /api/v1/dependencies, each with the trace to open. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -26633,6 +27837,207 @@
           }
         ],
         "summary": "Example calls to a dependency",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/dependencies/timeseries": {
+      "get": {
+        "description": "Per bucket and for the whole window: the requests in scope and their summed response time, the time they spent in each kind of dependency (database, outbound HTTP, cache, queue, other) and in AI calls, and what is left for the app's own code (app_ms = request_ms - dependency time - ai_ms, never below 0). calls, errors and total_ms are of the dependencies kind, system, target and operation name, so one dependency can be charted. Exact: the dependency numbers are counted by the SDK on every request, sampled or not, and read from the dependency rollup; AI time is the duration of AI calls attributed to a request. The buckets are those of GET /api/v1/timeseries. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-dependencies-timeseries",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only requests of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests to this route template; empty means every endpoint.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only requests to this route template; empty means every endpoint.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only dependencies of this kind; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only dependencies of this kind; empty means all.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "System of the dependency, as GET /api/v1/dependencies names it; empty means every system.",
+            "explode": false,
+            "in": "query",
+            "name": "system",
+            "schema": {
+              "description": "System of the dependency, as GET /api/v1/dependencies names it; empty means every system.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Its target; without has_target, empty means every target.",
+            "explode": false,
+            "in": "query",
+            "name": "target",
+            "schema": {
+              "description": "Its target; without has_target, empty means every target.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Match target exactly, so an empty target means the dependency without one.",
+            "explode": false,
+            "in": "query",
+            "name": "has_target",
+            "schema": {
+              "description": "Match target exactly, so an empty target means the dependency without one.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Its operation; empty means every operation.",
+            "explode": false,
+            "in": "query",
+            "name": "operation",
+            "schema": {
+              "description": "Its operation; empty means every operation.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyTimeseriesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Where the request time goes, over time",
         "tags": [
           "Dashboard"
         ]

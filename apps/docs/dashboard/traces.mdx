@@ -68,6 +68,31 @@ A request sends at most 50 dependencies. When it called more, the smallest by ti
 
 The counts are on by default (`capture_dependencies` in Python, `captureDependencies` in TypeScript and Java) and need span capture to be on.
 
+### Where the time goes
+
+The first block on the tab splits the response time of the requests in scope into:
+
+- **App code**: the response time that is left after the parts below
+- **Database**: time in database statements
+- **Outbound HTTP**: time in outbound HTTP calls
+- **Other**: time in cache, queue and other calls, shown when there is any
+- **AI calls**: time in LLM calls made during a request, shown when there is any
+
+Each part shows its time and its share of the response time for the time range. The chart below them stacks the same parts over time, so you can see when a slow period was the database and when it was your own code. Hover a bar for the numbers of that interval.
+
+These are exact numbers. They come from the request records and the dependency counts, not from stored spans. When a link from another page narrowed the tab to one endpoint, the block covers that endpoint only.
+
+Two things to keep in mind:
+
+- Calls that run in parallel add up, so the parts can sum to more than the response time. App code is then shown as 0, never as a negative number.
+- AI time counts every LLM call tied to a request, including calls a handler started that finished after the response was sent.
+
+The block is hidden when the requests in scope reported no dependency and no AI time. That happens for an SDK without dependency counts, and the page will not call all of that time app code.
+
+### Apps
+
+A project with more than one app gets a table with one row per app: requests, response time, time in the database, in outbound HTTP and in other dependencies, and the share of the app's response time that went to dependencies. Click an app to narrow the tab to it. The table is not shown once the tab is narrowed to one app.
+
 ### Totals per kind
 
 One tile for each kind the requests in scope called: total time, number of calls, how many failed, and the share of request time. The **Kind** filter in the sidebar narrows the tab to one kind.
@@ -92,9 +117,19 @@ One row per dependency, the one with the most total time first.
 
 The table lists at most 200 dependencies and says how many more, with less time, are not listed.
 
+### One dependency
+
+Click a row to open that dependency. Below the table you get:
+
+- **Over time**: two charts for the time range. One shows calls per interval, with failed calls on top. The other shows the time spent in the dependency. For an outbound HTTP dependency the heading also gives the share of calls that failed.
+- **Endpoints that call it**: one row per endpoint, the one with the most time in the dependency first. It shows the endpoint's requests, the calls, the calls per request that called it, the failed calls, the time, and that time as a share of the endpoint's own response time. **Traces** opens the Traces tab for that endpoint. **Dependencies** narrows this tab to that endpoint. The table lists 20 endpoints and says how many more are not listed.
+- **Consumers that trigger it**: one row per identified consumer whose requests called it, with requests, calls, failed calls, time, and time per request. It lists 20 consumers. Requests without a consumer are not in this table.
+
+All of these are exact. A failed outbound HTTP call is one that raised an error or returned a 5xx status. The count does not split into 4xx and 5xx.
+
 ### Stored example calls
 
-Click a row to see the 20 slowest stored calls of that dependency: when each started, the span name, the endpoint that made it and its duration. Each links to its trace. These are spans from kept traces, so they are examples, not every call. The numbers in the table above them are the exact ones.
+Under that, the tab lists the 20 slowest stored calls of that dependency: when each started, the span name, the endpoint that made it and its duration. Each links to its trace. These are spans from kept traces, so they are examples, not every call. The numbers in the table above them are the exact ones.
 
 ## The trace page
 
