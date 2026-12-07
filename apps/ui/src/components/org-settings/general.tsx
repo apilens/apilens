@@ -255,7 +255,7 @@ function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
     <form className="os-card" onSubmit={submit} aria-labelledby="os-domains">
       <div className="os-card__head">
         <h2 id="os-domains">Email domains</h2>
-        <p>People who sign up with a verified email at these domains can find {org.name}.</p>
+        <p>The domains {org.name} claims, for setting up single sign-on. Listing a domain doesn’t let anyone join on its own.</p>
       </div>
       <div className="os-card__body">
         <div className="ob-f">
