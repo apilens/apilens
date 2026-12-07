@@ -96,6 +96,9 @@ func buildQuery(m Metric, s queryScope) (evalQuery, error) {
 	if m.IsAI() {
 		return buildAIQuery(m, s), nil
 	}
+	if m.IsDependency() {
+		return buildDependencyQuery(m, s), nil
+	}
 	method, path := s.filters.endpoint()
 	if usesRollup(m, s.filters) {
 		where := []string{"project_id = ?", "app_id = ?", "environment = ?", "bucket >= ?", "bucket < ?"}

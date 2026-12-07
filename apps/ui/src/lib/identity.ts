@@ -1721,7 +1721,10 @@ export type AlertMetric =
   | "ai_spend_usd"
   | "ai_calls_per_request"
   | "ai_error_rate"
-  | "ai_ttft_p95";
+  | "ai_ttft_p95"
+  | "dependency_p95"
+  | "dependency_error_rate"
+  | "db_time_per_request";
 /** How the value compares to the threshold for the rule to breach. */
 export type AlertCondition = "gt" | "gte" | "lt" | "lte";
 /** Where a rule stands after its latest evaluation. */

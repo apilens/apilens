@@ -103,6 +103,36 @@ const (
 	MetricAITTFTP95 Metric = "ai_ttft_p95"
 )
 
+// The dependency metrics (ADR 0012, plan P10.1) read the dependency summary
+// every request carries (the database and outbound HTTP calls the SDK
+// counted before sampling), of the rule's app and environment, narrowed by
+// its filters. Without a consumer or group filter they read the minute
+// rollup api_deps_1m; with one, the same summary on the request rows
+// (api_requests.dep_*), which the rollup is built from. Never spans: spans
+// are sampled, the summary is not, so the values are exact. A dependency is
+// one (kind, system, target, operation) group, e.g. db postgresql orders
+// SELECT. An app whose SDK sends no summary has no data, never 0.
+const (
+	// MetricDependencyP95 is the 95th percentile of the time one request
+	// spent in one dependency (all its calls to it together), in ms, over
+	// every request and dependency pair of the window. It is not a per-call
+	// percentile: the summary keeps a total per request and dependency, not
+	// each call. No data without a request that called a dependency.
+	MetricDependencyP95 Metric = "dependency_p95"
+	// MetricDependencyErrorRate is failed dependency calls / dependency
+	// calls, from 0 to 1. No data without dependency calls.
+	MetricDependencyErrorRate Metric = "dependency_error_rate"
+	// MetricDBTimePerRequest is the summed duration of the database calls
+	// (dependencies of kind db) over the number of requests in the window,
+	// in ms. The denominator is every request of the scope, whether or not
+	// it called a database (api_requests_1m, or the request rows with a
+	// consumer filter), so it is the mean database time of a request. No
+	// data without requests, or when none of them carried a dependency
+	// summary (an SDK that does not send one); 0 when the requests called
+	// dependencies but no database.
+	MetricDBTimePerRequest Metric = "db_time_per_request"
+)
+
 // RequestMetrics lists the metrics over requests, in catalogue order.
 var RequestMetrics = []Metric{
 	MetricTraffic, MetricErrors, MetricErrorRate,
@@ -120,8 +150,12 @@ var ResourceMetrics = []Metric{
 // AIMetrics lists the metrics over LLM calls, in catalogue order.
 var AIMetrics = []Metric{MetricAISpendUSD, MetricAICallsPerRequest, MetricAIErrorRate, MetricAITTFTP95}
 
+// DependencyMetrics lists the metrics over the requests' dependency
+// summaries, in catalogue order.
+var DependencyMetrics = []Metric{MetricDependencyP95, MetricDependencyErrorRate, MetricDBTimePerRequest}
+
 // Metrics lists every metric, in catalogue order.
-var Metrics = slices.Concat(RequestMetrics, ResourceMetrics, AIMetrics)
+var Metrics = slices.Concat(RequestMetrics, ResourceMetrics, AIMetrics, DependencyMetrics)
 
 // Valid reports whether m is a metric alert_rules accepts.
 func (m Metric) Valid() bool {
@@ -138,6 +172,9 @@ func (m Metric) IsResource() bool { return slices.Contains(ResourceMetrics, m) }
 
 // IsAI reports whether m reads LLM calls, not requests.
 func (m Metric) IsAI() bool { return slices.Contains(AIMetrics, m) }
+
+// IsDependency reports whether m reads the requests' dependency summaries.
+func (m Metric) IsDependency() bool { return slices.Contains(DependencyMetrics, m) }
 
 // IsGauge reports whether m is a resource gauge, aggregated over instances
 // by the rule's Aggregation. The resource counts are totals.
@@ -163,11 +200,11 @@ func (m Metric) countLike() bool {
 }
 
 // IsRate reports whether m is a fraction from 0 to 1: of the requests, of
-// the CPU periods for cpu_throttled_ratio, or of the LLM calls for
-// ai_error_rate.
+// the CPU periods for cpu_throttled_ratio, of the LLM calls for
+// ai_error_rate, or of the dependency calls for dependency_error_rate.
 func (m Metric) IsRate() bool {
 	return m == MetricErrorRate || m == MetricServerErrorRate || m == MetricClientErrorRate || m == MetricCPUThrottledRatio ||
-		m == MetricAIErrorRate
+		m == MetricAIErrorRate || m == MetricDependencyErrorRate
 }
 
 // Aggregation is alert_rules.aggregation: how a resource gauge combines

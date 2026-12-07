@@ -16,6 +16,7 @@ import {
   isCron,
   isHookUrl,
   isAiMetric,
+  isDependencyMetric,
   isResourceMetric,
   METRICS,
   metricGroup,
@@ -179,6 +180,44 @@ describe("metrics", () => {
     expect(checkRuleDraft({ ...base, metric: "ai_error_rate", threshold: "150" }).ok).toBe(false);
     const loop = checkRuleDraft({ ...base, metric: "ai_calls_per_request", threshold: "100" });
     expect(loop.ok && loop.body.threshold).toBe(100);
+  });
+
+  it("labels, formats and checks the dependency metrics (ADR 0012, P10.1), which keep their filters", () => {
+    const label = (v: string) => METRICS.find((m) => m.value === v)?.label;
+    expect(label("dependency_p95")).toBe("Dependency time per request p95");
+    expect(label("dependency_error_rate")).toBe("Dependency error rate");
+    expect(label("db_time_per_request")).toBe("DB time per request");
+    expect(formatMetric("dependency_p95", 412.4)).toBe("412 ms");
+    expect(formatMetric("dependency_p95", 1840)).toBe("1.84 s");
+    expect(formatMetric("dependency_error_rate", 0.125)).toBe("12.5%");
+    expect(formatMetric("db_time_per_request", 41.6)).toBe("42 ms");
+    expect(formatMetric("db_time_per_request", 0)).toBe("0 ms");
+    // No data (no request carried a dependency summary) is never shown as 0.
+    expect(formatMetric("db_time_per_request", null)).toBe("–");
+    expect(formatMetric("dependency_error_rate", null)).toBe("–");
+    expect(thresholdUnit("dependency_p95")).toBe("ms");
+    expect(thresholdUnit("dependency_error_rate")).toBe("%");
+    expect(thresholdUnit("db_time_per_request")).toBe("ms");
+    for (const m of ["dependency_p95", "dependency_error_rate", "db_time_per_request"] as const) {
+      expect(isDependencyMetric(m) && !isAiMetric(m) && !isResourceMetric(m)).toBe(true);
+      expect(metricGroup(m)).toBe("Dependencies");
+    }
+    expect(isDependencyMetric("p95")).toBe(false);
+    expect(isDependencyMetric("ai_error_rate")).toBe(false);
+    expect(metricGroup("p95")).toBe("Requests");
+    expect(metricGroup("ai_ttft_p95")).toBe("AI calls");
+    expect(conditionText("db_time_per_request", "gt", 200)).toBe("> 200 ms");
+    expect(conditionText("dependency_error_rate", "gt", 0.05)).toBe("> 5.0%");
+
+    const base = { ...newRuleDraft("app1", "production"), name: "deps", endpoint: "GET /orders/{id}", consumer: "acme" };
+    const db = checkRuleDraft({ ...withMetric(base, "db_time_per_request", false) });
+    expect(db.ok && db.body.threshold).toBe(200);
+    expect(db.ok && db.body.filters).toEqual({ consumer: "acme", endpoint: "GET /orders/{id}" });
+    const rate = checkRuleDraft({ ...base, metric: "dependency_error_rate", threshold: "5" });
+    expect(rate.ok && rate.body.threshold).toBe(0.05);
+    expect(checkRuleDraft({ ...base, metric: "dependency_error_rate", threshold: "150" }).ok).toBe(false);
+    const p95 = checkRuleDraft({ ...withMetric(base, "dependency_p95", false) });
+    expect(p95.ok && p95.body.threshold).toBe(500);
   });
 
   it("summarizes rules", () => {

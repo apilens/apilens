@@ -4743,7 +4743,7 @@ let alertEvents: FakeEvent[] = [];
 /** The last Incident number handed out: every alert opens its own Incident (INC-1, INC-2, ...). */
 let incidentRef = 0;
 
-const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate", "cpu_throttled_ratio", "ai_error_rate"]);
+const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate", "cpu_throttled_ratio", "ai_error_rate", "dependency_error_rate"]);
 const ALERT_METRICS = new Set([
   "traffic",
   "errors",
@@ -4768,6 +4768,9 @@ const ALERT_METRICS = new Set([
   "ai_calls_per_request",
   "ai_error_rate",
   "ai_ttft_p95",
+  "dependency_p95",
+  "dependency_error_rate",
+  "db_time_per_request",
 ]);
 const ALERT_CONDITIONS = new Set(["gt", "gte", "lt", "lte"]);
 

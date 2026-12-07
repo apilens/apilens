@@ -100,11 +100,13 @@ have an LLM call row.
 5. **Cardinality.** 50 groups per request, folded into one `other` group per kind above that.
    No per-project budget is enforced; the operation being a verb keeps the space small.
 
-## Status (2026-12-05)
+## Status (2026-12-07)
 
-P0–P3 backend and the Python SDK are built on branch `feat/traces-p0-p1`. UI pieces (P3.4 on)
-are offered one at a time. Not built yet and still open inside P0–P3: P0.2, P0.4, P1.9, P2.7,
-P2.8, and the remote-policy threshold of P2.4.
+Built on branch `feat/traces-p0-p1` (PR #1176): P0-P3, the Traces view with its Dependencies
+tab and the trace page, the three SDKs (P7.1-P7.4), AI calls on the trace page (P9.2, P9.3),
+the dependency alert metrics (P10.1) and the docs (P10.4). Open: P0.2, P0.4, the remote-policy
+threshold of P2.4, P4 except the N+1 hint, P5.1, P5.2, P5.4, P6, P7.5, P8, P9.1, P9.4, P10.2,
+P10.3, P10.5.
 
 ## Global constraints
 
@@ -158,7 +160,7 @@ P2 and P7 can run in parallel lanes after P1. P4, P5 and P9 can run in parallel 
 - [x] **P1.6 Span normaliser**: the same mapping fills `dep_*` on SDK and OTLP spans, old and new semantic conventions.
 - [x] **P1.7 Sink**: `internal/pipeline/rows.go` and `clickhouse.go`.
 - [x] **P1.8 Retention and purge**: the arrays expire with their request; `api_traces` follows spans; purge covers `api_traces`, `api_deps_1m` and `api_deps_1h`. No new retention signals.
-- [ ] **P1.9 Quota**: a dependency summary rides on its request and counts 0 extra events. Document it next to the pricing plan's captured-request meter.
+- [x] **P1.9 Quota**: a dependency summary rides on its request and counts 0 extra events. Document it next to the pricing plan's captured-request meter. Done: one paragraph under the What counts table in `docs/pricing/2026-12-01-pricing-and-billing-plan.md` says the summary is columns on the request record, counts 0 events on either meter, and spans are metered as before.
 - [x] **P1.10 Integration test** `internal/pipeline/deps_integration_test.go`.
 
 ## P2: Python SDK
@@ -169,8 +171,8 @@ P2 and P7 can run in parallel lanes after P1. P4, P5 and P9 can run in parallel 
 - [x] **P2.4 Slow-keep** (`keep_slow_traces`). The request record stays unsampled (no headers or bodies); a request dropped by `sample_on_response` stays dropped. Threshold through the remote policy: not built.
 - [x] **P2.5 LLM skip**: provider calls are not dependencies.
 - [x] **P2.6 Kill-switch** `capture_dependencies` / `APILENS_CAPTURE_DEPENDENCIES`. Counting uses the span hooks, so `capture_spans=False` also turns the summary off (and `capture_db_spans=False` its database part).
-- [ ] **P2.7 Overhead test** with 2,000 calls in one request.
-- [ ] **P2.8 Example app**: an N+1 endpoint and a slow outbound call in `examples/python-ai/`.
+- [x] **P2.7 Overhead test** with 2,000 calls in one request. Done: `packages/sdk-python/tests/test_deps_overhead.py` puts 2,000 mixed db/http calls in 36 and in 120 groups through the summary and through the real hooks in one request, and asserts exact totals, at most 50 groups and loose time bounds (measured 2 to 3 ms and about 21 ms).
+- [x] **P2.8 Example app**: an N+1 endpoint and a slow outbound call in `examples/python-ai/`. Done in `examples/fastapi/` (there is no `examples/python-ai/`; the FastAPI app is the Python example): `GET /reports/orders` runs 26 SELECTs through SQLAlchemy on in-memory SQLite, and `GET /outbound/slow` calls the app's own `GET /slow`.
 
 ## P3: query API and the trace page
 
@@ -179,8 +181,8 @@ All in `internal/query/traces.go`, tested in `traces_integration_test.go`.
 - [x] **P3.1 Traces list** `GET /api/v1/traces` over `api_traces`: app, environment, endpoint, consumer, outcome, minimum duration; latest or slowest first. One trace is still `GET /api/v1/traces/{trace_id}`.
 - [x] **P3.2 Dependency reads** `GET /api/v1/dependencies` (project or one endpoint, from the rollups: calls, failures, time, calls per request, share of request time) and `GET /api/v1/dependencies/spans` (the stored example calls behind one dependency).
 - [x] **P3.3 OpenAPI** regenerated. UI client types follow with the first UI piece.
-- [ ] **P3.4 UI: trace page** `/project/[project]/traces/[trace]`: waterfall, span detail side panel, header "Made by `POST /checkout` · consumer Acme" linking to the request. Reuses the drawer's existing waterfall code.
-- [ ] **P3.5 UI: "Open trace"** link from the request drawer to the trace page. *(offered separately)*
+- [x] **P3.4 UI: trace page** `/project/[project]/traces/[trace]`: waterfall, span detail side panel, header "Made by `POST /checkout` · consumer Acme" linking to the request. Reuses the drawer's existing waterfall code.
+- [x] **P3.5 UI: "Open trace"** link from the request drawer to the trace page. *(offered separately)*
 
 ## P4: dependency numbers inside existing pages
 
@@ -188,7 +190,7 @@ Each task is offered on its own.
 
 - [ ] **P4.1 Endpoint time breakdown** (in the Explore/Performance surface for one endpoint; there is no Endpoint detail page any more): where the time goes (app code, DB, outbound HTTP, AI) as a stacked bar over time and a p95 share. AI share from `api_llm_1h` (T10).
 - [ ] **P4.2 Endpoint top dependencies table**: operation, calls per request, total time share, error rate, each row linking to example traces.
-- [ ] **P4.3 N+1 hint**: flag an operation called more than 10 times per request on average.
+- [x] **P4.3 N+1 hint**: flag an operation called more than 10 times per request on average. Built in the Dependencies tab of the Traces view, for the project and any endpoint filter.
 - [ ] **P4.4 Consumers**: DB and outbound time per request for each consumer.
 - [ ] **P4.5 Request log**: optional columns for DB time and outbound time, and filters on them in Explore.
 - [ ] **P4.6 Apps overview**: dependency time share per app.
@@ -197,9 +199,9 @@ Each task is offered on its own.
 
 - [ ] **P5.1 Query**: the list exists (P3.1). Still to add: "contains kind / system / target" and keyset pagination.
 - [ ] **P5.2 Span search**: find traces containing a span that matches kind, target, operation and a duration range, from the `dep_*` columns.
-- [ ] **P5.3 UI: Traces list** under Monitor in `apps/ui/src/lib/data.ts`, hidden until the project has spans. Uses the Explore filter bar and shared pagination.
+- [x] **P5.3 UI: Traces list** under Monitor in `apps/ui/src/lib/data.ts`, hidden until the project has spans. Uses the Explore filter bar and shared pagination. Built with its own sidebar filters; always shown, with an empty state before the project has spans.
 - [ ] **P5.4 UI: duration histogram** above the list, click-drag to filter.
-- [ ] **P5.5 Sampling honesty**: the list says "detailed traces are sampled at N %, failed and slow requests are always kept", with a link to the exact numbers on the endpoint page.
+- [x] **P5.5 Sampling honesty**: the list says "detailed traces are sampled at N %, failed and slow requests are always kept", with a link to the exact numbers on the endpoint page. Built as a note above the list, without the N % figure or the link.
 
 ## P6: Queries and Outbound tabs
 
@@ -210,11 +212,11 @@ Each task is offered on its own.
 
 ## P7: TypeScript and Java SDK
 
-- [ ] **P7.1 TS aggregator, normaliser and span stamping** against the golden table, for Express, Fastify, Hono and Next.js.
-- [ ] **P7.2 TS slow-keep and kill-switches.**
-- [ ] **P7.3 Java aggregator, normaliser and span stamping** for the Spring Boot auto-config, JDBC and `RestClient` / `WebClient`.
-- [ ] **P7.4 Java slow-keep and kill-switches.**
-- [ ] **P7.5 Cross-SDK test**: the same fixture request produces the same summary from all three SDKs.
+- [x] **P7.1 TS aggregator, normaliser and span stamping** (`src/deps.ts`) against the golden table, in the shared capture path all the framework middlewares use. DB counts come from pg, mysql2 and Prisma; Prisma has no database name.
+- [x] **P7.2 TS slow-keep and kill-switches** (`keepSlowTraces`, `captureDependencies`).
+- [x] **P7.3 Java aggregator, normaliser and span stamping** (`DepSummary.java`) for the Spring Boot auto-config, JDBC and `RestClient` / `WebClient`. Servlet async requests miss calls that finish after the filter exits.
+- [x] **P7.4 Java slow-keep and kill-switches** (`keepSlowTraces`, `captureDependencies`).
+- [ ] **P7.5 Cross-SDK test**: the same fixture request produces the same summary from all three SDKs. (Today the three SDKs share the golden normalisation table, byte-identical, and nothing runs one request through all three.)
 
 ## P8: OTLP, traces with no request, jobs
 
@@ -228,14 +230,14 @@ Each task is offered on its own.
 ## P9: AI on the shared trace page
 
 - [ ] **P9.1 Agent tree**: agent → tool → model call nested in the waterfall, from the `apilens.ai.*` span attributes already stored.
-- [ ] **P9.2 LLM chip** on LLM spans (`model · tokens · cost`), linking to the AI call detail.
-- [ ] **P9.3 AI call detail and Sessions** link to the shared trace page in place of their own span lists.
+- [x] **P9.2 LLM calls on the trace page**: `GET /traces/{trace_id}` returns the trace's LLM calls (never sampled, at most 600) and the waterfall shows each with model, tokens and cost, as the request drawer does. They do not link to the AI call detail yet.
+- [x] **P9.3 AI call detail and Sessions** link to the shared trace page (Open trace). A session step keeps its short list of tool span names.
 - [ ] **P9.4 Traces filter "has AI"**, and the AI view links to Traces filtered the same way.
 
 ## P10: alerts, retention, docs
 
-- [ ] **P10.1 Alert metrics** in `internal/alerts/metrics.go`: dependency p95, dependency error rate, DB time per request, per endpoint or project.
+- [x] **P10.1 Alert metrics** in `internal/alerts/metrics.go`: dependency p95, dependency error rate, DB time per request, per endpoint or project. Done: `dependency_p95` (p95 of the time one request spends in one dependency, not per call), `dependency_error_rate` and `db_time_per_request` (database time over every request of the window) read `api_deps_1m`, or the summary on the request rows with a consumer or group filter, and have no data, never 0, without a summary.
 - [ ] **P10.2 Retention settings UI** for the new signals. Spans stay on their existing 90 d signal.
 - [ ] **P10.3 Storage check**: measure bytes per request added by `deps[]` and the new span columns on the fixture load, and record it in the ADR.
-- [ ] **P10.4 Docs** in `apps/docs`: Traces, Queries, Outbound, the sampling explanation, the three SDK references, the data-privacy page (SQL obfuscation, what a summary contains).
+- [x] **P10.4 Docs** in `apps/docs`: Traces, Queries, Outbound, the sampling explanation, the three SDK references, the data-privacy page (SQL obfuscation, what a summary contains). Done for the product side: `apps/docs/dashboard/traces.mdx` (Traces tab, Dependencies tab, trace page; there are no Queries or Outbound tabs to document) and a Dependency summary section in the data-privacy page; the TypeScript and Java SDK reference pages are handled separately.
 - [ ] **P10.5 Changelogs and SDK releases** for Python, TS and Java.
