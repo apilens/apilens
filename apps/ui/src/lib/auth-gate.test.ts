@@ -116,6 +116,18 @@ describe("decide: signed in", () => {
     expect(decide(signedIn("/auth/recovery"))).toEqual({ action: "redirect", location: "/" });
   });
 
+  it("a Server Action posted from a finished sign-in step still runs: only navigations bounce", () => {
+    // The code page saves the name typed at sign-up with a Server Action -- a POST to /verify --
+    // right after the code has signed the user in. Bouncing it dropped the name unsaved, and the
+    // user was asked for it a second time.
+    const code = `?${new URLSearchParams({ flow: "signup", email: "ada@acme.com", retry_after: "30" })}`;
+    expect(decide(signedIn("/verify", { search: code, method: "POST" }))).toEqual({ action: "next", refresh: false });
+    expect(decide(signedIn("/sign-up", { method: "POST" }))).toEqual({ action: "next", refresh: false });
+    // A refresh or Back is a GET (or HEAD), and still bounces.
+    expect(decide(signedIn("/verify", { search: code, method: "GET" }))).toEqual({ action: "redirect", location: "/" });
+    expect(decide(signedIn("/verify", { search: code, method: "HEAD" }))).toEqual({ action: "redirect", location: "/" });
+  });
+
   it("a magic link and recovery's emailed pages still open while signed in", () => {
     expect(decide(signedIn("/verify", { search: "?token=abc&email=ada%40acme.com" }))).toEqual({ action: "next", refresh: false });
     expect(decide(signedIn("/verify", { search: "?link=expired" }))).toEqual({ action: "next", refresh: false });
@@ -201,6 +213,18 @@ describe("proxy", () => {
   it("logged in at / reaches the page (no proxy redirect)", async () => {
     const value = await cookieFor({ ...SESSION, exp: now() + 900 });
     const res = await proxy(request("/", { [SESSION_COOKIE_NAME]: value }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("a signed-in Server Action POST to /verify reaches the action instead of a redirect", async () => {
+    const value = await cookieFor({ ...SESSION, exp: now() + 900 });
+    const res = await proxy(
+      new NextRequest("http://ui.test/verify?flow=signup&email=ada%40acme.com", {
+        method: "POST",
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${value}`, "next-action": "0123abcd" },
+      }),
+    );
     expect(res.status).toBe(200);
     expect(res.headers.get("location")).toBeNull();
   });

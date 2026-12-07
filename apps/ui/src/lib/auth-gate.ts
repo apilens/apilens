@@ -41,6 +41,10 @@ function guestOnly(pathname: string, search: string): boolean {
   return !params.has("token") && !params.has("link");
 }
 
+function isNavigation(method: string | undefined): boolean {
+  return method === undefined || method === "GET" || method === "HEAD";
+}
+
 function underPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
@@ -65,6 +69,8 @@ export interface GateRequest {
   session: SessionPayload | null;
   nowSeconds: number;
   dev: boolean;
+  /** The request's HTTP method; absent means a navigation (GET). */
+  method?: string;
 }
 
 export type GateDecision =
@@ -77,7 +83,10 @@ export function decide(req: GateRequest): GateDecision {
   const { pathname, search, session } = req;
 
   if (session) {
-    if (guestOnly(pathname, search)) {
+    // Only a navigation (a refresh or Back) bounces off a finished sign-in step. A Server Action
+    // is a POST to the same page -- the code page saves the typed name with one, right after the
+    // code signed the user in -- and redirecting it dropped the name unsaved.
+    if (guestOnly(pathname, search) && isNavigation(req.method)) {
       const params = new URLSearchParams(search);
       return { action: "redirect", location: safeNext(params.get("next"), "/") };
     }
