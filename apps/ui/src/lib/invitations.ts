@@ -170,9 +170,16 @@ export interface AcceptDeps {
  */
 export async function acceptInvitation(deps: AcceptDeps): Promise<string> {
   const { org } = await deps.accept();
-  const ctx = await deps.context();
-  const joined = ctx.orgs.find((o) => o.slug === org.slug);
-  const project = joined ? projectNamed(joined, deps.projectName) : undefined;
+  let ctx = await deps.context();
+  let joined = ctx.orgs.find((o) => o.slug === org.slug);
+  let project = joined ? projectNamed(joined, deps.projectName) : undefined;
+  // Project grants reach the authorizer through the outbox, a moment after the accept commits.
+  for (let i = 0; deps.projectName && !project && i < GRANT_RETRIES; i++) {
+    await new Promise((resolve) => setTimeout(resolve, GRANT_RETRY_MS));
+    ctx = await deps.context();
+    joined = ctx.orgs.find((o) => o.slug === org.slug);
+    project = joined ? projectNamed(joined, deps.projectName) : undefined;
+  }
   if (!ctx.onboarding?.completed) {
     // Joining is all of onboarding for someone invited: finish it and land in the project, not on a
     // Welcome screen whose one button continues into it.
@@ -181,6 +188,9 @@ export async function acceptInvitation(deps: AcceptDeps): Promise<string> {
   if (!joined) return "/";
   return project ? projectHref(project.slug, homeView(ctx)) : invitedLanding(ctx, joined);
 }
+
+const GRANT_RETRIES = 8;
+const GRANT_RETRY_MS = 250;
 
 const HOUR_MS = 60 * 60 * 1000;
 

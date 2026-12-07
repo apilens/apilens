@@ -153,9 +153,32 @@ describe("invited project (#809)", () => {
     expect(invitedLanding(c, WITH_CHECKOUT)).toBe("/project/checkout/traffic");
   });
 
+  it("waits for the invited project to reach the context: its grant lands just after accepting", async () => {
+    vi.useFakeTimers();
+    try {
+      const context = vi.fn()
+        .mockResolvedValueOnce(ctx({ step: null, completed: false }, [GLOBEX]))
+        .mockResolvedValue(ctx({ step: null, completed: false }, [WITH_CHECKOUT]));
+      const updateOnboarding = vi.fn().mockResolvedValue({});
+      const pending = acceptInvitation({ accept: async () => accepted, context, updateOnboarding, projectName: "Checkout" });
+      await vi.runAllTimersAsync();
+      expect(await pending).toBe("/project/checkout/traffic");
+      expect(updateOnboarding).toHaveBeenCalledWith({ step: "done", completed: true, answers: { org_slug: "globex", project_slug: "checkout" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("falls back to the organization's first project when the named one is not in it", async () => {
-    const next = await acceptInvitation({ accept: async () => accepted, context: async () => ctx({ step: null, completed: true }, [GLOBEX]), updateOnboarding: vi.fn(), projectName: "Checkout" });
-    expect(next).toBe("/project/storefront/traffic");
+    vi.useFakeTimers();
+    let next: Promise<string>;
+    try {
+      next = acceptInvitation({ accept: async () => accepted, context: async () => ctx({ step: null, completed: true }, [GLOBEX]), updateOnboarding: vi.fn(), projectName: "Checkout" });
+      await vi.runAllTimersAsync();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await next).toBe("/project/storefront/traffic");
     const c = ctx({ step: "about", completed: false, answers: { org_slug: "globex", project_slug: "shop" } }, [ACME, GLOBEX]);
     expect(invitedLanding(c, GLOBEX)).toBe("/project/storefront/traffic");
   });
