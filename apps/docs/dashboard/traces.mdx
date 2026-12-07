@@ -9,7 +9,7 @@ description: "Stored traces of a project, and what its requests call: databases,
 - **Dependencies** shows what the project's requests call. These numbers are counted on every request and are exact at any sample rate.
 - **Spans** shows where the time of the stored spans goes, by span name. These numbers are estimates.
 
-Every tab follows the **Time Range** and **Environment** filters in the sidebar. Every filter is in the URL, so a link opens the same view.
+Every tab follows the **Time Range**, **Environment** and **Endpoint** filters in the sidebar. **Endpoint** lists the busiest 200 endpoints of the range by method and route, with a search box. Pick one to see only its traces, its dependencies or its spans. It is hidden while a span search is open, because the search reads the spans of every endpoint. Every filter is in the URL, so a link opens the same view.
 
 ## The Traces tab
 
@@ -63,7 +63,7 @@ When the stored data gives no reason, the page says only that the trace names no
 - **Duration**: at least 100 ms, 500 ms, 1 s or 5 s.
 - **Order**: latest first (the default) or slowest first.
 
-A link from another page can also narrow the list to one endpoint, one consumer, one app or one dependency. Those show as chips above the table that you can remove. **Reset** clears the sidebar filters.
+A link from another page can also narrow the list to one endpoint, one consumer, one app or one dependency. Each row of the endpoints table on the [Traffic page](/dashboard/traffic) has a **Traces** link that opens this list for that endpoint and app. Those show as chips above the table that you can remove. **Reset** clears the sidebar filters.
 
 The list shows 50 traces a page and reaches the first 10,000 traces that match.
 
@@ -204,7 +204,7 @@ Under that, the tab lists the 20 slowest stored calls of that dependency: when e
 
 One row per service, span kind and span name: how often the span ran, its total time, its average, p50 and p95, and the share of runs that failed. The numbers are [estimates from stored spans](#estimates-from-stored-spans), and each row says how reliable its estimate is. The tab shows the top 100 rows of the order you pick.
 
-Filter the rows by part of the span name with the box above the table and by span kind in the sidebar. Open a row to search the stored traces for that span name.
+Filter the rows by part of the span name with the box above the table, by span kind in the sidebar, and by endpoint with the sidebar's **Endpoint** filter. Open a row to search the stored traces for that span name.
 
 ## The trace page
 

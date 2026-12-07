@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { formatLatency } from "./traffic";
 import {
   containsParams,
+  endpointRows,
+  endpointTracesHref,
   depKey,
   depName,
   filterChips,
@@ -268,5 +270,50 @@ describe("the Spans tab", () => {
     expect(spanKinds([{ kind: "server" }, { kind: "db" }, { kind: "db" }, { kind: "" }], "")).toEqual(["db", "server"]);
     expect(spanKinds([{ kind: "db" }], "http")).toEqual(["db", "http"]);
     expect(spanKinds(null, "")).toEqual([]);
+  });
+});
+
+describe("endpointRows", () => {
+  const q = parseTracesQuery({ range: "7d", env: "production", tab: "dependencies", dep: "db|postgresql|orders|SELECT" });
+  const eps = [
+    { method: "get", path: "/orders/{id}", requests: 10 },
+    { method: "POST", path: "/orders", requests: 40 },
+    { method: "GET", path: "/orders/{id}", requests: 5 },
+  ];
+
+  it("lists one row per method and route, busiest first, summed across apps", () => {
+    const rows = endpointRows("shop", q, eps);
+    expect(rows.map((r) => [r.label, r.count, r.on])).toEqual([
+      ["POST /orders", 40, false],
+      ["GET /orders/{id}", 15, false],
+    ]);
+  });
+
+  it("links to the endpoint in the same tab and scope, closing the open dependency", () => {
+    const [row] = endpointRows("shop", q, eps);
+    const url = new URL(row.href, "http://x");
+    expect(url.pathname).toBe("/project/shop/traces");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ range: "7d", env: "production", tab: "dependencies", method: "POST", path: "/orders" });
+    expect(row.only).toBe(row.href);
+  });
+
+  it("ticks the endpoint in the URL, lets it go on a second pick, and lists it without traffic", () => {
+    const rows = endpointRows("shop", { ...q, method: "post", path: "/orders" }, eps);
+    expect(rows[0]).toMatchObject({ label: "POST /orders", on: true });
+    expect(endpointRows("shop", { ...q, method: "GET", path: "/orders/{id}" }, eps).map((r) => r.label)).toEqual(["GET /orders/{id}", "POST /orders"]);
+    expect(new URL(rows[0].href, "http://x").searchParams.has("path")).toBe(false);
+    const gone = endpointRows("shop", { ...q, method: "DELETE", path: "/orders/{id}" }, eps);
+    expect(gone[0]).toMatchObject({ label: "DELETE /orders/{id}", count: 0, on: true });
+  });
+
+  it("is empty without endpoints or a filter", () => {
+    expect(endpointRows("shop", q, null)).toEqual([]);
+  });
+});
+
+describe("endpointTracesHref", () => {
+  it("opens the endpoint's traces in the scope it is given", () => {
+    const url = new URL(endpointTracesHref("shop", { method: "get", path: "/orders/{id}" }, { range: "7d", env: "production", app: "a1" }), "http://x");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ range: "7d", env: "production", app: "a1", method: "GET", path: "/orders/{id}" });
   });
 });

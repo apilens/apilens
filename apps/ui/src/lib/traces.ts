@@ -5,6 +5,7 @@
 import { parseConsumersQuery } from "./consumers";
 import type {
   DependencyKind,
+  EndpointTraffic,
   DependencyRow,
   QueryRange,
   RequestDeps,
@@ -253,6 +254,41 @@ export function filterChips(project: string, q: TracesQuery, latency: (ms: numbe
   if (q.depSystem || q.depTarget) out.push({ key: "contains", label: `Calls ${containsText(q)}`, href: tracesHref(project, { ...q, depSystem: "", depTarget: "" }) });
   if (q.max) out.push({ key: "duration", label: `Duration ${latency(q.min)} to ${latency(q.max)}`, href: tracesHref(project, { ...q, min: 0, max: 0 }) });
   return out;
+}
+
+/** How many endpoints the sidebar lists: the busiest of the page's scope. */
+export const ENDPOINT_FILTER_LIMIT = 200;
+
+/**
+ * The sidebar's Endpoint rows: the scope's endpoints by method and route template (one row for a
+ * path several apps serve, its requests summed), the picked one first, then the busiest. The endpoint in the URL is always
+ * a row, so it can be cleared when it is not among the busiest. Picking one keeps the tab and
+ * closes an open dependency.
+ */
+export function endpointRows(project: string, q: TracesQuery, endpoints: readonly Pick<EndpointTraffic, "method" | "path" | "requests">[] | null | undefined): { value: string; label: string; count: number; on: boolean; href: string; only: string }[] {
+  const sum = new Map<string, { method: string; path: string; count: number }>();
+  for (const ep of endpoints ?? []) {
+    const method = ep.method.toUpperCase();
+    const key = `${method} ${ep.path}`;
+    const row = sum.get(key);
+    if (row) row.count += ep.requests;
+    else sum.set(key, { method, path: ep.path, count: ep.requests });
+  }
+  const selected = `${q.method.toUpperCase()} ${q.path}`;
+  if (q.method && q.path && !sum.has(selected)) sum.set(selected, { method: q.method.toUpperCase(), path: q.path, count: 0 });
+  return [...sum.entries()]
+    // The picked endpoint leads, so it is in view however long the list is.
+    .sort(([ka, a], [kb, b]) => Number(kb === selected) - Number(ka === selected) || b.count - a.count)
+    .map(([key, ep]) => {
+      const on = key === selected;
+      const only = tracesHref(project, { ...q, method: ep.method, path: ep.path, dep: "" });
+      return { value: key, label: key, count: ep.count, on, href: on ? tracesHref(project, { ...q, method: "", path: "", dep: "" }) : only, only };
+    });
+}
+
+/** The traces of one endpoint, in a scope another page holds (Traffic's endpoints table). */
+export function endpointTracesHref(project: string, ep: Pick<EndpointTraffic, "method" | "path">, scope: { range?: QueryRange; from?: string; to?: string; env?: string; app?: string }): string {
+  return tracesHref(project, { range: scope.range, from: scope.from, to: scope.to, env: scope.env, app: scope.app, method: ep.method.toUpperCase(), path: ep.path });
 }
 
 /** One bar of the duration histogram. */

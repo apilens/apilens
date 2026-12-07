@@ -11,7 +11,7 @@ import { type SearchParams, parsePage } from "@/lib/pagination";
 import { findProject } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { read, readPage } from "@/lib/server-read";
-import { MAX_TRACE_OFFSET, type TracesQuery, containsParams, filterParams, listParams, parseDepKey, parseTracesQuery, scopeParams, spanKinds, spanStatsParams, tracesHref } from "@/lib/traces";
+import { ENDPOINT_FILTER_LIMIT, MAX_TRACE_OFFSET, type TracesQuery, containsParams, filterParams, listParams, parseDepKey, parseTracesQuery, scopeParams, spanKinds, spanStatsParams, tracesHref } from "@/lib/traces";
 
 export const metadata: Metadata = { title: "Traces" };
 
@@ -84,9 +84,16 @@ export default async function TracesPage({ params, searchParams }: { params: Pro
     fallbackRange: DEFAULT_RANGE,
   });
   const q = parseTracesQuery(sp);
-  const data = await load(project, q, sp, next);
+  // The sidebar's endpoints are those of the scope without the endpoint filter, so another can be picked.
+  const [data, eps] = await Promise.all([
+    load(project, q, sp, next),
+    q.tab === "traces" && q.span
+      ? Promise.resolve(undefined)
+      : read(next, (o) => identity().listEndpoints(project, { range: q.range, ...(q.env ? { env: q.env } : {}), ...(q.app ? { app: q.app } : {}), ...(q.from && q.to ? { from: q.from, to: q.to } : {}), limit: ENDPOINT_FILTER_LIMIT }, o)),
+  ]);
+  const endpoints = eps === undefined ? undefined : eps === null || eps === 404 ? null : (eps.endpoints ?? []).filter((e) => !e.discovered_only);
   return (
-    <AppShell context={context} project={project} view="traces" menu={<TracesMenu project={project} query={q} environments={found.project.environments ?? []} spanKinds={data.tab === "spans" ? spanKinds(data.stats?.spans, q.spanKind) : undefined} />}>
+    <AppShell context={context} project={project} view="traces" menu={<TracesMenu project={project} query={q} environments={found.project.environments ?? []} endpoints={endpoints} spanKinds={data.tab === "spans" ? spanKinds(data.stats?.spans, q.spanKind) : undefined} />}>
       <TracesView project={project} query={q} params={sp} data={data} />
     </AppShell>
   );
