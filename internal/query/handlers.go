@@ -219,6 +219,8 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerTraceSearch(api, s)
 	registerDependencyDetail(api, s)
 	registerDependencyStatus(api, s)
+	registerDependencyLatency(api, s)
+	registerSpanStats(api, s)
 	registerExports(api, s, guard)
 	registerIssues(api, s, guard)
 	registerAlerts(api, s, guard)
@@ -793,6 +795,8 @@ type traceOutput struct {
 		PricingDegraded bool         `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some LLM call costs may be at list price."`
 		LlmFailed       bool         `json:"llm_unavailable" doc:"True when the LLM calls could not be read; the rest of the trace is still complete."`
 
+		PerformanceIssues []TracePerformanceFinding `json:"performance_issues" nullable:"false" doc:"Performance findings in the trace (an N+1 query, a slow query, a repeated outbound call), in span order, each on its offender span and with its Issue (at most 50). Empty until the trace has been scanned, a few minutes after it was stored."`
+
 		// Attribution says what the trace is (plan P8.5).
 		Attribution traceAttribution `json:"attribution" doc:"What the trace is: the trace of an API request, of a background job, or of neither, with the reason when the stored data gives one."`
 	}
@@ -816,6 +820,11 @@ func (s *Service) trace(ctx context.Context, in *traceInput) (*traceOutput, erro
 	}
 	if out.Body.Attribution, err = s.traceAttribution(qctx, p.ProjectID, in.TraceID, out.Body.Requests, out.Body.Spans, out.Body.Truncated); err != nil {
 		return nil, err
+	}
+	if out.Body.PerformanceIssues, err = s.tracePerformanceFindings(qctx, p.ProjectID, in.TraceID); err != nil {
+		// The trace stays whole without its findings (e.g. a query role ahead of its migration).
+		slog.Warn("performance findings of trace unavailable", "error", err)
+		out.Body.PerformanceIssues = []TracePerformanceFinding{}
 	}
 	out.Body.LlmCalls = []LLMCallOut{}
 	if calls, cut, degraded, callsErr := s.traceLlmCalls(qctx, p.ProjectID, in.TraceID); callsErr != nil {

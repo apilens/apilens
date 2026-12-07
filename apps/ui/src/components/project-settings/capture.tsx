@@ -6,6 +6,8 @@ import { saveCapturePolicy } from "@/app/project/[project]/settings/capture-acti
 import {
   APPLIES_WITHIN,
   DEFAULT_POLICY,
+  SLOW_TRACE_MAX_MS,
+  SLOW_TRACE_MIN_MS,
   type FieldErrors,
   type PolicyDraft,
   capPresets,
@@ -320,6 +322,49 @@ function PolicyCard({ project, app, saved, manage, userId, reports, onSaved }: P
                 </span>
               </p>
             ))}
+          </div>
+
+          <Toggle
+            id="cps-slow"
+            on={draft.keep_slow_traces}
+            disabled={!manage || pending}
+            label="Keep slow traces"
+            help={
+              draft.keep_slow_traces
+                ? "The SDKs keep the trace of a slow request even when the sample rate would drop it. This only narrows what an SDK does: it never turns slow keeping on for an SDK that turned it off."
+                : "Off: slow traces are no longer kept. A slow request is kept only when the sample rate keeps it."
+            }
+            onChange={(on) => edit({ keep_slow_traces: on })}
+          />
+          <div className="ob-f">
+            <label className="ob-l" htmlFor="cps-slow-ms">
+              Slow threshold<small>milliseconds, {SLOW_TRACE_MIN_MS} to {SLOW_TRACE_MAX_MS} · empty for the SDK default</small>
+            </label>
+            <div className={`ob-in cps-num${errors.slowMs ? " bad" : ""}${manage && draft.keep_slow_traces ? "" : " ro"}`}>
+              <input
+                id="cps-slow-ms"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder={`${SLOW_TRACE_MIN_MS} (SDK default)`}
+                value={draft.slowMs}
+                disabled={!manage || pending || !draft.keep_slow_traces}
+                aria-invalid={errors.slowMs !== undefined}
+                aria-describedby={errors.slowMs ? "cps-slow-ms-err" : "cps-slow-ms-help"}
+                onChange={(e) => edit({ slowMs: e.target.value })}
+              />
+              <span className="cps-unit" aria-hidden="true">
+                ms
+              </span>
+            </div>
+            {errors.slowMs ? (
+              <p id="cps-slow-ms-err" className="ob-err">
+                {errors.slowMs}
+              </p>
+            ) : (
+              <p id="cps-slow-ms-help" className="os-help">
+                A request that takes at least this long is slow. Empty keeps the SDK default of 1 s. A value here can raise that 1 s floor, not lower it: the SDK uses the larger of the two.
+              </p>
+            )}
           </div>
         </div>
 

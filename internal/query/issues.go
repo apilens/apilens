@@ -62,7 +62,7 @@ type issuesInput struct {
 	IssueRangeInput
 	Status string `query:"status" enum:"unresolved,resolved,ignored" doc:"Only Issues in this status; empty means unresolved and resolved: ignored Issues are hidden unless asked for."`
 	App    string `query:"app" format:"uuid" doc:"Only Issues of this app. An app of another project matches nothing."`
-	Source string `query:"source" enum:"exception,response" doc:"Only Issues of this source kind: exception for exceptions, response for error responses; empty means both."`
+	Source string `query:"source" enum:"exception,response,performance" doc:"Only Issues of this source kind: exception for exceptions, response for error responses, performance for the patterns found in stored traces; empty means all."`
 	Sort   string `query:"sort" enum:"last_seen,occurrences" default:"last_seen" doc:"last_seen: most recently seen first. occurrences: most occurrences in the range first."`
 	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Most Issues returned."`
 }
@@ -87,7 +87,8 @@ type IssueSummary struct {
 	AppID              string             `json:"app_id" doc:"App id (UUID). One Issue per app across environments."`
 	App                string             `json:"app" doc:"App slug."`
 	AppName            string             `json:"app_name" doc:"App display name."`
-	Source             string             `json:"source" enum:"exception,response" doc:"What raised the Issue."`
+	Source             string             `json:"source" enum:"exception,response,performance" doc:"What raised the Issue. A performance Issue is a pattern found in stored traces; it has a detector and never raises an Alert."`
+	Detector           string             `json:"detector,omitempty" enum:"n_plus_one_query,slow_query,repeated_http_call" doc:"The detector that found a performance Issue: an N+1 query, a slow query or a repeated outbound call."`
 	Title              string             `json:"title" doc:"The first exception message seen."`
 	Culprit            string             `json:"culprit" doc:"The top in-app frame, else the normalised message."`
 	Fingerprint        string             `json:"fingerprint" doc:"16 hex digits grouping the occurrences."`
@@ -144,13 +145,14 @@ type IssueSample struct {
 type issueDetailOutput struct {
 	Body struct {
 		IssueSummary
-		From          time.Time       `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
-		To            time.Time       `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
-		BucketSeconds int             `json:"bucket_seconds" doc:"Length of a series bucket."`
-		Buckets       []time.Time     `json:"buckets" doc:"Start of each series bucket."`
-		Samples       []IssueSample   `json:"samples" doc:"The latest occurrences in the range, newest first."`
-		Links         []ExternalLink  `json:"links" doc:"URLs people linked to the Issue, oldest first."`
-		Incidents     []IssueIncident `json:"incidents" doc:"The Incidents the Issue caused (role cause) or contributed to (role related), newest first."`
+		From          time.Time             `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
+		To            time.Time             `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
+		BucketSeconds int                   `json:"bucket_seconds" doc:"Length of a series bucket."`
+		Buckets       []time.Time           `json:"buckets" doc:"Start of each series bucket."`
+		Samples       []IssueSample         `json:"samples" doc:"The latest occurrences in the range, newest first."`
+		Evidence      []PerformanceEvidence `json:"evidence" doc:"A performance Issue: the latest traces in the range the pattern was found in, newest first (at most 10). Empty for the other kinds. Occurrences of a performance Issue count stored traces only."`
+		Links         []ExternalLink        `json:"links" doc:"URLs people linked to the Issue, oldest first."`
+		Incidents     []IssueIncident       `json:"incidents" doc:"The Incidents the Issue caused (role cause) or contributed to (role related), newest first."`
 	}
 }
 
@@ -272,7 +274,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 	rows, err := pool.Query(ctx, `
 		SELECT i.id, i.app_id, a.slug, a.name, i.source, i.title, i.culprit, i.fingerprint, i.fingerprint_version, i.status, i.first_seen, i.last_seen,
 			i.regressed, i.regressed_at, i.resolved_at, i.resolved_by_system, COALESCE(NULLIF(ru.name, ''), ru.email::text, ''),
-			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example
+			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example, i.detector
 		FROM issues i JOIN apps a ON a.id = i.app_id
 		LEFT JOIN users ru ON ru.id = i.resolved_by LEFT JOIN users iu ON iu.id = i.ignored_by
 		WHERE i.project_id = $1 AND (($2::text = '' AND ($4::uuid IS NOT NULL OR i.status <> 'ignored')) OR i.status = $2) AND ($3::uuid IS NULL OR i.app_id = $3) AND ($4::uuid IS NULL OR i.id = $4) AND ($6::text = '' OR i.source = $6)
@@ -290,7 +292,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 		var bySystem bool
 		var statusCode *int32
 		if err := rows.Scan(&issueID, &appID, &r.App, &r.AppName, &r.Source, &r.Title, &r.Culprit, &r.Fingerprint, &version, &r.Status, &r.FirstSeen, &r.LastSeen,
-			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example); err != nil {
+			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example, &r.Detector); err != nil {
 			return nil, internalError("issues", err)
 		}
 		if bySystem {
@@ -349,7 +351,7 @@ func (s *Service) fillRangeCounts(ctx context.Context, project uuid.UUID, w issu
 	if len(rows) == 0 {
 		return nil
 	}
-	where, args := "project_id = ? AND source IN ('exception', 'response') AND bucket >= ? AND bucket < ?", []any{project, w.from, w.to}
+	where, args := "project_id = ? AND source IN ('exception', 'response', 'performance') AND bucket >= ? AND bucket < ?", []any{project, w.from, w.to}
 	if env != "" {
 		where, args = where+" AND environment = ?", append(args, env)
 	}
@@ -424,7 +426,7 @@ func (s *Service) fillSeries(ctx context.Context, project uuid.UUID, w issueWind
 		index[rows[i].key] = &rows[i]
 		fps = append(fps, rows[i].Fingerprint)
 	}
-	where, args := "project_id = ? AND source IN ('exception', 'response') AND bucket >= ? AND bucket < ? AND fingerprint IN ?", []any{project, w.from, w.to, fps}
+	where, args := "project_id = ? AND source IN ('exception', 'response', 'performance') AND bucket >= ? AND bucket < ? AND fingerprint IN ?", []any{project, w.from, w.to, fps}
 	if env != "" {
 		where, args = where+" AND environment = ?", append(args, env)
 	}
@@ -615,6 +617,9 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 	out.Body.From, out.Body.To = w.from, w.to
 	out.Body.BucketSeconds, out.Body.Buckets = int(w.bucket/time.Second), w.buckets()
 	out.Body.Samples = samples
+	if out.Body.Evidence, err = s.performanceEvidence(ctx, p.ProjectID, w, in.Env, rows[0]); err != nil {
+		return nil, err
+	}
 	links, err := extlinks.List(ctx, s.issues, extlinks.IssueTarget(id))
 	if err != nil {
 		return nil, internalError("list links", err)
@@ -652,10 +657,11 @@ func (s *Service) issueIncidents(ctx context.Context, project uuid.UUID, is Issu
 
 // issueSamples are the latest exception logs of the Issue in the window.
 func (s *Service) issueSamples(ctx context.Context, project uuid.UUID, w issueWindow, env string, r issueRow) ([]IssueSample, error) {
-	if r.Source != issues.SourceResponse {
+	if r.Source == issues.SourceException {
 		return s.exceptionSamples(ctx, project, w, env, r)
 	}
-	return []IssueSample{}, nil // a response Issue shows its example, not stack traces
+	// A response Issue shows its example and a performance Issue its evidence, not stack traces.
+	return []IssueSample{}, nil
 }
 
 func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w issueWindow, env string, r issueRow) ([]IssueSample, error) {

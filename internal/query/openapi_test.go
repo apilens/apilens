@@ -26,6 +26,7 @@ var documentedOperations = []string{
 	"get-app-status", "get-app-resources", "list-app-instance-events", "get-app-ingest-stats", "get-ingest-status", "list-deploys", "list-deploy-changes", "get-deploy", "get-deploy-comparison",
 	"get-project-retention",
 	"list-traces", "get-trace-histogram", "search-trace-spans", "list-dependencies", "list-dependency-spans",
+	"get-dependency-latency", "get-trace-span-stats",
 }
 
 // TestOpenAPIDocumentsQueryOperations checks every documented operation has

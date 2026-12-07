@@ -158,6 +158,7 @@ func TestModifyTTLsAlsoTimeExpr(t *testing.T) {
 	want := []string{
 		"ALTER TABLE api_traces MODIFY TTL bucket + INTERVAL 30 DAY",
 		"ALTER TABLE api_span_attribution MODIFY TTL toDateTime(timestamp) + INTERVAL 30 DAY",
+		"ALTER TABLE api_perf_issue_events MODIFY TTL toDateTime(timestamp) + INTERVAL 30 DAY",
 		"ALTER TABLE api_spans MODIFY TTL toDateTime(timestamp) + INTERVAL 30 DAY",
 	}
 	if got := spans.ModifyTTLs(30); !slices.Equal(got, want) {

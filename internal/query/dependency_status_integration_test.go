@@ -13,7 +13,8 @@ import (
 
 // TestDependencyStatusCodes drives GET /api/v1/dependencies/status-codes: the
 // stored outbound HTTP calls split by status class, the scope and dependency
-// filters, and that another project's spans are never counted.
+// filters, that another project's spans are never counted, and that calls
+// stored at a sampling weight count as the calls they stand for (ADR 0018).
 func TestDependencyStatusCodes(t *testing.T) {
 	ctx, conn, mine, theirs, get := endpointRequestsEnv(t)
 	at := time.Now().UTC().Add(-20 * time.Minute).Truncate(time.Millisecond)
@@ -67,6 +68,11 @@ func TestDependencyStatusCodes(t *testing.T) {
 		NoStatus     uint64 `json:"no_status"`
 		Failed       uint64 `json:"failed"`
 		Codes        []code `json:"codes"`
+		// ADR 0018: what the estimates stand on.
+		Samples        uint64  `json:"samples"`
+		EstimatedCalls uint64  `json:"estimated_calls"`
+		Margin         float64 `json:"margin"`
+		Reliability    string  `json:"reliability"`
 	}
 	read := func(key, query string) answer {
 		t.Helper()
@@ -92,6 +98,10 @@ func TestDependencyStatusCodes(t *testing.T) {
 	if len(all.Codes) != 7 || all.Codes[0] != (code{200, 4}) {
 		t.Fatalf("all codes = %+v", all.Codes)
 	}
+	// Every stored call weighs 1, so the estimates are the counts.
+	if all.Samples != 11 || all.EstimatedCalls != 11 || all.Margin != 0 || all.Reliability != "exact" {
+		t.Fatalf("all estimate = %d samples, %d calls, margin %v, %q", all.Samples, all.EstimatedCalls, all.Margin, all.Reliability)
+	}
 	// One dependency: POST api.stripe.com.
 	stripe := read(mine.ReadKey, "&system=http&target=api.stripe.com&has_target=true&operation=post")
 	if got := counts(stripe); got != [7]uint64{9, 4, 1, 2, 1, 1, 3} {
@@ -105,7 +115,8 @@ func TestDependencyStatusCodes(t *testing.T) {
 		t.Fatalf("checkout = %v", got)
 	}
 	// Nothing stored answers zeros and an empty list.
-	if none := read(mine.ReadKey, "&target=nowhere.example.com"); counts(none) != [7]uint64{} || len(none.Codes) != 0 {
+	if none := read(mine.ReadKey, "&target=nowhere.example.com"); counts(none) != [7]uint64{} || len(none.Codes) != 0 ||
+		none.Samples != 0 || none.EstimatedCalls != 0 || none.Margin != 0 || none.Reliability != "exact" {
 		t.Fatalf("none = %+v", none)
 	}
 	if none := read(mine.ReadKey, "&env=staging"); none.StoredCalls != 0 {
@@ -120,6 +131,38 @@ func TestDependencyStatusCodes(t *testing.T) {
 	if got := read(mine.ReadKey, "&app="+theirs.AppID.String()); got.StoredCalls != 0 {
 		t.Fatalf("their app with my key = %+v", got)
 	}
+
+	// Calls stored at a sampling weight stand for that many calls: three
+	// kept at a rate of 0.1 (weight 10), one failed call that is always kept
+	// (weight 1) and one kept at 0.4 (weight 2.5).
+	weighted := func(code uint16, status string, weight float64) pipeline.SpanRow {
+		s := call("sampled.example.com", "POST", code, status)
+		s.SamplingWeight = weight
+		return s
+	}
+	if err := pipeline.ClickHouseInserters(conn).Spans(ctx, []pipeline.SpanRow{
+		weighted(200, "ok", 10), weighted(200, "ok", 10), weighted(200, "ok", 10),
+		weighted(500, "error", 1), weighted(404, "ok", 2.5),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mixed := read(mine.ReadKey, "&target=sampled.example.com")
+	// 5 stored; 30 + 1 + 2.5 calls, each class rounded: 30 2xx, 3 4xx, 1 5xx.
+	if got := counts(mixed); got != [7]uint64{5, 30, 0, 3, 1, 0, 1} {
+		t.Fatalf("mixed = %v", got)
+	}
+	// The margin is 1.96 * sqrt(3 * (100 - 10) + (6.25 - 2.5)) = 32.43.
+	if mixed.Samples != 5 || mixed.EstimatedCalls != 34 || mixed.Margin != 32.43 || mixed.Reliability != "low" {
+		t.Fatalf("mixed estimate = %d samples, %d calls, margin %v, %q", mixed.Samples, mixed.EstimatedCalls, mixed.Margin, mixed.Reliability)
+	}
+	if len(mixed.Codes) != 3 || mixed.Codes[0] != (code{200, 30}) || mixed.Codes[1] != (code{404, 3}) || mixed.Codes[2] != (code{500, 1}) {
+		t.Fatalf("mixed codes = %+v", mixed.Codes)
+	}
+	// The unweighted calls of the project are still counted one by one.
+	if both := read(mine.ReadKey, ""); both.StoredCalls != 16 || both.EstimatedCalls != 45 || both.Reliability != "low" {
+		t.Fatalf("with the weighted calls = %+v", both)
+	}
+
 	if code := get(mine.ReadKey, "/api/v1/dependencies/status-codes?range=nope", nil); code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad range = %d", code)
 	}

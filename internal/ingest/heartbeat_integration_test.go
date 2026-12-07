@@ -121,7 +121,7 @@ func TestHeartbeatThenAppStatus(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("heartbeat = %d %s", code, body)
 	}
-	want := `{"policy":{"enabled":false,"sample_rate":0.5,"capture_headers":true,"capture_request_body":false,"capture_response_body":true,"max_payload_bytes":2048,"resources":{"enabled":true,"min_interval_s":15,"disabled_collectors":[]}}}`
+	want := `{"policy":{"enabled":false,"sample_rate":0.5,"capture_headers":true,"capture_request_body":false,"capture_response_body":true,"max_payload_bytes":2048,"resources":{"enabled":true,"min_interval_s":15,"disabled_collectors":[]},"keep_slow_traces":true}}`
 	if strings.TrimSpace(body) != want {
 		t.Errorf("heartbeat body = %s, want %s", body, want)
 	}

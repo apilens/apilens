@@ -23,7 +23,7 @@
             "type": "integer"
           },
           "failed_runs": {
-            "description": "Agent spans that ended in error.",
+            "description": "Agent spans that ended in error, counted the same way.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -45,13 +45,13 @@
             "type": "integer"
           },
           "runs": {
-            "description": "Agent runs: its agent spans, or the traces with its model calls when the framework sent no agent span.",
+            "description": "Agent runs: its agent spans, each counted as the runs it stands for where spans are sampled (an estimate then), or the traces with its model calls when the framework sent no agent span.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "tool_calls": {
-            "description": "Tool spans run under the agent.",
+            "description": "Tool spans run under the agent, counted the same way.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -137,13 +137,13 @@
             "type": "integer"
           },
           "calls": {
-            "description": "Tool spans (times the tool ran).",
+            "description": "Times the tool ran: its tool spans, each counted as the runs it stands for where spans are sampled (an estimate then).",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "failures": {
-            "description": "Tool spans that ended in error.",
+            "description": "Tool spans that ended in error, counted the same way.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -153,7 +153,7 @@
             "type": "string"
           },
           "p50_ms": {
-            "description": "Median duration of a run, in ms; null without durations.",
+            "description": "Median duration of a run, in ms, weighted the same way; null without durations.",
             "format": "double",
             "type": [
               "number",
@@ -161,7 +161,7 @@
             ]
           },
           "p95_ms": {
-            "description": "95th percentile duration of a run, in ms; null without durations.",
+            "description": "95th percentile duration of a run, in ms, weighted the same way; null without durations.",
             "format": "double",
             "type": [
               "number",
@@ -4382,6 +4382,10 @@
             "description": "Whether the app's SDKs capture at all; false tells them to stop sending records.",
             "type": "boolean"
           },
+          "keep_slow_traces": {
+            "description": "Whether the SDKs keep the detail of slow requests that lost the sampling draw. False turns slow keeping off; true never turns on what an SDK's local config turned off.",
+            "type": "boolean"
+          },
           "max_payload_bytes": {
             "description": "Cap on each captured body in bytes; null means the server default (default_max_payload_bytes). The SDK's own cap applies too: the smaller one wins.",
             "format": "int64",
@@ -4412,6 +4416,16 @@
             "maximum": 1,
             "minimum": 0,
             "type": "number"
+          },
+          "slow_trace_ms": {
+            "description": "Duration from which the SDKs call a request slow, in milliseconds; null leaves the SDK's own threshold (1 s by default). It can raise that threshold, never lower it: the SDK uses the larger of the two.",
+            "format": "int64",
+            "maximum": 600000,
+            "minimum": 1000,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "updated_at": {
             "description": "When the policy was last saved; null if it never was (the app captures everything).",
@@ -4444,7 +4458,9 @@
           "max_payload_bytes_limit",
           "updated_at",
           "updated_by",
-          "resources"
+          "resources",
+          "keep_slow_traces",
+          "slow_trace_ms"
         ],
         "type": "object"
       },
@@ -6803,6 +6819,129 @@
         ],
         "type": "object"
       },
+      "DependencyLatencyOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DependencyLatencyOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "dependencies": {
+            "description": "Per-call latency of the dependencies with stored spans (at most 200), by estimated total time. Keyed by kind, system, target and operation, like the rows of GET /api/v1/dependencies; a dependency without a stored span in the window is not listed.",
+            "items": {
+              "$ref": "#/components/schemas/DependencyLatencyRow"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "more": {
+            "description": "Dependencies beyond the 200 listed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "dependencies",
+          "more"
+        ],
+        "type": "object"
+      },
+      "DependencyLatencyRow": {
+        "additionalProperties": false,
+        "properties": {
+          "estimated_calls": {
+            "description": "Estimated calls: the sum of the sampling weights of the stored spans. An estimate; the exact count is calls in GET /api/v1/dependencies.",
+            "format": "double",
+            "type": "number"
+          },
+          "kind": {
+            "description": "db, http, cache, queue or other.",
+            "type": "string"
+          },
+          "margin": {
+            "description": "95% margin of estimated_calls: the true number is within estimated_calls plus or minus this, 19 times out of 20. 0 when nothing was extrapolated.",
+            "format": "double",
+            "type": "number"
+          },
+          "operation": {
+            "description": "The verb: SELECT, INSERT, GET, POST, ...; empty when not known.",
+            "type": "string"
+          },
+          "p50_ms": {
+            "description": "Estimated median duration of one call, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "description": "Estimated 95th percentile duration of one call.",
+            "format": "double",
+            "type": "number"
+          },
+          "p99_ms": {
+            "description": "Estimated 99th percentile duration of one call.",
+            "format": "double",
+            "type": "number"
+          },
+          "reliability": {
+            "description": "How far to trust the estimates: exact when every stored span stands for itself (weight 1), low with fewer than 30 samples or a margin above a quarter of estimated_calls, high otherwise.",
+            "enum": [
+              "exact",
+              "high",
+              "low"
+            ],
+            "type": "string"
+          },
+          "samples": {
+            "description": "Stored spans of calls to the dependency: what the estimates are computed from.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "system": {
+            "description": "What is called: postgresql, redis, http, ...",
+            "type": "string"
+          },
+          "target": {
+            "description": "Which one: the database name or the remote host; empty when not known.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "system",
+          "target",
+          "operation",
+          "samples",
+          "estimated_calls",
+          "margin",
+          "reliability",
+          "p50_ms",
+          "p95_ms",
+          "p99_ms"
+        ],
+        "type": "object"
+      },
       "DependencyRow": {
         "additionalProperties": false,
         "properties": {
@@ -7020,7 +7159,7 @@
         "additionalProperties": false,
         "properties": {
           "calls": {
-            "description": "Stored calls answered with it.",
+            "description": "Estimated calls answered with it: the stored calls, each counted as the number of calls it stands for.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -7051,20 +7190,26 @@
             "type": "string"
           },
           "client_errors": {
-            "description": "Stored calls answered 4xx.",
+            "description": "Estimated calls answered 4xx.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "codes": {
-            "description": "The most frequent status codes of the stored calls (at most 10), most calls first.",
+            "description": "The most frequent status codes (at most 10), most estimated calls first.",
             "items": {
               "$ref": "#/components/schemas/DependencyStatusCode"
             },
             "type": "array"
           },
+          "estimated_calls": {
+            "description": "Estimated outbound HTTP calls in scope: the stored calls, each counted as the number of calls it stands for (its sampling weight). estimated_calls = success + redirects + client_errors + server_errors + no_status. An estimate; the exact count is calls in GET /api/v1/dependencies.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "failed": {
-            "description": "Stored calls whose span status is error, whatever their HTTP status.",
+            "description": "Estimated calls whose span status is error, whatever their HTTP status.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -7074,8 +7219,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "margin": {
+            "description": "95% margin of estimated_calls: the true number is within estimated_calls plus or minus this, 19 times out of 20. 0 when nothing was extrapolated.",
+            "format": "double",
+            "type": "number"
+          },
           "no_status": {
-            "description": "Stored calls without a status from 200 to 599: no response arrived (a refused connection, a timeout) or the SDK did not report one. stored_calls = success + redirects + client_errors + server_errors + no_status.",
+            "description": "Estimated calls without a status from 200 to 599: no response arrived (a refused connection, a timeout) or the SDK did not report one.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -7085,13 +7235,28 @@
             "type": "string"
           },
           "redirects": {
-            "description": "Stored calls answered 3xx.",
+            "description": "Estimated calls answered 3xx.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reliability": {
+            "description": "How far to trust the estimates: exact when every stored call stands for itself (weight 1), so the numbers are counts of stored calls; low with fewer than 30 samples or a margin above a quarter of estimated_calls; high otherwise.",
+            "enum": [
+              "exact",
+              "high",
+              "low"
+            ],
+            "type": "string"
+          },
+          "samples": {
+            "description": "Stored spans behind the estimates; the same number as stored_calls, under the name every estimate over stored spans uses.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "server_errors": {
-            "description": "Stored calls answered 5xx.",
+            "description": "Estimated calls answered 5xx.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -7103,7 +7268,7 @@
             "type": "integer"
           },
           "success": {
-            "description": "Stored calls answered 2xx.",
+            "description": "Estimated calls answered 2xx.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -7119,6 +7284,10 @@
           "from",
           "to",
           "stored_calls",
+          "samples",
+          "estimated_calls",
+          "margin",
+          "reliability",
           "success",
           "redirects",
           "client_errors",
@@ -11302,6 +11471,10 @@
             "description": "False tells the SDK to stop sending records (heartbeats continue).",
             "type": "boolean"
           },
+          "keep_slow_traces": {
+            "description": "False tells the SDK to stop keeping the detail of slow requests that lost the sampling draw. It only narrows: true never turns on what the SDK's own config turned off.",
+            "type": "boolean"
+          },
           "max_payload_bytes": {
             "description": "Cap on each captured body in bytes; the SDK applies the smaller of this and its own cap. Null means the policy sets none: the SDK keeps its own cap, and ingest still stores at most the server default (64 KiB) of each body.",
             "format": "int64",
@@ -11320,6 +11493,13 @@
             "maximum": 1,
             "minimum": 0,
             "type": "number"
+          },
+          "slow_trace_ms": {
+            "description": "Duration from which a request is slow, in milliseconds; left out when the policy sets none. It only narrows: the SDK uses the larger of this and its own threshold (1 s by default), so it can raise the floor, never lower it.",
+            "format": "int64",
+            "maximum": 600000,
+            "minimum": 1000,
+            "type": "integer"
           }
         },
         "required": [
@@ -11329,7 +11509,8 @@
           "capture_request_body",
           "capture_response_body",
           "max_payload_bytes",
-          "resources"
+          "resources",
+          "keep_slow_traces"
         ],
         "type": "object"
       },
@@ -12891,10 +13072,29 @@
             "description": "The top in-app frame, else the normalised message.",
             "type": "string"
           },
+          "detector": {
+            "description": "The detector that found a performance Issue: an N+1 query, a slow query or a repeated outbound call.",
+            "enum": [
+              "n_plus_one_query",
+              "slow_query",
+              "repeated_http_call"
+            ],
+            "type": "string"
+          },
           "environments": {
             "description": "Occurrences per environment, by name.",
             "items": {
               "$ref": "#/components/schemas/IssueEnvironment"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "evidence": {
+            "description": "A performance Issue: the latest traces in the range the pattern was found in, newest first (at most 10). Empty for the other kinds. Occurrences of a performance Issue count stored traces only.",
+            "items": {
+              "$ref": "#/components/schemas/PerformanceEvidence"
             },
             "type": [
               "array",
@@ -13018,10 +13218,11 @@
             "type": "string"
           },
           "source": {
-            "description": "What raised the Issue.",
+            "description": "What raised the Issue. A performance Issue is a pattern found in stored traces; it has a detector and never raises an Alert.",
             "enum": [
               "exception",
-              "response"
+              "response",
+              "performance"
             ],
             "type": "string"
           },
@@ -13056,6 +13257,7 @@
           "bucket_seconds",
           "buckets",
           "samples",
+          "evidence",
           "links",
           "incidents",
           "id",
@@ -13355,6 +13557,15 @@
             "description": "The top in-app frame, else the normalised message.",
             "type": "string"
           },
+          "detector": {
+            "description": "The detector that found a performance Issue: an N+1 query, a slow query or a repeated outbound call.",
+            "enum": [
+              "n_plus_one_query",
+              "slow_query",
+              "repeated_http_call"
+            ],
+            "type": "string"
+          },
           "environments": {
             "description": "Occurrences per environment, by name.",
             "items": {
@@ -13447,10 +13658,11 @@
             "type": "string"
           },
           "source": {
-            "description": "What raised the Issue.",
+            "description": "What raised the Issue. A performance Issue is a pattern found in stored traces; it has a detector and never raises an Alert.",
             "enum": [
               "exception",
-              "response"
+              "response",
+              "performance"
             ],
             "type": "string"
           },
@@ -15974,6 +16186,89 @@
         },
         "type": "object"
       },
+      "PerformanceEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Calls in the group; 1 for a slow query.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "consumer_id": {
+            "description": "Consumer of that request; empty for Anonymous traffic.",
+            "type": "string"
+          },
+          "dep_system": {
+            "description": "System of the dependency, e.g. postgresql or http.",
+            "type": "string"
+          },
+          "dep_target": {
+            "description": "Target of the dependency: the database name or the host called.",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Environment name.",
+            "type": "string"
+          },
+          "max_ms": {
+            "description": "Time of the slowest call, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "parent_span_id": {
+            "description": "Span that made the calls; empty when the offender is a root span.",
+            "type": "string"
+          },
+          "root_method": {
+            "description": "HTTP method of the request the trace belongs to; empty when unknown.",
+            "type": "string"
+          },
+          "root_path": {
+            "description": "Route template of that request; empty when unknown.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "The offender span: the first call of a repeated group, or the slow query.",
+            "type": "string"
+          },
+          "subject": {
+            "description": "The normalised statement of a query, or the method and URL shape of an outbound call (at most 512 characters).",
+            "type": "string"
+          },
+          "timestamp": {
+            "description": "Start of the offender span.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "total_ms": {
+            "description": "Time of all the calls together, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "trace_id": {
+            "description": "Trace the pattern was found in.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "environment",
+          "trace_id",
+          "span_id",
+          "parent_span_id",
+          "calls",
+          "total_ms",
+          "max_ms",
+          "subject",
+          "dep_system",
+          "dep_target",
+          "root_method",
+          "root_path",
+          "consumer_id"
+        ],
+        "type": "object"
+      },
       "Point": {
         "additionalProperties": false,
         "properties": {
@@ -16897,6 +17192,10 @@
             "description": "Whether the app's SDKs capture at all.",
             "type": "boolean"
           },
+          "keep_slow_traces": {
+            "description": "Whether the SDKs keep the detail of slow requests that lost the sampling draw; false turns slow keeping off. Omitted keeps the stored setting (true for an app that never saved one).",
+            "type": "boolean"
+          },
           "max_payload_bytes": {
             "description": "Cap on each captured body in bytes, from 1 to the server's max_payload_bytes_limit (1048576 by default); a larger value answers validation_failed. Omitted or null means the server default (64 KiB).",
             "format": "int64",
@@ -16916,6 +17215,16 @@
             "maximum": 1,
             "minimum": 0,
             "type": "number"
+          },
+          "slow_trace_ms": {
+            "description": "Duration from which the SDKs call a request slow, in milliseconds, from 1000 to 600000. It can raise the SDK's own threshold (1 s by default), never lower it. Null, or omitted next to keep_slow_traces, clears it; a request with neither field keeps the stored value.",
+            "format": "int64",
+            "maximum": 600000,
+            "minimum": 1000,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -20258,6 +20567,135 @@
         ],
         "type": "object"
       },
+      "SpanStatRow": {
+        "additionalProperties": false,
+        "properties": {
+          "avg_ms": {
+            "description": "Estimated mean duration of one run: estimated_total_ms over estimated_count.",
+            "format": "double",
+            "type": "number"
+          },
+          "error_rate": {
+            "description": "Estimated share of runs that failed (0 to 1): the weight of the failed spans over the weight of all.",
+            "format": "double",
+            "type": "number"
+          },
+          "estimated_count": {
+            "description": "Estimated number of times the operation ran: the sum of the sampling weights of the stored spans.",
+            "format": "double",
+            "type": "number"
+          },
+          "estimated_total_ms": {
+            "description": "Estimated time spent in the operation in all, in milliseconds: the sum of weight times duration.",
+            "format": "double",
+            "type": "number"
+          },
+          "kind": {
+            "description": "Span kind, as the SDK reported it: server, client, internal, db, http, ...",
+            "type": "string"
+          },
+          "margin": {
+            "description": "95% margin of estimated_count: the true number is within estimated_count plus or minus this, 19 times out of 20. 0 when nothing was extrapolated.",
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "Span name, e.g. SELECT orders or GET api.stripe.com.",
+            "type": "string"
+          },
+          "p50_ms": {
+            "description": "Estimated median duration of one run, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "description": "Estimated 95th percentile duration of one run.",
+            "format": "double",
+            "type": "number"
+          },
+          "reliability": {
+            "description": "How far to trust the estimates: exact when every stored span stands for itself (weight 1), low with fewer than 30 samples or a margin above a quarter of estimated_count, high otherwise.",
+            "enum": [
+              "exact",
+              "high",
+              "low"
+            ],
+            "type": "string"
+          },
+          "samples": {
+            "description": "Stored spans with this name: what the estimates are computed from.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "service_name": {
+            "description": "Service that recorded the spans; empty when it sent none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_name",
+          "kind",
+          "name",
+          "samples",
+          "estimated_count",
+          "margin",
+          "reliability",
+          "estimated_total_ms",
+          "avg_ms",
+          "p50_ms",
+          "p95_ms",
+          "error_rate"
+        ],
+        "type": "object"
+      },
+      "SpanStatsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SpanStatsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "more": {
+            "description": "Whether more span names match than the limit lists; narrow the filters or the window to reach them.",
+            "type": "boolean"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "spans": {
+            "description": "Span names of the stored spans that started in the window, one row per service, kind and name, in the order asked for. Estimates: spans are kept for sampled, failed and slow requests only.",
+            "items": {
+              "$ref": "#/components/schemas/SpanStatRow"
+            },
+            "type": "array"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "spans",
+          "more"
+        ],
+        "type": "object"
+      },
       "SplitSide": {
         "additionalProperties": false,
         "properties": {
@@ -20944,6 +21382,13 @@
               "null"
             ]
           },
+          "performance_issues": {
+            "description": "Performance findings in the trace (an N+1 query, a slow query, a repeated outbound call), in span order, each on its offender span and with its Issue (at most 50). Empty until the trace has been scanned, a few minutes after it was stored.",
+            "items": {
+              "$ref": "#/components/schemas/TracePerformanceFinding"
+            },
+            "type": "array"
+          },
           "pricing_degraded": {
             "description": "Some of the project's AI price overrides could not be read, so some LLM call costs may be at list price.",
             "type": "boolean"
@@ -20987,7 +21432,59 @@
           "llm_truncated",
           "pricing_degraded",
           "llm_unavailable",
+          "performance_issues",
           "attribution"
+        ],
+        "type": "object"
+      },
+      "TracePerformanceFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Calls in the group; 1 for a slow query.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "detector": {
+            "description": "What was found: an N+1 query, a slow query or a repeated outbound call.",
+            "enum": [
+              "n_plus_one_query",
+              "slow_query",
+              "repeated_http_call"
+            ],
+            "type": "string"
+          },
+          "issue_id": {
+            "description": "Id of the Issue the finding belongs to; empty until the Issue is created, about a minute after the finding.",
+            "type": "string"
+          },
+          "parent_span_id": {
+            "description": "Span that made the calls; empty when the offender is a root span.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "The offender span: the first call of a repeated group, or the slow query.",
+            "type": "string"
+          },
+          "subject": {
+            "description": "The normalised statement of a query, or the method and URL shape of an outbound call.",
+            "type": "string"
+          },
+          "total_ms": {
+            "description": "Time of all the calls together, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "detector",
+          "issue_id",
+          "span_id",
+          "parent_span_id",
+          "calls",
+          "total_ms",
+          "subject"
         ],
         "type": "object"
       },
@@ -22980,7 +23477,7 @@
     },
     "/api/v1/ai/tools-agents": {
       "get": {
-        "description": "Per agent: runs, model calls, tool calls, spend and failures; per tool: runs, failures and p50/p95 duration, from the agent and tool spans frameworks send and the LLM calls of each agent (ADR 0011). Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "Per agent: runs, model calls, tool calls, spend and failures; per tool: runs, failures and p50/p95 duration, from the agent and tool spans frameworks send and the LLM calls of each agent (ADR 0011). Runs, tool calls and durations are read from stored spans, each weighed by the number of calls it stands for (ADR 0018), so they are estimates where spans are sampled; model calls and spend are not. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-ai-tools-agents",
         "parameters": [
           {
@@ -23217,7 +23714,7 @@
     },
     "/api/v1/apps/{id}/capture-policy": {
       "get": {
-        "description": "Returns the remote capture policy of the app. Needs `view` on its project (any member, including viewers). An app without a saved policy captures everything (enabled, `sample_rate` 1, headers and bodies on, bodies cut at the default 64 KiB). SDKs receive the policy on heartbeat; edges pick a change up within the app cache TTL (`ingest.app_cache_ttl`, 60 s by default). An unknown app, or one in a project the caller cannot view, answers 404 `not_found`, so the cases cannot be told apart.",
+        "description": "Returns the remote capture policy of the app. Needs `view` on its project (any member, including viewers). An app without a saved policy captures everything (enabled, `sample_rate` 1, headers and bodies on, bodies cut at the default 64 KiB, slow traces kept). SDKs receive the policy on heartbeat; edges pick a change up within the app cache TTL (`ingest.app_cache_ttl`, 60 s by default). An unknown app, or one in a project the caller cannot view, answers 404 `not_found`, so the cases cannot be told apart.",
         "operationId": "get-capture-policy",
         "parameters": [
           {
@@ -23307,7 +23804,7 @@
         ]
       },
       "put": {
-        "description": "Replaces the remote capture policy of the app. Needs `manage_capture` on its project (project admins, organization owners and admins; 403 `forbidden` for other members). A `sample_rate` with more than 4 decimal places answers `invalid_request`. Audited as `capture_policy.updated`. An app without a saved policy captures everything (enabled, `sample_rate` 1, headers and bodies on, bodies cut at the default 64 KiB). SDKs receive the policy on heartbeat; edges pick a change up within the app cache TTL (`ingest.app_cache_ttl`, 60 s by default). An unknown app, or one in a project the caller cannot view, answers 404 `not_found`, so the cases cannot be told apart.",
+        "description": "Replaces the remote capture policy of the app. Needs `manage_capture` on its project (project admins, organization owners and admins; 403 `forbidden` for other members). A `sample_rate` with more than 4 decimal places answers `invalid_request`. `resources`, `keep_slow_traces` and `slow_trace_ms` may be left out by a client that does not know them: the stored values are kept. Audited as `capture_policy.updated`. An app without a saved policy captures everything (enabled, `sample_rate` 1, headers and bodies on, bodies cut at the default 64 KiB, slow traces kept). SDKs receive the policy on heartbeat; edges pick a change up within the app cache TTL (`ingest.app_cache_ttl`, 60 s by default). An unknown app, or one in a project the caller cannot view, answers 404 `not_found`, so the cases cannot be told apart.",
         "operationId": "put-capture-policy",
         "parameters": [
           {
@@ -28174,6 +28671,164 @@
         ]
       }
     },
+    "/api/v1/dependencies/latency": {
+      "get": {
+        "description": "The median, 95th and 99th percentile duration of one call to each database, HTTP service, cache and queue, for the whole project or one endpoint. These are estimates from stored spans: spans are kept for sampled, failed and slow requests only, and each is weighed by the number of calls it stands for (ADR 0018). Every row says how many spans are behind it (samples), the 95% margin of its estimated call count and a reliability label. The exact calls and time of a dependency come from GET /api/v1/dependencies, which counts every request. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-dependency-latency",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made while serving requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only calls made while serving requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made while serving requests to this route template; empty means every endpoint.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only calls made while serving requests to this route template; empty means every endpoint.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only dependencies of this kind; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only dependencies of this kind; empty means all.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyLatencyOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Per-call latency of each dependency, estimated from stored spans",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/dependencies/spans": {
       "get": {
         "description": "Stored spans that are calls to one dependency, slowest or latest first: the statements and URLs behind a row of GET /api/v1/dependencies, each with the trace to open. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -28421,7 +29076,7 @@
     },
     "/api/v1/dependencies/status-codes": {
       "get": {
-        "description": "For the outbound HTTP dependencies system, target and operation name: their stored calls split by the status class the remote answered with (2xx, 3xx, 4xx, 5xx, none), and the most frequent status codes. Read from stored spans (dep_kind http), which are kept for sampled, failed and slow requests only: a split of what is stored, not a rate of every call. The exact call and failure counts are in GET /api/v1/dependencies. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "For the outbound HTTP dependencies system, target and operation name: their calls split by the status class the remote answered with (2xx, 3xx, 4xx, 5xx, none), and the most frequent status codes. These are estimates from stored spans (dep_kind http): spans are kept for sampled, failed and slow requests only, and each is counted as the number of calls it stands for (ADR 0018). The answer says how many spans are behind it (samples), the 95% margin of the estimated call count and a reliability label. The exact call and failure counts are in GET /api/v1/dependencies. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-dependency-status-codes",
         "parameters": [
           {
@@ -28596,7 +29251,7 @@
             "readKey": []
           }
         ],
-        "summary": "HTTP status of the stored calls to an outbound dependency",
+        "summary": "HTTP status of the calls to an outbound dependency, estimated from stored spans",
         "tags": [
           "Dashboard"
         ]
@@ -30249,15 +30904,16 @@
             }
           },
           {
-            "description": "Only Issues of this source kind: exception for exceptions, response for error responses; empty means both.",
+            "description": "Only Issues of this source kind: exception for exceptions, response for error responses, performance for the patterns found in stored traces; empty means all.",
             "explode": false,
             "in": "query",
             "name": "source",
             "schema": {
-              "description": "Only Issues of this source kind: exception for exceptions, response for error responses; empty means both.",
+              "description": "Only Issues of this source kind: exception for exceptions, response for error responses, performance for the patterns found in stored traces; empty means all.",
               "enum": [
                 "exception",
-                "response"
+                "response",
+                "performance"
               ],
               "type": "string"
             }
@@ -46676,6 +47332,198 @@
           }
         ],
         "summary": "Durations of the stored traces",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traces/span-stats": {
+      "get": {
+        "description": "The operations of the window's traces grouped by service, span kind and span name, with how often each is estimated to have run, the time it took in all, its mean, median and 95th percentile duration and its failure rate. These are estimates from stored spans: spans are kept for sampled, failed and slow requests only, and each is weighed by the number of calls it stands for (ADR 0018). Every row says how many spans are behind it (samples), the 95% margin of its estimated count and a reliability label. The exact numbers of an endpoint are in the traffic reads, and those of a dependency in GET /api/v1/dependencies. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-trace-span-stats",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans whose name contains this text, in any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only spans whose name contains this text, in any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans recorded while serving requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only spans recorded while serving requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans recorded while serving requests to this route template; empty means every endpoint.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only spans recorded while serving requests to this route template; empty means every endpoint.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Order of the list, largest first: by estimated total time, by 95th percentile duration, or by estimated count.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "estimated_total_ms",
+              "description": "Order of the list, largest first: by estimated total time, by 95th percentile duration, or by estimated count.",
+              "enum": [
+                "estimated_total_ms",
+                "p95_ms",
+                "estimated_count"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most span names to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "description": "Most span names to list.",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpanStatsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "The span names where time goes, estimated from stored spans",
         "tags": [
           "Dashboard"
         ]

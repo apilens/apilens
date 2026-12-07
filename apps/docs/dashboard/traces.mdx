@@ -3,12 +3,13 @@ title: "Traces"
 description: "Stored traces of a project, and what its requests call: databases, other services, caches and queues, counted on every request."
 ---
 
-**Traces** is in the project sidebar under **Monitor**. It has two tabs:
+**Traces** is in the project sidebar under **Monitor**. It has three tabs:
 
 - **Traces** lists the traces APILens stored. That is some requests, not all of them.
 - **Dependencies** shows what the project's requests call. These numbers are counted on every request and are exact at any sample rate.
+- **Spans** shows where the time of the stored spans goes, by span name. These numbers are estimates.
 
-Both tabs follow the **Time Range** and **Environment** filters in the sidebar. Every filter is in the URL, so a link opens the same view.
+Every tab follows the **Time Range** and **Environment** filters in the sidebar. Every filter is in the URL, so a link opens the same view.
 
 ## The Traces tab
 
@@ -164,11 +165,46 @@ Click a row to open that dependency. Below the table you get:
 
 All of these are exact. A failed outbound HTTP call is one that raised an error or returned a 5xx status. The count does not split into 4xx and 5xx.
 
-For an outbound HTTP dependency, **Status of stored calls** then splits the stored calls by response status: 2xx, 3xx, 4xx, 5xx and calls with no status, with the most common status codes. This one comes from stored spans, not from the exact counts. Kept traces hold more failures than traffic as a whole, so read it for which statuses a host returns, not for how often.
+For an outbound HTTP dependency, **Status of stored calls** then splits the stored calls by response status: 2xx, 3xx, 4xx, 5xx and calls with no status, with the most common status codes. This one comes from stored spans, not from the exact counts, so it is an [estimate](#estimates-from-stored-spans): each stored call counts as the number of calls it stands for. A failed request is always kept and counts once, which stops failures from looking more common than they are. The answer also says how many stored calls the estimate is built on and how reliable it is.
+
+### Estimates from stored spans
+
+Some numbers cannot come from the request records, because a record holds totals per dependency and not each call. The percentiles of one call's duration, the split by status code and the numbers per span name are computed from stored spans. With sampling on, stored spans are a part of the traffic, so these numbers are estimates.
+
+Each stored span carries a weight: one divided by the rate its request was kept at. A span from a request kept at `sample_rate` 0.1 stands for 10 calls. A span from a failed or slow request, which is always kept, stands for 1. A span sent over OTLP takes its weight from the `ot=th:` threshold in its `tracestate`. A span without a rate has weight 1.
+
+- A count is the sum of the weights.
+- A total time is the sum of weight times duration.
+- Percentiles are weighted the same way, so the slow requests that are always kept do not pull the p95 up.
+
+Every estimate comes with three fields:
+
+| Field | Meaning |
+|---|---|
+| `samples` | The stored spans the estimate is built on. |
+| `margin` | Half the width of the 95% confidence interval of the count. An estimate of 105 with a margin of 59 means the true count is likely between 46 and 164. |
+| `reliability` | `exact` when every span has weight 1, so nothing was scaled up. `low` when there are fewer than 30 samples or the margin is more than a quarter of the estimate. `high` otherwise. |
+
+Treat a `low` estimate as a hint. Widen the time range or raise the sample rate to get more samples.
+
+Two API reads return estimates:
+
+- `GET /api/v1/dependencies/latency` gives p50, p95 and p99 of one call per dependency, with `estimated_calls`. Narrow it with `kind`, `app`, `method` and `path`.
+- `GET /api/v1/traces/span-stats` gives one row per service, span kind and span name: `estimated_count`, `estimated_total_ms`, average, p50, p95 and the share of runs that failed. Narrow it with `kind`, `q` (part of the span name), `app`, `method` and `path`, and order it with `sort`.
+
+Estimates never replace an exact number. Calls, failed calls and time per dependency in the table above come from the request records and are exact at any sample rate. When an exact number and an estimate disagree, the exact one is right.
+
+An SDK from before span weights sends no rate, so its spans have weight 1 and its estimates read `exact` even when it samples. Upgrade the SDK to get scaled numbers.
 
 ### Stored example calls
 
 Under that, the tab lists the 20 slowest stored calls of that dependency: when each started, the span name, the endpoint that made it and its duration. Each links to its trace. These are spans from kept traces, so they are examples, not every call. The numbers in the table above them are the exact ones.
+
+## The Spans tab
+
+One row per service, span kind and span name: how often the span ran, its total time, its average, p50 and p95, and the share of runs that failed. The numbers are [estimates from stored spans](#estimates-from-stored-spans), and each row says how reliable its estimate is. The tab shows the top 100 rows of the order you pick.
+
+Filter the rows by part of the span name with the box above the table and by span kind in the sidebar. Open a row to search the stored traces for that span name.
 
 ## The trace page
 

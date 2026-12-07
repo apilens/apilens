@@ -11,23 +11,29 @@ import { type SearchParams, parsePage } from "@/lib/pagination";
 import { findProject } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { read, readPage } from "@/lib/server-read";
-import { MAX_TRACE_OFFSET, type TracesQuery, containsParams, filterParams, listParams, parseDepKey, parseTracesQuery, scopeParams, tracesHref } from "@/lib/traces";
+import { MAX_TRACE_OFFSET, type TracesQuery, containsParams, filterParams, listParams, parseDepKey, parseTracesQuery, scopeParams, spanKinds, spanStatsParams, tracesHref } from "@/lib/traces";
 
 export const metadata: Metadata = { title: "Traces" };
 
 const answer = <T,>(v: T | null | 404): T | null => (v === null || v === 404 ? null : v);
 
-/** The open tab's reads: a page of traces, or the dependencies, where the time goes, and the open dependency's detail. */
+/** The open tab's reads: a page of traces, or the dependencies, where the time goes, and the open dependency's detail, or the span names of the stored spans. */
 async function load(project: string, q: TracesQuery, params: SearchParams, next: string): Promise<TracesData> {
   const api = identity();
   const scope = scopeParams(q);
+  if (q.tab === "spans") {
+    const stats = await read(next, (o) => api.spanStats(project, spanStatsParams(q), o));
+    return { tab: "spans", stats: answer(stats) };
+  }
   if (q.tab === "dependencies") {
     const open = q.dep ? parseDepKey(q.dep) : null;
     const dep = open ? depFilter(open) : null;
     const none = Promise.resolve(undefined);
     // The breakdown and the open dependency's chart are one read: its calls are of `dep`, its parts of the whole scope.
-    const [deps, time, apps, callers, consumers, examples] = await Promise.all([
+    const [deps, latency, time, apps, callers, consumers, examples] = await Promise.all([
       read(next, (o) => api.dependencies(project, { ...scope, ...(q.kind ? { kind: q.kind } : {}) }, o)),
+      // The per-call percentiles, estimated from stored spans (ADR 0018); the table shows dashes without them.
+      read(next, (o) => api.dependencyLatency(project, { ...scope, ...(q.kind ? { kind: q.kind } : {}) }, o)),
       read(next, (o) => api.dependencyTimeseries(project, { ...scope, ...(dep ?? {}) }, o)),
       // Per app only across apps: one app's page has nothing to compare.
       q.app ? none : read(next, (o) => api.dependencyApps(project, { range: scope.range, env: scope.env, from: scope.from, to: scope.to, method: scope.method, path: scope.path }, o)),
@@ -36,7 +42,7 @@ async function load(project: string, q: TracesQuery, params: SearchParams, next:
       dep ? read(next, (o) => api.dependencySpans(project, { ...scope, ...dep, sort: "slowest", limit: 20 }, o)) : none,
     ]);
     const maybe = <T,>(v: T | null | 404 | undefined) => (v === undefined ? undefined : answer(v));
-    return { tab: "dependencies", deps: answer(deps), time: answer(time), apps: maybe(apps), callers: maybe(callers), consumers: maybe(consumers), examples: maybe(examples) };
+    return { tab: "dependencies", deps: answer(deps), latency: answer(latency), time: answer(time), apps: maybe(apps), callers: maybe(callers), consumers: maybe(consumers), examples: maybe(examples) };
   }
   if (q.span) {
     // A span search reads the stored spans of the window: by name, and by what the span calls.
@@ -59,7 +65,8 @@ async function load(project: string, q: TracesQuery, params: SearchParams, next:
 }
 
 // The Traces view (ADR 0012): the project's stored traces, latest or slowest first (Traces), and
-// what its requests call, exact from the never-sampled request summaries (Dependencies).
+// what its requests call, exact from the never-sampled request summaries (Dependencies), and where
+// the stored spans' time goes by span name, estimated (Spans, ADR 0018).
 export default async function TracesPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<SearchParams> }) {
   const { project } = await params;
   const raw = await searchParams;
@@ -79,7 +86,7 @@ export default async function TracesPage({ params, searchParams }: { params: Pro
   const q = parseTracesQuery(sp);
   const data = await load(project, q, sp, next);
   return (
-    <AppShell context={context} project={project} view="traces" menu={<TracesMenu project={project} query={q} environments={found.project.environments ?? []} />}>
+    <AppShell context={context} project={project} view="traces" menu={<TracesMenu project={project} query={q} environments={found.project.environments ?? []} spanKinds={data.tab === "spans" ? spanKinds(data.stats?.spans, q.spanKind) : undefined} />}>
       <TracesView project={project} query={q} params={sp} data={data} />
     </AppShell>
   );

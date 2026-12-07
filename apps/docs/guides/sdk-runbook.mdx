@@ -54,12 +54,14 @@ Use this to cut volume or stop body capture during an incident without a deploy.
 | **Headers** | Off: no request or response headers. | `capture_headers` |
 | **Request bodies** / **Response bodies** | Off: no bodies on that side. | `capture_request_body`, `capture_response_body` |
 | **Body size cap** | Cuts each body to that many bytes (at most 1,048,576). The edge enforces it too. | `max_payload_bytes` |
+| **Keep slow traces** | Off: a slow request that sampling dropped no longer keeps its trace. On changes nothing for an SDK that turned `keep_slow_traces` off itself. | `keep_slow_traces` |
+| **Slow threshold** | Raises the duration from which a request is slow, in milliseconds (1000 to 600000). Empty leaves the SDK default of 1 s. The larger of this and the SDK's own threshold applies, so it cannot lower the 1 s floor. | `slow_trace_ms` |
 
 The card **What the SDKs run with** shows, per environment, the config each SDK reported at startup next to the policy and what **applies** (the narrower of the two). If a setting there does not change after you save, that environment's SDK already captures less than the policy allows.
 
 Rules worth knowing when something does not apply:
 
-- The policy only narrows. It cannot turn on headers, bodies or a higher sample rate that the SDK config turned off.
+- The policy only narrows. It cannot turn on headers, bodies, a higher sample rate or slow trace keeping that the SDK config turned off, and it cannot make the slow threshold shorter than 1 s.
 - A failed heartbeat keeps the last policy the process received. A process that never got one captures everything its config allows.
 - The same endpoint exists for scripts, with a signed-in session: `PUT /api/v1/apps/{id}/capture-policy` (see [Data privacy](/getting-started/data-privacy#remote-capture-policy)).
 

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func TestSpanEventCarriesStatusMessageEventsLinks(t *testing.T) {
 	ev := SpanRow{
 		ProjectID: uuid.New(), Timestamp: at, StatusMessage: "card declined",
 		RootMethod: "POST", RootPath: "/checkout", ConsumerID: "user-1", ConsumerGroup: "acme", Attribution: "request",
-		DepKind: "db", DepSystem: "postgresql", DepTarget: "orders", DepOperation: "SELECT",
+		DepKind: "db", DepSystem: "postgresql", DepTarget: "orders", DepOperation: "SELECT", SamplingWeight: 12.5,
 		Events: []SpanEventRow{{Time: at, Name: "exception", Attributes: map[string]string{"exception.type": "ValueError"}}},
 		Links:  []SpanLink{{TraceID: "5bf92f3577b34da6a3ce929d0e0e4736", SpanID: "10f067aa0ba902b7"}},
 	}.Event()
@@ -99,7 +100,25 @@ func TestSpanEventCarriesStatusMessageEventsLinks(t *testing.T) {
 	if got.GetDepKind() != "db" || got.GetDepSystem() != "postgresql" || got.GetDepTarget() != "orders" || got.GetDepOperation() != "SELECT" {
 		t.Errorf("dependency = %v", got)
 	}
+	if got.GetSamplingWeight() != 12.5 {
+		t.Errorf("sampling weight = %v", got.GetSamplingWeight())
+	}
+	// A row that sets no weight stands for itself.
+	if w := (SpanRow{ProjectID: uuid.New(), Timestamp: at}).Event().GetSamplingWeight(); w != 1 {
+		t.Errorf("unset sampling weight = %v, want 1", w)
+	}
 	if l := got.GetLinks(); len(l) != 1 || l[0].GetTraceId() != "5bf92f3577b34da6a3ce929d0e0e4736" || l[0].GetSpanId() != "10f067aa0ba902b7" {
 		t.Errorf("links = %v", l)
+	}
+}
+
+func TestStoredSamplingWeight(t *testing.T) {
+	for _, c := range []struct{ in, want float64 }{
+		{0, 1}, {-3, 1}, {0.5, 1}, {1, 1}, {2.5, 2.5}, {10000, 10000}, {10001, 10000},
+		{math.Inf(1), 10000}, {math.Inf(-1), 1}, {math.NaN(), 1},
+	} {
+		if got := StoredSamplingWeight(c.in); got != c.want {
+			t.Errorf("StoredSamplingWeight(%v) = %v, want %v", c.in, got, c.want)
+		}
 	}
 }

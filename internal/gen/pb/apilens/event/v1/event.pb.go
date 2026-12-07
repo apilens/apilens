@@ -709,12 +709,15 @@ type SpanEvent struct {
 	// The dependency the span calls, normalised by the edge with the same
 	// rules as RequestEvent.deps. dep_kind is empty for a span that is not a
 	// dependency call.
-	DepKind       string `protobuf:"bytes,25,opt,name=dep_kind,json=depKind,proto3" json:"dep_kind,omitempty"`
-	DepSystem     string `protobuf:"bytes,26,opt,name=dep_system,json=depSystem,proto3" json:"dep_system,omitempty"`
-	DepTarget     string `protobuf:"bytes,27,opt,name=dep_target,json=depTarget,proto3" json:"dep_target,omitempty"`
-	DepOperation  string `protobuf:"bytes,28,opt,name=dep_operation,json=depOperation,proto3" json:"dep_operation,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DepKind      string `protobuf:"bytes,25,opt,name=dep_kind,json=depKind,proto3" json:"dep_kind,omitempty"`
+	DepSystem    string `protobuf:"bytes,26,opt,name=dep_system,json=depSystem,proto3" json:"dep_system,omitempty"`
+	DepTarget    string `protobuf:"bytes,27,opt,name=dep_target,json=depTarget,proto3" json:"dep_target,omitempty"`
+	DepOperation string `protobuf:"bytes,28,opt,name=dep_operation,json=depOperation,proto3" json:"dep_operation,omitempty"`
+	// How many calls the stored span stands for (ADR 0018): 1 / the probability
+	// that its request's detail was kept, from 1 to 10000. 0 means 1.
+	SamplingWeight float64 `protobuf:"fixed64,29,opt,name=sampling_weight,json=samplingWeight,proto3" json:"sampling_weight,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SpanEvent) Reset() {
@@ -941,6 +944,13 @@ func (x *SpanEvent) GetDepOperation() string {
 		return x.DepOperation
 	}
 	return ""
+}
+
+func (x *SpanEvent) GetSamplingWeight() float64 {
+	if x != nil {
+		return x.SamplingWeight
+	}
+	return 0
 }
 
 // SpanEventEntry is one timestamped event inside a span, e.g. `exception`.
@@ -1424,7 +1434,7 @@ const file_apilens_event_v1_event_proto_rawDesc = "" +
 	"\x06commit\x18\x13 \x01(\tR\x06commit\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x93\b\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbc\b\n" +
 	"\tSpanEvent\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x15\n" +
@@ -1463,7 +1473,8 @@ const file_apilens_event_v1_event_proto_rawDesc = "" +
 	"dep_system\x18\x1a \x01(\tR\tdepSystem\x12\x1d\n" +
 	"\n" +
 	"dep_target\x18\x1b \x01(\tR\tdepTarget\x12#\n" +
-	"\rdep_operation\x18\x1c \x01(\tR\fdepOperation\x1a=\n" +
+	"\rdep_operation\x18\x1c \x01(\tR\fdepOperation\x12'\n" +
+	"\x0fsampling_weight\x18\x1d \x01(\x01R\x0esamplingWeight\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe5\x01\n" +

@@ -59,6 +59,7 @@ import (
 	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/llmreconcile"
+	"github.com/apilens/apilens/internal/perfissues"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/cache"
@@ -454,6 +455,9 @@ func (a *App) initPurge(context.Context) (modules.Service, error) {
 func (a *App) initIssues(context.Context) (modules.Service, error) {
 	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, issues.Options{})))
 	a.workers.Periodic(issues.Interval, issues.Args{})
+	// Performance findings in stored traces feed the same Issues (ADR 0018).
+	jobs.Register(a.workers, perfissues.NewWorker(perfissues.New(a.pool, a.chConn, a.logger, perfissues.NewMetrics(a.registry))))
+	a.workers.Periodic(perfissues.Interval, perfissues.Args{})
 	return nil, nil
 }
 

@@ -119,7 +119,7 @@ func (r SpanRow) Event() *eventv1.SpanEvent {
 		StatusMessage: r.StatusMessage, Events: spanEventEntries(r.Events), Links: spanLinkEvents(r.Links),
 		RootMethod: r.RootMethod, RootPath: r.RootPath, ConsumerId: r.ConsumerID, ConsumerGroup: r.ConsumerGroup,
 		Attribution: r.Attribution, DepKind: r.DepKind, DepSystem: r.DepSystem, DepTarget: r.DepTarget,
-		DepOperation: r.DepOperation,
+		DepOperation: r.DepOperation, SamplingWeight: StoredSamplingWeight(r.SamplingWeight),
 	}
 }
 

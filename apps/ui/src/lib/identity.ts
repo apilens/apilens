@@ -1277,6 +1277,8 @@ export interface TraceRead {
   llm_truncated?: boolean;
   llm_unavailable?: boolean;
   pricing_degraded?: boolean;
+  /** Performance findings in the trace, in span order; empty until the trace has been scanned. Absent from older servers. */
+  performance_issues?: TracePerformanceFinding[] | null;
 }
 
 /** One API request of a trace: which endpoint and consumer made it, and the id that opens it. */
@@ -1516,8 +1518,15 @@ export interface DependencyStatusCodes {
   range: string;
   from: string;
   to: string;
-  /** Stored outbound HTTP calls in scope; the five classes below add up to it. */
+  /** Stored outbound HTTP calls in scope: the raw spans the estimates below are built from. */
   stored_calls: number;
+  /** Stored spans behind the estimates; the same number as `stored_calls`. */
+  samples: number;
+  /** Estimated calls in scope (each stored call weighed by the calls it stands for); the five classes below add up to it. */
+  estimated_calls: number;
+  /** 95% margin of `estimated_calls`; 0 when nothing was extrapolated. */
+  margin: number;
+  reliability: EstimateReliability;
   success: number;
   redirects: number;
   client_errors: number;
@@ -1527,6 +1536,65 @@ export interface DependencyStatusCodes {
   /** Stored calls whose span status is error. */
   failed: number;
   codes: { status_code: number; calls: number }[];
+}
+
+/** How far to trust an estimate over stored spans (ADR 0018): `exact` when every span weighs 1, `low` under 30 samples or with a margin above a quarter of the estimate. */
+export type EstimateReliability = "exact" | "high" | "low";
+
+/** One dependency of `GET /dependencies/latency`: the duration of one call, estimated from stored spans. */
+export interface DependencyLatencyRow {
+  kind: DependencyKind;
+  system: string;
+  target: string;
+  operation: string;
+  /** Stored spans the estimates are computed from. */
+  samples: number;
+  estimated_calls: number;
+  /** 95% margin of `estimated_calls`. */
+  margin: number;
+  reliability: EstimateReliability;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+}
+
+/** `GET /dependencies/latency`: per-call latency of the dependencies with stored spans; one without a stored span is not listed. */
+export interface DependencyLatency {
+  range: string;
+  from: string;
+  to: string;
+  dependencies: DependencyLatencyRow[];
+  more: number;
+}
+
+/** One span name of one service, from `GET /traces/span-stats`. Every number is an estimate from stored spans. */
+export interface SpanStatRow {
+  service_name: string;
+  kind: string;
+  name: string;
+  samples: number;
+  estimated_count: number;
+  /** 95% margin of `estimated_count`. */
+  margin: number;
+  reliability: EstimateReliability;
+  estimated_total_ms: number;
+  avg_ms: number;
+  p50_ms: number;
+  p95_ms: number;
+  /** Estimated share of runs that failed, 0 to 1. */
+  error_rate: number;
+}
+
+export type SpanStatsSort = "estimated_total_ms" | "p95_ms" | "estimated_count";
+
+/** `GET /traces/span-stats`: where the time of the stored traces goes, by span name. */
+export interface SpanStats {
+  range: string;
+  from: string;
+  to: string;
+  spans: SpanStatRow[];
+  /** More span names match than were listed. */
+  more: boolean;
 }
 
 /** The scope the dependency reads share. */
@@ -2866,7 +2934,10 @@ export interface IssueSummary {
   app_id: string;
   app: string;
   app_name: string;
-  source: "exception" | "response";
+  /** A performance Issue is a pattern found in stored traces (ADR 0018); it never raises an Alert. */
+  source: "exception" | "response" | "performance";
+  /** A performance Issue: the detector that found it. Absent for the other kinds and from older servers. */
+  detector?: PerformanceDetector;
   title: string;
   culprit: string;
   fingerprint: string;
@@ -2894,6 +2965,42 @@ export interface IssueSummary {
   server_caused?: "suggested" | "confirmed" | "rejected";
   /** A response Issue: one redacted example of the raw response message. */
   example?: string;
+}
+
+/** What a performance detector looks for in a stored trace (ADR 0018). */
+export type PerformanceDetector = "n_plus_one_query" | "slow_query" | "repeated_http_call";
+
+/** One finding of a performance Issue: a stored trace the pattern was found in. */
+export interface PerformanceEvidence {
+  /** Start of the offender span. */
+  timestamp: string;
+  environment: string;
+  trace_id: string;
+  /** The offender span: the first call of a repeated group, or the slow query. */
+  span_id: string;
+  parent_span_id: string;
+  calls: number;
+  total_ms: number;
+  max_ms: number;
+  /** The normalised statement of a query, or the method and URL shape of an outbound call. */
+  subject: string;
+  dep_system: string;
+  dep_target: string;
+  root_method: string;
+  root_path: string;
+  consumer_id: string;
+}
+
+/** One performance finding in a trace (`GET /traces/{trace_id}`), on its offender span. */
+export interface TracePerformanceFinding {
+  detector: PerformanceDetector;
+  /** Empty until the Issue is created, about a minute after the finding. */
+  issue_id: string;
+  span_id: string;
+  parent_span_id: string;
+  calls: number;
+  total_ms: number;
+  subject: string;
 }
 
 /** `GET /issues`. */
@@ -2939,6 +3046,8 @@ export interface IssueDetail extends IssueSummary {
   bucket_seconds: number;
   buckets: string[];
   samples: IssueSample[];
+  /** A performance Issue: the latest traces the pattern was found in, newest first (at most 10). Absent from older servers. */
+  evidence?: PerformanceEvidence[] | null;
   links: ExternalLink[] | null;
 }
 
@@ -3117,6 +3226,16 @@ export interface CapturePolicy {
   max_payload_bytes_limit?: number;
   /** Runtime resources sampling (M7); only narrows what the SDK's own config allows. */
   resources: CaptureResourcesPolicy;
+  /**
+   * Whether the SDKs keep the detail of slow requests that lost the sampling draw (ADR 0018). It only
+   * narrows: false turns slow keeping off. Absent from older servers (read as true).
+   */
+  keep_slow_traces?: boolean;
+  /**
+   * Milliseconds from which a request is slow, 1000 to 600000; null leaves the SDK's own threshold (1 s
+   * by default). It can raise that threshold, never lower it. Absent from older servers.
+   */
+  slow_trace_ms?: number | null;
   /** Null when the policy was never saved (the app captures everything). */
   updated_at: string | null;
   updated_by: string | null;
@@ -3140,9 +3259,10 @@ export interface CaptureResourcesPolicy {
   disabled_collectors: ResourceCollector[];
 }
 
+/** A PUT without `keep_slow_traces` and `slow_trace_ms` keeps the stored ones, like one without `resources`. */
 export type PutCapturePolicyRequest = Pick<
   CapturePolicy,
-  "enabled" | "sample_rate" | "capture_headers" | "capture_request_body" | "capture_response_body" | "max_payload_bytes"
+  "enabled" | "sample_rate" | "capture_headers" | "capture_request_body" | "capture_response_body" | "max_payload_bytes" | "keep_slow_traces" | "slow_trace_ms"
 >;
 
 /** One environment of `GET /apps/{id}/metadata` (#598): what the app's SDK reported on startup. */
@@ -4478,6 +4598,10 @@ export function createClient(config: ClientConfig) {
       request<DependencyApps>("GET", "/dependencies/apps", { ...o, query: { project: projectSlug, ...q } }),
     dependencyConsumers: (projectSlug: string, q: DependencyScopeQuery & DependencyFilterQuery & { limit?: number }, o: Authed) =>
       request<DependencyConsumers>("GET", "/dependencies/consumers", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyLatency: (projectSlug: string, q: DependencyScopeQuery & { kind?: DependencyKind }, o: Authed) =>
+      request<DependencyLatency>("GET", "/dependencies/latency", { ...o, query: { project: projectSlug, ...q } }),
+    spanStats: (projectSlug: string, q: DependencyScopeQuery & { kind?: string; q?: string; sort?: SpanStatsSort; limit?: number }, o: Authed) =>
+      request<SpanStats>("GET", "/traces/span-stats", { ...o, query: { project: projectSlug, ...q } }),
     aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
     aiToolsAgents: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
@@ -4519,7 +4643,7 @@ export function createClient(config: ClientConfig) {
     listAnonymousCallers: (projectSlug: string, q: { range?: QueryRange; env?: string; limit?: number; from?: string; to?: string }, o: Authed) =>
       request<AnonymousCallers>("GET", "/anonymous-callers", { ...o, query: { project: projectSlug, ...q } }),
 
-    listIssues: (projectSlug: string, q: { range?: IssueRange; env?: string; status?: string; source?: "exception" | "response"; app?: string; sort?: "last_seen" | "occurrences"; limit?: number }, o: Authed) =>
+    listIssues: (projectSlug: string, q: { range?: IssueRange; env?: string; status?: string; source?: "exception" | "response" | "performance"; app?: string; sort?: "last_seen" | "occurrences"; limit?: number }, o: Authed) =>
       request<IssueList>("GET", "/issues", { ...o, query: { project: projectSlug, ...q } }),
     getIssue: (projectSlug: string, issueId: string, q: { range?: IssueRange; env?: string }, o: Authed) =>
       request<IssueDetail>("GET", `/issues/${seg(issueId)}`, { ...o, query: { project: projectSlug, ...q } }),

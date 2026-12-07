@@ -4,11 +4,12 @@ import Link from "next/link";
 import { exploreUrl } from "@/lib/explore-query";
 import { statusText } from "@/lib/http-status";
 import type { TraceRead } from "@/lib/identity";
+import { callsText, detectorLabel, findingsBySpan, issueHref } from "@/lib/issues";
 import { attributionText, leadRequest, serviceFills, serviceSummary, shareText, tracesHref } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { CallTime } from "../ai/when";
 import { CopyValue } from "../copy-value";
-import { Timeline } from "../explore/request-panel";
+import { type SpanFinding, Timeline } from "../explore/request-panel";
 import { PageHeader } from "../page-header";
 import { DepsSummary } from "./deps-summary";
 import "../explore/explore.css";
@@ -21,7 +22,7 @@ import "./traces.css";
  * trace opens in Explore), then the waterfall of its spans and logs, the request drawer's own,
  * read as an agent tree: agent and tool spans named, AI calls under the agent that made them.
  */
-export function TraceView({ project, trace }: { project: string; trace: TraceRead }) {
+export function TraceView({ project, trace, focusSpanId = "" }: { project: string; trace: TraceRead; focusSpanId?: string }) {
   const requests = trace.requests ?? [];
   const lead = leadRequest(requests);
   const spans = trace.spans ?? [];
@@ -33,6 +34,14 @@ export function TraceView({ project, trace }: { project: string; trace: TraceRea
   const byService = serviceSummary(spans);
   const fills = byService.length ? serviceFills(byService) : undefined;
   const withDeps = requests.filter((r) => r.deps?.groups?.length);
+  // Performance findings (ADR 0018), each on its offender span of the waterfall.
+  const found = (trace.performance_issues ?? []).map((f) => ({
+    ...f,
+    label: detectorLabel(f.detector),
+    text: `${f.calls > 1 ? `${callsText(f.calls)} of ` : ""}${f.subject} took ${formatLatency(f.total_ms)} in this trace.`,
+    href: f.issue_id ? issueHref(project, f.issue_id, { range: "7d", env: "" }) : "",
+  }));
+  const findings: ReadonlyMap<string, SpanFinding[]> = findingsBySpan(found);
   return (
     <div className="page tr tc tc-trace">
       <Link className="tc-back" href={tracesHref(project, {})} prefetch={false}>
@@ -159,6 +168,27 @@ export function TraceView({ project, trace }: { project: string; trace: TraceRea
       {withDeps.map((r) => (
         <DepsSummary key={r.id} deps={r.deps} title={requests.length > 1 ? `Dependencies of ${r.method} ${r.path}` : "Dependencies"} />
       ))}
+      {found.length ? (
+        <section className="tc-deps" aria-label="Performance issues">
+          <h2 className="tc-deps__title">Performance issues</h2>
+          <ul className="tc-requests">
+            {found.map((f) => (
+              <li key={`${f.detector}${f.span_id}`}>
+                {f.href ? (
+                  <Link href={f.href} prefetch={false}>
+                    {f.label}
+                  </Link>
+                ) : (
+                  f.label
+                )}{" "}
+                · {f.calls > 1 ? `${callsText(f.calls)} · ` : ""}
+                {formatLatency(f.total_ms)} · <code>{f.subject}</code>
+              </li>
+            ))}
+          </ul>
+          <p className="exd-tl__note">Found in this trace’s stored spans. Each is marked on its span below.</p>
+        </section>
+      ) : null}
       {trace.llm_unavailable ? <p className="exd-tl__note">This trace’s AI calls couldn’t be loaded just now. Reload to try again.</p> : null}
       {trace.llm_truncated ? <p className="exd-tl__note">This trace has more than 600 AI calls; the first 600 show here.</p> : null}
       {trace.truncated ? <p className="exd-tl__note">This trace is larger than what one page shows; its first 10,000 spans and 2,000 logs are here.</p> : null}
@@ -173,6 +203,8 @@ export function TraceView({ project, trace }: { project: string; trace: TraceRea
         inlineExceptions
         agentTree
         serviceFills={fills}
+        findings={findings}
+        focusSpanId={focusSpanId}
         pricingNote={trace.pricing_degraded ? "Some of this project’s AI prices couldn’t be read, so some costs here may be at list price." : ""}
         sampled={spans.length > 0 || llmCalls.length === 0}
         empty={

@@ -141,6 +141,9 @@ message SpanEvent {
   string dep_system = 26;
   string dep_target = 27;
   string dep_operation = 28;
+  // How many calls the stored span stands for (ADR 0018): 1 / the probability
+  // that its request's detail was kept, from 1 to 10000. 0 means 1.
+  double sampling_weight = 29;
 }
 
 // SpanEventEntry is one timestamped event inside a span, e.g. `exception`.

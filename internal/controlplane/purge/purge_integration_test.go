@@ -51,6 +51,7 @@ var timeColumn = map[string]string{
 	"api_llm_1m":                "bucket",
 	"api_llm_1h":                "bucket",
 	"api_llm_consumer_1h":       "bucket",
+	"api_perf_issue_events":     "timestamp",
 }
 
 type fixture struct {

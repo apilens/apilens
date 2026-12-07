@@ -4,9 +4,10 @@ import { type TracesQuery, type TracesTab, tracesHref } from "@/lib/traces";
 const TABS: { tab: TracesTab; label: string }[] = [
   { tab: "traces", label: "Traces" },
   { tab: "dependencies", label: "Dependencies" },
+  { tab: "spans", label: "Spans" },
 ];
 
-/** The Traces view's pages under its scope: the stored traces, and what the requests call. Links, so each is a URL. */
+/** The Traces view's pages under its scope: the stored traces, what the requests call, and where the stored spans' time goes. Links, so each is a URL. */
 export function TracesTabs({ project, query: q }: { project: string; query: TracesQuery }) {
   return (
     <nav className="ai-tabs" aria-label="Traces">

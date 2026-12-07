@@ -1,5 +1,6 @@
 // The Traces view (ADR 0012): the project's stored traces (Traces), what its requests call
-// (Dependencies: databases, other services, caches, queues) and one trace's page. Pure helpers
+// (Dependencies: databases, other services, caches, queues), where the stored spans' time goes by
+// span name (Spans, ADR 0018) and one trace's page. Pure helpers
 // (URL state, copy), unit-tested in traces.test.ts.
 import { parseConsumersQuery } from "./consumers";
 import type {
@@ -7,6 +8,8 @@ import type {
   DependencyRow,
   QueryRange,
   RequestDeps,
+  SpanStatRow,
+  SpanStatsSort,
   TraceAttribution,
   TraceFilterParams,
   TraceHistogram,
@@ -18,7 +21,7 @@ import type {
 import { projectHref } from "./routes";
 import { envParam } from "./scope-defaults";
 
-export type TracesTab = "traces" | "dependencies";
+export type TracesTab = "traces" | "dependencies" | "spans";
 export type TraceStatus = "" | "ok" | "error";
 export type TraceSort = "latest" | "slowest";
 
@@ -26,8 +29,8 @@ export type TraceSort = "latest" | "slowest";
  * The page's state, all of it in the URL: `?range=&from=&to=&env=&app=` (read as the Consumers
  * page reads them), `tab`, the list's filters (`method`, `path`, `consumer`, `status`, `min`,
  * `max`, `sort`, what a trace must contain: `span_kind`, `dep_kind`, `dep_system`, `dep_target`,
- * `ai`, and what the trace is: `type`), the span search (`span`), and on Dependencies the `kind` shown and the dependency whose
- * calls are open (`dep`).
+ * `ai`, and what the trace is: `type`), the span search (`span`), on Dependencies the `kind` shown and the dependency whose
+ * calls are open (`dep`), and on Spans the span kind (`span_kind`), the name search (`q`) and the order (`sort`).
  */
 export interface TracesQuery {
   range: QueryRange;
@@ -60,6 +63,10 @@ export interface TracesQuery {
   kind: "" | DependencyKind;
   /** The open dependency (depKey), or "". */
   dep: string;
+  /** Spans tab: text a span's name must contain (`?q=`); "" means any. Its kind filter is `spanKind`. */
+  spanQuery: string;
+  /** Spans tab: the order of the span names (`?sort=`), largest first. */
+  spanSort: SpanStatsSort;
 }
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -71,6 +78,15 @@ export const DEPENDENCY_KINDS: readonly DependencyKind[] = ["db", "http", "cache
 export const KIND_LABEL: Record<DependencyKind, string> = { db: "Database", http: "Outbound HTTP", cache: "Cache", queue: "Queue", other: "Other" };
 /** The Duration facet's steps, in ms. */
 export const MIN_DURATIONS: readonly number[] = [100, 500, 1000, 5000];
+/** The orders of the Spans tab, the default first. */
+export const SPAN_SORTS: readonly { sort: SpanStatsSort; label: string; meta: string }[] = [
+  { sort: "estimated_total_ms", label: "Most total time first", meta: "most total time first" },
+  { sort: "p95_ms", label: "Highest p95 first", meta: "highest p95 first" },
+  { sort: "estimated_count", label: "Most runs first", meta: "most runs first" },
+];
+export const DEFAULT_SPAN_SORT: SpanStatsSort = "estimated_total_ms";
+/** The most span names `GET /traces/span-stats` lists. */
+export const SPAN_STATS_LIMIT = 100;
 /** The furthest offset `GET /traces` pages to. */
 export const MAX_TRACE_OFFSET = 10_000;
 /** Calls per request from which a dependency reads as a likely N+1. */
@@ -85,20 +101,22 @@ export function parseTracesQuery(params: SearchParams): TracesQuery {
   const depKind = first(params.dep_kind);
   const consumer = (first(params.consumer) ?? "").trim();
   const dep = first(params.dep) ?? "";
+  const tab = first(params.tab);
+  const sort = first(params.sort);
   return {
     range,
     from,
     to,
     env,
     app,
-    tab: first(params.tab) === "dependencies" ? "dependencies" : "traces",
+    tab: tab === "dependencies" || tab === "spans" ? tab : "traces",
     method,
     path,
     consumer: consumer.length <= 256 ? consumer : "",
     status: status === "ok" || status === "error" ? status : "",
     min,
     max: max > min ? max : 0,
-    sort: first(params.sort) === "slowest" ? "slowest" : "latest",
+    sort: sort === "slowest" ? "slowest" : "latest",
     spanKind: text(first(params.span_kind), 32),
     depKind: (DEPENDENCY_KINDS as readonly string[]).includes(depKind ?? "") ? (depKind as DependencyKind) : "",
     depSystem: text(first(params.dep_system), 64),
@@ -108,6 +126,8 @@ export function parseTracesQuery(params: SearchParams): TracesQuery {
     span: text(first(params.span), 256),
     kind: (DEPENDENCY_KINDS as readonly string[]).includes(kind ?? "") ? (kind as DependencyKind) : "",
     dep: dep.length <= 512 && parseDepKey(dep) ? dep : "",
+    spanQuery: text(first(params.q), 256),
+    spanSort: SPAN_SORTS.some((s) => s.sort === sort) ? (sort as SpanStatsSort) : DEFAULT_SPAN_SORT,
   };
 }
 
@@ -139,6 +159,11 @@ export function tracesHref(project: string, q: Partial<TracesQuery>): string {
     p.set("tab", "dependencies");
     if (q.kind) p.set("kind", q.kind);
     if (q.dep) p.set("dep", q.dep);
+  } else if (q.tab === "spans") {
+    p.set("tab", "spans");
+    if (q.spanKind) p.set("span_kind", q.spanKind);
+    if (q.spanQuery) p.set("q", q.spanQuery);
+    if (q.spanSort && q.spanSort !== DEFAULT_SPAN_SORT) p.set("sort", q.spanSort);
   } else {
     if (q.consumer) p.set("consumer", q.consumer);
     if (q.status) p.set("status", q.status);
@@ -272,6 +297,43 @@ export function searchFields(project: string, q: TracesQuery): [string, string][
   const i = href.indexOf("?");
   return i < 0 ? [] : [...new URLSearchParams(href.slice(i + 1)).entries()];
 }
+
+/** The Spans tab's filters and order as `GET /traces/span-stats` takes them, over the page's scope. */
+export function spanStatsParams(q: TracesQuery): ReturnType<typeof scopeParams> & { kind?: string; q?: string; sort: SpanStatsSort; limit: number } {
+  return { ...scopeParams(q), ...(q.spanKind ? { kind: q.spanKind } : {}), ...(q.spanQuery ? { q: q.spanQuery } : {}), sort: q.spanSort, limit: SPAN_STATS_LIMIT };
+}
+
+/** Whether the Spans tab is narrowed by anything but the page's scope (time, environment, app). */
+export function hasSpanFilter(q: TracesQuery): boolean {
+  return Boolean(q.spanKind || q.spanQuery || q.method || q.path);
+}
+
+/** The Spans tab's name search form's hidden fields: the page's URL state but the search text itself. */
+export function spanQueryFields(project: string, q: TracesQuery): [string, string][] {
+  const href = tracesHref(project, { ...q, tab: "spans", spanQuery: "" });
+  const i = href.indexOf("?");
+  return i < 0 ? [] : [...new URLSearchParams(href.slice(i + 1)).entries()];
+}
+
+/**
+ * The span search for one row of the Spans tab: the Traces tab finding traces by that span name
+ * and kind. Null when the name is empty or longer than the search takes: there is then nothing to open.
+ */
+export function spanTracesHref(project: string, q: TracesQuery, s: Pick<SpanStatRow, "name" | "kind">): string | null {
+  const name = s.name.trim();
+  if (!name || name.length > 256) return null;
+  return tracesHref(project, { ...q, tab: "traces", dep: "", span: name, spanKind: s.kind.length <= 32 ? s.kind : "", sort: "slowest" });
+}
+
+/** The span kinds the Spans sidebar offers: those of the listed rows and the one in use, in name order. */
+export function spanKinds(rows: readonly Pick<SpanStatRow, "kind">[] | null | undefined, selected: string): string[] {
+  const kinds = new Set((rows ?? []).map((r) => r.kind).filter(Boolean));
+  if (selected) kinds.add(selected);
+  return [...kinds].sort((a, b) => a.localeCompare(b));
+}
+
+/** The note of the Spans tab. */
+export const SPAN_STATS_NOTE = "These are estimates from stored spans. Exact request numbers are on the Requests and Dependencies views.";
 
 /** The note of a span search. */
 export const SPAN_SEARCH_NOTE =

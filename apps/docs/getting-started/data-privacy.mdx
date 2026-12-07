@@ -392,8 +392,12 @@ Each app has a capture policy you set in APILens, under **Settings → Capture**
 | `sample_rate` | Samples out more requests; their base records are still sent. |
 | `capture_headers`, `capture_request_body`, `capture_response_body` | `false` drops that part of the detail. |
 | `max_payload_bytes` | Cuts bodies shorter. The edge also enforces it ([below](#server-side-caps)). |
+| `keep_slow_traces: false` | The SDKs stop keeping the trace of a slow request that sampling dropped. Default `true`. |
+| `slow_trace_ms` | Raises the duration from which a request is slow, from `1000` to `600000` ms. Not set by default: the SDK's 1 s floor applies. It can raise that floor, never lower it. |
 
 The remote policy **only narrows** what is captured: a local setting that captures less always wins, and the policy never turns on what your code turned off. A failed heartbeat keeps the previous policy. An app without a saved policy captures everything its SDK config allows.
+
+A `PUT` that leaves out `keep_slow_traces` and `slow_trace_ms` keeps the stored values, so a script written before these fields existed does not turn slow keeping off. To clear the threshold, send `keep_slow_traces` with `slow_trace_ms: null`.
 
 ## Server-side privacy policy
 

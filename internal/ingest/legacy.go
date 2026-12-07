@@ -99,6 +99,9 @@ type spanRecord struct {
 	ConsumerID    string `json:"consumer_id"`
 	ConsumerGroup string `json:"consumer_group"`
 	Attribution   string `json:"attribution"`
+	// The probability that the request's detail was stored (ADR 0018), in
+	// (0, 1]; older SDKs omit it, which means 1.
+	SampleRate *float64 `json:"sample_rate"`
 }
 
 type deployRecord struct {
@@ -467,6 +470,8 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			DepSystem:     ds,
 			DepTarget:     dt,
 			DepOperation:  dop,
+
+			SamplingWeight: sampleRateWeight(rec.SampleRate),
 		})
 		last := rows[len(rows)-1]
 		gspans = append(gspans, genaiSpan{traceID: traceID, spanID: spanID, parentID: last.ParentSpanID, name: rec.Name,

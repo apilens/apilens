@@ -202,3 +202,71 @@ describe("histogramBars", () => {
     expect(histogramBars(h([0, 4, 0, 2, 0]), { min: 5, max: 0 }, ms).some((b) => b.on)).toBe(false);
   });
 });
+
+import { DEFAULT_SPAN_SORT, SPAN_STATS_LIMIT, hasSpanFilter, spanKinds, spanQueryFields, spanStatsParams, spanTracesHref } from "./traces";
+
+describe("the Spans tab", () => {
+  it("reads its tab, name search, kind and order from the URL", () => {
+    const q = parseTracesQuery({ tab: "spans", q: " select ", span_kind: "db", sort: "p95_ms" });
+    expect(q).toMatchObject({ tab: "spans", spanQuery: "select", spanKind: "db", spanSort: "p95_ms", sort: "latest" });
+    expect(parseTracesQuery({ tab: "spans" })).toMatchObject({ spanQuery: "", spanSort: DEFAULT_SPAN_SORT });
+    expect(parseTracesQuery({ tab: "spans", sort: "slowest", q: "x".repeat(257) })).toMatchObject({ spanSort: DEFAULT_SPAN_SORT, spanQuery: "" });
+  });
+
+  it("round-trips its state and leaves the default order out", () => {
+    const q = parseTracesQuery({ range: "6h", env: "production", tab: "spans", q: "SELECT orders", span_kind: "db", sort: "estimated_count", method: "get", path: "/orders/{id}" });
+    const url = new URL(tracesHref("shop", q), "http://x");
+    expect(parseTracesQuery(Object.fromEntries(url.searchParams))).toEqual(q);
+    expect(tracesHref("shop", { range: "24h", tab: "spans", spanSort: DEFAULT_SPAN_SORT })).toBe("/project/shop/traces?range=24h&tab=spans");
+  });
+
+  it("carries its own filters only", () => {
+    const href = tracesHref("shop", { range: "24h", tab: "spans", spanQuery: "GET", status: "error", span: "x", kind: "http", sort: "slowest" });
+    expect(href).toContain("q=GET");
+    expect(href).not.toContain("status=");
+    expect(href).not.toContain("span=");
+    expect(href).not.toContain("kind=http");
+    expect(href).not.toContain("sort=");
+    // The Traces tab does not carry the name filter or the order of the Spans tab.
+    expect(tracesHref("shop", { range: "24h", tab: "traces", spanQuery: "GET", spanSort: "p95_ms" })).toBe("/project/shop/traces?range=24h");
+  });
+
+  it("asks the API for the page's scope, its filters and its order", () => {
+    const app = "0190a1b2-0000-7000-8000-000000000001";
+    const q = parseTracesQuery({ range: "1h", env: "production", app, tab: "spans", q: "orders", span_kind: "db", sort: "p95_ms", method: "get", path: "/orders" });
+    expect(spanStatsParams(q)).toEqual({ range: "1h", env: "production", app, method: "GET", path: "/orders", kind: "db", q: "orders", sort: "p95_ms", limit: SPAN_STATS_LIMIT });
+    expect(spanStatsParams(parseTracesQuery({ range: "1h", tab: "spans" }))).toEqual({ range: "1h", sort: "estimated_total_ms", limit: SPAN_STATS_LIMIT });
+  });
+
+  it("knows when it is narrowed", () => {
+    expect(hasSpanFilter(parseTracesQuery({ tab: "spans", sort: "p95_ms" }))).toBe(false);
+    expect(hasSpanFilter(parseTracesQuery({ tab: "spans", q: "x" }))).toBe(true);
+    expect(hasSpanFilter(parseTracesQuery({ tab: "spans", span_kind: "db" }))).toBe(true);
+    expect(hasSpanFilter(parseTracesQuery({ tab: "spans", path: "/orders" }))).toBe(true);
+  });
+
+  it("keeps the URL state in the name search form, but the name", () => {
+    const q = parseTracesQuery({ range: "6h", tab: "spans", q: "orders", span_kind: "db", sort: "p95_ms" });
+    expect(Object.fromEntries(spanQueryFields("shop", q))).toEqual({ range: "6h", env: "all", tab: "spans", span_kind: "db", sort: "p95_ms" });
+  });
+
+  it("opens the span search for a row's name and kind", () => {
+    const q = parseTracesQuery({ range: "6h", tab: "spans", q: "ord", sort: "p95_ms" });
+    const href = spanTracesHref("shop", q, { name: "SELECT orders", kind: "db" });
+    const back = parseTracesQuery(Object.fromEntries(new URL(href ?? "", "http://x").searchParams));
+    expect(back).toMatchObject({ tab: "traces", range: "6h", span: "SELECT orders", spanKind: "db", sort: "slowest", spanQuery: "" });
+  });
+
+  it("opens nothing for a name the search cannot take", () => {
+    const q = parseTracesQuery({ tab: "spans" });
+    expect(spanTracesHref("shop", q, { name: "", kind: "db" })).toBeNull();
+    expect(spanTracesHref("shop", q, { name: "x".repeat(257), kind: "db" })).toBeNull();
+    expect(spanTracesHref("shop", q, { name: "GET /", kind: "k".repeat(33) })).not.toContain("span_kind");
+  });
+
+  it("offers the kinds of the listed spans and the one in use", () => {
+    expect(spanKinds([{ kind: "server" }, { kind: "db" }, { kind: "db" }, { kind: "" }], "")).toEqual(["db", "server"]);
+    expect(spanKinds([{ kind: "db" }], "http")).toEqual(["db", "http"]);
+    expect(spanKinds(null, "")).toEqual([]);
+  });
+});

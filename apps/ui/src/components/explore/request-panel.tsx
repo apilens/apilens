@@ -873,6 +873,13 @@ function ErrorBody({ text, start, more }: { text: string; start: string; more: b
 
 // ---------------------------------------------------------------- timeline
 
+/** A performance finding as a span's row shows it: the detector's label, a sentence, and its Issue's page (empty until the Issue exists). */
+export interface SpanFinding {
+  label: string;
+  text: string;
+  href: string;
+}
+
 /**
  * The Timeline tab: the trace as a tree, spans under their parent and logs under their span,
  * siblings by time. A row is its marker (a span's bar, a log's dot), its name, its place on the
@@ -899,6 +906,8 @@ export function Timeline({
   inlineExceptions = false,
   agentTree = false,
   serviceFills,
+  findings,
+  focusSpanId = "",
 }: {
   spans: TraceSpan[];
   logs: TraceLog[];
@@ -929,11 +938,19 @@ export function Timeline({
    * keeps the error colour). Left out by the request drawer, which draws rows as before.
    */
   serviceFills?: ReadonlyMap<string, string>;
+  /**
+   * The trace page's performance findings (ADR 0018) by the span they sit on: the span's row
+   * carries a badge per finding, and its detail says what was found and links to the Issue.
+   */
+  findings?: ReadonlyMap<string, SpanFinding[]>;
+  /** A span to open when the Timeline mounts (the trace page's `?span=`); rows up to it are shown. */
+  focusSpanId?: string;
 }) {
   const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
   const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls, { agentTree }), [spans, logs, at, llmCalls, agentTree]);
-  const [all, setAll] = useState(false);
-  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
+  const focus = focusSpanId ? steps.findIndex((s) => s.kind === "span" && s.span.span_id === focusSpanId) : -1;
+  const [all, setAll] = useState(focus >= TIMELINE_FIRST);
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(focus >= 0 ? [focus] : []));
   const id = useId();
   if (!steps.length) {
     return <p className="rd-empty">{empty ? empty : traced ? "No spans or logs were reported for this request’s trace." : "This request has no trace id, so there are no spans or logs to show."}</p>;
@@ -988,6 +1005,7 @@ export function Timeline({
           const name = stepName(s);
           const title = llm ? `${name} · ${llm.provider}${s.kind === "span" ? ` · ${s.span.name}` : ""}` : name;
           const fill = serviceFills && s.kind === "span" ? (serviceFills.get(s.span.service_name) ?? "") : "";
+          const found = (s.kind === "span" && findings?.get(s.span.span_id)) || [];
           return (
             <li key={`${s.kind}${s.at}#${i}`} className={`exd-step exd-step--${s.kind} exd-step--${tone}${llm ? " exd-step--ai" : ""}${isOpen ? " is-open" : ""}`}>
               <button type="button" className="exd-step__row" aria-expanded={isOpen} aria-controls={`${id}-${i}`} onClick={() => toggle(i)}>
@@ -1007,6 +1025,11 @@ export function Timeline({
                       {s.calls} AI {s.calls === 1 ? "call" : "calls"}
                     </span>
                   ) : null}
+                  {found.map((f) => (
+                    <span key={f.label} className="exd-perf-chip" title={f.text}>
+                      {f.label}
+                    </span>
+                  ))}
                   {llm ? (
                     <span className="exd-ai-chip" title={chipLabel(llm)}>
                       <span aria-hidden="true">{chipText(llm)}</span>
@@ -1025,6 +1048,16 @@ export function Timeline({
               </button>
               {isOpen ? (
                 <div className="exd-step__detail" id={`${id}-${i}`} style={{ marginLeft: `${s.depth * 14 + 16}px` }}>
+                  {found.map((f) => (
+                    <p key={f.label} className="exd-tl__note exd-perf-note">
+                      <strong>{f.label}.</strong> {f.text}{" "}
+                      {f.href ? (
+                        <a className="exd-tl__open" href={f.href}>
+                          Open issue
+                        </a>
+                      ) : null}
+                    </p>
+                  ))}
                   {llm ? <LlmCallDetail call={llm} /> : null}
                   {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : s.kind === "log" ? <LogDetail log={s.log} inlineException={inlineExceptions} /> : null}
                   {s.kind === "agent" ? (

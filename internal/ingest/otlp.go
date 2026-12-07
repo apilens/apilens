@@ -460,6 +460,8 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		DepSystem:     ds,
 		DepTarget:     dt,
 		DepOperation:  dop,
+
+		SamplingWeight: traceStateWeight(sp.GetTraceState()),
 	}, true, eventsCut || linksCut
 }
 

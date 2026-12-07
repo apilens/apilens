@@ -1040,3 +1040,7 @@ span.rd-j-tog { cursor: default; }
 .svc-link:hover { text-decoration: underline; }
 .svc-link:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 4px; }
 .svc-card__open { margin-left: auto; }
+/* A performance finding on its offender span (ADR 0018): a badge on the row, a sentence in its detail. */
+.exd-perf-chip { flex: none; padding: 0 6px; border: 1px solid var(--warn); border-radius: 4px; font: 500 11px/16px var(--font-sans); color: var(--warn); white-space: nowrap; }
+.exd-perf-note { margin-bottom: 6px; padding: 0; }
+.exd-perf-note strong { font-weight: 500; color: var(--ink); }

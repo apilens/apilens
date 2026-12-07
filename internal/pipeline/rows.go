@@ -139,6 +139,24 @@ type SpanRow struct {
 	DepSystem    string
 	DepTarget    string
 	DepOperation string
+	// SamplingWeight is how many calls the stored span stands for (ADR 0018):
+	// 1 / the probability that its request's detail was kept, from 1 to
+	// MaxSamplingWeight. Zero means not set and is stored as 1.
+	SamplingWeight float64
+}
+
+// MaxSamplingWeight caps a span's sampling weight: one stored span never
+// stands for more than this many calls, whatever rate it reports.
+const MaxSamplingWeight = 10000
+
+// StoredSamplingWeight is the weight stored for w: w from 1 to
+// MaxSamplingWeight, and 1 for anything that is not a weight (zero, below 1,
+// NaN).
+func StoredSamplingWeight(w float64) float64 {
+	if !(w >= 1) { // also NaN
+		return 1
+	}
+	return min(w, MaxSamplingWeight)
 }
 
 // SpanEventRow is one timestamped event inside a span (the Nested column

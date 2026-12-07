@@ -52,9 +52,10 @@ var Signals = []Signal{
 	{Key: "logs", Table: "api_logs", TimeExpr: "toDateTime(timestamp)", Configurable: true,
 		Label: "Logs", Covers: "Application log records sent by the SDK, shown with a request's trace."},
 	{Key: "spans", Table: "api_spans", TimeExpr: "toDateTime(timestamp)", Configurable: true,
-		// The trace index and the attribution found later for a span live as
-		// long as the span they describe.
-		Also: []string{"api_traces", "api_span_attribution"}, AlsoTimeExpr: map[string]string{"api_traces": "bucket"},
+		// The trace index, the attribution found later for a span and the
+		// performance findings that point at spans live as long as the span
+		// they describe.
+		Also: []string{"api_traces", "api_span_attribution", "api_perf_issue_events"}, AlsoTimeExpr: map[string]string{"api_traces": "bucket"},
 		Label: "Spans", Covers: "Trace spans: the waterfall in request detail, the list of traces and the stored calls of a dependency."},
 	{Key: "rollups_1m", Table: "api_requests_1m", TimeExpr: "bucket", Configurable: true, Also: []string{"api_deps_1m"},
 		Label: "Per-minute metrics", Covers: "Per-minute traffic, error, latency and dependency-time aggregates behind short-range charts."},

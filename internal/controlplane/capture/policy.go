@@ -35,7 +35,21 @@ type Policy struct {
 	MaxPayloadBytes *int
 	// Resources narrows the SDKs' runtime resources sampling (M7).
 	Resources ResourcesPolicy
+	// KeepSlowTraces false tells the SDKs to stop keeping the detail of slow
+	// requests that lost the sampling draw (ADR 0018). It only narrows: true
+	// never turns on what an SDK's local config turned off.
+	KeepSlowTraces bool
+	// SlowTraceMs raises the duration from which the SDKs call a request
+	// slow, in milliseconds; nil leaves the SDK's own threshold (1 s by
+	// default). It only narrows: an SDK uses the larger of this and its own.
+	SlowTraceMs *int
 }
+
+// Bounds of SlowTraceMs (milliseconds): the SDKs' 1 s floor to 10 minutes.
+const (
+	SlowTraceMinMs = 1000
+	SlowTraceMaxMs = 600000
+)
 
 // Runtime resources sampling bounds (seconds): SDKs sample every 15 s by
 // default; a policy may ask for up to 10 minutes between samples.
@@ -94,7 +108,8 @@ type ResourcesPolicy struct {
 // Default is the policy of an app with no stored row: capture everything.
 func Default() Policy {
 	return Policy{Enabled: true, SampleRate: 1, CaptureHeaders: true, CaptureRequestBody: true, CaptureResponseBody: true,
-		Resources: ResourcesPolicy{Enabled: true, MinIntervalS: ResourcesMinIntervalS}}
+		Resources:      ResourcesPolicy{Enabled: true, MinIntervalS: ResourcesMinIntervalS},
+		KeepSlowTraces: true}
 }
 
 // ErrInvalid is wrapped by every *InvalidError.
@@ -128,6 +143,9 @@ func (p Policy) Validate(limit int) error {
 	// 0 is unset: the default interval.
 	if i := p.Resources.MinIntervalS; i != 0 && (i < ResourcesMinIntervalS || i > ResourcesMaxIntervalS) {
 		return &InvalidError{Field: "resources.min_interval_s", Reason: fmt.Sprintf("must be between %d and %d", ResourcesMinIntervalS, ResourcesMaxIntervalS)}
+	}
+	if ms := p.SlowTraceMs; ms != nil && (*ms < SlowTraceMinMs || *ms > SlowTraceMaxMs) {
+		return &InvalidError{Field: "slow_trace_ms", Reason: fmt.Sprintf("must be between %d and %d", SlowTraceMinMs, SlowTraceMaxMs)}
 	}
 	return nil
 }

@@ -46,7 +46,7 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					r.Name, r.Kind, r.ServiceName, r.DurationMs, r.Status, r.StatusCode, nonNilMap(r.Attributes),
 					r.Release, r.Commit, r.StatusMessage, eventTimes, eventNames, eventAttrs, nonNilLinks(r.Links),
 					r.RootMethod, r.RootPath, r.ConsumerID, r.ConsumerGroup, r.Attribution,
-					r.DepKind, r.DepSystem, r.DepTarget, r.DepOperation)
+					r.DepKind, r.DepSystem, r.DepTarget, r.DepOperation, StoredSamplingWeight(r.SamplingWeight))
 			})
 		},
 		Deploys: func(ctx context.Context, rows []DeployRow) error {
@@ -150,7 +150,7 @@ const (
 		parent_span_id, name, kind, service_name, duration_ms, status, status_code, attributes, release, commit,
 		status_message, events.time, events.name, events.attributes, links,
 		root_method, root_path, consumer_id, consumer_group, attribution,
-		dep_kind, dep_system, dep_target, dep_operation)`
+		dep_kind, dep_system, dep_target, dep_operation, sampling_weight)`
 	insertDeploys   = `INSERT INTO api_deploys (project_id, app_id, environment, release, commit, url, deployed_at)`
 	insertResources = `INSERT INTO app_instance_resources (project_id, app_id, environment, instance_id, ts, window_s,
 		samples, container_id, hostname, pod_name, namespace, node_name, platform, limit_source, sdk_name, runtime,

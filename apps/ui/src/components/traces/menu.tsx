@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { DEPENDENCY_KINDS, KIND_LABEL, MIN_DURATIONS, TRACE_KINDS, TRACE_KIND_LABEL, type TracesQuery, hasListFilter, tracesHref } from "@/lib/traces";
+import { DEFAULT_SPAN_SORT, DEPENDENCY_KINDS, KIND_LABEL, MIN_DURATIONS, SPAN_SORTS, TRACE_KINDS, TRACE_KIND_LABEL, type TracesQuery, hasListFilter, tracesHref } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { Icon } from "../icons";
 import { SidePanel } from "../shell/side-panel";
@@ -14,16 +14,18 @@ import "../traffic/traffic.css";
  * trace must contain (a call to a kind of dependency, an AI call), then what started the trace
  * (a request, a job, neither), the traces' Outcome,
  * Duration and Order (under a span search: the kind of call the span makes, and its order); on
- * Dependencies the Kind. One value per section; picking
+ * Dependencies the Kind; on Spans the span Kind (`spanKinds`: those of the listed spans) and the
+ * Order. One value per section; picking
  * one narrows the page to it, again lets it go.
  */
-export function TracesMenu({ project, query: q, environments }: { project: string; query: TracesQuery; environments: readonly string[] }) {
+export function TracesMenu({ project, query: q, environments, spanKinds = [] }: { project: string; query: TracesQuery; environments: readonly string[]; spanKinds?: readonly string[] }) {
   const href = (patch: Partial<TracesQuery>) => tracesHref(project, { ...q, dep: "", ...patch });
   const list = q.tab === "traces";
+  const spans = q.tab === "spans";
   // A span search finds traces by a span, so the filters on a trace as a whole do not apply to it.
   const search = list && Boolean(q.span);
-  const any = Boolean(q.env || q.method || q.path || (list ? hasListFilter(q) || q.span || q.sort !== "latest" : q.kind));
-  const cleared = { env: "", method: "", path: "", consumer: "", status: "", min: 0, max: 0, sort: "latest", kind: "", spanKind: "", depKind: "", depSystem: "", depTarget: "", ai: false, traceKind: "", span: "" } as const;
+  const any = Boolean(q.env || q.method || q.path || (list ? hasListFilter(q) || q.span || q.sort !== "latest" : spans ? q.spanKind || q.spanQuery || q.spanSort !== DEFAULT_SPAN_SORT : q.kind));
+  const cleared = { env: "", method: "", path: "", consumer: "", status: "", min: 0, max: 0, sort: "latest", kind: "", spanKind: "", depKind: "", depSystem: "", depTarget: "", ai: false, traceKind: "", span: "", spanQuery: "", spanSort: DEFAULT_SPAN_SORT } as const;
   const envs = q.env && !environments.includes(q.env) ? [...environments, q.env] : environments;
   return (
     <SidePanel
@@ -95,6 +97,25 @@ export function TracesMenu({ project, query: q, environments }: { project: strin
               <Section title="Order">
                 <ul className="exf-list tr-flist">
                   <Item on={q.sort === "slowest"} href={href({ sort: q.sort === "slowest" ? "latest" : "slowest" })} only={href({ sort: "slowest" })} label="Slowest first" />
+                </ul>
+              </Section>
+            </>
+          ) : spans ? (
+            <>
+              {spanKinds.length > 0 ? (
+                <Section title="Kind">
+                  <ul className="exf-list tr-flist">
+                    {spanKinds.map((k) => (
+                      <Item key={k} on={q.spanKind === k} href={href({ spanKind: q.spanKind === k ? "" : k })} only={href({ spanKind: k })} label={k} />
+                    ))}
+                  </ul>
+                </Section>
+              ) : null}
+              <Section title="Order">
+                <ul className="exf-list tr-flist">
+                  {SPAN_SORTS.map((s) => (
+                    <Item key={s.sort} on={q.spanSort === s.sort} href={href({ spanSort: q.spanSort === s.sort ? DEFAULT_SPAN_SORT : s.sort })} only={href({ spanSort: s.sort })} label={s.label} />
+                  ))}
                 </ul>
               </Section>
             </>

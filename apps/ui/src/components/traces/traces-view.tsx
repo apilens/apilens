@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
 import { failureShare, hasBreakdown, shownParts, timeShares } from "@/lib/dependencies";
-import type { Dependencies, DependencyApps, DependencyConsumers, DependencyEndpoints, DependencyRow, DependencySpans, DependencyTimeseries, SpanSearch, TraceHistogram, Traces } from "@/lib/identity";
+import { estimateText, joinLatency } from "@/lib/estimates";
+import type { Dependencies, DependencyApps, DependencyConsumers, DependencyEndpoints, DependencyLatency, DependencyRow, DependencySpans, DependencyTimeseries, SpanSearch, SpanStats, TraceHistogram, Traces } from "@/lib/identity";
 import { type SearchParams, parsePage } from "@/lib/pagination";
 import { projectHref } from "@/lib/routes";
 import {
@@ -11,17 +12,22 @@ import {
   N_PLUS_ONE,
   SAMPLED_NOTE,
   SPAN_SEARCH_NOTE,
+  SPAN_SORTS,
+  SPAN_STATS_NOTE,
   type TracesQuery,
   depKey,
   depName,
   filterChips,
   hasListFilter,
+  hasSpanFilter,
   histogramBars,
   isNPlusOne,
   parseDepKey,
   perRequestText,
   searchFields,
   shareText,
+  spanQueryFields,
+  spanTracesHref,
   traceBadge,
   traceBreakdown,
   traceHref,
@@ -33,6 +39,7 @@ import { CallTime } from "../ai/when";
 import { Pagination } from "../pagination/pagination";
 import { ErrorState } from "../states";
 import { DependencyCallsChart, TimeSplitChart } from "./dependency-charts";
+import { EstimateMark } from "./estimate-mark";
 import { OutboundStatus } from "./outbound-status";
 import { TracesTabs } from "./tabs";
 import "../explore/explore.css";
@@ -41,7 +48,7 @@ import "../ai/ai.css";
 import "./traces.css";
 
 /** What the open tab read: its own answer (null when the API could not answer). */
-export type TracesData = TraceListData | DependenciesData;
+export type TracesData = TraceListData | DependenciesData | SpansData;
 
 /**
  * The Traces tab's reads: a page of the list with the duration histogram of its filter, or, when
@@ -54,10 +61,18 @@ export interface TraceListData {
   search: SpanSearch | null | undefined;
 }
 
+/** The Spans tab's read: the span names of the stored spans, estimated (ADR 0018). */
+export interface SpansData {
+  tab: "spans";
+  stats: SpanStats | null;
+}
+
 /** The Dependencies tab's reads. `undefined` is a read the page did not make: the per-app one under an app filter, the detail ones without an open dependency. */
 export interface DependenciesData {
   tab: "dependencies";
   deps: Dependencies | null;
+  /** The per-call percentiles, estimated from stored spans; null when that read failed, and the table then shows dashes. */
+  latency: DependencyLatency | null;
   time: DependencyTimeseries | null;
   apps: DependencyApps | null | undefined;
   callers: DependencyEndpoints | null | undefined;
@@ -88,6 +103,8 @@ export function TracesView({ project, query: q, params, data }: { project: strin
           <SpanSearchForm project={project} query={q} />
           {q.span ? <SpanSearchResults project={project} query={q} found={data.search ?? null} /> : <TraceList project={project} query={q} params={params} list={data.list ?? null} histogram={data.histogram ?? null} />}
         </>
+      ) : data.tab === "spans" ? (
+        <SpansTab project={project} query={q} stats={data.stats} />
       ) : (
         <DependenciesTab project={project} query={q} data={data} />
       )}
@@ -324,7 +341,7 @@ function TraceList({ project, query: q, params, list, histogram }: { project: st
  * dependency: its chart, the endpoints and consumers that call it, and its stored calls.
  */
 function DependenciesTab({ project, query: q, data }: { project: string; query: TracesQuery; data: DependenciesData }) {
-  const { deps, time, apps, examples } = data;
+  const { deps, latency, time, apps, examples } = data;
   const scope = scopeText(q);
   if (deps === null) return <ErrorState text="Dependencies couldn’t be loaded just now." href={tracesHref(project, q)} />;
   const open = q.dep ? parseDepKey(q.dep) : null;
@@ -393,10 +410,19 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
                   <th scope="col" className="tr-num">
                     Of request time
                   </th>
+                  <th scope="col" className="tr-num" title={PER_CALL_TITLE}>
+                    p50
+                  </th>
+                  <th scope="col" className="tr-num" title={PER_CALL_TITLE}>
+                    p95
+                  </th>
+                  <th scope="col" className="tr-num" title={PER_CALL_TITLE}>
+                    p99
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {deps.dependencies.map((d) => {
+                {joinLatency(deps.dependencies, latency).map(({ dep: d, latency: l }) => {
                   const key = depKey(d);
                   const on = q.dep === key;
                   return (
@@ -421,6 +447,12 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
                       <td className="tr-num">{formatLatency(d.max_ms)}</td>
                       <td className="tr-num">{formatLatency(d.total_ms)}</td>
                       <td className="tr-num">{shareText(d.share_of_request_ms)}</td>
+                      <td className={l ? "tr-num" : "tr-num tr-muted"}>{l ? formatLatency(l.p50_ms) : "–"}</td>
+                      <td className={l ? "tr-num" : "tr-num tr-muted"}>
+                        {l ? formatLatency(l.p95_ms) : "–"}
+                        {l ? <EstimateMark estimate={l} /> : null}
+                      </td>
+                      <td className={l ? "tr-num" : "tr-num tr-muted"}>{l ? formatLatency(l.p99_ms) : "–"}</td>
                     </tr>
                   );
                 })}
@@ -488,6 +520,124 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
           )}
         </section>
       ) : null}
+    </>
+  );
+}
+
+/** What the per-call percentile columns are, for their headers. */
+const PER_CALL_TITLE = "Duration of one call, estimated from stored spans. A dash means no call of it is in a stored trace.";
+
+/**
+ * Where the stored spans' time goes, by span name (ADR 0018): one row per service, kind and name
+ * with how often it is estimated to have run and how long it took. Every number is an estimate
+ * from stored spans, each weighed by the calls it stands for; the count carries its reliability
+ * marker. A row opens the span search for its name.
+ */
+function SpansTab({ project, query: q, stats }: { project: string; query: TracesQuery; stats: SpanStats | null }) {
+  const scope = scopeText(q);
+  const order = SPAN_SORTS.find((s) => s.sort === q.spanSort)?.meta ?? SPAN_SORTS[0].meta;
+  const form = (
+    <form className="tc-search" action={projectHref(project, "traces")} method="get" role="search" aria-label="Filter spans by name">
+      {spanQueryFields(project, q).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
+      <label className="exf-search">
+        <input type="search" name="q" defaultValue={q.spanQuery} maxLength={256} autoComplete="off" placeholder="Filter by span name, e.g. SELECT orders" aria-label="Span name" />
+      </label>
+      <button type="submit" className="ah-btn ah-btn--secondary ah-btn--sm">
+        Filter spans
+      </button>
+    </form>
+  );
+  if (stats === null) {
+    return (
+      <>
+        {form}
+        <ErrorState text="Spans couldn’t be loaded just now." href={tracesHref(project, q)} />
+      </>
+    );
+  }
+  if (!stats.spans.length) {
+    return (
+      <>
+        {form}
+        <p className="tr-empty" role="status">
+          {hasSpanFilter(q) ? `No stored span matches these filters in ${scope}.` : `No spans were stored in ${scope}. Spans are kept for sampled, failed and slow requests; the SDK reports them once tracing is on.`}
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      {form}
+      <section className="tr-sec tr-sec--table" aria-label="Spans">
+        <div className="tr-sec__head">
+          <h2>Spans</h2>
+          <span className="tr-sec__meta">
+            {stats.more ? `The first ${formatCount(stats.spans.length)}` : formatCount(stats.spans.length)} span {stats.spans.length === 1 ? "name" : "names"} in {scope}, {order}
+          </span>
+        </div>
+        <p className="ai-note tc-note">{SPAN_STATS_NOTE}</p>
+        <div className="tr-tablewrap">
+          <div className="tr-scroll">
+            <table className="tr-table ai-table tc-table" aria-label="Spans">
+              <thead>
+                <tr>
+                  <th scope="col">Span</th>
+                  <th scope="col" className="tr-num">
+                    Count
+                  </th>
+                  <th scope="col" className="tr-num">
+                    Total time
+                  </th>
+                  <th scope="col" className="tr-num">
+                    Avg
+                  </th>
+                  <th scope="col" className="tr-num">
+                    p50
+                  </th>
+                  <th scope="col" className="tr-num">
+                    p95
+                  </th>
+                  <th scope="col" className="tr-num">
+                    Error rate
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.spans.map((s) => {
+                  const href = spanTracesHref(project, q, s);
+                  const name = <code>{s.name || "(no name)"}</code>;
+                  return (
+                    <tr key={`${s.service_name}|${s.kind}|${s.name}`} className="tr-row">
+                      <td>
+                        {href ? (
+                          <Link className="tr-ep__link" href={href} prefetch={false} title="Find the traces with this span">
+                            {name}
+                          </Link>
+                        ) : (
+                          name
+                        )}
+                        {s.service_name || s.kind ? <span className="tr-muted"> · {[s.service_name, s.kind].filter(Boolean).join(" · ")}</span> : null}
+                      </td>
+                      <td className="tr-num">
+                        {estimateText(s.estimated_count, s)}
+                        <EstimateMark estimate={s} />
+                      </td>
+                      <td className="tr-num">{formatLatency(s.estimated_total_ms)}</td>
+                      <td className="tr-num">{formatLatency(s.avg_ms)}</td>
+                      <td className="tr-num">{formatLatency(s.p50_ms)}</td>
+                      <td className="tr-num">{formatLatency(s.p95_ms)}</td>
+                      <td className="tr-num">{s.error_rate > 0 ? <span className="ai-failed">{shareText(s.error_rate)}</span> : "0%"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {stats.more ? <p className="tr-fnote ai-more">More span names match than are listed. Narrow the name, the kind or the time range to reach them.</p> : null}
+      </section>
     </>
   );
 }
