@@ -123,6 +123,7 @@ export function InviteToProject({
           }}
           role={orgRole}
           roles={PROJECT_INVITE_ORG_ROLES}
+          chipRoles={false}
           invalid={error !== null}
           describedBy={error ? ids.err : undefined}
           disabled={pending}
@@ -131,7 +132,7 @@ export function InviteToProject({
       </div>
       <div className="ob-f">
         <label className="ob-l" htmlFor={ids.org}>
-          Organization role
+          Organization role<small>for everyone invited</small>
         </label>
         <select id={ids.org} className="om-select om-select--wide" value={orgRole} disabled={pending} aria-describedby={ids.orgHelp} onChange={(e) => pickOrgRole(e.target.value as InviteRole)}>
           {PROJECT_INVITE_ORG_ROLES.map((r) => (

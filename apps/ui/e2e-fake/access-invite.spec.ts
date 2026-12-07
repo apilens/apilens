@@ -56,6 +56,9 @@ test("invites someone new: the pending row appears, revoking removes it", async 
 
   const d = await startInvite(page, "new.person@example.com");
   await expect(d.getByRole("list", { name: "Addresses to invite" })).toContainText("new.person@example.com");
+  // One control sets the organization role for everyone invited here. Each address used to carry a
+  // second one of its own, so a single invitee showed two controls for the same choice.
+  await expect(d.getByRole("combobox", { name: /^Role for / })).toHaveCount(0);
   await expect(d.getByRole("combobox", { name: "Organization role" })).toHaveValue("member");
   await d.getByRole("radio", { name: /Editor/ }).check();
   await d.getByRole("button", { name: "Send invitation" }).click();
