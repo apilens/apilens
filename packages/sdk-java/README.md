@@ -287,8 +287,8 @@ named `METHOD /route/template`), sent to `/traces`. An incoming W3C
   are kept or dropped with the request's server span, and nothing is traced
   when span capture is off.
 - **Database calls.** JDBC statements run during a captured request become
-  child spans (`kind=db`, attributes `db.system` from the JDBC URL,
-  `db.operation` and `db.statement`, `error` when the statement threw). The
+  child spans (`kind=db`, attributes `db.system` and `db.name` from the JDBC
+  URL, `db.operation` and `db.statement`, `error` when the statement threw). The
   statement is obfuscated before it leaves the process: string, number and hex
   literals become `?`, comments are removed and it is cut to 2 KiB; bound
   parameter values are never read. Spring Boot wraps every `DataSource` bean
@@ -299,6 +299,43 @@ named `METHOD /route/template`), sent to `/traces`. An incoming W3C
   reported in the heartbeat and shown in Ingest health.
 - **Propagating the trace by hand.** Send `TraceContext.currentTraceparent()`
   as the `traceparent` header on other outbound calls.
+
+### Dependency summary
+
+Every request record carries `deps`: what the request called, grouped by
+dependency. One group is a `kind` (`db` or `http`), a `system` (`postgresql`,
+`mysql`, ...; `http` for HTTP), a `target` (the database from the JDBC URL, or
+the host of the URL) and an `operation` (`SELECT`, `INSERT`, ...; the HTTP
+method), with `calls`, `total_ms`, `max_ms` and `errors`.
+
+- **Never sampled.** The summary is built for every request, also one
+  `sampleRate` dropped, so time per dependency is exact at any sample rate.
+- **Bounded.** A request sends at most 50 groups. Past that the 45 largest by
+  time are kept and the rest fold into one group per kind with system `other`,
+  so calls and time per kind stay exact.
+- **What is counted.** The same calls that become child spans: JDBC statements
+  through a wrapped `DataSource` and outbound HTTP calls through the
+  instrumented clients. A call past the span cap is still counted. Calls to
+  LLM providers are [AI calls](#ai-calls), not dependencies. With span capture
+  off nothing is counted.
+
+Off with `apilens.capture-dependencies=false`, `captureDependencies(false)` or
+env `APILENS_CAPTURE_DEPENDENCIES=false`; spans are not affected.
+
+Every span sent for a request also carries the request it belongs to:
+`attribution: "request"`, `root_method`, `root_path` (the route template) and
+the consumer's `consumer_id` and `consumer_group`.
+
+### Slow traces
+
+A request sampling dropped still sends its spans when it was slow: slower than
+1 s and slower than twice the endpoint's p95 over its last 100 requests (the
+p95 counts once the endpoint has 20). The request record does not change: it
+stays `sampled: false`, without headers or bodies. A request `sampleOnResponse`
+dropped stays dropped.
+
+Off with `apilens.keep-slow-traces=false`, `keepSlowTraces(false)` or env
+`APILENS_KEEP_SLOW_TRACES=false`.
 
 ### Automatic error capture
 
@@ -400,6 +437,8 @@ auto-configuration.
 | `captureResources` | `true` | Sample CPU, memory, the container's cgroup and JVM internals and send them with every heartbeat (`resources`, `identity`). Env `APILENS_CAPTURE_RESOURCES=false` also turns it off. See [Runtime resources](#runtime-resources). |
 | `resourcesInterval` | `Duration.ofSeconds(15)` | Time between resource samples. Minimum 15 s (shorter values are raised to 15 s); the remote policy can only lengthen it. |
 | `captureProcessList` | `true` | Send the top 20 processes of the SDK's own container by RSS (pid, ppid, name, CPU, RSS; never command lines or environments). Linux only. Env `APILENS_CAPTURE_PROCESS_LIST=false` also turns it off. |
+| `captureDependencies` | `true` | Count every JDBC statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record (`deps`). Never sampled, so time per dependency is exact at any `sampleRate`. Needs span capture. Env `APILENS_CAPTURE_DEPENDENCIES=false` also turns it off. See [Dependency summary](#dependency-summary). |
+| `keepSlowTraces` | `true` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sampleRate` dropped its detail. Its headers and bodies stay dropped. Env `APILENS_KEEP_SLOW_TRACES=false` also turns it off. See [Slow traces](#slow-traces). |
 | `captureLlmCalls` | `true` | Record calls to LLM providers (tokens, model, latency, endpoint and consumer; prompts only with `captureLlmContent`). Env `APILENS_CAPTURE_LLM_CALLS=false` also turns it off. See [AI calls](#ai-calls). |
 | `captureLlmContent` | `false` | Also send the prompt messages and the reply of chat-like LLM calls (redacted, base64 media replaced by markers, capped). Only for requests that are sampled in. Unset: env `APILENS_CAPTURE_LLM_CONTENT`. See [Prompt and reply content](#prompt-and-reply-content). |
 | `llmHosts` | empty | Extra hosts read as LLM calls, `"llm-gateway.internal:4000" -> "litellm"` (a gateway, a self-hosted model server). |
@@ -654,6 +693,8 @@ variable overrides `application.properties`.
 | `APILENS_CAPTURE_RESOURCES` | `captureResources` | bool; `false` wins over code | `true` |
 | `APILENS_RESOURCES_INTERVAL` | `resourcesInterval` | seconds (at least 15) | `15` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `captureProcessList` | bool; `false` wins over code | `true` |
+| `APILENS_CAPTURE_DEPENDENCIES` | `captureDependencies` | bool; `false` wins over code | `true` |
+| `APILENS_KEEP_SLOW_TRACES` | `keepSlowTraces` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_LLM_CALLS` | `captureLlmCalls` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_LLM_CONTENT` | `captureLlmContent` | bool; code wins | `false` |
 | `APILENS_PARAMETRIZE_PATHS` | `parametrizePaths` | bool; `false` wins over code | `true` |
@@ -701,6 +742,8 @@ description and default.
 | `apilens.capture-resources` | `true` | Sample [runtime resources](#runtime-resources) and send them with the heartbeat. |
 | `apilens.resources-interval` | `15s` | Time between resource samples (at least `15s`). |
 | `apilens.capture-process-list` | `true` | Send the container's top processes (Linux; never command lines). |
+| `apilens.capture-dependencies` | `true` | Count database and outbound HTTP calls per request and send them on the request record, sampled or not; see [Dependency summary](#dependency-summary). |
+| `apilens.keep-slow-traces` | `true` | Keep the spans of a slow request that sampling dropped; see [Slow traces](#slow-traces). |
 | `apilens.capture-llm-calls` | `true` | Record calls to LLM providers; see [AI calls](#ai-calls). |
 | `apilens.capture-llm-content` | `false` | Also send prompts and replies of chat-like LLM calls, for sampled-in requests; see [Prompt and reply content](#prompt-and-reply-content). |
 | `apilens.llm-hosts` | empty | Extra LLM hosts: `apilens.llm-hosts[llm-gateway.internal:4000]=litellm` (brackets keep the dots and the colon in the key). |

@@ -5,6 +5,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import java.util.regex.Matcher;
@@ -36,6 +37,8 @@ public final class TraceContext {
   private long cappedChildSpans;
   // LLM calls of this request, held until the request is captured (ai.apilens.llm).
   private volatile Object llmState;
+  // What the request called, per dependency; created on the first call.
+  private volatile DepSummary deps;
 
   private TraceContext(String traceId, String spanId, String parentSpanId) {
     this.traceId = traceId;
@@ -158,6 +161,33 @@ public final class TraceContext {
     if (keep && capDrops != null && capped > 0) {
       capDrops.accept(capped);
     }
+  }
+
+  /**
+   * Counts one database or outbound HTTP call against this request's dependency summary ({@link
+   * DepSummary}), whatever the sampling verdict. Does nothing outside a request.
+   */
+  public void recordDependency(
+      String kind, String system, String target, String operation, double durationMs, boolean error) {
+    if (traceId.isEmpty()) {
+      return;
+    }
+    DepSummary summary = deps;
+    if (summary == null) {
+      synchronized (childLock) {
+        summary = deps;
+        if (summary == null) {
+          summary = deps = new DepSummary();
+        }
+      }
+    }
+    summary.add(kind, system, target, operation, durationMs, error);
+  }
+
+  /** This request's dependency groups as sent in {@code deps}; empty when it made no calls. */
+  public List<Map<String, Object>> dependencies() {
+    DepSummary summary = deps;
+    return summary == null ? List.of() : summary.toWire();
   }
 
   /** Internal to {@code ai.apilens.llm}: this request's LLM call state, or {@code null}. */

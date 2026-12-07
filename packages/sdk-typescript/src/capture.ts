@@ -22,6 +22,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { ApiLensClient } from "./client.js";
 import { resolveConfig } from "./env.js";
 import { instrumentDatabases } from "./db.js";
+import { slowTracker } from "./deps.js";
 import { applyStackTraceLimit } from "./exception.js";
 import { RequestExcluder } from "./exclusions.js";
 import { effectiveConfig } from "./metadata.js";
@@ -32,6 +33,7 @@ import {
   envSpansEnabled,
   errorLogContent,
   instrumentOutboundHttp,
+  type SpanStamp,
 } from "./spans.js";
 import { beginRequestTrace, runWithTrace, type TraceContext } from "./trace.js";
 import { instrumentLlmCalls } from "./llm/index.js";
@@ -241,6 +243,8 @@ export class RequestCapture {
   private readonly ipAddress: string;
   private readonly userAgent: string;
   private sampled: boolean;
+  /** The decision made when the request arrived, before `sampleOnResponse`. */
+  private readonly sampledAtStart: boolean;
   private readonly responseChunks: Buffer[] = [];
   private responseSize = 0;
   private bufferedSize = 0;
@@ -254,7 +258,7 @@ export class RequestCapture {
     // Continues an incoming `traceparent`, else starts a trace. Child spans
     // wait in `requestSpans` until the request is known to be sampled in.
     if (core.spanRecorder) {
-      this.requestSpans = new RequestSpans(core.spanRecorder);
+      this.requestSpans = new RequestSpans(core.spanRecorder, undefined, core.captureDependencies);
       this.trace = beginRequestTrace(headers.traceparent, this.requestSpans);
       this.requestSpans.bind(this.trace);
     }
@@ -281,6 +285,7 @@ export class RequestCapture {
       headers,
       clientIp: this.ipAddress,
     }));
+    this.sampledAtStart = this.sampled;
     if (this.llm?.request) {
       // What its LLM calls' content follows if the request is never recorded.
       this.llm.request.sampled = this.sampled;
@@ -509,6 +514,8 @@ export class RequestCapture {
         trace_id: trace?.traceId,
         span_id: trace?.spanId,
         sampled,
+        // Counted for every request: the summary does not follow sampling.
+        deps: this.requestSpans?.dependencies(),
       }, { keep: failed });
 
       if (this.llm?.request) {
@@ -518,11 +525,21 @@ export class RequestCapture {
         llmStamp = undefined;
       }
 
-      // Spans are detail: only for a sampled-in (or failed) request.
+      // Spans are detail: only for a sampled-in (or failed) request, or one
+      // sampling dropped when it arrived that turned out slow. A request
+      // `sampleOnResponse` dropped stays dropped.
+      const slow = slowTracker.observe(method, path, responseTimeMs);
       const spanRecorder = core.spanRecorder;
       if (spanRecorder && this.requestSpans && trace) {
-        this.requestSpans.finish(kept);
-        if (kept) {
+        const keepSpans = kept || (slow && core.keepSlowTraces && !this.sampledAtStart);
+        const stamp: SpanStamp = {
+          rootMethod: method,
+          rootPath: path,
+          consumerId: consumer?.consumer_id || "",
+          consumerGroup: consumer?.consumer_group || "",
+        };
+        this.requestSpans.finish(keepSpans, stamp);
+        if (keepSpans) {
           spanRecorder.span(trace, {
             spanId: trace.spanId,
             parentSpanId: trace.parentSpanId,
@@ -537,7 +554,7 @@ export class RequestCapture {
               "http.route": path,
               "http.status_code": String(statusCode),
             },
-          });
+          }, stamp);
         }
       }
       // The error log does not depend on span capture: ERROR for a 5xx, WARN
@@ -586,6 +603,10 @@ export class CaptureCore {
   readonly sampler: Sampler;
   readonly parametrizePaths: boolean;
   readonly captureSpans: boolean;
+  /** Whether requests count their dependency summary (`captureDependencies`). */
+  readonly captureDependencies: boolean;
+  /** Whether a slow request sampled out keeps its spans (`keepSlowTraces`). */
+  readonly keepSlowTraces: boolean;
   /** Whether requests hold their LLM calls for attribution (`captureLlmCalls`). */
   readonly captureLlmCalls: boolean;
   /** Where this middleware's requests send their LLM calls. */
@@ -651,6 +672,9 @@ export class CaptureCore {
       );
     }
     this.captureSpans = this.enabled && config.captureSpans !== false && envSpansEnabled();
+    // Both ride on span capture: without it there is nothing to count or keep.
+    this.captureDependencies = this.captureSpans && config.captureDependencies !== false;
+    this.keepSlowTraces = this.captureSpans && config.keepSlowTraces !== false;
     if (this.captureSpans) {
       this.spanRecorder = this.logRecorder;
       instrumentOutboundHttp();

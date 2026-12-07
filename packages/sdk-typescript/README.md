@@ -460,6 +460,36 @@ try {
 It sends the same full exception as above and is a no-op before the client
 is created or while capture is off.
 
+### Dependency summary
+
+Every request record carries `deps`: the database statements and outbound
+HTTP calls the request made, grouped by dependency (kind, system, database or
+host, operation) with `calls`, `total_ms`, `max_ms` and `errors`. It is
+counted before sampling and sent for every request, so "this endpoint spends
+70% of its time in Postgres" is exact at any `sampleRate`; the spans are the
+examples behind those numbers. A request sends at most 50 groups: past that
+the 45 with the most time are kept and the rest are folded into one `other`
+group per kind, so calls and time per kind stay exact. LLM calls are not
+dependencies (see [AI calls](#ai-calls)). The database name is read from the
+`pg` client or `mysql2` connection; Prisma groups have no target.
+
+The counting uses the span hooks: `captureSpans: false` turns it off too, and
+`captureDbSpans: false` its database part. `captureDependencies: false` (env
+`APILENS_CAPTURE_DEPENDENCIES=false`) turns off the summary alone.
+
+Every span sent from inside a request also carries `attribution: "request"`
+with the request's `root_method`, `root_path` (the route template),
+`consumer_id` and `consumer_group`.
+
+### Slow requests keep their spans
+
+A request slower than 1 s and slower than twice its endpoint's recent p95
+(its last 100 requests, once there are 20) keeps its spans even when
+`sampleRate` or `sampleOnRequest` dropped its detail. Its record still says
+`sampled: false` and its headers and bodies stay dropped. A request
+`sampleOnResponse` or the remote policy dropped stays dropped. Turn it off
+with `keepSlowTraces: false` (env `APILENS_KEEP_SLOW_TRACES=false`).
+
 ### Propagating the trace
 
 `currentTraceId()`, `currentSpanId()` and `currentTraceparent()` (from
@@ -488,8 +518,8 @@ export APILENS_CAPTURE_SPANS=false
 ```
 
 Spans are request detail: a [sampled-out](#sampling) request keeps its trace
-ids and still propagates `traceparent`, but sends no spans. A failed request is
-never sampled out.
+ids and still propagates `traceparent`, but sends no spans, unless it was
+[slow](#slow-requests-keep-their-spans). A failed request is never sampled out.
 
 ---
 
@@ -626,6 +656,8 @@ adapter (which builds the client for you).
 | `heartbeatIntervalMs` | `60000` | Milliseconds between heartbeats. Minimum 10 000 (ingest answers 429 to faster ones); a lower value throws. |
 | `appId` | `APILENS_APP_ID` → `OTEL_SERVICE_NAME` → `""` | App the client sends records and heartbeats for (free-form name). Empty: everything (records, heartbeats, metadata) goes to the project's default app with `app_id: ""`. The adapters pass theirs through. |
 | `captureLlmCalls` | `true` | Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) with their tokens, model, latency and the endpoint and consumer that made them. Read on `fetch` and `http`/`https`; never sampled; prompts and completions are read only with `captureLlmContent`. Env `APILENS_CAPTURE_LLM_CALLS`. See [AI calls](#ai-calls). |
+| `captureDependencies` | `true` | Count every database statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record. Never sampled, so time per dependency is exact at any `sampleRate`. Needs `captureSpans`. Set on the middleware. |
+| `keepSlowTraces` | `true` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sampleRate` dropped its detail. Its headers and bodies stay dropped. Set on the middleware. |
 | `captureLlmContent` | `false` | Also send each LLM call's prompt messages and reply (chat-like calls only). Follows the request's sample decision; base64 media become size+hash markers, emails and API keys become `[redacted]`, tool arguments and results go through `redactBodyFields`, and text is capped at 64 KB per string and 256 KB per call. Per client. Env `APILENS_CAPTURE_LLM_CONTENT`. See [Prompt and reply content](#prompt-and-reply-content). |
 | `llmHosts` | `undefined` | Extra hosts to read as LLM calls, e.g. `{ "llm-gateway.internal:4000": "litellm" }` for a gateway or a self-hosted model server. |
 | `injectStreamUsage` | `false` | Ask OpenAI-compatible streamed chat calls sent with `fetch` for their usage chunk (`stream_options.include_usage`) so their tokens are exact, not estimated. Off by default: the extra final chunk has no `choices`. Env `APILENS_INJECT_STREAM_USAGE`. |
@@ -877,6 +909,8 @@ the parsed values and `resolveConfig(config)` the effective config.
 | `APILENS_RESOURCES_INTERVAL` | `resourcesIntervalMs` | number, **seconds** | `15` (15 000 ms, the minimum) |
 | `APILENS_CAPTURE_PROCESS_LIST` | `captureProcessList` | bool | `true` |
 | `APILENS_CAPTURE_LLM_CALLS` | `captureLlmCalls` | bool | `true` |
+| `APILENS_CAPTURE_DEPENDENCIES` | `captureDependencies` | bool | `true` |
+| `APILENS_KEEP_SLOW_TRACES` | `keepSlowTraces` | bool | `true` |
 | `APILENS_CAPTURE_LLM_CONTENT` | `captureLlmContent` | bool | `false` |
 | `APILENS_INJECT_STREAM_USAGE` | `injectStreamUsage` | bool | `false` |
 

@@ -25,9 +25,9 @@ const HEX16 = /^[0-9a-f]{16}$/;
 
 // The fields ingest's `spanRecord` / `logRecord` read (internal/ingest/legacy.go).
 const SPAN_FIELDS = [
-  "app_id", "attributes", "commit", "duration_ms", "environment", "kind", "name",
-  "parent_span_id", "project_slug", "release", "service_name", "span_id", "status",
-  "status_code", "timestamp", "trace_id",
+  "app_id", "attributes", "attribution", "commit", "consumer_group", "consumer_id", "duration_ms",
+  "environment", "kind", "name", "parent_span_id", "project_slug", "release", "root_method",
+  "root_path", "service_name", "span_id", "status", "status_code", "timestamp", "trace_id",
 ];
 const LOG_FIELDS = [
   "app_id", "attributes", "commit", "consumer_group", "consumer_id", "consumer_name", "endpoint_method",

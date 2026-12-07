@@ -3,6 +3,7 @@ package ai.apilens;
 import ai.apilens.internal.Strings;
 import ai.apilens.internal.Wire;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 /** One request record sent to the API Lens /requests ingest endpoint. */
@@ -33,6 +34,11 @@ public final class RequestRecord {
   private final String release;
   private final String commit;
   private final boolean sampled;
+  // What the request called, per dependency (DepSummary.toWire): every database and outbound
+  // HTTP call, counted before sampling.
+  private final List<Map<String, Object>> deps;
+  // Rough wire size of one group, for the queue-size estimate.
+  private static final int DEP_GROUP_BYTES = 128;
 
   private RequestRecord(Builder builder) {
     this.timestamp = builder.timestamp == null ? Instant.now() : builder.timestamp;
@@ -61,6 +67,7 @@ public final class RequestRecord {
     this.release = Strings.clean(builder.release);
     this.commit = Strings.clean(builder.commit);
     this.sampled = builder.sampled;
+    this.deps = builder.deps == null ? List.of() : List.copyOf(builder.deps);
   }
 
   public static Builder builder() {
@@ -88,7 +95,8 @@ public final class RequestRecord {
         + responseHeaders.length()
         + rawPath.length()
         + path.length()
-        + userAgent.length();
+        + userAgent.length()
+        + deps.size() * DEP_GROUP_BYTES;
   }
 
   public Map<String, Object> toWire(ApiLensConfig config) {
@@ -125,6 +133,9 @@ public final class RequestRecord {
     out.put("release", Strings.firstNonBlank(release, config.release()));
     out.put("commit", Strings.firstNonBlank(commit, config.commit()));
     out.put("sampled", sampled);
+    if (!deps.isEmpty()) {
+      out.put("deps", deps);
+    }
     return out;
   }
 
@@ -155,6 +166,7 @@ public final class RequestRecord {
     private String release = "";
     private String commit = "";
     private boolean sampled = true;
+    private List<Map<String, Object>> deps;
 
     private Builder() {}
 
@@ -295,6 +307,12 @@ public final class RequestRecord {
     /** Defaults to {@code true}; {@code false} marks a sampled-out base record. */
     public Builder sampled(boolean sampled) {
       this.sampled = sampled;
+      return this;
+    }
+
+    /** The request's dependency groups ({@link DepSummary#toWire}); sent as {@code deps} when not empty. */
+    public Builder deps(List<Map<String, Object>> deps) {
+      this.deps = deps;
       return this;
     }
 

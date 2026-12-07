@@ -40,6 +40,19 @@ Sampling is not [exclusion](/sdk-reference/exclusions). An excluded path (health
 
 `sample_rate` can also be set with the `APILENS_SAMPLE_RATE` environment variable in every SDK. A rate outside `0.0`–`1.0` fails at startup, never per request. Django reads `APILENS_SAMPLE_RATE`, `APILENS_SAMPLE_ON_REQUEST` and `APILENS_SAMPLE_ON_RESPONSE` from settings (a callable or its dotted path). Spring properties cannot hold callbacks, so Java registers them with an `ApiLensSpringOptionsCustomizer` bean.
 
+### Java: dependency summary and slow traces
+
+Two Java options decide what a sampled-out request still sends. Both are on by default and are set on `ApiLensConfig`, as a Spring property, or turned off with an environment variable.
+
+| Java | Spring property | Environment | Default | What it does |
+|---|---|---|---|---|
+| `captureDependencies` | `apilens.capture-dependencies` | `APILENS_CAPTURE_DEPENDENCIES` | `true` | Count every JDBC statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record. Never sampled, so time per dependency is exact at any `sampleRate`. Needs `captureSpans`. |
+| `keepSlowTraces` | `apilens.keep-slow-traces` | `APILENS_KEEP_SLOW_TRACES` | `true` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sampleRate` dropped its detail. Its headers and bodies stay dropped. A request `sampleOnResponse` dropped stays dropped. |
+
+The Python equivalents are `capture_dependencies` and `keep_slow_traces` in the [Python configuration](/sdk-reference/python-configuration).
+
+In TypeScript the same two options are `captureDependencies` and `keepSlowTraces` on the middleware config, with the same environment variables and defaults. Both need `captureSpans`.
+
 ## How a request is decided
 
 1. **On request** (`sample_on_request` / `sampleOnRequest`) runs when the request arrives, before the handler and before any body is buffered. It answers *keep*, *drop*, a *probability* in `[0, 1]`, or *no opinion*.

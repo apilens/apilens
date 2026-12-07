@@ -13,6 +13,7 @@ import ai.apilens.RequestRecord;
 import ai.apilens.ResponseInfo;
 import ai.apilens.SampleResponseInfo;
 import ai.apilens.Sampler;
+import ai.apilens.SlowTracker;
 import ai.apilens.SpanRecord;
 import ai.apilens.TraceContext;
 import ai.apilens.internal.ExceptionInfo;
@@ -88,6 +89,8 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
   private final Redactor redactor;
   private final RequestExcluder excluder;
   private final Sampler sampler;
+  // Recent latency per endpoint: a slow request keeps its spans (keepSlowTraces).
+  private final SlowTracker slowTracker = new SlowTracker();
   private final DoubleSupplier random;
   private int order = Integer.MAX_VALUE - 100;
 
@@ -306,11 +309,12 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     // Errors are never sampled (D1): a request that failed or answered 5xx is always kept, even
     // at sampleRate 0 or when a sampling callback drops it. Remote enabled=false still wins,
     // because shouldNotFilter bypasses the filter entirely.
+    Sampler.Outcome outcome;
     boolean sampled;
     try {
-      sampled = threw || sampler.onResponse(sampling, () -> new SampleResponseInfo(
-          requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()))
-          && policy.keeps(random);
+      outcome = threw ? Sampler.Outcome.KEPT : sampler.decide(sampling, () -> new SampleResponseInfo(
+          requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()));
+      sampled = threw || outcome == Sampler.Outcome.KEPT && policy.keeps(random);
     } catch (RuntimeException ex) {
       LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
           consumer, false);
@@ -367,9 +371,18 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
         .traceId(trace.traceId())
         .spanId(trace.spanId())
         .sampled(sampled)
+        .deps(trace.dependencies())
         .build());
 
-    if (sampled && options.captureSpans()) {
+    // A request sampling dropped keeps its spans when it was slow (keepSlowTraces): the record
+    // above stays sampled=false, without headers or bodies. One sampleOnResponse dropped stays
+    // dropped.
+    boolean slow = slowTracker.observe(method, endpointPath, elapsedMs);
+    boolean keepSpans = options.captureSpans()
+        && (sampled
+            || slow && client.config().keepSlowTraces() && outcome != Sampler.Outcome.DROPPED_ON_RESPONSE);
+
+    if (keepSpans) {
       client.captureSpan(SpanRecord.builder()
           .timestamp(startedAt)
           .environment(options.environment())
@@ -384,11 +397,15 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
           .statusCode(finalStatusCode)
           .projectSlug(client.config().projectSlug())
           .appId(client.config().appId())
-          .build());
+          .build()
+          .attributedTo(method, endpointPath, consumer));
     }
-    // Child spans (outbound HTTP, database) are kept or dropped with the request's server span;
-    // a kept request's spans past the per-request cap are counted as span_cap drops.
-    trace.releaseChildSpans(sampled && options.captureSpans(), client::captureSpan, client::countSpanCapDrops);
+    // Child spans (outbound HTTP, database) are kept or dropped with the request's server span,
+    // each stamped with the request's endpoint and consumer; a kept request's spans past the
+    // per-request cap are counted as span_cap drops.
+    trace.releaseChildSpans(keepSpans,
+        span -> client.captureSpan(span.attributedTo(method, endpointPath, consumer)),
+        client::countSpanCapDrops);
 
     // The exception log does not depend on span capture (D2): captureSpans=false turns spans
     // off, never exceptions.

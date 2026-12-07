@@ -42,6 +42,27 @@ export type ApiLensRecordInput = {
    * (it counts in metrics) but headers and payloads are dropped. Default true.
    */
   sampled?: boolean;
+  /** The request's dependency summary (see `captureDependencies`). */
+  deps?: ApiLensDependency[];
+};
+
+/**
+ * One dependency of a request, as sent in the request record's `deps`: the
+ * calls it made to one `(kind, system, target, operation)` and their time.
+ */
+export type ApiLensDependency = {
+  /** `db` or `http`. */
+  kind: string;
+  /** `postgresql`, `mysql`, `prisma`, ...; `http` for outbound HTTP; `other` for folded groups. */
+  system: string;
+  /** Database name or HTTP host ("" when unknown). */
+  target: string;
+  /** `SELECT`, `INSERT`, ... or the HTTP method. */
+  operation: string;
+  calls: number;
+  total_ms: number;
+  max_ms: number;
+  errors: number;
 };
 
 export type ApiLensRecord = {
@@ -72,6 +93,8 @@ export type ApiLensRecord = {
   sampled: boolean;
   /** The SDK process that served the request (its heartbeat `instance_id`). */
   instance_id?: string;
+  /** Dependency summary; left out when the request made no calls. */
+  deps?: ApiLensDependency[];
 };
 
 /** One span, as sent to `POST /v1/traces` (`{"spans": [...]}`). */
@@ -94,6 +117,16 @@ export type ApiLensSpanRecord = {
   attributes: Record<string, string>;
   release: string;
   commit: string;
+  /**
+   * `request` on a span emitted inside a request, with that request's
+   * endpoint and consumer below. All five are left out otherwise.
+   */
+  attribution?: "request";
+  root_method?: string;
+  /** The request's route template (`/orders/{id}`). */
+  root_path?: string;
+  consumer_id?: string;
+  consumer_group?: string;
 };
 
 /** One log, as sent to `POST /v1/logs` (`{"logs": [...]}`). */
@@ -566,6 +599,20 @@ export type ApiLensExpressConfig = ApiLensClientConfig & {
    * `?`. Prisma: use the client returned by `instrumentPrisma(prisma)`.
    */
   captureDbSpans?: boolean;
+  /**
+   * Dependency summary (default true, needs `captureSpans`): every database
+   * statement and outbound HTTP call a request makes is counted per
+   * dependency (system, database or host, operation) and sent on the request
+   * record as `deps`. Never sampled, so time per dependency is exact at any
+   * `sampleRate`. `APILENS_CAPTURE_DEPENDENCIES`.
+   */
+  captureDependencies?: boolean;
+  /**
+   * Default true: a request slower than twice its endpoint's recent p95, and
+   * slower than 1 s, keeps its spans even when `sampleRate` dropped its
+   * detail. Its headers and bodies stay dropped. `APILENS_KEEP_SLOW_TRACES`.
+   */
+  keepSlowTraces?: boolean;
   /**
    * `Error.stackTraceLimit` applied at init (default 50, V8's own is 10) so
    * the exception log carries deep stacks. Never lowers a limit the app

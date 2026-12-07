@@ -109,17 +109,32 @@ public final class Sampler {
    * {@code sampleOnResponse} callback is set and the request stage did not drop the request.
    */
   public boolean onResponse(RequestDecision decision, Supplier<SampleResponseInfo> info) {
+    return decide(decision, info) == Outcome.KEPT;
+  }
+
+  /** The outcome of the response stage. */
+  public enum Outcome {
+    /** Detail is kept. */
+    KEPT,
+    /** Dropped by {@code sampleRate} or at the request stage. */
+    DROPPED,
+    /** Dropped by what {@code sampleOnResponse} answered; a slow request stays dropped too. */
+    DROPPED_ON_RESPONSE
+  }
+
+  /** Same as {@link #onResponse}, also telling a {@code sampleOnResponse} drop from the others. */
+  public Outcome decide(RequestDecision decision, Supplier<SampleResponseInfo> info) {
     if (decision == null || decision.state() == State.OUT) {
-      return false;
+      return Outcome.DROPPED;
     }
     if (onResponse != null) {
       SampleDecision callback =
           call(() -> onResponse.sample(info.get()), responseWarned, "sampleOnResponse");
       if (!callback.isUndecided()) {
-        return roll(callback);
+        return roll(callback) ? Outcome.KEPT : Outcome.DROPPED_ON_RESPONSE;
       }
     }
-    return decision.state() == State.IN || rollRate();
+    return decision.state() == State.IN || rollRate() ? Outcome.KEPT : Outcome.DROPPED;
   }
 
   private SampleDecision call(Supplier<SampleDecision> callback, AtomicBoolean warned, String name) {

@@ -81,6 +81,16 @@ public class ApiLensProperties {
   /** Whether the top processes of the SDK's container are sent with the resources (Linux; never argv). */
   private boolean captureProcessList = true;
   /**
+   * Whether every database statement and outbound HTTP call of a request is counted per
+   * dependency and sent on the request record; never sampled. Needs capture-spans.
+   */
+  private boolean captureDependencies = true;
+  /**
+   * Whether a request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its
+   * spans even when sampling dropped its detail.
+   */
+  private boolean keepSlowTraces = true;
+  /**
    * Whether calls to LLM providers (OpenAI, Anthropic, Gemini, Bedrock, ...) are captured with
    * their tokens, model and latency; never sampled. Prompts and completions only with
    * capture-llm-content.
@@ -188,6 +198,8 @@ public class ApiLensProperties {
         .captureResources(captureResources)
         .resourcesInterval(resourcesInterval)
         .captureProcessList(captureProcessList)
+        .captureDependencies(captureDependencies)
+        .keepSlowTraces(keepSlowTraces)
         .captureLlmCalls(captureLlmCalls)
         .llmHosts(llmHosts)
         .build();
@@ -651,6 +663,24 @@ public class ApiLensProperties {
 
   public void setLlmCallsPath(String llmCallsPath) {
     this.llmCallsPath = llmCallsPath;
+  }
+
+  /** {@code apilens.capture-dependencies}: count database and outbound HTTP calls per dependency (default true). */
+  public boolean isCaptureDependencies() {
+    return captureDependencies;
+  }
+
+  public void setCaptureDependencies(boolean captureDependencies) {
+    this.captureDependencies = captureDependencies;
+  }
+
+  /** {@code apilens.keep-slow-traces}: keep the spans of a slow request that sampling dropped (default true). */
+  public boolean isKeepSlowTraces() {
+    return keepSlowTraces;
+  }
+
+  public void setKeepSlowTraces(boolean keepSlowTraces) {
+    this.keepSlowTraces = keepSlowTraces;
   }
 
   /** {@code apilens.capture-llm-calls}: capture calls to LLM providers (default true). */

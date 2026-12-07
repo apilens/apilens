@@ -11,6 +11,7 @@
  * downstream.
  */
 
+import type { DependencyCall } from "./deps.js";
 import { createContextStore, randomHex, type ContextStore } from "./runtime.js";
 
 const TRACEPARENT_RE = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
@@ -21,6 +22,8 @@ const ZERO_SPAN_ID = "0".repeat(16);
 export type SpanSink = {
   /** Queue one finished child span of this request. */
   childSpan: (span: ChildSpan) => void;
+  /** Count one finished call in the request's dependency summary (see `deps.ts`). */
+  dependency?: (call: DependencyCall) => void;
 };
 
 /** A finished outbound call, recorded as a child of the request span. */

@@ -24,6 +24,13 @@ public final class SpanRecord {
   private final Map<String, String> attributes;
   private final String release;
   private final String commit;
+  // The request this span ran under: its endpoint and consumer, stamped when the request ends.
+  // attribution is "request", or "" for a span sent without one (which carries none of the four).
+  private final String attribution;
+  private final String rootMethod;
+  private final String rootPath;
+  private final String consumerId;
+  private final String consumerGroup;
 
   private SpanRecord(Builder builder) {
     this.timestamp = builder.timestamp == null ? Instant.now() : builder.timestamp;
@@ -42,6 +49,44 @@ public final class SpanRecord {
     this.attributes = Map.copyOf(builder.attributes);
     this.release = Strings.clean(builder.release);
     this.commit = Strings.clean(builder.commit);
+    this.attribution = "";
+    this.rootMethod = "";
+    this.rootPath = "";
+    this.consumerId = "";
+    this.consumerGroup = "";
+  }
+
+  private SpanRecord(SpanRecord span, String rootMethod, String rootPath, String consumerId, String consumerGroup) {
+    this.timestamp = span.timestamp;
+    this.environment = span.environment;
+    this.traceId = span.traceId;
+    this.spanId = span.spanId;
+    this.parentSpanId = span.parentSpanId;
+    this.name = span.name;
+    this.kind = span.kind;
+    this.serviceName = span.serviceName;
+    this.durationMs = span.durationMs;
+    this.status = span.status;
+    this.statusCode = span.statusCode;
+    this.projectSlug = span.projectSlug;
+    this.appId = span.appId;
+    this.attributes = span.attributes;
+    this.release = span.release;
+    this.commit = span.commit;
+    this.attribution = "request";
+    this.rootMethod = Strings.clean(rootMethod).toUpperCase();
+    this.rootPath = Strings.clean(rootPath);
+    this.consumerId = Strings.clean(consumerId);
+    this.consumerGroup = Strings.clean(consumerGroup);
+  }
+
+  /**
+   * This span as part of the request it ran under: {@code attribution: "request"} with the
+   * request's method, route template and consumer ({@code consumer} may be null).
+   */
+  public SpanRecord attributedTo(String rootMethod, String rootPath, ApiLensConsumer consumer) {
+    return new SpanRecord(this, rootMethod, rootPath,
+        consumer == null ? "" : consumer.id(), consumer == null ? "" : consumer.group());
   }
 
   public static Builder builder() {
@@ -71,6 +116,13 @@ public final class SpanRecord {
     out.put("attributes", attributes);
     out.put("release", Strings.firstNonBlank(release, config.release()));
     out.put("commit", Strings.firstNonBlank(commit, config.commit()));
+    if (!attribution.isEmpty()) {
+      out.put("attribution", attribution);
+      out.put("root_method", rootMethod);
+      out.put("root_path", rootPath);
+      out.put("consumer_id", consumerId);
+      out.put("consumer_group", consumerGroup);
+    }
     return out;
   }
 

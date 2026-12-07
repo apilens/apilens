@@ -773,6 +773,8 @@ function normalizeRecord(
     trace_id: hexId(payload.trace_id, 32),
     span_id: hexId(payload.span_id, 16),
     sampled,
+    // Counted, not detail: sent for a sampled-out request too.
+    ...(Array.isArray(payload.deps) && payload.deps.length > 0 ? { deps: payload.deps } : {}),
   };
 }
 
