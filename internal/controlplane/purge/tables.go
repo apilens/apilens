@@ -37,4 +37,7 @@ var ClickHouseTables = []string{
 	"api_traces",  // per-trace index of api_spans
 	"api_deps_1m", // per-minute dependency rollups
 	"api_deps_1h", // per-hour dependency rollups
+	// attribution after the fact (plan P8)
+	"api_span_attribution",       // request attribution of spans that arrived without one
+	"api_request_deps_estimated", // dependency summaries derived from spans
 }

@@ -107,6 +107,26 @@ _propagated_ctx: contextvars.ContextVar[dict[str, str] | None] = contextvars.Con
 )
 
 
+def _begin_job(name: str, enqueued_by: str = "") -> Any:
+    try:
+        from ..jobs import begin_job
+
+        return begin_job(name, enqueued_by=enqueued_by)
+    except Exception:  # pragma: no cover - telemetry must never break the job
+        return None
+
+
+def _end_job(handle: Any, failed: bool = False) -> None:
+    if handle is None:
+        return
+    try:
+        from ..jobs import end_job
+
+        end_job(handle, failed=failed)
+    except Exception:  # pragma: no cover
+        pass
+
+
 class job:
     """Attribute the LLM calls made inside to a background job.
 
@@ -119,19 +139,25 @@ class job:
         def embed(batch): ...
 
     The job shows as "Background · nightly_digest" next to the endpoints.
+    Outside a request it is also the root of a trace of its own: a ``job``
+    span named after it, over the spans recorded inside (see ``client.jobs``).
     Inside a request the request still wins: its endpoint is what made the call.
     """
 
     def __init__(self, name: str) -> None:
         self.name = (name or "").strip()[:256]
-        self._tokens: list[contextvars.Token] = []
+        self._tokens: list[tuple[contextvars.Token, Any]] = []
 
     def __enter__(self) -> job:
-        self._tokens.append(_job_ctx.set(self.name))
+        token = _job_ctx.set(self.name)
+        # Outside a request the job is the root of its own trace (``jobs``).
+        self._tokens.append((token, _begin_job(self.name)))
         return self
 
-    def __exit__(self, *exc: object) -> None:
-        _job_ctx.reset(self._tokens.pop())
+    def __exit__(self, exc_type: object = None, *exc: object) -> None:
+        token, handle = self._tokens.pop()
+        _end_job(handle, failed=exc_type is not None)
+        _job_ctx.reset(token)
 
     def __call__(self, fn: Callable) -> Callable:
         name = self.name
@@ -330,6 +356,11 @@ def dispatch(record: LlmCallRecord, origin: Origin | None = None) -> None:
             record.after_response = record.after_response or trace.response_sent or trace.ended
             _send(rec.client, record)
             return
+        # A queued task is its own job trace, but its calls keep pointing at
+        # the request that enqueued it.
+        carried = (origin.propagated or {}).get("trace_id", "")
+        if carried and stamp is not None and stamp.get("job") and record.trace_id == trace.trace_id:
+            record.trace_id = carried
     # Outside a request, or its request was never captured (an excluded path).
     _attribute_outside(record, origin)
     _send(rec.client, record, app_id=rec.app_id, environment=rec.environment)

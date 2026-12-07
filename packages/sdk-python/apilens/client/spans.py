@@ -144,7 +144,8 @@ class _HeldSpans:
 
 def _stamp_span(span: SpanRecord, stamp: dict[str, str] | None) -> None:
     if stamp:
-        span.attribution = "request"
+        # A job's stamp says so (``jobs.job_stamp``); a request's is the default.
+        span.attribution = stamp.get("attribution") or "request"
         span.root_method = stamp.get("root_method", "")
         span.root_path = stamp.get("root_path", "")
         span.consumer_id = stamp.get("consumer_id", "")
@@ -161,6 +162,21 @@ def hold_child_spans() -> contextvars.Token:
     (every request: whether its detail is kept, and the endpoint and consumer
     its spans are stamped with, are only known when it ends)."""
     return _held_spans_ctx.set(_HeldSpans())
+
+
+def stamp_child_spans(stamp: dict[str, str]) -> contextvars.Token:
+    """Send the child spans recorded from here on as they finish, each with
+    ``stamp`` (a background job: its name is known from the start and nothing
+    decides later whether its spans are kept). Undo with
+    :func:`unstamp_child_spans`."""
+    held = _HeldSpans()
+    held.keep = True
+    held.stamp = stamp
+    return _held_spans_ctx.set(held)
+
+
+def unstamp_child_spans(token: contextvars.Token) -> None:
+    _held_spans_ctx.reset(token)
 
 
 def release_child_spans(
