@@ -50,6 +50,28 @@ message RequestEvent {
   // per-instance latency next to its runtime resources (M7). Empty from
   // older SDKs.
   string instance_id = 29;
+  // The request's dependency summary (ADR 0012): every database and outbound
+  // HTTP call it made, grouped by dependency, already normalised by the edge
+  // (at most 50 groups). Exact for sampled-out requests too. Empty from SDKs
+  // that send no deps[]. Stored as the dep_* arrays of api_requests.
+  repeated Dependency deps = 30;
+}
+
+// Dependency is one group of a request's dependency summary: the calls it
+// made to one (kind, system, target, operation).
+message Dependency {
+  // db, http, cache, queue or other.
+  string kind = 1;
+  // postgresql, redis, http, ...
+  string system = 2;
+  // Database name, or the remote host of an HTTP call.
+  string target = 3;
+  // One upper-case verb: SELECT, GET, ...
+  string operation = 4;
+  uint32 calls = 5;
+  double total_ms = 6;
+  double max_ms = 7;
+  uint32 errors = 8;
 }
 
 // ValidationError is one field error of a rejected request, e.g.
@@ -104,6 +126,21 @@ message SpanEvent {
   string status_message = 17;
   repeated SpanEventEntry events = 18;
   repeated SpanLink links = 19;
+  // The request the span ran in (ADR 0012), stamped by the SDK when the
+  // request ends. Empty from older SDKs.
+  string root_method = 20;
+  string root_path = 21;
+  string consumer_id = 22;
+  string consumer_group = 23;
+  // "request", "job" or empty when not known.
+  string attribution = 24;
+  // The dependency the span calls, normalised by the edge with the same
+  // rules as RequestEvent.deps. dep_kind is empty for a span that is not a
+  // dependency call.
+  string dep_kind = 25;
+  string dep_system = 26;
+  string dep_target = 27;
+  string dep_operation = 28;
 }
 
 // SpanEventEntry is one timestamped event inside a span, e.g. `exception`.

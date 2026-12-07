@@ -1,0 +1,169 @@
+{
+  "name": "llm_call",
+  "description": "POST /support/answer loads context from the database and calls a model. The LLM call is its own never-sampled record and a span; it is not in deps[] and its span is not a dependency (ADR 0011, ADR 0012).",
+  "requests": [
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:25.000000+00:00",
+      "environment": "production",
+      "method": "POST",
+      "path": "/support/answer",
+      "raw_path": "/support/answer",
+      "status_code": 200,
+      "response_time_ms": 1840.0,
+      "request_size": 0,
+      "response_size": 512,
+      "consumer_id": "acme",
+      "consumer_group": "gold",
+      "trace_id": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "span_id": "0000000000006000",
+      "release": "v2.4.0",
+      "deps": [
+        {
+          "kind": "db",
+          "system": "postgresql",
+          "target": "shop",
+          "operation": "SELECT",
+          "calls": 2,
+          "total_ms": 9.5,
+          "max_ms": 6.0,
+          "errors": 0
+        }
+      ]
+    }
+  ],
+  "spans": [
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:25.000000+00:00",
+      "environment": "production",
+      "trace_id": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "span_id": "0000000000006000",
+      "parent_span_id": "",
+      "name": "POST /support/answer",
+      "kind": "server",
+      "service_name": "storefront",
+      "duration_ms": 1840.0,
+      "status": "ok",
+      "status_code": 200,
+      "attributes": {
+        "http.method": "POST",
+        "http.route": "/support/answer"
+      },
+      "release": "v2.4.0",
+      "attribution": "request",
+      "root_method": "POST",
+      "root_path": "/support/answer",
+      "consumer_id": "acme",
+      "consumer_group": "gold"
+    },
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:25.002000+00:00",
+      "environment": "production",
+      "trace_id": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "span_id": "0000000000006001",
+      "parent_span_id": "0000000000006000",
+      "name": "SELECT body FROM tickets WHERE id = ?",
+      "kind": "db",
+      "service_name": "storefront",
+      "duration_ms": 6.0,
+      "status": "ok",
+      "status_code": 0,
+      "attributes": {
+        "db.system": "postgresql",
+        "db.operation": "SELECT",
+        "db.statement": "SELECT body FROM tickets WHERE id = ?",
+        "db.name": "shop"
+      },
+      "release": "v2.4.0",
+      "attribution": "request",
+      "root_method": "POST",
+      "root_path": "/support/answer",
+      "consumer_id": "acme",
+      "consumer_group": "gold"
+    },
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:25.009000+00:00",
+      "environment": "production",
+      "trace_id": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "span_id": "0000000000006002",
+      "parent_span_id": "0000000000006000",
+      "name": "SELECT title, body FROM articles WHERE topic = ? LIMIT ?",
+      "kind": "db",
+      "service_name": "storefront",
+      "duration_ms": 3.5,
+      "status": "ok",
+      "status_code": 0,
+      "attributes": {
+        "db.system": "postgresql",
+        "db.operation": "SELECT",
+        "db.statement": "SELECT title, body FROM articles WHERE topic = ? LIMIT ?",
+        "db.name": "shop"
+      },
+      "release": "v2.4.0",
+      "attribution": "request",
+      "root_method": "POST",
+      "root_path": "/support/answer",
+      "consumer_id": "acme",
+      "consumer_group": "gold"
+    },
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:25.015000+00:00",
+      "environment": "production",
+      "trace_id": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "span_id": "0000000000006003",
+      "parent_span_id": "0000000000006000",
+      "name": "POST https://api.anthropic.com/v1/messages",
+      "kind": "http",
+      "service_name": "storefront",
+      "duration_ms": 1802.0,
+      "status": "ok",
+      "status_code": 200,
+      "attributes": {
+        "http.url": "https://api.anthropic.com/v1/messages",
+        "http.method": "POST"
+      },
+      "release": "v2.4.0",
+      "attribution": "request",
+      "root_method": "POST",
+      "root_path": "/support/answer",
+      "consumer_id": "acme",
+      "consumer_group": "gold"
+    }
+  ],
+  "llm_calls": [
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:25.015000+00:00",
+      "environment": "production",
+      "trace_id": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "span_id": "0000000000006003",
+      "response_id": "msg_fixture_01",
+      "attribution": "request",
+      "method": "POST",
+      "path": "/support/answer",
+      "consumer_id": "acme",
+      "consumer_group": "gold",
+      "provider": "anthropic",
+      "request_model": "claude-sonnet-4-5",
+      "response_model": "claude-sonnet-4-5",
+      "operation": "chat",
+      "usage": {
+        "input": 1200,
+        "cache_read": 800,
+        "output": 340
+      },
+      "status": "ok",
+      "finish_reason": "end_turn",
+      "attempt": 1,
+      "streaming": false,
+      "duration_ms": 1802.0,
+      "capture_layer": "http",
+      "sdk": "python",
+      "release": "v2.4.0"
+    }
+  ]
+}

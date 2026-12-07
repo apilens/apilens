@@ -29,3 +29,17 @@
 - A retried request batch double-counts dependency time exactly as it double-counts requests.
 - SDKs older than this ADR send no `deps[]` and no span attribution: their endpoints show no dependency breakdown rather than a wrong one.
 - Per-call latency percentiles are not exact: the summary carries a total and a maximum per group, not each call. The rollup's digest is of time per request. Per-call distributions come from the sampled spans and are labelled as such.
+
+**Storage.** Measured on 2026-12-07 with `test/fixtures/traces/storage_integration_test.go` (ClickHouse 26.8 in a test container, the migrations' default codecs, one part per table after `OPTIMIZE ... FINAL`, sizes from `system.columns`). The load is the six fixture traces of `test/fixtures/traces/` sent through the ingest handlers 10 000 times with a fresh trace id each round, spread over 40 minutes: 70 000 requests with 130 000 dependency groups (1.86 per request) and 450 000 spans.
+
+| Load | Columns | Compressed | Uncompressed |
+|---|---|---|---|
+| Requests without `deps[]` | the eight `dep_*` arrays of `api_requests`, all empty | 0.29 B/request | 64.00 B/request |
+| Requests, every round identical | same | 0.67 B/request | 145.29 B/request |
+| Requests, each group's time scaled by a random factor (0.5 to 1.5) per request | same | 17.99 B/request (9.7 B/group) | 145.29 B/request |
+| 20 000 requests of 50 groups (the cap), times varied the same way | same | 498.02 B/request (10.0 B/group) | 2 264.02 B/request |
+| Spans | `root_method`, `root_path`, `consumer_id`, `consumer_group`, `attribution`, `dep_kind`, `dep_system`, `dep_target`, `dep_operation` of `api_spans` | 1.18 B/span | 52.17 B/span |
+
+Nearly all of the compressed size is `dep_total_ms` and `dep_max_ms` (1.23 MB of 1.26 MB in the varied load): identities repeat and compress away, times do not. The cost is therefore about 10 B per dependency group per request, and a request with no dependencies costs under 1 B.
+
+Limits of the measurement: six endpoints, two apps, two consumers and a handful of targets, so the string columns (`dep_targets`, `root_path`, `consumer_id`, `dep_target`) compress better here than they will with real cardinality; the times are uniformly random to three decimals, which compresses worse than real latencies are likely to; in the 50-group load every group is one call, so `dep_max_ms` equals `dep_total_ms`. Not measured: the dependency rollup tables, `api_traces`, skipping indexes and marks, the spans that slow-trace keep adds, Kafka, and any real workload.
