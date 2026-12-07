@@ -81,10 +81,8 @@ export function invitationsError(code: string): string {
 
 // --- Invitation landing (#337) ---
 
-/** The onboarding step an invited user starts at (Welcome, the only one anyone sees). */
-export const INVITED_STEP = "welcome";
-/** Where an invited user with open onboarding goes after accepting. */
-export const INVITED_ONBOARDING_PATH = `/onboarding/${INVITED_STEP}`;
+/** The finished onboarding step (`users.OnboardingStepDone`): joining is all of an invited user's. */
+const DONE_STEP = "done";
 
 /** The landing page of an invitation token. */
 export function invitePath(token: string): string {
@@ -176,8 +174,9 @@ export async function acceptInvitation(deps: AcceptDeps): Promise<string> {
   const joined = ctx.orgs.find((o) => o.slug === org.slug);
   const project = joined ? projectNamed(joined, deps.projectName) : undefined;
   if (!ctx.onboarding?.completed) {
-    await deps.updateOnboarding({ step: INVITED_STEP, answers: project ? { org_slug: org.slug, project_slug: project.slug } : { org_slug: org.slug } });
-    return INVITED_ONBOARDING_PATH;
+    // Joining is all of onboarding for someone invited: finish it and land in the project, not on a
+    // Welcome screen whose one button continues into it.
+    await deps.updateOnboarding({ step: DONE_STEP, completed: true, answers: project ? { org_slug: org.slug, project_slug: project.slug } : { org_slug: org.slug } });
   }
   if (!joined) return "/";
   return project ? projectHref(project.slug, homeView(ctx)) : invitedLanding(ctx, joined);
