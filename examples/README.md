@@ -27,6 +27,24 @@ Every app serves the same endpoints:
 | `GET /leak?mb=N` | keeps N MiB (default 16, 1–64 per call, else 422) allocated in the process for good: memory charts, OOM kills |
 | `GET /burn?ms=N` | spins one core for N ms (default 200, 1–5000, else 422): CPU and throttling |
 | `POST /summarize` | FastAPI only: an LLM call (OpenAI chat completions) answered by an in-process fake provider, so AI tokens and cost show per endpoint and consumer without a provider key |
+| `GET /reports/orders` | FastAPI only: an N+1 query, 1 `SELECT` for 25 orders and then 1 per order (SQLAlchemy on in-memory SQLite). The Traces view's Dependencies tab shows `SELECT sqlite` at 26 calls per request with the `N+1?` mark |
+| `GET /slow?ms=N` | FastAPI only: sleeps N ms (default 1200, 1–5000, else 422) |
+| `GET /outbound/slow?ms=N` | FastAPI only: a slow outbound HTTP call, the app calling its own `/slow` at `EXAMPLE_SELF_URL` (default `http://127.0.0.1:8000`). Outbound HTTP takes nearly all of the request time |
+
+The last three give the Traces view something to show, with the apps up:
+
+```bash
+curl http://127.0.0.1:18001/reports/orders          # 26 SELECTs in one request
+curl http://127.0.0.1:18001/outbound/slow           # one 1.2 s outbound GET
+curl 'http://127.0.0.1:18001/outbound/slow?ms=3000' # a slower one
+```
+
+The Dependencies tab counts both on every request, whatever
+`APILENS_EXAMPLES_SAMPLE_RATE` is. `/outbound/slow` takes over 1 s, so the SDK
+keeps its spans as a slow request even when its detail is sampled out, until
+1.2 s is the endpoint's normal (slow means over twice its recent p95).
+`examples/smoke.sh` does not call them: it runs the same checks against all
+three apps.
 
 To show the AI view without running the apps or any provider key,
 [`ai-demo/`](ai-demo) posts recorded AI traffic (requests and the LLM calls

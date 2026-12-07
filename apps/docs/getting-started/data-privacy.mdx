@@ -363,6 +363,25 @@ app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api"
 
 See [Sampling](/sdk-reference/sampling) for every return value and the callbacks' fields.
 
+## Dependency summary
+
+Every request record carries a summary of what the request called: one entry per dependency, with counts and durations. It is sent for every request, sampled or not, so the [Dependencies tab](/dashboard/traces#the-dependencies-tab) is exact. An entry contains:
+
+| Field | Value |
+|---|---|
+| `kind` | `db`, `http`, `cache`, `queue` or `other` |
+| `system` | The database system (`postgresql`, `mysql`, `sqlite`) or `http` |
+| `target` | For a database, its name as the driver reports it (for SQLite that is the file path). For HTTP, the host, with the port when it is not the default one |
+| `operation` | The first word of the SQL statement (`SELECT`, `INSERT`) or the HTTP method. Anything else becomes `OTHER` |
+| `calls`, `errors` | How many calls were made, and how many failed |
+| `total_ms`, `max_ms` | Their summed and longest duration |
+
+It never contains SQL text, bound parameters, table names, URL paths, query strings, credentials from a URL, headers or bodies. A request sends at most 50 entries; more are merged into one `other` entry per kind.
+
+The ingest edge applies the same rules again to every record, whatever client sent it: a statement sent as `operation` is cut to its verb, and a URL sent as `target` is cut to its host.
+
+The spans of the same calls are separate. They are sent only for sampled, failed and slow requests, and hold the statement with its literals replaced by `?` and the URL without its query string. Turn the summary off with `capture_dependencies=False` / `captureDependencies: false` / `APILENS_CAPTURE_DEPENDENCIES=false`.
+
 ## Remote capture policy
 
 Each app has a capture policy you set in APILens, under **Settings → Capture** or with `PUT /api/v1/apps/{id}/capture-policy`. The SDKs receive it on their [heartbeat](/ingest/heartbeat) and apply it from the next request, within about two minutes and without a redeploy:

@@ -32,6 +32,7 @@
               "dashboard/endpoints",
               "dashboard/request-logs",
               "dashboard/tracing",
+              "dashboard/traces",
               "dashboard/consumers",
               "dashboard/errors"
             ]
