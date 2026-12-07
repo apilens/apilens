@@ -53,6 +53,9 @@ class RequestRecord:
     # new per process start and per forked worker), so latency, throughput
     # and errors can be split per instance. Stamped by the client.
     instance_id: str = ""
+    # What the request called, per dependency (``deps.DepSummary.to_wire``):
+    # every database and outbound HTTP call, counted before sampling.
+    deps: list[dict[str, object]] | None = None
 
     def to_wire(self) -> dict[str, object]:
         ts = self.timestamp
@@ -102,6 +105,8 @@ class RequestRecord:
             wire["sampled"] = False
         if self.instance_id:
             wire["instance_id"] = self.instance_id
+        if self.deps:
+            wire["deps"] = self.deps
         if self.attributes:
             wire["attributes"] = dict(self.attributes)
         if self.validation_errors:
@@ -160,9 +165,23 @@ class SpanRecord:
     status_message: str = ""
     # Timestamped span events (e.g. OTel's ``exception`` event).
     events: list[SpanEvent] | None = None
+    # The request this span ran under: its endpoint and consumer, stamped
+    # when the request ends. ``attribution`` is "request" (or "" for a span
+    # sent without one, which then carries none of the four).
+    attribution: str = ""
+    root_method: str = ""
+    root_path: str = ""
+    consumer_id: str = ""
+    consumer_group: str = ""
 
     def to_wire(self) -> dict[str, object]:
         wire = self._base_wire()
+        if self.attribution:
+            wire["attribution"] = self.attribution
+            wire["root_method"] = self.root_method
+            wire["root_path"] = self.root_path
+            wire["consumer_id"] = self.consumer_id
+            wire["consumer_group"] = self.consumer_group
         if self.status_message:
             wire["status_message"] = self.status_message
         if self.events:

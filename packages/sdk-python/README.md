@@ -573,6 +573,8 @@ Passed to `ApiLensClient(ApiLensConfig(...))`, or expressed as keyword arguments
 | `resources_interval` | `15.0` | Seconds between resource samples (minimum 15). A remote `min_interval_s` can lengthen it, never shorten it. Env `APILENS_RESOURCES_INTERVAL`. |
 | `capture_process_list` | `True` | Include the top 20 processes of the SDK's own container by RSS (`pid`, `ppid`, `comm`, CPU, RSS; never command lines or environments), every 60 s, Linux only. Env `APILENS_CAPTURE_PROCESS_LIST`. |
 | `capture_llm_calls` | `True` | Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) with their tokens, model, latency and the endpoint and consumer that made them. Never sampled; prompts and completions are read only with `capture_llm_content`. Env `APILENS_CAPTURE_LLM_CALLS`. |
+| `capture_dependencies` | `True` | Count every database statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record. Never sampled, so time per dependency is exact at any `sample_rate`. Needs `capture_spans`. |
+| `keep_slow_traces` | `True` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sample_rate` dropped its detail. Its headers and bodies stay dropped. |
 | `capture_llm_content` | `False` | Also send each LLM call's prompt messages and reply (chat-like calls only). Follows the request's sample decision (a request sampled out when it starts never builds content, even if an error keeps it later; at most 1 MiB is held per request, the rest is counted as `llm_content_overflow`); base64 media become size+hash markers, emails and API keys become `[redacted]`, tool arguments and results go through `redact_body_fields`, and text is capped at 64 KiB per string and 256 KiB per call (the reply, the system prompt and the newest messages first). Env `APILENS_CAPTURE_LLM_CONTENT`. |
 | `llm_hosts` | `None` | Extra hosts to read as LLM calls, e.g. `{"llm-gateway.internal:4000": "litellm"}` for a gateway or a self-hosted model server. |
 | `inject_stream_usage` | `False` | Ask OpenAI-compatible streamed chat calls for their usage chunk (`stream_options.include_usage`) so their tokens are exact, not estimated. Off by default: the extra final chunk has no `choices`. Env `APILENS_INJECT_STREAM_USAGE`. |
@@ -832,6 +834,8 @@ parsed values as a dict.
 | `APILENS_RESOURCES_INTERVAL` | `resources_interval` | float (seconds, minimum 15) | `15.0` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `capture_process_list` | bool | `true` |
 | `APILENS_CAPTURE_LLM_CALLS` | `capture_llm_calls` | bool | `true` |
+| `APILENS_CAPTURE_DEPENDENCIES` | `capture_dependencies` | bool | `true` |
+| `APILENS_KEEP_SLOW_TRACES` | `keep_slow_traces` | bool | `true` |
 | `APILENS_CAPTURE_LLM_CONTENT` | `capture_llm_content` | bool | `false` |
 | `APILENS_INJECT_STREAM_USAGE` | `inject_stream_usage` | bool | `false` |
 

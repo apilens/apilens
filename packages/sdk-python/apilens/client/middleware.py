@@ -66,11 +66,11 @@ from .llm import stamp_request as stamp_llm_calls
 from .spans import (
     configure_spans,
     env_spans_enabled,
+    finish_request_detail,
     hold_child_spans,
     mark_exception_reported,
     record_error_log,
     record_span,
-    release_child_spans,
 )
 from .trace import (
     mark_response_sent,
@@ -755,14 +755,10 @@ class ApiLensASGIMiddleware:
             policy.sample_rate,
         )
         sampled_token = set_detail_sampled(sampled)
-        # sample_on_response may still drop this request's detail, and a
-        # sampled-out request is still kept if it fails: hold its child spans
-        # until the response decides.
-        held_spans_token = (
-            hold_child_spans()
-            if self.response_sampler.defers(sampled) or (self.capture_spans and not sampled)
-            else None
-        )
+        # Child spans are held until the response: only then is it known
+        # whether the request's detail is kept (sample_on_response, an error,
+        # a slow response) and which endpoint and consumer they belong to.
+        held_spans_token = hold_child_spans()
         # What the posture allows; ``sampled`` then decides what is buffered.
         allow_headers = self.capture_headers and policy.capture_headers
         allow_response_body = (
@@ -927,7 +923,11 @@ class ApiLensASGIMiddleware:
             # Errors are never sampled: a failing request is kept whatever
             # sample_rate or sample_on_response said.
             kept = is_error or self.response_sampler.decide(sampled, lambda: response_info)
-            release_child_spans(held_spans_token, kept)
+            # Its dependency summary goes on the request record either way;
+            # its spans are kept with it, or when it was slow.
+            keep_spans, span_stamp = finish_request_detail(
+                held_spans_token, ctx, kept=kept, sampled=sampled, response_time_ms=response_time_ms
+            )
             reset_detail_sampled(sampled_token)
             if not kept:
                 # Dropped after the response: base record only, as if it had
@@ -990,8 +990,9 @@ class ApiLensASGIMiddleware:
                 response_headers=response_headers_json,
                 response_time_ms=response_time_ms,
             )
-            if self.capture_spans and kept:
+            if self.capture_spans and keep_spans:
                 record_span(
+                    stamp=span_stamp,
                     name=f"{ctx.method} {ctx.path}",
                     kind="server",
                     trace_id=trace_id,
@@ -1192,14 +1193,10 @@ class ApiLensWSGIMiddleware:
             policy.sample_rate,
         )
         sampled_token = set_detail_sampled(sampled)
-        # sample_on_response may still drop this request's detail, and a
-        # sampled-out request is still kept if it fails: hold its child spans
-        # until the response decides.
-        held_spans_token = (
-            hold_child_spans()
-            if self.response_sampler.defers(sampled) or (self.capture_spans and not sampled)
-            else None
-        )
+        # Child spans are held until the response: only then is it known
+        # whether the request's detail is kept (sample_on_response, an error,
+        # a slow response) and which endpoint and consumer they belong to.
+        held_spans_token = hold_child_spans()
         # What the posture allows; ``sampled`` then decides what is buffered.
         allow_headers = self.capture_headers and policy.capture_headers
         allow_response_body = (
@@ -1342,7 +1339,11 @@ class ApiLensWSGIMiddleware:
             # Errors are never sampled: a failing request is kept whatever
             # sample_rate or sample_on_response said.
             kept = is_error or self.response_sampler.decide(sampled, lambda: response_info)
-            release_child_spans(held_spans_token, kept)
+            # Its dependency summary goes on the request record either way;
+            # its spans are kept with it, or when it was slow.
+            keep_spans, span_stamp = finish_request_detail(
+                held_spans_token, ctx, kept=kept, sampled=sampled, response_time_ms=response_time_ms
+            )
             if not kept:
                 # Dropped after the response: base record only, as if it had
                 # been sampled out at request start.
@@ -1376,8 +1377,9 @@ class ApiLensWSGIMiddleware:
             end_request_attributes(attributes_token)
             reset_detail_sampled(sampled_token)
             end_request_trace(trace_token)
-            if self.capture_spans and kept:
+            if self.capture_spans and keep_spans:
                 record_span(
+                    stamp=span_stamp,
                     name=f"{ctx.method} {ctx.path}",
                     kind="server",
                     trace_id=trace_id,

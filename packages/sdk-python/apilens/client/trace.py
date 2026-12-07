@@ -48,7 +48,7 @@ class _RequestTrace:
     request. Marking the shared object ended hides it from those copies too.
     """
 
-    __slots__ = ("trace_id", "span_id", "budget", "ended", "response_sent", "llm")
+    __slots__ = ("trace_id", "span_id", "budget", "ended", "response_sent", "llm", "deps")
 
     def __init__(self, trace_id: str, span_id: str) -> None:
         self.trace_id = trace_id
@@ -61,6 +61,9 @@ class _RequestTrace:
         # LLM calls of this request, held until its endpoint and consumer are
         # known (``llm._context``); created on the first call.
         self.llm = None
+        # What the request called, per dependency (``deps.DepSummary``);
+        # created on the first call.
+        self.deps = None
 
 
 _trace_ctx: contextvars.ContextVar[_RequestTrace | None] = contextvars.ContextVar(
