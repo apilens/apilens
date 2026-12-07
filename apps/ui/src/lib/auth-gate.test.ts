@@ -116,6 +116,11 @@ describe("decide: signed in", () => {
     expect(decide(signedIn("/auth/recovery"))).toEqual({ action: "redirect", location: "/" });
   });
 
+  it("the SSO entry is a sign-in step too: public signed out, and a signed-in visit goes on", () => {
+    expect(decide(req("/sign-in-sso"))).toEqual({ action: "next", refresh: false });
+    expect(decide(signedIn("/sign-in-sso", { search: "?next=%2Facme" }))).toEqual({ action: "redirect", location: "/acme" });
+  });
+
   it("a Server Action posted from a finished sign-in step still runs: only navigations bounce", () => {
     // The code page saves the name typed at sign-up with a Server Action -- a POST to /verify --
     // right after the code has signed the user in. Bouncing it dropped the name unsaved, and the

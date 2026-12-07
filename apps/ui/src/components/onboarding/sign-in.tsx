@@ -392,6 +392,12 @@ export function SignIn({
       }
     >
       {notices}
+      {/* Supabase's order: the providers, then "or", then the work email. */}
+      <Link className="ah-btn ah-btn--secondary au-btn-full" href={`/sign-in-sso${keepNext}`}>
+        <ObIcon name="lock" />
+        Continue with SSO
+      </Link>
+      <div className="ob-or">or</div>
       <form id="si-form" onSubmit={submit} noValidate>
         {signup ? (
           <div className="sx-row2">

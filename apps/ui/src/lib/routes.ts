@@ -79,6 +79,7 @@ export const TOP_LEVEL_ROUTES: ReadonlySet<string> = new Set([
   "invite",
   "onboarding",
   "sign-in",
+  "sign-in-sso",
   "sign-up",
   "verify",
   "_next",
