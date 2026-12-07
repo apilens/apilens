@@ -102,11 +102,19 @@ have an LLM call row.
 
 ## Status (2026-12-07)
 
-Built on branch `feat/traces-p0-p1` (PR #1176): P0-P3, the Traces view with its Dependencies
-tab and the trace page, the three SDKs (P7.1-P7.4), AI calls on the trace page (P9.2, P9.3),
-the dependency alert metrics (P10.1) and the docs (P10.4). Open: P0.2, P0.4, the remote-policy
-threshold of P2.4, P4 except the N+1 hint, P5.1, P5.2, P5.4, P6, P7.5, P8, P9.1, P9.4, P10.2,
-P10.3, P10.5.
+Every task below is built on branch `feat/traces-p0-p1` (PR #1176), each with the limits
+written on its own line. What is still open:
+
+- The slow threshold through the remote policy (P2.4).
+- The Traces list in the UI pages by offset; the keyset cursor is on the API only (P5.1).
+- The duration histogram takes a click on a bar, not a click-drag (P5.4).
+- Dependency numbers sit in the Traces view's Dependencies tab, not in separate Queries and
+  Outbound tabs under Performance or on the Apps overview (P4.6, P6).
+- The rollups keep no per-call quantile, so tables show average and max, not p95 (P4.1, P6.1).
+- SDK releases are not cut (P10.5).
+- Spans stored before migration 00017 are not attributed after the fact (P8.2).
+- The edge-case differences between SDKs listed in `test/fixtures/traces/README.md` (P7.5).
+- No page was looked at in a browser, and biome was not run.
 
 ## Global constraints
 
