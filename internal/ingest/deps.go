@@ -207,6 +207,12 @@ func normalizeDeps(recs []depRecord) (deps []pipeline.Dependency, folded bool) {
 		}
 		kind := depKind(rec.Kind)
 		k := key{kind, depSystem(kind, rec.System), depTarget(kind, rec.Target), depOperation(kind, rec.Operation)}
+		// An SDK that folded its own summary sends the rest of a kind as
+		// (kind, "other", "", ""). Keep that name for HTTP too, so a fold
+		// reads the same whether the SDK or ingest did it.
+		if kind == depHTTP && k.target == "" && k.operation == "" && strings.EqualFold(strings.TrimSpace(rec.System), depOther) {
+			k.system = depOther
+		}
 		calls := uint32(min(rec.Calls, math.MaxUint32))
 		d := pipeline.Dependency{
 			Kind: k.kind, System: k.system, Target: k.target, Operation: k.operation,

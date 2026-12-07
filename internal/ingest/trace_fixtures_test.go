@@ -193,7 +193,7 @@ func TestTraceFixtures(t *testing.T) {
 		},
 		"failed_request": func(t *testing.T, sink *fakeSink) {
 			r, l := sink.requests[0], sink.logs[0]
-			if r.StatusCode != 500 || l.Level != "ERROR" || l.TraceID != r.TraceID || l.Fingerprint == "" || l.Payload == "" {
+			if r.StatusCode != http.StatusInternalServerError || l.Level != "ERROR" || l.TraceID != r.TraceID || l.Fingerprint == "" || l.Payload == "" {
 				t.Fatalf("request %d, log %+v", r.StatusCode, l)
 			}
 			var errors uint32
@@ -362,7 +362,7 @@ func TestDepsRequestFixtureMatchesIngest(t *testing.T) {
 		}
 		sawFold = sawFold || folded
 		// What an SDK sends is already normal: ingest stores it unchanged,
-		// apart from a folded HTTP group, whose system ingest reads as "http".
+		// a folded HTTP group included.
 		wire := make([]depRecord, len(c.Deps))
 		for i, g := range c.Deps {
 			wire[i] = depRecord{g.Kind, g.System, g.Target, g.Operation, int64(g.Calls), g.TotalMs, g.MaxMs, int64(g.Errors)}
@@ -373,9 +373,6 @@ func TestDepsRequestFixtureMatchesIngest(t *testing.T) {
 		}
 		for i, d := range stored {
 			want := c.Deps[i]
-			if want.Kind == depHTTP && want.System == depOther {
-				want.System = "http"
-			}
 			if g := (group{d.Kind, d.System, d.Target, d.Operation, d.Calls, d.TotalMs, d.MaxMs, d.Errors}); g != want {
 				t.Errorf("%s: stored %+v, sent %+v", c.Name, g, want)
 			}

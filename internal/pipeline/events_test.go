@@ -19,6 +19,10 @@ func TestRequestEventRoundTrip(t *testing.T) {
 		Release: "v1", ConsumerID: "user-1", Sampled: true, Attributes: map[string]string{"tenant.id": "acme"},
 		ValidationErrors: []ValidationError{{Loc: "body.email", Msg: "field required", Type: "missing"}},
 		InstanceID:       "4b0c7a8e-2f0d-4c1e-9a55-0d6f3b1f1a9e",
+		Deps: []Dependency{
+			{Kind: "db", System: "postgresql", Target: "orders", Operation: "SELECT", Calls: 26, TotalMs: 41.5, MaxMs: 9.25, Errors: 1},
+			{Kind: "http", System: "http", Target: "billing.internal", Operation: "POST", Calls: 1, TotalMs: 120, MaxMs: 120},
+		},
 	}
 	b, err := proto.Marshal(&eventv1.RequestBatch{Events: []*eventv1.RequestEvent{row.Event()}})
 	if err != nil {
@@ -67,6 +71,8 @@ func TestSpanEventCarriesStatusMessageEventsLinks(t *testing.T) {
 	at := time.Date(2026, 10, 22, 10, 0, 0, 5, time.UTC)
 	ev := SpanRow{
 		ProjectID: uuid.New(), Timestamp: at, StatusMessage: "card declined",
+		RootMethod: "POST", RootPath: "/checkout", ConsumerID: "user-1", ConsumerGroup: "acme", Attribution: "request",
+		DepKind: "db", DepSystem: "postgresql", DepTarget: "orders", DepOperation: "SELECT",
 		Events: []SpanEventRow{{Time: at, Name: "exception", Attributes: map[string]string{"exception.type": "ValueError"}}},
 		Links:  []SpanLink{{TraceID: "5bf92f3577b34da6a3ce929d0e0e4736", SpanID: "10f067aa0ba902b7"}},
 	}.Event()
@@ -85,6 +91,13 @@ func TestSpanEventCarriesStatusMessageEventsLinks(t *testing.T) {
 	if e := got.GetEvents()[0]; e.GetName() != "exception" || !e.GetTime().AsTime().Equal(at) ||
 		e.GetAttributes()["exception.type"] != "ValueError" {
 		t.Errorf("event = %v", e)
+	}
+	if got.GetRootMethod() != "POST" || got.GetRootPath() != "/checkout" || got.GetConsumerId() != "user-1" ||
+		got.GetConsumerGroup() != "acme" || got.GetAttribution() != "request" {
+		t.Errorf("attribution = %v", got)
+	}
+	if got.GetDepKind() != "db" || got.GetDepSystem() != "postgresql" || got.GetDepTarget() != "orders" || got.GetDepOperation() != "SELECT" {
+		t.Errorf("dependency = %v", got)
 	}
 	if l := got.GetLinks(); len(l) != 1 || l[0].GetTraceId() != "5bf92f3577b34da6a3ce929d0e0e4736" || l[0].GetSpanId() != "10f067aa0ba902b7" {
 		t.Errorf("links = %v", l)

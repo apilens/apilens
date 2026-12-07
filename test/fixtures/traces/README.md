@@ -109,12 +109,8 @@ thousandth.
 
 Ingest (Go) agrees with Python on all but the first row; it does not round.
 
-An SDK and ingest also differ in three places. The first is visible in the
-fold case and is asserted by `TestDepsRequestFixtureMatchesIngest`:
+An SDK and ingest also differ in two places:
 
-- An SDK's folded HTTP group is `("http", "other", "", "")`; ingest stores it
-  as `("http", "http", "", "")`, because the system of an HTTP group is always
-  `http`. Ingest's own fold of more than 50 groups keeps `other`.
 - `operation` `straße`: the SDKs upper-case it to `STRASSE`, ingest reads
   `OTHER`.
 - `system` `İngres` (U+0130): the SDKs send `i_ngres`, ingest reads `ingres`.
