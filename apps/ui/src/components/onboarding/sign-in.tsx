@@ -11,7 +11,6 @@ import {
   signInWithPasskey,
 } from "@/lib/auth/passkeys";
 import { LINKS, extLink } from "@/lib/links";
-import { fullName, rememberPendingName } from "@/lib/pending-name";
 import { NETWORK_MESSAGE, errorMessage, rateLimitMessage, startEmail } from "@/lib/email-start";
 import { suggestEmail } from "@/lib/email-typo";
 import {
@@ -98,14 +97,6 @@ export function SignIn({
     setDeviceRead(true);
   }, []);
   const [touched, setTouched] = useState(false);
-  // The create-account form also asks for a name, saved on the account once its code is verified.
-  const [first, setFirst] = useState("");
-  const [last, setLast] = useState("");
-  const [nameTouched, setNameTouched] = useState(false);
-  const firstInput = useRef<HTMLInputElement | null>(null);
-  const lastInput = useRef<HTMLInputElement | null>(null);
-  const missingFirst = mode === "signup" && nameTouched && !first.trim();
-  const missingLast = mode === "signup" && nameTouched && !last.trim();
   // Read by the autofill request, which starts before the box can change.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -236,11 +227,6 @@ export function SignIn({
   const submit = async (e?: React.FormEvent, opts?: { code?: boolean }) => {
     e?.preventDefault();
     if (busy || limited) return;
-    if (mode === "signup" && (!first.trim() || !last.trim())) {
-      setNameTouched(true);
-      (!first.trim() ? firstInput : lastInput).current?.focus();
-      return;
-    }
     if (!address) {
       setTouched(true);
       emailInput.current?.focus();
@@ -252,7 +238,6 @@ export function SignIn({
     setError(null);
     setSsoNotice(false);
     if (!remembered) writeDraft(address);
-    if (mode === "signup") rememberPendingName(address, fullName(first, last));
     // 1. A domain with SSO goes to it (the lookup may still be pending). An enforced one never
     //    gets a code or a passkey prompt; an optional one can ask for the code instead.
     const found = await sso.resolve(address);
@@ -359,7 +344,7 @@ export function SignIn({
         ) : joining ? (
           "Use the email your invitation was sent to. You’ll come straight back to it."
         ) : signup ? (
-          "Your name and work email. It takes under a minute."
+          "Your work email. It takes under a minute."
         ) : (
           "Enter your work email. We’ll find the fastest way to sign in."
         )
@@ -399,37 +384,12 @@ export function SignIn({
       </Link>
       <div className="ob-or">or</div>
       <form id="si-form" onSubmit={submit} noValidate>
-        {signup ? (
-          <div className="sx-row2">
-            <div className="ob-f">
-              <label className="ob-l" htmlFor="su-first">
-                First name
-              </label>
-              <div className={`ob-in${missingFirst ? " bad" : ""}`}>
-                <input ref={firstInput} id="su-first" name="given-name" autoComplete="given-name" autoFocus maxLength={60} value={first} onChange={(e) => setFirst(e.target.value)} aria-invalid={missingFirst || undefined} aria-describedby={missingFirst ? "su-name-err" : undefined} />
-              </div>
-            </div>
-            <div className="ob-f">
-              <label className="ob-l" htmlFor="su-last">
-                Last name
-              </label>
-              <div className={`ob-in${missingLast ? " bad" : ""}`}>
-                <input ref={lastInput} id="su-last" name="family-name" autoComplete="family-name" maxLength={60} value={last} onChange={(e) => setLast(e.target.value)} aria-invalid={missingLast || undefined} aria-describedby={missingLast ? "su-name-err" : undefined} />
-              </div>
-            </div>
-            {missingFirst || missingLast ? (
-              <p id="su-name-err" className="ob-err sx-row2-err">
-                Enter your first and last name.
-              </p>
-            ) : null}
-          </div>
-        ) : null}
         <div className="ob-f">
           <label className="ob-l" htmlFor="si-email">
             Work email
           </label>
           <div className={`ob-in${bad ? " bad" : ""}`}>
-            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} autoFocus={!signup} placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
+            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} autoFocus placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
           </div>
           {bad ? (
             <p id="si-err" className="ob-err">

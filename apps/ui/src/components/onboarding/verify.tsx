@@ -20,8 +20,7 @@ import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
 import { leaveFlow } from "@/lib/leave-flow";
 import { namePath } from "@/lib/onboarding-invite";
-import { clearPendingName, fullName, peekPendingName } from "@/lib/pending-name";
-import { saveNameIfMissing } from "@/app/(auth)/verify/actions";
+import { accountHasName } from "@/app/(auth)/verify/actions";
 import { useCodeKeys } from "./code-keys";
 import { ObIcon, ObShell } from "./ob";
 
@@ -117,14 +116,10 @@ export function Verify() {
       recordEmailSignIn(res.kind, email);
       if (res.kind === "signed_in") {
         setDone(true);
-        // A new account: save the name typed on the create-account form (only if unset). One that
-        // came in through sign-in has none to save, so it is asked for first, on the name step.
-        // The name stays in storage until the save confirms: a failed one must still reach the
-        // name step's prefill, or the user is asked to type it a second time.
-        const kept = peekPendingName(email);
-        const saved = await saveNameIfMissing(kept ? fullName(kept.first, kept.last) : null).catch(() => null);
-        if (saved === false) return leaveFlow(namePath(res.next));
-        if (saved) clearPendingName();
+        // An account without a name (a new address; Google and SSO bring one) is asked for it
+        // once, on the name step, before anything else.
+        const named = await accountHasName().catch(() => null);
+        if (named === false) return leaveFlow(namePath(res.next));
       }
       leaveFlow(res.next);
       return; // keep the loading state until the next page replaces this one

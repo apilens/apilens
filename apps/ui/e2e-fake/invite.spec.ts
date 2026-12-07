@@ -103,9 +103,7 @@ const OTP = process.env.FAKE_IDENTITY_OTP || "211226";
 
 async function codeIn(page: Page, address: string, next: string) {
   await page.goto(`/sign-up?${new URLSearchParams({ next })}`);
-  // Sign-up asks for the name before it will send a code.
-  await page.getByLabel("First name").fill("Ada");
-  await page.getByLabel("Last name").fill("Lovelace");
+  // Sign-up asks only for the work email; a name comes after the code, and the fake's user has one.
   await page.getByLabel("Work email").fill(address);
   await page.getByRole("button", { name: "Continue with email" }).click();
   await page.waitForURL((url) => url.pathname === "/verify");

@@ -20,6 +20,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export type Checked<K extends string> = ({ ok: true } & Record<K, string>) | { ok: false; error: string };
 
 /** The name as it will be saved, or why it cannot be. */
+/** First and last name as one `name`, the way the account stores it. */
+export function fullName(first: string, last: string): string {
+  return `${first.trim()} ${last.trim()}`.trim();
+}
+
 export function checkName(raw: string): Checked<"name"> {
   const name = raw.trim();
   if (!name) return { ok: false, error: "Enter your name." };
