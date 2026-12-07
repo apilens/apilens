@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { pricingDegradedNote } from "@/lib/ai-view";
 import { copyText } from "@/lib/clipboard";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText, statusClass } from "@/lib/explore";
-import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
+import { AGENT_GROUP_NOTE, TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
 import { isTraceId, traceHref } from "@/lib/traces";
@@ -893,6 +893,7 @@ export function Timeline({
   empty,
   openHref,
   inlineExceptions = false,
+  agentTree = false,
 }: {
   spans: TraceSpan[];
   logs: TraceLog[];
@@ -911,9 +912,15 @@ export function Timeline({
   openHref?: string;
   /** Show an exception log's stack trace in the log itself: the trace page has no Response tab to point at. */
   inlineExceptions?: boolean;
+  /**
+   * The trace page's agent tree: agent and tool spans are named as such, and LLM calls without a
+   * stored span are grouped under the agent they name. Off for the request drawer, which keeps
+   * its flat list of such calls.
+   */
+  agentTree?: boolean;
 }) {
   const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
-  const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls), [spans, logs, at, llmCalls]);
+  const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls, { agentTree }), [spans, logs, at, llmCalls, agentTree]);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
   const id = useId();
@@ -922,7 +929,7 @@ export function Timeline({
   }
   const shown = all ? steps : steps.slice(0, TIMELINE_FIRST);
   // The waterfall's scale: from the earliest step (or the request) to the latest end.
-  const dur = (s: (typeof steps)[number]) => (s.kind === "span" ? s.span.duration_ms : s.kind === "llm" ? s.llm.duration_ms : 0);
+  const dur = (s: (typeof steps)[number]) => (s.kind === "span" ? s.span.duration_ms : s.kind === "llm" ? s.llm.duration_ms : s.kind === "agent" ? s.durationMs : 0);
   const lo = Math.min(0, ...steps.map((s) => s.offset));
   const hi = Math.max(1, ...steps.map((s) => s.offset + dur(s)));
   const range = hi - lo;
@@ -958,11 +965,14 @@ export function Timeline({
       {llmNote === "truncated" ? <p className="exd-tl__note">This request made more than 600 AI calls; the first 600 show and are summed here.</p> : null}
       {pricingNote ? <p className="exd-tl__note">{pricingNote}</p> : null}
       {!sampled && llmCalls.length ? <p className="exd-tl__note">This request’s spans were sampled out. Its AI calls are always kept, so they show here on their own.</p> : null}
+      {steps.some((s) => s.kind === "agent") ? <p className="exd-tl__note">{AGENT_GROUP_NOTE}</p> : null}
       <ol className="exd-rail">
         {shown.map((s, i) => {
           const tone = s.kind === "log" ? s.level : s.failed ? "error" : "plain";
           const isOpen = open.has(i);
-          const llm = s.kind === "log" ? undefined : s.llm;
+          const llm = s.kind === "log" || s.kind === "agent" ? undefined : s.llm;
+          // In an agent tree, what the step is in the run: an agent, or a tool it called.
+          const role = s.kind === "agent" ? "agent" : s.kind === "span" && !llm ? s.ai?.role : undefined;
           // An AI call reads by its model; the span's name (its URL) stays in the title.
           const name = stepName(s);
           const title = llm ? `${name} · ${llm.provider}${s.kind === "span" ? ` · ${s.span.name}` : ""}` : name;
@@ -972,8 +982,14 @@ export function Timeline({
                 <span className="exd-step__name" style={{ paddingLeft: `${s.depth * 14}px` }} title={title}>
                   <span className="exd-step__mark" aria-hidden="true" />
                   {s.kind === "log" && s.level !== "plain" ? <span className="exd-step__lvl">{s.log.level.toLowerCase()}</span> : null}
+                  {role ? <span className="exd-step__svc">{role}</span> : null}
                   <span className="exd-step__text">{s.kind === "log" ? <Marked text={name} /> : name}</span>
                   {!llm && s.kind === "span" && s.span.service_name ? <span className="exd-step__svc">{s.span.service_name}</span> : null}
+                  {s.kind === "agent" ? (
+                    <span className="exd-step__svc">
+                      {s.calls} AI {s.calls === 1 ? "call" : "calls"}
+                    </span>
+                  ) : null}
                   {llm ? (
                     <span className="exd-ai-chip" title={chipLabel(llm)}>
                       <span aria-hidden="true">{chipText(llm)}</span>
@@ -994,6 +1010,11 @@ export function Timeline({
                 <div className="exd-step__detail" id={`${id}-${i}`} style={{ marginLeft: `${s.depth * 14 + 16}px` }}>
                   {llm ? <LlmCallDetail call={llm} /> : null}
                   {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : s.kind === "log" ? <LogDetail log={s.log} inlineException={inlineExceptions} /> : null}
+                  {s.kind === "agent" ? (
+                    <p className="exd-tl__note">
+                      {s.calls} AI {s.calls === 1 ? "call names" : "calls name"} the agent {s.agent}. Their spans were not stored, so they are grouped by that name in time order.
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
             </li>
@@ -1016,8 +1037,11 @@ function stepName(s: ReturnType<typeof timelineSteps>[number]): string {
       return s.log.message;
     case "llm":
       return callModel(s.llm);
+    case "agent":
+      return s.agent;
     default:
-      return s.llm ? callModel(s.llm) : s.span.name || s.span.span_id;
+      if (s.llm) return callModel(s.llm);
+      return s.ai?.name || s.span.name || s.span.span_id;
   }
 }
 

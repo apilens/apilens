@@ -1,21 +1,26 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
 import { failureShare, hasBreakdown, shownParts, timeShares } from "@/lib/dependencies";
-import type { Dependencies, DependencyApps, DependencyConsumers, DependencyEndpoints, DependencyRow, DependencySpans, DependencyTimeseries, Traces } from "@/lib/identity";
+import type { Dependencies, DependencyApps, DependencyConsumers, DependencyEndpoints, DependencyRow, DependencySpans, DependencyTimeseries, SpanSearch, TraceHistogram, Traces } from "@/lib/identity";
 import { type SearchParams, parsePage } from "@/lib/pagination";
 import { projectHref } from "@/lib/routes";
 import {
+  HISTOGRAM_NOTE,
   KIND_LABEL,
   MAX_TRACE_OFFSET,
   N_PLUS_ONE,
   SAMPLED_NOTE,
+  SPAN_SEARCH_NOTE,
   type TracesQuery,
   depKey,
   depName,
   filterChips,
+  hasListFilter,
+  histogramBars,
   isNPlusOne,
   parseDepKey,
   perRequestText,
+  searchFields,
   shareText,
   traceBreakdown,
   traceHref,
@@ -34,7 +39,18 @@ import "../ai/ai.css";
 import "./traces.css";
 
 /** What the open tab read: its own answer (null when the API could not answer). */
-export type TracesData = { tab: "traces"; list: Traces | null } | DependenciesData;
+export type TracesData = TraceListData | DependenciesData;
+
+/**
+ * The Traces tab's reads: a page of the list with the duration histogram of its filter, or, when
+ * the URL carries a span search, the traces that search found. `undefined` is a read the page did not make.
+ */
+export interface TraceListData {
+  tab: "traces";
+  list: Traces | null | undefined;
+  histogram: TraceHistogram | null | undefined;
+  search: SpanSearch | null | undefined;
+}
 
 /** The Dependencies tab's reads. `undefined` is a read the page did not make: the per-app one under an app filter, the detail ones without an open dependency. */
 export interface DependenciesData {
@@ -49,7 +65,7 @@ export interface DependenciesData {
 
 /** The Traces view (ADR 0012): its tabs over the page's scope, then the open tab. */
 export function TracesView({ project, query: q, params, data }: { project: string; query: TracesQuery; params: SearchParams; data: TracesData }) {
-  const chips = filterChips(project, q);
+  const chips = filterChips(project, q, formatLatency);
   return (
     <div className="page tr ai tc">
       <TracesTabs project={project} query={q} />
@@ -65,28 +81,170 @@ export function TracesView({ project, query: q, params, data }: { project: strin
           ))}
         </ul>
       ) : null}
-      {data.tab === "traces" ? <TraceList project={project} query={q} params={params} list={data.list} /> : <DependenciesTab project={project} query={q} data={data} />}
+      {data.tab === "traces" ? (
+        <>
+          <SpanSearchForm project={project} query={q} />
+          {q.span ? <SpanSearchResults project={project} query={q} found={data.search ?? null} /> : <TraceList project={project} query={q} params={params} list={data.list ?? null} histogram={data.histogram ?? null} />}
+        </>
+      ) : (
+        <DependenciesTab project={project} query={q} data={data} />
+      )}
     </div>
   );
 }
 
 const pageable = (total: number, per: number) => Math.min(total, MAX_TRACE_OFFSET + per);
 
-/** The stored traces of the window, latest (or slowest) first; a row opens the trace. */
-function TraceList({ project, query: q, params, list }: { project: string; query: TracesQuery; params: SearchParams; list: Traces | null }) {
+/** Finds traces by the name of a span they contain: a plain GET form, so the search is the URL's `span`. */
+function SpanSearchForm({ project, query: q }: { project: string; query: TracesQuery }) {
+  return (
+    <form className="tc-search" action={projectHref(project, "traces")} method="get" role="search" aria-label="Find traces by span name">
+      {searchFields(project, q).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
+      <label className="exf-search">
+        <input type="search" name="span" defaultValue={q.span} maxLength={256} autoComplete="off" placeholder="Find traces by a span’s name, e.g. SELECT orders" aria-label="Span name" />
+      </label>
+      <button type="submit" className="ah-btn ah-btn--secondary ah-btn--sm">
+        Search spans
+      </button>
+    </form>
+  );
+}
+
+/** The traces a span search found: one row per trace with its slowest matching span. Stored spans only. */
+function SpanSearchResults({ project, query: q, found }: { project: string; query: TracesQuery; found: SpanSearch | null }) {
   const scope = scopeText(q);
-  const filtered = Boolean(q.status || q.min || q.consumer || q.method || q.path);
+  if (found === null) return <ErrorState text="The span search couldn’t be run just now." href={tracesHref(project, q)} />;
+  if (!found.traces.length) {
+    return (
+      <p className="tr-empty" role="status">
+        No stored span matches in {scope}. {SPAN_SEARCH_NOTE}
+      </p>
+    );
+  }
+  return (
+    <section className="tr-sec tr-sec--table" aria-label="Span search">
+      <div className="tr-sec__head">
+        <h2>Traces with a matching span</h2>
+        <span className="tr-sec__meta">
+          {found.more ? `The first ${formatCount(found.traces.length)}` : formatCount(found.traces.length)} in {scope}, by their {q.sort === "slowest" ? "slowest" : "latest"} match
+        </span>
+      </div>
+      <p className="ai-note tc-note">{SPAN_SEARCH_NOTE}</p>
+      <div className="tr-tablewrap">
+        <div className="tr-scroll">
+          <table className="tr-table ai-table tc-table" aria-label="Traces with a matching span">
+            <thead>
+              <tr>
+                <th scope="col">First match</th>
+                <th scope="col">Slowest matching span</th>
+                <th scope="col">Trace</th>
+                <th scope="col" className="tr-num">
+                  Matches
+                </th>
+                <th scope="col" className="tr-num">
+                  Slowest
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {found.traces.map((t) => (
+                <tr key={t.trace_id} className="tr-row">
+                  <td>
+                    <Link className="tr-ep__link" href={traceHref(project, t.trace_id)} prefetch={false}>
+                      <CallTime at={t.first} />
+                    </Link>
+                  </td>
+                  <td>
+                    <code>{t.name || t.span_id}</code>
+                    {t.service_name ? <span className="tr-muted"> · {t.service_name}</span> : null}
+                    {t.errors ? (
+                      <span className="ai-failed">
+                        {" "}
+                        {t.errors} failed
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className={t.path ? undefined : "tr-muted"}>{t.path ? <code>{`${t.method} ${t.path}`.trim()}</code> : "–"}</td>
+                  <td className="tr-num">{formatCount(t.matches)}</td>
+                  <td className="tr-num">{formatLatency(t.duration_ms)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {found.more ? <p className="tr-fnote ai-more">More traces match than are listed. Narrow the search or the time range to reach them.</p> : null}
+    </section>
+  );
+}
+
+/**
+ * How long the stored traces of the list's filter took, per duration bucket (its duration bounds
+ * aside, so a chosen bucket shows among the others). A bar narrows the list to its bucket; the
+ * chosen one lets go again. Nothing is drawn when no stored trace matched.
+ */
+function DurationHistogram({ project, query: q, histogram }: { project: string; query: TracesQuery; histogram: TraceHistogram | null }) {
+  const bars = histogramBars(histogram, q, formatLatency);
+  if (!histogram || !bars.length) return null;
+  return (
+    <section className="tr-sec tc-hist" aria-label="Trace durations">
+      <div className="tr-sec__head">
+        <h2>Duration of stored traces</h2>
+        <span className="tr-sec__meta">
+          {formatCount(histogram.total)} stored {histogram.total === 1 ? "trace" : "traces"}; pick a bar to list its traces
+        </span>
+      </div>
+      <p className="ai-note tc-note">{HISTOGRAM_NOTE}</p>
+      <ol className="tc-hist__bars">
+        {bars.map((b) => {
+          const count = b.traces ? `${formatCount(b.traces)} stored ${b.traces === 1 ? "trace" : "traces"}` : "no stored traces";
+          return (
+            <li key={b.min}>
+              <Link
+                className={`tc-hist__bar${b.on ? " is-on" : ""}`}
+                href={tracesHref(project, b.on ? { ...q, min: 0, max: 0 } : { ...q, min: b.min, max: b.max })}
+                scroll={false}
+                prefetch={false}
+                aria-current={b.on ? "true" : undefined}
+                aria-label={`${b.label}: ${count}${b.on ? "; click to clear" : ""}`}
+                title={`${b.label}: ${count}`}
+              >
+                <span className="tc-hist__n">{b.traces ? formatCount(b.traces) : ""}</span>
+                <span className="tc-hist__col" aria-hidden="true">
+                  <span className="tc-hist__fill tc-fill-db" style={{ height: b.traces ? `max(2px, ${b.share * 100}%)` : 0 }} />
+                </span>
+                <span className="tc-hist__label">{formatLatency(b.min)}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/** The stored traces of the window, latest (or slowest) first; a row opens the trace. Above them, their durations. */
+function TraceList({ project, query: q, params, list, histogram }: { project: string; query: TracesQuery; params: SearchParams; list: Traces | null; histogram: TraceHistogram | null }) {
+  const scope = scopeText(q);
+  const filtered = hasListFilter(q);
   if (list === null) return <ErrorState text="Traces couldn’t be loaded just now." href={tracesHref(project, q)} />;
   if (list.total === 0) {
     return (
-      <p className="tr-empty" role="status">
-        {filtered ? `No traces match these filters in ${scope}.` : `No traces were stored in ${scope}. A trace is kept when a request is sampled, fails or is slow; the SDK reports them once tracing is on.`}
-      </p>
+      <>
+        <DurationHistogram project={project} query={q} histogram={histogram} />
+        <p className="tr-empty" role="status">
+          {filtered ? `No traces match these filters in ${scope}.` : `No traces were stored in ${scope}. A trace is kept when a request is sampled, fails or is slow; the SDK reports them once tracing is on.`}
+        </p>
+      </>
     );
   }
   const per = parsePage(params).per;
   return (
-    <section className="tr-sec tr-sec--table" aria-label="Traces">
+    <>
+      <DurationHistogram project={project} query={q} histogram={histogram} />
+      <section className="tr-sec tr-sec--table" aria-label="Traces">
       <div className="tr-sec__head">
         <h2>Traces</h2>
         <span className="tr-sec__meta">
@@ -147,7 +305,8 @@ function TraceList({ project, query: q, params, list }: { project: string; query
       </div>
       {list.total > pageable(list.total, per) ? <p className="tr-fnote ai-more">The pages reach the first {formatCount(MAX_TRACE_OFFSET + per)} traces; narrow the time range or the filters for the rest.</p> : null}
       <Pagination pathname={projectHref(project, "traces")} params={params} total={pageable(list.total, per)} label="Traces pages" always className="tr-pg" />
-    </section>
+      </section>
+    </>
   );
 }
 
@@ -271,6 +430,11 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
               Slowest stored calls of <code>{depName(open)}</code>
             </h2>
             <span className="tr-sec__meta">Examples from kept traces, not every call</span>
+            <span className="tc-links">
+              <Link href={tracesHref(project, { ...q, tab: "traces", dep: "", depKind: open.kind, depSystem: open.system, depTarget: open.target })} prefetch={false}>
+                Traces that call it
+              </Link>
+            </span>
           </div>
           {examples === null || examples === undefined ? (
             <ErrorState text="Its calls couldn’t be loaded just now." href={tracesHref(project, q)} />

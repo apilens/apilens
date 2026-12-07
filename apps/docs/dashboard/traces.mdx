@@ -41,13 +41,34 @@ A duration with **≥** in front means the trace's first span was not stored, fo
 
 ### Filters
 
+- **Contains**: traces with a stored span that calls a database, an outbound HTTP service, a cache, a queue or another dependency. **AI call** keeps the traces that made at least one LLM call.
 - **Outcome**: traces with no failed span, or traces with a failed span.
 - **Duration**: at least 100 ms, 500 ms, 1 s or 5 s.
 - **Order**: latest first (the default) or slowest first.
 
-A link from another page can also narrow the list to one endpoint, one consumer or one app. Those show as chips above the table that you can remove. **Reset** clears the sidebar filters.
+A link from another page can also narrow the list to one endpoint, one consumer, one app or one dependency. Those show as chips above the table that you can remove. **Reset** clears the sidebar filters.
 
 The list shows 50 traces a page and reaches the first 10,000 traces that match.
+
+**Contains** reads the stored spans, so it finds a trace only when the span that made the call was kept. When you pick a kind and a link also names a system or a target, one span has to match all of them. **AI call** is different: LLM calls are never sampled, so it matches every stored trace that has an LLM call in the same time range. A request that made an LLM call but whose spans were not kept has no trace in this list. Find it on the [AI page](/ai/overview), whose Calls table links here with the AI filter set.
+
+**Traces that call it**, next to a dependency's stored example calls on the Dependencies tab, opens this list narrowed to that dependency.
+
+### Duration histogram
+
+Above the list, a bar chart shows how long the stored traces took. Each bar is one duration range, from under 1 ms up to 60 s and over. The ranges get wider as they get longer, so fast and slow traces both stay readable. The chart follows every filter of the list except the duration filter, so the bar you picked stays visible among the others.
+
+Click a bar to list only the traces in that range. Click it again to clear it. The chosen range shows as a chip above the table and in the URL as `min` and `max` in milliseconds.
+
+The chart counts stored traces only. It is not the latency distribution of all requests. For that, use [Traffic](/dashboard/traffic). The chart is hidden when no stored trace matches.
+
+### Search by span name
+
+The search box above the list finds traces by the name of a span they contain, for example `SELECT orders` or `GET api.stripe.com`. The match ignores case and can be any part of the name. The **Span calls** filter in the sidebar narrows the search to spans that call one kind of dependency.
+
+Each result is one trace, with the time of its first matching span, its slowest matching span, the endpoint of the trace, the number of matching spans and the duration of the slowest one. Results are ordered by the latest match. Turn off **Latest match first** in the sidebar to order them by the slowest match. The search returns at most 50 traces and says when more matched.
+
+The search reads stored spans only. A call made by a request whose spans were not kept is not found. For exact counts of calls, use the Dependencies tab.
 
 ## The Dependencies tab
 
@@ -137,6 +158,7 @@ Opening a trace shows:
 
 - **What made it**: the request that started the trace, with its status and latency and a link to that request in [Request Logs](/dashboard/request-logs). Also the trace id, when it ran, its environment, its consumer and the services that took part. A trace that crossed more than one of your services lists each service's request.
 - **The waterfall**: every stored span and log line of the trace on one timeline. A bar starts when the step started and is as long as the step took. Failed spans are marked. See [Tracing](/dashboard/tracing) for how to read it.
+- **AI steps**: a span the SDK recorded for an agent, a tool or a model call is labelled as such, and the steps it started sit under it, so an agent run reads as agent, then tool, then model call. An LLM call that has no stored span but carries an agent name is listed under a group for that agent, in time order. The page says when it grouped calls this way, because the call record holds the agent's name and not which step started it.
 
 A trace with more than 10,000 spans or 2,000 log lines shows the first ones and says so.
 

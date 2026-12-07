@@ -11,7 +11,7 @@ import { type SearchParams, parsePage } from "@/lib/pagination";
 import { findProject } from "@/lib/scope";
 import { withScopeDefaults } from "@/lib/scope-defaults";
 import { read, readPage } from "@/lib/server-read";
-import { MAX_TRACE_OFFSET, type TracesQuery, listParams, parseDepKey, parseTracesQuery, scopeParams, tracesHref } from "@/lib/traces";
+import { MAX_TRACE_OFFSET, type TracesQuery, containsParams, filterParams, listParams, parseDepKey, parseTracesQuery, scopeParams, tracesHref } from "@/lib/traces";
 
 export const metadata: Metadata = { title: "Traces" };
 
@@ -38,14 +38,24 @@ async function load(project: string, q: TracesQuery, params: SearchParams, next:
     const maybe = <T,>(v: T | null | 404 | undefined) => (v === undefined ? undefined : answer(v));
     return { tab: "dependencies", deps: answer(deps), time: answer(time), apps: maybe(apps), callers: maybe(callers), consumers: maybe(consumers), examples: maybe(examples) };
   }
+  if (q.span) {
+    // A span search reads the stored spans of the window: by name, and by what the span calls.
+    const { method: _m, path: _p, ...window } = scope;
+    const search = await read(next, (o) => api.spanSearch(project, { ...window, name: q.span, ...containsParams(q), sort: q.sort === "latest" ? "latest" : "slowest", limit: 50 }, o));
+    return { tab: "traces", list: undefined, histogram: undefined, search: answer(search) };
+  }
   const page = parsePage(params);
-  const list = await readPage(
-    page,
-    MAX_TRACE_OFFSET,
-    (offset) => read(next, (o) => api.traces(project, { ...scope, ...listParams(q), limit: page.per, offset }, o)),
-    (l) => ({ rows: l.traces.length, total: l.total }),
-  );
-  return { tab: "traces", list: answer(list) };
+  // The list and the durations of the same filter, side by side.
+  const [list, histogram] = await Promise.all([
+    readPage(
+      page,
+      MAX_TRACE_OFFSET,
+      (offset) => read(next, (o) => api.traces(project, { ...scope, ...listParams(q), limit: page.per, offset }, o)),
+      (l) => ({ rows: l.traces.length, total: l.total }),
+    ),
+    read(next, (o) => api.traceHistogram(project, { ...scope, ...filterParams(q) }, o)),
+  ]);
+  return { tab: "traces", list: answer(list), histogram: answer(histogram), search: undefined };
 }
 
 // The Traces view (ADR 0012): the project's stored traces, latest or slowest first (Traces), and

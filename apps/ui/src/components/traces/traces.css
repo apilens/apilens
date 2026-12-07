@@ -39,3 +39,17 @@
 @media (max-width: 900px) {
   .tc-charts { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Finding traces: the span search form and the duration histogram above the list. */
+.tc-search { display: flex; gap: 8px; align-items: center; max-width: 560px; margin: 0 0 16px; }
+.tc-search .exf-search { padding: 0 10px; }
+.tc-hist { margin: 0 0 20px; }
+.tc-hist__bars { display: flex; align-items: stretch; gap: 4px; height: 120px; margin: 0; padding: 0; list-style: none; }
+.tc-hist__bars li { flex: 1 1 0; min-width: 0; max-width: 72px; }
+.tc-hist__bar { display: grid; grid-template-rows: 16px minmax(0, 1fr) 16px; gap: 2px; height: 100%; border-radius: 4px; color: var(--ink-muted); text-decoration: none; font: 400 11px/16px var(--font-sans); font-variant-numeric: tabular-nums; text-align: center; }
+.tc-hist__bar:hover, .tc-hist__bar.is-on { color: var(--ink); background: var(--surface-hover, var(--border)); }
+.tc-hist__bar:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.tc-hist__col { display: flex; align-items: flex-end; border-bottom: 1px solid var(--border); }
+.tc-hist__fill { display: block; width: 100%; border-radius: 2px 2px 0 0; opacity: 0.75; }
+.tc-hist__bar:hover .tc-hist__fill, .tc-hist__bar.is-on .tc-hist__fill { opacity: 1; }
+.tc-hist__n, .tc-hist__label { overflow: hidden; white-space: nowrap; text-overflow: clip; }

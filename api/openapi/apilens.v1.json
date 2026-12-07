@@ -19872,6 +19872,161 @@
         ],
         "type": "object"
       },
+      "SpanSearchOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SpanSearchOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "more": {
+            "description": "Whether more traces match than the limit lists; narrow the search or the window to reach them.",
+            "type": "boolean"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "searched": {
+            "description": "What was searched: stored_spans. Spans are kept for sampled, failed and slow requests only, so a trace missing here may still have happened; the exact numbers of a dependency are in GET /api/v1/dependencies.",
+            "enum": [
+              "stored_spans"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "traces": {
+            "description": "Traces with a matching stored span that started in the window, each with its slowest match.",
+            "items": {
+              "$ref": "#/components/schemas/SpanSearchRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "searched",
+          "traces",
+          "more"
+        ],
+        "type": "object"
+      },
+      "SpanSearchRow": {
+        "additionalProperties": false,
+        "properties": {
+          "dep_kind": {
+            "description": "Kind of the dependency it called: db, http, cache, queue or other; empty when it is not a dependency call.",
+            "type": "string"
+          },
+          "dep_operation": {
+            "description": "Its operation; empty when not known.",
+            "type": "string"
+          },
+          "dep_system": {
+            "description": "System of that dependency; empty when it is not a dependency call.",
+            "type": "string"
+          },
+          "dep_target": {
+            "description": "Its target; empty when not known.",
+            "type": "string"
+          },
+          "duration_ms": {
+            "description": "Its duration, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "errors": {
+            "description": "Of those, the ones that failed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first": {
+            "description": "Start of the earliest matching span.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Its span kind, as the SDK reported it: server, client, internal, db, http, ...",
+            "type": "string"
+          },
+          "matches": {
+            "description": "Stored spans of the trace that match, within the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "method": {
+            "description": "HTTP method of the request the trace served; empty when its spans do not say.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name, e.g. SELECT orders or GET api.stripe.com.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Route template of that request; empty when its spans do not say.",
+            "type": "string"
+          },
+          "service_name": {
+            "description": "Service that recorded it.",
+            "type": "string"
+          },
+          "span_id": {
+            "description": "Span id of the slowest matching span.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Its status: ok, error or unset.",
+            "type": "string"
+          },
+          "total_ms": {
+            "description": "Summed duration of the matching spans, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "trace_id": {
+            "description": "Trace the spans belong to, for GET /api/v1/traces/{trace_id}.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "matches",
+          "errors",
+          "first",
+          "total_ms",
+          "method",
+          "path",
+          "span_id",
+          "name",
+          "kind",
+          "service_name",
+          "duration_ms",
+          "status",
+          "dep_kind",
+          "dep_system",
+          "dep_target",
+          "dep_operation"
+        ],
+        "type": "object"
+      },
       "SplitSide": {
         "additionalProperties": false,
         "properties": {
@@ -20337,6 +20492,85 @@
         ],
         "type": "object"
       },
+      "TraceHistogramBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "max_ms": {
+            "description": "Its upper bound (exclusive), max_duration_ms of GET /api/v1/traces; null for the last bucket, which has none.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "min_ms": {
+            "description": "Shortest duration of the bucket (inclusive), in milliseconds; min_duration_ms of GET /api/v1/traces.",
+            "format": "double",
+            "type": "number"
+          },
+          "traces": {
+            "description": "Stored traces that long.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min_ms",
+          "max_ms",
+          "traces"
+        ],
+        "type": "object"
+      },
+      "TraceHistogramOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TraceHistogramOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "buckets": {
+            "description": "Every duration bucket in order, empty ones included. Stored traces only: spans are sampled, and slow and failed requests are kept more often, so this is the shape of what can be opened, not the latency distribution of the traffic.",
+            "items": {
+              "$ref": "#/components/schemas/TraceHistogramBucket"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "description": "Stored traces counted: those matching every filter but the duration bounds.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "total",
+          "buckets"
+        ],
+        "type": "object"
+      },
       "TraceLog": {
         "additionalProperties": false,
         "properties": {
@@ -20651,6 +20885,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "next_cursor": {
+            "description": "Pass as cursor for the next page in the same order; empty on the last page.",
+            "type": "string"
+          },
           "range": {
             "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
             "type": "string"
@@ -20679,7 +20917,8 @@
           "from",
           "to",
           "total",
-          "traces"
+          "traces",
+          "next_cursor"
         ],
         "type": "object"
       },
@@ -45335,7 +45574,7 @@
     },
     "/api/v1/traces": {
       "get": {
-        "description": "The traces that started in the window one by one (ADR 0012), latest or slowest first, narrowed by app, endpoint, consumer, outcome or duration. A trace is described by the spans stored for it, which are sampled. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The traces that started in the window one by one (ADR 0012), latest or slowest first, narrowed by app, endpoint, consumer, outcome, duration, a span or dependency call they contain, or having an LLM call. A trace is described by the spans stored for it, which are sampled. Pages with next_cursor (or offset, for the first 10,000). Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-traces",
         "parameters": [
           {
@@ -45475,6 +45714,79 @@
             }
           },
           {
+            "description": "Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram.",
+            "explode": false,
+            "in": "query",
+            "name": "max_duration_ms",
+            "schema": {
+              "description": "Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "span_kind",
+            "schema": {
+              "description": "Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to a dependency of this kind; empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_kind",
+            "schema": {
+              "description": "Only traces with a stored call to a dependency of this kind; empty means any.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_system",
+            "schema": {
+              "description": "Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to this target: the database name or the remote host.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_target",
+            "schema": {
+              "description": "Only traces with a stored call to this target: the database name or the remote host.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with at least one LLM call, read from the LLM calls themselves (not guessed from span names). A trace whose only record is an LLM call has no stored span and is not in this list.",
+            "explode": false,
+            "in": "query",
+            "name": "has_ai",
+            "schema": {
+              "description": "Only traces with at least one LLM call, read from the LLM calls themselves (not guessed from span names). A trace whose only record is an LLM call has no stored span and is not in this list.",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Order of the list: latest first, or slowest first.",
             "explode": false,
             "in": "query",
@@ -45504,17 +45816,28 @@
             }
           },
           {
-            "description": "Traces to skip, for paging.",
+            "description": "Traces to skip, for paging by number; not with cursor.",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
-              "description": "Traces to skip, for paging.",
+              "description": "Traces to skip, for paging by number; not with cursor.",
               "format": "int64",
               "maximum": 10000,
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page, with the same filters and sort; omitted means the first page. It reaches every trace of the window, past what offset can.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor of the previous page, with the same filters and sort; omitted means the first page. It reaches every trace of the window, past what offset can.",
+              "maxLength": 512,
+              "type": "string"
             }
           }
         ],
@@ -45549,6 +45872,503 @@
           }
         ],
         "summary": "The project's traces",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traces/histogram": {
+      "get": {
+        "description": "The traces GET /api/v1/traces lists for the same filters, counted per duration bucket (1-2-5 steps from under a millisecond to over a minute). The duration bounds of the filter are not applied, so a chosen bucket is drawn among the others. Stored traces only: spans are sampled, so this is not the latency distribution of the traffic. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-trace-histogram",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a span of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only traces with a span of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only traces of requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of requests to this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only traces of requests to this route template.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of requests for this consumer id.",
+            "explode": false,
+            "in": "query",
+            "name": "consumer",
+            "schema": {
+              "description": "Only traces of requests for this consumer id.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces without a failed span (ok) or with one (error); empty means both.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only traces without a failed span (ok) or with one (error); empty means both.",
+              "enum": [
+                "ok",
+                "error",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces at least this long, in milliseconds.",
+            "explode": false,
+            "in": "query",
+            "name": "min_duration_ms",
+            "schema": {
+              "description": "Only traces at least this long, in milliseconds.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram.",
+            "explode": false,
+            "in": "query",
+            "name": "max_duration_ms",
+            "schema": {
+              "description": "Only traces shorter than this, in milliseconds; 0 means no upper bound. With min_duration_ms it selects one bucket of GET /api/v1/traces/histogram.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "span_kind",
+            "schema": {
+              "description": "Only traces with a stored span of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to a dependency of this kind; empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_kind",
+            "schema": {
+              "description": "Only traces with a stored call to a dependency of this kind; empty means any.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_system",
+            "schema": {
+              "description": "Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with a stored call to this target: the database name or the remote host.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_target",
+            "schema": {
+              "description": "Only traces with a stored call to this target: the database name or the remote host.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces with at least one LLM call, read from the LLM calls themselves (not guessed from span names). A trace whose only record is an LLM call has no stored span and is not in this list.",
+            "explode": false,
+            "in": "query",
+            "name": "has_ai",
+            "schema": {
+              "description": "Only traces with at least one LLM call, read from the LLM calls themselves (not guessed from span names). A trace whose only record is an LLM call has no stored span and is not in this list.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceHistogramOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Durations of the stored traces",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/traces/spans": {
+      "get": {
+        "description": "Finds traces by a span stored in the window: its name, its kind, or the dependency it calls. One row per trace, with its slowest matching span, at most 100 traces. Only stored spans are searched: spans are kept for sampled, failed and slow requests, so a trace that is not found may still have happened. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "search-trace-spans",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only spans of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans whose name contains this text, in any letter case.",
+            "explode": false,
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "description": "Only spans whose name contains this text, in any letter case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "span_kind",
+            "schema": {
+              "description": "Only spans of exactly this kind, as the SDK reported it (server, client, internal, producer, consumer, db, http, ...); empty means any.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls to a dependency of this kind; empty means any.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_kind",
+            "schema": {
+              "description": "Only calls to a dependency of this kind; empty means any.",
+              "enum": [
+                "db",
+                "http",
+                "cache",
+                "queue",
+                "other",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls to this system, as GET /api/v1/dependencies names it.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_system",
+            "schema": {
+              "description": "Only calls to this system, as GET /api/v1/dependencies names it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls to this target: the database name or the remote host.",
+            "explode": false,
+            "in": "query",
+            "name": "dep_target",
+            "schema": {
+              "description": "Only calls to this target: the database name or the remote host.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls with this operation: SELECT, GET, ...",
+            "explode": false,
+            "in": "query",
+            "name": "dep_operation",
+            "schema": {
+              "description": "Only calls with this operation: SELECT, GET, ...",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans that did not fail (ok) or failed (error); empty means both.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only spans that did not fail (ok) or failed (error); empty means both.",
+              "enum": [
+                "ok",
+                "error",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only spans at least this long, in milliseconds.",
+            "explode": false,
+            "in": "query",
+            "name": "min_duration_ms",
+            "schema": {
+              "description": "Only spans at least this long, in milliseconds.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Order of the traces: by their slowest matching span, or by their latest one.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "slowest",
+              "description": "Order of the traces: by their slowest matching span, or by their latest one.",
+              "enum": [
+                "slowest",
+                "latest"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most traces to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Most traces to list.",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpanSearchOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Traces by a span they contain",
         "tags": [
           "Dashboard"
         ]

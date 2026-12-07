@@ -1314,6 +1314,79 @@ export interface Traces {
   to: string;
   total: number;
   traces: TraceRow[];
+  /** `cursor` of the next page in the same order; empty on the last page. */
+  next_cursor: string;
+}
+
+/** The filters `GET /traces` and `GET /traces/histogram` share. */
+export interface TraceFilterParams {
+  range?: QueryRange;
+  env?: string;
+  from?: string;
+  to?: string;
+  app?: string;
+  method?: string;
+  path?: string;
+  consumer?: string;
+  status?: "ok" | "error";
+  min_duration_ms?: number;
+  /** Exclusive upper bound, in ms. */
+  max_duration_ms?: number;
+  /** Only traces with a stored span of this kind; with the dep_* ones, one span must match them all. */
+  span_kind?: string;
+  dep_kind?: DependencyKind;
+  dep_system?: string;
+  dep_target?: string;
+  /** Only traces with at least one LLM call. */
+  has_ai?: boolean;
+}
+
+/** One duration bucket of `GET /traces/histogram`: `[min_ms, max_ms)`, the last one open ended. */
+export interface TraceHistogramBucket {
+  min_ms: number;
+  max_ms: number | null;
+  traces: number;
+}
+
+/** `GET /traces/histogram`: the stored traces of a filter per duration bucket (its duration bounds aside). Sampled, like the list. */
+export interface TraceHistogram {
+  range: string;
+  from: string;
+  to: string;
+  total: number;
+  buckets: TraceHistogramBucket[];
+}
+
+/** One trace of `GET /traces/spans`: its matching stored spans counted, and the slowest of them. */
+export interface SpanSearchRow {
+  trace_id: string;
+  matches: number;
+  errors: number;
+  first: string;
+  total_ms: number;
+  method: string;
+  path: string;
+  span_id: string;
+  name: string;
+  kind: string;
+  service_name: string;
+  duration_ms: number;
+  status: string;
+  dep_kind: string;
+  dep_system: string;
+  dep_target: string;
+  dep_operation: string;
+}
+
+/** `GET /traces/spans`: traces found by a stored span. Only stored spans are searched (`searched`). */
+export interface SpanSearch {
+  range: string;
+  from: string;
+  to: string;
+  searched: "stored_spans";
+  traces: SpanSearchRow[];
+  /** More traces match than were listed. */
+  more: boolean;
 }
 
 export type DependencyKind = "db" | "http" | "cache" | "queue" | "other";
@@ -4263,7 +4336,10 @@ export function createClient(config: ClientConfig) {
     aiSession: (projectSlug: string, key: string, q: { env?: string; app?: string }, o: Authed) =>
       request<AiSession>("GET", `/ai/sessions/${seg(key)}`, { ...o, query: { project: projectSlug, ...q } }),
     trace: (projectSlug: string, traceId: string, o: Authed) => request<TraceRead>("GET", `/traces/${seg(traceId)}`, { ...o, query: { project: projectSlug } }),
-    traces: (
+    traces: (projectSlug: string, q: TraceFilterParams & { sort?: "latest" | "slowest"; limit?: number; offset?: number; cursor?: string }, o: Authed) =>
+      request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
+    traceHistogram: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceHistogram>("GET", "/traces/histogram", { ...o, query: { project: projectSlug, ...q } }),
+    spanSearch: (
       projectSlug: string,
       q: {
         range?: QueryRange;
@@ -4271,17 +4347,19 @@ export function createClient(config: ClientConfig) {
         from?: string;
         to?: string;
         app?: string;
-        method?: string;
-        path?: string;
-        consumer?: string;
+        name?: string;
+        span_kind?: string;
+        dep_kind?: DependencyKind;
+        dep_system?: string;
+        dep_target?: string;
+        dep_operation?: string;
         status?: "ok" | "error";
         min_duration_ms?: number;
-        sort?: "latest" | "slowest";
+        sort?: "slowest" | "latest";
         limit?: number;
-        offset?: number;
       },
       o: Authed,
-    ) => request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
+    ) => request<SpanSearch>("GET", "/traces/spans", { ...o, query: { project: projectSlug, ...q } }),
     dependencies: (
       projectSlug: string,
       q: { range?: QueryRange; env?: string; from?: string; to?: string; app?: string; method?: string; path?: string; kind?: DependencyKind },

@@ -16,7 +16,8 @@ import "./traces.css";
 
 /**
  * One trace's page (ADR 0012): what made it (the request, its consumer; each request of the
- * trace opens in Explore), then the waterfall of its spans and logs, the request drawer's own.
+ * trace opens in Explore), then the waterfall of its spans and logs, the request drawer's own,
+ * read as an agent tree: agent and tool spans named, AI calls under the agent that made them.
  */
 export function TraceView({ project, trace }: { project: string; trace: TraceRead }) {
   const requests = trace.requests ?? [];
@@ -104,6 +105,7 @@ export function TraceView({ project, trace }: { project: string; trace: TraceRea
         llmCalls={llmCalls}
         llmNote={null}
         inlineExceptions
+        agentTree
         pricingNote={trace.pricing_degraded ? "Some of this project’s AI prices couldn’t be read, so some costs here may be at list price." : ""}
         sampled={spans.length > 0 || llmCalls.length === 0}
         empty="This trace’s spans were not kept: the request was not sampled, did not fail and was not slow. Its request above still has the exact numbers."

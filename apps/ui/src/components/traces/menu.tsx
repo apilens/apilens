@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { DEPENDENCY_KINDS, KIND_LABEL, MIN_DURATIONS, type TracesQuery, tracesHref } from "@/lib/traces";
+import { DEPENDENCY_KINDS, KIND_LABEL, MIN_DURATIONS, type TracesQuery, hasListFilter, tracesHref } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { Icon } from "../icons";
 import { SidePanel } from "../shell/side-panel";
@@ -10,15 +10,19 @@ import "../explore/explore.css";
 import "../traffic/traffic.css";
 
 /**
- * The Traces sidebar, the AI view's facet panel: Time Range, then Environment; on Traces the
- * traces' Outcome, Duration and Order, on Dependencies the Kind. One value per section; picking
+ * The Traces sidebar, the AI view's facet panel: Time Range, then Environment; on Traces what a
+ * trace must contain (a call to a kind of dependency, an AI call), then the traces' Outcome,
+ * Duration and Order (under a span search: the kind of call the span makes, and its order); on
+ * Dependencies the Kind. One value per section; picking
  * one narrows the page to it, again lets it go.
  */
 export function TracesMenu({ project, query: q, environments }: { project: string; query: TracesQuery; environments: readonly string[] }) {
   const href = (patch: Partial<TracesQuery>) => tracesHref(project, { ...q, dep: "", ...patch });
   const list = q.tab === "traces";
-  const any = Boolean(q.env || q.method || q.path || (list ? q.status || q.min || q.consumer || q.sort !== "latest" : q.kind));
-  const cleared = { env: "", method: "", path: "", consumer: "", status: "", min: 0, sort: "latest", kind: "" } as const;
+  // A span search finds traces by a span, so the filters on a trace as a whole do not apply to it.
+  const search = list && Boolean(q.span);
+  const any = Boolean(q.env || q.method || q.path || (list ? hasListFilter(q) || q.span || q.sort !== "latest" : q.kind));
+  const cleared = { env: "", method: "", path: "", consumer: "", status: "", min: 0, max: 0, sort: "latest", kind: "", spanKind: "", depKind: "", depSystem: "", depTarget: "", ai: false, span: "" } as const;
   const envs = q.env && !environments.includes(q.env) ? [...environments, q.env] : environments;
   return (
     <SidePanel
@@ -44,6 +48,28 @@ export function TracesMenu({ project, query: q, environments }: { project: strin
             </Section>
           ) : null}
           {list ? (
+            <Section title={search ? "Span calls" : "Contains"}>
+              <ul className="exf-list tr-flist">
+                {DEPENDENCY_KINDS.map((k) => (
+                  <Item
+                    key={k}
+                    on={q.depKind === k}
+                    href={href(q.depKind === k ? { depKind: "", depSystem: "", depTarget: "" } : { depKind: k, depSystem: "", depTarget: "" })}
+                    only={href({ depKind: k, depSystem: "", depTarget: "", ai: false, spanKind: "" })}
+                    label={`${KIND_LABEL[k]} call`}
+                  />
+                ))}
+                {search ? null : <Item on={q.ai} href={href({ ai: !q.ai })} only={href({ ai: true, depKind: "", depSystem: "", depTarget: "", spanKind: "" })} label="AI call" />}
+              </ul>
+            </Section>
+          ) : null}
+          {list && search ? (
+            <Section title="Order">
+              <ul className="exf-list tr-flist">
+                <Item on={q.sort === "latest"} href={href({ sort: q.sort === "latest" ? "slowest" : "latest" })} only={href({ sort: "latest" })} label="Latest match first" />
+              </ul>
+            </Section>
+          ) : list ? (
             <>
               <Section title="Outcome">
                 <ul className="exf-list tr-flist">
@@ -54,7 +80,7 @@ export function TracesMenu({ project, query: q, environments }: { project: strin
               <Section title="Duration">
                 <ul className="exf-list tr-flist">
                   {MIN_DURATIONS.map((ms) => (
-                    <Item key={ms} on={q.min === ms} href={href({ min: q.min === ms ? 0 : ms })} only={href({ min: ms })} label={`At least ${formatLatency(ms)}`} />
+                    <Item key={ms} on={q.min === ms && !q.max} href={href(q.min === ms && !q.max ? { min: 0 } : { min: ms, max: 0 })} only={href({ min: ms, max: 0 })} label={`At least ${formatLatency(ms)}`} />
                   ))}
                 </ul>
               </Section>

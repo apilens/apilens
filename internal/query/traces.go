@@ -40,24 +40,21 @@ type traceRow struct {
 type tracesInput struct {
 	RangeInput
 	WindowInput
-	App           string  `query:"app" format:"uuid" doc:"Only traces with a span of this app; empty means every app of the project. An app of another project matches nothing."`
-	Method        string  `query:"method" maxLength:"16" pattern:"^[A-Za-z]*$" doc:"Only traces of requests with this HTTP method; matched upper case."`
-	Path          string  `query:"path" maxLength:"1024" doc:"Only traces of requests to this route template."`
-	Consumer      string  `query:"consumer" maxLength:"256" doc:"Only traces of requests for this consumer id."`
-	Status        string  `query:"status" enum:"ok,error," doc:"Only traces without a failed span (ok) or with one (error); empty means both."`
-	MinDurationMs float64 `query:"min_duration_ms" minimum:"0" doc:"Only traces at least this long, in milliseconds."`
-	Sort          string  `query:"sort" enum:"latest,slowest" default:"latest" doc:"Order of the list: latest first, or slowest first."`
-	Limit         int     `query:"limit" minimum:"1" maximum:"200" default:"50" doc:"Most traces to list."`
-	Offset        int     `query:"offset" minimum:"0" maximum:"10000" default:"0" doc:"Traces to skip, for paging."`
+	TraceFilterInput
+	Sort   string `query:"sort" enum:"latest,slowest" default:"latest" doc:"Order of the list: latest first, or slowest first."`
+	Limit  int    `query:"limit" minimum:"1" maximum:"200" default:"50" doc:"Most traces to list."`
+	Offset int    `query:"offset" minimum:"0" maximum:"10000" default:"0" doc:"Traces to skip, for paging by number; not with cursor."`
+	Cursor string `query:"cursor" maxLength:"512" doc:"next_cursor of the previous page, with the same filters and sort; omitted means the first page. It reaches every trace of the window, past what offset can."`
 }
 
 type tracesOutput struct {
 	Body struct {
-		Range  string     `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window)."`
-		From   time.Time  `json:"from" doc:"Start of the window (inclusive)."`
-		To     time.Time  `json:"to" doc:"End of the window (exclusive)."`
-		Total  uint64     `json:"total" doc:"Traces matching the filters that started in the window, across all pages."`
-		Traces []traceRow `json:"traces" nullable:"false" doc:"One page of traces. They describe the spans that were stored: spans are sampled, so the exact numbers of an endpoint are in GET /api/v1/dependencies."`
+		Range      string     `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window)."`
+		From       time.Time  `json:"from" doc:"Start of the window (inclusive)."`
+		To         time.Time  `json:"to" doc:"End of the window (exclusive)."`
+		Total      uint64     `json:"total" doc:"Traces matching the filters that started in the window, across all pages."`
+		Traces     []traceRow `json:"traces" nullable:"false" doc:"One page of traces. They describe the spans that were stored: spans are sampled, so the exact numbers of an endpoint are in GET /api/v1/dependencies."`
+		NextCursor string     `json:"next_cursor" doc:"Pass as cursor for the next page in the same order; empty on the last page."`
 	}
 }
 
@@ -160,7 +157,8 @@ func registerTraces(api huma.API, s *Service) {
 		Path:        "/api/v1/traces",
 		Summary:     "The project's traces",
 		Description: "The traces that started in the window one by one (ADR 0012), latest or slowest first, narrowed by app, endpoint, consumer, " +
-			"outcome or duration. A trace is described by the spans stored for it, which are sampled." + readAccess,
+			"outcome, duration, a span or dependency call they contain, or having an LLM call. A trace is described by the spans stored for it, " +
+			"which are sampled. Pages with next_cursor (or offset, for the first 10,000)." + readAccess,
 		Tags:     []string{"Dashboard"},
 		Security: security,
 	}, s.traces)
@@ -196,62 +194,25 @@ func (s *Service) traces(ctx context.Context, in *tracesInput) (*tracesOutput, e
 	if err != nil {
 		return nil, err
 	}
-	// Every filter is on a trace as a whole, so it is applied after the
-	// trace's hourly rows are folded together. A trace is listed in the
-	// window it started in; the read begins an hour early because the bucket
-	// holding from may begin before it.
-	having, args := "t_start >= ? AND t_start < ?", []any{p.ProjectID, w.from.Add(-time.Hour), w.to, w.from, w.to}
-	if in.Env != "" {
-		having += " AND t_env = ?"
-		args = append(args, in.Env)
+	folded, args, err := foldedTraces(p.ProjectID, in.Env, w, &in.TraceFilterInput, true)
+	if err != nil {
+		return nil, err
 	}
-	if in.App != "" {
-		id, err := uuid.Parse(in.App)
-		if err != nil {
-			return nil, huma.Error422UnprocessableEntity("app must be a UUID")
-		}
-		having += " AND has(t_apps, toUUID(?))"
-		args = append(args, id.String())
-	}
-	for _, f := range []struct{ col, val string }{
-		{"t_method", strings.ToUpper(in.Method)}, {"t_path", in.Path}, {"t_consumer", in.Consumer},
-	} {
-		if f.val != "" {
-			having += " AND " + f.col + " = ?"
-			args = append(args, f.val)
-		}
-	}
-	switch in.Status {
-	case "ok":
-		having += " AND t_errors = 0"
-	case "error":
-		having += " AND t_errors > 0"
-	}
-	if in.MinDurationMs > 0 {
-		having += " AND t_duration >= ?"
-		args = append(args, in.MinDurationMs)
-	}
+	// Both orders end in the trace id, so traces that share a start (or a
+	// duration and a start) keep one order across pages.
 	order := "t_start DESC, trace_id"
 	if in.Sort == "slowest" {
-		order = "t_duration DESC, t_start DESC, trace_id"
+		order = "t_duration_us DESC, t_start DESC, trace_id"
 	}
-	// The aliases never reuse a column name: one that did would shadow the
-	// column inside the other aggregates.
-	folded := `
-		SELECT trace_id,
-		       min(started_at) AS t_start, max(ended_at) AS t_end, sum(spans) AS t_spans, sum(errors) AS t_errors,
-		       max(has_root) AS t_has_root, max(root_name) AS t_root_name, max(root_status_code) AS t_root_status,
-		       max(root_method) AS t_method, max(root_path) AS t_path, max(consumer_id) AS t_consumer,
-		       max(environment) AS t_env, groupUniqArrayArray(app_ids) AS t_apps,
-		       arraySort(groupUniqArrayArray(services)) AS t_services,
-		       sum(db_calls) AS t_db_calls, sum(db_ms) AS t_db_ms, sum(http_calls) AS t_http_calls, sum(http_ms) AS t_http_ms,
-		       if(t_has_root = 1, max(root_duration_ms), dateDiff('microsecond', t_start, t_end) / 1000) AS t_duration
-		FROM api_traces WHERE project_id = ? AND bucket >= ? AND bucket < ?
-		GROUP BY trace_id HAVING ` + having
+	after, afterArgs, err := traceCursorClause(in.Cursor, in.Sort, in.Offset)
+	if err != nil {
+		return nil, err
+	}
 
 	out := &tracesOutput{}
 	b := &out.Body
 	b.Range, b.From, b.To, b.Traces = w.name, w.from, w.to, []traceRow{}
+	var last traceCursor
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
 	g, gctx := errgroup.WithContext(qctx)
@@ -260,29 +221,41 @@ func (s *Service) traces(ctx context.Context, in *tracesInput) (*tracesOutput, e
 		return wrapErr("traces total", err)
 	})
 	g.Go(func() error {
+		// One more than the page says whether another follows.
+		pageArgs := append(append(append([]any{}, args...), afterArgs...), in.Limit+1, in.Offset)
 		rows, err := s.ch.Query(gctx, `
 			SELECT trace_id, t_start, t_duration, t_spans, t_errors, t_has_root, t_root_name, t_root_status, t_method, t_path,
-			       t_consumer, t_env, t_services, t_db_calls, t_db_ms, t_http_calls, t_http_ms
-			FROM (`+folded+`) ORDER BY `+order+` LIMIT ? OFFSET ?`, append(append([]any{}, args...), in.Limit, in.Offset)...)
+			       t_consumer, t_env, t_services, t_db_calls, t_db_ms, t_http_calls, t_http_ms, t_duration_us
+			FROM (`+folded+`)`+after+` ORDER BY `+order+` LIMIT ? OFFSET ?`, pageArgs...)
 		if err != nil {
 			return internalError("traces", err)
 		}
 		defer func() { _ = rows.Close() }()
+		more := false
 		for rows.Next() {
 			var (
 				r       traceRow
 				hasRoot uint8
+				durUs   int64
 			)
 			if err := rows.Scan(&r.TraceID, &r.Start, &r.DurationMs, &r.Spans, &r.Errors, &hasRoot, &r.RootName, &r.RootStatusCode,
-				&r.Method, &r.Path, &r.ConsumerID, &r.Environment, &r.Services, &r.DBCalls, &r.DBMs, &r.HTTPCalls, &r.HTTPMs); err != nil {
+				&r.Method, &r.Path, &r.ConsumerID, &r.Environment, &r.Services, &r.DBCalls, &r.DBMs, &r.HTTPCalls, &r.HTTPMs, &durUs); err != nil {
 				return internalError("traces scan", err)
 			}
+			if len(b.Traces) == in.Limit {
+				more = true
+				break
+			}
+			last = traceCursor{sort: in.Sort, durationUs: durUs, startUs: r.Start.UnixMicro(), traceID: r.TraceID}
 			r.HasRoot, r.Start = hasRoot == 1, r.Start.UTC()
 			r.DurationMs, r.DBMs, r.HTTPMs = round2(r.DurationMs), round2(r.DBMs), round2(r.HTTPMs)
 			if r.Services == nil {
 				r.Services = []string{}
 			}
 			b.Traces = append(b.Traces, r)
+		}
+		if more {
+			b.NextCursor = last.encode()
 		}
 		return wrapErr("traces rows", rows.Err())
 	})

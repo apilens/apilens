@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { formatLatency } from "./traffic";
-import { depKey, depName, filterChips, isNPlusOne, isTraceId, leadRequest, listParams, parseDepKey, parseTracesQuery, perRequestText, scopeParams, shareText, traceBreakdown, traceHref, traceName, tracesHref } from "./traces";
+import {
+  containsParams,
+  depKey,
+  depName,
+  filterChips,
+  hasListFilter,
+  histogramBars,
+  searchFields, isNPlusOne, isTraceId, leadRequest, listParams, parseDepKey, parseTracesQuery, perRequestText, scopeParams, shareText, traceBreakdown, traceHref, traceName, tracesHref,
+} from "./traces";
 
 describe("parseTracesQuery", () => {
   it("defaults to the latest traces of the last 24 hours", () => {
@@ -108,5 +116,89 @@ describe("copy", () => {
     expect(isTraceId("a/b")).toBe(false);
     expect(leadRequest(null)).toBeNull();
     expect(leadRequest([{ id: "1" }, { id: "2" }] as never)?.id).toBe("1");
+  });
+});
+
+describe("finding traces", () => {
+  it("round-trips what a trace must contain, the duration bucket, AI and the span search", () => {
+    const q = parseTracesQuery({ span_kind: "client", dep_kind: "db", dep_system: "postgresql", dep_target: "shop", ai: "1", min: "50", max: "100", span: " SELECT orders " });
+    expect(q).toMatchObject({ spanKind: "client", depKind: "db", depSystem: "postgresql", depTarget: "shop", ai: true, min: 50, max: 100, span: "SELECT orders" });
+    const url = new URL(tracesHref("shop", q), "http://x");
+    expect(parseTracesQuery(Object.fromEntries(url.searchParams))).toEqual(q);
+    // None of it rides along to Dependencies.
+    expect(tracesHref("shop", { ...q, tab: "dependencies" })).toBe("/project/shop/traces?range=24h&env=all&tab=dependencies");
+  });
+
+  it("drops what it does not know and an upper bound that is not above the lower one", () => {
+    expect(parseTracesQuery({ dep_kind: "nope", ai: "true", min: "100", max: "100", span: "x".repeat(257) })).toMatchObject({ depKind: "", ai: false, min: 100, max: 0, span: "" });
+    expect(parseTracesQuery({ max: "1" })).toMatchObject({ min: 0, max: 1 });
+  });
+
+  it("sends the filters to the API by its names", () => {
+    const q = parseTracesQuery({ dep_kind: "db", dep_system: "postgresql", ai: "1", min: "50", max: "100", span_kind: "client" });
+    expect(listParams(q)).toEqual({ min_duration_ms: 50, max_duration_ms: 100, span_kind: "client", dep_kind: "db", dep_system: "postgresql", has_ai: true, sort: "latest" });
+    expect(containsParams(q)).toEqual({ span_kind: "client", dep_kind: "db", dep_system: "postgresql" });
+    expect(containsParams(parseTracesQuery({}))).toEqual({});
+  });
+
+  it("knows when the list is filtered", () => {
+    expect(hasListFilter(parseTracesQuery({ env: "production", sort: "slowest" }))).toBe(false);
+    for (const p of [{ ai: "1" }, { dep_kind: "db" }, { max: "5" }, { span_kind: "server" }, { dep_target: "shop" }]) expect(hasListFilter(parseTracesQuery(p))).toBe(true);
+  });
+
+  it("offers the filters the sidebar does not show as chips", () => {
+    const q = parseTracesQuery({ dep_kind: "db", dep_system: "postgresql", dep_target: "shop", min: "50", max: "100", span: "orders", span_kind: "client" });
+    const chips = filterChips("shop", q, formatLatency);
+    expect(chips.map((c) => c.label)).toEqual(["Span name contains orders", "Has a client span", "Calls Database postgresql shop", `Duration ${formatLatency(50)} to ${formatLatency(100)}`]);
+    const by = Object.fromEntries(chips.map((c) => [c.key, c.href]));
+    expect(by.span).not.toContain("span=");
+    expect(by.contains).toContain("dep_kind=db");
+    expect(by.contains).not.toContain("dep_system");
+    expect(by.duration).not.toMatch(/min=|max=/);
+    // A dependency kind alone, AI and a lower bound alone are sidebar values, not chips.
+    expect(filterChips("shop", parseTracesQuery({ dep_kind: "db", ai: "1", min: "100" }))).toEqual([]);
+  });
+
+  it("keeps the page's state in the span search form", () => {
+    const q = parseTracesQuery({ range: "6h", env: "production", dep_kind: "db", span: "orders" });
+    expect(searchFields("shop", q)).toEqual([
+      ["range", "6h"],
+      ["env", "production"],
+      ["dep_kind", "db"],
+    ]);
+  });
+});
+
+describe("histogramBars", () => {
+  const h = (counts: number[]) => {
+    const bounds = [0, 1, 2, 5, 10];
+    return { total: counts.reduce((a, b) => a + b, 0), buckets: counts.map((traces, i) => ({ min_ms: bounds[i], max_ms: i + 1 < bounds.length ? bounds[i + 1] : null, traces })) };
+  };
+  const none = { min: 0, max: 0 };
+  const ms = (n: number) => `${n} ms`;
+
+  it("draws nothing without a stored trace or without an answer", () => {
+    expect(histogramBars(h([0, 0, 0, 0, 0]), none, ms)).toEqual([]);
+    expect(histogramBars(null, none, ms)).toEqual([]);
+  });
+
+  it("trims the empty buckets at both ends and keeps the ones between", () => {
+    const bars = histogramBars(h([0, 4, 0, 2, 0]), none, ms);
+    expect(bars.map((b) => [b.min, b.max, b.traces, b.share, b.label])).toEqual([
+      [1, 2, 4, 1, "1 ms to 2 ms"],
+      [2, 5, 0, 0, "2 ms to 5 ms"],
+      [5, 10, 2, 0.5, "5 ms to 10 ms"],
+    ]);
+    expect(bars.some((b) => b.on)).toBe(false);
+  });
+
+  it("marks the bucket the URL selects, the open-ended last one too", () => {
+    expect(histogramBars(h([0, 4, 0, 2, 0]), { min: 5, max: 10 }, ms).map((b) => b.on)).toEqual([false, false, true]);
+    const last = histogramBars(h([0, 4, 0, 2, 0]), { min: 10, max: 0 }, ms);
+    expect(last.at(-1)).toMatchObject({ min: 10, max: 0, traces: 0, on: true, label: "10 ms or more" });
+    // The first bucket starts at zero: its lower bound is not a filter, its upper one is.
+    expect(histogramBars(h([3, 0, 0, 0, 0]), { min: 0, max: 1 }, ms)[0].on).toBe(true);
+    // A lower bound from the sidebar is not a bucket.
+    expect(histogramBars(h([0, 4, 0, 2, 0]), { min: 5, max: 0 }, ms).some((b) => b.on)).toBe(false);
   });
 });

@@ -145,9 +145,9 @@ P2 and P7 can run in parallel lanes after P1. P4, P5 and P9 can run in parallel 
 ## P0: foundations
 
 - [x] **P0.1 ADR** `docs/adr/0012-trace-first-observability.md`.
-- [ ] **P0.2 Canonical records** in `proto/`: the dependency summary on the request event and the span attribution fields. (Only the JSON ingest carries them today.)
+- [x] **P0.2 Canonical records** in `proto/`: the dependency summary on the request event and the span attribution fields. `RequestEvent.deps` (new `Dependency` message) and the attribution and `dep_*` fields of `SpanEvent` are in `proto/apilens/event/v1/event.proto` and regenerated; the row conversions in `internal/pipeline/events.go` do not fill them yet.
 - [x] **P0.3 Golden normalisation table** `internal/ingest/testdata/deps_golden.json`, copied to `packages/sdk-python/tests/data/` with a test that the two files are identical. TS and Java copy it in P7.
-- [ ] **P0.4 Fixture traces** in `test/fixtures/traces/`. (The integration tests seed their rows inline.)
+- [x] **P0.4 Fixture traces** in `test/fixtures/traces/`. Six traces in ingest wire format with a README, posted to the real handlers by `internal/ingest/trace_fixtures_test.go`; the integration tests still seed their rows inline.
 - [x] **P0.5 Cardinality budget**: 50 groups per request, fold above (decision 5).
 
 ## P1: storage and ingest
@@ -188,27 +188,27 @@ All in `internal/query/traces.go`, tested in `traces_integration_test.go`.
 
 Each task is offered on its own.
 
-- [ ] **P4.1 Endpoint time breakdown** (in the Explore/Performance surface for one endpoint; there is no Endpoint detail page any more): where the time goes (app code, DB, outbound HTTP, AI) as a stacked bar over time and a p95 share. AI share from `api_llm_1h` (T10).
-- [ ] **P4.2 Endpoint top dependencies table**: operation, calls per request, total time share, error rate, each row linking to example traces.
+- [x] **P4.1 Endpoint time breakdown** (in the Explore/Performance surface for one endpoint; there is no Endpoint detail page any more): where the time goes (app code, DB, outbound HTTP, AI) as a stacked bar over time and a p95 share. AI share from `api_llm_1h` (T10). Built as the "Where the time goes" block at the top of the Traces view's Dependencies tab (`GET /api/v1/dependencies/timeseries`, `internal/query/dependency_detail.go`), for the project or the endpoint filter; the share is of summed response time, since the rollups cannot give a p95 share.
+- [x] **P4.2 Endpoint top dependencies table**: operation, calls per request, total time share, error rate, each row linking to example traces. It is the Dependencies tab's table under an endpoint filter (failed calls as a count), each row opening its stored calls, which link to their traces; the endpoints table of an open dependency links into it.
 - [x] **P4.3 N+1 hint**: flag an operation called more than 10 times per request on average. Built in the Dependencies tab of the Traces view, for the project and any endpoint filter.
-- [ ] **P4.4 Consumers**: DB and outbound time per request for each consumer.
+- [ ] **P4.4 Consumers**: DB and outbound time per request for each consumer. Not ticked: only the read exists (`GET /api/v1/dependencies/consumers`, exact from the `dep_*` arrays of `api_requests`) and the "Consumers that trigger it" table of an open dependency; the Consumers page has no column yet.
 - [ ] **P4.5 Request log**: optional columns for DB time and outbound time, and filters on them in Explore.
-- [ ] **P4.6 Apps overview**: dependency time share per app.
+- [x] **P4.6 Apps overview**: dependency time share per app. Built as the Apps table of the Dependencies tab (`GET /api/v1/dependencies/apps`), shown only for a project with more than one app; the Apps overview page itself is unchanged.
 
 ## P5: the Traces view
 
-- [ ] **P5.1 Query**: the list exists (P3.1). Still to add: "contains kind / system / target" and keyset pagination.
-- [ ] **P5.2 Span search**: find traces containing a span that matches kind, target, operation and a duration range, from the `dep_*` columns.
+- [x] **P5.1 Query**: the list exists (P3.1). Still to add: "contains kind / system / target" and keyset pagination. Built: `span_kind`, `dep_kind`, `dep_system`, `dep_target` (one stored span must match all) and a keyset `cursor` / `next_cursor` on `GET /traces`; the UI list still pages by offset.
+- [x] **P5.2 Span search**: find traces containing a span that matches kind, target, operation and a duration range, from the `dep_*` columns. Built as `GET /traces/spans`: name, kind, `dep_*`, status and a minimum duration over stored spans in the window, at most 100 traces, answering `searched: "stored_spans"`; the UI searches by span name.
 - [x] **P5.3 UI: Traces list** under Monitor in `apps/ui/src/lib/data.ts`, hidden until the project has spans. Uses the Explore filter bar and shared pagination. Built with its own sidebar filters; always shown, with an empty state before the project has spans.
-- [ ] **P5.4 UI: duration histogram** above the list, click-drag to filter.
+- [x] **P5.4 UI: duration histogram** above the list, click-drag to filter. Built as `GET /traces/histogram` and a bar chart above the list labelled as stored traces only; a click on a bar sets `min` / `max`, click-drag across bars is not built.
 - [x] **P5.5 Sampling honesty**: the list says "detailed traces are sampled at N %, failed and slow requests are always kept", with a link to the exact numbers on the endpoint page. Built as a note above the list, without the N % figure or the link.
 
 ## P6: Queries and Outbound tabs
 
-- [ ] **P6.1 Performance → Queries**: one row per DB operation with calls, average and p95 duration, total time, error rate, and the endpoints that run it. All from the rollups.
-- [ ] **P6.2 Query detail**: the statement, a time chart, endpoints and consumers that trigger it, example traces.
-- [ ] **P6.3 Performance → Outbound**: the same for outbound hosts and routes, with status-class split using the shared `ErrorSplit`.
-- [ ] **P6.4 Host detail**: endpoints that call the host, failure share it causes per endpoint.
+- [x] **P6.1 Performance → Queries**: one row per DB operation with calls, average and p95 duration, total time, error rate, and the endpoints that run it. All from the rollups. Performance is a placeholder, so this is the Dependencies tab with Kind set to Database; it shows average and max, not p95, because the rollup keeps no per-call quantile.
+- [x] **P6.2 Query detail**: the statement, a time chart, endpoints and consumers that trigger it, example traces. Built as the open dependency in the Dependencies tab: calls and time charts, endpoints (`GET /api/v1/dependencies/endpoints`) and consumers that call it, stored example calls; it names the operation, system and target, since the summary never holds statement text.
+- [ ] **P6.3 Performance → Outbound**: the same for outbound hosts and routes, with status-class split using the shared `ErrorSplit`. Not ticked: outbound hosts are listed in the Dependencies tab with Kind set to Outbound HTTP and a failure share, but the summary carries one error count per dependency, so there is no status-class split for `ErrorSplit`.
+- [x] **P6.4 Host detail**: endpoints that call the host, failure share it causes per endpoint. Built as "Endpoints that call it" for an open outbound HTTP dependency, with the failure share per endpoint.
 
 ## P7: TypeScript and Java SDK
 
@@ -216,28 +216,28 @@ Each task is offered on its own.
 - [x] **P7.2 TS slow-keep and kill-switches** (`keepSlowTraces`, `captureDependencies`).
 - [x] **P7.3 Java aggregator, normaliser and span stamping** (`DepSummary.java`) for the Spring Boot auto-config, JDBC and `RestClient` / `WebClient`. Servlet async requests miss calls that finish after the filter exits.
 - [x] **P7.4 Java slow-keep and kill-switches** (`keepSlowTraces`, `captureDependencies`).
-- [ ] **P7.5 Cross-SDK test**: the same fixture request produces the same summary from all three SDKs. (Today the three SDKs share the golden normalisation table, byte-identical, and nothing runs one request through all three.)
+- [x] **P7.5 Cross-SDK test**: the same fixture request produces the same summary from all three SDKs. `test/fixtures/traces/deps_request_fixture.json` (three cases, one folding 64 groups) has a byte-identical copy and a test in each SDK and is checked against ingest; the inputs the SDKs disagree on (half-thousandth rounding, non-ASCII whitespace, characters outside the BMP) are listed in the fixture README and kept out of it.
 
 ## P8: OTLP, traces with no request, jobs
 
-- [ ] **P8.1 Generalise the reconcile job** into trace attribution (T5). The LLM paths and their tests pass unchanged.
-- [ ] **P8.2 Attribute OTLP spans**: write `root_method`, `root_path`, `consumer_id` for spans linked through the span tree. Rows are replaced by version, never mutated.
-- [ ] **P8.3 Summaries from OTLP**: for a request whose SDK sent no `deps[]`, derive the summary from its spans and mark it `estimated`. The UI labels estimated numbers.
-- [ ] **P8.4 Jobs as roots**: `apilens.job("name")` and Celery task roots create `job` traces. They appear in Traces with attribution `job`, never in the request log.
+- [x] **P8.1 Generalise the reconcile job** into trace attribution (T5). The LLM paths and their tests pass unchanged. Done: the `llm.reconcile` worker runs a second phase, `AttributeSpans` (`internal/llmreconcile/spans.go`), with its own lock, budget and metrics after the untouched LLM `Run`.
+- [x] **P8.2 Attribute OTLP spans**: write `root_method`, `root_path`, `consumer_id` for spans linked through the span tree. Rows are replaced by version, never mutated. Done: spans stored without attribution are queued in `api_span_attribution` (ReplacingMergeTree, migration 00017) and the job writes a newer row with `request` or `none`, folded into `api_traces`; `api_spans` itself is never rewritten.
+- [ ] **P8.3 Summaries from OTLP**: for a request whose SDK sent no `deps[]`, derive the summary from its spans and mark it `estimated`. The UI labels estimated numbers. (Backend done: the job stores them in `api_request_deps_estimated` with `estimated = 1`, never for a request with an SDK summary; missing: the query layer does not read the table and the UI does not label the numbers yet.)
+- [x] **P8.4 Jobs as roots**: `apilens.job("name")` and Celery task roots create `job` traces. They appear in Traces with attribution `job`, never in the request log. Done in the Python SDK (`apilens/client/jobs.py`): outside a request a job opens its own trace with a `job` root span and stamps the spans under it `attribution="job"`, `root_path` the job name; `api_traces.attribution` carries it.
 - [ ] **P8.5 Unattributed traces**: shown with the reason ("background job", "linked request was sampled out", "no request found").
 - [ ] **P8.6 Multi-service traces**: the trace page groups spans by service. Reuses `apps/ui/src/lib/service-map.ts`.
 
 ## P9: AI on the shared trace page
 
-- [ ] **P9.1 Agent tree**: agent → tool → model call nested in the waterfall, from the `apilens.ai.*` span attributes already stored.
+- [x] **P9.1 Agent tree**: agent → tool → model call nested in the waterfall, from the `apilens.ai.*` span attributes already stored. Built on the trace page only (opt-in `agentTree`): agent, tool and generation spans are labelled and nest by their span parent; LLM calls without a stored span are grouped by agent name in time order, and the page says so, because the call row has no parent call.
 - [x] **P9.2 LLM calls on the trace page**: `GET /traces/{trace_id}` returns the trace's LLM calls (never sampled, at most 600) and the waterfall shows each with model, tokens and cost, as the request drawer does. They do not link to the AI call detail yet.
 - [x] **P9.3 AI call detail and Sessions** link to the shared trace page (Open trace). A session step keeps its short list of tool span names.
-- [ ] **P9.4 Traces filter "has AI"**, and the AI view links to Traces filtered the same way.
+- [x] **P9.4 Traces filter "has AI"**, and the AI view links to Traces filtered the same way. Built: `has_ai` on `GET /traces` and the histogram reads `api_llm_calls` over the same time bounds, with an "AI call" sidebar filter and a link from the AI Calls table.
 
 ## P10: alerts, retention, docs
 
 - [x] **P10.1 Alert metrics** in `internal/alerts/metrics.go`: dependency p95, dependency error rate, DB time per request, per endpoint or project. Done: `dependency_p95` (p95 of the time one request spends in one dependency, not per call), `dependency_error_rate` and `db_time_per_request` (database time over every request of the window) read `api_deps_1m`, or the summary on the request rows with a consumer or group filter, and have no data, never 0, without a summary.
 - [ ] **P10.2 Retention settings UI** for the new signals. Spans stay on their existing 90 d signal.
-- [ ] **P10.3 Storage check**: measure bytes per request added by `deps[]` and the new span columns on the fixture load, and record it in the ADR.
+- [x] **P10.3 Storage check**: measure bytes per request added by `deps[]` and the new span columns on the fixture load, and record it in the ADR. Measured with `test/fixtures/traces/storage_integration_test.go`: about 10 B compressed per dependency group per request and 1.2 B per span, with the load and its limits in the ADR's Storage section.
 - [x] **P10.4 Docs** in `apps/docs`: Traces, Queries, Outbound, the sampling explanation, the three SDK references, the data-privacy page (SQL obfuscation, what a summary contains). Done for the product side: `apps/docs/dashboard/traces.mdx` (Traces tab, Dependencies tab, trace page; there are no Queries or Outbound tabs to document) and a Dependency summary section in the data-privacy page; the TypeScript and Java SDK reference pages are handled separately.
-- [ ] **P10.5 Changelogs and SDK releases** for Python, TS and Java.
+- [x] **P10.5 Changelogs and SDK releases** for Python, TS and Java. Each SDK's `CHANGELOG.md` has an Unreleased entry (Python's file is new); no release is cut: versions, tags and publishing are untouched.

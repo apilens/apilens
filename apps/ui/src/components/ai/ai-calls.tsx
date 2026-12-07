@@ -7,7 +7,7 @@ import { SetPriceLink } from "./set-price";
 import { callModel, costText, formatCost, formatTokens, inputTokens, outputTokens } from "@/lib/llm-calls";
 import { projectHref } from "@/lib/routes";
 import { type SearchParams, parsePage } from "@/lib/pagination";
-import { isTraceId, traceHref } from "@/lib/traces";
+import { isTraceId, traceHref, tracesHref } from "@/lib/traces";
 import { formatLatency, scopeText } from "@/lib/traffic";
 import { DrawerHead } from "../consumers/consumers";
 import { LlmCallDetail } from "../explore/request-panel";
@@ -63,6 +63,11 @@ export function AiCallsView({
             <h2>Calls</h2>
             <span className="tr-sec__meta">
               {formatCount(calls.total)} in {scope}, latest first
+            </span>
+            <span className="tc-links">
+              <Link href={tracesHref(project, { range: q.range, from: q.from, to: q.to, env: q.env, app: q.app, method: q.method, path: q.path, consumer: q.consumer, ai: true })} prefetch={false}>
+                Traces with an AI call
+              </Link>
             </span>
           </div>
           <div className="tr-tablewrap">
