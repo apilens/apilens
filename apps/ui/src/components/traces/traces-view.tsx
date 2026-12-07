@@ -22,6 +22,7 @@ import {
   perRequestText,
   searchFields,
   shareText,
+  traceBadge,
   traceBreakdown,
   traceHref,
   traceName,
@@ -32,6 +33,7 @@ import { CallTime } from "../ai/when";
 import { Pagination } from "../pagination/pagination";
 import { ErrorState } from "../states";
 import { DependencyCallsChart, TimeSplitChart } from "./dependency-charts";
+import { OutboundStatus } from "./outbound-status";
 import { TracesTabs } from "./tabs";
 import "../explore/explore.css";
 import "../traffic/traffic.css";
@@ -272,6 +274,7 @@ function TraceList({ project, query: q, params, list, histogram }: { project: st
             <tbody>
               {list.traces.map((t) => {
                 const spent = traceBreakdown(t, formatLatency);
+                const badge = traceBadge(t);
                 return (
                   <tr key={t.trace_id} className="tr-row">
                     <td>
@@ -280,7 +283,12 @@ function TraceList({ project, query: q, params, list, histogram }: { project: st
                       </Link>
                     </td>
                     <td>
-                      {t.path ? <code>{traceName(t)}</code> : <span>{traceName(t)}</span>}
+                      {badge ? (
+                        <span className={`tc-kind tc-kind--${t.kind}`} title={badge.title}>
+                          {badge.label}
+                        </span>
+                      ) : null}
+                      {t.path || t.job_name ? <code>{traceName(t)}</code> : <span>{traceName(t)}</span>}
                       {t.errors ? (
                         <span className="ai-failed">
                           {" "}
@@ -423,6 +431,7 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
         {deps.more ? <p className="tr-fnote ai-more">{formatCount(deps.more)} more with less time are not listed; narrow the kind or the endpoint to see them.</p> : null}
       </section>
       {open ? <DependencyDetail project={project} query={q} open={open} data={data} /> : null}
+      {open ? <OutboundStatus project={project} query={q} open={open} /> : null}
       {open ? (
         <section className="tr-sec tr-sec--table" aria-label="Stored calls">
           <div className="tr-sec__head">

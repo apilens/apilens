@@ -93,7 +93,22 @@ type requestRow struct {
 	ConsumerGroup  string    `json:"consumer_group" doc:"Consumer group the SDK reported; empty when none."`
 	Sampled        bool      `json:"sampled" doc:"False when the SDK sampled the request out: a base record without headers or bodies."`
 	TraceID        string    `json:"trace_id" doc:"W3C trace id; empty when the request had none."`
+	// The request's own dependency summary (ADR 0012), read by GET /api/v1/requests only.
+	DBMs   *float64 `json:"db_ms,omitempty" doc:"Time the request spent in database calls, in milliseconds: the sum of its dependency summary's db groups, exact at any sample rate. Absent when the request carries no dependency summary (it called no dependency, or its SDK does not count them), and on reads other than GET /api/v1/requests."`
+	HTTPMs *float64 `json:"http_ms,omitempty" doc:"Time the request spent in outbound HTTP calls, in milliseconds, from the same summary. Absent as db_ms is."`
 }
+
+// depKindMs is the time a request row spent in dependencies of one kind: the
+// sum of its summary's total_ms over the groups of that kind. kind is a
+// constant of this package, never input.
+func depKindMs(kind string) string {
+	return "arraySum(arrayFilter((v, k) -> k = '" + kind + "', dep_total_ms, dep_kinds))"
+}
+
+// requestDepTimes selects db_ms and http_ms of a request row, NULL when the
+// row carries no summary: a request that called nothing and one whose SDK
+// counts nothing store the same empty arrays, so neither claims a zero.
+var requestDepTimes = "if(empty(dep_kinds), NULL, " + depKindMs("db") + "), if(empty(dep_kinds), NULL, " + depKindMs("http") + ")"
 
 type requestsOutput struct {
 	Body struct {
@@ -342,7 +357,8 @@ func (s *Service) requests(ctx context.Context, in *requestsInput) (*requestsOut
 	// One row past the page tells whether there is a next one.
 	rows, err := s.ch.Query(qctx, `
 		SELECT timestamp, app_id, method, path, raw_path, status_code, response_time_ms, request_size, response_size,
-		       environment, ip_address, consumer_id, consumer_name, consumer_group, sampled, trace_id, span_id
+		       environment, ip_address, consumer_id, consumer_name, consumer_group, sampled, trace_id, span_id,
+		       `+requestDepTimes+`
 		FROM api_requests WHERE `+strings.Join(clauses, " AND ")+`
 		ORDER BY timestamp DESC, trace_id DESC LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
@@ -365,9 +381,10 @@ func (s *Service) requests(ctx context.Context, in *requestsInput) (*requestsOut
 		)
 		if err := rows.Scan(&r.Timestamp, &app, &r.Method, &r.Path, &r.RawPath, &r.StatusCode, &r.ResponseTimeMs,
 			&r.RequestSize, &r.ResponseSize, &r.Environment, &r.IPAddress, &r.ConsumerID, &r.ConsumerName,
-			&r.ConsumerGroup, &sampled, &r.TraceID, &span); err != nil {
+			&r.ConsumerGroup, &sampled, &r.TraceID, &span, &r.DBMs, &r.HTTPMs); err != nil {
 			return nil, internalError("requests", err)
 		}
+		r.DBMs, r.HTTPMs = round2Ptr(r.DBMs), round2Ptr(r.HTTPMs)
 		r.AppID, r.Sampled = app.String(), sampled != 0
 		r.ID = requestID{ms: r.Timestamp.UnixMilli(), traceID: r.TraceID, spanID: span}.encode()
 		out.Body.Requests = append(out.Body.Requests, r)
@@ -380,4 +397,13 @@ func (s *Service) requests(ctx context.Context, in *requestsInput) (*requestsOut
 		out.Body.NextCursor = requestCursor{ms: last.Timestamp.UnixMilli(), traceID: last.TraceID}.encode()
 	}
 	return out, nil
+}
+
+// round2Ptr rounds a value that may be absent.
+func round2Ptr(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	r := round2(*v)
+	return &r
 }

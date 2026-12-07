@@ -11,6 +11,10 @@ Aggregates tell you *that* something is wrong; the request log tells you *what h
 
 Each row shows time, status, method and **templated path**, environment, consumer, response size, and response time. The filter bar accepts the same expressions as the Traffic page (`status:>=500 path:~/v1/orders`), so you can isolate one consumer's failures in seconds.
 
+Two optional columns, **DB time** and **Outbound time**, show how long each request spent in database calls and in outbound HTTP calls. Turn them on from the column chooser. They come from the dependency summary on the request itself, so they are filled for requests whose trace was not kept too. A dash means the request reported no summary, for example because it came from an older SDK. A request that reported a summary without any database call shows 0 ms.
+
+You can filter on both: `db_ms > 100` keeps requests that spent 100 ms or more in the database, and `http_ms > 500` keeps requests that spent 500 ms or more in outbound calls. `<` (at most) and a range such as `db_ms=10-50` work the same way, and the bounds are inclusive. These filters match only requests that reported a summary, so `db_ms < 5` does not return requests with no summary. Over the API the same filters are `filter=db_ms:gt:100` and `filter=http_ms:between:100-500`.
+
 <Tip>
 Paths are grouped by route template (`/products/{product_id}`), but the exact URL of every request is preserved and shown in its detail view. You get clean grouping *and* full fidelity — see [Path templating](/sdk-reference/path-templating).
 </Tip>

@@ -48,6 +48,7 @@ import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
 import { useAppName, useAppSlug } from "./app-names";
 import { ServicesTab } from "./service-map";
+import { DepsSummary } from "../traces/deps-summary";
 import { CopyAction } from "./copy-action";
 import { SseEvents } from "./sse-view";
 import { type FilterApi, filterActions } from "./field-actions";
@@ -274,7 +275,9 @@ export function RequestPanel({
           ) : tab === "response" ? (
             <ResponseTab key={id} data={load.data} project={project} api={api} />
           ) : tab === "timeline" ? (
-            <Timeline
+            <>
+              <DepsSummary deps={load.data.deps} />
+              <Timeline
               spans={load.data.spans ?? []}
               logs={load.data.logs ?? []}
               at={load.data.request.timestamp}
@@ -286,7 +289,8 @@ export function RequestPanel({
               pricingNote={pricingDegradedNote(load.data)}
               sampled={load.data.request.sampled !== false}
               openHref={isTraceId(load.data.request.trace_id) ? traceHref(project, load.data.request.trace_id) : undefined}
-            />
+              />
+            </>
           ) : tab === "services" ? (
             <ServicesTab key={id} project={project} request={load.data.request} spans={load.data.spans ?? []} />
           ) : (
@@ -894,6 +898,7 @@ export function Timeline({
   openHref,
   inlineExceptions = false,
   agentTree = false,
+  serviceFills,
 }: {
   spans: TraceSpan[];
   logs: TraceLog[];
@@ -918,6 +923,12 @@ export function Timeline({
    * its flat list of such calls.
    */
   agentTree?: boolean;
+  /**
+   * The trace page of a trace with more than one service: the fill class of each service name.
+   * Each span row then carries its service's colour, on its label and on its bar (a failed span
+   * keeps the error colour). Left out by the request drawer, which draws rows as before.
+   */
+  serviceFills?: ReadonlyMap<string, string>;
 }) {
   const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
   const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls, { agentTree }), [spans, logs, at, llmCalls, agentTree]);
@@ -976,6 +987,7 @@ export function Timeline({
           // An AI call reads by its model; the span's name (its URL) stays in the title.
           const name = stepName(s);
           const title = llm ? `${name} · ${llm.provider}${s.kind === "span" ? ` · ${s.span.name}` : ""}` : name;
+          const fill = serviceFills && s.kind === "span" ? (serviceFills.get(s.span.service_name) ?? "") : "";
           return (
             <li key={`${s.kind}${s.at}#${i}`} className={`exd-step exd-step--${s.kind} exd-step--${tone}${llm ? " exd-step--ai" : ""}${isOpen ? " is-open" : ""}`}>
               <button type="button" className="exd-step__row" aria-expanded={isOpen} aria-controls={`${id}-${i}`} onClick={() => toggle(i)}>
@@ -984,7 +996,12 @@ export function Timeline({
                   {s.kind === "log" && s.level !== "plain" ? <span className="exd-step__lvl">{s.log.level.toLowerCase()}</span> : null}
                   {role ? <span className="exd-step__svc">{role}</span> : null}
                   <span className="exd-step__text">{s.kind === "log" ? <Marked text={name} /> : name}</span>
-                  {!llm && s.kind === "span" && s.span.service_name ? <span className="exd-step__svc">{s.span.service_name}</span> : null}
+                  {!llm && s.kind === "span" && s.span.service_name ? (
+                    <span className="exd-step__svc">
+                      {fill ? <span className={`tr-swatch exd-step__swatch ${fill}`} aria-hidden="true" /> : null}
+                      {s.span.service_name}
+                    </span>
+                  ) : null}
                   {s.kind === "agent" ? (
                     <span className="exd-step__svc">
                       {s.calls} AI {s.calls === 1 ? "call" : "calls"}
@@ -999,7 +1016,7 @@ export function Timeline({
                 </span>
                 <span className="exd-step__track" aria-hidden="true">
                   <span
-                    className={`exd-step__bar${s.kind === "log" ? " is-tick" : ""}`}
+                    className={`exd-step__bar${s.kind === "log" ? " is-tick" : ""}${fill && tone !== "error" ? ` ${fill}` : ""}`}
                     style={{ left: `${((s.offset - lo) / range) * 100}%`, width: s.kind === "log" ? undefined : `max(2px, ${(dur(s) / range) * 100}%)` }}
                   />
                 </span>

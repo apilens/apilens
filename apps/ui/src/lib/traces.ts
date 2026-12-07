@@ -2,7 +2,19 @@
 // (Dependencies: databases, other services, caches, queues) and one trace's page. Pure helpers
 // (URL state, copy), unit-tested in traces.test.ts.
 import { parseConsumersQuery } from "./consumers";
-import type { DependencyKind, DependencyRow, QueryRange, TraceFilterParams, TraceHistogram, TraceRequest, TraceRow } from "./identity";
+import type {
+  DependencyKind,
+  DependencyRow,
+  QueryRange,
+  RequestDeps,
+  TraceAttribution,
+  TraceFilterParams,
+  TraceHistogram,
+  TraceKind,
+  TraceReason,
+  TraceRequest,
+  TraceRow,
+} from "./identity";
 import { projectHref } from "./routes";
 import { envParam } from "./scope-defaults";
 
@@ -14,7 +26,7 @@ export type TraceSort = "latest" | "slowest";
  * The page's state, all of it in the URL: `?range=&from=&to=&env=&app=` (read as the Consumers
  * page reads them), `tab`, the list's filters (`method`, `path`, `consumer`, `status`, `min`,
  * `max`, `sort`, what a trace must contain: `span_kind`, `dep_kind`, `dep_system`, `dep_target`,
- * `ai`), the span search (`span`), and on Dependencies the `kind` shown and the dependency whose
+ * `ai`, and what the trace is: `type`), the span search (`span`), and on Dependencies the `kind` shown and the dependency whose
  * calls are open (`dep`).
  */
 export interface TracesQuery {
@@ -41,6 +53,8 @@ export interface TracesQuery {
   depTarget: string;
   /** Only traces with at least one LLM call. */
   ai: boolean;
+  /** Only request, job or unattributed traces (`?type=`); "" means any. */
+  traceKind: "" | TraceKind;
   /** Span search: text a stored span's name must contain; "" shows the trace list. */
   span: string;
   kind: "" | DependencyKind;
@@ -51,6 +65,8 @@ export interface TracesQuery {
 type SearchParams = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
+export const TRACE_KINDS: readonly TraceKind[] = ["request", "job", "unattributed"];
+export const TRACE_KIND_LABEL: Record<TraceKind, string> = { request: "Request", job: "Job", unattributed: "Unattributed" };
 export const DEPENDENCY_KINDS: readonly DependencyKind[] = ["db", "http", "cache", "queue", "other"];
 export const KIND_LABEL: Record<DependencyKind, string> = { db: "Database", http: "Outbound HTTP", cache: "Cache", queue: "Queue", other: "Other" };
 /** The Duration facet's steps, in ms. */
@@ -88,6 +104,7 @@ export function parseTracesQuery(params: SearchParams): TracesQuery {
     depSystem: text(first(params.dep_system), 64),
     depTarget: text(first(params.dep_target), 255),
     ai: first(params.ai) === "1",
+    traceKind: (TRACE_KINDS as readonly string[]).includes(first(params.type) ?? "") ? (first(params.type) as TraceKind) : "",
     span: text(first(params.span), 256),
     kind: (DEPENDENCY_KINDS as readonly string[]).includes(kind ?? "") ? (kind as DependencyKind) : "",
     dep: dep.length <= 512 && parseDepKey(dep) ? dep : "",
@@ -133,6 +150,7 @@ export function tracesHref(project: string, q: Partial<TracesQuery>): string {
     if (q.depSystem) p.set("dep_system", q.depSystem);
     if (q.depTarget) p.set("dep_target", q.depTarget);
     if (q.ai) p.set("ai", "1");
+    if (q.traceKind) p.set("type", q.traceKind);
     if (q.span) p.set("span", q.span);
   }
   const s = p.toString();
@@ -170,7 +188,7 @@ export function containsParams(q: TracesQuery): Pick<TraceFilterParams, "span_ki
 }
 
 /** The Traces tab's own filters as `GET /traces` and its histogram take them (the histogram leaves the duration bounds out itself). */
-export function filterParams(q: TracesQuery): Pick<TraceFilterParams, "consumer" | "status" | "min_duration_ms" | "max_duration_ms" | "span_kind" | "dep_kind" | "dep_system" | "dep_target" | "has_ai"> {
+export function filterParams(q: TracesQuery): Pick<TraceFilterParams, "consumer" | "status" | "min_duration_ms" | "max_duration_ms" | "span_kind" | "dep_kind" | "dep_system" | "dep_target" | "has_ai" | "kind"> {
   return {
     ...(q.consumer ? { consumer: q.consumer } : {}),
     ...(q.status ? { status: q.status } : {}),
@@ -178,6 +196,7 @@ export function filterParams(q: TracesQuery): Pick<TraceFilterParams, "consumer"
     ...(q.max ? { max_duration_ms: q.max } : {}),
     ...containsParams(q),
     ...(q.ai ? { has_ai: true } : {}),
+    ...(q.traceKind ? { kind: q.traceKind } : {}),
   };
 }
 
@@ -188,7 +207,7 @@ export function listParams(q: TracesQuery): ReturnType<typeof filterParams> & { 
 
 /** Whether the trace list is narrowed by anything but the page's scope (time, environment, app). */
 export function hasListFilter(q: TracesQuery): boolean {
-  return Boolean(q.status || q.min || q.max || q.consumer || q.method || q.path || q.spanKind || q.depKind || q.depSystem || q.depTarget || q.ai);
+  return Boolean(q.status || q.min || q.max || q.consumer || q.method || q.path || q.spanKind || q.depKind || q.depSystem || q.depTarget || q.ai || q.traceKind);
 }
 
 /** A dependency a trace must contain, in words: `Database postgresql shop`. */
@@ -261,8 +280,9 @@ export const SPAN_SEARCH_NOTE =
 /** The note of the duration histogram. */
 export const HISTOGRAM_NOTE = "Stored traces only, so this is the shape of what you can open, not the latency of all traffic.";
 
-/** What a trace is called in the list: its endpoint, else its root span, else its id. */
-export function traceName(t: Pick<TraceRow, "method" | "path" | "root_name" | "trace_id">): string {
+/** What a trace is called in the list: its job, else its endpoint, else its root span, else its id. */
+export function traceName(t: Pick<TraceRow, "method" | "path" | "root_name" | "trace_id" | "job_name">): string {
+  if (t.job_name) return t.job_name;
   if (t.path) return `${t.method} ${t.path}`.trim();
   return t.root_name || t.trace_id;
 }
@@ -326,3 +346,120 @@ export function leadRequest(requests: readonly TraceRequest[] | null | undefined
 /** The sampling note of the Traces tab. */
 export const SAMPLED_NOTE =
   "Traces are kept for sampled, failed and slow requests, so this list is not every request. The numbers under Dependencies are counted on every request and are exact.";
+
+/** Why a trace has no request, in words. Only what the stored data says: "" when it says nothing. */
+export const TRACE_REASON_TEXT: Record<TraceReason, string> = {
+  "": "",
+  background_job: "Started by a background job, not by an API request.",
+  no_request_found: "No request found: its spans arrived without a request and none of the project's requests matched them.",
+  not_attributed_yet: "Not attributed yet: its spans arrived without a request and are waiting to be matched to one.",
+};
+
+/** The badge a trace carries in the list: none for a request trace, and none when an older server does not say. */
+export function traceBadge(t: Pick<TraceRow, "kind" | "reason">): { label: string; title: string } | null {
+  if (t.kind === "job") return { label: "Job", title: TRACE_REASON_TEXT.background_job };
+  if (t.kind !== "unattributed") return null;
+  const title = TRACE_REASON_TEXT[t.reason ?? ""] || "Its stored spans name no request and no job.";
+  return { label: t.reason === "not_attributed_yet" ? "Not attributed yet" : "Unattributed", title };
+}
+
+/** What a trace page says the trace is: a label, the job or endpoint, and a sentence when there is a reason. Null from an older server. */
+export function attributionText(a: TraceAttribution | null | undefined): { label: string; name: string; note: string } | null {
+  if (!a) return null;
+  const sampledOut = a.detail_sampled_out ? "The request was recorded, but the SDK sampled its detail out, so no spans were kept." : "";
+  if (a.kind === "job") return { label: "Job trace", name: a.job_name, note: TRACE_REASON_TEXT.background_job };
+  if (a.kind === "request") return { label: "Request trace", name: `${a.method} ${a.path}`.trim(), note: sampledOut };
+  return { label: "Unattributed trace", name: "", note: TRACE_REASON_TEXT[a.reason] || "Its stored data names no request and no job." };
+}
+
+/** The label an estimated dependency summary always carries. */
+export const ESTIMATED_DEPS_LABEL = "Estimated from stored spans, a lower bound";
+
+/** The notes under a request's dependency summary: none for an exact one. */
+export function depsNotes(d: Pick<RequestDeps, "estimated" | "truncated" | "spans">): string[] {
+  if (!d.estimated) return [];
+  const notes = [
+    `${ESTIMATED_DEPS_LABEL}. This request's SDK sent no dependency summary, so it was built from ${d.spans} stored ${d.spans === 1 ? "span" : "spans"}. Spans are sampled and capped, so calls may be missing. It is not counted under Dependencies.`,
+  ];
+  if (d.truncated) notes.push("The trace had more spans than the estimate reads, so calls are missing for that reason too.");
+  return notes;
+}
+
+/** One service of a trace with more than one. */
+export interface ServiceSummary {
+  service: string;
+  spans: number;
+  errors: number;
+  /** Time in the service's own spans, not in the spans under them: each span's duration less the time its children cover. */
+  selfMs: number;
+  /** `selfMs` over the sum of every service's, 0 to 1; null when no span took time. */
+  share: number | null;
+  /** Position in the summary, which picks the colour. */
+  index: number;
+}
+
+interface ServiceSpan {
+  span_id: string;
+  parent_span_id: string;
+  service_name: string;
+  start: string;
+  duration_ms: number;
+  status: string;
+}
+
+/** The name shown for spans that carry no service name. */
+export const NO_SERVICE = "(no service)";
+
+/**
+ * The services of a trace, most own time first: spans, failed spans and own time each. Own time
+ * is a span's duration less the union of its children's intervals (clipped to the span), so time
+ * a service spends waiting on another is counted once, in the one that did the work. Empty when
+ * the trace has fewer than two services: there is then nothing to tell apart.
+ */
+export function serviceSummary(spans: readonly ServiceSpan[] | null | undefined): ServiceSummary[] {
+  if (!spans?.length) return [];
+  const names = new Set(spans.map((s) => s.service_name));
+  if (names.size < 2) return [];
+  const children = new Map<string, [number, number][]>();
+  const at = (s: ServiceSpan): [number, number] => {
+    const from = Date.parse(s.start);
+    return [from, from + Math.max(0, s.duration_ms)];
+  };
+  for (const s of spans) {
+    if (!s.parent_span_id) continue;
+    const list = children.get(s.parent_span_id) ?? [];
+    list.push(at(s));
+    children.set(s.parent_span_id, list);
+  }
+  const by = new Map<string, ServiceSummary>();
+  for (const s of spans) {
+    const [from, to] = at(s);
+    let covered = 0;
+    let end = from;
+    for (const [a, b] of (children.get(s.span_id) ?? []).sort((x, y) => x[0] - y[0])) {
+      const lo = Math.max(a, end);
+      const hi = Math.min(b, to);
+      if (hi > lo) {
+        covered += hi - lo;
+        end = hi;
+      }
+    }
+    const self = Number.isFinite(from) ? Math.max(0, to - from - covered) : 0;
+    const row = by.get(s.service_name) ?? { service: s.service_name || NO_SERVICE, spans: 0, errors: 0, selfMs: 0, share: null, index: 0 };
+    row.spans += 1;
+    if (s.status === "error") row.errors += 1;
+    row.selfMs += self;
+    by.set(s.service_name, row);
+  }
+  const out = [...by.values()].sort((a, b) => b.selfMs - a.selfMs || b.spans - a.spans || a.service.localeCompare(b.service));
+  const total = out.reduce((n, r) => n + r.selfMs, 0);
+  return out.map((r, index) => ({ ...r, index, share: total > 0 ? r.selfMs / total : null }));
+}
+
+/** The fill classes services cycle through, in summary order. */
+export const SERVICE_FILLS: readonly string[] = ["tc-fill-app", "tc-fill-db", "tc-fill-ai", "tc-fill-other", "tc-fill-http"];
+
+/** The fill class of each service of a multi-service trace, by the name its spans carry. */
+export function serviceFills(summary: readonly ServiceSummary[]): Map<string, string> {
+  return new Map(summary.map((s) => [s.service === NO_SERVICE ? "" : s.service, SERVICE_FILLS[s.index % SERVICE_FILLS.length]]));
+}

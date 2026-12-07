@@ -1089,6 +1089,10 @@ export interface RequestRow {
   /** Request and response body sizes in bytes (#576). */
   request_size?: number;
   response_size?: number;
+  /** Summed duration of the request's database calls, in ms, from its dependency summary; absent when it carries none. */
+  db_ms?: number;
+  /** Summed duration of its outbound HTTP calls, in ms; absent without a dependency summary. */
+  http_ms?: number;
   /** False when the SDK sampled the request out: a base record without headers or bodies. */
   sampled?: boolean;
   consumer_group?: string;
@@ -1243,6 +1247,8 @@ export interface RequestDetailRead {
   request: RequestDetail;
   spans: TraceSpan[] | null;
   logs: TraceLog[] | null;
+  /** The request's dependency summary: exact when the SDK counted it, an estimate when built from stored spans, null when neither. Absent from older servers. */
+  deps?: RequestDeps | null;
   /** True when the trace had more than 10,000 spans or 2,000 logs and the rest were left out. */
   trace_truncated: boolean;
   /** Never sampled: present even when the spans were sampled out. Absent from older servers. */
@@ -1264,6 +1270,8 @@ export interface TraceRead {
   /** The API requests of the trace, oldest first (at most 20). Absent from older servers. */
   requests?: TraceRequest[] | null;
   truncated: boolean;
+  /** What the trace is, with the reason the stored data gives. Absent from older servers. */
+  attribution?: TraceAttribution;
   /** The trace's LLM calls, oldest first (at most 600); never sampled. Absent from older servers. */
   llm_calls?: LlmCall[] | null;
   llm_truncated?: boolean;
@@ -1282,6 +1290,48 @@ export interface TraceRequest {
   response_time_ms: number;
   consumer_id: string;
   environment: string;
+  /** False when the SDK sampled the request out. Absent from older servers. */
+  sampled?: boolean;
+  /** As `RequestDetailRead.deps`. */
+  deps?: RequestDeps | null;
+}
+
+/** One group of a request's dependency summary. */
+export interface RequestDep {
+  kind: string;
+  system: string;
+  target: string;
+  operation: string;
+  calls: number;
+  errors: number;
+  total_ms: number;
+  max_ms: number;
+}
+
+/** The dependency summary of one request. Estimated ones are built from stored spans (a lower bound) and are in no aggregate. */
+export interface RequestDeps {
+  estimated: boolean;
+  /** Only with `estimated`: the trace had more spans than the estimate read. */
+  truncated: boolean;
+  /** Only with `estimated`: the stored dependency spans it was built from. */
+  spans: number;
+  groups: RequestDep[];
+}
+
+export type TraceKind = "request" | "job" | "unattributed";
+/** Why a trace has no request, as far as the stored data says; "" when nothing stored explains it. */
+export type TraceReason = "" | "background_job" | "no_request_found" | "not_attributed_yet";
+
+/** What one trace is, on `GET /traces/{trace_id}`. */
+export interface TraceAttribution {
+  kind: TraceKind;
+  reason: TraceReason;
+  job_name: string;
+  method: string;
+  path: string;
+  consumer_id: string;
+  /** The trace has no stored span and every request of it was sampled out by the SDK. */
+  detail_sampled_out: boolean;
 }
 
 /** One trace of `GET /traces` (ADR 0012): the trace index folded to one row. */
@@ -1295,6 +1345,10 @@ export interface TraceRow {
   has_root: boolean;
   root_name: string;
   root_status_code: number;
+  /** What the trace is, why it has no request, and the job's name for a job trace. Absent from older servers. */
+  kind?: TraceKind;
+  reason?: TraceReason;
+  job_name?: string;
   /** The endpoint that made the trace; empty for a trace no request started. */
   method: string;
   path: string;
@@ -1339,6 +1393,8 @@ export interface TraceFilterParams {
   dep_target?: string;
   /** Only traces with at least one LLM call. */
   has_ai?: boolean;
+  /** Only request, job or unattributed traces. */
+  kind?: TraceKind;
 }
 
 /** One duration bucket of `GET /traces/histogram`: `[min_ms, max_ms)`, the last one open ended. */
@@ -1453,6 +1509,24 @@ export interface DependencySpans {
   from: string;
   to: string;
   spans: DependencySpan[];
+}
+
+/** `GET /dependencies/status-codes`: the stored calls to an outbound HTTP dependency by the status the remote answered with. From stored spans, so never a rate of every call. */
+export interface DependencyStatusCodes {
+  range: string;
+  from: string;
+  to: string;
+  /** Stored outbound HTTP calls in scope; the five classes below add up to it. */
+  stored_calls: number;
+  success: number;
+  redirects: number;
+  client_errors: number;
+  server_errors: number;
+  /** No response arrived, or the SDK reported no status. */
+  no_status: number;
+  /** Stored calls whose span status is error. */
+  failed: number;
+  codes: { status_code: number; calls: number }[];
 }
 
 /** The scope the dependency reads share. */
@@ -2447,6 +2521,12 @@ export interface ConsumerRow extends StatusSplit {
   sparkline: number[] | null;
   /** What the consumer's LLM calls cost in the range; absent when it made none (or from older servers). */
   ai?: AiSpend;
+  /** With `deps`: its requests in the range that carry a dependency summary. */
+  summary_requests?: number;
+  /** With `deps`: database time per request, in ms, over the requests that carry a summary; absent when none does. */
+  db_ms_per_request?: number;
+  /** With `deps`: outbound HTTP time per request, in ms, over the requests that carry a summary; absent when none does. */
+  http_ms_per_request?: number;
 }
 
 /** What a set of LLM calls cost (ADR 0011): priced calls in `cost_nusd`, the rest counted as unpriced. */
@@ -2700,6 +2780,8 @@ export interface AiOverview {
 }
 
 export type ConsumerSortKey = "requests" | "errors" | "last_seen";
+/** The orders of `GET /consumers`: the shared ones, and database or outbound HTTP time per request. */
+export type ConsumerListSortKey = ConsumerSortKey | "db_ms" | "http_ms";
 
 /** `GET /consumers`: one page of consumers, plus the range's unique consumers. */
 export interface ConsumersList {
@@ -4386,6 +4468,8 @@ export function createClient(config: ClientConfig) {
       },
       o: Authed,
     ) => request<DependencySpans>("GET", "/dependencies/spans", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyStatusCodes: (projectSlug: string, q: DependencyScopeQuery & Omit<DependencyFilterQuery, "kind">, o: Authed) =>
+      request<DependencyStatusCodes>("GET", "/dependencies/status-codes", { ...o, query: { project: projectSlug, ...q } }),
     dependencyTimeseries: (projectSlug: string, q: DependencyScopeQuery & DependencyFilterQuery, o: Authed) =>
       request<DependencyTimeseries>("GET", "/dependencies/timeseries", { ...o, query: { project: projectSlug, ...q } }),
     dependencyEndpoints: (projectSlug: string, q: DependencyScopeQuery & DependencyFilterQuery & { limit?: number }, o: Authed) =>
@@ -4413,13 +4497,15 @@ export function createClient(config: ClientConfig) {
         group?: string;
         group_contains?: string;
         search?: string;
-        sort?: ConsumerSortKey;
+        sort?: ConsumerListSortKey;
         limit?: number;
         offset?: number;
         from?: string;
         to?: string;
         /** Also read AI spend (`ai`, `ai_totals`); a status filter does not apply to it. */
         ai?: boolean;
+        /** Also read each consumer's database and outbound HTTP time per request, from its requests' dependency summaries. */
+        deps?: boolean;
       },
       o: Authed,
     ) => request<ConsumersList>("GET", "/consumers", { ...o, query: { project: projectSlug, ...q } }),

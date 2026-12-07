@@ -218,6 +218,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerTraces(api, s)
 	registerTraceSearch(api, s)
 	registerDependencyDetail(api, s)
+	registerDependencyStatus(api, s)
 	registerExports(api, s, guard)
 	registerIssues(api, s, guard)
 	registerAlerts(api, s, guard)
@@ -791,6 +792,9 @@ type traceOutput struct {
 		LlmTruncated    bool         `json:"llm_truncated" doc:"True when the trace had more than 600 LLM calls and the rest were left out."`
 		PricingDegraded bool         `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some LLM call costs may be at list price."`
 		LlmFailed       bool         `json:"llm_unavailable" doc:"True when the LLM calls could not be read; the rest of the trace is still complete."`
+
+		// Attribution says what the trace is (plan P8.5).
+		Attribution traceAttribution `json:"attribution" doc:"What the trace is: the trace of an API request, of a background job, or of neither, with the reason when the stored data gives one."`
 	}
 }
 
@@ -808,6 +812,9 @@ func (s *Service) trace(ctx context.Context, in *traceInput) (*traceOutput, erro
 		return nil, err
 	}
 	if out.Body.Requests, err = s.traceRequests(qctx, p.ProjectID, in.TraceID); err != nil {
+		return nil, err
+	}
+	if out.Body.Attribution, err = s.traceAttribution(qctx, p.ProjectID, in.TraceID, out.Body.Requests, out.Body.Spans, out.Body.Truncated); err != nil {
 		return nil, err
 	}
 	out.Body.LlmCalls = []LLMCallOut{}

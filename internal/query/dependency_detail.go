@@ -224,9 +224,9 @@ type dependencyConsumerRow struct {
 	TotalMs           float64  `json:"total_ms" doc:"Their summed duration, in milliseconds."`
 	DBMs              float64  `json:"db_ms" doc:"Summed duration of the consumer's database calls, whatever the filter."`
 	HTTPMs            float64  `json:"http_ms" doc:"Summed duration of its outbound HTTP calls, whatever the filter."`
-	DBMsPerRequest    *float64 `json:"db_ms_per_request" doc:"db_ms / requests. Null when no request of the consumer carries a dependency summary."`
-	HTTPMsPerRequest  *float64 `json:"http_ms_per_request" doc:"http_ms / requests. Null when no request of the consumer carries a dependency summary."`
-	TotalMsPerRequest *float64 `json:"total_ms_per_request" doc:"total_ms / requests. Null when no request of the consumer carries a dependency summary."`
+	DBMsPerRequest    *float64 `json:"db_ms_per_request" doc:"db_ms / summary_requests. Null when no request of the consumer carries a dependency summary."`
+	HTTPMsPerRequest  *float64 `json:"http_ms_per_request" doc:"http_ms / summary_requests. Null when no request of the consumer carries a dependency summary."`
+	TotalMsPerRequest *float64 `json:"total_ms_per_request" doc:"total_ms / summary_requests. Null when no request of the consumer carries a dependency summary."`
 }
 
 type dependencyConsumersInput struct {
@@ -672,8 +672,10 @@ func (s *Service) dependencyConsumers(ctx context.Context, in *dependencyConsume
 	b.More = max(int(groups)-len(b.Consumers), 0)
 	for i := range b.Consumers {
 		c := &b.Consumers[i]
-		if c.SummaryRequests > 0 && c.Requests > 0 {
-			n := float64(c.Requests)
+		if c.SummaryRequests > 0 {
+			// Over the requests that carry a summary, as on the Consumers
+			// page: a request from an SDK without one says nothing about time.
+			n := float64(c.SummaryRequests)
 			dbMs, httpMs, totalMs := round2(c.DBMs/n), round2(c.HTTPMs/n), round2(c.TotalMs/n)
 			c.DBMsPerRequest, c.HTTPMsPerRequest, c.TotalMsPerRequest = &dbMs, &httpMs, &totalMs
 		}

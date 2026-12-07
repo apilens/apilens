@@ -32,6 +32,7 @@ type TraceFilterInput struct {
 	DepKind       string  `query:"dep_kind" enum:"db,http,cache,queue,other," doc:"Only traces with a stored call to a dependency of this kind; empty means any."`
 	DepSystem     string  `query:"dep_system" maxLength:"64" doc:"Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it."`
 	DepTarget     string  `query:"dep_target" maxLength:"255" doc:"Only traces with a stored call to this target: the database name or the remote host."`
+	Kind          string  `query:"kind" enum:"request,job,unattributed," doc:"Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all."`
 	HasAI         bool    `query:"has_ai" doc:"Only traces with at least one LLM call, read from the LLM calls themselves (not guessed from span names). A trace whose only record is an LLM call has no stored span and is not in this list."`
 }
 
@@ -97,6 +98,13 @@ func foldedTraces(project uuid.UUID, env string, w window, f *TraceFilterInput, 
 			args = append(args, c.val)
 		}
 	}
+	switch f.Kind {
+	case traceKindRequest, traceKindJob:
+		having += " AND t_attribution = ?"
+		args = append(args, f.Kind)
+	case traceKindUnattributed:
+		having += " AND t_attribution = ''"
+	}
 	switch f.Status {
 	case "ok":
 		having += " AND t_errors = 0"
@@ -124,7 +132,7 @@ func foldedTraces(project uuid.UUID, env string, w window, f *TraceFilterInput, 
 		       min(started_at) AS t_start, max(ended_at) AS t_end, sum(spans) AS t_spans, sum(errors) AS t_errors,
 		       max(has_root) AS t_has_root, max(root_name) AS t_root_name, max(root_status_code) AS t_root_status,
 		       max(root_method) AS t_method, max(root_path) AS t_path, max(consumer_id) AS t_consumer,
-		       max(environment) AS t_env, groupUniqArrayArray(app_ids) AS t_apps,
+		       max(environment) AS t_env, max(attribution) AS t_attribution, groupUniqArrayArray(app_ids) AS t_apps,
 		       arraySort(groupUniqArrayArray(services)) AS t_services,
 		       sum(db_calls) AS t_db_calls, sum(db_ms) AS t_db_ms, sum(http_calls) AS t_http_calls, sum(http_ms) AS t_http_ms,
 		       if(t_has_root = 1, max(root_duration_ms), dateDiff('microsecond', t_start, t_end) / 1000) AS t_duration,

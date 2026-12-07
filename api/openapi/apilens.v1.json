@@ -4966,10 +4966,20 @@
             "description": "Most recently reported name of the consumer in the range.",
             "type": "string"
           },
+          "db_ms_per_request": {
+            "description": "With deps=true: summed duration of the consumer's database calls / summary_requests, in milliseconds: the database time of one of its requests that carry a summary, on average. Absent when summary_requests is 0. Note GET /api/v1/dependencies/consumers divides by every request instead.",
+            "format": "double",
+            "type": "number"
+          },
           "first_seen": {
             "description": "First request ever seen from the consumer in the project.",
             "format": "date-time",
             "type": "string"
+          },
+          "http_ms_per_request": {
+            "description": "With deps=true: summed duration of the consumer's outbound HTTP calls / summary_requests, in milliseconds. Absent when summary_requests is 0.",
+            "format": "double",
+            "type": "number"
           },
           "last_seen": {
             "description": "Last request ever seen from the consumer in the project.",
@@ -5006,6 +5016,12 @@
           },
           "successful": {
             "description": "Requests with a status code below 400.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "summary_requests": {
+            "description": "With deps=true: the consumer's requests in the range that carry a dependency summary (called at least one database or other dependency through an SDK that counts them). 0 means none was counted, which is also what an SDK that does not count them sends.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -6489,7 +6505,7 @@
             "type": "number"
           },
           "db_ms_per_request": {
-            "description": "db_ms / requests. Null when no request of the consumer carries a dependency summary.",
+            "description": "db_ms / summary_requests. Null when no request of the consumer carries a dependency summary.",
             "format": "double",
             "type": [
               "number",
@@ -6508,7 +6524,7 @@
             "type": "number"
           },
           "http_ms_per_request": {
-            "description": "http_ms / requests. Null when no request of the consumer carries a dependency summary.",
+            "description": "http_ms / summary_requests. Null when no request of the consumer carries a dependency summary.",
             "format": "double",
             "type": [
               "number",
@@ -6538,7 +6554,7 @@
             "type": "number"
           },
           "total_ms_per_request": {
-            "description": "total_ms / requests. Null when no request of the consumer carries a dependency summary.",
+            "description": "total_ms / summary_requests. Null when no request of the consumer carries a dependency summary.",
             "format": "double",
             "type": [
               "number",
@@ -6997,6 +7013,119 @@
           "from",
           "to",
           "spans"
+        ],
+        "type": "object"
+      },
+      "DependencyStatusCode": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Stored calls answered with it.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status_code": {
+            "description": "HTTP status the remote answered with.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status_code",
+          "calls"
+        ],
+        "type": "object"
+      },
+      "DependencyStatusOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DependencyStatusOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "client_errors": {
+            "description": "Stored calls answered 4xx.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "codes": {
+            "description": "The most frequent status codes of the stored calls (at most 10), most calls first.",
+            "items": {
+              "$ref": "#/components/schemas/DependencyStatusCode"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "description": "Stored calls whose span status is error, whatever their HTTP status.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "no_status": {
+            "description": "Stored calls without a status from 200 to 599: no response arrived (a refused connection, a timeout) or the SDK did not report one. stored_calls = success + redirects + client_errors + server_errors + no_status.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "redirects": {
+            "description": "Stored calls answered 3xx.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server_errors": {
+            "description": "Stored calls answered 5xx.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stored_calls": {
+            "description": "Stored outbound HTTP calls in scope: the spans this read counts. Not the number of calls made, since spans are kept for sampled, failed and slow requests only.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "success": {
+            "description": "Stored calls answered 2xx.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "stored_calls",
+          "success",
+          "redirects",
+          "client_errors",
+          "server_errors",
+          "no_status",
+          "failed",
+          "codes"
         ],
         "type": "object"
       },
@@ -17514,6 +17643,93 @@
         ],
         "type": "object"
       },
+      "RequestDep": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Calls the request made to it.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "errors": {
+            "description": "Calls that failed.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "description": "db, http, cache, queue or other.",
+            "type": "string"
+          },
+          "max_ms": {
+            "description": "The slowest call, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "operation": {
+            "description": "The verb: SELECT, INSERT, GET, POST, ...; empty when not known.",
+            "type": "string"
+          },
+          "system": {
+            "description": "What is called: postgresql, redis, http, ...; other for folded groups.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Which one: the database name or the remote host; empty when not known.",
+            "type": "string"
+          },
+          "total_ms": {
+            "description": "Summed duration of the calls, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "system",
+          "target",
+          "operation",
+          "calls",
+          "errors",
+          "total_ms",
+          "max_ms"
+        ],
+        "type": "object"
+      },
+      "RequestDeps": {
+        "additionalProperties": false,
+        "properties": {
+          "estimated": {
+            "description": "False for the summary the SDK counted on the request, which is exact. True when the SDK sent none and the summary was built from the spans stored under the request: a lower bound, because spans are sampled and capped. Estimated summaries are in no aggregate (GET /api/v1/dependencies, its timeseries, alerts).",
+            "type": "boolean"
+          },
+          "groups": {
+            "description": "The dependencies the request called, most time first (at most 50).",
+            "items": {
+              "$ref": "#/components/schemas/RequestDep"
+            },
+            "type": "array"
+          },
+          "spans": {
+            "description": "Only with estimated: the stored dependency spans the estimate was built from; 0 for an exact summary.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "Only with estimated: true when the trace had more spans than the estimate read, so calls are missing for that reason too.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "estimated",
+          "truncated",
+          "spans",
+          "groups"
+        ],
+        "type": "object"
+      },
       "RequestDetail": {
         "additionalProperties": false,
         "properties": {
@@ -17689,6 +17905,10 @@
             "readOnly": true,
             "type": "string"
           },
+          "deps": {
+            "$ref": "#/components/schemas/RequestDeps",
+            "description": "The request's dependency summary: the databases, HTTP services, caches and queues it called. Exact when the SDK counted it on the request (estimated false). When the SDK sent none, the summary built from the spans stored under the request, with estimated true: a lower bound. Null when there is neither."
+          },
           "llm_calls": {
             "description": "LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id.",
             "items": {
@@ -17746,6 +17966,7 @@
           "spans",
           "logs",
           "trace_truncated",
+          "deps",
           "llm_calls",
           "llm_summary",
           "llm_truncated",
@@ -18019,9 +18240,19 @@
             "description": "Consumer name the SDK reported; empty when none.",
             "type": "string"
           },
+          "db_ms": {
+            "description": "Time the request spent in database calls, in milliseconds: the sum of its dependency summary's db groups, exact at any sample rate. Absent when the request carries no dependency summary (it called no dependency, or its SDK does not count them), and on reads other than GET /api/v1/requests.",
+            "format": "double",
+            "type": "number"
+          },
           "environment": {
             "description": "Environment the app reported from.",
             "type": "string"
+          },
+          "http_ms": {
+            "description": "Time the request spent in outbound HTTP calls, in milliseconds, from the same summary. Absent as db_ms is.",
+            "format": "double",
+            "type": "number"
           },
           "id": {
             "description": "Opaque request id for GET /api/v1/requests/{id}.",
@@ -20492,6 +20723,60 @@
         ],
         "type": "object"
       },
+      "TraceAttribution": {
+        "additionalProperties": false,
+        "properties": {
+          "consumer_id": {
+            "description": "The consumer that request was for; empty when none was identified.",
+            "type": "string"
+          },
+          "detail_sampled_out": {
+            "description": "True when the trace has no stored span and every request of it was sampled out by the SDK: the request was recorded, its detail was not kept. False when spans are stored, and when they are missing for a reason the stored data does not give.",
+            "type": "boolean"
+          },
+          "job_name": {
+            "description": "Name of the background job of a job trace; empty otherwise.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the trace is: request when a request of the project carries the trace id or its spans are attributed to one; job when a background job started it; unattributed otherwise.",
+            "enum": [
+              "request",
+              "job",
+              "unattributed"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "description": "HTTP method of the request the trace is attributed to: the first request of the trace, else what its spans carry; empty when not known.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Route template of that request; empty when not known.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the trace has no request, as far as the stored data says: background_job for a job trace; no_request_found when every span that waited for attribution was settled without a request; not_attributed_yet while a span still waits for the attribution job. Empty for a request trace, and for an unattributed one nothing stored explains (for example a trace with logs or LLM calls only).",
+            "enum": [
+              "background_job",
+              "no_request_found",
+              "not_attributed_yet",
+              ""
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "reason",
+          "job_name",
+          "method",
+          "path",
+          "consumer_id",
+          "detail_sampled_out"
+        ],
+        "type": "object"
+      },
       "TraceHistogramBucket": {
         "additionalProperties": false,
         "properties": {
@@ -20630,6 +20915,10 @@
             "readOnly": true,
             "type": "string"
           },
+          "attribution": {
+            "$ref": "#/components/schemas/TraceAttribution",
+            "description": "What the trace is: the trace of an API request, of a background job, or of neither, with the reason when the stored data gives one."
+          },
           "llm_calls": {
             "description": "LLM calls of the trace in the project, oldest first, each priced (at most 600). They are never sampled, so they are here even when the trace's spans were not kept.",
             "items": {
@@ -20697,7 +20986,8 @@
           "llm_calls",
           "llm_truncated",
           "pricing_degraded",
-          "llm_unavailable"
+          "llm_unavailable",
+          "attribution"
         ],
         "type": "object"
       },
@@ -20707,6 +20997,10 @@
           "consumer_id": {
             "description": "Consumer that made the request; empty when unidentified.",
             "type": "string"
+          },
+          "deps": {
+            "$ref": "#/components/schemas/RequestDeps",
+            "description": "The request's dependency summary, as GET /api/v1/requests/{id} answers it: exact when the SDK counted it, else the estimate built from stored spans (estimated true, a lower bound), else null."
           },
           "environment": {
             "description": "Environment the request ran in.",
@@ -20728,6 +21022,10 @@
             "description": "Response time in milliseconds.",
             "format": "double",
             "type": "number"
+          },
+          "sampled": {
+            "description": "False when the SDK sampled the request out: its detail (spans, headers, bodies) was not kept.",
+            "type": "boolean"
           },
           "span_id": {
             "description": "Span id of the request's own span; empty when the SDK sent none.",
@@ -20754,7 +21052,9 @@
           "timestamp",
           "response_time_ms",
           "consumer_id",
-          "environment"
+          "environment",
+          "sampled",
+          "deps"
         ],
         "type": "object"
       },
@@ -20806,12 +21106,35 @@
             "format": "double",
             "type": "number"
           },
+          "job_name": {
+            "description": "Name of the background job of a job trace; empty otherwise.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the trace is: request when its spans are attributed to an API request, job when a background job started it, unattributed when its stored spans name neither.",
+            "enum": [
+              "request",
+              "job",
+              "unattributed"
+            ],
+            "type": "string"
+          },
           "method": {
-            "description": "HTTP method of the request the trace served; empty when its spans do not say.",
+            "description": "HTTP method of the request the trace served; empty when its spans do not say, and for a job trace.",
             "type": "string"
           },
           "path": {
-            "description": "Route template of that request; empty when its spans do not say.",
+            "description": "Route template of that request; empty when its spans do not say, and for a job trace.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why a trace has no request, as far as the stored data says: background_job for a job trace; no_request_found when every span that waited for attribution was settled without a request; not_attributed_yet while a span still waits for the attribution job. Empty for a request trace, and for an unattributed one nothing stored explains.",
+            "enum": [
+              "background_job",
+              "no_request_found",
+              "not_attributed_yet",
+              ""
+            ],
             "type": "string"
           },
           "root_name": {
@@ -20856,6 +21179,9 @@
           "has_root",
           "root_name",
           "root_status_code",
+          "kind",
+          "reason",
+          "job_name",
           "method",
           "path",
           "consumer_id",
@@ -26880,17 +27206,19 @@
             }
           },
           {
-            "description": "Order of consumers, largest or latest first: requests, errors (4xx and 5xx) or last_seen (last request in the range).",
+            "description": "Order of consumers, largest or latest first: requests, errors (4xx and 5xx), last_seen (last request in the range), or db_ms or http_ms (database or outbound HTTP time per request, consumers without a dependency summary last; these read the summaries whether or not deps is set).",
             "explode": false,
             "in": "query",
             "name": "sort",
             "schema": {
               "default": "requests",
-              "description": "Order of consumers, largest or latest first: requests, errors (4xx and 5xx) or last_seen (last request in the range).",
+              "description": "Order of consumers, largest or latest first: requests, errors (4xx and 5xx), last_seen (last request in the range), or db_ms or http_ms (database or outbound HTTP time per request, consumers without a dependency summary last; these read the summaries whether or not deps is set).",
               "enum": [
                 "requests",
                 "errors",
-                "last_seen"
+                "last_seen",
+                "db_ms",
+                "http_ms"
               ],
               "type": "string"
             }
@@ -26907,6 +27235,16 @@
               "maximum": 500,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Also read each listed consumer's database and outbound HTTP time per request (summary_requests, db_ms_per_request, http_ms_per_request) from the dependency summaries of its requests (ADR 0012). Exact, never from spans; it follows every filter of the read.",
+            "explode": false,
+            "in": "query",
+            "name": "deps",
+            "schema": {
+              "description": "Also read each listed consumer's database and outbound HTTP time per request (summary_requests, db_ms_per_request, http_ms_per_request) from the dependency summaries of its requests (ADR 0012). Exact, never from spans; it follows every filter of the read.",
+              "type": "boolean"
             }
           },
           {
@@ -28076,6 +28414,189 @@
           }
         ],
         "summary": "Example calls to a dependency",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/dependencies/status-codes": {
+      "get": {
+        "description": "For the outbound HTTP dependencies system, target and operation name: their stored calls split by the status class the remote answered with (2xx, 3xx, 4xx, 5xx, none), and the most frequent status codes. Read from stored spans (dep_kind http), which are kept for sampled, failed and slow requests only: a split of what is stored, not a rate of every call. The exact call and failure counts are in GET /api/v1/dependencies. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-dependency-status-codes",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only calls of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made while serving requests with this HTTP method; matched upper case.",
+            "explode": false,
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "description": "Only calls made while serving requests with this HTTP method; matched upper case.",
+              "maxLength": 16,
+              "pattern": "^[A-Za-z]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made while serving requests to this route template.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Only calls made while serving requests to this route template.",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "System of the dependency, as GET /api/v1/dependencies names it; empty means every system.",
+            "explode": false,
+            "in": "query",
+            "name": "system",
+            "schema": {
+              "description": "System of the dependency, as GET /api/v1/dependencies names it; empty means every system.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Its target, the remote host; without has_target, empty means every target.",
+            "explode": false,
+            "in": "query",
+            "name": "target",
+            "schema": {
+              "description": "Its target, the remote host; without has_target, empty means every target.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Match target exactly, so an empty target means calls without one.",
+            "explode": false,
+            "in": "query",
+            "name": "has_target",
+            "schema": {
+              "description": "Match target exactly, so an empty target means calls without one.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Its operation, the HTTP method of the call; empty means every operation.",
+            "explode": false,
+            "in": "query",
+            "name": "operation",
+            "schema": {
+              "description": "Its operation, the HTTP method of the call; empty means every operation.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyStatusOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "HTTP status of the stored calls to an outbound dependency",
         "tags": [
           "Dashboard"
         ]
@@ -44416,7 +44937,7 @@
     },
     "/api/v1/requests": {
       "get": {
-        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The raw request log of the range, newest first, narrowed by any combination of filters (consumer, group, IP, method, route, URL and payload substrings, sizes, status, latency, sampling, trace). Pages with next_cursor; from and to narrow the window inside the range. An invalid status filter, filter condition or cursor answers 422. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-requests",
         "parameters": [
           {
@@ -45172,7 +45693,7 @@
     },
     "/api/v1/requests/timeline": {
       "get": {
-        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields body.\u003cpath\u003e (request body), response.\u003cpath\u003e (response body) and query.\u003cname\u003e (URL query) take eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-request-timeline",
         "parameters": [
           {
@@ -45777,6 +46298,22 @@
             }
           },
           {
+            "description": "Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all.",
+              "enum": [
+                "request",
+                "job",
+                "unattributed",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Only traces with at least one LLM call, read from the LLM calls themselves (not guessed from span names). A trace whose only record is an LLM call has no stored span and is not in this list.",
             "explode": false,
             "in": "query",
@@ -46078,6 +46615,22 @@
             "schema": {
               "description": "Only traces with a stored call to this target: the database name or the remote host.",
               "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all.",
+              "enum": [
+                "request",
+                "job",
+                "unattributed",
+                ""
+              ],
               "type": "string"
             }
           },

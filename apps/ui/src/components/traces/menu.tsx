@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { DEPENDENCY_KINDS, KIND_LABEL, MIN_DURATIONS, type TracesQuery, hasListFilter, tracesHref } from "@/lib/traces";
+import { DEPENDENCY_KINDS, KIND_LABEL, MIN_DURATIONS, TRACE_KINDS, TRACE_KIND_LABEL, type TracesQuery, hasListFilter, tracesHref } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { Icon } from "../icons";
 import { SidePanel } from "../shell/side-panel";
@@ -11,7 +11,8 @@ import "../traffic/traffic.css";
 
 /**
  * The Traces sidebar, the AI view's facet panel: Time Range, then Environment; on Traces what a
- * trace must contain (a call to a kind of dependency, an AI call), then the traces' Outcome,
+ * trace must contain (a call to a kind of dependency, an AI call), then what started the trace
+ * (a request, a job, neither), the traces' Outcome,
  * Duration and Order (under a span search: the kind of call the span makes, and its order); on
  * Dependencies the Kind. One value per section; picking
  * one narrows the page to it, again lets it go.
@@ -22,7 +23,7 @@ export function TracesMenu({ project, query: q, environments }: { project: strin
   // A span search finds traces by a span, so the filters on a trace as a whole do not apply to it.
   const search = list && Boolean(q.span);
   const any = Boolean(q.env || q.method || q.path || (list ? hasListFilter(q) || q.span || q.sort !== "latest" : q.kind));
-  const cleared = { env: "", method: "", path: "", consumer: "", status: "", min: 0, max: 0, sort: "latest", kind: "", spanKind: "", depKind: "", depSystem: "", depTarget: "", ai: false, span: "" } as const;
+  const cleared = { env: "", method: "", path: "", consumer: "", status: "", min: 0, max: 0, sort: "latest", kind: "", spanKind: "", depKind: "", depSystem: "", depTarget: "", ai: false, traceKind: "", span: "" } as const;
   const envs = q.env && !environments.includes(q.env) ? [...environments, q.env] : environments;
   return (
     <SidePanel
@@ -71,6 +72,13 @@ export function TracesMenu({ project, query: q, environments }: { project: strin
             </Section>
           ) : list ? (
             <>
+              <Section title="Started by">
+                <ul className="exf-list tr-flist">
+                  {TRACE_KINDS.map((k) => (
+                    <Item key={k} on={q.traceKind === k} href={href({ traceKind: q.traceKind === k ? "" : k })} only={href({ traceKind: k })} label={TRACE_KIND_LABEL[k]} />
+                  ))}
+                </ul>
+              </Section>
               <Section title="Outcome">
                 <ul className="exf-list tr-flist">
                   <Item on={q.status === "ok"} href={href({ status: q.status === "ok" ? "" : "ok" })} only={href({ status: "ok" })} label="No failed span" />

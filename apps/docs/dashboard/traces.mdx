@@ -31,7 +31,7 @@ Every other request still sends its request record, which carries the dependency
 | Column | What it shows |
 |---|---|
 | **Started** | When the trace began. Links to the [trace page](#the-trace-page). |
-| **Trace** | The endpoint of the request that started it (`GET /orders/{id}`). Without one, the name of its first span, or the trace id. Below it: how many spans failed, and how many services took part when more than one did. |
+| **Trace** | The endpoint of the request that started it (`GET /orders/{id}`). A trace a background job started shows a **Job** badge and the job's name. A trace with neither shows an **Unattributed** badge and the name of its first span, or the trace id. After it: how many spans failed, and how many services took part when more than one did. |
 | **Consumer** | The consumer of that request. |
 | **Time in dependencies** | Calls and time per kind, from the stored spans, for example `12 queries 340 ms · 2 calls 1.20 s`. |
 | **Spans** | How many spans are stored for the trace. |
@@ -39,8 +39,24 @@ Every other request still sends its request record, which carries the dependency
 
 A duration with **≥** in front means the trace's first span was not stored, for example because the service that started the trace does not report to this project. The figure is then the time from the first stored span to the last, so the real trace took at least that long.
 
+### Request, job and unattributed traces
+
+Every trace in the list is one of three kinds:
+
+- **Request**: its spans belong to an API request of the project. An APILens SDK stamps this on the spans itself. Spans that arrive over OpenTelemetry carry no request, so a background job matches them to one afterwards.
+- **Job**: a background job started it, not an API request. The list shows the job's name.
+- **Unattributed**: its stored spans name neither a request nor a job.
+
+For an unattributed trace, hover the badge to see the reason. APILens gives a reason only when the stored data has one:
+
+- **Not attributed yet**: the spans arrived without a request and are still waiting to be matched. The badge reads **Not attributed yet**.
+- **No request found**: the spans were checked and none of the project's requests matched them.
+
+When the stored data gives no reason, the page says only that the trace names no request and no job.
+
 ### Filters
 
+- **Started by**: request traces, job traces or unattributed traces.
 - **Contains**: traces with a stored span that calls a database, an outbound HTTP service, a cache, a queue or another dependency. **AI call** keeps the traces that made at least one LLM call.
 - **Outcome**: traces with no failed span, or traces with a failed span.
 - **Duration**: at least 100 ms, 500 ms, 1 s or 5 s.
@@ -148,6 +164,8 @@ Click a row to open that dependency. Below the table you get:
 
 All of these are exact. A failed outbound HTTP call is one that raised an error or returned a 5xx status. The count does not split into 4xx and 5xx.
 
+For an outbound HTTP dependency, **Status of stored calls** then splits the stored calls by response status: 2xx, 3xx, 4xx, 5xx and calls with no status, with the most common status codes. This one comes from stored spans, not from the exact counts. Kept traces hold more failures than traffic as a whole, so read it for which statuses a host returns, not for how often.
+
 ### Stored example calls
 
 Under that, the tab lists the 20 slowest stored calls of that dependency: when each started, the span name, the endpoint that made it and its duration. Each links to its trace. These are spans from kept traces, so they are examples, not every call. The numbers in the table above them are the exact ones.
@@ -156,11 +174,22 @@ Under that, the tab lists the 20 slowest stored calls of that dependency: when e
 
 Opening a trace shows:
 
+- **Kind**: whether this is a request trace, a job trace (with the job's name) or an unattributed trace, with the same reasons as the list. When a request was recorded but the SDK sampled its detail out, so that no span was kept, the page says that here.
 - **What made it**: the request that started the trace, with its status and latency and a link to that request in [Request Logs](/dashboard/request-logs). Also the trace id, when it ran, its environment, its consumer and the services that took part. A trace that crossed more than one of your services lists each service's request.
 - **The waterfall**: every stored span and log line of the trace on one timeline. A bar starts when the step started and is as long as the step took. Failed spans are marked. See [Tracing](/dashboard/tracing) for how to read it.
 - **AI steps**: a span the SDK recorded for an agent, a tool or a model call is labelled as such, and the steps it started sit under it, so an agent run reads as agent, then tool, then model call. An LLM call that has no stored span but carries an agent name is listed under a group for that agent, in time order. The page says when it grouped calls this way, because the call record holds the agent's name and not which step started it.
 
 A trace with more than 10,000 spans or 2,000 log lines shows the first ones and says so.
+
+### Traces across services
+
+When a trace has spans from more than one service, the page adds a **Services** table: the spans each service has stored, how many failed, and its own time. Own time is the time in a service's own spans, not in the spans under them, so time one service spends waiting on another is counted once, for the service that did the work. Each service gets a colour, and every span in the waterfall carries its service's colour on its label and its bar. A failed span stays red. A trace with one service looks as it did before.
+
+### Dependencies of a request
+
+Under the trace's facts, and at the top of the **Timeline** in a request's drawer, a **Dependencies** table lists what one request called: calls, failed calls, total time and the slowest call per dependency.
+
+When the SDK counted the calls on the request, these numbers are exact. A request that arrived over OpenTelemetry has no such count. For it, APILens builds the table from the spans stored under the request and labels it **Estimated from stored spans, a lower bound**. Spans are sampled and capped, so an estimate can miss calls and never overstates them. Estimates appear only here, on one request. The [Dependencies tab](#the-dependencies-tab) and alerts count the exact numbers only.
 
 If the trace's spans were not kept, the page says so and still links to the request, whose record has the exact dependency numbers.
 

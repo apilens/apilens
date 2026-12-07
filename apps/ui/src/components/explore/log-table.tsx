@@ -456,6 +456,18 @@ function Cell({ id, row: r, now, tz, menu }: { id: ColumnId; row: RequestRow; no
       }
       case "size":
         return formatBytes(r.response_size);
+      case "db_ms":
+      case "http_ms": {
+        // From the request's dependency summary: absent when it carries none, which is not 0 ms.
+        const ms = id === "db_ms" ? r.db_ms : r.http_ms;
+        return typeof ms === "number" ? (
+          <span title={`${ms} ms in ${id === "db_ms" ? "database" : "outbound HTTP"} calls`}>{formatLatency(ms)}</span>
+        ) : (
+          <span className="exl-faint" title="This request reported no dependency calls.">
+            –
+          </span>
+        );
+      }
     }
   })();
   return (

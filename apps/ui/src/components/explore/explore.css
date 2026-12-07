@@ -280,7 +280,7 @@
 .exl-body > .exl-row.is-5xx:focus-visible, .exl-body > .exl-row.is-5xx[aria-selected="true"] { background: color-mix(in srgb, var(--error) 20%, transparent); }
 .exl-body > .exl-row.is-old { opacity: .5; }
 .exl-cell { min-width: 0; padding: 0 var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.exl-cell--latency, .exl-cell--size { text-align: right; font-variant-numeric: tabular-nums; }
+.exl-cell--latency, .exl-cell--size, .exl-cell--db_ms, .exl-cell--http_ms { text-align: right; font-variant-numeric: tabular-nums; }
 .exl-cell--time { font-variant-numeric: tabular-nums; }
 .exl-cell--app, .exl-cell--env, .exl-cell--consumer { font-family: var(--font-sans); }
 .exl-row--head .exl-cell { font: inherit; }

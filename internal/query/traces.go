@@ -26,8 +26,11 @@ type traceRow struct {
 	HasRoot        bool      `json:"has_root" doc:"Whether the span without a parent was stored; false for a trace whose start was sampled out or happened in another system."`
 	RootName       string    `json:"root_name" doc:"Name of the root span; empty when it was not stored."`
 	RootStatusCode uint16    `json:"root_status_code" doc:"HTTP status code of the root span; 0 when it has none or was not stored."`
-	Method         string    `json:"method" doc:"HTTP method of the request the trace served; empty when its spans do not say."`
-	Path           string    `json:"path" doc:"Route template of that request; empty when its spans do not say."`
+	Kind           string    `json:"kind" enum:"request,job,unattributed" doc:"What the trace is: request when its spans are attributed to an API request, job when a background job started it, unattributed when its stored spans name neither."`
+	Reason         string    `json:"reason" enum:"background_job,no_request_found,not_attributed_yet," doc:"Why a trace has no request, as far as the stored data says: background_job for a job trace; no_request_found when every span that waited for attribution was settled without a request; not_attributed_yet while a span still waits for the attribution job. Empty for a request trace, and for an unattributed one nothing stored explains."`
+	JobName        string    `json:"job_name" doc:"Name of the background job of a job trace; empty otherwise."`
+	Method         string    `json:"method" doc:"HTTP method of the request the trace served; empty when its spans do not say, and for a job trace."`
+	Path           string    `json:"path" doc:"Route template of that request; empty when its spans do not say, and for a job trace."`
 	ConsumerID     string    `json:"consumer_id" doc:"The consumer that request was for; empty when none was identified."`
 	Environment    string    `json:"environment" doc:"Environment of the apps that recorded the spans."`
 	Services       []string  `json:"services" nullable:"false" doc:"Services that recorded the spans, sorted."`
@@ -225,7 +228,7 @@ func (s *Service) traces(ctx context.Context, in *tracesInput) (*tracesOutput, e
 		pageArgs := append(append(append([]any{}, args...), afterArgs...), in.Limit+1, in.Offset)
 		rows, err := s.ch.Query(gctx, `
 			SELECT trace_id, t_start, t_duration, t_spans, t_errors, t_has_root, t_root_name, t_root_status, t_method, t_path,
-			       t_consumer, t_env, t_services, t_db_calls, t_db_ms, t_http_calls, t_http_ms, t_duration_us
+			       t_consumer, t_env, t_services, t_db_calls, t_db_ms, t_http_calls, t_http_ms, t_duration_us, t_attribution
 			FROM (`+folded+`)`+after+` ORDER BY `+order+` LIMIT ? OFFSET ?`, pageArgs...)
 		if err != nil {
 			return internalError("traces", err)
@@ -237,9 +240,10 @@ func (s *Service) traces(ctx context.Context, in *tracesInput) (*tracesOutput, e
 				r       traceRow
 				hasRoot uint8
 				durUs   int64
+				attr    string
 			)
 			if err := rows.Scan(&r.TraceID, &r.Start, &r.DurationMs, &r.Spans, &r.Errors, &hasRoot, &r.RootName, &r.RootStatusCode,
-				&r.Method, &r.Path, &r.ConsumerID, &r.Environment, &r.Services, &r.DBCalls, &r.DBMs, &r.HTTPCalls, &r.HTTPMs, &durUs); err != nil {
+				&r.Method, &r.Path, &r.ConsumerID, &r.Environment, &r.Services, &r.DBCalls, &r.DBMs, &r.HTTPCalls, &r.HTTPMs, &durUs, &attr); err != nil {
 				return internalError("traces scan", err)
 			}
 			if len(b.Traces) == in.Limit {
@@ -252,6 +256,7 @@ func (s *Service) traces(ctx context.Context, in *tracesInput) (*tracesOutput, e
 			if r.Services == nil {
 				r.Services = []string{}
 			}
+			r.kindOf(attr)
 			b.Traces = append(b.Traces, r)
 		}
 		if more {
@@ -260,6 +265,9 @@ func (s *Service) traces(ctx context.Context, in *tracesInput) (*tracesOutput, e
 		return wrapErr("traces rows", rows.Err())
 	})
 	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	if err := s.traceReasons(qctx, p.ProjectID, w, b.Traces); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -464,26 +472,54 @@ type traceRequest struct {
 	ResponseTimeMs float64   `json:"response_time_ms" doc:"Response time in milliseconds."`
 	ConsumerID     string    `json:"consumer_id" doc:"Consumer that made the request; empty when unidentified."`
 	Environment    string    `json:"environment" doc:"Environment the request ran in."`
+	Sampled        bool      `json:"sampled" doc:"False when the SDK sampled the request out: its detail (spans, headers, bodies) was not kept."`
+	// Deps is exact when the SDK counted it; an estimate is marked (plan P8.3).
+	Deps *requestDeps `json:"deps" required:"true" doc:"The request's dependency summary, as GET /api/v1/requests/{id} answers it: exact when the SDK counted it, else the estimate built from stored spans (estimated true, a lower bound), else null."`
 }
 
 // traceRequests reads the requests of one trace of a project, oldest first.
 func (s *Service) traceRequests(ctx context.Context, project uuid.UUID, traceID string) ([]traceRequest, error) {
 	out := []traceRequest{}
 	rows, err := s.ch.Query(ctx, `
-		SELECT span_id, method, path, status_code, timestamp, response_time_ms, consumer_id, environment
+		SELECT span_id, method, path, status_code, timestamp, response_time_ms, consumer_id, environment, sampled, `+depColumns+`
 		FROM api_requests WHERE project_id = ? AND trace_id = ? ORDER BY timestamp LIMIT ?`,
 		project, traceID, maxTraceRequests)
 	if err != nil {
 		return nil, internalError("trace requests", err)
 	}
 	defer func() { _ = rows.Close() }()
+	// Requests without an SDK summary: the estimate, when one is stored, is
+	// read for all of them at once, between the first and the last.
+	var missing []int
 	for rows.Next() {
-		var r traceRequest
-		if err := rows.Scan(&r.SpanID, &r.Method, &r.Path, &r.StatusCode, &r.Timestamp, &r.ResponseTimeMs, &r.ConsumerID, &r.Environment); err != nil {
+		var (
+			r       traceRequest
+			sampled uint8
+			deps    depArrays
+		)
+		if err := rows.Scan(append([]any{&r.SpanID, &r.Method, &r.Path, &r.StatusCode, &r.Timestamp, &r.ResponseTimeMs, &r.ConsumerID,
+			&r.Environment, &sampled}, deps.dest()...)...); err != nil {
 			return nil, internalError("trace requests scan", err)
 		}
 		r.ID = requestID{ms: r.Timestamp.UnixMilli(), traceID: traceID, spanID: r.SpanID}.encode()
+		r.Sampled = sampled != 0
+		if r.Deps = deps.exact(); r.Deps == nil && r.SpanID != "" {
+			missing = append(missing, len(out))
+		}
 		out = append(out, r)
 	}
-	return out, wrapErr("trace requests rows", rows.Err())
+	if err := rows.Err(); err != nil {
+		return nil, internalError("trace requests rows", err)
+	}
+	if len(missing) > 0 {
+		// Rows come oldest first.
+		est, err := s.estimatedDeps(ctx, project, traceID, out[missing[0]].Timestamp, out[missing[len(missing)-1]].Timestamp)
+		if err != nil {
+			return nil, err
+		}
+		for _, i := range missing {
+			out[i].Deps = est[out[i].SpanID]
+		}
+	}
+	return out, nil
 }

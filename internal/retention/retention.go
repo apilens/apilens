@@ -46,12 +46,16 @@ type Signal struct {
 // Signals lists every signal in display order.
 var Signals = []Signal{
 	{Key: "requests", Table: "api_requests", TimeExpr: "toDateTime(timestamp)", Configurable: true,
-		Label: "Requests", Covers: "Individual requests: the request log, request detail with headers and bodies, consumers and exports."},
+		// A dependency summary estimated from spans belongs to its request row.
+		Also:  []string{"api_request_deps_estimated"},
+		Label: "Requests", Covers: "Individual requests: the request log, request detail with headers and bodies, each request's database and outbound time, consumers and exports."},
 	{Key: "logs", Table: "api_logs", TimeExpr: "toDateTime(timestamp)", Configurable: true,
 		Label: "Logs", Covers: "Application log records sent by the SDK, shown with a request's trace."},
 	{Key: "spans", Table: "api_spans", TimeExpr: "toDateTime(timestamp)", Configurable: true,
-		Also: []string{"api_traces"}, AlsoTimeExpr: map[string]string{"api_traces": "bucket"},
-		Label: "Spans", Covers: "Trace spans: the waterfall in request detail and the list of traces."},
+		// The trace index and the attribution found later for a span live as
+		// long as the span they describe.
+		Also: []string{"api_traces", "api_span_attribution"}, AlsoTimeExpr: map[string]string{"api_traces": "bucket"},
+		Label: "Spans", Covers: "Trace spans: the waterfall in request detail, the list of traces and the stored calls of a dependency."},
 	{Key: "rollups_1m", Table: "api_requests_1m", TimeExpr: "bucket", Configurable: true, Also: []string{"api_deps_1m"},
 		Label: "Per-minute metrics", Covers: "Per-minute traffic, error, latency and dependency-time aggregates behind short-range charts."},
 	{Key: "rollups_1h", Table: "api_requests_1h", TimeExpr: "bucket", Configurable: true, Also: []string{"api_deps_1h"},

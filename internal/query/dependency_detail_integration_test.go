@@ -268,7 +268,7 @@ func TestDependencyDetail(t *testing.T) {
 		t.Fatalf("acme = %+v", c)
 	}
 	// globex: the sampled-out request's call counts; its other request called nothing.
-	if c := cs[1]; c.Requests != 2 || c.SummaryRequests != 1 || c.CallingRequests != 1 || c.Calls != 1 || c.DBMs != 5 || *c.DBMsPerRequest != 2.5 || *c.HTTPMsPerRequest != 0 {
+	if c := cs[1]; c.Requests != 2 || c.SummaryRequests != 1 || c.CallingRequests != 1 || c.Calls != 1 || c.DBMs != 5 || *c.DBMsPerRequest != 5 || *c.HTTPMsPerRequest != 0 {
 		t.Fatalf("globex = %+v", c)
 	}
 	// No summary on any request: unknown, not 0 per request.
