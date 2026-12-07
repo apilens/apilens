@@ -892,6 +892,7 @@ export function Timeline({
   sampled,
   empty,
   openHref,
+  inlineExceptions = false,
 }: {
   spans: TraceSpan[];
   logs: TraceLog[];
@@ -908,6 +909,8 @@ export function Timeline({
   empty?: string;
   /** The trace's own page, linked from the head as "Open trace"; left out on that page. */
   openHref?: string;
+  /** Show an exception log's stack trace in the log itself: the trace page has no Response tab to point at. */
+  inlineExceptions?: boolean;
 }) {
   const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
   const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls), [spans, logs, at, llmCalls]);
@@ -990,7 +993,7 @@ export function Timeline({
               {isOpen ? (
                 <div className="exd-step__detail" id={`${id}-${i}`} style={{ marginLeft: `${s.depth * 14 + 16}px` }}>
                   {llm ? <LlmCallDetail call={llm} /> : null}
-                  {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : s.kind === "log" ? <LogDetail log={s.log} /> : null}
+                  {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : s.kind === "log" ? <LogDetail log={s.log} inlineException={inlineExceptions} /> : null}
                 </div>
               ) : null}
             </li>
@@ -1721,10 +1724,17 @@ function AttrTable({ attrs, label }: { attrs: [string, string][]; label: string 
   return <KvTable pairs={attrs} label={label} />;
 }
 
-function LogDetail({ log: l }: { log: TraceLog }) {
+function LogDetail({ log: l, inlineException = false }: { log: TraceLog; inlineException?: boolean }) {
   const attrs = Object.entries(l.attributes ?? {});
   const payload = l.payload ?? "";
   if (!payload && !attrs.length && l.logger_name !== EXCEPTION_LOGGER) return <p className="rd-empty">This log reported only its message.</p>;
+  if (inlineException && l.logger_name === EXCEPTION_LOGGER && payload) {
+    return (
+      <div className="rd-logdetail">
+        <ExceptionCard index={null} payload={payload} type={l.attributes?.["exception.type"]} message={l.attributes?.["exception.message"]} />
+      </div>
+    );
+  }
   return (
     <div className="rd-logdetail">
       {l.logger_name === EXCEPTION_LOGGER ? <p className="rd-logdetail__exc">This log is the request’s exception; Response shows it in full.</p> : null}

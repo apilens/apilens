@@ -103,6 +103,7 @@ export function TraceView({ project, trace }: { project: string; trace: TraceRea
         traced
         llmCalls={llmCalls}
         llmNote={null}
+        inlineExceptions
         pricingNote={trace.pricing_degraded ? "Some of this project’s AI prices couldn’t be read, so some costs here may be at list price." : ""}
         sampled={spans.length > 0 || llmCalls.length === 0}
         empty="This trace’s spans were not kept: the request was not sampled, did not fail and was not slow. Its request above still has the exact numbers."
