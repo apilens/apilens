@@ -1,0 +1,241 @@
+# Trace-first observability: implementation plan
+
+**Status:** proposed, 2026-12-05. Decisions T1–T10 below need sign-off before P0 starts.
+
+**Goal:** Make traces a first-class signal, the way Sentry structures them: every span is
+stored and searchable on its own, DB, outbound HTTP and AI are views over the same traces, and
+every view is tied back to the API (endpoint, consumer, app) with links both ways. Today a span
+is only visible inside one request's drawer, and only AI has its own page and per-endpoint numbers.
+
+**Builds on:** ADR 0011 and `docs/superpowers/plans/2026-12-01-ai-call-observability.md`
+(P0–P9, merged to `main-sandbox`). Nothing in that work is undone.
+
+**Tech stack:** Go (ingest, query, ClickHouse, River jobs), the Python, TS and Java SDKs, and
+Next.js `apps/ui`. Target branch: `main-sandbox`.
+
+## Where we are today (checked on `main-sandbox` at `2f2f7355`)
+
+| Piece | State |
+|---|---|
+| `api_spans` | Exists, 90 d retention, ordered by `(project_id, trace_id, timestamp, span_id)`. Good for one waterfall, unusable for "list traces from the last hour" |
+| SDK spans | Automatic only: root `server` span, `http` and `db` child spans. Dropped when the request's detail is sampled out, kept when the request fails |
+| OTLP | `/otlp` accepts spans and logs. A span never creates a request row |
+| Span reads | One query by `trace_id` (`internal/query/handlers.go`), plus AI sessions and tools |
+| AI | Own never-sampled rows (`api_llm_calls`), rollups per endpoint and consumer, pending + reconcile job (`internal/llmreconcile`), AI view |
+| Missing | A traces view, any search across traces, DB and HTTP numbers per endpoint or consumer, traces with no request, a shareable trace page |
+
+## How this maps to Sentry
+
+| Sentry | This plan | Same or different |
+|---|---|---|
+| One span store, the request is the root span | `api_spans` is the trace store, the `server` span is the root (T1) | Same |
+| Trace explorer and trace page | **Traces** view and `/project/x/traces/<trace_id>` (T7) | Same |
+| Insights: Queries, Outbound requests, AI Agents as filters over spans | **Queries** and **Outbound** tabs under Performance, the AI view stays (T7) | Same shape |
+| Numbers are scaled up from sampled spans | Numbers come from a never-sampled per-request summary (T2) | **Different on purpose**: ours are exact |
+| "User" on a span | Endpoint, consumer and app written onto every span (T3) | **Different on purpose**: this is our angle |
+| AI is only a span | AI stays its own row and is also a span (ADR 0011) | Different, already decided |
+| Custom spans, profiling, frontend traces | Not in scope (T8) | Deliberately left out |
+
+## Decisions
+
+**T1. The span is the one trace primitive.** `api_spans` is the trace store for every kind
+(`server`, `db`, `http`, `llm`, `job`, `internal`). LLM calls stay as their own rows as well
+(ADR 0011), sharing `trace_id` and `span_id` with their span.
+
+**T2. Exact numbers come from a per-request dependency summary, never from sampled spans.**
+Before the sample decision, the SDK folds the request's child spans into groups of
+`(kind, system, target, operation)` with a call count, total duration, max duration and error
+count, and sends them with the base request row, which is never sampled. They are stored on the
+request row as parallel array columns, and materialised views unfold them into the rollups. Same rule as M3 and
+D3: sampling never drops metrics. Spans are the detail and the examples. The summary is the
+arithmetic. At most 50 groups per request, the rest folded into one `other` group.
+
+**T3. Every span carries its API attribution.** `api_spans` gains `root_method`, `root_path`,
+`consumer_id`, `consumer_group` and `attribution` (`request`, `job`, `none`). The SDK writes
+them when the request ends (as D4), so a consumer set late still counts. OTLP spans get them
+from the reconcile job (T5).
+
+**T4. A trace index makes traces listable.** A new `api_traces` table holds one row per trace:
+start, duration, root endpoint, app, environment, consumer, span count, error flag, and which
+kinds it contains. It is ordered by time and filled by a materialised view over `api_spans`.
+Span search by dependency reads `api_spans` by time range and its `dep_*` columns; no projection
+yet (add one when a project's span volume makes that read slow).
+
+**T5. One reconcile job for all spans.** `internal/llmreconcile` is generalised into a trace
+attribution job: it links OTLP spans to their request through the span tree, and marks the rest
+`job` or `none`. The LLM rules it has today (exactly-once move, twins, poison handling) are
+kept as they are.
+
+**T6. Slow requests keep their spans.** The SDK already holds a request's spans until it knows
+whether the request failed. The same hold keeps spans for a request slower than a threshold
+(default: 2× the endpoint's recent p95, floor 1 s), so the traces people open are there.
+
+**T7. UI structure.** Under Monitor: a new **Traces** view. Performance gains **Queries** and
+**Outbound** tabs. The AI view stays. Every one filters by endpoint, consumer and app, and
+every row links to a shareable trace page.
+
+**T8. This is not a general APM.** No custom span API (removed in SDK 0.3.0, stays removed),
+no profiling, no browser traces, no infrastructure traces. Every chart answers a question
+about an API.
+
+**T9. A dependency's identity is normalised at ingest.** `kind` (db, http, cache, queue, other),
+`system` (postgresql, redis, http…), `target` (database name or remote host) and `operation`
+(the verb only: `SELECT`, `GET`; never a statement or a path, which keeps cardinality bounded). Mapped from OTel `db.*`,
+`http.*`, `server.address` and `messaging.*`. One golden table shared by Go and the three SDKs.
+
+**T10. AI time is read from the AI rollups, not counted twice.** In the per-endpoint time
+breakdown, the `llm` share comes from `api_llm_1h`. The dependency summary skips spans that
+have an LLM call row.
+
+## Decisions taken on the open questions
+
+1. **OTLP-only services.** An OTLP HTTP `SERVER` span already becomes a request row
+   (`internal/ingest/otlp_requests.go`). Its dependency summary and span attribution are derived
+   in P8, not at ingest.
+2. **Slow-keep default (T6).** On by default (`keep_slow_traces`): 2× the endpoint's recent p95
+   (last 100 requests, at least 20), floor 1 s.
+3. **Queues and caches.** After DB and HTTP. Ingest already accepts and normalises both kinds.
+4. **No per-consumer dependency rollup.** Consumer questions are answered from the request rows
+   (`dep_*` arrays) when a page needs them.
+5. **Cardinality.** 50 groups per request, folded into one `other` group per kind above that.
+   No per-project budget is enforced; the operation being a verb keeps the space small.
+
+## Status (2026-12-05)
+
+P0–P3 backend and the Python SDK are built on branch `feat/traces-p0-p1`. UI pieces (P3.4 on)
+are offered one at a time. Not built yet and still open inside P0–P3: P0.2, P0.4, P1.9, P2.7,
+P2.8, and the remote-policy threshold of P2.4.
+
+## Global constraints
+
+- Request counts, error rates and existing rollups must not change. A dependency is never a
+  request row.
+- The dependency summary is never sampled (T2). A missing value is NULL, not 0.
+- Instrumentation never breaks the user's call. Every hook has a fault-injection test.
+- SQL is obfuscated in the SDK before it leaves the process. Existing redactors apply to span
+  attributes.
+- Gates: `go test`, `vitest`, `tsc`, `biome`, pytest, JUnit, plus screenshots for UI work. No
+  Playwright e2e specs.
+- UI is built one component at a time. Each UI task is offered on its own and the user picks
+  the next. No affordances for parts not built yet.
+- No real email or OTP in any test or agent run.
+
+## Phase overview
+
+| Phase | Outcome | Depends on |
+|---|---|---|
+| P0 | Decisions frozen, ADR merged, golden table and fixtures | — |
+| P1 | Storage and ingest: span attribution columns, trace index, dependency summary and rollups | P0 |
+| P2 | Python SDK: summary before sampling, span stamping, slow-keep | P1 |
+| P3 | Query API, plus the first UI piece: the shareable trace page | P1, P2 |
+| P4 | Dependency numbers inside existing pages: Endpoint, Consumers, Apps, request log | P3 |
+| P5 | The Traces view | P3 |
+| P6 | Queries and Outbound tabs under Performance | P4 |
+| P7 | TypeScript and Java SDK | P1 |
+| P8 | OTLP attribution, traces with no request, jobs | P1, P2 |
+| P9 | AI on the shared trace page: agent → tool → model tree | P3 |
+| P10 | Alerts, retention, purge, docs | P4, P5, P6 |
+
+P2 and P7 can run in parallel lanes after P1. P4, P5 and P9 can run in parallel after P3.
+
+---
+
+## P0: foundations
+
+- [x] **P0.1 ADR** `docs/adr/0012-trace-first-observability.md`.
+- [ ] **P0.2 Canonical records** in `proto/`: the dependency summary on the request event and the span attribution fields. (Only the JSON ingest carries them today.)
+- [x] **P0.3 Golden normalisation table** `internal/ingest/testdata/deps_golden.json`, copied to `packages/sdk-python/tests/data/` with a test that the two files are identical. TS and Java copy it in P7.
+- [ ] **P0.4 Fixture traces** in `test/fixtures/traces/`. (The integration tests seed their rows inline.)
+- [x] **P0.5 Cardinality budget**: 50 groups per request, fold above (decision 5).
+
+## P1: storage and ingest
+
+- [x] **P1.1 `00014_span_dependencies.sql`**: `root_method`, `root_path`, `consumer_id`, `consumer_group`, `attribution`, `dep_kind`, `dep_system`, `dep_target`, `dep_operation` on `api_spans`.
+- [x] **P1.2 `00015_traces.sql`**: `api_traces` (AggregatingMergeTree, one row per trace and hour) and its MV. A late root span merges into the row.
+- [x] **P1.3 `00016_request_dependencies.sql`**: `dep_*` array columns on `api_requests`; `api_deps_1m` and `api_deps_1h` by (project, app, env, method, path, kind, system, target, operation) through `ARRAY JOIN` views, with a t-digest of the time one request spent in the dependency.
+- [x] **P1.4 Wire format**: optional `deps[]` on the request record and the attribution fields on the span record (`internal/ingest/legacy.go`). Documented in `apps/docs/ingest/request-schema.mdx`.
+- [x] **P1.5 Normaliser** `internal/ingest/deps.go`, tested against the golden table.
+- [x] **P1.6 Span normaliser**: the same mapping fills `dep_*` on SDK and OTLP spans, old and new semantic conventions.
+- [x] **P1.7 Sink**: `internal/pipeline/rows.go` and `clickhouse.go`.
+- [x] **P1.8 Retention and purge**: the arrays expire with their request; `api_traces` follows spans; purge covers `api_traces`, `api_deps_1m` and `api_deps_1h`. No new retention signals.
+- [ ] **P1.9 Quota**: a dependency summary rides on its request and counts 0 extra events. Document it next to the pricing plan's captured-request meter.
+- [x] **P1.10 Integration test** `internal/pipeline/deps_integration_test.go`.
+
+## P2: Python SDK
+
+- [x] **P2.1 Aggregator** `apilens/client/deps.py`, fed by the HTTP and DB hooks before the sample decision, flushed onto the request record at request end.
+- [x] **P2.2 Normaliser**, a port of the ingest one, on the shared golden test.
+- [x] **P2.3 Span stamping**: child spans are always held to request end and stamped with endpoint and consumer.
+- [x] **P2.4 Slow-keep** (`keep_slow_traces`). The request record stays unsampled (no headers or bodies); a request dropped by `sample_on_response` stays dropped. Threshold through the remote policy: not built.
+- [x] **P2.5 LLM skip**: provider calls are not dependencies.
+- [x] **P2.6 Kill-switch** `capture_dependencies` / `APILENS_CAPTURE_DEPENDENCIES`. Counting uses the span hooks, so `capture_spans=False` also turns the summary off (and `capture_db_spans=False` its database part).
+- [ ] **P2.7 Overhead test** with 2,000 calls in one request.
+- [ ] **P2.8 Example app**: an N+1 endpoint and a slow outbound call in `examples/python-ai/`.
+
+## P3: query API and the trace page
+
+All in `internal/query/traces.go`, tested in `traces_integration_test.go`.
+
+- [x] **P3.1 Traces list** `GET /api/v1/traces` over `api_traces`: app, environment, endpoint, consumer, outcome, minimum duration; latest or slowest first. One trace is still `GET /api/v1/traces/{trace_id}`.
+- [x] **P3.2 Dependency reads** `GET /api/v1/dependencies` (project or one endpoint, from the rollups: calls, failures, time, calls per request, share of request time) and `GET /api/v1/dependencies/spans` (the stored example calls behind one dependency).
+- [x] **P3.3 OpenAPI** regenerated. UI client types follow with the first UI piece.
+- [ ] **P3.4 UI: trace page** `/project/[project]/traces/[trace]`: waterfall, span detail side panel, header "Made by `POST /checkout` · consumer Acme" linking to the request. Reuses the drawer's existing waterfall code.
+- [ ] **P3.5 UI: "Open trace"** link from the request drawer to the trace page. *(offered separately)*
+
+## P4: dependency numbers inside existing pages
+
+Each task is offered on its own.
+
+- [ ] **P4.1 Endpoint time breakdown** (in the Explore/Performance surface for one endpoint; there is no Endpoint detail page any more): where the time goes (app code, DB, outbound HTTP, AI) as a stacked bar over time and a p95 share. AI share from `api_llm_1h` (T10).
+- [ ] **P4.2 Endpoint top dependencies table**: operation, calls per request, total time share, error rate, each row linking to example traces.
+- [ ] **P4.3 N+1 hint**: flag an operation called more than 10 times per request on average.
+- [ ] **P4.4 Consumers**: DB and outbound time per request for each consumer.
+- [ ] **P4.5 Request log**: optional columns for DB time and outbound time, and filters on them in Explore.
+- [ ] **P4.6 Apps overview**: dependency time share per app.
+
+## P5: the Traces view
+
+- [ ] **P5.1 Query**: the list exists (P3.1). Still to add: "contains kind / system / target" and keyset pagination.
+- [ ] **P5.2 Span search**: find traces containing a span that matches kind, target, operation and a duration range, from the `dep_*` columns.
+- [ ] **P5.3 UI: Traces list** under Monitor in `apps/ui/src/lib/data.ts`, hidden until the project has spans. Uses the Explore filter bar and shared pagination.
+- [ ] **P5.4 UI: duration histogram** above the list, click-drag to filter.
+- [ ] **P5.5 Sampling honesty**: the list says "detailed traces are sampled at N %, failed and slow requests are always kept", with a link to the exact numbers on the endpoint page.
+
+## P6: Queries and Outbound tabs
+
+- [ ] **P6.1 Performance → Queries**: one row per DB operation with calls, average and p95 duration, total time, error rate, and the endpoints that run it. All from the rollups.
+- [ ] **P6.2 Query detail**: the statement, a time chart, endpoints and consumers that trigger it, example traces.
+- [ ] **P6.3 Performance → Outbound**: the same for outbound hosts and routes, with status-class split using the shared `ErrorSplit`.
+- [ ] **P6.4 Host detail**: endpoints that call the host, failure share it causes per endpoint.
+
+## P7: TypeScript and Java SDK
+
+- [ ] **P7.1 TS aggregator, normaliser and span stamping** against the golden table, for Express, Fastify, Hono and Next.js.
+- [ ] **P7.2 TS slow-keep and kill-switches.**
+- [ ] **P7.3 Java aggregator, normaliser and span stamping** for the Spring Boot auto-config, JDBC and `RestClient` / `WebClient`.
+- [ ] **P7.4 Java slow-keep and kill-switches.**
+- [ ] **P7.5 Cross-SDK test**: the same fixture request produces the same summary from all three SDKs.
+
+## P8: OTLP, traces with no request, jobs
+
+- [ ] **P8.1 Generalise the reconcile job** into trace attribution (T5). The LLM paths and their tests pass unchanged.
+- [ ] **P8.2 Attribute OTLP spans**: write `root_method`, `root_path`, `consumer_id` for spans linked through the span tree. Rows are replaced by version, never mutated.
+- [ ] **P8.3 Summaries from OTLP**: for a request whose SDK sent no `deps[]`, derive the summary from its spans and mark it `estimated`. The UI labels estimated numbers.
+- [ ] **P8.4 Jobs as roots**: `apilens.job("name")` and Celery task roots create `job` traces. They appear in Traces with attribution `job`, never in the request log.
+- [ ] **P8.5 Unattributed traces**: shown with the reason ("background job", "linked request was sampled out", "no request found").
+- [ ] **P8.6 Multi-service traces**: the trace page groups spans by service. Reuses `apps/ui/src/lib/service-map.ts`.
+
+## P9: AI on the shared trace page
+
+- [ ] **P9.1 Agent tree**: agent → tool → model call nested in the waterfall, from the `apilens.ai.*` span attributes already stored.
+- [ ] **P9.2 LLM chip** on LLM spans (`model · tokens · cost`), linking to the AI call detail.
+- [ ] **P9.3 AI call detail and Sessions** link to the shared trace page in place of their own span lists.
+- [ ] **P9.4 Traces filter "has AI"**, and the AI view links to Traces filtered the same way.
+
+## P10: alerts, retention, docs
+
+- [ ] **P10.1 Alert metrics** in `internal/alerts/metrics.go`: dependency p95, dependency error rate, DB time per request, per endpoint or project.
+- [ ] **P10.2 Retention settings UI** for the new signals. Spans stay on their existing 90 d signal.
+- [ ] **P10.3 Storage check**: measure bytes per request added by `deps[]` and the new span columns on the fixture load, and record it in the ADR.
+- [ ] **P10.4 Docs** in `apps/docs`: Traces, Queries, Outbound, the sampling explanation, the three SDK references, the data-privacy page (SQL obfuscation, what a summary contains).
+- [ ] **P10.5 Changelogs and SDK releases** for Python, TS and Java.

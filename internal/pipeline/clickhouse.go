@@ -20,13 +20,15 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 			return insertBatch(ctx, conn, insertRequests, rows, func(b driver.Batch, r RequestRow) error {
 				// The searchable fields (query., body., response.), from the stored (redacted) values.
 				f := fields.Request(r.RawPath, r.RequestPayload, r.RequestHeaders, r.ResponsePayload, r.ResponseHeaders)
+				d := dependencyColumns(r.Deps)
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.Method, r.Path, r.RawPath,
 					r.StatusCode, r.ResponseTimeMs, r.RequestSize, r.ResponseSize, r.IPAddress, r.UserAgent,
 					r.ConsumerID, r.ConsumerName, r.ConsumerGroup, r.RequestPayload, r.ResponsePayload,
 					r.RequestHeaders, r.ResponseHeaders, r.BaseURL, r.TraceID, r.SpanID, r.Release, r.Commit,
 					boolUInt8(r.Sampled), nonNilMap(r.Attributes), validationErrorsJSON(r.ValidationErrors), r.InstanceID,
 					nonNil(f.Keys), nonNil(f.Values), nonNil(f.Pairs), nonNil(f.NumberKeys), nonNil(f.NumberValues),
-					r.Fingerprint, r.FingerprintVersion)
+					r.Fingerprint, r.FingerprintVersion,
+					d.kinds, d.systems, d.targets, d.operations, d.calls, d.totalMs, d.maxMs, d.errors)
 			})
 		},
 		Logs: func(ctx context.Context, rows []LogRow) error {
@@ -42,7 +44,9 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 				eventTimes, eventNames, eventAttrs := spanEventColumns(r.Events)
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.TraceID, r.SpanID, r.ParentSpanID,
 					r.Name, r.Kind, r.ServiceName, r.DurationMs, r.Status, r.StatusCode, nonNilMap(r.Attributes),
-					r.Release, r.Commit, r.StatusMessage, eventTimes, eventNames, eventAttrs, nonNilLinks(r.Links))
+					r.Release, r.Commit, r.StatusMessage, eventTimes, eventNames, eventAttrs, nonNilLinks(r.Links),
+					r.RootMethod, r.RootPath, r.ConsumerID, r.ConsumerGroup, r.Attribution,
+					r.DepKind, r.DepSystem, r.DepTarget, r.DepOperation)
 			})
 		},
 		Deploys: func(ctx context.Context, rows []DeployRow) error {
@@ -137,13 +141,16 @@ const (
 		status_code, response_time_ms, request_size, response_size, ip_address, user_agent, consumer_id,
 		consumer_name, consumer_group, request_payload, response_payload, request_headers, response_headers,
 		base_url, trace_id, span_id, release, commit, sampled, attributes, validation_errors, instance_id,
-		field_keys, field_values, field_pairs, number_keys, number_values, fingerprint, fingerprint_version)`
+		field_keys, field_values, field_pairs, number_keys, number_values, fingerprint, fingerprint_version,
+		dep_kinds, dep_systems, dep_targets, dep_operations, dep_calls, dep_total_ms, dep_max_ms, dep_errors)`
 	insertLogs = `INSERT INTO api_logs (project_id, app_id, environment, timestamp, level, message, logger_name,
 		endpoint_method, endpoint_path, status_code, consumer_id, consumer_name, consumer_group, trace_id, span_id,
 		payload, attributes, release, commit, fingerprint, fingerprint_version)`
 	insertSpans = `INSERT INTO api_spans (project_id, app_id, environment, timestamp, trace_id, span_id,
 		parent_span_id, name, kind, service_name, duration_ms, status, status_code, attributes, release, commit,
-		status_message, events.time, events.name, events.attributes, links)`
+		status_message, events.time, events.name, events.attributes, links,
+		root_method, root_path, consumer_id, consumer_group, attribution,
+		dep_kind, dep_system, dep_target, dep_operation)`
 	insertDeploys   = `INSERT INTO api_deploys (project_id, app_id, environment, release, commit, url, deployed_at)`
 	insertResources = `INSERT INTO app_instance_resources (project_id, app_id, environment, instance_id, ts, window_s,
 		samples, container_id, hostname, pod_name, namespace, node_name, platform, limit_source, sdk_name, runtime,
@@ -245,4 +252,27 @@ func validationErrorsJSON(v []ValidationError) string {
 		return ""
 	}
 	return string(b)
+}
+
+// depColumns are a request's dependency summary as the parallel dep_*
+// array columns of api_requests, one element per group.
+type depColumns struct {
+	kinds, systems, targets, operations []string
+	calls, errors                       []uint32
+	totalMs, maxMs                      []float64
+}
+
+// dependencyColumns unfolds deps into columns; the arrays are never nil
+// and always the same length, which the rollup's ARRAY JOIN relies on.
+func dependencyColumns(deps []Dependency) depColumns {
+	n := len(deps)
+	c := depColumns{
+		kinds: make([]string, n), systems: make([]string, n), targets: make([]string, n), operations: make([]string, n),
+		calls: make([]uint32, n), errors: make([]uint32, n), totalMs: make([]float64, n), maxMs: make([]float64, n),
+	}
+	for i, d := range deps {
+		c.kinds[i], c.systems[i], c.targets[i], c.operations[i] = d.Kind, d.System, d.Target, d.Operation
+		c.calls[i], c.errors[i], c.totalMs[i], c.maxMs[i] = d.Calls, d.Errors, d.TotalMs, d.MaxMs
+	}
+	return c
 }

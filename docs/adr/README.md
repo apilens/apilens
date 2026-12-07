@@ -17,3 +17,4 @@ decision, and what would make us revisit it. New ADRs are proposed in a PR
 | [0009](0009-project-access.md) | Project access: Admin/Editor/Viewer roles, per-project default access, highest grant wins | Accepted (M4) |
 | [0010](0010-runtime-resources.md) | Runtime resources: in-process sampling shipped in the heartbeat, container dedupe, edge-inferred restarts/OOMKills | Accepted (M7) |
 | [0011](0011-llm-call-observability.md) | LLM call observability: never-sampled call rows on /v1/llm-calls, non-overlapping token buckets, cost priced at query time from a vendored catalog | Accepted |
+| [0012](0012-trace-first-observability.md) | Trace-first observability: spans as the one trace primitive, a never-sampled dependency summary on the request row, the api_traces index | Accepted |

@@ -436,6 +436,8 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 	}
 	events, eventsCut := spanEvents(otlpSpanEvents(sp.GetEvents()), start)
 	links, linksCut := spanLinks(otlpSpanLinks(sp.GetLinks()))
+	kind := spanKind(sp.GetKind())
+	dk, ds, dt, dop := spanDependency(kind, attrs, sp.GetName())
 	return pipeline.SpanRow{
 		Environment:   environment(ri.environment),
 		Timestamp:     start,
@@ -443,7 +445,7 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		SpanID:        spanID,
 		ParentSpanID:  hexID(hex.EncodeToString(sp.GetParentSpanId()), spanIDHexLen),
 		Name:          short(spanName(sp, attrs)),
-		Kind:          spanKind(sp.GetKind()),
+		Kind:          kind,
 		ServiceName:   short(ri.service),
 		DurationMs:    durationMs,
 		Status:        st,
@@ -454,6 +456,10 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		StatusMessage: truncate(strings.TrimSpace(sp.GetStatus().GetMessage()), maxSpanStatusMessageChars),
 		Events:        events,
 		Links:         links,
+		DepKind:       dk,
+		DepSystem:     ds,
+		DepTarget:     dt,
+		DepOperation:  dop,
 	}, true, eventsCut || linksCut
 }
 

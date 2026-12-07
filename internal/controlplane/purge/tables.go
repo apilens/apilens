@@ -33,4 +33,8 @@ var ClickHouseTables = []string{
 	// LLM call content (P8.1)
 	"api_llm_content",       // call -> message mapping
 	"api_llm_content_blobs", // messages by sha256
+	// traces and dependencies (ADR 0012)
+	"api_traces",  // per-trace index of api_spans
+	"api_deps_1m", // per-minute dependency rollups
+	"api_deps_1h", // per-hour dependency rollups
 }
