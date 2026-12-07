@@ -13,3 +13,5 @@
 .wc-muted { color: var(--ink-muted); }
 .wc-bad { color: var(--error); }
 .sx .ob-f + .wc-addr { margin-top: 8px; }
+/* A field after another's address line: the gap two adjacent fields get (ob.css). */
+.sx .wc-addr + .ob-f { margin-top: 16px; }

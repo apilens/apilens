@@ -28,8 +28,9 @@ async function signIn(page: Page, seeds: Record<string, unknown> = {}) {
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
   await page.waitForURL((url) => url.pathname === PAGE);
-  // `next dev` compiles the route on its first visit, which can outlast the default timeout.
-  await expect(page.getByRole("heading", { name: "Welcome to APILens" })).toBeVisible({ timeout: 20_000 });
+  // `next dev` compiles the route on its first visit, which can outlast the default timeout. A user
+  // with no organization lands on "Name your organization", not on a greeting.
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 20_000 });
 }
 
 const cards = (page: Page) => page.getByTestId("welcome-org");
@@ -51,6 +52,32 @@ const STALE = "That invitation was already accepted or revoked. The list has bee
 
 test.beforeEach(() => fakeProfile("Ada Lovelace"));
 test.afterAll(() => fakeProfile("Fake User"));
+
+// The first project used to be created silently as "my-api" at `<org>-api`: a name nobody chose,
+// which also disagreed with its own address. It is asked for now, beside the organization.
+test("creating an organization names its first project, prefilled from the organization's address", async ({ page }) => {
+  await signIn(page);
+  const orgName = page.getByLabel("Organization name");
+  const project = page.getByLabel("Project name");
+  await orgName.fill("Lovelace Labs");
+  // Until it is edited, the project follows the organization's address.
+  await expect(project).toHaveValue("lovelace-labs-api");
+  await orgName.fill("Analytical Engines");
+  await expect(project).toHaveValue("analytical-engines-api");
+
+  // Edited, it keeps its own name, and its address follows that name instead.
+  await project.fill("Checkout API");
+  await expect(page.locator(".wc-project-url")).toHaveText("/project/checkout-api");
+  await orgName.fill("Analytical Engines Two");
+  await expect(project).toHaveValue("Checkout API");
+
+  await page.getByRole("button", { name: "Create organization" }).click();
+  await page.waitForURL((url) => url.pathname === "/onboarding/invite");
+  expect(new URL(page.url()).searchParams.get("next")).toMatch(/^\/project\/checkout-api\//);
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await page.waitForURL((url) => url.pathname.startsWith("/project/checkout-api/"));
+  await expect(page.getByRole("button", { name: /^Project Checkout API\. Switch project/ })).toBeVisible();
+});
 
 test("without an organization it offers only creating one, named after the user", async ({ page }) => {
   await signIn(page);

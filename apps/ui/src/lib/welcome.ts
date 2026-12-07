@@ -5,7 +5,7 @@ import type { MyInvitation, UserContext } from "./identity";
 import { slugify } from "./org-slug";
 
 /** The project created with a new organization; its ingest key is minted by the first-run guide. */
-export const FIRST_PROJECT = { name: "my-api", environments: ["production"] } as const;
+export const FIRST_PROJECT = { environments: ["production"] } as const;
 
 /**
  * The first project's address, from its organization's: `acme-api` for `acme`. Project addresses

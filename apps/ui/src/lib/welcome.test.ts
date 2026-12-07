@@ -52,8 +52,8 @@ describe("suggestedOrgName", () => {
 });
 
 describe("FIRST_PROJECT", () => {
-  it("is my-api with one production environment", () => {
-    expect(FIRST_PROJECT).toEqual({ name: "my-api", environments: ["production"] });
+  it("fixes only its one production environment: the user names it", () => {
+    expect(FIRST_PROJECT).toEqual({ environments: ["production"] });
   });
 
   it("takes its address from the organization's", () => {

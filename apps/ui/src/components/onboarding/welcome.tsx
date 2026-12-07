@@ -5,9 +5,9 @@ import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganization, createOrganization } from "@/app/(auth)/onboarding/welcome/actions";
 import { leaveFlow } from "@/lib/leave-flow";
 import { invitePath } from "@/lib/onboarding-invite";
-import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
+import { PROJECT_SLUG_CHECK_PATH, type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
 import { roleLabel } from "@/lib/scope";
-import { type WelcomeCard, suggestedOrgName } from "@/lib/welcome";
+import { type WelcomeCard, firstProjectSlug, suggestedOrgName } from "@/lib/welcome";
 import { ObIcon, ObShell } from "./ob";
 import "./welcome.css";
 
@@ -85,6 +85,15 @@ export function Welcome({
   const address = slugEdited ? slug : slugify(orgName);
   const mine = owned.includes(address);
 
+  // The first project: named after the organization's address until the user names it, and its own
+  // address follows that name (or a suggestion picked after a taken one).
+  const [typedProject, setTypedProject] = useState("");
+  const [projectEdited, setProjectEdited] = useState(false);
+  const [projectPick, setProjectPick] = useState<string | null>(null);
+  const [projectChecked, setProjectChecked] = useState<{ slug: string; status: SlugStatus } | null>(null);
+  const projectName = projectEdited ? typedProject : checkableSlug(address) ? firstProjectSlug(address) : "";
+  const projectAddress = projectPick ?? slugify(projectName);
+
   const checker = useRef<ReturnType<typeof createSlugChecker> | null>(null);
   useEffect(() => {
     const c = createSlugChecker({ onResult: noteChecked });
@@ -96,13 +105,28 @@ export function Welcome({
     else checker.current?.check(address);
   }, [address, mine, creating]);
 
+  const projectChecker = useRef<ReturnType<typeof createSlugChecker> | null>(null);
+  useEffect(() => {
+    const c = createSlugChecker({ path: PROJECT_SLUG_CHECK_PATH, onResult: (s, st) => setProjectChecked({ slug: s, status: st }) });
+    projectChecker.current = c;
+    return () => c.cancel();
+  }, []);
+  useEffect(() => {
+    if (!creating) projectChecker.current?.cancel();
+    else projectChecker.current?.check(projectAddress);
+  }, [projectAddress, creating]);
+
   const status: SlugStatus =
     checked?.slug === address ? checked.status : creating && checkableSlug(address) && !mine ? { kind: "checking" } : { kind: "idle" };
   const taken = status.kind === "taken";
   const freeAddresses = offeredSuggestions(offered, address, status);
   const longEnough = orgName.trim().length > 1;
   const noAddress = creating && longEnough && !checkableSlug(address);
-  const canCreate = longEnough && checkableSlug(address) && (mine || status.kind === "available" || status.kind === "unknown");
+  const projectStatus: SlugStatus =
+    projectChecked?.slug === projectAddress ? projectChecked.status : creating && checkableSlug(projectAddress) ? { kind: "checking" } : { kind: "idle" };
+  const projectTaken = projectStatus.kind === "taken";
+  const projectReady = projectName.trim().length > 1 && checkableSlug(projectAddress) && (projectStatus.kind === "available" || projectStatus.kind === "unknown");
+  const canCreate = longEnough && checkableSlug(address) && (mine || status.kind === "available" || status.kind === "unknown") && projectReady;
   const ready = creating ? canCreate : Boolean(card);
   // A taken or unusable address opens the address field, with the API's suggestions.
   const showSlug = editingSlug || taken || noAddress;
@@ -134,7 +158,7 @@ export function Welcome({
       const result = await guard<JoinResult | CreateResult>(
         () =>
           creating || !card
-            ? createOrganization(orgName, target)
+            ? createOrganization(orgName, target, projectName, projectAddress)
             : card.kind === "invitation"
               ? acceptInvitation(card.id)
               : continueToOrganization(card.slug),
@@ -287,6 +311,65 @@ export function Welcome({
                   ) : null}
                 </>
               ) : null}
+            </p>
+          ) : null}
+
+          <div className="ob-f">
+            <label className="ob-l" htmlFor="wc-project">
+              Project name
+            </label>
+            <div className={`ob-in${projectTaken ? " bad" : ""}`}>
+              <input
+                id="wc-project"
+                maxLength={100}
+                placeholder="checkout-api"
+                value={projectName}
+                onChange={(e) => {
+                  setProjectEdited(true);
+                  setProjectPick(null);
+                  setTypedProject(e.target.value);
+                }}
+                aria-invalid={projectTaken || undefined}
+                aria-describedby="wc-project-msg"
+              />
+            </div>
+          </div>
+          {projectTaken || checkableSlug(projectAddress) ? (
+            <p id="wc-project-msg" className="wc-addr" aria-live="polite">
+              {projectTaken ? (
+                <span className="wc-bad">
+                  That project address is taken.
+                  {projectStatus.suggestions.length > 0 ? (
+                    <>
+                      {" "}
+                      Try{" "}
+                      {projectStatus.suggestions.map((s, i) => (
+                        <Fragment key={s}>
+                          {i > 0 ? ", " : null}
+                          <button type="button" className="cp-link" onClick={() => setProjectPick(s)}>
+                            {s}
+                          </button>
+                        </Fragment>
+                      ))}
+                      .
+                    </>
+                  ) : null}
+                </span>
+              ) : (
+                <>
+                  <span className="wc-url wc-project-url">
+                    /project/<b>{projectAddress}</b>
+                  </span>
+                  {projectStatus.kind === "available" ? (
+                    <span className="wc-ok">
+                      <ObIcon name="done" />
+                      Available
+                    </span>
+                  ) : projectStatus.kind === "checking" ? (
+                    <span className="wc-muted">Checking…</span>
+                  ) : null}
+                </>
+              )}
             </p>
           ) : null}
         </>
