@@ -8,6 +8,7 @@ import { invitePath } from "@/lib/onboarding-invite";
 import { PROJECT_SLUG_CHECK_PATH, type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
 import { roleLabel } from "@/lib/scope";
 import { type WelcomeCard, firstProjectSlug, suggestedOrgName } from "@/lib/welcome";
+import { DeletedOrgNotice } from "../org/deleted-org";
 import { ObIcon, ObShell } from "./ob";
 import "./welcome.css";
 
@@ -43,6 +44,7 @@ export function Welcome({
   host = "",
   owned = [],
   preferred = "",
+  deletedOrg = null,
 }: {
   cards: WelcomeCard[];
   /** The signed-in user, for the top bar's account menu. */
@@ -52,6 +54,8 @@ export function Welcome({
   owned?: string[];
   /** The organization already chosen (an invitation accepted at its link), picked to start with. */
   preferred?: string;
+  /** The slug of the organization just deleted, when that was the last one. */
+  deletedOrg?: string | null;
 }) {
   const router = useRouter();
   // Always set: the page sends an account without a name to the name step first.
@@ -220,6 +224,7 @@ export function Welcome({
         </>
       }
     >
+      {deletedOrg ? <DeletedOrgNotice slug={deletedOrg} /> : null}
       {/* Settled: neither the picker nor the create form — just the action that continues in. */}
       {settled ? null : creating ? (
         <>

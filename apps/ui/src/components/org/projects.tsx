@@ -3,6 +3,7 @@ import { canCreateProject } from "@/lib/project-create";
 import { newProjectHref, projectHref } from "@/lib/routes";
 import { type ContextOrg, plural, projectRoleLabel } from "@/lib/scope";
 import { PageHeader } from "../page-header";
+import { DeletedOrgNotice } from "./deleted-org";
 import "../org-settings/org-settings.css";
 import "./org.css";
 
@@ -12,7 +13,7 @@ import "./org.css";
  * home view). An organization without any shows an empty state that leads to the create page,
  * when the user's role may create one.
  */
-export function OrgProjects({ org, view }: { org: ContextOrg; view: string }) {
+export function OrgProjects({ org, view, deleted = null }: { org: ContextOrg; view: string; deleted?: string | null }) {
   const projects = org.projects;
   const canCreate = canCreateProject(org.role);
   return (
@@ -28,6 +29,7 @@ export function OrgProjects({ org, view }: { org: ContextOrg; view: string }) {
           ) : undefined
         }
       />
+      {deleted ? <DeletedOrgNotice slug={deleted} /> : null}
 
       {projects.length === 0 ? (
         <div className="org-empty">

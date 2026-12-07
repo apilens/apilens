@@ -54,13 +54,15 @@ export async function saveOrgDomains(slug: string, domains: string[]): Promise<O
 }
 
 async function landingAfterDelete(session: ServerSession, deleted: string): Promise<string> {
+  // `?deleted=<slug>` so the landing says what happened (DeletedOrgNotice).
+  const notice = `?${new URLSearchParams({ deleted })}`;
   try {
     const context = await session.call((o) => identity().context(o));
     const next = context.orgs.find((org) => org.slug !== deleted);
-    return next ? orgHref(next.slug) : NO_ORG_PATH;
+    return `${next ? orgHref(next.slug) : NO_ORG_PATH}${notice}`;
   } catch (err) {
     if (!isApiError(err)) throw err;
-    return NO_ORG_PATH;
+    return `${NO_ORG_PATH}${notice}`;
   }
 }
 
