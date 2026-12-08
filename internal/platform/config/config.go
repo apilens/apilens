@@ -290,6 +290,26 @@ type IdentityConfig struct {
 	// OAuth 2.0 authorization server for MCP clients, agents and service
 	// accounts (ADR 0005).
 	OIDCProvider OIDCProviderConfig `koanf:"oidc_provider"`
+	// Google is the optional "Continue with Google" sign-in, enabled when
+	// its client ID and secret are set.
+	Google GoogleConfig `koanf:"google"`
+}
+
+// GoogleConfig holds the Google OAuth client's credentials.
+type GoogleConfig struct {
+	ClientID     string `koanf:"client_id"`
+	ClientSecret string `koanf:"client_secret"`
+}
+
+// Enabled reports whether Google sign-in is configured.
+func (g GoogleConfig) Enabled() bool { return g.ClientID != "" && g.ClientSecret != "" }
+
+// GoogleCallbackPath is where Google redirects back to, under identity.issuer.
+const GoogleCallbackPath = "/api/v1/auth/google/callback"
+
+// GoogleRedirectURI is the callback URL to register in the Google OAuth client.
+func (i IdentityConfig) GoogleRedirectURI() string {
+	return strings.TrimRight(i.Issuer, "/") + GoogleCallbackPath
 }
 
 // OIDCProviderConfig configures the built-in OpenID Connect provider.
@@ -520,6 +540,8 @@ func Defaults() map[string]any {
 		"identity.recovery_delay":          "24h",
 		"identity.key_encryption_key":      "",
 		"identity.webauthn.rp_id":          "localhost",
+		"identity.google.client_id":        "",
+		"identity.google.client_secret":    "",
 		"identity.webauthn.rp_name":        "APILens",
 		"identity.webauthn.origins":        []string{"http://localhost:3000"},
 		"identity.cors_origins":            []string{},
@@ -824,6 +846,12 @@ func (c *Config) validateIdentity() []error {
 	}
 	if id.EmailCodeMaxAttempts <= 0 {
 		errs = append(errs, errors.New("identity.email_code_max_attempts must be > 0"))
+	}
+	switch g := id.Google; {
+	case g.ClientID != "" && g.ClientSecret == "":
+		errs = append(errs, errors.New("identity.google.client_secret is required when client_id is set (set APILENS_IDENTITY__GOOGLE__CLIENT_SECRET)"))
+	case g.ClientID == "" && g.ClientSecret != "":
+		errs = append(errs, errors.New("identity.google.client_id is required when client_secret is set (set APILENS_IDENTITY__GOOGLE__CLIENT_ID)"))
 	}
 	return append(errs, id.RateLimits.validate()...)
 }
