@@ -14,9 +14,10 @@ import (
 // AuthProviders lists the sign-in methods this deployment offers, so the UI can
 // hide buttons for disabled ones.
 type AuthProviders struct {
-	Email    bool `json:"email" doc:"Email code / magic link sign-in. Always enabled."`
+	Email    bool `json:"email" doc:"Email code sign-in. Always enabled."`
 	Passkeys bool `json:"passkeys" doc:"Passkey (WebAuthn) sign-in. Always enabled."`
 	SSO      bool `json:"sso" doc:"Enterprise SSO (SAML/OIDC) is available."`
+	Google   bool `json:"google" doc:"Continue with Google is configured."`
 }
 
 // ProvidersOutput is the response of GET /api/v1/auth/providers.
@@ -25,9 +26,10 @@ type ProvidersOutput struct {
 }
 
 // ProvidersFor derives the enabled sign-in methods from cfg. Email and
-// passkeys are built in. SSO is set per request by RegisterProviders.
-func ProvidersFor(config.IdentityConfig) AuthProviders {
-	return AuthProviders{Email: true, Passkeys: true}
+// passkeys are built in; Google follows identity.google. SSO is set per
+// request by RegisterProviders.
+func ProvidersFor(cfg config.IdentityConfig) AuthProviders {
+	return AuthProviders{Email: true, Passkeys: true, Google: cfg.Google.Enabled()}
 }
 
 // SSOAvailability reports whether any organization signs in with SSO;

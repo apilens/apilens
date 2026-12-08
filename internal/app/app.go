@@ -765,6 +765,14 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Handoff:     handoff,
 		Audit:       audit.New(a.pool),
 	}, limiter, a.logger).Register(a.server.API())
+	identity.NewGoogle(a.cfg.Identity, identity.NewValkeyOAuthStateStore(a.valkey), identity.GoogleDeps{
+		Users:    identity.NewPGSignInUsers(a.pool),
+		Sessions: sessions,
+		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
+		Handoff:  handoff,
+		Audit:    audit.New(a.pool),
+		SSO:      ssoEnforcement,
+	}, limiter, a.logger).Register(a.server.API())
 	identity.NewTwoFactorExchange(identity.TwoFactorExchangeDeps{
 		PreAuth:   identity.NewValkeyPreAuthStore(a.valkey),
 		TwoFactor: twoFactor,

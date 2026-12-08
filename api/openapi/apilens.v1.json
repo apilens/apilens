@@ -4140,7 +4140,11 @@
             "type": "string"
           },
           "email": {
-            "description": "Email code / magic link sign-in. Always enabled.",
+            "description": "Email code sign-in. Always enabled.",
+            "type": "boolean"
+          },
+          "google": {
+            "description": "Continue with Google is configured.",
             "type": "boolean"
           },
           "passkeys": {
@@ -4155,7 +4159,8 @@
         "required": [
           "email",
           "passkeys",
-          "sso"
+          "sso",
+          "google"
         ],
         "type": "object"
       },
@@ -23276,6 +23281,178 @@
           }
         },
         "summary": "Sign in with an emailed magic link",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/google/callback": {
+      "get": {
+        "description": "Public browser navigation; Google redirects here. Takes the sign-in state (single use), exchanges the code with the PKCE verifier and verifies the `id_token` (signature, issuer, audience, expiry, nonce); its email must be verified. An address whose organization enforces single sign-on is refused. The user is found by email or created (a new user starts onboarding, named from Google). The session bundle, or the `2fa_required` answer, is kept for 60 seconds under a one-time code and the browser is redirected (302) to `{public_ui_url}/auth/callback?code=…`. Failures redirect to `{public_ui_url}/sign-in?error=\u003ccode\u003e`: `oauth_state_mismatch`, `oauth_email_unverified`, `oauth_denied`, `sso_required`, `invalid_request` or `internal_error`.",
+        "operationId": "google-callback",
+        "parameters": [
+          {
+            "description": "Authorization code from Google.",
+            "explode": false,
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "description": "Authorization code from Google.",
+              "maxLength": 2048,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The state the sign-in was started with.",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "The state the sign-in was started with.",
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Set by Google when the user declined or the request failed.",
+            "explode": false,
+            "in": "query",
+            "name": "error",
+            "schema": {
+              "description": "Set by Google when the user declined or the request failed.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "description": "{public_ui_url}/auth/callback?code=… on success, {public_ui_url}/sign-in?error=\u003ccode\u003e on failure.",
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Finish Google sign-in",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/google/start": {
+      "get": {
+        "description": "Public browser navigation. Starts an authorization-code flow with PKCE and an OIDC nonce against Google, keeps the attempt server-side for 10 minutes keyed by a random state, and redirects (302) to Google. Rate-limited per client IP. Answers 404 when Google sign-in is not configured.",
+        "operationId": "start-google",
+        "parameters": [
+          {
+            "description": "Relative path (starting with a single /) to open after sign-in.",
+            "explode": false,
+            "in": "query",
+            "name": "next",
+            "schema": {
+              "description": "Relative path (starting with a single /) to open after sign-in.",
+              "maxLength": 2048,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Keep the session for the long refresh-token lifetime.",
+            "explode": false,
+            "in": "query",
+            "name": "remember",
+            "schema": {
+              "description": "Keep the session for the long refresh-token lifetime.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "description": "The provider's authorization URL.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "summary": "Start Google sign-in",
         "tags": [
           "Auth"
         ]
