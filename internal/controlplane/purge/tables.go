@@ -33,4 +33,13 @@ var ClickHouseTables = []string{
 	// LLM call content (P8.1)
 	"api_llm_content",       // call -> message mapping
 	"api_llm_content_blobs", // messages by sha256
+	// traces and dependencies (ADR 0012)
+	"api_traces",  // per-trace index of api_spans
+	"api_deps_1m", // per-minute dependency rollups
+	"api_deps_1h", // per-hour dependency rollups
+	// attribution after the fact (plan P8)
+	"api_span_attribution",       // request attribution of spans that arrived without one
+	"api_request_deps_estimated", // dependency summaries derived from spans
+	// performance issues (ADR 0018)
+	"api_perf_issue_events", // findings of the performance detectors
 }

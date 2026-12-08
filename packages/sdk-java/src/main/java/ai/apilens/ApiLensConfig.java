@@ -33,6 +33,10 @@ public final class ApiLensConfig {
   public static final String ENV_CAPTURE_RESOURCES = "APILENS_CAPTURE_RESOURCES";
   /** Env switch: {@code APILENS_CAPTURE_PROCESS_LIST=false} never lists the container's processes. */
   public static final String ENV_CAPTURE_PROCESS_LIST = "APILENS_CAPTURE_PROCESS_LIST";
+  /** Env kill switch: {@code APILENS_CAPTURE_DEPENDENCIES=false} never counts dependency calls. */
+  public static final String ENV_CAPTURE_DEPENDENCIES = "APILENS_CAPTURE_DEPENDENCIES";
+  /** Env kill switch: {@code APILENS_KEEP_SLOW_TRACES=false} never keeps a slow request's spans. */
+  public static final String ENV_KEEP_SLOW_TRACES = "APILENS_KEEP_SLOW_TRACES";
   /** Env kill switch: {@code APILENS_CAPTURE_LLM_CALLS=false} never captures LLM calls. */
   public static final String ENV_CAPTURE_LLM_CALLS = "APILENS_CAPTURE_LLM_CALLS";
   /**
@@ -82,6 +86,8 @@ public final class ApiLensConfig {
   private final boolean captureResources;
   private final Duration resourcesInterval;
   private final boolean captureProcessList;
+  private final boolean captureDependencies;
+  private final boolean keepSlowTraces;
   private final boolean captureLlmCalls;
   private final boolean captureLlmContent;
   private final Map<String, String> llmHosts;
@@ -129,6 +135,8 @@ public final class ApiLensConfig {
         ? MIN_RESOURCES_INTERVAL
         : builder.resourcesInterval;
     this.captureProcessList = builder.captureProcessList;
+    this.captureDependencies = builder.captureDependencies;
+    this.keepSlowTraces = builder.keepSlowTraces;
     this.captureLlmCalls = builder.captureLlmCalls;
     // Explicit (code, Spring property) > env APILENS_CAPTURE_LLM_CONTENT > off.
     this.captureLlmContent = builder.captureLlmContent != null
@@ -192,6 +200,8 @@ public final class ApiLensConfig {
     set(env.bool(ENV_CAPTURE_RESOURCES), builder::captureResources);
     set(env.seconds("APILENS_RESOURCES_INTERVAL"), builder::resourcesInterval);
     set(env.bool(ENV_CAPTURE_PROCESS_LIST), builder::captureProcessList);
+    set(env.bool(ENV_CAPTURE_DEPENDENCIES), builder::captureDependencies);
+    set(env.bool(ENV_KEEP_SLOW_TRACES), builder::keepSlowTraces);
     set(env.bool(ENV_CAPTURE_LLM_CALLS), builder::captureLlmCalls);
     set(env.bool(ENV_CAPTURE_LLM_CONTENT), builder::captureLlmContent);
     return builder;
@@ -426,6 +436,26 @@ public final class ApiLensConfig {
   }
 
   /**
+   * Whether every database statement and outbound HTTP call a request makes is counted per
+   * dependency (system, database or host, operation) and sent on the request record as {@code
+   * deps} (ADR 0012). Never sampled, so time per dependency is exact at any {@code sampleRate}.
+   * Needs span capture. False when the builder turned it off or env {@code
+   * APILENS_CAPTURE_DEPENDENCIES} is false.
+   */
+  public boolean captureDependencies() {
+    return captureDependencies && envEnabled(ENV_CAPTURE_DEPENDENCIES);
+  }
+
+  /**
+   * Whether a request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its
+   * spans even when sampling dropped its detail. Its headers and bodies stay dropped. False when
+   * the builder turned it off or env {@code APILENS_KEEP_SLOW_TRACES} is false.
+   */
+  public boolean keepSlowTraces() {
+    return keepSlowTraces && envEnabled(ENV_KEEP_SLOW_TRACES);
+  }
+
+  /**
    * Whether calls to LLM providers are captured (ADR 0011): tokens, model, latency and the
    * endpoint and consumer that made them, never prompts or completions. False when the builder
    * turned it off or env {@code APILENS_CAPTURE_LLM_CALLS} is false.
@@ -516,6 +546,8 @@ public final class ApiLensConfig {
     private boolean captureResources = true;
     private Duration resourcesInterval = MIN_RESOURCES_INTERVAL;
     private boolean captureProcessList = true;
+    private boolean captureDependencies = true;
+    private boolean keepSlowTraces = true;
     private boolean captureLlmCalls = true;
     // null: not set in code; env APILENS_CAPTURE_LLM_CONTENT decides.
     private Boolean captureLlmContent;
@@ -718,6 +750,18 @@ public final class ApiLensConfig {
     /** List the top processes of the SDK's own container (Linux); on by default. */
     public Builder captureProcessList(boolean captureProcessList) {
       this.captureProcessList = captureProcessList;
+      return this;
+    }
+
+    /** Count every database and outbound HTTP call per dependency (never sampled); on by default. */
+    public Builder captureDependencies(boolean captureDependencies) {
+      this.captureDependencies = captureDependencies;
+      return this;
+    }
+
+    /** Keep the spans of a slow request that sampling dropped; on by default. */
+    public Builder keepSlowTraces(boolean keepSlowTraces) {
+      this.keepSlowTraces = keepSlowTraces;
       return this;
     }
 

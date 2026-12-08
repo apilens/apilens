@@ -1,0 +1,14 @@
+/* The open dependency's status split (outbound-status.tsx): one stacked bar and its legend. */
+.os-bar { display: flex; height: 8px; margin: 0 0 var(--space-3, 12px); border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.os-bar > span { display: block; min-width: 2px; }
+.os-fill-2xx { background: var(--chart-accent); }
+.os-fill-3xx { background: var(--chart-neutral); }
+.os-fill-4xx { background: var(--chart-warn); }
+.os-fill-5xx { background: var(--chart-error); }
+.os-fill-none { background: var(--chart-muted); }
+.os-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 var(--space-3, 12px); padding: 0; list-style: none; font: 400 12px/16px var(--font-sans); color: var(--ink); }
+.os-legend li { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.os-legend i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.os-legend .tr-muted { color: var(--ink-muted); }
+.os-codes { margin: 0 0 var(--space-2, 8px); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.os-codes code { color: var(--ink); }

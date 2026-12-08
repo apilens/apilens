@@ -30,6 +30,20 @@ describe("saveCapturePolicy", () => {
     expect(putCapturePolicy).toHaveBeenCalledWith(APP, BODY, { accessToken: "a" });
   });
 
+  it("sends the slow-trace fields the form set, and leaves them out when it did not", async () => {
+    putCapturePolicy.mockResolvedValue({ app_id: APP });
+    const slow = { ...BODY, keep_slow_traces: false, slow_trace_ms: 5000 };
+    await saveCapturePolicy("shop", APP, slow);
+    expect(putCapturePolicy).toHaveBeenLastCalledWith(APP, slow, { accessToken: "a" });
+    await saveCapturePolicy("shop", APP, { ...BODY, keep_slow_traces: true });
+    expect(putCapturePolicy).toHaveBeenLastCalledWith(APP, { ...BODY, keep_slow_traces: true, slow_trace_ms: null }, { accessToken: "a" });
+    // Without them the API keeps the stored ones, so nothing is made up here.
+    await saveCapturePolicy("shop", APP, BODY);
+    expect(putCapturePolicy).toHaveBeenLastCalledWith(APP, BODY, { accessToken: "a" });
+    await expect(saveCapturePolicy("shop", APP, { ...BODY, slow_trace_ms: 500 })).resolves.toMatchObject({ ok: false, code: "invalid_request" });
+    expect(putCapturePolicy).toHaveBeenCalledTimes(3);
+  });
+
   it("refuses bad input without calling the API", async () => {
     await expect(saveCapturePolicy("Not A Slug", APP, BODY)).resolves.toMatchObject({ ok: false, code: "not_found" });
     await expect(saveCapturePolicy("shop", "shop", BODY)).resolves.toMatchObject({ ok: false, code: "not_found" });

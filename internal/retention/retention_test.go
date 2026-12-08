@@ -80,8 +80,89 @@ func TestModifyTTLsAlso(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("ModifyTTLs = %q, want %q", got, want)
 	}
-	if got := Signals[0].ModifyTTLs(14); len(got) != 1 {
+	var logs Signal
+	for _, s := range Signals {
+		if s.Key == "logs" {
+			logs = s
+		}
+	}
+	if got := logs.ModifyTTLs(14); !slices.Equal(got, []string{"ALTER TABLE api_logs MODIFY TTL toDateTime(timestamp) + INTERVAL 14 DAY"}) {
 		t.Errorf("a one-table signal: %q", got)
+	}
+}
+
+// The dependency summary estimated from spans is named by its request, so it
+// is kept as long as the request rows: the estimates first, the requests (the
+// period read back) last.
+func TestModifyTTLsRequests(t *testing.T) {
+	if Signals[0].Key != "requests" {
+		t.Fatalf("Signals[0] = %s, want requests", Signals[0].Key)
+	}
+	want := []string{
+		"ALTER TABLE api_request_deps_estimated MODIFY TTL toDateTime(timestamp) + INTERVAL 14 DAY",
+		"ALTER TABLE api_requests MODIFY TTL toDateTime(timestamp) + INTERVAL 14 DAY",
+	}
+	if got := Signals[0].ModifyTTLs(14); !slices.Equal(got, want) {
+		t.Errorf("ModifyTTLs = %q, want %q", got, want)
+	}
+}
+
+// Every table of the schema that expires rows is in the catalogue, so no
+// table is left on the period of its CREATE statement when retention.* changes
+// the signal it belongs to. A table listed here is exempt and says why.
+func TestEveryTTLTableHasASignal(t *testing.T) {
+	exempt := map[string]string{
+		"api_errors_1m":      "exception rollups: a fixed period, not a signal of the catalogue",
+		"api_errors_1h":      "exception rollups: a fixed period, not a signal of the catalogue",
+		"api_request_fields": "the field catalog: a fixed period, not a signal of the catalogue",
+	}
+	known := map[string]bool{}
+	for _, s := range Signals {
+		known[s.Table] = true
+		for _, a := range s.Also {
+			known[a] = true
+		}
+	}
+	files, err := filepath.Glob("../migrations/clickhouse/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := regexp.MustCompile(`(?s)CREATE TABLE IF NOT EXISTS (\w+)\s*\((.*?);`)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		up, _, _ := bytes.Cut(b, []byte("-- +goose Down"))
+		for _, m := range create.FindAllSubmatch(up, -1) {
+			table := string(m[1])
+			if !bytes.Contains(m[2], []byte("\nTTL ")) || known[table] {
+				continue
+			}
+			if _, ok := exempt[table]; !ok {
+				t.Errorf("%s (%s) expires rows but belongs to no retention signal", table, filepath.Base(f))
+			}
+		}
+	}
+}
+
+// A table kept with a signal under its own time column gets that column in
+// its TTL: the trace index is keyed by bucket, the spans by timestamp.
+func TestModifyTTLsAlsoTimeExpr(t *testing.T) {
+	var spans Signal
+	for _, s := range Signals {
+		if s.Key == "spans" {
+			spans = s
+		}
+	}
+	want := []string{
+		"ALTER TABLE api_traces MODIFY TTL bucket + INTERVAL 30 DAY",
+		"ALTER TABLE api_span_attribution MODIFY TTL toDateTime(timestamp) + INTERVAL 30 DAY",
+		"ALTER TABLE api_perf_issue_events MODIFY TTL toDateTime(timestamp) + INTERVAL 30 DAY",
+		"ALTER TABLE api_spans MODIFY TTL toDateTime(timestamp) + INTERVAL 30 DAY",
+	}
+	if got := spans.ModifyTTLs(30); !slices.Equal(got, want) {
+		t.Errorf("ModifyTTLs = %q, want %q", got, want)
 	}
 }
 
@@ -123,8 +204,8 @@ func TestSignalsMatchSchema(t *testing.T) {
 			continue
 		}
 		// schemaTTL is a table's TTL in days as the migrations leave it.
-		schemaTTL := func(table string) (int, bool) {
-			re := regexp.MustCompile(`(?s)CREATE TABLE IF NOT EXISTS ` + table + `\s*\(.*?TTL ` + regexp.QuoteMeta(s.TimeExpr) + ` \+ INTERVAL (\d+) DAY`)
+		schemaTTL := func(table, expr string) (int, bool) {
+			re := regexp.MustCompile(`(?s)CREATE TABLE IF NOT EXISTS ` + table + `\s*\(.*?TTL ` + regexp.QuoteMeta(expr) + ` \+ INTERVAL (\d+) DAY`)
 			m := re.FindSubmatch(raw)
 			for _, up := range ups { // a table created by a later migration (M7 resources)
 				if m == nil {
@@ -135,7 +216,7 @@ func TestSignalsMatchSchema(t *testing.T) {
 				return 0, false
 			}
 			days, _ := strconv.Atoi(string(m[1]))
-			modify := regexp.MustCompile(`ALTER TABLE ` + table + ` MODIFY TTL ` + regexp.QuoteMeta(s.TimeExpr) + ` \+ INTERVAL (\d+) DAY`)
+			modify := regexp.MustCompile(`ALTER TABLE ` + table + ` MODIFY TTL ` + regexp.QuoteMeta(expr) + ` \+ INTERVAL (\d+) DAY`)
 			for _, up := range ups {
 				for _, mm := range modify.FindAllSubmatch(up, -1) {
 					days, _ = strconv.Atoi(string(mm[1]))
@@ -143,14 +224,18 @@ func TestSignalsMatchSchema(t *testing.T) {
 			}
 			return days, true
 		}
-		schemaDays, ok := schemaTTL(s.Table)
+		schemaDays, ok := schemaTTL(s.Table, s.TimeExpr)
 		if !ok {
 			t.Errorf("%s: no TTL on %s in the schema", s.Key, s.TimeExpr)
 			continue
 		}
 		// A signal stored across tables keeps them all for the same period.
 		for _, also := range s.Also {
-			if d, ok := schemaTTL(also); !ok || d != schemaDays {
+			expr := s.TimeExpr
+			if e, ok := s.AlsoTimeExpr[also]; ok {
+				expr = e
+			}
+			if d, ok := schemaTTL(also, expr); !ok || d != schemaDays {
 				t.Errorf("%s: table %s TTL %d days (found %v), want %d like %s", s.Key, also, d, ok, schemaDays, s.Table)
 			}
 		}

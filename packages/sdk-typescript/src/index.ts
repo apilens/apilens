@@ -12,6 +12,17 @@ export {
   MAX_DB_STATEMENT_CHARS,
   obfuscateSql,
 } from "./db.js";
+export {
+  DepSummary,
+  depKind,
+  depOperation,
+  depSystem,
+  depTarget,
+  MAX_DEP_GROUPS,
+  SLOW_FLOOR_MS,
+  SlowTracker,
+} from "./deps.js";
+export type { DependencyCall } from "./deps.js";
 export type { Env, EnvConfig } from "./env.js";
 export {
   applyCaptureProfile,
@@ -74,7 +85,14 @@ export type {
   SampleResponseInfo,
   SamplerOptions,
 } from "./sampling.js";
-export { Sampler, validateSampleRate } from "./sampling.js";
+export {
+  buildTracestate,
+  formatSampleRate,
+  parseTracestateRate,
+  Sampler,
+  traceSampled,
+  validateSampleRate,
+} from "./sampling.js";
 export type {
   BodyMasker,
   HeaderMap,
@@ -117,6 +135,7 @@ export {
   currentSpanId,
   currentTraceId,
   currentTraceparent,
+  currentTracestate,
   formatTraceparent,
   generateSpanId,
   generateTraceId,
@@ -126,6 +145,7 @@ export type {
   ApiLensClientConfig,
   ApiLensClientStats,
   ApiLensConsumer,
+  ApiLensDependency,
   ApiLensDropReason,
   ApiLensExpressConfig,
   ApiLensFlushMode,

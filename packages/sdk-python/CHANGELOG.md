@@ -1,0 +1,36 @@
+# Changelog
+
+## Unreleased
+
+- Span weights and trace-consistent sampling (ADR 0018): the `sample_rate`
+  decision is now made from the trace id (its last 13 hex digits against
+  `rate * 2**52`) instead of a random draw, so services that share a trace
+  keep or drop it together. Outbound calls send the trace's rate as
+  `tracestate: apilens=r:<rate>` next to `traceparent`, and a service that
+  receives one decides with it instead of its own `sample_rate` and passes it
+  on; the new option `continue_trace_sampling`
+  (`APILENS_CONTINUE_TRACE_SAMPLING`, default on) turns that off. The remote
+  policy still caps the rate a service decides at. The outbound `traceparent`
+  flag is now truthful: `-01` when the request's detail was kept at request
+  start, `-00` otherwise. Spans carry `sample_rate` when it is below 1: the
+  rate the request was decided at, and 1 (omitted) for a failed request and
+  for a slow request kept by `keep_slow_traces`. A probability returned by
+  `sample_on_request` or `sample_on_response` is decided from the trace id
+  too. The heartbeat policy gains `keep_slow_traces` and `slow_trace_ms`
+  (1000 to 600000), which can only turn slow keeping off and raise the 1 s
+  slow floor. New helper `apilens.current_tracestate()` for propagating by
+  hand.
+
+- Dependency summary and slow traces (ADR 0012): every request record carries
+  `deps`, the database statements and outbound HTTP calls the request made,
+  counted per dependency (kind, system, database or host, operation) with
+  calls, total and slowest time, and errors. It is never sampled, so time per
+  dependency is exact at any `sample_rate`; at most 50 groups per request, the
+  rest folded into one `other` group per kind. Statement text, URLs and
+  parameters are not part of it. Spans now carry the request they ran in
+  (`attribution: "request"`, `root_method`, `root_path`, `consumer_id`,
+  `consumer_group`). A request slower than twice its endpoint's recent p95,
+  and slower than 1 s, keeps its spans even when sampling dropped its detail
+  (its headers and bodies stay dropped). New options `capture_dependencies`
+  (`APILENS_CAPTURE_DEPENDENCIES`, default on) and `keep_slow_traces`
+  (`APILENS_KEEP_SLOW_TRACES`, default on).

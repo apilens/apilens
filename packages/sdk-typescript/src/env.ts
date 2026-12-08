@@ -136,6 +136,9 @@ export type EnvConfig = {
   resourcesIntervalMs?: number;
   captureProcessList?: boolean;
   captureLlmCalls?: boolean;
+  captureDependencies?: boolean;
+  keepSlowTraces?: boolean;
+  continueTraceSampling?: boolean;
   captureLlmContent?: boolean;
   injectStreamUsage?: boolean;
 };
@@ -180,6 +183,9 @@ export const ENV_OPTIONS: readonly EnvOption[] = Object.freeze([
   { option: "resources_interval", key: "resourcesIntervalMs", parse: SECONDS_TO_MS },
   { option: "capture_process_list", key: "captureProcessList", parse: parseBool },
   { option: "capture_llm_calls", key: "captureLlmCalls", parse: parseBool },
+  { option: "capture_dependencies", key: "captureDependencies", parse: parseBool },
+  { option: "keep_slow_traces", key: "keepSlowTraces", parse: parseBool },
+  { option: "continue_trace_sampling", key: "continueTraceSampling", parse: parseBool },
   { option: "capture_llm_content", key: "captureLlmContent", parse: parseBool },
   { option: "inject_stream_usage", key: "injectStreamUsage", parse: parseBool },
 ] satisfies EnvOption[]);

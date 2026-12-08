@@ -92,6 +92,8 @@ We bill **captured requests** (a request stored with its detail: headers, bodies
 | Heartbeats, metadata, deploys, resources | free | Tiny; charging for liveness punishes good behaviour |
 | Rejected (429, 403, invalid) and deduplicated batches | free | Never stored |
 
+A **dependency summary** (ADR 0012: what a request called, with counts and durations) is not a signal of its own. It is a set of columns on the request record, sent on every record including the free base record, and counts 0 extra events on either meter. Spans are metered as they already are: they are part of a captured request's detail, and their bytes fall under the body and span bytes line above.
+
 Sampling now lowers the bill for real: a customer who samples 10% of successful requests pays for 10% of them plus every error, and still sees exact counts, latency and error rates.
 
 **How it is counted**

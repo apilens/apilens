@@ -37,6 +37,8 @@ class CaptureContext:
     attributes: dict | None = None
     # Parsed framework validation errors (``_validation.parse_validation_errors``).
     validation_errors: list[dict[str, str]] | None = None
+    # The request's dependency summary (``spans.finish_request_detail``).
+    deps: list[dict[str, object]] | None = None
 
 
 
@@ -235,6 +237,7 @@ def capture_response(
         sampled=ctx.sampled,
         attributes=ctx.attributes or None,
         validation_errors=ctx.validation_errors or None,
+        deps=ctx.deps,
     )
     # The request's endpoint and consumer are final now: send its LLM calls with them.
     stamp_request(

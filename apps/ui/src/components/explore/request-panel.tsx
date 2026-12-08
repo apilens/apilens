@@ -5,9 +5,10 @@ import { createPortal } from "react-dom";
 import { pricingDegradedNote } from "@/lib/ai-view";
 import { copyText } from "@/lib/clipboard";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText, statusClass } from "@/lib/explore";
-import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
+import { AGENT_GROUP_NOTE, TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
+import { isTraceId, traceHref } from "@/lib/traces";
 import type { LlmCall, LlmCallsSummary, RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
 import { ESTIMATED_NOTE, callModel, chipLabel, chipText, costText, summaryText, tokenRows } from "@/lib/llm-calls";
 import {
@@ -47,6 +48,7 @@ import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
 import { useAppName, useAppSlug } from "./app-names";
 import { ServicesTab } from "./service-map";
+import { DepsSummary } from "../traces/deps-summary";
 import { CopyAction } from "./copy-action";
 import { SseEvents } from "./sse-view";
 import { type FilterApi, filterActions } from "./field-actions";
@@ -273,7 +275,9 @@ export function RequestPanel({
           ) : tab === "response" ? (
             <ResponseTab key={id} data={load.data} project={project} api={api} />
           ) : tab === "timeline" ? (
-            <Timeline
+            <>
+              <DepsSummary deps={load.data.deps} />
+              <Timeline
               spans={load.data.spans ?? []}
               logs={load.data.logs ?? []}
               at={load.data.request.timestamp}
@@ -284,7 +288,9 @@ export function RequestPanel({
               llmNote={load.data.llm_unavailable ? "unavailable" : load.data.llm_truncated ? "truncated" : null}
               pricingNote={pricingDegradedNote(load.data)}
               sampled={load.data.request.sampled !== false}
-            />
+              openHref={isTraceId(load.data.request.trace_id) ? traceHref(project, load.data.request.trace_id) : undefined}
+              />
+            </>
           ) : tab === "services" ? (
             <ServicesTab key={id} project={project} request={load.data.request} spans={load.data.spans ?? []} />
           ) : (
@@ -867,6 +873,13 @@ function ErrorBody({ text, start, more }: { text: string; start: string; more: b
 
 // ---------------------------------------------------------------- timeline
 
+/** A performance finding as a span's row shows it: the detector's label, a sentence, and its Issue's page (empty until the Issue exists). */
+export interface SpanFinding {
+  label: string;
+  text: string;
+  href: string;
+}
+
 /**
  * The Timeline tab: the trace as a tree, spans under their parent and logs under their span,
  * siblings by time. A row is its marker (a span's bar, a log's dot), its name, its place on the
@@ -877,7 +890,7 @@ function ErrorBody({ text, start, more }: { text: string; start: string; more: b
  * opens to the call's detail; a call whose span was not recorded is a row of its own, with a note
  * when the request's spans were sampled out. The head adds up the request's calls.
  */
-function Timeline({
+export function Timeline({
   spans,
   logs,
   at: requestAt,
@@ -888,6 +901,13 @@ function Timeline({
   llmNote,
   pricingNote = "",
   sampled,
+  empty,
+  openHref,
+  inlineExceptions = false,
+  agentTree = false,
+  serviceFills,
+  findings,
+  focusSpanId = "",
 }: {
   spans: TraceSpan[];
   logs: TraceLog[];
@@ -900,18 +920,44 @@ function Timeline({
   /** Said when some of the project's price overrides could not be read (pricing_degraded). */
   pricingNote?: string;
   sampled: boolean;
+  /** What to say when there is nothing to show, in place of the request drawer's wording (the trace page). */
+  empty?: string;
+  /** The trace's own page, linked from the head as "Open trace"; left out on that page. */
+  openHref?: string;
+  /** Show an exception log's stack trace in the log itself: the trace page has no Response tab to point at. */
+  inlineExceptions?: boolean;
+  /**
+   * The trace page's agent tree: agent and tool spans are named as such, and LLM calls without a
+   * stored span are grouped under the agent they name. Off for the request drawer, which keeps
+   * its flat list of such calls.
+   */
+  agentTree?: boolean;
+  /**
+   * The trace page of a trace with more than one service: the fill class of each service name.
+   * Each span row then carries its service's colour, on its label and on its bar (a failed span
+   * keeps the error colour). Left out by the request drawer, which draws rows as before.
+   */
+  serviceFills?: ReadonlyMap<string, string>;
+  /**
+   * The trace page's performance findings (ADR 0018) by the span they sit on: the span's row
+   * carries a badge per finding, and its detail says what was found and links to the Issue.
+   */
+  findings?: ReadonlyMap<string, SpanFinding[]>;
+  /** A span to open when the Timeline mounts (the trace page's `?span=`); rows up to it are shown. */
+  focusSpanId?: string;
 }) {
   const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
-  const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls), [spans, logs, at, llmCalls]);
-  const [all, setAll] = useState(false);
-  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
+  const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls, { agentTree }), [spans, logs, at, llmCalls, agentTree]);
+  const focus = focusSpanId ? steps.findIndex((s) => s.kind === "span" && s.span.span_id === focusSpanId) : -1;
+  const [all, setAll] = useState(focus >= TIMELINE_FIRST);
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(focus >= 0 ? [focus] : []));
   const id = useId();
   if (!steps.length) {
-    return <p className="rd-empty">{traced ? "No spans or logs were reported for this request’s trace." : "This request has no trace id, so there are no spans or logs to show."}</p>;
+    return <p className="rd-empty">{empty ? empty : traced ? "No spans or logs were reported for this request’s trace." : "This request has no trace id, so there are no spans or logs to show."}</p>;
   }
   const shown = all ? steps : steps.slice(0, TIMELINE_FIRST);
   // The waterfall's scale: from the earliest step (or the request) to the latest end.
-  const dur = (s: (typeof steps)[number]) => (s.kind === "span" ? s.span.duration_ms : s.kind === "llm" ? s.llm.duration_ms : 0);
+  const dur = (s: (typeof steps)[number]) => (s.kind === "span" ? s.span.duration_ms : s.kind === "llm" ? s.llm.duration_ms : s.kind === "agent" ? s.durationMs : 0);
   const lo = Math.min(0, ...steps.map((s) => s.offset));
   const hi = Math.max(1, ...steps.map((s) => s.offset + dur(s)));
   const range = hi - lo;
@@ -930,29 +976,60 @@ function Timeline({
         <span>
           {nSpans} {nSpans === 1 ? "span" : "spans"} · {nLogs} {nLogs === 1 ? "log" : "logs"}
         </span>
-        <span>{formatLatency(range)}</span>
+        <span>
+          {formatLatency(range)}
+          {openHref ? (
+            <>
+              {" · "}
+              <a className="exd-tl__open" href={openHref}>
+                Open trace
+              </a>
+            </>
+          ) : null}
+        </span>
       </p>
       {llmSummary && llmSummary.calls ? <p className="exd-tl__ai">{summaryText(llmSummary)}</p> : null}
       {llmNote === "unavailable" ? <p className="exd-tl__note">This request’s AI calls couldn’t be loaded just now. Reopen it to try again.</p> : null}
       {llmNote === "truncated" ? <p className="exd-tl__note">This request made more than 600 AI calls; the first 600 show and are summed here.</p> : null}
       {pricingNote ? <p className="exd-tl__note">{pricingNote}</p> : null}
       {!sampled && llmCalls.length ? <p className="exd-tl__note">This request’s spans were sampled out. Its AI calls are always kept, so they show here on their own.</p> : null}
+      {steps.some((s) => s.kind === "agent") ? <p className="exd-tl__note">{AGENT_GROUP_NOTE}</p> : null}
       <ol className="exd-rail">
         {shown.map((s, i) => {
           const tone = s.kind === "log" ? s.level : s.failed ? "error" : "plain";
           const isOpen = open.has(i);
-          const llm = s.kind === "log" ? undefined : s.llm;
+          const llm = s.kind === "log" || s.kind === "agent" ? undefined : s.llm;
+          // In an agent tree, what the step is in the run: an agent, or a tool it called.
+          const role = s.kind === "agent" ? "agent" : s.kind === "span" && !llm ? s.ai?.role : undefined;
           // An AI call reads by its model; the span's name (its URL) stays in the title.
           const name = stepName(s);
           const title = llm ? `${name} · ${llm.provider}${s.kind === "span" ? ` · ${s.span.name}` : ""}` : name;
+          const fill = serviceFills && s.kind === "span" ? (serviceFills.get(s.span.service_name) ?? "") : "";
+          const found = (s.kind === "span" && findings?.get(s.span.span_id)) || [];
           return (
             <li key={`${s.kind}${s.at}#${i}`} className={`exd-step exd-step--${s.kind} exd-step--${tone}${llm ? " exd-step--ai" : ""}${isOpen ? " is-open" : ""}`}>
               <button type="button" className="exd-step__row" aria-expanded={isOpen} aria-controls={`${id}-${i}`} onClick={() => toggle(i)}>
                 <span className="exd-step__name" style={{ paddingLeft: `${s.depth * 14}px` }} title={title}>
                   <span className="exd-step__mark" aria-hidden="true" />
                   {s.kind === "log" && s.level !== "plain" ? <span className="exd-step__lvl">{s.log.level.toLowerCase()}</span> : null}
+                  {role ? <span className="exd-step__svc">{role}</span> : null}
                   <span className="exd-step__text">{s.kind === "log" ? <Marked text={name} /> : name}</span>
-                  {!llm && s.kind === "span" && s.span.service_name ? <span className="exd-step__svc">{s.span.service_name}</span> : null}
+                  {!llm && s.kind === "span" && s.span.service_name ? (
+                    <span className="exd-step__svc">
+                      {fill ? <span className={`tr-swatch exd-step__swatch ${fill}`} aria-hidden="true" /> : null}
+                      {s.span.service_name}
+                    </span>
+                  ) : null}
+                  {s.kind === "agent" ? (
+                    <span className="exd-step__svc">
+                      {s.calls} AI {s.calls === 1 ? "call" : "calls"}
+                    </span>
+                  ) : null}
+                  {found.map((f) => (
+                    <span key={f.label} className="exd-perf-chip" title={f.text}>
+                      {f.label}
+                    </span>
+                  ))}
                   {llm ? (
                     <span className="exd-ai-chip" title={chipLabel(llm)}>
                       <span aria-hidden="true">{chipText(llm)}</span>
@@ -962,7 +1039,7 @@ function Timeline({
                 </span>
                 <span className="exd-step__track" aria-hidden="true">
                   <span
-                    className={`exd-step__bar${s.kind === "log" ? " is-tick" : ""}`}
+                    className={`exd-step__bar${s.kind === "log" ? " is-tick" : ""}${fill && tone !== "error" ? ` ${fill}` : ""}`}
                     style={{ left: `${((s.offset - lo) / range) * 100}%`, width: s.kind === "log" ? undefined : `max(2px, ${(dur(s) / range) * 100}%)` }}
                   />
                 </span>
@@ -971,8 +1048,23 @@ function Timeline({
               </button>
               {isOpen ? (
                 <div className="exd-step__detail" id={`${id}-${i}`} style={{ marginLeft: `${s.depth * 14 + 16}px` }}>
+                  {found.map((f) => (
+                    <p key={f.label} className="exd-tl__note exd-perf-note">
+                      <strong>{f.label}.</strong> {f.text}{" "}
+                      {f.href ? (
+                        <a className="exd-tl__open" href={f.href}>
+                          Open issue
+                        </a>
+                      ) : null}
+                    </p>
+                  ))}
                   {llm ? <LlmCallDetail call={llm} /> : null}
-                  {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : s.kind === "log" ? <LogDetail log={s.log} /> : null}
+                  {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : s.kind === "log" ? <LogDetail log={s.log} inlineException={inlineExceptions} /> : null}
+                  {s.kind === "agent" ? (
+                    <p className="exd-tl__note">
+                      {s.calls} AI {s.calls === 1 ? "call names" : "calls name"} the agent {s.agent}. Their spans were not stored, so they are grouped by that name in time order.
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
             </li>
@@ -995,8 +1087,11 @@ function stepName(s: ReturnType<typeof timelineSteps>[number]): string {
       return s.log.message;
     case "llm":
       return callModel(s.llm);
+    case "agent":
+      return s.agent;
     default:
-      return s.llm ? callModel(s.llm) : s.span.name || s.span.span_id;
+      if (s.llm) return callModel(s.llm);
+      return s.ai?.name || s.span.name || s.span.span_id;
   }
 }
 
@@ -1703,10 +1798,17 @@ function AttrTable({ attrs, label }: { attrs: [string, string][]; label: string 
   return <KvTable pairs={attrs} label={label} />;
 }
 
-function LogDetail({ log: l }: { log: TraceLog }) {
+function LogDetail({ log: l, inlineException = false }: { log: TraceLog; inlineException?: boolean }) {
   const attrs = Object.entries(l.attributes ?? {});
   const payload = l.payload ?? "";
   if (!payload && !attrs.length && l.logger_name !== EXCEPTION_LOGGER) return <p className="rd-empty">This log reported only its message.</p>;
+  if (inlineException && l.logger_name === EXCEPTION_LOGGER && payload) {
+    return (
+      <div className="rd-logdetail">
+        <ExceptionCard index={null} payload={payload} type={l.attributes?.["exception.type"]} message={l.attributes?.["exception.message"]} />
+      </div>
+    );
+  }
   return (
     <div className="rd-logdetail">
       {l.logger_name === EXCEPTION_LOGGER ? <p className="rd-logdetail__exc">This log is the request’s exception; Response shows it in full.</p> : null}

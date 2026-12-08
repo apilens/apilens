@@ -58,6 +58,8 @@ type CapturePolicy struct {
 	UpdatedAt              *time.Time      `json:"updated_at" required:"true" nullable:"true" doc:"When the policy was last saved; null if it never was (the app captures everything)."`
 	UpdatedBy              *string         `json:"updated_by" required:"true" nullable:"true" format:"uuid" doc:"The user who last saved the policy; null if it never was saved or that user is gone."`
 	Resources              ResourcesPolicy `json:"resources" doc:"Runtime resources sampling of the app's SDKs. It can only narrow what an SDK's local config allows."`
+	KeepSlowTraces         bool            `json:"keep_slow_traces" doc:"Whether the SDKs keep the detail of slow requests that lost the sampling draw. False turns slow keeping off; true never turns on what an SDK's local config turned off."`
+	SlowTraceMs            *int            `json:"slow_trace_ms" required:"true" nullable:"true" minimum:"1000" maximum:"600000" doc:"Duration from which the SDKs call a request slow, in milliseconds; null leaves the SDK's own threshold (1 s by default). It can raise that threshold, never lower it: the SDK uses the larger of the two."`
 }
 
 // ResourcesPolicy narrows runtime resources sampling (M7): it can turn it
@@ -118,6 +120,8 @@ type PutCapturePolicyInput struct {
 		CaptureResponseBody bool             `json:"capture_response_body" doc:"Whether response bodies are captured."`
 		MaxPayloadBytes     *int             `json:"max_payload_bytes,omitempty" minimum:"1" nullable:"true" doc:"Cap on each captured body in bytes, from 1 to the server's max_payload_bytes_limit (1048576 by default); a larger value answers validation_failed. Omitted or null means the server default (64 KiB)."`
 		Resources           *ResourcesPolicy `json:"resources,omitempty" doc:"Runtime resources sampling; omitted keeps the stored setting."`
+		KeepSlowTraces      *bool            `json:"keep_slow_traces,omitempty" doc:"Whether the SDKs keep the detail of slow requests that lost the sampling draw; false turns slow keeping off. Omitted keeps the stored setting (true for an app that never saved one)."`
+		SlowTraceMs         *int             `json:"slow_trace_ms,omitempty" minimum:"1000" maximum:"600000" nullable:"true" doc:"Duration from which the SDKs call a request slow, in milliseconds, from 1000 to 600000. It can raise the SDK's own threshold (1 s by default), never lower it. Null, or omitted next to keep_slow_traces, clears it; a request with neither field keeps the stored value."`
 	}
 }
 
@@ -139,7 +143,7 @@ func NewCapturePolicies(svc CaptureService, guard ProjectAuthorizer, logger *slo
 func (c *CapturePolicies) Register(api huma.API) {
 	security := []map[string][]string{{authn.SchemeSession: {}}}
 	tags := []string{server.TagProjects}
-	how := "An app without a saved policy captures everything (enabled, `sample_rate` 1, headers and bodies on, bodies cut at the default 64 KiB). " +
+	how := "An app without a saved policy captures everything (enabled, `sample_rate` 1, headers and bodies on, bodies cut at the default 64 KiB, slow traces kept). " +
 		"SDKs receive the policy on heartbeat; edges pick a change up within the app cache TTL (`ingest.app_cache_ttl`, 60 s by default). " +
 		"An unknown app, or one in a project the caller cannot view, answers 404 `not_found`, so the cases cannot be told apart."
 
@@ -159,7 +163,9 @@ func (c *CapturePolicies) Register(api huma.API) {
 		Path:        CapturePolicyPath,
 		Summary:     "Replace an app's capture policy",
 		Description: "Replaces the remote capture policy of the app. Needs `manage_capture` on its project (project admins, organization owners and admins; 403 `forbidden` for other members). " +
-			"A `sample_rate` with more than 4 decimal places answers `invalid_request`. Audited as `capture_policy.updated`. " + how,
+			"A `sample_rate` with more than 4 decimal places answers `invalid_request`. " +
+			"`resources`, `keep_slow_traces` and `slow_trace_ms` may be left out by a client that does not know them: the stored values are kept. " +
+			"Audited as `capture_policy.updated`. " + how,
 		Tags:     tags,
 		Security: security,
 	}, identity.CodeInvalidRequest, identity.CodeUnauthenticated, identity.CodeForbidden, identity.CodeNotFound, identity.CodeAuthzUnavailable, identity.CodeInternal), c.put)
@@ -238,6 +244,8 @@ func toCapturePolicy(s capture.Stored, limit int) CapturePolicy {
 		CaptureResponseBody:    s.Policy.CaptureResponseBody,
 		MaxPayloadBytes:        s.Policy.MaxPayloadBytes,
 		Resources:              toResourcesPolicy(s.Policy.Resources),
+		KeepSlowTraces:         s.Policy.KeepSlowTraces,
+		SlowTraceMs:            s.Policy.SlowTraceMs,
 	}
 	if s.UpdatedAt != nil {
 		t := s.UpdatedAt.UTC()
@@ -284,19 +292,35 @@ func (c *CapturePolicies) put(ctx context.Context, in *PutCapturePolicyInput) (*
 		CaptureResponseBody: in.Body.CaptureResponseBody,
 		MaxPayloadBytes:     in.Body.MaxPayloadBytes,
 	}
-	if r := in.Body.Resources; r != nil {
+	// A client that does not know a newer part of the policy (an older UI)
+	// leaves it out and keeps what is stored, so saving the rest never turns
+	// resources or slow keeping off by accident.
+	r, keep, slowMs := in.Body.Resources, in.Body.KeepSlowTraces, in.Body.SlowTraceMs
+	var stored capture.Policy
+	if r == nil || keep == nil {
+		cur, err := c.svc.Get(ctx, app)
+		if err != nil {
+			return nil, c.problem(ctx, "put capture policy", err)
+		}
+		stored = cur.Policy
+	}
+	if r != nil {
 		set, bad := capture.ParseCollectors(r.DisabledCollectors)
 		if bad != "" {
 			return nil, c.problem(ctx, "put capture policy", &capture.InvalidError{Field: "resources.disabled_collectors", Reason: "unknown collector " + bad})
 		}
 		pol.Resources = capture.ResourcesPolicy{Enabled: r.Enabled, MinIntervalS: r.MinIntervalS, Disabled: set}
 	} else {
-		// A client that does not know resources (an older UI) keeps them.
-		cur, err := c.svc.Get(ctx, app)
-		if err != nil {
-			return nil, c.problem(ctx, "put capture policy", err)
-		}
-		pol.Resources = cur.Policy.Resources
+		pol.Resources = stored.Resources
+	}
+	// Slow-trace keeping (ADR 0018). With neither field the stored pair is
+	// kept; a client that names either one knows both, so a missing
+	// slow_trace_ms then means "no remote threshold".
+	pol.KeepSlowTraces, pol.SlowTraceMs = stored.KeepSlowTraces, slowMs
+	if keep != nil {
+		pol.KeepSlowTraces = *keep
+	} else if slowMs == nil {
+		pol.SlowTraceMs = stored.SlowTraceMs
 	}
 	s, err := c.svc.Put(ctx, uid, app, pol)
 	if err != nil {

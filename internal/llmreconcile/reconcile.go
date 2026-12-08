@@ -45,6 +45,11 @@
 //
 // Throughput: a page of PageRows calls costs a few reads per 500 traces;
 // at a few hundred ms per page that is roughly 10k calls per second.
+//
+// The same job is the trace attribution job of ADR 0012 (plan P8): after
+// the LLM calls, each run attributes the spans that arrived without a
+// request and derives dependency summaries from them (spans.go). That phase
+// has its own lock, budget and tables and never touches an LLM call.
 package llmreconcile
 
 import (
@@ -119,6 +124,7 @@ type Options struct {
 	SpansPerTrace int           // spans read per trace
 	ReqsPerTrace  int           // requests read per trace
 	StoredPerKey  int           // SDK calls read per trace for the time fallback
+	SpanBudget    time.Duration // the span phase starts no page after this
 	// Projects, when set, limits the job to these projects (tests sharing
 	// one ClickHouse).
 	Projects []uuid.UUID
@@ -127,7 +133,8 @@ type Options struct {
 // DefaultOptions are the production limits.
 func DefaultOptions() Options {
 	return Options{PageRows: 5000, ProjectPages: 4, RunBudget: 40 * time.Second, PageReserve: 10 * time.Second,
-		QueryTimeout: 20 * time.Second, SpansPerTrace: 2000, ReqsPerTrace: 50, StoredPerKey: 2000}
+		QueryTimeout: 20 * time.Second, SpansPerTrace: 2000, ReqsPerTrace: 50, StoredPerKey: 2000,
+		SpanBudget: 8 * time.Second}
 }
 
 // Args is the periodic reconcile job.
@@ -161,6 +168,10 @@ type Metrics struct {
 	infra  prometheus.Counter
 	poison *prometheus.CounterVec
 	stale  prometheus.Gauge
+	// the span phase (spans.go)
+	spans     *prometheus.CounterVec
+	summaries prometheus.Counter
+	spanInfra prometheus.Counter
 }
 
 // NewMetrics registers the job's series on reg (nil: unregistered).
@@ -174,9 +185,15 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Calls that failed on their own: attempt counted, moved without their trace, or dead-lettered."}, []string{"outcome"}),
 		stale: prometheus.NewGauge(prometheus.GaugeOpts{Name: "apilens_llm_reconcile_stale_calls",
 			Help: "Framework-span LLM calls pending for more than a day at the last run."}),
+		spans: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "apilens_trace_attribution_spans_total",
+			Help: "Spans that arrived without a request and were settled by the attribution job, by outcome (linked, unlinked)."}, []string{"outcome"}),
+		summaries: prometheus.NewCounter(prometheus.CounterOpts{Name: "apilens_trace_attribution_summaries_total",
+			Help: "Estimated dependency summaries written from spans (a request is counted each time its summary is rewritten)."}),
+		spanInfra: prometheus.NewCounter(prometheus.CounterOpts{Name: "apilens_trace_attribution_infra_failures_total",
+			Help: "Span attribution phases ended early by an infrastructure failure; the spans stay queued."}),
 	}
 	if reg != nil {
-		reg.MustRegister(m.moved, m.infra, m.poison, m.stale)
+		reg.MustRegister(m.moved, m.infra, m.poison, m.stale, m.spans, m.summaries, m.spanInfra)
 	}
 	return m
 }
@@ -205,6 +222,9 @@ type Reconciler struct {
 	mu      sync.Mutex
 	rr      int                  // next project to serve, round-robin
 	cursors map[uuid.UUID]cursor // where each project's next page starts
+	// the same two for the span phase (spans.go)
+	spanRR      int
+	spanCursors map[uuid.UUID]cursor
 
 	// Seams for tests: the trace reads, the stored-call reads and the call
 	// writes of a set of calls, and the dead-letter write.
@@ -220,7 +240,7 @@ func New(conn driver.Conn, pool *pgxpool.Pool, logger *slog.Logger, metrics *Met
 		metrics = NewMetrics(nil)
 	}
 	r := &Reconciler{ch: conn, pool: pool, logger: logger, metrics: metrics, opts: DefaultOptions(), now: time.Now,
-		cursors: map[uuid.UUID]cursor{}}
+		cursors: map[uuid.UUID]cursor{}, spanCursors: map[uuid.UUID]cursor{}}
 	r.load, r.stored, r.dead = r.loadTraces, r.loadStored, r.writeDead
 	ins := pipeline.ClickHouseInserters(conn).LlmCalls
 	r.insert = func(ctx context.Context, _ uuid.UUID, rows []pipeline.LlmCallRow) error {
@@ -1216,13 +1236,24 @@ func NewWorker(r *Reconciler, logger *slog.Logger) *Worker {
 // Timeout keeps one run inside its period.
 func (*Worker) Timeout(*river.Job[Args]) time.Duration { return Interval }
 
-// Work reconciles the pending calls. An infrastructure failure is logged
-// and metered, not returned: the next period's run is the retry.
+// Work reconciles the pending calls, then attributes the queued spans. An
+// infrastructure failure is logged and metered, not returned: the next
+// period's run is the retry.
 func (w *Worker) Work(ctx context.Context, _ *river.Job[Args]) error {
 	res, err := w.r.Run(ctx)
 	if res.Linked+res.Unlinked+res.Duplicates+res.Suspects > 0 {
 		w.logger.DebugContext(ctx, "llm calls reconciled", "linked", res.Linked, "unlinked", res.Unlinked, "aged", res.Aged,
 			"duplicates", res.Duplicates, "waiting", res.Waiting, "suspects", res.Suspects, "dead_letters", res.DeadLetters)
+	}
+	if err != nil {
+		return err
+	}
+	// The LLM calls come first and keep their whole budget; the spans get
+	// what is left of the period.
+	sres, err := w.r.AttributeSpans(ctx)
+	if sres.Linked+sres.Unlinked+sres.Summaries > 0 {
+		w.logger.DebugContext(ctx, "spans attributed", "linked", sres.Linked, "unlinked", sres.Unlinked,
+			"waiting", sres.Waiting, "summaries", sres.Summaries)
 	}
 	return err
 }

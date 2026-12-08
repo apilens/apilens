@@ -138,11 +138,20 @@ def _on_prerun(task_id: str = "", task: Any = None, **_: Any) -> None:
             (_context._propagated_ctx, _context._propagated_ctx.set(carried or None)),
         ]
         _task_tokens[task_id] = tokens
+        # Outside a request (an eager task runs inside one) the task is the
+        # root of its own trace.
+        handle = _context._begin_job(name, (carried or {}).get("trace_id", ""))
+        if handle is not None:
+            _task_jobs[task_id] = handle
     except Exception:
         pass
 
 
-def _on_postrun(task_id: str = "", **_: Any) -> None:
+_task_jobs: dict[str, Any] = {}
+
+
+def _on_postrun(task_id: str = "", state: Any = None, **_: Any) -> None:
+    _context._end_job(_task_jobs.pop(task_id, None), failed=str(state or "").upper() == "FAILURE")
     for var, token in reversed(_task_tokens.pop(task_id, [])):
         try:
             var.reset(token)

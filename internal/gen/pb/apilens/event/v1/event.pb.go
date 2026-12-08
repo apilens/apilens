@@ -69,7 +69,12 @@ type RequestEvent struct {
 	// The SDK process that served the request (heartbeat instance_id), for
 	// per-instance latency next to its runtime resources (M7). Empty from
 	// older SDKs.
-	InstanceId    string `protobuf:"bytes,29,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	InstanceId string `protobuf:"bytes,29,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// The request's dependency summary (ADR 0012): every database and outbound
+	// HTTP call it made, grouped by dependency, already normalised by the edge
+	// (at most 50 groups). Exact for sampled-out requests too. Empty from SDKs
+	// that send no deps[]. Stored as the dep_* arrays of api_requests.
+	Deps          []*Dependency `protobuf:"bytes,30,rep,name=deps,proto3" json:"deps,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -307,6 +312,119 @@ func (x *RequestEvent) GetInstanceId() string {
 	return ""
 }
 
+func (x *RequestEvent) GetDeps() []*Dependency {
+	if x != nil {
+		return x.Deps
+	}
+	return nil
+}
+
+// Dependency is one group of a request's dependency summary: the calls it
+// made to one (kind, system, target, operation).
+type Dependency struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// db, http, cache, queue or other.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// postgresql, redis, http, ...
+	System string `protobuf:"bytes,2,opt,name=system,proto3" json:"system,omitempty"`
+	// Database name, or the remote host of an HTTP call.
+	Target string `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"`
+	// One upper-case verb: SELECT, GET, ...
+	Operation     string  `protobuf:"bytes,4,opt,name=operation,proto3" json:"operation,omitempty"`
+	Calls         uint32  `protobuf:"varint,5,opt,name=calls,proto3" json:"calls,omitempty"`
+	TotalMs       float64 `protobuf:"fixed64,6,opt,name=total_ms,json=totalMs,proto3" json:"total_ms,omitempty"`
+	MaxMs         float64 `protobuf:"fixed64,7,opt,name=max_ms,json=maxMs,proto3" json:"max_ms,omitempty"`
+	Errors        uint32  `protobuf:"varint,8,opt,name=errors,proto3" json:"errors,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Dependency) Reset() {
+	*x = Dependency{}
+	mi := &file_apilens_event_v1_event_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Dependency) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Dependency) ProtoMessage() {}
+
+func (x *Dependency) ProtoReflect() protoreflect.Message {
+	mi := &file_apilens_event_v1_event_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Dependency.ProtoReflect.Descriptor instead.
+func (*Dependency) Descriptor() ([]byte, []int) {
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Dependency) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Dependency) GetSystem() string {
+	if x != nil {
+		return x.System
+	}
+	return ""
+}
+
+func (x *Dependency) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *Dependency) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *Dependency) GetCalls() uint32 {
+	if x != nil {
+		return x.Calls
+	}
+	return 0
+}
+
+func (x *Dependency) GetTotalMs() float64 {
+	if x != nil {
+		return x.TotalMs
+	}
+	return 0
+}
+
+func (x *Dependency) GetMaxMs() float64 {
+	if x != nil {
+		return x.MaxMs
+	}
+	return 0
+}
+
+func (x *Dependency) GetErrors() uint32 {
+	if x != nil {
+		return x.Errors
+	}
+	return 0
+}
+
 // ValidationError is one field error of a rejected request, e.g.
 // {loc: "body.email", msg: "field required", type: "missing"}.
 type ValidationError struct {
@@ -320,7 +438,7 @@ type ValidationError struct {
 
 func (x *ValidationError) Reset() {
 	*x = ValidationError{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[1]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -332,7 +450,7 @@ func (x *ValidationError) String() string {
 func (*ValidationError) ProtoMessage() {}
 
 func (x *ValidationError) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[1]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -345,7 +463,7 @@ func (x *ValidationError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidationError.ProtoReflect.Descriptor instead.
 func (*ValidationError) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{1}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ValidationError) GetLoc() string {
@@ -397,7 +515,7 @@ type LogEvent struct {
 
 func (x *LogEvent) Reset() {
 	*x = LogEvent{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[2]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -409,7 +527,7 @@ func (x *LogEvent) String() string {
 func (*LogEvent) ProtoMessage() {}
 
 func (x *LogEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[2]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -422,7 +540,7 @@ func (x *LogEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogEvent.ProtoReflect.Descriptor instead.
 func (*LogEvent) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{2}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *LogEvent) GetProjectId() string {
@@ -580,13 +698,31 @@ type SpanEvent struct {
 	StatusMessage string                 `protobuf:"bytes,17,opt,name=status_message,json=statusMessage,proto3" json:"status_message,omitempty"`
 	Events        []*SpanEventEntry      `protobuf:"bytes,18,rep,name=events,proto3" json:"events,omitempty"`
 	Links         []*SpanLink            `protobuf:"bytes,19,rep,name=links,proto3" json:"links,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The request the span ran in (ADR 0012), stamped by the SDK when the
+	// request ends. Empty from older SDKs.
+	RootMethod    string `protobuf:"bytes,20,opt,name=root_method,json=rootMethod,proto3" json:"root_method,omitempty"`
+	RootPath      string `protobuf:"bytes,21,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
+	ConsumerId    string `protobuf:"bytes,22,opt,name=consumer_id,json=consumerId,proto3" json:"consumer_id,omitempty"`
+	ConsumerGroup string `protobuf:"bytes,23,opt,name=consumer_group,json=consumerGroup,proto3" json:"consumer_group,omitempty"`
+	// "request", "job" or empty when not known.
+	Attribution string `protobuf:"bytes,24,opt,name=attribution,proto3" json:"attribution,omitempty"`
+	// The dependency the span calls, normalised by the edge with the same
+	// rules as RequestEvent.deps. dep_kind is empty for a span that is not a
+	// dependency call.
+	DepKind      string `protobuf:"bytes,25,opt,name=dep_kind,json=depKind,proto3" json:"dep_kind,omitempty"`
+	DepSystem    string `protobuf:"bytes,26,opt,name=dep_system,json=depSystem,proto3" json:"dep_system,omitempty"`
+	DepTarget    string `protobuf:"bytes,27,opt,name=dep_target,json=depTarget,proto3" json:"dep_target,omitempty"`
+	DepOperation string `protobuf:"bytes,28,opt,name=dep_operation,json=depOperation,proto3" json:"dep_operation,omitempty"`
+	// How many calls the stored span stands for (ADR 0018): 1 / the probability
+	// that its request's detail was kept, from 1 to 10000. 0 means 1.
+	SamplingWeight float64 `protobuf:"fixed64,29,opt,name=sampling_weight,json=samplingWeight,proto3" json:"sampling_weight,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SpanEvent) Reset() {
 	*x = SpanEvent{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[3]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -598,7 +734,7 @@ func (x *SpanEvent) String() string {
 func (*SpanEvent) ProtoMessage() {}
 
 func (x *SpanEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[3]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -611,7 +747,7 @@ func (x *SpanEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpanEvent.ProtoReflect.Descriptor instead.
 func (*SpanEvent) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{3}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SpanEvent) GetProjectId() string {
@@ -747,6 +883,76 @@ func (x *SpanEvent) GetLinks() []*SpanLink {
 	return nil
 }
 
+func (x *SpanEvent) GetRootMethod() string {
+	if x != nil {
+		return x.RootMethod
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetRootPath() string {
+	if x != nil {
+		return x.RootPath
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetConsumerId() string {
+	if x != nil {
+		return x.ConsumerId
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetConsumerGroup() string {
+	if x != nil {
+		return x.ConsumerGroup
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetAttribution() string {
+	if x != nil {
+		return x.Attribution
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetDepKind() string {
+	if x != nil {
+		return x.DepKind
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetDepSystem() string {
+	if x != nil {
+		return x.DepSystem
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetDepTarget() string {
+	if x != nil {
+		return x.DepTarget
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetDepOperation() string {
+	if x != nil {
+		return x.DepOperation
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetSamplingWeight() float64 {
+	if x != nil {
+		return x.SamplingWeight
+	}
+	return 0
+}
+
 // SpanEventEntry is one timestamped event inside a span, e.g. `exception`.
 type SpanEventEntry struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -759,7 +965,7 @@ type SpanEventEntry struct {
 
 func (x *SpanEventEntry) Reset() {
 	*x = SpanEventEntry{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[4]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +977,7 @@ func (x *SpanEventEntry) String() string {
 func (*SpanEventEntry) ProtoMessage() {}
 
 func (x *SpanEventEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[4]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +990,7 @@ func (x *SpanEventEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpanEventEntry.ProtoReflect.Descriptor instead.
 func (*SpanEventEntry) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{4}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SpanEventEntry) GetTime() *timestamppb.Timestamp {
@@ -819,7 +1025,7 @@ type SpanLink struct {
 
 func (x *SpanLink) Reset() {
 	*x = SpanLink{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[5]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -831,7 +1037,7 @@ func (x *SpanLink) String() string {
 func (*SpanLink) ProtoMessage() {}
 
 func (x *SpanLink) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[5]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -844,7 +1050,7 @@ func (x *SpanLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpanLink.ProtoReflect.Descriptor instead.
 func (*SpanLink) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{5}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SpanLink) GetTraceId() string {
@@ -878,7 +1084,7 @@ type DeployEvent struct {
 
 func (x *DeployEvent) Reset() {
 	*x = DeployEvent{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[6]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -890,7 +1096,7 @@ func (x *DeployEvent) String() string {
 func (*DeployEvent) ProtoMessage() {}
 
 func (x *DeployEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[6]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -903,7 +1109,7 @@ func (x *DeployEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployEvent.ProtoReflect.Descriptor instead.
 func (*DeployEvent) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{6}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DeployEvent) GetProjectId() string {
@@ -965,7 +1171,7 @@ type RequestBatch struct {
 
 func (x *RequestBatch) Reset() {
 	*x = RequestBatch{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[7]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -977,7 +1183,7 @@ func (x *RequestBatch) String() string {
 func (*RequestBatch) ProtoMessage() {}
 
 func (x *RequestBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[7]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -990,7 +1196,7 @@ func (x *RequestBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestBatch.ProtoReflect.Descriptor instead.
 func (*RequestBatch) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{7}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RequestBatch) GetEvents() []*RequestEvent {
@@ -1010,7 +1216,7 @@ type LogBatch struct {
 
 func (x *LogBatch) Reset() {
 	*x = LogBatch{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[8]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1022,7 +1228,7 @@ func (x *LogBatch) String() string {
 func (*LogBatch) ProtoMessage() {}
 
 func (x *LogBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[8]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1035,7 +1241,7 @@ func (x *LogBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogBatch.ProtoReflect.Descriptor instead.
 func (*LogBatch) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{8}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *LogBatch) GetEvents() []*LogEvent {
@@ -1055,7 +1261,7 @@ type SpanBatch struct {
 
 func (x *SpanBatch) Reset() {
 	*x = SpanBatch{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[9]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1067,7 +1273,7 @@ func (x *SpanBatch) String() string {
 func (*SpanBatch) ProtoMessage() {}
 
 func (x *SpanBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[9]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1080,7 +1286,7 @@ func (x *SpanBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpanBatch.ProtoReflect.Descriptor instead.
 func (*SpanBatch) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{9}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SpanBatch) GetEvents() []*SpanEvent {
@@ -1100,7 +1306,7 @@ type DeployBatch struct {
 
 func (x *DeployBatch) Reset() {
 	*x = DeployBatch{}
-	mi := &file_apilens_event_v1_event_proto_msgTypes[10]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1112,7 +1318,7 @@ func (x *DeployBatch) String() string {
 func (*DeployBatch) ProtoMessage() {}
 
 func (x *DeployBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_apilens_event_v1_event_proto_msgTypes[10]
+	mi := &file_apilens_event_v1_event_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1125,7 +1331,7 @@ func (x *DeployBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployBatch.ProtoReflect.Descriptor instead.
 func (*DeployBatch) Descriptor() ([]byte, []int) {
-	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{10}
+	return file_apilens_event_v1_event_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeployBatch) GetEvents() []*DeployEvent {
@@ -1139,7 +1345,7 @@ var File_apilens_event_v1_event_proto protoreflect.FileDescriptor
 
 const file_apilens_event_v1_event_proto_rawDesc = "" +
 	"\n" +
-	"\x1capilens/event/v1/event.proto\x12\x10apilens.event.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf9\b\n" +
+	"\x1capilens/event/v1/event.proto\x12\x10apilens.event.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xab\t\n" +
 	"\fRequestEvent\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x15\n" +
@@ -1178,12 +1384,23 @@ const file_apilens_event_v1_event_proto_rawDesc = "" +
 	"attributes\x12N\n" +
 	"\x11validation_errors\x18\x1c \x03(\v2!.apilens.event.v1.ValidationErrorR\x10validationErrors\x12\x1f\n" +
 	"\vinstance_id\x18\x1d \x01(\tR\n" +
-	"instanceId\x1a=\n" +
+	"instanceId\x120\n" +
+	"\x04deps\x18\x1e \x03(\v2\x1c.apilens.event.v1.DependencyR\x04deps\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\n" +
 	"\n" +
-	"\b_sampled\"I\n" +
+	"\b_sampled\"\xce\x01\n" +
+	"\n" +
+	"Dependency\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06system\x18\x02 \x01(\tR\x06system\x12\x16\n" +
+	"\x06target\x18\x03 \x01(\tR\x06target\x12\x1c\n" +
+	"\toperation\x18\x04 \x01(\tR\toperation\x12\x14\n" +
+	"\x05calls\x18\x05 \x01(\rR\x05calls\x12\x19\n" +
+	"\btotal_ms\x18\x06 \x01(\x01R\atotalMs\x12\x15\n" +
+	"\x06max_ms\x18\a \x01(\x01R\x05maxMs\x12\x16\n" +
+	"\x06errors\x18\b \x01(\rR\x06errors\"I\n" +
 	"\x0fValidationError\x12\x10\n" +
 	"\x03loc\x18\x01 \x01(\tR\x03loc\x12\x10\n" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x12\n" +
@@ -1217,7 +1434,7 @@ const file_apilens_event_v1_event_proto_rawDesc = "" +
 	"\x06commit\x18\x13 \x01(\tR\x06commit\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xed\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbc\b\n" +
 	"\tSpanEvent\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x15\n" +
@@ -1243,7 +1460,21 @@ const file_apilens_event_v1_event_proto_rawDesc = "" +
 	"\x06commit\x18\x10 \x01(\tR\x06commit\x12%\n" +
 	"\x0estatus_message\x18\x11 \x01(\tR\rstatusMessage\x128\n" +
 	"\x06events\x18\x12 \x03(\v2 .apilens.event.v1.SpanEventEntryR\x06events\x120\n" +
-	"\x05links\x18\x13 \x03(\v2\x1a.apilens.event.v1.SpanLinkR\x05links\x1a=\n" +
+	"\x05links\x18\x13 \x03(\v2\x1a.apilens.event.v1.SpanLinkR\x05links\x12\x1f\n" +
+	"\vroot_method\x18\x14 \x01(\tR\n" +
+	"rootMethod\x12\x1b\n" +
+	"\troot_path\x18\x15 \x01(\tR\brootPath\x12\x1f\n" +
+	"\vconsumer_id\x18\x16 \x01(\tR\n" +
+	"consumerId\x12%\n" +
+	"\x0econsumer_group\x18\x17 \x01(\tR\rconsumerGroup\x12 \n" +
+	"\vattribution\x18\x18 \x01(\tR\vattribution\x12\x19\n" +
+	"\bdep_kind\x18\x19 \x01(\tR\adepKind\x12\x1d\n" +
+	"\n" +
+	"dep_system\x18\x1a \x01(\tR\tdepSystem\x12\x1d\n" +
+	"\n" +
+	"dep_target\x18\x1b \x01(\tR\tdepTarget\x12#\n" +
+	"\rdep_operation\x18\x1c \x01(\tR\fdepOperation\x12'\n" +
+	"\x0fsampling_weight\x18\x1d \x01(\x01R\x0esamplingWeight\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe5\x01\n" +
@@ -1292,47 +1523,49 @@ func file_apilens_event_v1_event_proto_rawDescGZIP() []byte {
 	return file_apilens_event_v1_event_proto_rawDescData
 }
 
-var file_apilens_event_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_apilens_event_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_apilens_event_v1_event_proto_goTypes = []any{
 	(*RequestEvent)(nil),          // 0: apilens.event.v1.RequestEvent
-	(*ValidationError)(nil),       // 1: apilens.event.v1.ValidationError
-	(*LogEvent)(nil),              // 2: apilens.event.v1.LogEvent
-	(*SpanEvent)(nil),             // 3: apilens.event.v1.SpanEvent
-	(*SpanEventEntry)(nil),        // 4: apilens.event.v1.SpanEventEntry
-	(*SpanLink)(nil),              // 5: apilens.event.v1.SpanLink
-	(*DeployEvent)(nil),           // 6: apilens.event.v1.DeployEvent
-	(*RequestBatch)(nil),          // 7: apilens.event.v1.RequestBatch
-	(*LogBatch)(nil),              // 8: apilens.event.v1.LogBatch
-	(*SpanBatch)(nil),             // 9: apilens.event.v1.SpanBatch
-	(*DeployBatch)(nil),           // 10: apilens.event.v1.DeployBatch
-	nil,                           // 11: apilens.event.v1.RequestEvent.AttributesEntry
-	nil,                           // 12: apilens.event.v1.LogEvent.AttributesEntry
-	nil,                           // 13: apilens.event.v1.SpanEvent.AttributesEntry
-	nil,                           // 14: apilens.event.v1.SpanEventEntry.AttributesEntry
-	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
+	(*Dependency)(nil),            // 1: apilens.event.v1.Dependency
+	(*ValidationError)(nil),       // 2: apilens.event.v1.ValidationError
+	(*LogEvent)(nil),              // 3: apilens.event.v1.LogEvent
+	(*SpanEvent)(nil),             // 4: apilens.event.v1.SpanEvent
+	(*SpanEventEntry)(nil),        // 5: apilens.event.v1.SpanEventEntry
+	(*SpanLink)(nil),              // 6: apilens.event.v1.SpanLink
+	(*DeployEvent)(nil),           // 7: apilens.event.v1.DeployEvent
+	(*RequestBatch)(nil),          // 8: apilens.event.v1.RequestBatch
+	(*LogBatch)(nil),              // 9: apilens.event.v1.LogBatch
+	(*SpanBatch)(nil),             // 10: apilens.event.v1.SpanBatch
+	(*DeployBatch)(nil),           // 11: apilens.event.v1.DeployBatch
+	nil,                           // 12: apilens.event.v1.RequestEvent.AttributesEntry
+	nil,                           // 13: apilens.event.v1.LogEvent.AttributesEntry
+	nil,                           // 14: apilens.event.v1.SpanEvent.AttributesEntry
+	nil,                           // 15: apilens.event.v1.SpanEventEntry.AttributesEntry
+	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
 }
 var file_apilens_event_v1_event_proto_depIdxs = []int32{
-	15, // 0: apilens.event.v1.RequestEvent.timestamp:type_name -> google.protobuf.Timestamp
-	11, // 1: apilens.event.v1.RequestEvent.attributes:type_name -> apilens.event.v1.RequestEvent.AttributesEntry
-	1,  // 2: apilens.event.v1.RequestEvent.validation_errors:type_name -> apilens.event.v1.ValidationError
-	15, // 3: apilens.event.v1.LogEvent.timestamp:type_name -> google.protobuf.Timestamp
-	12, // 4: apilens.event.v1.LogEvent.attributes:type_name -> apilens.event.v1.LogEvent.AttributesEntry
-	15, // 5: apilens.event.v1.SpanEvent.timestamp:type_name -> google.protobuf.Timestamp
-	13, // 6: apilens.event.v1.SpanEvent.attributes:type_name -> apilens.event.v1.SpanEvent.AttributesEntry
-	4,  // 7: apilens.event.v1.SpanEvent.events:type_name -> apilens.event.v1.SpanEventEntry
-	5,  // 8: apilens.event.v1.SpanEvent.links:type_name -> apilens.event.v1.SpanLink
-	15, // 9: apilens.event.v1.SpanEventEntry.time:type_name -> google.protobuf.Timestamp
-	14, // 10: apilens.event.v1.SpanEventEntry.attributes:type_name -> apilens.event.v1.SpanEventEntry.AttributesEntry
-	15, // 11: apilens.event.v1.DeployEvent.deployed_at:type_name -> google.protobuf.Timestamp
-	0,  // 12: apilens.event.v1.RequestBatch.events:type_name -> apilens.event.v1.RequestEvent
-	2,  // 13: apilens.event.v1.LogBatch.events:type_name -> apilens.event.v1.LogEvent
-	3,  // 14: apilens.event.v1.SpanBatch.events:type_name -> apilens.event.v1.SpanEvent
-	6,  // 15: apilens.event.v1.DeployBatch.events:type_name -> apilens.event.v1.DeployEvent
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	16, // 0: apilens.event.v1.RequestEvent.timestamp:type_name -> google.protobuf.Timestamp
+	12, // 1: apilens.event.v1.RequestEvent.attributes:type_name -> apilens.event.v1.RequestEvent.AttributesEntry
+	2,  // 2: apilens.event.v1.RequestEvent.validation_errors:type_name -> apilens.event.v1.ValidationError
+	1,  // 3: apilens.event.v1.RequestEvent.deps:type_name -> apilens.event.v1.Dependency
+	16, // 4: apilens.event.v1.LogEvent.timestamp:type_name -> google.protobuf.Timestamp
+	13, // 5: apilens.event.v1.LogEvent.attributes:type_name -> apilens.event.v1.LogEvent.AttributesEntry
+	16, // 6: apilens.event.v1.SpanEvent.timestamp:type_name -> google.protobuf.Timestamp
+	14, // 7: apilens.event.v1.SpanEvent.attributes:type_name -> apilens.event.v1.SpanEvent.AttributesEntry
+	5,  // 8: apilens.event.v1.SpanEvent.events:type_name -> apilens.event.v1.SpanEventEntry
+	6,  // 9: apilens.event.v1.SpanEvent.links:type_name -> apilens.event.v1.SpanLink
+	16, // 10: apilens.event.v1.SpanEventEntry.time:type_name -> google.protobuf.Timestamp
+	15, // 11: apilens.event.v1.SpanEventEntry.attributes:type_name -> apilens.event.v1.SpanEventEntry.AttributesEntry
+	16, // 12: apilens.event.v1.DeployEvent.deployed_at:type_name -> google.protobuf.Timestamp
+	0,  // 13: apilens.event.v1.RequestBatch.events:type_name -> apilens.event.v1.RequestEvent
+	3,  // 14: apilens.event.v1.LogBatch.events:type_name -> apilens.event.v1.LogEvent
+	4,  // 15: apilens.event.v1.SpanBatch.events:type_name -> apilens.event.v1.SpanEvent
+	7,  // 16: apilens.event.v1.DeployBatch.events:type_name -> apilens.event.v1.DeployEvent
+	17, // [17:17] is the sub-list for method output_type
+	17, // [17:17] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_apilens_event_v1_event_proto_init() }
@@ -1347,7 +1580,7 @@ func file_apilens_event_v1_event_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_apilens_event_v1_event_proto_rawDesc), len(file_apilens_event_v1_event_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

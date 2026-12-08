@@ -66,3 +66,11 @@
 .isd-side .inc-respond__row .ah-btn { align-self: flex-start; }
 .isd-side .os-status:empty { display: none; }
 .isd-side .isd-side__block > p { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+/* A performance Issue's evidence: the traces the pattern was found in. */
+.isd-evidence__wrap { min-width: 0; overflow-x: auto; }
+.isd-evidence { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); font-variant-numeric: tabular-nums; }
+.isd-evidence th, .isd-evidence td { padding: 6px 12px 6px 0; border-top: 1px solid var(--border); text-align: left; vertical-align: top; white-space: nowrap; }
+.isd-evidence thead th { border-top: 0; font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
+.isd-evidence code { font: 400 12px/20px var(--font-mono); }
+.isd-evidence .isd-evidence__num { text-align: right; }
+.isd-evidence td.isd-evidence__subject { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }

@@ -255,8 +255,10 @@ public final class ApiLensHttpClient extends HttpClient {
     if (request.headers().firstValue("traceparent").isPresent()) {
       return request;
     }
-    return HttpRequest.newBuilder(request, (name, value) -> true)
+    String existing = String.join(",", request.headers().allValues("tracestate"));
+    return HttpRequest.newBuilder(request, (name, value) -> !"tracestate".equalsIgnoreCase(name))
         .header("traceparent", span.traceparent())
+        .header("tracestate", span.tracestate(existing))
         .build();
   }
 

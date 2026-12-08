@@ -1,0 +1,234 @@
+---
+title: "Traces"
+description: "Stored traces of a project, and what its requests call: databases, other services, caches and queues, counted on every request."
+---
+
+**Traces** is in the project sidebar under **Monitor**. It has three tabs:
+
+- **Traces** lists the traces APILens stored. That is some requests, not all of them.
+- **Dependencies** shows what the project's requests call. These numbers are counted on every request and are exact at any sample rate.
+- **Spans** shows where the time of the stored spans goes, by span name. These numbers are estimates.
+
+Every tab follows the **Time Range**, **Environment** and **Endpoint** filters in the sidebar. **Endpoint** lists the busiest 200 endpoints of the range by method and route, with a search box. Pick one to see only its traces, its dependencies or its spans. It is hidden while a span search is open, because the search reads the spans of every endpoint. Every filter is in the URL, so a link opens the same view.
+
+## The Traces tab
+
+### What a stored trace is
+
+A trace is the set of spans that share one trace id: the server span of a request, a span for each database statement and outbound HTTP call it made, and the spans of any other service that received the same `traceparent` header. APILens stores a trace only when the SDK sent its spans.
+
+### Which requests keep their trace
+
+The SDK sends a request's spans when one of these is true:
+
+- **Sampled.** The request's detail was kept by `sample_rate` and the sampling callbacks. See [Sampling](/sdk-reference/sampling).
+- **Failed.** The request raised or answered 5xx. Failed requests are never sampled out.
+- **Slow.** The request took longer than twice its endpoint's recent p95 and longer than 1 s. Its spans are kept even when sampling dropped its detail. Its headers and bodies stay dropped. This is the `keep_slow_traces` option, on by default.
+
+Every other request still sends its request record, which carries the dependency counts, but no spans. So this list is not every request. Use it to find examples, and use the Dependencies tab or [Traffic](/dashboard/traffic) for counts.
+
+### Columns
+
+| Column | What it shows |
+|---|---|
+| **Started** | When the trace began. Links to the [trace page](#the-trace-page). |
+| **Trace** | The endpoint of the request that started it (`GET /orders/{id}`). A trace a background job started shows a **Job** badge and the job's name. A trace with neither shows an **Unattributed** badge and the name of its first span, or the trace id. After it: how many spans failed, and how many services took part when more than one did. |
+| **Consumer** | The consumer of that request. |
+| **Time in dependencies** | Calls and time per kind, from the stored spans, for example `12 queries 340 ms · 2 calls 1.20 s`. |
+| **Spans** | How many spans are stored for the trace. |
+| **Duration** | The length of the trace's first span. |
+
+A duration with **≥** in front means the trace's first span was not stored, for example because the service that started the trace does not report to this project. The figure is then the time from the first stored span to the last, so the real trace took at least that long.
+
+### Request, job and unattributed traces
+
+Every trace in the list is one of three kinds:
+
+- **Request**: its spans belong to an API request of the project. An APILens SDK stamps this on the spans itself. Spans that arrive over OpenTelemetry carry no request, so a background job matches them to one afterwards.
+- **Job**: a background job started it, not an API request. The list shows the job's name.
+- **Unattributed**: its stored spans name neither a request nor a job.
+
+For an unattributed trace, hover the badge to see the reason. APILens gives a reason only when the stored data has one:
+
+- **Not attributed yet**: the spans arrived without a request and are still waiting to be matched. The badge reads **Not attributed yet**.
+- **No request found**: the spans were checked and none of the project's requests matched them.
+
+When the stored data gives no reason, the page says only that the trace names no request and no job.
+
+### Filters
+
+- **Started by**: request traces, job traces or unattributed traces.
+- **Contains**: traces with a stored span that calls a database, an outbound HTTP service, a cache, a queue or another dependency. **AI call** keeps the traces that made at least one LLM call.
+- **Outcome**: traces with no failed span, or traces with a failed span.
+- **Duration**: at least 100 ms, 500 ms, 1 s or 5 s.
+- **Order**: latest first (the default) or slowest first.
+
+A link from another page can also narrow the list to one endpoint, one consumer, one app or one dependency. Each row of the endpoints table on the [Traffic page](/dashboard/traffic) has a **Traces** link that opens this list for that endpoint and app. Those show as chips above the table that you can remove. **Reset** clears the sidebar filters.
+
+The list shows 50 traces a page and reaches the first 10,000 traces that match.
+
+**Contains** reads the stored spans, so it finds a trace only when the span that made the call was kept. When you pick a kind and a link also names a system or a target, one span has to match all of them. **AI call** is different: LLM calls are never sampled, so it matches every stored trace that has an LLM call in the same time range. A request that made an LLM call but whose spans were not kept has no trace in this list. Find it on the [AI page](/ai/overview), whose Calls table links here with the AI filter set.
+
+**Traces that call it**, next to a dependency's stored example calls on the Dependencies tab, opens this list narrowed to that dependency.
+
+### Duration histogram
+
+Above the list, a bar chart shows how long the stored traces took. Each bar is one duration range, from under 1 ms up to 60 s and over. The ranges get wider as they get longer, so fast and slow traces both stay readable. The chart follows every filter of the list except the duration filter, so the bar you picked stays visible among the others.
+
+Click a bar to list only the traces in that range. Click it again to clear it. The chosen range shows as a chip above the table and in the URL as `min` and `max` in milliseconds.
+
+The chart counts stored traces only. It is not the latency distribution of all requests. For that, use [Traffic](/dashboard/traffic). The chart is hidden when no stored trace matches.
+
+### Search by span name
+
+The search box above the list finds traces by the name of a span they contain, for example `SELECT orders` or `GET api.stripe.com`. The match ignores case and can be any part of the name. The **Span calls** filter in the sidebar narrows the search to spans that call one kind of dependency.
+
+Each result is one trace, with the time of its first matching span, its slowest matching span, the endpoint of the trace, the number of matching spans and the duration of the slowest one. Results are ordered by the latest match. Turn off **Latest match first** in the sidebar to order them by the slowest match. The search returns at most 50 traces and says when more matched.
+
+The search reads stored spans only. A call made by a request whose spans were not kept is not found. For exact counts of calls, use the Dependencies tab.
+
+## The Dependencies tab
+
+### Counted on every request
+
+While a request runs, the SDK counts each database statement and each outbound HTTP call it makes, grouped by dependency. It sends the totals on the request record. Request records are never sampled, so the numbers on this tab cover every request in scope, including the ones whose spans were dropped.
+
+A dependency is one combination of:
+
+- **kind**: database, outbound HTTP, cache, queue or other
+- **system**: `postgresql`, `mysql`, `sqlite`, `http`
+- **target**: the database name, or the host of an HTTP call
+- **operation**: the SQL verb or the HTTP method
+
+It reads like `SELECT postgresql orders` or `GET api.stripe.com`. The summary never holds SQL text, URL paths or parameters. See [Data & privacy](/getting-started/data-privacy#dependency-summary) for the full list.
+
+A request sends at most 50 dependencies. When it called more, the smallest by time are merged into one `other` entry per kind, so calls and time per kind stay exact. Calls to LLM providers are not dependencies. They are on the [AI page](/ai/overview).
+
+The counts are on by default (`capture_dependencies` in Python, `captureDependencies` in TypeScript and Java) and need span capture to be on.
+
+### Where the time goes
+
+The first block on the tab splits the response time of the requests in scope into:
+
+- **App code**: the response time that is left after the parts below
+- **Database**: time in database statements
+- **Outbound HTTP**: time in outbound HTTP calls
+- **Other**: time in cache, queue and other calls, shown when there is any
+- **AI calls**: time in LLM calls made during a request, shown when there is any
+
+Each part shows its time and its share of the response time for the time range. The chart below them stacks the same parts over time, so you can see when a slow period was the database and when it was your own code. Hover a bar for the numbers of that interval.
+
+These are exact numbers. They come from the request records and the dependency counts, not from stored spans. When a link from another page narrowed the tab to one endpoint, the block covers that endpoint only.
+
+Two things to keep in mind:
+
+- Calls that run in parallel add up, so the parts can sum to more than the response time. App code is then shown as 0, never as a negative number.
+- AI time counts every LLM call tied to a request, including calls a handler started that finished after the response was sent.
+
+The block is hidden when the requests in scope reported no dependency and no AI time. That happens for an SDK without dependency counts, and the page will not call all of that time app code.
+
+### Apps
+
+A project with more than one app gets a table with one row per app: requests, response time, time in the database, in outbound HTTP and in other dependencies, and the share of the app's response time that went to dependencies. Click an app to narrow the tab to it. The table is not shown once the tab is narrowed to one app.
+
+### Totals per kind
+
+One tile for each kind the requests in scope called: total time, number of calls, how many failed, and the share of request time. The **Kind** filter in the sidebar narrows the tab to one kind.
+
+### The table
+
+One row per dependency, the one with the most total time first.
+
+| Column | What it shows |
+|---|---|
+| **Dependency** | Operation, system and target, with the number of failed calls when there are any. |
+| **Kind** | Database, Outbound HTTP, Cache, Queue or Other. |
+| **Calls** | Calls in the time range. |
+| **Per request** | Calls divided by the requests that called this dependency. |
+| **Avg**, **Max** | Average and longest duration of one call. |
+| **Total** | Summed duration of all calls. |
+| **Of request time** | Total divided by the summed duration of the requests in scope. |
+
+**N+1 hint.** A row with 10 or more calls per request is marked **N+1?**. That many calls to one dependency in one request is often a query inside a loop: one query for a list, then one more per item. It is a hint, not a diagnosis. A batch endpoint can make that many calls on purpose.
+
+**Share of request time** can be above 100% when a request makes calls in parallel, because their durations add up while the request's does not. A share below 1% shows as `<1%`.
+
+The table lists at most 200 dependencies and says how many more, with less time, are not listed.
+
+### One dependency
+
+Click a row to open that dependency. Below the table you get:
+
+- **Over time**: two charts for the time range. One shows calls per interval, with failed calls on top. The other shows the time spent in the dependency. For an outbound HTTP dependency the heading also gives the share of calls that failed.
+- **Endpoints that call it**: one row per endpoint, the one with the most time in the dependency first. It shows the endpoint's requests, the calls, the calls per request that called it, the failed calls, the time, and that time as a share of the endpoint's own response time. **Traces** opens the Traces tab for that endpoint. **Dependencies** narrows this tab to that endpoint. The table lists 20 endpoints and says how many more are not listed.
+- **Consumers that trigger it**: one row per identified consumer whose requests called it, with requests, calls, failed calls, time, and time per request. It lists 20 consumers. Requests without a consumer are not in this table.
+
+All of these are exact. A failed outbound HTTP call is one that raised an error or returned a 5xx status. The count does not split into 4xx and 5xx.
+
+For an outbound HTTP dependency, **Status of stored calls** then splits the stored calls by response status: 2xx, 3xx, 4xx, 5xx and calls with no status, with the most common status codes. This one comes from stored spans, not from the exact counts, so it is an [estimate](#estimates-from-stored-spans): each stored call counts as the number of calls it stands for. A failed request is always kept and counts once, which stops failures from looking more common than they are. The answer also says how many stored calls the estimate is built on and how reliable it is.
+
+### Estimates from stored spans
+
+Some numbers cannot come from the request records, because a record holds totals per dependency and not each call. The percentiles of one call's duration, the split by status code and the numbers per span name are computed from stored spans. With sampling on, stored spans are a part of the traffic, so these numbers are estimates.
+
+Each stored span carries a weight: one divided by the rate its request was kept at. A span from a request kept at `sample_rate` 0.1 stands for 10 calls. A span from a failed or slow request, which is always kept, stands for 1. A span sent over OTLP takes its weight from the `ot=th:` threshold in its `tracestate`. A span without a rate has weight 1.
+
+- A count is the sum of the weights.
+- A total time is the sum of weight times duration.
+- Percentiles are weighted the same way, so the slow requests that are always kept do not pull the p95 up.
+
+Every estimate comes with three fields:
+
+| Field | Meaning |
+|---|---|
+| `samples` | The stored spans the estimate is built on. |
+| `margin` | Half the width of the 95% confidence interval of the count. An estimate of 105 with a margin of 59 means the true count is likely between 46 and 164. |
+| `reliability` | `exact` when every span has weight 1, so nothing was scaled up. `low` when there are fewer than 30 samples or the margin is more than a quarter of the estimate. `high` otherwise. |
+
+Treat a `low` estimate as a hint. Widen the time range or raise the sample rate to get more samples.
+
+Two API reads return estimates:
+
+- `GET /api/v1/dependencies/latency` gives p50, p95 and p99 of one call per dependency, with `estimated_calls`. Narrow it with `kind`, `app`, `method` and `path`.
+- `GET /api/v1/traces/span-stats` gives one row per service, span kind and span name: `estimated_count`, `estimated_total_ms`, average, p50, p95 and the share of runs that failed. Narrow it with `kind`, `q` (part of the span name), `app`, `method` and `path`, and order it with `sort`.
+
+Estimates never replace an exact number. Calls, failed calls and time per dependency in the table above come from the request records and are exact at any sample rate. When an exact number and an estimate disagree, the exact one is right.
+
+An SDK from before span weights sends no rate, so its spans have weight 1 and its estimates read `exact` even when it samples. Upgrade the SDK to get scaled numbers.
+
+### Stored example calls
+
+Under that, the tab lists the 20 slowest stored calls of that dependency: when each started, the span name, the endpoint that made it and its duration. Each links to its trace. These are spans from kept traces, so they are examples, not every call. The numbers in the table above them are the exact ones.
+
+## The Spans tab
+
+One row per service, span kind and span name: how often the span ran, its total time, its average, p50 and p95, and the share of runs that failed. The numbers are [estimates from stored spans](#estimates-from-stored-spans), and each row says how reliable its estimate is. The tab shows the top 100 rows of the order you pick.
+
+Filter the rows by part of the span name with the box above the table, by span kind in the sidebar, and by endpoint with the sidebar's **Endpoint** filter. Open a row to search the stored traces for that span name.
+
+## The trace page
+
+Opening a trace shows:
+
+- **Kind**: whether this is a request trace, a job trace (with the job's name) or an unattributed trace, with the same reasons as the list. When a request was recorded but the SDK sampled its detail out, so that no span was kept, the page says that here.
+- **What made it**: the request that started the trace, with its status and latency and a link to that request in [Request Logs](/dashboard/request-logs). Also the trace id, when it ran, its environment, its consumer and the services that took part. A trace that crossed more than one of your services lists each service's request.
+- **The waterfall**: every stored span and log line of the trace on one timeline. A bar starts when the step started and is as long as the step took. Failed spans are marked. See [Tracing](/dashboard/tracing) for how to read it.
+- **AI steps**: a span the SDK recorded for an agent, a tool or a model call is labelled as such, and the steps it started sit under it, so an agent run reads as agent, then tool, then model call. An LLM call that has no stored span but carries an agent name is listed under a group for that agent, in time order. The page says when it grouped calls this way, because the call record holds the agent's name and not which step started it.
+
+A trace with more than 10,000 spans or 2,000 log lines shows the first ones and says so.
+
+### Traces across services
+
+When a trace has spans from more than one service, the page adds a **Services** table: the spans each service has stored, how many failed, and its own time. Own time is the time in a service's own spans, not in the spans under them, so time one service spends waiting on another is counted once, for the service that did the work. Each service gets a colour, and every span in the waterfall carries its service's colour on its label and its bar. A failed span stays red. A trace with one service looks as it did before.
+
+### Dependencies of a request
+
+Under the trace's facts, and at the top of the **Timeline** in a request's drawer, a **Dependencies** table lists what one request called: calls, failed calls, total time and the slowest call per dependency.
+
+When the SDK counted the calls on the request, these numbers are exact. A request that arrived over OpenTelemetry has no such count. For it, APILens builds the table from the spans stored under the request and labels it **Estimated from stored spans, a lower bound**. Spans are sampled and capped, so an estimate can miss calls and never overstates them. Estimates appear only here, on one request. The [Dependencies tab](#the-dependencies-tab) and alerts count the exact numbers only.
+
+If the trace's spans were not kept, the page says so and still links to the request, whose record has the exact dependency numbers.
+
+### From a request
+
+The **Timeline** in a request's drawer shows that request's spans and logs. **Open trace** at the top of it opens the trace page for the whole trace, including the spans of other services.

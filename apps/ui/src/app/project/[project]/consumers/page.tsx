@@ -45,7 +45,7 @@ async function load(project: string, q: ConsumersQuery, page: PageState, next: s
         read(next, (o) =>
           api.listConsumers(
             project,
-            { range: q.range, ...scope, sort: q.sort, limit: page.per, offset, ...(q.group ? { group: q.group } : {}), ...(q.q ? { search: q.q } : {}), ...(q.status ? {} : { ai: true }) },
+            { range: q.range, ...scope, sort: q.sort, limit: page.per, offset, ...(q.group ? { group: q.group } : {}), ...(q.q ? { search: q.q } : {}), ...(q.status ? {} : { ai: true }), deps: true },
             o,
           ),
         ),

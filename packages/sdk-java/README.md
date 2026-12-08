@@ -278,7 +278,9 @@ named `METHOD /route/template`), sent to `/traces`. An incoming W3C
   spans (`kind=http`, named `METHOD url`, attributes `http.method` and
   `http.url` with the query string and userinfo stripped, the response status,
   `error` when the call threw or answered 5xx) and send a `traceparent` header
-  so downstream services join the trace. Spring Boot instruments every
+  so downstream services join the trace, with a `tracestate` header that
+  carries the trace's sample rate (see
+  [Trace-consistent sampling](#trace-consistent-sampling)). Spring Boot instruments every
   `RestTemplateBuilder`, `RestClient.Builder` and `WebClient.Builder` and wraps
   `java.net.http.HttpClient` beans. By hand: add
   `new ApiLensClientHttpRequestInterceptor(ApiLensHttpTracing.of(client))` to a
@@ -287,8 +289,8 @@ named `METHOD /route/template`), sent to `/traces`. An incoming W3C
   are kept or dropped with the request's server span, and nothing is traced
   when span capture is off.
 - **Database calls.** JDBC statements run during a captured request become
-  child spans (`kind=db`, attributes `db.system` from the JDBC URL,
-  `db.operation` and `db.statement`, `error` when the statement threw). The
+  child spans (`kind=db`, attributes `db.system` and `db.name` from the JDBC
+  URL, `db.operation` and `db.statement`, `error` when the statement threw). The
   statement is obfuscated before it leaves the process: string, number and hex
   literals become `?`, comments are removed and it is cut to 2 KiB; bound
   parameter values are never read. Spring Boot wraps every `DataSource` bean
@@ -298,7 +300,48 @@ named `METHOD /route/template`), sent to `/traces`. An incoming W3C
   together). Spans past it are not sent and are counted as `span_cap` drops,
   reported in the heartbeat and shown in Ingest health.
 - **Propagating the trace by hand.** Send `TraceContext.currentTraceparent()`
-  as the `traceparent` header on other outbound calls.
+  as the `traceparent` header on other outbound calls, and
+  `TraceContext.current().tracestate(existing)` as `tracestate` so the service
+  you call samples the trace the same way.
+
+### Dependency summary
+
+Every request record carries `deps`: what the request called, grouped by
+dependency. One group is a `kind` (`db` or `http`), a `system` (`postgresql`,
+`mysql`, ...; `http` for HTTP), a `target` (the database from the JDBC URL, or
+the host of the URL) and an `operation` (`SELECT`, `INSERT`, ...; the HTTP
+method), with `calls`, `total_ms`, `max_ms` and `errors`.
+
+- **Never sampled.** The summary is built for every request, also one
+  `sampleRate` dropped, so time per dependency is exact at any sample rate.
+- **Bounded.** A request sends at most 50 groups. Past that the 45 largest by
+  time are kept and the rest fold into one group per kind with system `other`,
+  so calls and time per kind stay exact.
+- **What is counted.** The same calls that become child spans: JDBC statements
+  through a wrapped `DataSource` and outbound HTTP calls through the
+  instrumented clients. A call past the span cap is still counted. Calls to
+  LLM providers are [AI calls](#ai-calls), not dependencies. With span capture
+  off nothing is counted.
+
+Off with `apilens.capture-dependencies=false`, `captureDependencies(false)` or
+env `APILENS_CAPTURE_DEPENDENCIES=false`; spans are not affected.
+
+Every span sent for a request also carries the request it belongs to:
+`attribution: "request"`, `root_method`, `root_path` (the route template) and
+the consumer's `consumer_id` and `consumer_group`.
+
+### Slow traces
+
+A request sampling dropped still sends its spans when it was slow: slower than
+1 s and slower than twice the endpoint's p95 over its last 100 requests (the
+p95 counts once the endpoint has 20). The request record does not change: it
+stays `sampled: false`, without headers or bodies. A request `sampleOnResponse`
+dropped stays dropped.
+
+Off with `apilens.keep-slow-traces=false`, `keepSlowTraces(false)` or env
+`APILENS_KEEP_SLOW_TRACES=false`. The [remote capture policy](#remote-capture-policy)
+can also turn it off (`keep_slow_traces: false`) and raise the 1 s floor
+(`slow_trace_ms`); it never turns it on or lowers the floor.
 
 ### Automatic error capture
 
@@ -400,6 +443,8 @@ auto-configuration.
 | `captureResources` | `true` | Sample CPU, memory, the container's cgroup and JVM internals and send them with every heartbeat (`resources`, `identity`). Env `APILENS_CAPTURE_RESOURCES=false` also turns it off. See [Runtime resources](#runtime-resources). |
 | `resourcesInterval` | `Duration.ofSeconds(15)` | Time between resource samples. Minimum 15 s (shorter values are raised to 15 s); the remote policy can only lengthen it. |
 | `captureProcessList` | `true` | Send the top 20 processes of the SDK's own container by RSS (pid, ppid, name, CPU, RSS; never command lines or environments). Linux only. Env `APILENS_CAPTURE_PROCESS_LIST=false` also turns it off. |
+| `captureDependencies` | `true` | Count every JDBC statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record (`deps`). Never sampled, so time per dependency is exact at any `sampleRate`. Needs span capture. Env `APILENS_CAPTURE_DEPENDENCIES=false` also turns it off. See [Dependency summary](#dependency-summary). |
+| `keepSlowTraces` | `true` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sampleRate` dropped its detail. Its headers and bodies stay dropped. Env `APILENS_KEEP_SLOW_TRACES=false` also turns it off. See [Slow traces](#slow-traces). |
 | `captureLlmCalls` | `true` | Record calls to LLM providers (tokens, model, latency, endpoint and consumer; prompts only with `captureLlmContent`). Env `APILENS_CAPTURE_LLM_CALLS=false` also turns it off. See [AI calls](#ai-calls). |
 | `captureLlmContent` | `false` | Also send the prompt messages and the reply of chat-like LLM calls (redacted, base64 media replaced by markers, capped). Only for requests that are sampled in. Unset: env `APILENS_CAPTURE_LLM_CONTENT`. See [Prompt and reply content](#prompt-and-reply-content). |
 | `llmHosts` | empty | Extra hosts read as LLM calls, `"llm-gateway.internal:4000" -> "litellm"` (a gateway, a self-hosted model server). |
@@ -474,6 +519,7 @@ fails at startup.
 | `excludeUserAgents` | `[]` | Regexes for `User-Agent` values to skip entirely, e.g. `^uptimerobot`. Case-insensitive search. `APILENS_EXCLUDE_USER_AGENTS` (comma-separated env var) adds to it. |
 | `defaultExclusions` | `true` | Skip the [built-in health/probe exclusions](#default-exclusions) (applied before `excludePaths`). `false` turns them off; your own `excludePaths` / `excludeUserAgents` still apply. |
 | `sampleRate` | `1.0` | Fraction (0.0–1.0) of requests whose detail — headers, bodies, span — is kept. Errors are always kept. See [sampling](#sampling). A value outside the range fails at startup. |
+| `continueTraceSampling` | `true` | Follow the sample rate of the trace a request belongs to: when the caller is an API Lens SDK, the rate its root decided at replaces `sampleRate` for that request. `false` makes the service decide at its own `sampleRate`. Env `APILENS_CONTINUE_TRACE_SAMPLING`. See [Trace-consistent sampling](#trace-consistent-sampling). |
 | `sampleOnRequest` | `null` | `RequestSampler` evaluated before the handler; overrides `sampleRate` per request. See [sampling](#sampling). |
 | `sampleOnResponse` | `null` | `ResponseSampler` evaluated after the response; can drop a kept request's detail, never un-drop one. See [sampling](#sampling). |
 | `enabled` | `true` | `false` makes the filter pass every request through untouched. |
@@ -489,8 +535,8 @@ Sampling never changes metrics. Every request still sends its base record
 and latency charts stay exact. A sampled-out request only loses its detail:
 headers, bodies, its span and its automatic error log, and its record carries
 `sampled: false`. Its request body is never buffered. The trace context is
-still propagated to the handler and downstream services, so they can decide
-independently.
+still propagated to the handler and downstream services, which reach the same
+decision (see [Trace-consistent sampling](#trace-consistent-sampling)).
 
 Errors are never sampled. A request whose handler threw, or that answered 5xx,
 is always kept with its span and its exception log, whatever `sampleRate`, the
@@ -509,8 +555,8 @@ detail is kept. Two callbacks refine it, each returning a `SampleDecision`:
   `SampleResponseInfo` (`request`, `route`, `statusCode`, `responseTimeMs`,
   `consumer`, `requestDecision`). It can drop a request but cannot keep one the
   request stage dropped. `UNDECIDED` keeps the prior decision. When it is set,
-  the `sampleRate` roll for requests the request stage left undecided happens
-  after it, so it can keep every error even at a low rate.
+  the `sampleRate` decision for requests the request stage left undecided
+  happens after it, so it can keep every error even at a low rate.
 
 A callback that throws or returns `null` counts as `UNDECIDED` (logged once);
 exceptions never reach the handler.
@@ -530,6 +576,47 @@ ApiLensSpringOptionsCustomizer apiLensSampling() {
           : SampleDecision.UNDECIDED);
 }
 ```
+
+#### Trace-consistent sampling
+
+The rate decision is not a random draw. It is a function of the trace id: the
+last 13 hex digits of the trace id, read as a number, are compared with
+`rate * 2^52`, and the request is kept when the number is smaller
+(`Sampler.traceSampled(traceId, rate)`). Every API Lens SDK computes the same
+answer, so a trace that crosses several services is kept in all of them or in
+none. `SampleDecision.probability(p)` is decided the same way with `p` as the
+rate.
+
+- **The rate travels with the trace.** Outbound calls send
+  `tracestate: apilens=r:<rate>` next to `traceparent`, where `<rate>` is the
+  rate the trace was decided at. Other `tracestate` members are kept, after
+  the `apilens` one.
+- **A request follows its caller's rate.** When an incoming request carries
+  `apilens=r:<rate>`, that rate replaces `sampleRate` for the request and is
+  the one passed on. A member with a rate that is not a number between 0 and 1
+  is ignored. `continueTraceSampling(false)`
+  (`apilens.continue-trace-sampling=false`,
+  `APILENS_CONTINUE_TRACE_SAMPLING=false`) turns this off for a service that
+  must not follow its callers; it then decides at its own `sampleRate` and
+  passes that on.
+- **The remote sample rate caps it.** The rate used is the smaller of the
+  trace's rate and the remote policy's `sample_rate`, in the same decision.
+  The rate passed on is the trace's rate, not the capped one.
+- **The `traceparent` flag tells the truth.** Outbound `traceparent` ends in
+  `-01` when this request's detail was kept at request start and `-00` when it
+  was not. The flag of an incoming `traceparent` is not used.
+- **Spans carry their weight.** Every span of a request carries
+  `sample_rate`, the probability that the request's detail was stored, so
+  APILens can scale counts back up. For a request kept by the rate that is the
+  rate its trace was decided at. A sampling callback's `KEEP` carries 1, or
+  the remote `sample_rate` when that is below 1 (the request is then kept by
+  its trace id at that rate). A callback's `probability(p)` carries the
+  smaller of `p` and the remote rate; at the response stage it narrows what
+  the request stage decided at. A failed request and a slow request whose
+  spans were kept because it was slow carry 1. The field is left out when it
+  is 1.
+
+Failed and slow requests are still kept whatever the rate, in each service.
 
 ### Default exclusions
 
@@ -632,6 +719,7 @@ variable overrides `application.properties`.
 | `APILENS_EXCLUDE_USER_AGENTS` | `excludeUserAgents` | list, **added to** the configured value | none |
 | `APILENS_DEFAULT_EXCLUSIONS` | `defaultExclusions` | bool | `true` |
 | `APILENS_SAMPLE_RATE` | `sampleRate` | double 0.0–1.0 | `1.0` |
+| `APILENS_CONTINUE_TRACE_SAMPLING` | `continueTraceSampling` | bool | `true` |
 | `APILENS_CAPTURE_IP` | `captureIp` | bool; `false` wins over code | `true` |
 | `APILENS_ANONYMIZE_IP` | `anonymizeIp` | bool; `true` wins over code | `false` |
 | `APILENS_CAPTURE_SPANS` | `captureSpans` | bool | `true` |
@@ -654,6 +742,8 @@ variable overrides `application.properties`.
 | `APILENS_CAPTURE_RESOURCES` | `captureResources` | bool; `false` wins over code | `true` |
 | `APILENS_RESOURCES_INTERVAL` | `resourcesInterval` | seconds (at least 15) | `15` |
 | `APILENS_CAPTURE_PROCESS_LIST` | `captureProcessList` | bool; `false` wins over code | `true` |
+| `APILENS_CAPTURE_DEPENDENCIES` | `captureDependencies` | bool; `false` wins over code | `true` |
+| `APILENS_KEEP_SLOW_TRACES` | `keepSlowTraces` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_LLM_CALLS` | `captureLlmCalls` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_LLM_CONTENT` | `captureLlmContent` | bool; code wins | `false` |
 | `APILENS_PARAMETRIZE_PATHS` | `parametrizePaths` | bool; `false` wins over code | `true` |
@@ -701,6 +791,8 @@ description and default.
 | `apilens.capture-resources` | `true` | Sample [runtime resources](#runtime-resources) and send them with the heartbeat. |
 | `apilens.resources-interval` | `15s` | Time between resource samples (at least `15s`). |
 | `apilens.capture-process-list` | `true` | Send the container's top processes (Linux; never command lines). |
+| `apilens.capture-dependencies` | `true` | Count database and outbound HTTP calls per request and send them on the request record, sampled or not; see [Dependency summary](#dependency-summary). |
+| `apilens.keep-slow-traces` | `true` | Keep the spans of a slow request that sampling dropped; see [Slow traces](#slow-traces). |
 | `apilens.capture-llm-calls` | `true` | Record calls to LLM providers; see [AI calls](#ai-calls). |
 | `apilens.capture-llm-content` | `false` | Also send prompts and replies of chat-like LLM calls, for sampled-in requests; see [Prompt and reply content](#prompt-and-reply-content). |
 | `apilens.llm-hosts` | empty | Extra LLM hosts: `apilens.llm-hosts[llm-gateway.internal:4000]=litellm` (brackets keep the dots and the colon in the key). |
@@ -726,6 +818,7 @@ description and default.
 | `apilens.exclude-user-agents` | empty | User-Agent regexes of requests not captured at all. |
 | `apilens.default-exclusions` | `true` | Built-in health-check/probe/static-file exclusions. |
 | `apilens.sample-rate` | `1.0` | Fraction of requests whose detail is kept. |
+| `apilens.continue-trace-sampling` | `true` | Follow the sample rate received from the calling service's trace; see [Trace-consistent sampling](#trace-consistent-sampling). |
 | `apilens.filter-order` | `Integer.MAX_VALUE - 100` | Servlet filter / `WebFilter` order. |
 
 \* The default applies only when `apilens.capture-profile` does not set the
@@ -913,9 +1006,11 @@ so a change in APILens reaches the app within one heartbeat interval. It can onl
 | Policy field | Effect |
 |---|---|
 | `enabled: false` | No request, span or log records are sent; the filter bypasses requests. Heartbeats continue. |
-| `sample_rate` | Keeps that fraction of the requests local sampling keeps; the rest send only the base record (`sampled: false`). |
+| `sample_rate` | Caps the rate a trace is decided at: the smaller of it and the trace's rate (`sampleRate`, or the rate received from the caller) is used in the one decision. Requests it drops send only the base record (`sampled: false`). |
 | `capture_headers`, `capture_request_body`, `capture_response_body` | `false` turns that part off; `true` never turns on what is off locally. |
 | `max_payload_bytes` | The smaller of it and `maxPayloadBytes`; `null` keeps the local cap. |
+| `keep_slow_traces` | `false` stops keeping the spans of slow requests; `true` (or absent) never turns on what `keepSlowTraces` has off. |
+| `slow_trace_ms` | Raises the 1 s floor below which a request is never slow (1000 to 600000); `null`, absent or out of range keeps 1 s. It never lowers the floor. |
 | `resources` | `enabled: false` stops resource sampling; `min_interval_s` lengthens `resourcesInterval` (never shortens it); `disabled_collectors` skips collectors (`process.cpu`, `process.memory`, `process.pss`, `container.cpu`, `container.memory`, `runtime`, `pools`, `processes`). |
 
 ---

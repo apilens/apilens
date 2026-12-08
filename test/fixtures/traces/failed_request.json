@@ -1,0 +1,160 @@
+{
+  "name": "failed_request",
+  "description": "POST /orders fails with 500: the INSERT raises, the SDK sends the exception as an ERROR log on the same trace and keeps the spans whatever the sample rate.",
+  "requests": [
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:10.000000+00:00",
+      "environment": "production",
+      "method": "POST",
+      "path": "/orders",
+      "raw_path": "/orders",
+      "status_code": 500,
+      "response_time_ms": 31.5,
+      "request_size": 0,
+      "response_size": 512,
+      "consumer_id": "acme",
+      "consumer_group": "gold",
+      "trace_id": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "span_id": "0000000000003000",
+      "release": "v2.4.0",
+      "deps": [
+        {
+          "kind": "db",
+          "system": "postgresql",
+          "target": "shop",
+          "operation": "SELECT",
+          "calls": 1,
+          "total_ms": 2.5,
+          "max_ms": 2.5,
+          "errors": 0
+        },
+        {
+          "kind": "db",
+          "system": "postgresql",
+          "target": "shop",
+          "operation": "INSERT",
+          "calls": 1,
+          "total_ms": 9.75,
+          "max_ms": 9.75,
+          "errors": 1
+        }
+      ]
+    }
+  ],
+  "spans": [
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:10.000000+00:00",
+      "environment": "production",
+      "trace_id": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "span_id": "0000000000003000",
+      "parent_span_id": "",
+      "name": "POST /orders",
+      "kind": "server",
+      "service_name": "storefront",
+      "duration_ms": 31.5,
+      "status": "error",
+      "status_code": 500,
+      "attributes": {
+        "http.method": "POST",
+        "http.route": "/orders"
+      },
+      "release": "v2.4.0",
+      "attribution": "request",
+      "root_method": "POST",
+      "root_path": "/orders",
+      "consumer_id": "acme",
+      "consumer_group": "gold",
+      "status_message": "UniqueViolation: duplicate key value violates unique constraint \"orders_reference_key\"",
+      "events": [
+        {
+          "timestamp": "2026-10-22T11:59:10.021000+00:00",
+          "name": "exception",
+          "attributes": {
+            "exception.type": "psycopg2.errors.UniqueViolation",
+            "exception.message": "duplicate key value violates unique constraint \"orders_reference_key\"",
+            "exception.stacktrace": "Traceback (most recent call last):\n  File \"/app/orders/views.py\", line 41, in create_order\n    repo.insert(order)\n  File \"/app/orders/repo.py\", line 17, in insert\n    cursor.execute(sql, params)\npsycopg2.errors.UniqueViolation: duplicate key value violates unique constraint \"orders_reference_key\"\n"
+          }
+        }
+      ]
+    },
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:10.004000+00:00",
+      "environment": "production",
+      "trace_id": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "span_id": "0000000000003001",
+      "parent_span_id": "0000000000003000",
+      "name": "SELECT id FROM customers WHERE id = ?",
+      "kind": "db",
+      "service_name": "storefront",
+      "duration_ms": 2.5,
+      "status": "ok",
+      "status_code": 0,
+      "attributes": {
+        "db.system": "postgresql",
+        "db.operation": "SELECT",
+        "db.statement": "SELECT id FROM customers WHERE id = ?",
+        "db.name": "shop"
+      },
+      "release": "v2.4.0",
+      "attribution": "request",
+      "root_method": "POST",
+      "root_path": "/orders",
+      "consumer_id": "acme",
+      "consumer_group": "gold"
+    },
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:10.009000+00:00",
+      "environment": "production",
+      "trace_id": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "span_id": "0000000000003002",
+      "parent_span_id": "0000000000003000",
+      "name": "INSERT INTO orders (reference, customer_id) VALUES (?, ?)",
+      "kind": "db",
+      "service_name": "storefront",
+      "duration_ms": 9.75,
+      "status": "error",
+      "status_code": 0,
+      "attributes": {
+        "db.system": "postgresql",
+        "db.operation": "INSERT",
+        "db.statement": "INSERT INTO orders (reference, customer_id) VALUES (?, ?)",
+        "db.name": "shop",
+        "error.type": "psycopg2.errors.UniqueViolation"
+      },
+      "release": "v2.4.0",
+      "attribution": "request",
+      "root_method": "POST",
+      "root_path": "/orders",
+      "consumer_id": "acme",
+      "consumer_group": "gold"
+    }
+  ],
+  "logs": [
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:10.021000+00:00",
+      "environment": "production",
+      "level": "ERROR",
+      "message": "UniqueViolation: duplicate key value violates unique constraint \"orders_reference_key\"",
+      "logger_name": "apilens.exception",
+      "endpoint_method": "POST",
+      "endpoint_path": "/orders",
+      "status_code": 500,
+      "consumer_id": "acme",
+      "consumer_group": "gold",
+      "trace_id": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "span_id": "0000000000003000",
+      "payload": "Traceback (most recent call last):\n  File \"/app/orders/views.py\", line 41, in create_order\n    repo.insert(order)\n  File \"/app/orders/repo.py\", line 17, in insert\n    cursor.execute(sql, params)\npsycopg2.errors.UniqueViolation: duplicate key value violates unique constraint \"orders_reference_key\"\n",
+      "attributes": {
+        "exception.type": "psycopg2.errors.UniqueViolation",
+        "exception.message": "duplicate key value violates unique constraint \"orders_reference_key\"",
+        "exception.chain_depth": "1"
+      },
+      "release": "v2.4.0"
+    }
+  ]
+}

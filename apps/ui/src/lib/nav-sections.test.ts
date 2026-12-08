@@ -5,7 +5,7 @@ import { navGroups, viewLabel, viewOffered } from "./nav-sections";
 describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
-      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Consumers", "AI"]],
+      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Traces", "Consumers", "AI"]],
       ["Catalog", ["Apps", "Deploys"]],
       ["Configure", ["Access"]],
     ]);

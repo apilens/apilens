@@ -50,6 +50,23 @@ type RequestRow struct {
 	// status and normalised message; empty for other responses.
 	Fingerprint        string
 	FingerprintVersion uint8
+	// Deps is the request's dependency summary: every database and outbound
+	// HTTP call it made, grouped by dependency (ADR 0012). It is exact for
+	// sampled-out requests too, since it rides on the request record.
+	Deps []Dependency
+}
+
+// Dependency is one group of a request's dependency summary: the calls it
+// made to one (kind, system, target, operation).
+type Dependency struct {
+	Kind      string // db, http, cache, queue or other
+	System    string // postgresql, redis, http, ...
+	Target    string // database name or remote host
+	Operation string // SELECT, GET, ...
+	Calls     uint32
+	TotalMs   float64
+	MaxMs     float64
+	Errors    uint32
 }
 
 // ValidationError is one structured field error of a rejected (422)
@@ -109,6 +126,37 @@ type SpanRow struct {
 	StatusMessage string
 	Events        []SpanEventRow
 	Links         []SpanLink
+	// The request the span ran in (ADR 0012): its endpoint and consumer, and
+	// Attribution "request", "job" or "" when not known.
+	RootMethod    string
+	RootPath      string
+	ConsumerID    string
+	ConsumerGroup string
+	Attribution   string
+	// The dependency the span calls, normalised at ingest; DepKind is ""
+	// for a span that is not a dependency call.
+	DepKind      string
+	DepSystem    string
+	DepTarget    string
+	DepOperation string
+	// SamplingWeight is how many calls the stored span stands for (ADR 0018):
+	// 1 / the probability that its request's detail was kept, from 1 to
+	// MaxSamplingWeight. Zero means not set and is stored as 1.
+	SamplingWeight float64
+}
+
+// MaxSamplingWeight caps a span's sampling weight: one stored span never
+// stands for more than this many calls, whatever rate it reports.
+const MaxSamplingWeight = 10000
+
+// StoredSamplingWeight is the weight stored for w: w from 1 to
+// MaxSamplingWeight, and 1 for anything that is not a weight (zero, below 1,
+// NaN).
+func StoredSamplingWeight(w float64) float64 {
+	if !(w >= 1) { // also NaN
+		return 1
+	}
+	return min(w, MaxSamplingWeight)
 }
 
 // SpanEventRow is one timestamped event inside a span (the Nested column

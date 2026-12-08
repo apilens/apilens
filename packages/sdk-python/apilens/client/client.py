@@ -536,6 +536,17 @@ class ApiLensConfig:
     # ``capture_llm_content`` below. Env
     # APILENS_CAPTURE_LLM_CALLS=false turns it off.
     capture_llm_calls: bool = True
+    # Dependency summary (ADR 0012): every database statement and outbound
+    # HTTP call a request makes is counted per dependency and sent on the
+    # request record, so time per dependency is exact at any sample rate.
+    # Needs ``capture_spans`` (it uses the same hooks). Env
+    # APILENS_CAPTURE_DEPENDENCIES=false turns it off.
+    capture_dependencies: bool = True
+    # A request much slower than its endpoint's recent p95 (twice it, and
+    # over 1 s) keeps its spans even when sampling dropped its detail, so
+    # every slow endpoint has example traces. Its headers and bodies stay
+    # dropped. Env APILENS_KEEP_SLOW_TRACES=false turns it off.
+    keep_slow_traces: bool = True
     # Also send each LLM call's prompt messages and reply (P8.2). Off by
     # default; follows the request's sample decision (a request sampled out
     # when it starts never builds it, even if an error keeps the request later;
@@ -1228,6 +1239,7 @@ class ApiLensClient:
         sampled: bool = True,
         attributes: dict[str, str | int | float | bool] | None = None,
         validation_errors: list[dict[str, str]] | None = None,
+        deps: list[dict[str, object]] | None = None,
     ) -> None:
         record = RequestRecord(
             timestamp=timestamp or datetime.now(tz=timezone.utc),
@@ -1256,6 +1268,7 @@ class ApiLensClient:
             sampled=sampled,
             attributes=dict(attributes) if attributes else None,
             validation_errors=list(validation_errors) if validation_errors else None,
+            deps=deps or None,
         )
         self.capture_record(record)
 

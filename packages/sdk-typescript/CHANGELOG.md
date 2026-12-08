@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- Trace-consistent sampling and span weights (ADR 0018). The sampling
+  decision is now a function of the trace id instead of a random draw: the
+  last 13 hex digits of the trace id, as a number, are compared with
+  `rate * 2^52`. Every SDK uses the same rule, so services at the same rate
+  keep the same traces and a lower rate keeps a subset. The remote policy's
+  `sample_rate` is part of that one decision, made when the request arrives
+  (`min(rate, remote sample_rate)`), not a second draw when the record is
+  captured.
+  - Outbound calls that carry `traceparent` now also carry
+    `tracestate: apilens=r:<rate>`, the trace's rate, in front of any members
+    already set. A service that receives it decides with that rate in place
+    of its `sampleRate` and passes it on. New option `continueTraceSampling`
+    (`APILENS_CONTINUE_TRACE_SAMPLING`, default on) turns that off.
+  - The outgoing `traceparent` flag is truthful: `-01` when the request's
+    detail was kept when it arrived, `-00` when it was dropped. It was always
+    `-01` before.
+  - Spans carry `sample_rate`, the probability the request's detail was
+    stored, left out when it is 1 (no sampling, a failed request, a slow
+    request kept as a slow trace, a `sampleOnRequest` that returned `true`).
+  - Fixed: a slow request that only the remote policy's `sample_rate` dropped
+    lost its spans. It now keeps them like any other slow request.
+  - The remote policy can turn slow traces off (`keep_slow_traces: false`)
+    and raise the slow floor (`slow_trace_ms`, 1000 to 600000). It only
+    narrows: it cannot turn slow traces on or lower the 1 s floor.
+  - New exports `traceSampled`, `parseTracestateRate`, `buildTracestate`,
+    `formatSampleRate` and `currentTracestate`; `formatTraceparent` takes an
+    optional third argument `sampled`.
+- Dependency summary and slow traces (ADR 0012): every request record carries
+  `deps`, the database statements and outbound HTTP calls the request made,
+  counted per dependency (kind, system, database or host, operation) with
+  calls, total and slowest time, and errors. It is never sampled, so time per
+  dependency is exact at any `sampleRate`; at most 50 groups per request, the
+  rest folded into one `other` group per kind. Statement text, URLs and
+  parameters are not part of it. Spans now carry the request they ran in
+  (`attribution: "request"`, `root_method`, `root_path`, `consumer_id`,
+  `consumer_group`). A request slower than twice its endpoint's recent p95,
+  and slower than 1 s, keeps its spans even when sampling dropped its detail
+  (its headers and bodies stay dropped). New options `captureDependencies`
+  (`APILENS_CAPTURE_DEPENDENCIES`, default on) and `keepSlowTraces`
+  (`APILENS_KEEP_SLOW_TRACES`, default on).
 - LLM content capture (P8.2), opt-in: `captureLlmContent`
   (`APILENS_CAPTURE_LLM_CONTENT`, default off) adds `content` (the prompt
   messages and the reply, normalised across OpenAI chat / Responses,

@@ -65,7 +65,13 @@ export const DEFAULT_POLICY: PutCapturePolicyRequest = {
   capture_request_body: true,
   capture_response_body: true,
   max_payload_bytes: null,
+  keep_slow_traces: true,
+  slow_trace_ms: null,
 };
+
+/** The smallest and largest `slow_trace_ms` a policy may set: the SDKs' 1 s floor to 10 minutes. */
+export const SLOW_TRACE_MIN_MS = 1000;
+export const SLOW_TRACE_MAX_MS = 600_000;
 
 /** Runtime resources of a never-saved policy: sampled every 15 s, nothing switched off. */
 export const DEFAULT_RESOURCES: CaptureResourcesPolicy = { enabled: true, min_interval_s: 15, disabled_collectors: [] };
@@ -80,6 +86,9 @@ export interface PolicyDraft {
   capture_response_body: boolean;
   /** Bytes; empty for no cap. */
   cap: string;
+  keep_slow_traces: boolean;
+  /** Milliseconds; empty for the SDK's own threshold (1 s by default). */
+  slowMs: string;
 }
 
 /** The draft a saved policy starts the form from. */
@@ -91,6 +100,8 @@ export function draftOf(p: PutCapturePolicyRequest): PolicyDraft {
     capture_request_body: p.capture_request_body,
     capture_response_body: p.capture_response_body,
     cap: p.max_payload_bytes === null ? "" : String(p.max_payload_bytes),
+    keep_slow_traces: p.keep_slow_traces ?? true,
+    slowMs: p.slow_trace_ms == null ? "" : String(p.slow_trace_ms),
   };
 }
 
@@ -105,7 +116,11 @@ const BYTES = /^\d{1,10}$/;
 /** Largest value the column holds (Postgres integer). */
 const INT32_MAX = 2_147_483_647;
 
-export type FieldErrors = Partial<Record<"percent" | "cap", string>>;
+export type FieldErrors = Partial<Record<"percent" | "cap" | "slowMs", string>>;
+
+function slowTraceMsOk(ms: unknown): ms is number {
+  return typeof ms === "number" && Number.isInteger(ms) && ms >= SLOW_TRACE_MIN_MS && ms <= SLOW_TRACE_MAX_MS;
+}
 
 /** The policy as the API wants it, or why each field cannot be saved. `limit` is the largest cap the server accepts. */
 export function checkDraft(d: PolicyDraft, limit: number = FALLBACK_PAYLOAD_LIMIT): { ok: true; policy: PutCapturePolicyRequest } | { ok: false; errors: FieldErrors } {
@@ -120,7 +135,14 @@ export function checkDraft(d: PolicyDraft, limit: number = FALLBACK_PAYLOAD_LIMI
     cap = BYTES.test(capText) ? Number(capText) : Number.NaN;
     if (!Number.isInteger(cap) || cap < 1 || cap > limit) errors.cap = `Enter a size from 1 to ${limit.toLocaleString("en-US")} bytes (${formatSize(limit)}), or leave it empty for the default.`;
   }
-  if (errors.percent || errors.cap) return { ok: false, errors };
+  // The threshold is saved with the switch off too, so it is checked either way.
+  const slowText = d.slowMs.trim();
+  let slowMs: number | null = null;
+  if (slowText) {
+    slowMs = BYTES.test(slowText) ? Number(slowText) : Number.NaN;
+    if (!slowTraceMsOk(slowMs)) errors.slowMs = `Enter a duration from ${SLOW_TRACE_MIN_MS} to ${SLOW_TRACE_MAX_MS} ms, or leave it empty for the SDK default of 1 s.`;
+  }
+  if (errors.percent || errors.cap || errors.slowMs) return { ok: false, errors };
   return {
     ok: true,
     policy: {
@@ -130,6 +152,8 @@ export function checkDraft(d: PolicyDraft, limit: number = FALLBACK_PAYLOAD_LIMI
       capture_request_body: d.capture_request_body,
       capture_response_body: d.capture_response_body,
       max_payload_bytes: cap,
+      keep_slow_traces: d.keep_slow_traces,
+      slow_trace_ms: slowMs,
     },
   };
 }
@@ -144,6 +168,11 @@ export function checkPolicy(value: unknown): { ok: true; policy: PutCapturePolic
   // The upper bound is the operator's (ingest.max_payload_bytes_limit): the API checks it.
   const cap = v.max_payload_bytes ?? null;
   if (cap !== null && (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > INT32_MAX)) return { ok: false, error: captureError("invalid_request") };
+  // Slow traces: a caller that names neither field sends neither, and the API keeps what is stored.
+  const keep = v.keep_slow_traces;
+  const slowMs = v.slow_trace_ms ?? null;
+  if ((keep !== undefined && typeof keep !== "boolean") || (slowMs !== null && !slowTraceMsOk(slowMs))) return { ok: false, error: captureError("invalid_request") };
+  const slow = keep === undefined && slowMs === null ? {} : { ...(keep === undefined ? {} : { keep_slow_traces: keep }), slow_trace_ms: slowMs };
   return {
     ok: true,
     policy: {
@@ -153,6 +182,7 @@ export function checkPolicy(value: unknown): { ok: true; policy: PutCapturePolic
       capture_request_body: v.capture_request_body as boolean,
       capture_response_body: v.capture_response_body as boolean,
       max_payload_bytes: cap as number | null,
+      ...slow,
     },
   };
 }
@@ -166,6 +196,9 @@ export function policyValues(p: CapturePolicy): PutCapturePolicyRequest {
     capture_request_body: p.capture_request_body,
     capture_response_body: p.capture_response_body,
     max_payload_bytes: p.max_payload_bytes,
+    // An older server does not send these: it keeps slow traces at the SDK's own threshold.
+    keep_slow_traces: p.keep_slow_traces ?? true,
+    slow_trace_ms: p.slow_trace_ms ?? null,
   };
 }
 
@@ -177,7 +210,9 @@ export function samePolicy(a: PutCapturePolicyRequest, b: PutCapturePolicyReques
     a.capture_headers === b.capture_headers &&
     a.capture_request_body === b.capture_request_body &&
     a.capture_response_body === b.capture_response_body &&
-    a.max_payload_bytes === b.max_payload_bytes
+    a.max_payload_bytes === b.max_payload_bytes &&
+    (a.keep_slow_traces ?? true) === (b.keep_slow_traces ?? true) &&
+    (a.slow_trace_ms ?? null) === (b.slow_trace_ms ?? null)
   );
 }
 
@@ -263,7 +298,7 @@ export function captureError(code: string): string {
     case "invalid_request":
     case "validation_failed":
     case "bad_request":
-      return "Some values weren’t accepted. Check the sample rate and the body size cap, and try again.";
+      return "Some values weren’t accepted. Check the sample rate, the body size cap and the slow threshold, and try again.";
     case "forbidden":
       return "Only project admins can change the capture policy.";
     case "not_found":

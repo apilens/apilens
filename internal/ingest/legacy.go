@@ -45,6 +45,9 @@ type requestRecord struct {
 	ValidationErrors json.RawMessage            `json:"validation_errors"`
 	// M7: the SDK process that served the request (its heartbeat instance_id).
 	InstanceID string `json:"instance_id"`
+	// The request's dependency summary (ADR 0012): the database and outbound
+	// HTTP calls it made, grouped by dependency. Older SDKs omit it.
+	Deps []depRecord `json:"deps"`
 }
 
 type logRecord struct {
@@ -90,6 +93,15 @@ type spanRecord struct {
 	StatusMessage string            `json:"status_message"`
 	Events        []spanEventRecord `json:"events"`
 	Links         []spanLinkRecord  `json:"links"`
+	// The request the span ran in (ADR 0012); older SDKs omit them.
+	RootMethod    string `json:"root_method"`
+	RootPath      string `json:"root_path"`
+	ConsumerID    string `json:"consumer_id"`
+	ConsumerGroup string `json:"consumer_group"`
+	Attribution   string `json:"attribution"`
+	// The probability that the request's detail was stored (ADR 0018), in
+	// (0, 1]; older SDKs omit it, which means 1.
+	SampleRate *float64 `json:"sample_rate"`
 }
 
 type deployRecord struct {
@@ -185,9 +197,15 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	for _, rec := range recs {
 		method := strings.ToUpper(strings.TrimSpace(rec.Method))
 		path := short(canonicalRoute(rec.Path))
+		appID := apps[strings.TrimSpace(rec.AppID)]
+		deps, folded := normalizeDeps(rec.Deps)
+		if folded {
+			e.truncated.WithLabelValues(FieldDeps).Inc()
+			t.app(appID).Truncated++
+		}
 		rows = append(rows, pipeline.RequestRow{
 			ProjectID:        p.ProjectID,
-			AppID:            apps[strings.TrimSpace(rec.AppID)],
+			AppID:            appID,
 			Environment:      environment(rec.Environment),
 			Timestamp:        rec.Timestamp.Time,
 			Method:           truncate(method, 16),
@@ -215,6 +233,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 			Attributes:       attributesN(rec.Attributes, maxRequestAttributes),
 			ValidationErrors: requestValidationErrors(rec.StatusCode, rec.ValidationErrors, rec.ResponsePayload),
 			InstanceID:       truncate(strings.TrimSpace(rec.InstanceID), maxInstanceIDChars),
+			Deps:             deps,
 		})
 	}
 	stampResponseFingerprints(rows)
@@ -420,6 +439,8 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			e.truncated.WithLabelValues(FieldSpanEvents).Inc()
 			t.app(appID).Truncated++
 		}
+		attrs := attributes(withoutLlmContent(rec.Attributes)) // prompts only through the content channel
+		dk, ds, dt, dop := spanDependency(kind, attrs, rec.Name)
 		rows = append(rows, pipeline.SpanRow{
 			ProjectID:     p.ProjectID,
 			AppID:         appID,
@@ -434,12 +455,23 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			DurationMs:    nonNegative(rec.DurationMs),
 			Status:        status,
 			StatusCode:    clampStatus(rec.StatusCode),
-			Attributes:    attributes(withoutLlmContent(rec.Attributes)), // prompts only through the content channel
+			Attributes:    attrs,
 			Release:       release(rec.Release),
 			Commit:        commit(rec.Commit),
 			StatusMessage: truncate(strings.TrimSpace(rec.StatusMessage), maxSpanStatusMessageChars),
 			Events:        events,
 			Links:         links,
+			RootMethod:    truncate(strings.ToUpper(strings.TrimSpace(rec.RootMethod)), 16),
+			RootPath:      short(canonicalRoute(rec.RootPath)),
+			ConsumerID:    truncate(strings.TrimSpace(rec.ConsumerID), 256),
+			ConsumerGroup: truncate(strings.TrimSpace(rec.ConsumerGroup), 256),
+			Attribution:   spanAttribution(rec.Attribution),
+			DepKind:       dk,
+			DepSystem:     ds,
+			DepTarget:     dt,
+			DepOperation:  dop,
+
+			SamplingWeight: sampleRateWeight(rec.SampleRate),
 		})
 		last := rows[len(rows)-1]
 		gspans = append(gspans, genaiSpan{traceID: traceID, spanID: spanID, parentID: last.ParentSpanID, name: rec.Name,

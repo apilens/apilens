@@ -4,6 +4,7 @@ import ai.apilens.ApiLensClient;
 import ai.apilens.SpanRecord;
 import ai.apilens.TraceContext;
 import ai.apilens.internal.Strings;
+import ai.apilens.llm.LlmHttp;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Locale;
@@ -18,6 +19,10 @@ import java.util.Locale;
  * so are the SDK's own uploads to the API Lens base URL. Spans carry the same attributes and caps
  * as the Python SDK: {@code http.method} and {@code http.url} (query string and userinfo
  * stripped), the response status, and status {@code error} when the call threw or answered 5xx.
+ *
+ * <p>Every traced call is also counted in the request's dependency summary ({@code
+ * captureDependencies}), whatever the sampling verdict. A call to an LLM provider is not: it has
+ * its own record.
  */
 public final class ApiLensHttpTracing {
   static final int MAX_NAME_CHARS = 256;
@@ -53,7 +58,9 @@ public final class ApiLensHttpTracing {
     if (isOwnIngest(url)) {
       return null;
     }
-    return new OutboundSpan(trace, Strings.firstNonBlank(method, "GET").toUpperCase(Locale.ROOT), url);
+    boolean dependency = client.config().captureDependencies() && !LlmHttp.isLlmCall(uri);
+    return new OutboundSpan(
+        trace, Strings.firstNonBlank(method, "GET").toUpperCase(Locale.ROOT), url, dependency);
   }
 
   /** Same as {@link #start(TraceContext, String, URI)} under the current thread's trace. */
@@ -90,15 +97,17 @@ public final class ApiLensHttpTracing {
     private final TraceContext trace;
     private final String method;
     private final String url;
+    private final boolean dependency;
     private final String spanId = TraceContext.newSpanId();
     private final Instant startedAt = Instant.now();
     private final long startedNanos = System.nanoTime();
     private boolean ended;
 
-    private OutboundSpan(TraceContext trace, String method, String url) {
+    private OutboundSpan(TraceContext trace, String method, String url, boolean dependency) {
       this.trace = trace;
       this.method = method;
       this.url = url;
+      this.dependency = dependency;
     }
 
     public String spanId() {
@@ -109,9 +118,22 @@ public final class ApiLensHttpTracing {
       return trace.traceId();
     }
 
-    /** The W3C header that makes the downstream service's span a child of this one. */
+    /**
+     * The W3C header that makes the downstream service's span a child of this one. Its flag is
+     * {@code 01} when the request's detail was kept at request start, {@code 00} otherwise.
+     */
     public String traceparent() {
-      return "00-" + trace.traceId() + "-" + spanId + "-01";
+      return "00-" + trace.traceId() + "-" + spanId + (trace.sampled() ? "-01" : "-00");
+    }
+
+    /**
+     * The {@code tracestate} header to send with {@link #traceparent()}: {@code apilens=r:<rate>}
+     * first, carrying the rate this trace is sampled at so the downstream service reaches the
+     * same decision, then the other members of {@code existing} (the request's own {@code
+     * tracestate}, may be null) in their order.
+     */
+    public String tracestate(String existing) {
+      return trace.tracestate(existing);
     }
 
     /** Records the span: {@code statusCode} 0 when no response arrived, {@code error} when it threw. */
@@ -126,6 +148,9 @@ public final class ApiLensHttpTracing {
       String name = method + " " + url;
       if (name.length() > MAX_NAME_CHARS) {
         name = name.substring(0, MAX_NAME_CHARS);
+      }
+      if (dependency) {
+        trace.recordDependency("http", "http", url, method, elapsedMs, error != null || statusCode >= 500);
       }
       trace.recordChildSpan(SpanRecord.builder()
           .timestamp(startedAt)

@@ -146,4 +146,22 @@ func TestAIToolsAgents(t *testing.T) {
 		len(theirsOut.Tools) != 1 || theirsOut.Tools[0].Calls != 1 || len(theirsOut.Agents) != 1 || theirsOut.Agents[0].ToolCalls != 1 {
 		t.Fatalf("theirs = %d %+v", code, theirsOut)
 	}
+
+	// Tool spans stored at a sampling weight stand for that many runs
+	// (ADR 0018): one kept at a rate of 0.25 and one failed run, always kept.
+	fetch := func(ms float64, failed bool, weight float64) pipeline.SpanRow {
+		s := span("ty", "tool", "", "fetch", ms, failed)
+		s.ProjectID, s.AppID, s.SamplingWeight = theirs.ProjectID, theirs.AppID, weight
+		return s
+	}
+	if err := ins.Spans(ctx, []pipeline.SpanRow{fetch(50, false, 4), fetch(900, true, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	if code := get(theirs.ReadKey, "/api/v1/ai/tools-agents?range=1h", &theirsOut); code != http.StatusOK || len(theirsOut.Tools) != 2 {
+		t.Fatalf("theirs with weighted spans = %d %+v", code, theirsOut)
+	}
+	// 5 runs, 1 failure; four of the five took 50 ms, so that is the median.
+	if f := theirsOut.Tools[0]; f.Name != "fetch" || f.Calls != 5 || f.Failures != 1 || f.P50Ms == nil || *f.P50Ms != 50 {
+		t.Errorf("fetch = %+v", f)
+	}
 }

@@ -26,13 +26,17 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 from ._exception import MAX_EXCEPTION_MESSAGE, MAX_EXCEPTION_PAYLOAD, truncate_head_tail
+from .deps import record_dependency, request_dependencies, set_dependencies_enabled, slow_tracker
 from .models import LogRecord, SpanRecord
+from ._policy import Policy
 from .trace import (
     current_span_budget,
     current_span_id,
     current_trace_id,
+    current_tracestate,
     detail_sampled,
     generate_span_id,
+    traceparent_for,
 )
 
 if TYPE_CHECKING:
@@ -64,11 +68,22 @@ def env_spans_enabled() -> bool:
 class _SpanRecorder:
     """Where captured spans and error logs are sent; set by the middleware."""
 
-    def __init__(self, client: "ApiLensClient", *, app_id: str, environment: str, service_name: str) -> None:
+    def __init__(
+        self,
+        client: "ApiLensClient",
+        *,
+        app_id: str,
+        environment: str,
+        service_name: str,
+        sample_rate: float = 1.0,
+    ) -> None:
         self.client = client
         self.app_id = app_id
         self.environment = environment
         self.service_name = service_name
+        # The service's local ``sample_rate``: the rate of the traces it
+        # starts outside a request (jobs), sent downstream in ``tracestate``.
+        self.sample_rate = sample_rate
 
 
 _recorder: _SpanRecorder | None = None
@@ -83,11 +98,13 @@ def configure_spans(
     service_name: str = "",
     instrument_http: bool = True,
     instrument_db: bool = True,
+    sample_rate: float = 1.0,
 ) -> None:
     """Register the destination for spans (called by the middlewares).
 
     ``instrument_db`` (the ``capture_db_spans`` option) turns database spans
-    on or off process-wide (see :mod:`.db_spans`)."""
+    on or off process-wide (see :mod:`.db_spans`). ``sample_rate`` is the
+    middleware's, the rate of the traces this service starts in a job."""
     global _recorder
     with _recorder_lock:
         _recorder = _SpanRecorder(
@@ -95,7 +112,9 @@ def configure_spans(
             app_id=app_id,
             environment=environment or client.config.environment,
             service_name=service_name,
+            sample_rate=sample_rate,
         )
+    set_dependencies_enabled(getattr(client.config, "capture_dependencies", True))
     if instrument_http:
         instrument_outbound_http()
     from .db_spans import set_db_spans_enabled
@@ -119,21 +138,43 @@ def _clean_attributes(attributes: dict[str, Any] | None) -> dict[str, str]:
 
 
 class _HeldSpans:
-    """Child spans recorded while a request awaits ``sample_on_response``.
+    """Child spans recorded while a request runs, held until it ends.
 
-    ``keep`` is None while the decision is pending; a span finishing later (a
-    background thread outliving the request) follows the decision. ``capped``
-    counts the spans over the per-request cap: reported as ``span_cap`` drops
-    only if the request is kept (a sampled-out request's spans were never due).
+    Only then is it known whether the request's detail is kept (sampling, an
+    error, a slow response) and which endpoint and consumer its spans belong
+    to (``stamp``). ``keep`` is None while the decision is pending; a span
+    finishing later (a background thread outliving the request) follows the
+    decision and takes the same stamp. ``capped`` counts the spans over the
+    per-request cap: reported as ``span_cap`` drops only if the request is
+    kept (a sampled-out request's spans were never due).
     """
 
-    __slots__ = ("spans", "capped", "keep", "lock")
+    __slots__ = ("spans", "capped", "keep", "stamp", "lock")
 
     def __init__(self) -> None:
         self.spans: list[SpanRecord] = []
         self.capped = 0
         self.keep: bool | None = None
+        self.stamp: dict[str, Any] | None = None
         self.lock = threading.Lock()
+
+
+# Stamp key of the request's sampling weight (``SpanRecord.sample_rate``);
+# present only when it is below 1.
+_SAMPLE_RATE = "sample_rate"
+
+
+def _stamp_span(span: SpanRecord, stamp: dict[str, Any] | None) -> None:
+    if stamp:
+        rate = stamp.get(_SAMPLE_RATE)
+        if rate is not None and 0.0 < rate < 1.0:
+            span.sample_rate = rate
+        # A job's stamp says so (``jobs.job_stamp``); a request's is the default.
+        span.attribution = stamp.get("attribution") or "request"
+        span.root_method = stamp.get("root_method", "")
+        span.root_path = stamp.get("root_path", "")
+        span.consumer_id = stamp.get("consumer_id", "")
+        span.consumer_group = stamp.get("consumer_group", "")
 
 
 _held_spans_ctx: contextvars.ContextVar[_HeldSpans | None] = contextvars.ContextVar(
@@ -143,13 +184,31 @@ _held_spans_ctx: contextvars.ContextVar[_HeldSpans | None] = contextvars.Context
 
 def hold_child_spans() -> contextvars.Token:
     """Hold the current request's child spans until :func:`release_child_spans`
-    (used while the request's detail may still be kept or dropped: a pending
-    ``sample_on_response``, or a sampled-out request that may yet fail)."""
+    (every request: whether its detail is kept, and the endpoint and consumer
+    its spans are stamped with, are only known when it ends)."""
     return _held_spans_ctx.set(_HeldSpans())
 
 
-def release_child_spans(token: contextvars.Token | None, keep: bool) -> None:
-    """Send (``keep``) or discard the spans held since :func:`hold_child_spans`."""
+def stamp_child_spans(stamp: dict[str, str]) -> contextvars.Token:
+    """Send the child spans recorded from here on as they finish, each with
+    ``stamp`` (a background job: its name is known from the start and nothing
+    decides later whether its spans are kept). Undo with
+    :func:`unstamp_child_spans`."""
+    held = _HeldSpans()
+    held.keep = True
+    held.stamp = stamp
+    return _held_spans_ctx.set(held)
+
+
+def unstamp_child_spans(token: contextvars.Token) -> None:
+    _held_spans_ctx.reset(token)
+
+
+def release_child_spans(
+    token: contextvars.Token | None, keep: bool, stamp: dict[str, str] | None = None
+) -> None:
+    """Send (``keep``) or discard the spans held since :func:`hold_child_spans`,
+    each stamped with the request's endpoint and consumer (``stamp``)."""
     if token is None:
         return
     held = _held_spans_ctx.get()
@@ -158,14 +217,70 @@ def release_child_spans(token: contextvars.Token | None, keep: bool) -> None:
         return
     with held.lock:
         held.keep = bool(keep)
+        held.stamp = stamp
         spans, held.spans = held.spans, []
         capped, held.capped = held.capped, 0
     recorder = _recorder
     if keep and recorder is not None:
         for span in spans:
+            _stamp_span(span, stamp)
             recorder.client.capture_span(span)
         if capped:
             recorder.client.count_span_cap_drops(recorder.app_id, capped)
+
+
+def finish_request_detail(
+    token: contextvars.Token | None,
+    ctx: Any,
+    *,
+    kept: bool,
+    sampled: bool,
+    response_time_ms: float,
+    failed: bool = False,
+    rate: float = 1.0,
+    policy: Policy | None = None,
+) -> tuple[bool, dict[str, Any]]:
+    """Settle a finished request's dependency summary and child spans.
+
+    Called by the middlewares once the route template, consumer and sample
+    decision are final, while the request's trace is still open. Puts the
+    dependency summary on ``ctx`` (it goes out on the request record, kept
+    or not) and releases the held child spans. Returns ``(keep_spans,
+    stamp)``: whether the request's spans are sent, and the endpoint and
+    consumer to pass to :func:`record_span` for its server span.
+
+    Spans are kept when the request is (``kept``), and also when sampling
+    dropped it at the start (``sampled`` False) but it turned out slow: see
+    ``keep_slow_traces``. A request ``sample_on_response`` dropped stays
+    dropped. The remote ``policy`` only narrows that: it can turn slow
+    keeping off and raise the 1 s floor (``slow_trace_ms``).
+
+    Every span of the request, its server span included, carries the
+    ``sample_rate`` its detail had of being stored (ADR 0018): 1 for a
+    request that failed (``failed``: it raised or answered 5xx) and for a
+    slow one while slow traces are kept, because those are kept whatever the
+    draw; ``rate`` otherwise, the rate the sampling decision was made at.
+    """
+    ctx.deps = request_dependencies()
+    stamp = {
+        "root_method": (ctx.method or "").upper(),
+        "root_path": ctx.path or "",
+        "consumer_id": ctx.consumer_id or "",
+        "consumer_group": ctx.consumer_group or "",
+    }
+    floor_ms = policy.slow_trace_ms if policy is not None else None
+    slow = slow_tracker.observe(stamp["root_method"], stamp["root_path"], response_time_ms, floor_ms)
+    recorder = _recorder
+    keep_slow = (
+        recorder is not None
+        and getattr(recorder.client.config, "keep_slow_traces", True)
+        and (policy is None or policy.keep_slow_traces)
+    )
+    keep_spans = kept or (slow and keep_slow and not sampled)
+    if not (failed or (slow and keep_slow)) and 0.0 < rate < 1.0:
+        stamp[_SAMPLE_RATE] = rate
+    release_child_spans(token, keep_spans, stamp)
+    return keep_spans, stamp
 
 
 def record_span(
@@ -180,8 +295,12 @@ def record_span(
     status_code: int = 0,
     attributes: dict[str, Any] | None = None,
     end_time: datetime | None = None,
+    stamp: dict[str, Any] | None = None,
 ) -> None:
-    """Queue one finished span (no-op when spans are not configured)."""
+    """Queue one finished span (no-op when spans are not configured).
+
+    ``stamp`` is the request's endpoint and consumer for its server span
+    (:func:`finish_request_detail`); child spans get theirs on release."""
     recorder = _recorder
     if recorder is None or not trace_id or not span_id:
         return
@@ -228,6 +347,8 @@ def record_span(
                 return
             if not held.keep:
                 return
+            stamp = stamp or held.stamp
+    _stamp_span(record, stamp)
     recorder.client.capture_span(record)
 
 
@@ -322,15 +443,22 @@ def _finish_http_span(
     started: float,
     status_code: int,
     error: bool,
+    dependency: bool = True,
 ) -> None:
+    duration_ms = (time.perf_counter() - started) * 1000.0
+    failed = error or status_code >= 500
+    # Counted before sampling decides whether the span below is kept. An LLM
+    # call is not a dependency: it has its own record.
+    if dependency:
+        record_dependency("http", target=url, operation=method, duration_ms=duration_ms, error=failed)
     record_span(
         name=f"{method.upper()} {url}",
         kind="http",
         trace_id=trace_id,
         span_id=span_id,
         parent_span_id=parent,
-        duration_ms=(time.perf_counter() - started) * 1000.0,
-        status="error" if error or status_code >= 500 else "ok",
+        duration_ms=duration_ms,
+        status="error" if failed else "ok",
         status_code=status_code,
         attributes={"http.url": url, "http.method": method.upper()},
     )
@@ -381,6 +509,22 @@ def _outbound_ids(url: str) -> tuple[str, str, str, bool]:
     return trace_id, current_span_id(), generate_span_id(), traced
 
 
+def _propagate(headers: Any, span_id: str) -> None:
+    """Add the trace context to an outbound call's headers, unless the caller
+    set its own ``traceparent``: a ``traceparent`` whose flag says whether
+    this request's detail was kept, and the trace's sample rate as the first
+    ``tracestate`` member (the caller's other members are kept)."""
+    if "traceparent" in headers:
+        return
+    traceparent = traceparent_for(span_id)
+    if not traceparent:
+        return
+    headers["traceparent"] = traceparent
+    tracestate = current_tracestate(headers.get("tracestate") or "")
+    if tracestate:
+        headers["tracestate"] = tracestate
+
+
 # Set while an outer requests send that is an LLM call runs, so its redirect
 # hops (which re-enter Session.send) are not counted as more calls.
 _in_requests_send: contextvars.ContextVar[bool] = contextvars.ContextVar("apilens_in_requests_send", default=False)
@@ -406,8 +550,10 @@ def _patch_requests() -> None:
             call = llm_http.requests_begin(request, trace_id, span_id if traced else "")
         if not traced and call is None:
             return original(self, request, **kwargs)
+        # An LLM call, or a redirect hop of one.
+        llm = call is not None or not outer
         if traced:
-            request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
+            _propagate(request.headers, span_id)
         method = request.method or "GET"
         started = time.perf_counter()
         guard = _in_requests_send.set(True) if call is not None else None
@@ -417,7 +563,7 @@ def _patch_requests() -> None:
             if traced:
                 _finish_http_span(
                     method=method, url=url, trace_id=trace_id, span_id=span_id,
-                    parent=parent, started=started, status_code=0, error=True,
+                    parent=parent, started=started, status_code=0, error=True, dependency=not llm,
                 )
             if call is not None:
                 call.finish(error=exc)
@@ -428,7 +574,7 @@ def _patch_requests() -> None:
         if traced:
             _finish_http_span(
                 method=method, url=url, trace_id=trace_id, span_id=span_id,
-                parent=parent, started=started, status_code=int(response.status_code or 0), error=False,
+                parent=parent, started=started, status_code=int(response.status_code or 0), error=False, dependency=not llm,
             )
         if call is not None:
             llm_http.requests_after(call, response, stream=bool(kwargs.get("stream", getattr(self, "stream", False))))
@@ -465,8 +611,9 @@ def _patch_httpx_module(httpx) -> None:
             call, request = llm_http.httpx_begin(request, trace_id, span_id if traced else "")
         if not traced and call is None:
             return original_sync(self, request, **kwargs)
+        llm = call is not None
         if traced:
-            request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
+            _propagate(request.headers, span_id)
         method = request.method or "GET"
         started = time.perf_counter()
         try:
@@ -475,7 +622,7 @@ def _patch_httpx_module(httpx) -> None:
             if traced:
                 _finish_http_span(
                     method=method, url=url, trace_id=trace_id, span_id=span_id,
-                    parent=parent, started=started, status_code=0, error=True,
+                    parent=parent, started=started, status_code=0, error=True, dependency=not llm,
                 )
             if call is not None:
                 call.finish(error=exc)
@@ -483,7 +630,7 @@ def _patch_httpx_module(httpx) -> None:
         if traced:
             _finish_http_span(
                 method=method, url=url, trace_id=trace_id, span_id=span_id,
-                parent=parent, started=started, status_code=int(response.status_code or 0), error=False,
+                parent=parent, started=started, status_code=int(response.status_code or 0), error=False, dependency=not llm,
             )
         if call is not None:
             llm_http.httpx_after(call, response, stream=bool(kwargs.get("stream")), module=httpx.__name__)
@@ -501,8 +648,9 @@ def _patch_httpx_module(httpx) -> None:
             call, request = llm_http.httpx_begin(request, trace_id, span_id if traced else "")
         if not traced and call is None:
             return await original_async(self, request, **kwargs)
+        llm = call is not None
         if traced:
-            request.headers.setdefault("traceparent", f"00-{trace_id}-{span_id}-01")
+            _propagate(request.headers, span_id)
         method = request.method or "GET"
         started = time.perf_counter()
         try:
@@ -511,7 +659,7 @@ def _patch_httpx_module(httpx) -> None:
             if traced:
                 _finish_http_span(
                     method=method, url=url, trace_id=trace_id, span_id=span_id,
-                    parent=parent, started=started, status_code=0, error=True,
+                    parent=parent, started=started, status_code=0, error=True, dependency=not llm,
                 )
             if call is not None:
                 call.finish(error=exc)
@@ -519,7 +667,7 @@ def _patch_httpx_module(httpx) -> None:
         if traced:
             _finish_http_span(
                 method=method, url=url, trace_id=trace_id, span_id=span_id,
-                parent=parent, started=started, status_code=int(response.status_code or 0), error=False,
+                parent=parent, started=started, status_code=int(response.status_code or 0), error=False, dependency=not llm,
             )
         if call is not None:
             llm_http.httpx_after(call, response, stream=bool(kwargs.get("stream")), is_async=True,

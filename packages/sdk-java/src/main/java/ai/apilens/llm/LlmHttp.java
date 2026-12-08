@@ -54,6 +54,15 @@ public final class LlmHttp {
     }
   }
 
+  /**
+   * Whether a call to {@code uri} is (part of) a captured LLM call: its host is an LLM provider,
+   * or an outer client is capturing one on this thread. Such a call has its own record and is not
+   * counted as a dependency.
+   */
+  public static boolean isLlmCall(URI uri) {
+    return Boolean.TRUE.equals(CAPTURING.get()) || target(uri) != null;
+  }
+
   /** {@code host} or {@code host:port} when the port is not the scheme's default. */
   static String hostKey(URI uri) {
     String host = uri.getHost().toLowerCase(Locale.ROOT);

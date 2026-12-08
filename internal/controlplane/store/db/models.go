@@ -255,6 +255,8 @@ type CapturePolicy struct {
 	ResourcesEnabled      bool
 	ResourcesMinIntervalS int32
 	ResourcesDisabled     []string
+	KeepSlowTraces        bool
+	SlowTraceMs           *int32
 }
 
 type DetectorAppSetting struct {
@@ -473,6 +475,7 @@ type Issue struct {
 	IgnoredBy          *uuid.UUID
 	ServerCaused       *string
 	Example            string
+	Detector           string
 }
 
 type IssueEnvironmentCount struct {
@@ -641,6 +644,12 @@ type PasskeyCredential struct {
 	Name            string
 	CreatedAt       time.Time
 	LastUsedAt      *time.Time
+}
+
+type PerfIssueState struct {
+	ProjectID      uuid.UUID
+	ScannedThrough time.Time
+	ScannedTraceID string
 }
 
 type PrivacyPolicy struct {

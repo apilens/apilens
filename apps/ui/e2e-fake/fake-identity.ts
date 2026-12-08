@@ -1660,6 +1660,8 @@ function capturePolicyOf(app: { id: string; slug: string }): Record<string, unkn
     capture_response_body: true,
     max_payload_bytes: null,
     resources: { enabled: true, min_interval_s: 15, disabled_collectors: [] },
+    keep_slow_traces: true,
+    slow_trace_ms: null,
     updated_at: null,
     updated_by: null,
     ...capturePolicies.get(app.id),
@@ -2965,7 +2967,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const flags = ["enabled", "capture_headers", "capture_request_body", "capture_response_body"];
       const rate = body.sample_rate;
       const cap = body.max_payload_bytes ?? null;
+      const slowMs = body.slow_trace_ms ?? null;
       const valid =
+        (body.keep_slow_traces === undefined || typeof body.keep_slow_traces === "boolean") &&
+        (slowMs === null || (typeof slowMs === "number" && Number.isInteger(slowMs) && slowMs >= 1000 && slowMs <= 600_000)) &&
         flags.every((f) => typeof body[f] === "boolean") &&
         typeof rate === "number" &&
         rate >= 0 &&
@@ -2979,6 +2984,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         max_payload_bytes: cap,
         // Omitted keeps the stored resources, like the server.
         ...(body.resources ? { resources: body.resources } : {}),
+        // With neither slow-trace field the stored pair is kept; with either, a missing threshold clears it.
+        ...(body.keep_slow_traces === undefined && slowMs === null
+          ? { keep_slow_traces: capturePolicyOf(app).keep_slow_traces, slow_trace_ms: capturePolicyOf(app).slow_trace_ms }
+          : { keep_slow_traces: body.keep_slow_traces ?? capturePolicyOf(app).keep_slow_traces, slow_trace_ms: slowMs }),
         updated_at: new Date().toISOString(),
         updated_by: user,
       });
@@ -4743,7 +4752,7 @@ let alertEvents: FakeEvent[] = [];
 /** The last Incident number handed out: every alert opens its own Incident (INC-1, INC-2, ...). */
 let incidentRef = 0;
 
-const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate", "cpu_throttled_ratio", "ai_error_rate"]);
+const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate", "cpu_throttled_ratio", "ai_error_rate", "dependency_error_rate"]);
 const ALERT_METRICS = new Set([
   "traffic",
   "errors",
@@ -4768,6 +4777,9 @@ const ALERT_METRICS = new Set([
   "ai_calls_per_request",
   "ai_error_rate",
   "ai_ttft_p95",
+  "dependency_p95",
+  "dependency_error_rate",
+  "db_time_per_request",
 ]);
 const ALERT_CONDITIONS = new Set(["gt", "gte", "lt", "lte"]);
 

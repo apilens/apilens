@@ -31,6 +31,13 @@ const PATHS = {
       <path d="M3.34 19a10 10 0 1 1 17.32 0" />
     </>
   ),
+  traces: (
+    <>
+      <path d="M3 6h10" />
+      <path d="M8 12h10" />
+      <path d="M14 18h7" />
+    </>
+  ),
   consumers: (
     <>
       <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />

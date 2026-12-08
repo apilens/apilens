@@ -38,6 +38,8 @@ public final class ApiLensClientHttpRequestInterceptor implements ClientHttpRequ
     }
     if (span != null && !request.getHeaders().containsKey("traceparent")) {
       request.getHeaders().set("traceparent", span.traceparent());
+      request.getHeaders().set(
+          "tracestate", span.tracestate(String.join(",", request.getHeaders().getOrEmpty("tracestate"))));
     }
     LlmCall llm = LlmHttp.begin(target, request.getHeaders()::getFirst, body, null,
         span == null ? "" : span.traceId(), span == null ? "" : span.spanId());

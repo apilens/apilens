@@ -123,7 +123,9 @@ type Unit = "count" | "rate" | "pct" | "ms" | "score" | "usd";
 /**
  * The alert metrics in the editor's order: the request metrics, then the runtime resources (M7,
  * #1135), which read the SDK heartbeats and take no filters, then the AI metrics (ADR 0011, P9.3),
- * which read the app's LLM calls and take the same filters as requests. `defaultCondition` and
+ * which read the app's LLM calls and take the same filters as requests, then the dependency metrics
+ * (ADR 0012, P10.1), which read the dependency summary every request carries (database and outbound
+ * HTTP calls, never sampled) and take the same filters too. `defaultCondition` and
  * `defaultThreshold` (API units: rates 0..1, percents 0..100, times in ms) are what a rule starts
  * at when its metric is picked (#982), so a switch never carries `p95 > 5 ms` or `Apdex above 5`
  * over from the last metric.
@@ -152,6 +154,9 @@ export const METRICS: { value: AlertMetric; label: string; unit: Unit; defaultCo
   { value: "ai_calls_per_request", label: "AI calls per request", unit: "count", defaultCondition: "gt", defaultThreshold: 50 },
   { value: "ai_error_rate", label: "AI error rate", unit: "rate", defaultCondition: "gt", defaultThreshold: 0.05 },
   { value: "ai_ttft_p95", label: "AI time to first token p95", unit: "ms", defaultCondition: "gt", defaultThreshold: 2000 },
+  { value: "dependency_p95", label: "Dependency time per request p95", unit: "ms", defaultCondition: "gt", defaultThreshold: 500 },
+  { value: "dependency_error_rate", label: "Dependency error rate", unit: "rate", defaultCondition: "gt", defaultThreshold: 0.05 },
+  { value: "db_time_per_request", label: "DB time per request", unit: "ms", defaultCondition: "gt", defaultThreshold: 200 },
 ];
 
 /** The metrics over runtime resources, not requests: filters do not apply to them. */
@@ -162,9 +167,18 @@ export const isResourceMetric = (metric: AlertMetric): boolean => RESOURCE_METRI
 const AI_METRICS = new Set<AlertMetric>(["ai_spend_usd", "ai_calls_per_request", "ai_error_rate", "ai_ttft_p95"]);
 export const isAiMetric = (metric: AlertMetric): boolean => AI_METRICS.has(metric);
 
+/**
+ * The metrics over the requests' dependency summaries (ADR 0012): the p95 of the time one request
+ * spends in one dependency (not a per-call percentile), failed dependency calls over dependency
+ * calls, and database time over every request of the window.
+ */
+const DEPENDENCY_METRICS = new Set<AlertMetric>(["dependency_p95", "dependency_error_rate", "db_time_per_request"]);
+export const isDependencyMetric = (metric: AlertMetric): boolean => DEPENDENCY_METRICS.has(metric);
+
 /** What a metric reads, for the editor's grouped picker. */
-export function metricGroup(metric: AlertMetric): "Requests" | "Runtime resources" | "AI calls" {
+export function metricGroup(metric: AlertMetric): "Requests" | "Runtime resources" | "AI calls" | "Dependencies" {
   if (isResourceMetric(metric)) return "Runtime resources";
+  if (isDependencyMetric(metric)) return "Dependencies";
   return isAiMetric(metric) ? "AI calls" : "Requests";
 }
 

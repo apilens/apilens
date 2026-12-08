@@ -58,8 +58,9 @@ type consumersInput struct {
 	GroupContains string `query:"group_contains" maxLength:"256" doc:"Only requests whose consumer group contains this text, ignoring case; empty means every group."`
 	PathContains  string `query:"path_contains" maxLength:"1024" doc:"Only requests to route templates containing this text, ignoring case; empty means every route."`
 	Search        string `query:"search" maxLength:"256" doc:"Only consumers whose id or name contains this text, ignoring case. Narrows consumers and total, not summary, totals or points."`
-	Sort          string `query:"sort" enum:"requests,errors,last_seen" default:"requests" doc:"Order of consumers, largest or latest first: requests, errors (4xx and 5xx) or last_seen (last request in the range)."`
+	Sort          string `query:"sort" enum:"requests,errors,last_seen,db_ms,http_ms" default:"requests" doc:"Order of consumers, largest or latest first: requests, errors (4xx and 5xx), last_seen (last request in the range), or db_ms or http_ms (database or outbound HTTP time per request, consumers without a dependency summary last; these read the summaries whether or not deps is set)."`
 	Limit         int    `query:"limit" minimum:"1" maximum:"500" default:"100" doc:"Most consumers to list."`
+	Deps          bool   `query:"deps" doc:"Also read each listed consumer's database and outbound HTTP time per request (summary_requests, db_ms_per_request, http_ms_per_request) from the dependency summaries of its requests (ADR 0012). Exact, never from spans; it follows every filter of the read."`
 	AI            bool   `query:"ai" doc:"Also read each listed consumer's AI spend (ai) and every consumer's (ai_totals). It follows range, env, app, the route filters (method, path, path_contains: calls made on those routes) and the group filters (group, group_contains: consumers their requests put in the group); status and search do not apply to it."`
 	Offset        int    `query:"offset" minimum:"0" maximum:"100000" default:"0" doc:"Consumers to skip, for paging. Past the end answers an empty page with the real total."`
 }
@@ -73,7 +74,11 @@ type consumerRow struct {
 	New           bool      `json:"new" doc:"Whether first_seen falls within the range."`
 	StatusSplit
 	Sparkline []uint64 `json:"sparkline" doc:"Requests per bucket of the range (bucket_seconds wide), oldest first, zero-filled."`
-	AI        *AISpend `json:"ai,omitempty" doc:"What the consumer's LLM calls cost in the range (ADR 0011), with ai=true; absent when it made none. Follows the filters ai describes."`
+	// Dependency time (ADR 0012), with deps=true or a db_ms or http_ms sort.
+	SummaryRequests  *uint64  `json:"summary_requests,omitempty" doc:"With deps=true: the consumer's requests in the range that carry a dependency summary (called at least one database or other dependency through an SDK that counts them). 0 means none was counted, which is also what an SDK that does not count them sends."`
+	DBMsPerRequest   *float64 `json:"db_ms_per_request,omitempty" doc:"With deps=true: summed duration of the consumer's database calls / summary_requests, in milliseconds: the database time of one of its requests that carry a summary, on average. Absent when summary_requests is 0. Note GET /api/v1/dependencies/consumers divides by every request instead."`
+	HTTPMsPerRequest *float64 `json:"http_ms_per_request,omitempty" doc:"With deps=true: summed duration of the consumer's outbound HTTP calls / summary_requests, in milliseconds. Absent when summary_requests is 0."`
+	AI               *AISpend `json:"ai,omitempty" doc:"What the consumer's LLM calls cost in the range (ADR 0011), with ai=true; absent when it made none. Follows the filters ai describes."`
 }
 
 // ConsumerCounts counts unique consumers, split by whether they were first
@@ -154,7 +159,21 @@ var consumerSorts = map[string]string{
 	"requests":  "n DESC",
 	"errors":    "errs DESC, n DESC",
 	"last_seen": "last_ts DESC",
+	"db_ms":     "db_avg DESC NULLS LAST, n DESC",
+	"http_ms":   "http_avg DESC NULLS LAST, n DESC",
 }
+
+// consumerDepsCols are the dependency-time aggregates of the consumers page
+// query: the requests with a summary, and the database and outbound HTTP time
+// of one of them on average (NULL without any). Per request row the time is
+// the sum of the summary's groups of the kind, so it is exact (ADR 0012).
+var consumerDepsCols = `countIf(notEmpty(dep_kinds)) AS summaries,
+		       if(summaries = 0, NULL, sum(` + depKindMs("db") + `) / summaries) AS db_avg,
+		       if(summaries = 0, NULL, sum(` + depKindMs("http") + `) / summaries) AS http_avg`
+
+// noConsumerDepsCols stands in when the read does not ask for them, so the
+// dep_* columns are not read.
+const noConsumerDepsCols = `toUInt64(0) AS summaries, CAST(NULL, 'Nullable(Float64)') AS db_avg, CAST(NULL, 'Nullable(Float64)') AS http_avg`
 
 // consumerSearch keeps the consumers whose id or latest name (alias name)
 // contains the search text, ignoring case.
@@ -171,7 +190,12 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 	}
 	order, ok := consumerSorts[in.Sort]
 	if !ok {
-		return nil, huma.Error422UnprocessableEntity("sort must be one of requests, errors, last_seen")
+		return nil, huma.Error422UnprocessableEntity("sort must be one of requests, errors, last_seen, db_ms, http_ms")
+	}
+	deps := in.Deps || in.Sort == "db_ms" || in.Sort == "http_ms"
+	depsCols := noConsumerDepsCols
+	if deps {
+		depsCols = consumerDepsCols
 	}
 	limit := in.Limit
 	if limit <= 0 {
@@ -215,7 +239,8 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 	// One page of the range's consumers in sort order.
 	rows, err := s.ch.Query(qctx, `
 		SELECT consumer_id, argMax(consumer_name, timestamp) AS name, `+latestGroup+` AS grp,
-		       `+rawSplit+`, countIf(status_code >= 400) AS errs, max(timestamp) AS last_ts
+		       `+rawSplit+`, countIf(status_code >= 400) AS errs, max(timestamp) AS last_ts,
+		       `+depsCols+`
 		FROM api_requests WHERE `+where+`
 		GROUP BY consumer_id`+having+` ORDER BY `+order+`, consumer_id LIMIT ? OFFSET ?`,
 		append(append(append([]any{}, args...), hargs...), limit, in.Offset)...)
@@ -228,10 +253,17 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 			c    consumerRow
 			errs uint64
 			last time.Time
+			// The dependency summaries of the consumer's requests.
+			summaries    uint64
+			dbAvg, htAvg *float64
 		)
-		if err := rows.Scan(&c.ConsumerID, &c.ConsumerName, &c.ConsumerGroup, &c.Requests, &c.Successful, &c.ClientErrors, &c.ServerErrors, &errs, &last); err != nil {
+		if err := rows.Scan(&c.ConsumerID, &c.ConsumerName, &c.ConsumerGroup, &c.Requests, &c.Successful, &c.ClientErrors, &c.ServerErrors, &errs, &last,
+			&summaries, &dbAvg, &htAvg); err != nil {
 			_ = rows.Close()
 			return nil, internalError("consumers", err)
+		}
+		if deps {
+			c.SummaryRequests, c.DBMsPerRequest, c.HTTPMsPerRequest = &summaries, round2Ptr(dbAvg), round2Ptr(htAvg)
 		}
 		b.Consumers = append(b.Consumers, c)
 		ids = append(ids, c.ConsumerID)

@@ -1,0 +1,56 @@
+{
+  "name": "sampled_out",
+  "description": "GET /orders/{id} was sampled out: no headers, bodies, spans or logs. The request record still carries the exact dependency summary.",
+  "requests": [
+    {
+      "app_id": "storefront",
+      "timestamp": "2026-10-22T11:59:15.000000+00:00",
+      "environment": "production",
+      "method": "GET",
+      "path": "/orders/{id}",
+      "raw_path": "/orders/42",
+      "status_code": 200,
+      "response_time_ms": 18.25,
+      "request_size": 0,
+      "response_size": 512,
+      "consumer_id": "acme",
+      "consumer_group": "gold",
+      "trace_id": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+      "span_id": "0000000000004000",
+      "release": "v2.4.0",
+      "sampled": false,
+      "deps": [
+        {
+          "kind": "db",
+          "system": "postgresql",
+          "target": "shop",
+          "operation": "SELECT",
+          "calls": 3,
+          "total_ms": 7.125,
+          "max_ms": 4.0,
+          "errors": 0
+        },
+        {
+          "kind": "cache",
+          "system": "redis",
+          "target": "cache-1",
+          "operation": "GET",
+          "calls": 2,
+          "total_ms": 0.5,
+          "max_ms": 0.3,
+          "errors": 0
+        },
+        {
+          "kind": "http",
+          "system": "http",
+          "target": "inventory.internal:8080",
+          "operation": "GET",
+          "calls": 1,
+          "total_ms": 6.5,
+          "max_ms": 6.5,
+          "errors": 0
+        }
+      ]
+    }
+  ]
+}

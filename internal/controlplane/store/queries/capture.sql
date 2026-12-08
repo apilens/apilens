@@ -11,7 +11,8 @@ WHERE a.id = @id AND a.deleted_at IS NULL AND p.deleted_at IS NULL;
 SELECT cp.app_id, cp.enabled, cp.sample_rate::float8 AS sample_rate,
        cp.capture_headers, cp.capture_request_body, cp.capture_response_body,
        cp.max_payload_bytes, cp.updated_at, cp.updated_by,
-       cp.resources_enabled, cp.resources_min_interval_s, cp.resources_disabled
+       cp.resources_enabled, cp.resources_min_interval_s, cp.resources_disabled,
+       cp.keep_slow_traces, cp.slow_trace_ms
 FROM capture_policies cp
 JOIN apps a ON a.id = cp.app_id
 WHERE cp.app_id = @app_id AND a.deleted_at IS NULL;
@@ -19,10 +20,12 @@ WHERE cp.app_id = @app_id AND a.deleted_at IS NULL;
 -- name: UpsertCapturePolicy :one
 INSERT INTO capture_policies (app_id, enabled, sample_rate, capture_headers, capture_request_body,
                               capture_response_body, max_payload_bytes, updated_at, updated_by,
-                              resources_enabled, resources_min_interval_s, resources_disabled)
+                              resources_enabled, resources_min_interval_s, resources_disabled,
+                              keep_slow_traces, slow_trace_ms)
 VALUES (@app_id, @enabled, @sample_rate::float8, @capture_headers, @capture_request_body,
         @capture_response_body, sqlc.narg(max_payload_bytes)::integer, now(), @updated_by,
-        @resources_enabled, @resources_min_interval_s, @resources_disabled::text[])
+        @resources_enabled, @resources_min_interval_s, @resources_disabled::text[],
+        @keep_slow_traces, sqlc.narg(slow_trace_ms)::integer)
 ON CONFLICT (app_id)
 DO UPDATE SET enabled               = EXCLUDED.enabled,
               sample_rate           = EXCLUDED.sample_rate,
@@ -34,11 +37,14 @@ DO UPDATE SET enabled               = EXCLUDED.enabled,
               updated_by            = EXCLUDED.updated_by,
               resources_enabled        = EXCLUDED.resources_enabled,
               resources_min_interval_s = EXCLUDED.resources_min_interval_s,
-              resources_disabled       = EXCLUDED.resources_disabled
+              resources_disabled       = EXCLUDED.resources_disabled,
+              keep_slow_traces         = EXCLUDED.keep_slow_traces,
+              slow_trace_ms            = EXCLUDED.slow_trace_ms
 RETURNING app_id, enabled, sample_rate::float8 AS sample_rate,
           capture_headers, capture_request_body, capture_response_body,
           max_payload_bytes, updated_at, updated_by,
-          resources_enabled, resources_min_interval_s, resources_disabled;
+          resources_enabled, resources_min_interval_s, resources_disabled,
+          keep_slow_traces, slow_trace_ms;
 
 -- name: ListAppMetadata :many
 -- The latest metadata report of an active app per environment, without the

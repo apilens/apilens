@@ -16,6 +16,11 @@ import (
 // apilens.ai.agent and apilens.ai.tool (internal/ingest/genai.go). An
 // agent's model calls and spend are its LLM calls' (agent_name), priced as
 // everywhere else.
+//
+// Runs, tool calls and tool durations are read from stored spans, so each
+// span counts as the number of calls it stands for (its sampling weight,
+// ADR 0018): they are estimates wherever spans are sampled. Model calls and
+// spend are not: they come from the LLM calls.
 
 // aiToolsAgentsMax bounds each list.
 const aiToolsAgentsMax = 200
@@ -23,9 +28,9 @@ const aiToolsAgentsMax = 200
 // AIAgentRow is one agent.
 type AIAgentRow struct {
 	Name        string `json:"name" doc:"Agent name, from the framework's agent span or the SDK."`
-	Runs        uint64 `json:"runs" doc:"Agent runs: its agent spans, or the traces with its model calls when the framework sent no agent span."`
-	FailedRuns  uint64 `json:"failed_runs" doc:"Agent spans that ended in error."`
-	ToolCalls   uint64 `json:"tool_calls" doc:"Tool spans run under the agent."`
+	Runs        uint64 `json:"runs" doc:"Agent runs: its agent spans, each counted as the runs it stands for where spans are sampled (an estimate then), or the traces with its model calls when the framework sent no agent span."`
+	FailedRuns  uint64 `json:"failed_runs" doc:"Agent spans that ended in error, counted the same way."`
+	ToolCalls   uint64 `json:"tool_calls" doc:"Tool spans run under the agent, counted the same way."`
 	FailedCalls uint64 `json:"failed_calls" doc:"Its model calls that failed."`
 	AISpend
 }
@@ -33,10 +38,10 @@ type AIAgentRow struct {
 // AIToolRow is one tool.
 type AIToolRow struct {
 	Name     string   `json:"name" doc:"Tool name, from the framework's tool span."`
-	Calls    uint64   `json:"calls" doc:"Tool spans (times the tool ran)."`
-	Failures uint64   `json:"failures" doc:"Tool spans that ended in error."`
-	P50Ms    *float64 `json:"p50_ms" doc:"Median duration of a run, in ms; null without durations."`
-	P95Ms    *float64 `json:"p95_ms" doc:"95th percentile duration of a run, in ms; null without durations."`
+	Calls    uint64   `json:"calls" doc:"Times the tool ran: its tool spans, each counted as the runs it stands for where spans are sampled (an estimate then)."`
+	Failures uint64   `json:"failures" doc:"Tool spans that ended in error, counted the same way."`
+	P50Ms    *float64 `json:"p50_ms" doc:"Median duration of a run, in ms, weighted the same way; null without durations."`
+	P95Ms    *float64 `json:"p95_ms" doc:"95th percentile duration of a run, in ms, weighted the same way; null without durations."`
 	Agents   []string `json:"agents" nullable:"false" doc:"Agents that ran the tool (at most 5)."`
 	// AskedCalls is what the Sessions tool filter matches (tools the models
 	// asked for by name), so a tool links to its sessions only when non-zero.
@@ -67,7 +72,9 @@ func registerAIToolsAgents(api huma.API, s *Service) {
 		Path:        "/api/v1/ai/tools-agents",
 		Summary:     "The project's AI agents and tools",
 		Description: "Per agent: runs, model calls, tool calls, spend and failures; per tool: runs, failures and p50/p95 duration, " +
-			"from the agent and tool spans frameworks send and the LLM calls of each agent (ADR 0011)." + readAccess,
+			"from the agent and tool spans frameworks send and the LLM calls of each agent (ADR 0011). Runs, tool calls and durations " +
+			"are read from stored spans, each weighed by the number of calls it stands for (ADR 0018), so they are estimates where " +
+			"spans are sampled; model calls and spend are not." + readAccess,
 		Tags:     []string{"Dashboard"},
 		Security: security,
 	}, s.aiToolsAgents)
@@ -121,7 +128,7 @@ func (s *Service) aiToolsAgents(ctx context.Context, in *aiToolsAgentsInput) (*a
 	// Agent runs, and the tool runs under each agent.
 	g.Go(func() error {
 		rows, err := s.ch.Query(gctx, `SELECT attributes['apilens.ai.kind'] AS ai_kind, attributes['apilens.ai.agent'] AS ai_agent,
-			count() AS n_runs, countIf(status = 'error') AS n_failed
+			toUInt64(round(sum(sampling_weight))) AS n_runs, toUInt64(round(sumIf(sampling_weight, status = 'error'))) AS n_failed
 			FROM api_spans WHERE `+where+` AND attributes['apilens.ai.kind'] IN ('agent', 'tool')
 			GROUP BY ai_kind, ai_agent HAVING ai_agent != ''`, args...)
 		if err != nil {
@@ -139,8 +146,9 @@ func (s *Service) aiToolsAgents(ctx context.Context, in *aiToolsAgentsInput) (*a
 	})
 	// Tools: runs, failures and duration percentiles over their spans.
 	g.Go(func() error {
-		rows, err := s.ch.Query(gctx, `SELECT attributes['apilens.ai.tool'] AS ai_tool, count() AS n_runs,
-			countIf(status = 'error') AS n_failed, quantiles(0.5, 0.95)(duration_ms) AS q,
+		rows, err := s.ch.Query(gctx, `SELECT attributes['apilens.ai.tool'] AS ai_tool, toUInt64(round(sum(sampling_weight))) AS n_runs,
+			toUInt64(round(sumIf(sampling_weight, status = 'error'))) AS n_failed,
+			`+spanQuantiles+` AS q,
 			groupUniqArrayIf(5)(attributes['apilens.ai.agent'], attributes['apilens.ai.agent'] != '') AS by_agents
 			FROM api_spans WHERE `+where+` AND attributes['apilens.ai.kind'] = 'tool'
 			GROUP BY ai_tool HAVING ai_tool != '' ORDER BY n_runs DESC, ai_tool LIMIT ?`,
@@ -151,12 +159,12 @@ func (s *Service) aiToolsAgents(ctx context.Context, in *aiToolsAgentsInput) (*a
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			t := &AIToolRow{}
-			var q []float64
+			var q []float32
 			if err := rows.Scan(&t.Name, &t.Calls, &t.Failures, &q, &t.Agents); err != nil {
 				return internalError("ai tool spans scan", err)
 			}
-			if len(q) == 2 && !math.IsNaN(q[0]) && !math.IsNaN(q[1]) {
-				p50, p95 := math.Round(q[0]*10)/10, math.Round(q[1]*10)/10
+			if len(q) >= 2 && !math.IsNaN(float64(q[0])) && !math.IsNaN(float64(q[1])) {
+				p50, p95 := math.Round(float64(q[0])*10)/10, math.Round(float64(q[1])*10)/10
 				t.P50Ms, t.P95Ms = &p50, &p95
 			}
 			if t.Agents == nil {

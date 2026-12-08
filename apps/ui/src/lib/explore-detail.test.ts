@@ -9,6 +9,7 @@ import {
   rangeKeys,
   sameWindow,
   timelineOrigin,
+  aiSpanRole,
   timelineSteps,
   toCsv,
   toJson,
@@ -71,6 +72,66 @@ describe("timelineSteps", () => {
       ["in ", 0],
       ["orphan", 0],
     ]);
+  });
+
+  describe("as an agent tree", () => {
+    const at = "2026-11-05T10:00:00.000Z";
+    const t = (ms: number) => `2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`;
+    const sp = (id: string, parent: string, ms: number, attributes: Record<string, string> | null = null) => ({ ...span(t(ms)), span_id: id, parent_span_id: parent, name: id, attributes }) as TraceSpan;
+    const call = (span_id: string, ms: number, agent_name: string, status = "ok") => ({ span_id, timestamp: t(ms), duration_ms: 10, status, request_model: `m${ms}`, agent_name }) as LlmCall;
+    const names = (steps: ReturnType<typeof timelineSteps>) =>
+      steps.map((s) => [s.kind === "span" ? `${s.ai ? `${s.ai.role}:${s.ai.name}` : s.span.name}${s.llm ? "+llm" : ""}` : s.kind === "agent" ? `group:${s.agent}` : s.kind === "llm" ? s.llm.request_model : "log", s.depth]);
+
+    it("reads agent, tool and model call off the stored spans' own parents", () => {
+      const spans = [
+        sp("root", "", 0),
+        sp("agent", "root", 5, { "apilens.ai.kind": "agent", "apilens.ai.agent": "planner" }),
+        sp("tool", "agent", 20, { "apilens.ai.kind": "tool", "apilens.ai.tool": "search" }),
+        sp("gen", "agent", 10, { "apilens.ai.kind": "generation" }),
+        sp("gen2", "tool", 25),
+      ];
+      const steps = timelineSteps(spans, [], at, [call("gen", 10, "planner"), call("gen2", 25, "planner")], { agentTree: true });
+      expect(names(steps)).toEqual([
+        ["root", 0],
+        ["agent:planner", 1],
+        ["gen+llm", 2],
+        ["tool:search", 2],
+        ["gen2+llm", 3],
+      ]);
+      // Nothing was gathered by name: every call had its span.
+      expect(steps.some((s) => s.kind === "agent")).toBe(false);
+    });
+
+    it("gathers calls without a stored span under their agent's name, in time order", () => {
+      const calls = [call("", 40, "writer"), call("gone", 10, "planner", "error"), call("", 30, "planner"), call("", 20, "")];
+      const steps = timelineSteps([], [], at, calls, { agentTree: true });
+      expect(names(steps)).toEqual([
+        ["group:planner", 0],
+        ["m10", 1],
+        ["m30", 1],
+        ["m20", 0],
+        ["group:writer", 0],
+        ["m40", 1],
+      ]);
+      expect(steps[0]).toMatchObject({ kind: "agent", offset: 10, calls: 2, durationMs: 30, failed: true });
+      expect(steps[4]).toMatchObject({ kind: "agent", calls: 1, durationMs: 10, failed: false });
+    });
+
+    it("is opt-in: without it the calls stay roots and no span is marked", () => {
+      const spans = [sp("agent", "", 5, { "apilens.ai.kind": "agent", "apilens.ai.agent": "planner" })];
+      const steps = timelineSteps(spans, [], at, [call("", 10, "planner")]);
+      expect(steps.map((s) => [s.kind, s.depth])).toEqual([
+        ["span", 0],
+        ["llm", 0],
+      ]);
+      expect(steps[0].kind === "span" && steps[0].ai).toBeUndefined();
+    });
+
+    it("names an agent or tool span and nothing else", () => {
+      expect(aiSpanRole({ attributes: { "apilens.ai.kind": "tool" } })).toEqual({ role: "tool", name: "" });
+      expect(aiSpanRole({ attributes: { "apilens.ai.kind": "generation" } })).toBeUndefined();
+      expect(aiSpanRole({ attributes: null } as never)).toBeUndefined();
+    });
   });
 });
 

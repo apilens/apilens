@@ -10,6 +10,7 @@ import {
   RANGE_LABEL,
   consumerLabel,
   consumersHref,
+  depTimeText,
   errorsOf,
   formatCount,
   formatPerMinute,
@@ -20,7 +21,7 @@ import { formatPercent, ratio } from "@/lib/format";
 import type { AiSpend, AnonymousCallers, ConsumerDetail, ConsumerGroupTraffic, ConsumerRow, ConsumersList, NamedApp, QueryRange } from "@/lib/identity";
 import { formatCost, spendCell } from "@/lib/llm-calls";
 import type { SearchParams } from "@/lib/pagination";
-import { endpointHref, trafficHref } from "@/lib/traffic";
+import { endpointHref, formatLatency, trafficHref } from "@/lib/traffic";
 import { Pagination } from "../pagination/pagination";
 import { ErrorState } from "../states";
 import { LiveNumber } from "../traffic/live";
@@ -177,11 +178,11 @@ function Stats({ list, anonymous }: { list: ConsumersList; anonymous: AnonymousC
   );
 }
 
-function SortHeader({ project, q, sort, label, num = true }: { project: string; q: ConsumersQuery; sort: ConsumerSort; label: string; num?: boolean }) {
+function SortHeader({ project, q, sort, label, num = true, title }: { project: string; q: ConsumersQuery; sort: ConsumerSort; label: string; num?: boolean; title?: string }) {
   const on = q.sort === sort;
   return (
     <th scope="col" className={num ? "tr-num" : undefined} aria-sort={on ? "descending" : undefined}>
-      <Link className="tr-sort" href={consumersHref(project, { ...q, sort, consumer: null })} scroll={false} prefetch={false} title={`Sort by ${label.toLowerCase()}, ${sort === "last_seen" ? "latest" : "most"} first`}>
+      <Link className="tr-sort" href={consumersHref(project, { ...q, sort, consumer: null })} scroll={false} prefetch={false} title={title ?? `Sort by ${label.toLowerCase()}, ${sort === "last_seen" ? "latest" : "most"} first`}>
         {label}
       </Link>
     </th>
@@ -237,6 +238,20 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
                   AI spend
                 </th>
               ) : null}
+              <SortHeader
+                project={project}
+                q={q}
+                sort="db_ms"
+                label="DB time"
+                title="Database time per request: the average over the user's requests that reported their calls. Counted on every request, sampled or not. Sort by it, most first."
+              />
+              <SortHeader
+                project={project}
+                q={q}
+                sort="http_ms"
+                label="Outbound time"
+                title="Outbound HTTP time per request: the average over the user's requests that reported their calls. Counted on every request, sampled or not. Sort by it, most first."
+              />
               <SortHeader project={project} q={q} sort="last_seen" label="Last seen" />
             </tr>
           </thead>
@@ -279,8 +294,27 @@ function UserRow({ project, q, c, now, ai }: { project: string; q: ConsumersQuer
         <Split n={c.server_errors} requests={c.requests} />
       </td>
       {ai ? <SpendCell spend={c.ai} total={ai} /> : null}
+      <DepTimeCell ms={c.db_ms_per_request} summaries={c.summary_requests} requests={c.requests} what="database" />
+      <DepTimeCell ms={c.http_ms_per_request} summaries={c.summary_requests} requests={c.requests} what="outbound HTTP" />
       <td className="tr-num tr-muted">{formatAgo(c.last_seen, now)}</td>
     </tr>
+  );
+}
+
+/** A user's database or outbound HTTP time per request, or a dash when none of its requests reported their calls. */
+function DepTimeCell({ ms, summaries, requests, what }: { ms?: number; summaries?: number; requests: number; what: string }) {
+  const text = depTimeText(ms, formatLatency);
+  if (text === "–") {
+    return (
+      <td className="tr-num tr-muted" title={`None of this user's requests reported ${what} calls in the range.`}>
+        –
+      </td>
+    );
+  }
+  return (
+    <td className="tr-num" title={`Average ${what} time of the ${formatCount(summaries ?? 0)} of ${formatCount(requests)} requests that reported their calls`}>
+      {text}
+    </td>
   );
 }
 

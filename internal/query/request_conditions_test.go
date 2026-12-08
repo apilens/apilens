@@ -174,3 +174,42 @@ func TestExtractedFieldConditions(t *testing.T) {
 		t.Errorf("eq args %v: want the pair body.customer.id=42", args)
 	}
 }
+
+// db_ms and http_ms read the request's dependency summary: the time of its
+// groups of one kind, and only on a request that carries a summary.
+func TestDependencyTimeConditions(t *testing.T) {
+	const db = "arraySum(arrayFilter((v, k) -> k = 'db', dep_total_ms, dep_kinds))"
+	const out = "arraySum(arrayFilter((v, k) -> k = 'http', dep_total_ms, dep_kinds))"
+	for _, c := range []struct {
+		in, sql string
+		args    []any
+	}{
+		{"db_ms:gt:100", "(notEmpty(dep_kinds) AND " + db + " >= ?)", []any{100.0}},
+		{"db_ms:lt:2.5", "(notEmpty(dep_kinds) AND " + db + " <= ?)", []any{2.5}},
+		{"http_ms:gt:500", "(notEmpty(dep_kinds) AND " + out + " >= ?)", []any{500.0}},
+		{"http_ms:between:10-200", "(notEmpty(dep_kinds) AND " + out + " BETWEEN ? AND ?)", []any{10.0, 200.0}},
+	} {
+		cond, err := parseCondition(c.in)
+		if err != nil {
+			t.Fatalf("%s: %v", c.in, err)
+		}
+		sql, args, err := conditionClause(cond)
+		if err != nil || sql != c.sql || !slices.Equal(args, c.args) {
+			t.Errorf("%s = %q %v, %v; want %q %v", c.in, sql, args, err, c.sql, c.args)
+		}
+	}
+	// The plain numeric fields are untouched by the summary guard.
+	if sql, _, _ := conditionClause(condition{"latency", "gt", "5"}); sql != "response_time_ms >= ?" {
+		t.Fatalf("latency: %s", sql)
+	}
+	for _, bad := range []string{"db_ms:eq:5", "http_ms:contains:5", "db_ms:neq:5"} {
+		if _, err := parseCondition(bad); err == nil {
+			t.Errorf("%q: expected an error", bad)
+		}
+	}
+	for _, bad := range []string{"db_ms:gt:fast", "db_ms:gt:-1", "http_ms:between:9-1", "http_ms:between:5"} {
+		if _, _, err := conditionFilter([]string{bad}, nil, nil); err == nil {
+			t.Errorf("%q: expected an error", bad)
+		}
+	}
+}

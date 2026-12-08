@@ -595,6 +595,9 @@ td.tr-num .tr-cell { justify-content: flex-end; }
 .tr-cell > :first-child { min-width: 0; }
 .tr-cell > .exa { position: relative; z-index: 2; flex: none; }
 .tr-ep .tr-cell > .exa { margin-left: auto; }
+/* The endpoint's traces: a quiet link beside the path, above the row's stretched Explore link. */
+.tr .tr-ep__traces { flex: none; margin-left: 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.tr .tr-ep__traces:hover, .tr .tr-ep__traces:focus-visible { color: var(--accent-ink); }
 .tr-row .exa-btn { visibility: hidden; }
 .tr-row:hover .exa-btn, .tr-row:focus-within .exa-btn, .tr-row .exa-btn[aria-expanded="true"] { visibility: visible; }
 @media (hover: none) { .tr-row .exa-btn { visibility: visible; } }

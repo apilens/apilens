@@ -1,9 +1,24 @@
 import Link from "next/link";
 import { incidentHref } from "@/lib/alerts";
 import { formatAgo, formatCount } from "@/lib/first-data";
-import type { IssueDetail, NamedApp } from "@/lib/identity";
-import { ISSUE_LOAD_FAILED, ISSUE_RANGES, ISSUE_RANGE_LABEL, ISSUE_STATUS_LABEL, type IssuesQuery, issueHistory, issueHref, issuesHref, serverCausedLabel } from "@/lib/issues";
+import type { IssueDetail, NamedApp, PerformanceEvidence } from "@/lib/identity";
+import {
+  ISSUE_LOAD_FAILED,
+  ISSUE_RANGES,
+  ISSUE_RANGE_LABEL,
+  ISSUE_STATUS_LABEL,
+  type IssuesQuery,
+  PERFORMANCE_COUNT_NOTE,
+  callsText,
+  issueHistory,
+  issueHref,
+  issueKind,
+  issuesHref,
+  serverCausedLabel,
+  traceSpanHref,
+} from "@/lib/issues";
 import { formatExact } from "@/lib/passkey-settings";
+import { formatLatency } from "@/lib/traffic";
 import { ExternalLinks } from "../external-links";
 import { PageHeader } from "../page-header";
 import { ErrorState } from "../states";
@@ -72,6 +87,57 @@ function EventsChart({ issue, range }: { issue: IssueDetail; range: IssuesQuery[
   );
 }
 
+/**
+ * A performance Issue's evidence: the latest stored traces the pattern was found in. Each row says
+ * when, under which endpoint, how many calls took how long, and what was called; it opens the
+ * trace with the offender span opened in its waterfall.
+ */
+function Evidence({ project, rows, http, now, tz }: { project: string; rows: PerformanceEvidence[]; http: boolean; now: number; tz: string }) {
+  if (rows.length === 0) return <p className="inc-note">No traces with this pattern in this range.</p>;
+  return (
+    <div className="isd-evidence__wrap">
+      <table className="isd-evidence">
+        <thead>
+          <tr>
+            <th scope="col">When</th>
+            <th scope="col">Endpoint</th>
+            <th scope="col" className="isd-evidence__num">
+              Calls
+            </th>
+            <th scope="col" className="isd-evidence__num">
+              Total time
+            </th>
+            <th scope="col">{http ? "URL shape" : "Statement"}</th>
+            <th scope="col">
+              <span className="is-sr">Trace</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((e) => (
+            <tr key={`${e.trace_id}${e.span_id}`}>
+              <td title={formatExact(e.timestamp, tz)}>{formatAgo(e.timestamp, now)}</td>
+              <td>{e.root_path ? <code>{`${e.root_method} ${e.root_path}`.trim()}</code> : <span className="st-quiet">–</span>}</td>
+              <td className="isd-evidence__num">{formatCount(e.calls)}</td>
+              <td className="isd-evidence__num" title={e.calls > 1 ? `${callsText(e.calls)}, the slowest ${formatLatency(e.max_ms)}` : undefined}>
+                {formatLatency(e.total_ms)}
+              </td>
+              <td className="isd-evidence__subject" title={e.dep_target ? `${e.dep_system} · ${e.dep_target}` : e.dep_system}>
+                <code>{e.subject}</code>
+              </td>
+              <td>
+                <Link className="inc-link" href={traceSpanHref(project, e.trace_id, e.span_id)} prefetch={false}>
+                  Open trace
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Links that keep the page and change one part of its query (range or environment). */
 function Picker({ label, current, options }: { label: string; current: string; options: { value: string; text: string; href: string }[] }) {
   return (
@@ -104,7 +170,8 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
   }
   const state = issueState(issue, now);
   const history = issueHistory(issue);
-  const kind = issue.source === "response" ? `Error response${issue.status_code ? ` ${issue.status_code}` : ""}` : "Exception";
+  const kind = issueKind(issue);
+  const performance = issue.source === "performance";
   return (
     <div className="page is isd">
       <header className="isd-head">
@@ -157,7 +224,13 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
           <section className="isd-card" aria-label="Events over time">
             <EventsChart issue={issue} range={q.range} />
           </section>
-          {issue.source === "response" ? (
+          {performance ? (
+            <section className="isd-section" aria-label="Traces with this pattern">
+              <h2>Traces</h2>
+              <p className="inc-note">{PERFORMANCE_COUNT_NOTE} A performance issue does not raise an alert.</p>
+              <Evidence project={project} rows={issue.evidence ?? []} http={issue.detector === "repeated_http_call"} now={now} tz={tz} />
+            </section>
+          ) : issue.source === "response" ? (
             <section className="isd-section" aria-label="Events">
               <h2>Events</h2>
               <p className="inc-note">An error response issue groups responses by status and message; it keeps no stack trace. Open the endpoint or Explore to see the requests.</p>

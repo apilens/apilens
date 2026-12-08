@@ -103,6 +103,8 @@ type requestDetailOutput struct {
 		Logs    []traceLog    `json:"logs" doc:"Logs of the request's trace, oldest first (at most 2000); empty without a trace id."`
 		// TraceTruncated mirrors GET /traces/{trace_id}'s truncated flag.
 		TraceTruncated bool `json:"trace_truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
+		// Deps is exact when the SDK counted it; an estimate is marked (plan P8.3).
+		Deps *requestDeps `json:"deps" required:"true" doc:"The request's dependency summary: the databases, HTTP services, caches and queues it called. Exact when the SDK counted it on the request (estimated false). When the SDK sent none, the summary built from the spans stored under the request, with estimated true: a lower bound. Null when there is neither."`
 		// LLM calls are never sampled (ADR 0011): they are here even when
 		// the request's spans were sampled out.
 		LlmCalls        []LLMCallOut    `json:"llm_calls" nullable:"false" doc:"LLM calls the request made, oldest first, each priced (at most 600); empty without a trace id."`
@@ -130,19 +132,20 @@ func (s *Service) requestDetail(ctx context.Context, in *requestDetailInput) (*r
 		app        uuid.UUID
 		sampled    uint8
 		validation string
+		deps       depArrays
 	)
 	err = s.ch.QueryRow(qctx, `
 		SELECT timestamp, app_id, method, path, raw_path, status_code, response_time_ms, request_size, response_size,
 		       environment, ip_address, consumer_id, consumer_name, consumer_group, sampled, trace_id, span_id,
 		       user_agent, base_url, release, commit, request_headers, response_headers, request_payload, response_payload,
-		       attributes, validation_errors
+		       attributes, validation_errors, `+depColumns+`
 		FROM api_requests
 		WHERE project_id = ? AND timestamp = fromUnixTimestamp64Milli(?, 'UTC') AND trace_id = ? AND span_id = ?
-		LIMIT 1`, p.ProjectID, id.ms, id.traceID, id.spanID).Scan(
+		LIMIT 1`, p.ProjectID, id.ms, id.traceID, id.spanID).Scan(append([]any{
 		&r.Timestamp, &app, &r.Method, &r.Path, &r.RawPath, &r.StatusCode, &r.ResponseTimeMs, &r.RequestSize, &r.ResponseSize,
 		&r.Environment, &r.IPAddress, &r.ConsumerID, &r.ConsumerName, &r.ConsumerGroup, &sampled, &r.TraceID, &r.SpanID,
 		&r.UserAgent, &r.BaseURL, &r.Release, &r.Commit, &r.RequestHeaders, &r.ResponseHeaders, &r.RequestBody, &r.ResponseBody,
-		&r.Attributes, &validation)
+		&r.Attributes, &validation}, deps.dest()...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("request not found")
 	}
@@ -156,6 +159,10 @@ func (s *Service) requestDetail(ctx context.Context, in *requestDetailInput) (*r
 		r.Attributes = map[string]string{}
 	}
 	r.ValidationErrors = parseRequestValidationErrors(validation)
+	// Read with the stored timestamp: the estimate carries the request's own.
+	if out.Body.Deps, err = s.requestDepsOrEstimate(qctx, p.ProjectID, &deps, r.TraceID, r.SpanID, r.Timestamp); err != nil {
+		return nil, err
+	}
 
 	out.Body.Spans, out.Body.Logs, out.Body.LlmCalls = []spanOut{}, []traceLog{}, []LLMCallOut{}
 	if r.TraceID != "" {

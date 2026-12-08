@@ -52,9 +52,43 @@ export function queryPairs(rawPath: string): [string, string][] {
  * carries the call (`llm`).
  */
 export type Step =
-  | { kind: "span"; at: string; offset: number; depth: number; span: TraceSpan; failed: boolean; llm?: LlmCall }
+  | { kind: "span"; at: string; offset: number; depth: number; span: TraceSpan; failed: boolean; llm?: LlmCall; ai?: AiSpanRole }
   | { kind: "log"; at: string; offset: number; depth: number; log: TraceLog; level: "error" | "warn" | "plain" }
   | { kind: "llm"; at: string; offset: number; depth: number; llm: LlmCall; failed: boolean };
+
+/** The head of the LLM calls an agent tree gathered by agent name: the steps after it, one deeper, are its calls. */
+export type AgentStep = { kind: "agent"; at: string; offset: number; depth: number; agent: string; calls: number; durationMs: number; failed: boolean };
+
+/** A step of the trace page's rail, where the agent tree may add its groups. */
+export type TreeStep = Step | AgentStep;
+
+/** What a span is in an agent run, from the attributes ingest tags it with (`apilens.ai.kind`, `.agent`, `.tool`). */
+export interface AiSpanRole {
+  role: "agent" | "tool";
+  /** The agent's or the tool's name; "" when the span does not say. */
+  name: string;
+}
+
+/** The agent or tool a span is, or undefined for any other span (a model call's span rides its LLM call instead). */
+export function aiSpanRole(span: Pick<TraceSpan, "attributes">): AiSpanRole | undefined {
+  const a = span.attributes ?? {};
+  const kind = a["apilens.ai.kind"];
+  if (kind === "agent") return { role: "agent", name: a["apilens.ai.agent"] ?? "" };
+  if (kind === "tool") return { role: "tool", name: a["apilens.ai.tool"] ?? "" };
+  return undefined;
+}
+
+/** How timelineSteps arranges the LLM calls. */
+export interface TimelineOptions {
+  /**
+   * The trace page's agent tree. Agent and tool spans are marked (`ai`), so the span tree reads
+   * agent, tool, model call wherever the spans were stored: that nesting is the spans' own parent
+   * links. LLM calls without a stored span have no parent on record (an LLM call row stores its
+   * agent's name, not a parent call), so those that name an agent are gathered under one `agent`
+   * step per name, in time order.
+   */
+  agentTree?: boolean;
+}
 
 /**
  * The spans, logs and LLM calls of a request on one rail as a tree: each span under its parent and
@@ -64,7 +98,9 @@ export type Step =
  * was not recorded (spans sampled out) is a root step of its own. Every step has its offset (ms)
  * from the request.
  */
-export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceLog[], requestAt: string, llmCalls: readonly LlmCall[] = []): Step[] {
+export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceLog[], requestAt: string, llmCalls?: readonly LlmCall[]): Step[];
+export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceLog[], requestAt: string, llmCalls: readonly LlmCall[], opts: TimelineOptions): TreeStep[];
+export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceLog[], requestAt: string, llmCalls: readonly LlmCall[] = [], opts: TimelineOptions = {}): TreeStep[] {
   const t0 = Date.parse(requestAt);
   const off = (at: string) => (Number.isNaN(t0) ? 0 : Date.parse(at) - t0);
   const level = (l: string): "error" | "warn" | "plain" => {
@@ -73,7 +109,8 @@ export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceL
     if (v === "warn" || v === "warning") return "warn";
     return "plain";
   };
-  type Node = Omit<Step, "depth"> & { key: string; parent: string };
+  type Bare<S> = S extends TreeStep ? Omit<S, "depth"> : never;
+  type Node = Bare<TreeStep> & { key: string; parent: string };
   const ids = new Set(spans.map((s) => s.span_id).filter(Boolean));
   // A span carries the first call made on it; any other call on the same span (a retry over one
   // connection, a duplicate report) shows on its own rather than disappearing.
@@ -86,22 +123,34 @@ export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceL
   const nodes: Node[] = [
     ...spans.map((s) => {
       const llm = callBySpan.get(s.span_id);
-      return { kind: "span" as const, at: s.start, offset: off(s.start), span: s, failed: s.status.toLowerCase() === "error" || s.status_code >= 500 || llm?.status === "error", key: s.span_id, parent: ids.has(s.parent_span_id) && s.parent_span_id !== s.span_id ? s.parent_span_id : "", ...(llm ? { llm } : {}) };
+      const ai = opts.agentTree ? aiSpanRole(s) : undefined;
+      return { ...(ai ? { ai } : {}), kind: "span" as const, at: s.start, offset: off(s.start), span: s, failed: s.status.toLowerCase() === "error" || s.status_code >= 500 || llm?.status === "error", key: s.span_id, parent: ids.has(s.parent_span_id) && s.parent_span_id !== s.span_id ? s.parent_span_id : "", ...(llm ? { llm } : {}) };
     }),
     ...logs.map((l) => ({ kind: "log" as const, at: l.timestamp, offset: off(l.timestamp), log: l, level: level(l.level), key: "", parent: ids.has(l.span_id) ? l.span_id : "" })),
-    ...onTheirOwn.map((c) => ({ kind: "llm" as const, at: c.timestamp, offset: off(c.timestamp), llm: c, failed: c.status === "error", key: "", parent: "" })),
+    ...onTheirOwn.map((c) => ({ kind: "llm" as const, at: c.timestamp, offset: off(c.timestamp), llm: c, failed: c.status === "error", key: "", parent: opts.agentTree && c.agent_name ? agentKey(c.agent_name) : "" })),
   ];
-  const rank = { span: 0, llm: 1, log: 2 } as const;
+  if (opts.agentTree) {
+    // One group per agent name over the calls that have no span to hang from: it starts with
+    // its first call and lasts until its last one ends.
+    const groups = new Map<string, LlmCall[]>();
+    for (const c of onTheirOwn) if (c.agent_name) groups.set(c.agent_name, [...(groups.get(c.agent_name) ?? []), c]);
+    for (const [agent, calls] of groups) {
+      const start = calls.reduce((a, b) => (off(b.timestamp) < off(a.timestamp) ? b : a));
+      const end = Math.max(...calls.map((c) => off(c.timestamp) + c.duration_ms));
+      nodes.push({ kind: "agent", at: start.timestamp, offset: off(start.timestamp), agent, calls: calls.length, durationMs: Math.max(0, end - off(start.timestamp)), failed: calls.some((c) => c.status === "error"), key: agentKey(agent), parent: "" });
+    }
+  }
+  const rank = { span: 0, agent: 1, llm: 2, log: 3 } as const;
   const byTime = (a: Node, b: Node) => a.offset - b.offset || rank[a.kind] - rank[b.kind];
   const children = new Map<string, Node[]>();
   for (const n of nodes) children.set(n.parent, [...(children.get(n.parent) ?? []), n]);
-  const out: Step[] = [];
+  const out: TreeStep[] = [];
   const seen = new Set<string>();
   const walk = (parent: string, depth: number) => {
     for (const n of (children.get(parent) ?? []).sort(byTime)) {
       const { key, parent: _p, ...step } = n;
-      out.push({ ...step, depth } as Step);
-      if (n.kind === "span" && key && !seen.has(key)) {
+      out.push({ ...step, depth } as TreeStep);
+      if ((n.kind === "span" || n.kind === "agent") && key && !seen.has(key)) {
         seen.add(key);
         walk(key, depth + 1);
       }
@@ -110,6 +159,13 @@ export function timelineSteps(spans: readonly TraceSpan[], logs: readonly TraceL
   walk("", 0);
   return out;
 }
+
+/** A group's key among the span ids: no span id holds a space. */
+const agentKey = (agent: string) => `agent ${agent}`;
+
+/** The note under an agent tree that gathered LLM calls by agent name. */
+export const AGENT_GROUP_NOTE =
+  "AI calls whose spans were not stored are grouped by the agent they name, in time order. Their place under a tool or another call is not on record, so the grouping is by name only.";
 
 /**
  * Where the Timeline's offsets count from: the start of the request's own span, else the earliest

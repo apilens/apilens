@@ -6,6 +6,7 @@ import type { AiSession, AiSessionStep, AiSessionTurn, AiSessions } from "@/lib/
 import { callModel, formatTokens, inputTokens, outputTokens, spendCell } from "@/lib/llm-calls";
 import { projectHref } from "@/lib/routes";
 import { type SearchParams, parsePage } from "@/lib/pagination";
+import { isTraceId, traceHref } from "@/lib/traces";
 import { formatLatency, scopeText } from "@/lib/traffic";
 import { Pagination } from "../pagination/pagination";
 import { CallDrawerView } from "./ai-calls";
@@ -236,10 +237,15 @@ function Turn({ project, q, turn: t, index }: { project: string; q: AiQuery; tur
           <CallTime at={t.start} /> · {formatLatency(t.duration_ms)} · {spendCell(t, undefined).text}
         </span>
         {t.loop ? <span className="ai-loop">Possible loop: {reason}</span> : null}
-        {request ? (
-          <a className="ai-turn__req" href={request}>
-            Open request
-          </a>
+        {request || isTraceId(t.trace_id) ? (
+          <span className="ai-turn__req">
+            {request ? <a href={request}>Open request</a> : null}
+            {isTraceId(t.trace_id) ? (
+              <Link href={traceHref(project, t.trace_id)} prefetch={false}>
+                Open trace
+              </Link>
+            ) : null}
+          </span>
         ) : null}
       </div>
       <div className="ai-bar" aria-hidden="true">

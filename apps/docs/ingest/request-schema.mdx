@@ -26,7 +26,27 @@ All three ingest endpoints take a JSON body with one array of records. Fields ma
 | `base_url` | string | No | `scheme://host` of the serving app. |
 | `trace_id` / `span_id` | string | No | Hex IDs linking the request to its trace. |
 | `instance_id` | string | No | The SDK process that served the request: the `instance_id` of its [heartbeat](/ingest/heartbeat#runtime-resources). Splits latency and throughput per instance, next to that process's CPU and memory. |
+| `deps` | array | No | The request's dependency summary: every database, outbound HTTP, cache and queue call it made, grouped. See [Dependency summary](#dependency-summary). |
 | `project_slug` | string | No | Optional assertion; the key already implies the project. |
+
+### Dependency summary
+
+`deps` is how APILens knows where an endpoint spends its time without storing a span for every call. Send it on **every** request record, sampled or not: spans are examples, `deps` is the count.
+
+Each element is one group of calls to the same dependency:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `kind` | string | Yes | `db` \| `http` \| `cache` \| `queue`; anything else is stored as `other`. |
+| `system` | string | No | What is called: `postgresql`, `mysql`, `redis`, `kafka`, … Driver names (`psycopg2`, `pg`, `mongo`) are mapped to one name per system. Always `http` for kind `http`. |
+| `target` | string | No | Which one: the database name, or the remote host for HTTP. A URL is reduced to `host[:port]`: no scheme, credentials, path or query. |
+| `operation` | string | No | The verb: `SELECT`, `INSERT`, `GET`, `POST`, … Stored upper case; only the first word is kept, so a full statement never becomes a group. |
+| `calls` | integer | Yes | Calls the request made to the group. A group with `0` is dropped. |
+| `total_ms` | number | Yes | Their summed duration. |
+| `max_ms` | number | No | The slowest one. |
+| `errors` | integer | No | Calls that failed. |
+
+Send at most 50 groups. A summary with more is kept, not rejected: the 45 largest by time stay as they are and the rest are merged into one `other` group per kind, so the request's dependency time is still exact. LLM calls are not dependencies; they are reported on their own.
 
 ## SpanRecord — `POST /v1/traces`
 
@@ -48,6 +68,12 @@ All three ingest endpoints take a JSON body with one array of records. Fields ma
 | `status_message` | string | No | Why the span failed, e.g. `ValueError: card declined`. Up to 8,192 chars. |
 | `events` | array | No | Up to 128 `{timestamp, name, attributes}` objects (an event without `timestamp` takes the span's). Up to 64 attributes each, values up to 512 chars; `exception.stacktrace` up to 64 KiB, cut in the middle so its head and tail both survive. |
 | `links` | array | No | Up to 128 `{trace_id, span_id}` objects pointing at related spans; links with malformed ids are dropped. |
+| `sample_rate` | number | No | The rate the span's request was kept at, above 0 and up to 1. Send 1 for a request kept because it failed or was slow. The span then counts as `1 / sample_rate` calls in [estimates](/dashboard/traces#estimates-from-stored-spans), up to 10,000. Missing or out of range counts as 1. |
+| `attribution` | string | No | `request` when the span ran while serving an API request, `job` for a background job; empty when not known. |
+| `root_method` / `root_path` | string | No | Method and **route template** of that request, so a span can be found by endpoint without its root. |
+| `consumer_id` / `consumer_group` | string | No | That request's consumer. |
+
+A span of kind `db` or `http` (or an OpenTelemetry `client`, `producer` or `consumer` span with `db.system`, `http.request.method` or `messaging.system`) is recognised as a call to a dependency and named the same way as a [dependency summary](#dependency-summary) group, from its attributes: `db.system`, `db.name`, `db.operation` or `db.statement` for a database; `http.method` and `http.url` (or `server.address`) for HTTP.
 
 ## LogRecord — `POST /v1/logs`
 

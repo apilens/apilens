@@ -50,7 +50,10 @@ type consumersList struct {
 		LastSeen      time.Time `json:"last_seen"`
 		New           bool      `json:"new"`
 		split
-		Sparkline []uint64 `json:"sparkline"`
+		Sparkline        []uint64 `json:"sparkline"`
+		SummaryRequests  *uint64  `json:"summary_requests"`
+		DBMsPerRequest   *float64 `json:"db_ms_per_request"`
+		HTTPMsPerRequest *float64 `json:"http_ms_per_request"`
 	} `json:"consumers"`
 }
 
@@ -150,12 +153,24 @@ func TestConsumers(t *testing.T) {
 	}
 	login := row(mine, 9*time.Minute, 200, "old", "Old Co", "Internal")
 	login.Method, login.Path, login.RawPath = "POST", "/login", "/login"
+	// Dependency summaries (ADR 0012): two of old's four requests in the
+	// hour carry one, fresh's carry none. The other project's consumers have
+	// their own, far larger, to show none of it leaks.
+	dep := func(kind string, ms float64) pipeline.Dependency {
+		return pipeline.Dependency{Kind: kind, System: kind, Target: "t", Operation: "GET", Calls: 1, TotalMs: ms, MaxMs: ms}
+	}
+	login.Deps = []pipeline.Dependency{dep("db", 30), dep("db", 10), dep("http", 100)}
+	oldDB := row(mine, 8*time.Minute, 200, "old", "Old Co", "Internal")
+	oldDB.Deps = []pipeline.Dependency{dep("db", 20.5), dep("cache", 7)}
+	theirOld, theirMallory := row(theirs, 15*time.Minute, 200, "old", "Mallory", "Internal"), row(theirs, 15*time.Minute, 200, "mallory", "Mallory", "")
+	theirOld.Deps = []pipeline.Dependency{dep("db", 9000), dep("http", 5)}
+	theirMallory.Deps = []pipeline.Dependency{dep("db", 1), dep("http", 500)}
 	if err := pipeline.ClickHouseInserters(conn).Requests(ctx, []pipeline.RequestRow{
 		// "old" was first seen three days ago in Partners and is back in the
 		// last hour in Internal; its latest request reports no group.
 		row(mine, 72*time.Hour, 200, "old", "Old Co", "Partners"),
 		row(mine, 10*time.Minute, 200, "old", "Old Co", "Internal"),
-		row(mine, 8*time.Minute, 200, "old", "Old Co", "Internal"),
+		oldDB,
 		row(mine, 5*time.Minute, 500, "old", "Old Corp", ""),
 		login,
 		// "fresh" is first seen in the last hour, with no group.
@@ -164,8 +179,8 @@ func TestConsumers(t *testing.T) {
 		// Anonymous traffic is not a consumer, but counts for its group.
 		row(mine, 3*time.Minute, 200, "", "", "Internal"),
 		// Another project's "old" is new there and never shows up here.
-		row(theirs, 15*time.Minute, 200, "old", "Mallory", "Internal"),
-		row(theirs, 15*time.Minute, 200, "mallory", "Mallory", ""),
+		theirOld,
+		theirMallory,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +207,24 @@ func TestConsumers(t *testing.T) {
 	}
 	if fresh.split != (split{2, 1, 1, 0}) || !fresh.New || fresh.ConsumerGroup != "" {
 		t.Fatalf("fresh = %+v", fresh)
+	}
+	// Dependency time is only read when asked for.
+	if old.SummaryRequests != nil || old.DBMsPerRequest != nil || old.HTTPMsPerRequest != nil {
+		t.Fatalf("old carries dependency time without deps=true: %+v", old)
+	}
+	var withDeps consumersList
+	if code := get(mine.ReadKey, "/api/v1/consumers?range=1h&deps=true", &withDeps); code != http.StatusOK || len(withDeps.Consumers) != 2 {
+		t.Fatalf("deps: %d %+v", code, withDeps)
+	}
+	// old: 2 of its 4 requests carry a summary; database (30+10) + 20.5 over
+	// those 2, outbound 100 over those 2. Another project's 9000 ms is not in it.
+	if c := withDeps.Consumers[0]; c.ConsumerID != "old" || c.SummaryRequests == nil || *c.SummaryRequests != 2 ||
+		c.DBMsPerRequest == nil || *c.DBMsPerRequest != 30.25 || c.HTTPMsPerRequest == nil || *c.HTTPMsPerRequest != 50 || c.split != old.split {
+		t.Fatalf("old with deps = %+v", c)
+	}
+	// fresh: no request with a summary, so no time rather than 0.
+	if c := withDeps.Consumers[1]; c.ConsumerID != "fresh" || c.SummaryRequests == nil || *c.SummaryRequests != 0 || c.DBMsPerRequest != nil || c.HTTPMsPerRequest != nil {
+		t.Fatalf("fresh with deps = %+v", c)
 	}
 	sum := func(xs []uint64) (n uint64) {
 		for _, x := range xs {
@@ -230,6 +263,10 @@ func TestConsumers(t *testing.T) {
 	}{
 		{"sort=errors", 2, []string{"old", "fresh"}},
 		{"sort=last_seen", 2, []string{"fresh", "old"}},
+		// A consumer without a summary sorts last, not as 0 first or last by chance.
+		{"sort=db_ms", 2, []string{"old", "fresh"}},
+		{"sort=http_ms", 2, []string{"old", "fresh"}},
+		{"sort=http_ms&limit=1&offset=1", 2, []string{"fresh"}},
 		{"search=CORP", 1, []string{"old"}},
 		{"search=fre", 1, []string{"fresh"}},
 		{"search=nobody", 0, nil},
@@ -365,6 +402,24 @@ func TestConsumers(t *testing.T) {
 	slices.Sort(ids)
 	if !slices.Equal(ids, []string{"mallory", "old"}) || list.Summary.New != 2 {
 		t.Fatalf("theirs = %v %+v", ids, list.Summary)
+	}
+	// Their dependency time is their own, and the sort follows it (and reads
+	// the summaries without deps=true).
+	for sort, want := range map[string][]string{"db_ms": {"old", "mallory"}, "http_ms": {"mallory", "old"}} {
+		list = consumersList{}
+		if code := get(theirs.ReadKey, "/api/v1/consumers?range=1h&sort="+sort, &list); code != http.StatusOK || len(list.Consumers) != 2 {
+			t.Fatalf("theirs sort=%s: %d %+v", sort, code, list)
+		}
+		if got := []string{list.Consumers[0].ConsumerID, list.Consumers[1].ConsumerID}; !slices.Equal(got, want) {
+			t.Fatalf("theirs sort=%s = %v, want %v", sort, got, want)
+		}
+		top := list.Consumers[0]
+		if top.SummaryRequests == nil || *top.SummaryRequests != 1 {
+			t.Fatalf("theirs sort=%s top = %+v", sort, top)
+		}
+		if v := map[string]*float64{"db_ms": top.DBMsPerRequest, "http_ms": top.HTTPMsPerRequest}[sort]; v == nil || *v != map[string]float64{"db_ms": 9000, "http_ms": 500}[sort] {
+			t.Fatalf("theirs sort=%s top value = %v", sort, v)
+		}
 	}
 	if code := get(theirs.ReadKey, "/api/v1/consumer-groups?range=1h", &groups); code != http.StatusOK || groups.Total != 1 || groups.Groups[0].split.Requests != 1 {
 		t.Fatalf("their groups: %d %+v", code, groups)

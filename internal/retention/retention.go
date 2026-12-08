@@ -38,20 +38,29 @@ type Signal struct {
 	// expression as Table (a signal stored across tables, such as LLM
 	// content and its message blobs). Table holds the period read back.
 	Also []string
+	// AlsoTimeExpr is the TTL expression of a table in Also whose time
+	// column differs from Table's (a rollup of the signal keyed by bucket).
+	AlsoTimeExpr map[string]string
 }
 
 // Signals lists every signal in display order.
 var Signals = []Signal{
 	{Key: "requests", Table: "api_requests", TimeExpr: "toDateTime(timestamp)", Configurable: true,
-		Label: "Requests", Covers: "Individual requests: the request log, request detail with headers and bodies, consumers and exports."},
+		// A dependency summary estimated from spans belongs to its request row.
+		Also:  []string{"api_request_deps_estimated"},
+		Label: "Requests", Covers: "Individual requests: the request log, request detail with headers and bodies, each request's database and outbound time, consumers and exports."},
 	{Key: "logs", Table: "api_logs", TimeExpr: "toDateTime(timestamp)", Configurable: true,
 		Label: "Logs", Covers: "Application log records sent by the SDK, shown with a request's trace."},
 	{Key: "spans", Table: "api_spans", TimeExpr: "toDateTime(timestamp)", Configurable: true,
-		Label: "Spans", Covers: "Trace spans: the waterfall in request detail."},
-	{Key: "rollups_1m", Table: "api_requests_1m", TimeExpr: "bucket", Configurable: true,
-		Label: "Per-minute metrics", Covers: "Per-minute traffic, error and latency aggregates behind short-range charts."},
-	{Key: "rollups_1h", Table: "api_requests_1h", TimeExpr: "bucket", Configurable: true,
-		Label: "Hourly metrics", Covers: "Hourly traffic, error and latency aggregates behind long-range charts."},
+		// The trace index, the attribution found later for a span and the
+		// performance findings that point at spans live as long as the span
+		// they describe.
+		Also: []string{"api_traces", "api_span_attribution", "api_perf_issue_events"}, AlsoTimeExpr: map[string]string{"api_traces": "bucket"},
+		Label: "Spans", Covers: "Trace spans: the waterfall in request detail, the list of traces and the stored calls of a dependency."},
+	{Key: "rollups_1m", Table: "api_requests_1m", TimeExpr: "bucket", Configurable: true, Also: []string{"api_deps_1m"},
+		Label: "Per-minute metrics", Covers: "Per-minute traffic, error, latency and dependency-time aggregates behind short-range charts."},
+	{Key: "rollups_1h", Table: "api_requests_1h", TimeExpr: "bucket", Configurable: true, Also: []string{"api_deps_1h"},
+		Label: "Hourly metrics", Covers: "Hourly traffic, error, latency and dependency-time aggregates behind long-range charts."},
 	{Key: "resources", Table: "app_instance_resources", TimeExpr: "toDateTime(ts)", Configurable: true,
 		Label: "Runtime resources", Covers: "Per-minute CPU, memory and runtime health of each SDK process and its container."},
 	{Key: "resources_1h", Table: "app_instance_resources_1h", TimeExpr: "bucket", Configurable: true,
@@ -115,6 +124,9 @@ func (s Signal) ModifyTTLs(days int) []string {
 	for _, t := range s.Also {
 		sib := s
 		sib.Table, sib.Also = t, nil
+		if expr, ok := s.AlsoTimeExpr[t]; ok {
+			sib.TimeExpr = expr
+		}
 		out = append(out, sib.ModifyTTL(days))
 	}
 	return append(out, s.ModifyTTL(days))
