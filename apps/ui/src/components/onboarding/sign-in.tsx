@@ -16,6 +16,7 @@ import { suggestEmail } from "@/lib/email-typo";
 import {
   type RememberedAccount,
   emailInitials,
+  fitsMaskedEmail,
   forgetAccount,
   readRememberedAccount,
   relativeDay,
@@ -91,7 +92,9 @@ export function SignIn({
     // Landing here means any earlier sign-in ended (finished, failed or abandoned).
     clearPending();
     // Creating an account always shows the form, never the remembered-account chooser.
-    const account = mode === "signup" ? null : readRememberedAccount();
+    let account = mode === "signup" ? null : readRememberedAccount();
+    // From an invitation, never offer an account the invitation isn't for.
+    if (account && invited && !fitsMaskedEmail(account.email, invited.emailMasked)) account = null;
     setRemembered(account);
     if (!account) setEmail((typed) => typed || readDraft());
     setDeviceRead(true);
