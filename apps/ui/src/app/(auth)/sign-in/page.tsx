@@ -5,6 +5,7 @@ import { SignIn } from "@/components/onboarding/sign-in";
 import { alreadySignedInTarget } from "@/lib/already-signed-in";
 import { getContext, getSession } from "@/lib/auth/server";
 import { landingFor } from "@/lib/landing";
+import { googleStart } from "@/lib/google-start";
 import { invitedHint } from "@/lib/invited-hint";
 import { safeNext } from "@/lib/safe-next";
 import { signInNotice } from "@/lib/sign-in-notice";
@@ -22,6 +23,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
     const ctx = await getContext("/sign-in");
     redirect(alreadySignedInTarget(target, landingFor(ctx)));
   }
-  const invited = await invitedHint(target, await headers());
-  return <SignIn next={target} invited={invited} notice={signInNotice({ error, reason })} />;
+  const h = await headers();
+  const [invited, google] = await Promise.all([invitedHint(target, h), googleStart(h)]);
+  return <SignIn next={target} invited={invited} googleStart={google} notice={signInNotice({ error, reason })} />;
 }
