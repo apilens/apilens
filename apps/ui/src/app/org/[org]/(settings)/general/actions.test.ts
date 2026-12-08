@@ -131,7 +131,8 @@ describe("deleteOrganization", () => {
   it("deletes and lands in another organization", async () => {
     deleteOrg.mockResolvedValue(undefined);
     context.mockResolvedValue(ctx(["acme", "beta"]));
-    await expect(deleteOrganization("acme", "acme")).rejects.toMatchObject({ to: "/org/beta" });
+    // The landing names what was deleted (DeletedOrgNotice).
+    await expect(deleteOrganization("acme", "acme")).rejects.toMatchObject({ to: "/org/beta?deleted=acme" });
     expect(deleteOrg).toHaveBeenCalledWith("acme", { accessToken: "a" });
     expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
   });
@@ -139,7 +140,7 @@ describe("deleteOrganization", () => {
   it("lands on joining an organization when none is left", async () => {
     deleteOrg.mockResolvedValue(undefined);
     context.mockResolvedValue(ctx([]));
-    await expect(deleteOrganization("acme", "acme")).rejects.toMatchObject({ to: "/onboarding/welcome" });
+    await expect(deleteOrganization("acme", "acme")).rejects.toMatchObject({ to: "/onboarding/welcome?deleted=acme" });
   });
 
   it("answers the API's refusal", async () => {

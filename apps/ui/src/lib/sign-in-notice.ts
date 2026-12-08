@@ -31,6 +31,7 @@ export const SIGN_IN_NOTICES: Record<string, Omit<SignInNotice, "code">> = {
     tone: "error",
     text: "That provider account has no verified email. Verify it with the provider, or sign in with an email code.",
   },
+  oauth_denied: { tone: "info", text: "Google sign-in was cancelled. Try again, or use another way to sign in." },
   oauth_identity_taken: {
     tone: "error",
     text: "That provider account is already linked to a different APILens account. Sign in to that account instead.",

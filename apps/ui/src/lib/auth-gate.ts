@@ -22,7 +22,7 @@ export const REFRESH_HEADER = "x-apilens-session-refresh";
 export const REFRESH_WINDOW_SECONDS = 2 * 60;
 
 /** Pages that never need a session. */
-const PUBLIC_EXACT = new Set(["/sign-in", "/sign-up", "/verify"]);
+const PUBLIC_EXACT = new Set(["/sign-in", "/sign-up", "/sign-in-sso", "/verify"]);
 /** Path prefixes (whole segments) that never need a session. */
 const PUBLIC_PREFIXES = ["/auth", "/invite", "/api/auth"];
 /**
@@ -32,13 +32,17 @@ const PUBLIC_PREFIXES = ["/auth", "/invite", "/api/auth"];
  * link (`?token=`/`?link=`), whose page handles a link opened while signed in (keep or switch).
  * Recovery's status and cancel pages are not: their emailed links are for a signed-in owner too.
  */
-const GUEST_ONLY = new Set(["/sign-in", "/sign-up", "/auth/2fa", "/auth/recovery"]);
+const GUEST_ONLY = new Set(["/sign-in", "/sign-up", "/sign-in-sso", "/auth/2fa", "/auth/recovery"]);
 
 function guestOnly(pathname: string, search: string): boolean {
   if (GUEST_ONLY.has(pathname)) return true;
   if (pathname !== "/verify") return false;
   const params = new URLSearchParams(search);
   return !params.has("token") && !params.has("link");
+}
+
+function isNavigation(method: string | undefined): boolean {
+  return method === undefined || method === "GET" || method === "HEAD";
 }
 
 function underPrefix(pathname: string, prefix: string): boolean {
@@ -65,6 +69,8 @@ export interface GateRequest {
   session: SessionPayload | null;
   nowSeconds: number;
   dev: boolean;
+  /** The request's HTTP method; absent means a navigation (GET). */
+  method?: string;
 }
 
 export type GateDecision =
@@ -77,7 +83,10 @@ export function decide(req: GateRequest): GateDecision {
   const { pathname, search, session } = req;
 
   if (session) {
-    if (guestOnly(pathname, search)) {
+    // Only a navigation (a refresh or Back) bounces off a finished sign-in step. A Server Action
+    // is a POST to the same page -- the code page saves the typed name with one, right after the
+    // code signed the user in -- and redirecting it dropped the name unsaved.
+    if (guestOnly(pathname, search) && isNavigation(req.method)) {
       const params = new URLSearchParams(search);
       return { action: "redirect", location: safeNext(params.get("next"), "/") };
     }

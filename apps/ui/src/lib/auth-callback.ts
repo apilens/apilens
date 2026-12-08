@@ -1,5 +1,4 @@
-// The `/auth/callback` handoff, from the UI's side. Organization SSO is the only flow that uses
-// it now that Google and GitHub are gone (#317 removed them).
+// The `/auth/callback` handoff, from the UI's side: organization SSO and Google sign-in use it.
 //
 // 1. Identity sends the browser to the organization's identity provider and, after its callback,
 //    back to `/auth/callback?code=…` with a one-time handoff code (or to `/sign-in?error=<code>`).
@@ -12,6 +11,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { SIGN_IN_PATH } from "./auth-gate";
 import { clearPreAuthCookie, hintCookie, setPreAuthCookie, setSessionCookie } from "./auth-routes";
 import { twoFactorPath } from "./email-verify";
+import { acceptedLanding } from "./invite-accept";
 import { env } from "./env";
 import {
   type CallOptions,
@@ -63,7 +63,8 @@ export interface HandoffDeps {
 
 /**
  * `GET /auth/callback?code=…` (or `?error=<code>`): redeems the handoff code identity issued after
- * a Google/GitHub sign-in and redirects to `next`, the two-factor step, or `/sign-in?error=…`.
+ * an SSO or Google sign-in and redirects to `next` (joining the invitation it points at), the
+ * two-factor step, or `/sign-in?error=…`.
  * A session already in the cookie is replaced, and revoked at identity (best effort).
  */
 export async function exchangeHandoff(req: NextRequest, deps: HandoffDeps = {}): Promise<NextResponse> {
@@ -93,7 +94,8 @@ export async function exchangeHandoff(req: NextRequest, deps: HandoffDeps = {}):
   }
 
   const previous = await open(req.cookies.get(SESSION_COOKIE_NAME)?.value);
-  const res = redirect(req, safeNext(result.next));
+  const accepted = await acceptedLanding(req.headers, result.next ?? undefined, result.access_token);
+  const res = redirect(req, safeNext(accepted ?? result.next));
   try {
     await setSessionCookie(res, result, result.remember ?? true);
   } catch (err) {

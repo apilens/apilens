@@ -161,6 +161,34 @@ describe("GET /auth/callback", () => {
     expect(routes.readPreAuth(req)).toMatchObject({ token: PRE_AUTH, remember: false });
   });
 
+  it("from an invitation: joins on the way in and lands in the invited project", async () => {
+    replies["POST /api/v1/auth/handoff"] = () => ({ status: 200, body: { ...BUNDLE, next: "/invite/tok123" } });
+    replies["GET /api/v1/auth/invitations/tok123"] = () => ({
+      status: 200,
+      body: { org: { slug: "globex", name: "Globex" }, inviter_name: "Olive", email_masked: "a***@example.com", role: "member", expires_at: "2026-12-15T00:00:00Z", projects: [{ name: "Checkout", role: "viewer" }] },
+    });
+    replies["POST /api/v1/auth/invitations/tok123/accept"] = () => ({ status: 200, body: { org: { id: "o2", slug: "globex", name: "Globex", role: "member" }, joined: true } });
+    replies["GET /api/v1/users/me/context"] = () => ({
+      status: 200,
+      body: {
+        user: USER,
+        orgs: [{ id: "o2", slug: "globex", name: "Globex", role: "member", projects: [{ id: "p3", slug: "checkout", name: "Checkout", environments: ["production"], app_count: 0, role: "viewer" }] }],
+        last_project_slug: null,
+        onboarding: { step: null, completed: true },
+        capabilities: {},
+      },
+    });
+    const { location } = await callback({ code: CODE });
+    expect(location).toBe("/project/checkout/traffic");
+    expect(seen.some((r) => r.path === "/api/v1/auth/invitations/tok123/accept" && r.headers.authorization === `Bearer ${ACCESS}`)).toBe(true);
+  });
+
+  it("from an invitation it can't accept: lands on the invitation, which explains", async () => {
+    replies["POST /api/v1/auth/handoff"] = () => ({ status: 200, body: { ...BUNDLE, next: "/invite/tok123" } });
+    replies["POST /api/v1/auth/invitations/tok123/accept"] = problem(403, "invite_email_mismatch");
+    expect((await callback({ code: CODE })).location).toBe("/invite/tok123");
+  });
+
   it("a new user goes where identity points them (onboarding)", async () => {
     replies["POST /api/v1/auth/handoff"] = () => ({ status: 200, body: { ...BUNDLE, next: "/onboarding/welcome" } });
     expect((await callback({ code: CODE })).location).toBe("/onboarding/welcome");

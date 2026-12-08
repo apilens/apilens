@@ -81,10 +81,8 @@ export function invitationsError(code: string): string {
 
 // --- Invitation landing (#337) ---
 
-/** The onboarding step an invited user starts at (Welcome, the only one anyone sees). */
-export const INVITED_STEP = "welcome";
-/** Where an invited user with open onboarding goes after accepting. */
-export const INVITED_ONBOARDING_PATH = `/onboarding/${INVITED_STEP}`;
+/** The finished onboarding step (`users.OnboardingStepDone`): joining is all of an invited user's. */
+const DONE_STEP = "done";
 
 /** The landing page of an invitation token. */
 export function invitePath(token: string): string {
@@ -172,16 +170,27 @@ export interface AcceptDeps {
  */
 export async function acceptInvitation(deps: AcceptDeps): Promise<string> {
   const { org } = await deps.accept();
-  const ctx = await deps.context();
-  const joined = ctx.orgs.find((o) => o.slug === org.slug);
-  const project = joined ? projectNamed(joined, deps.projectName) : undefined;
+  let ctx = await deps.context();
+  let joined = ctx.orgs.find((o) => o.slug === org.slug);
+  let project = joined ? projectNamed(joined, deps.projectName) : undefined;
+  // Project grants reach the authorizer through the outbox, a moment after the accept commits.
+  for (let i = 0; deps.projectName && !project && i < GRANT_RETRIES; i++) {
+    await new Promise((resolve) => setTimeout(resolve, GRANT_RETRY_MS));
+    ctx = await deps.context();
+    joined = ctx.orgs.find((o) => o.slug === org.slug);
+    project = joined ? projectNamed(joined, deps.projectName) : undefined;
+  }
   if (!ctx.onboarding?.completed) {
-    await deps.updateOnboarding({ step: INVITED_STEP, answers: project ? { org_slug: org.slug, project_slug: project.slug } : { org_slug: org.slug } });
-    return INVITED_ONBOARDING_PATH;
+    // Joining is all of onboarding for someone invited: finish it and land in the project, not on a
+    // Welcome screen whose one button continues into it.
+    await deps.updateOnboarding({ step: DONE_STEP, completed: true, answers: project ? { org_slug: org.slug, project_slug: project.slug } : { org_slug: org.slug } });
   }
   if (!joined) return "/";
   return project ? projectHref(project.slug, homeView(ctx)) : invitedLanding(ctx, joined);
 }
+
+const GRANT_RETRIES = 8;
+const GRANT_RETRY_MS = 250;
 
 const HOUR_MS = 60 * 60 * 1000;
 

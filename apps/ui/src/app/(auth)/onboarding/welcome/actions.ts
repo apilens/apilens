@@ -1,27 +1,23 @@
 "use server";
 
 // The Welcome screen's Server Actions: save the name, then join an organization (an invitation,
-// a verified-domain match, or one the user already belongs to) or create one with its first
-// project. Each one finishes onboarding and answers where the browser goes. A Server Action is a
+// or one the user already belongs to) or create one with its first project. Each one finishes onboarding and answers where the browser goes. A Server Action is a
 // public POST endpoint, so every input is checked here, and failures answer a sentence to show.
-import { createOrg, createProjectIn } from "@/lib/create-scope";
+import { createOrg } from "@/lib/create-scope";
 import { HOME_VIEW } from "@/lib/data";
 import { type OnboardingAnswers, type UserContext, identity, isApiError } from "@/lib/identity";
-import { withSetupReminder } from "@/lib/install";
 import { invitationsError } from "@/lib/invitations";
 import { joinError } from "@/lib/join-org";
 import { landingAfterJoin } from "@/lib/landing";
 import { saveError, savedAnswers } from "@/lib/onboarding-save";
 import { type CreateOrgResult, ORG_SLUG } from "@/lib/org-slug";
 import { checkName } from "@/lib/profile";
-import { orgHref, projectHref } from "@/lib/routes";
+import { newProjectHref, projectHref } from "@/lib/routes";
 import { type ServerSession, withActionSession } from "@/lib/server-session";
-import { FIRST_PROJECT, firstProjectSlug } from "@/lib/welcome";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 export type JoinResult = { ok: true; href: string } | { ok: false; error: string };
-/** Create also answers `projectFailed` when the organization was made but its project was not. */
-export type CreateResult = { ok: true; href: string; org: string; projectFailed?: boolean } | Extract<CreateOrgResult, { ok: false }>;
+export type CreateResult = { ok: true; href: string; org: string } | Extract<CreateOrgResult, { ok: false }>;
 
 /** The step stored once onboarding is finished (`users.OnboardingStepDone`). */
 const DONE_STEP = "done";
@@ -107,26 +103,13 @@ export async function acceptInvitation(id: string): Promise<JoinResult> {
 }
 
 /**
- * Creates the organization and its first project, then finishes onboarding. A failed project is
- * not a failed sign-up: the organization exists, so the user lands on it and its empty state
- * offers "Create your first project".
+ * Creates the organization and finishes onboarding. Its first project is the next step, on the
+ * organization's own "Create a project" page -- Supabase's /new, then /new/<org> -- so the user
+ * names the project there, with its environments, instead of being handed one.
  */
 export async function createOrganization(name: string, slug: string): Promise<CreateResult> {
   const org = await createOrg(name, slug, true);
   if (!org.ok) return org;
-  const envs = [...FIRST_PROJECT.environments];
-  let project = await createProjectIn(org.slug, FIRST_PROJECT.name, firstProjectSlug(org.slug), envs, true);
-  // Project addresses are unique per deployment (the `projects_slug_active` index is on `slug`
-  // alone), so another organization's project can already hold `<org>-api`: then take the first
-  // address the API offers, under the same name. A second failure keeps the path below.
-  if (!project.ok && "suggestions" in project && project.suggestions[0]) {
-    project = await createProjectIn(org.slug, FIRST_PROJECT.name, project.suggestions[0], envs);
-  }
-  const answers: OnboardingAnswers = project.ok ? { org_slug: org.slug, project_slug: project.slug } : { org_slug: org.slug };
-  await withActionSession((session) => complete(session, answers));
-  if (!project.ok) return { ok: true, href: orgHref(org.slug), org: org.slug, projectFailed: true };
-  // The project is brand new and nothing sends to it yet, so it opens with the reminder to install
-  // the SDK (#333). Only here: joining an existing organization lands on a project someone else
-  // has already instrumented, and the org page above has no reminder to show.
-  return { ok: true, href: withSetupReminder(projectHref(project.slug, HOME_VIEW)), org: org.slug };
+  await withActionSession((session) => complete(session, { org_slug: org.slug }));
+  return { ok: true, href: newProjectHref(org.slug), org: org.slug };
 }

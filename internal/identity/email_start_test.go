@@ -174,8 +174,11 @@ func TestEmailStartSameAnswerForKnownAndUnknown(t *testing.T) {
 	}
 	known, unknown := h.jobs.jobs[0], h.jobs.jobs[1]
 	if known.To != "ada@example.com" || known.Template != email.TemplateAuthCode ||
-		known.Data["code"] != "123456" || known.Data["email"] != "ada@example.com" ||
-		!strings.HasPrefix(known.Data["token"].(string), "link-") || known.Data["expires_in"] != "15 minutes" {
+		known.Data["code"] != "123456" || known.Data["expires_in"] != "15 minutes" {
+		t.Errorf("known job = %+v", known)
+	}
+	// The email carries only the code: no sign-in link, so no link token leaves the server.
+	if _, ok := known.Data["token"]; ok {
 		t.Errorf("known job = %+v", known)
 	}
 	if unknown.To != "nobody@example.com" || unknown.Template != email.TemplateAuthNoAccount ||

@@ -22,6 +22,7 @@ export async function proxy(request: NextRequest) {
     session,
     nowSeconds: Math.floor(Date.now() / 1000),
     dev: process.env.NODE_ENV === "development",
+    method: request.method,
   });
 
   let response: NextResponse;

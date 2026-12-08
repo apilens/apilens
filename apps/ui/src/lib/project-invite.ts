@@ -13,12 +13,6 @@ import { ROLE_LABELS } from "./project-access";
 /** The organization roles an invitation from a project carries, the default first (never admin: that is every project). */
 export const PROJECT_INVITE_ORG_ROLES: readonly InviteRole[] = ["member", "viewer"];
 
-/** What each organization role means for someone invited from a project. */
-export const PROJECT_INVITE_ORG_ROLE_HELP: Record<"member" | "viewer", string> = {
-  member: "Joins the organization as a Member and sees the projects its default access allows.",
-  viewer: "Joins the organization as a Viewer: read-only wherever they have access.",
-};
-
 export const isProjectInviteOrgRole = (v: unknown): v is InviteRole => typeof v === "string" && (PROJECT_INVITE_ORG_ROLES as readonly string[]).includes(v);
 
 /**

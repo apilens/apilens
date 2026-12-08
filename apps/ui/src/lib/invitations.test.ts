@@ -144,17 +144,41 @@ describe("invited project (#809)", () => {
     expect(next).toBe("/project/checkout/traffic");
   });
 
-  it("while onboarding: saves the project so Welcome opens it", async () => {
+  it("while onboarding: finishes it and opens the project the invitation named", async () => {
     const updateOnboarding = vi.fn().mockResolvedValue({});
-    await acceptInvitation({ accept: async () => accepted, context: async () => ctx({ step: null, completed: false }, [WITH_CHECKOUT]), updateOnboarding, projectName: "Checkout" });
-    expect(updateOnboarding).toHaveBeenCalledWith({ step: "welcome", answers: { org_slug: "globex", project_slug: "checkout" } });
+    const next = await acceptInvitation({ accept: async () => accepted, context: async () => ctx({ step: null, completed: false }, [WITH_CHECKOUT]), updateOnboarding, projectName: "Checkout" });
+    expect(next).toBe("/project/checkout/traffic");
+    expect(updateOnboarding).toHaveBeenCalledWith({ step: "done", completed: true, answers: { org_slug: "globex", project_slug: "checkout" } });
     const c = ctx({ step: "about", completed: false, answers: { org_slug: "globex", project_slug: "checkout" } }, [WITH_CHECKOUT]);
     expect(invitedLanding(c, WITH_CHECKOUT)).toBe("/project/checkout/traffic");
   });
 
+  it("waits for the invited project to reach the context: its grant lands just after accepting", async () => {
+    vi.useFakeTimers();
+    try {
+      const context = vi.fn()
+        .mockResolvedValueOnce(ctx({ step: null, completed: false }, [GLOBEX]))
+        .mockResolvedValue(ctx({ step: null, completed: false }, [WITH_CHECKOUT]));
+      const updateOnboarding = vi.fn().mockResolvedValue({});
+      const pending = acceptInvitation({ accept: async () => accepted, context, updateOnboarding, projectName: "Checkout" });
+      await vi.runAllTimersAsync();
+      expect(await pending).toBe("/project/checkout/traffic");
+      expect(updateOnboarding).toHaveBeenCalledWith({ step: "done", completed: true, answers: { org_slug: "globex", project_slug: "checkout" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("falls back to the organization's first project when the named one is not in it", async () => {
-    const next = await acceptInvitation({ accept: async () => accepted, context: async () => ctx({ step: null, completed: true }, [GLOBEX]), updateOnboarding: vi.fn(), projectName: "Checkout" });
-    expect(next).toBe("/project/storefront/traffic");
+    vi.useFakeTimers();
+    let next: Promise<string>;
+    try {
+      next = acceptInvitation({ accept: async () => accepted, context: async () => ctx({ step: null, completed: true }, [GLOBEX]), updateOnboarding: vi.fn(), projectName: "Checkout" });
+      await vi.runAllTimersAsync();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await next).toBe("/project/storefront/traffic");
     const c = ctx({ step: "about", completed: false, answers: { org_slug: "globex", project_slug: "shop" } }, [ACME, GLOBEX]);
     expect(invitedLanding(c, GLOBEX)).toBe("/project/storefront/traffic");
   });
@@ -163,15 +187,16 @@ describe("invited project (#809)", () => {
 describe("acceptInvitation", () => {
   const accepted = { org: { id: "o2", slug: "globex", name: "Globex", role: "member" as const }, joined: true };
 
-  it("while onboarding: saves the organization and resumes on Welcome", async () => {
+  it("while onboarding: joining finishes onboarding and opens the organization's project", async () => {
+    // Joining is all of onboarding for someone invited: no Welcome screen whose one button continues in.
     const updateOnboarding = vi.fn().mockResolvedValue({});
     const next = await acceptInvitation({
       accept: async () => accepted,
       context: async () => ctx({ step: null, completed: false }, [GLOBEX]),
       updateOnboarding,
     });
-    expect(next).toBe("/onboarding/welcome");
-    expect(updateOnboarding).toHaveBeenCalledWith({ step: "welcome", answers: { org_slug: "globex" } });
+    expect(next).toBe("/project/storefront/traffic");
+    expect(updateOnboarding).toHaveBeenCalledWith({ step: "done", completed: true, answers: { org_slug: "globex" } });
   });
 
   it("after onboarding: opens the organization's first project and leaves onboarding alone", async () => {
