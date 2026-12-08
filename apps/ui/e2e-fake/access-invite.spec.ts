@@ -139,12 +139,17 @@ test("an editor doesn't see pending invitations", async ({ page }) => {
 });
 
 test("the invitation names the project, and accepting lands there as a Viewer", async ({ page }) => {
-  await signIn(page, "/invite/inv_checkout");
+  await page.goto("/invite/inv_checkout");
   await expect(page.getByText("Olive Owner invited you to join Globex as a Member and Checkout as a Viewer.")).toBeVisible();
   await expect(page.getByTestId("invite-project")).toContainText(["Checkout", "Project · Viewer"].join(""));
-  await page.getByRole("button", { name: "Accept invitation" }).click();
 
-  // Straight into Checkout (not Globex's first project), with no Welcome step.
+  // Signing in from it joins on the way back: straight into Checkout (not Globex's first project).
+  const res = await fetch(`${IDENTITY}/__fake/handoff`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ next: "/invite/inv_checkout" }),
+  });
+  await page.goto(`/auth/callback?code=${((await res.json()) as { code: string }).code}`);
   await page.waitForURL((url) => url.pathname.startsWith("/project/checkout/"));
 
   // Not an admin of Checkout: its activity log is not theirs.

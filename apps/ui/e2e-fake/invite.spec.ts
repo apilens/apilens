@@ -18,8 +18,8 @@ async function ssoUp(page: Page) {
 const accept = (page: Page) => page.getByRole("link", { name: "Accept invitation" });
 const acceptButton = (page: Page) => page.getByRole("button", { name: "Accept invitation" });
 
-/** Signs in through the fake handoff and lands on `next`. */
-async function signIn(page: Page, next: string) {
+/** Signs in through the fake handoff, asking to go to `next`. */
+async function handoff(page: Page, next: string) {
   const res = await fetch(`${IDENTITY}/__fake/handoff`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -27,6 +27,11 @@ async function signIn(page: Page, next: string) {
   });
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
+}
+
+/** Signs in through the fake handoff and lands on `next`. */
+async function signIn(page: Page, next: string) {
+  await handoff(page, next);
   await page.waitForURL((url) => url.pathname === next);
 }
 
@@ -51,10 +56,7 @@ test("new account: invitation → sign up → accept → the organization's proj
   await page.waitForURL((url) => url.pathname === "/sign-up" && url.searchParams.get("next") === INVITE);
   await ssoUp(page);
 
-  // Back on the invitation, signed in: accepting now joins.
-  await page.waitForURL((url) => url.pathname === INVITE);
-  await expect(page.getByText("Signed in as you@example.com")).toBeVisible();
-  await acceptButton(page).click();
+  // Signing in joins on the way back: no second stop on the invitation.
   await finishAsInvited(page);
 });
 
@@ -67,8 +69,7 @@ test("remembered account: invitation → sign in → accept → the organization
   await accept(page).click();
   await page.waitForURL((url) => url.pathname === "/sign-in" && url.searchParams.get("next") === INVITE);
 
-  await signIn(page, INVITE);
-  await acceptButton(page).click();
+  await handoff(page, INVITE);
   await finishAsInvited(page);
 });
 
