@@ -594,6 +594,8 @@ func (p *Projects) create(ctx context.Context, in *CreateProjectInput) (*Project
 	if err != nil {
 		return nil, p.problem(ctx, "create project", err)
 	}
+	// The slug may be one a rename retired: it named that project until now.
+	p.guard.ForgetProject(pr.Slug)
 	return &ProjectOutput{Body: toProject(pr)}, nil
 }
 

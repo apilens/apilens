@@ -6,12 +6,12 @@ import (
 )
 
 func TestRegressionWeighsErrorRateAndP95InSteps(t *testing.T) {
-	side := func(req uint64, rate, p95 float64) sideStats {
-		return sideStats{Requests: req, ErrorRate: rate, P95Ms: p95}
+	side := func(req uint64, rate, p95 float64) SideStats {
+		return SideStats{Requests: req, ErrorRate: rate, P95Ms: p95}
 	}
 	cases := []struct {
 		name   string
-		b, a   sideStats
+		b, a   SideStats
 		expect float64
 	}{
 		{"no traffic before", side(0, 0, 0), side(10, 0.5, 100), 0},
@@ -30,17 +30,17 @@ func TestRegressionWeighsErrorRateAndP95InSteps(t *testing.T) {
 }
 
 func TestSortDeployEndpointsPutsTheWorstFirstThenNewThenGone(t *testing.T) {
-	ep := func(path, change string, b, a sideStats) deployEndpoint {
-		return deployEndpoint{Method: "GET", Path: path, Change: change, Before: splitSide{sideStats: b}, After: splitSide{sideStats: a}}
+	ep := func(path, change string, b, a SideStats) deployEndpoint {
+		return deployEndpoint{Method: "GET", Path: path, Change: change, Before: splitSide{SideStats: b}, After: splitSide{SideStats: a}}
 	}
 	es := []deployEndpoint{
-		ep("/gone-small", "gone", sideStats{Requests: 2}, sideStats{}),
-		ep("/flat", "compared", sideStats{Requests: 100, P95Ms: 50}, sideStats{Requests: 100, P95Ms: 50}),
-		ep("/new", "new", sideStats{}, sideStats{Requests: 7}),
-		ep("/slower", "compared", sideStats{Requests: 100, P95Ms: 50}, sideStats{Requests: 100, P95Ms: 150}),
-		ep("/gone-big", "gone", sideStats{Requests: 40}, sideStats{}),
-		ep("/erroring", "compared", sideStats{Requests: 100}, sideStats{Requests: 100, ErrorRate: 0.02}),
-		ep("/faster", "compared", sideStats{Requests: 100, P95Ms: 150}, sideStats{Requests: 100, P95Ms: 50}),
+		ep("/gone-small", "gone", SideStats{Requests: 2}, SideStats{}),
+		ep("/flat", "compared", SideStats{Requests: 100, P95Ms: 50}, SideStats{Requests: 100, P95Ms: 50}),
+		ep("/new", "new", SideStats{}, SideStats{Requests: 7}),
+		ep("/slower", "compared", SideStats{Requests: 100, P95Ms: 50}, SideStats{Requests: 100, P95Ms: 150}),
+		ep("/gone-big", "gone", SideStats{Requests: 40}, SideStats{}),
+		ep("/erroring", "compared", SideStats{Requests: 100}, SideStats{Requests: 100, ErrorRate: 0.02}),
+		ep("/faster", "compared", SideStats{Requests: 100, P95Ms: 150}, SideStats{Requests: 100, P95Ms: 50}),
 	}
 	sortDeployEndpoints(es)
 	want := []string{"/slower", "/erroring", "/flat", "/faster", "/new", "/gone-big", "/gone-small"}

@@ -5747,10 +5747,35 @@
             "description": "The app the URL belongs to; it never changes.",
             "format": "uuid",
             "type": "string"
+          },
+          "enabled": {
+            "description": "Whether the check runs; omitted means true.",
+            "type": "boolean"
+          },
+          "environment": {
+            "description": "The environment the URL serves.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "expected_status": {
+            "description": "The status a healthy response has; omitted means 200. Redirects are not followed.",
+            "format": "int32",
+            "maximum": 599,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "url": {
+            "description": "The URL to send GET to: http or https, no credentials or fragment, a public address unless the install allows private networks.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [
-          "app_id"
+          "app_id",
+          "environment",
+          "url"
         ],
         "type": "object"
       },
@@ -7738,14 +7763,65 @@
       "DeployDetail": {
         "additionalProperties": false,
         "properties": {
+          "after": {
+            "$ref": "#/components/schemas/SideStats",
+            "description": "The hour after the deploy's minute; the minute itself is in neither side."
+          },
+          "after_partial": {
+            "description": "The after window is still open and covers less than an hour so far.",
+            "type": "boolean"
+          },
+          "app_id": {
+            "description": "The deployed app; empty for a project-wide deploy.",
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/SideStats",
+            "description": "The hour before the deploy's minute."
+          },
+          "commit": {
+            "description": "Commit that was deployed; empty when not reported.",
+            "type": "string"
+          },
+          "deployed_at": {
+            "description": "When the deploy happened, as reported.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Environment deployed to.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The deploy's id: a stable hash of its report, for GET /api/v1/deploys/{id}.",
+            "type": "string"
+          },
           "received_at": {
             "description": "When APILens received the deploy report.",
             "format": "date-time",
             "type": "string"
+          },
+          "release": {
+            "description": "Release name or version that was deployed.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Link to the release or CI run; empty when not reported.",
+            "type": "string"
           }
         },
         "required": [
-          "received_at"
+          "received_at",
+          "id",
+          "deployed_at",
+          "release",
+          "commit",
+          "environment",
+          "url",
+          "app_id",
+          "before",
+          "after",
+          "after_partial"
         ],
         "type": "object"
       },
@@ -20705,6 +20781,22 @@
             "minimum": 0,
             "type": "integer"
           },
+          "error_rate": {
+            "description": "(client_errors + server_errors) / requests; 0 without requests.",
+            "format": "double",
+            "type": "number"
+          },
+          "p95_ms": {
+            "description": "0 without requests.",
+            "format": "double",
+            "type": "number"
+          },
+          "requests": {
+            "description": "Requests in the window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "server_errors": {
             "description": "Requests answered 5xx.",
             "format": "int64",
@@ -20714,7 +20806,10 @@
         },
         "required": [
           "client_errors",
-          "server_errors"
+          "server_errors",
+          "requests",
+          "error_rate",
+          "p95_ms"
         ],
         "type": "object"
       },
