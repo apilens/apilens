@@ -19,7 +19,7 @@ const testUIURL = "https://app.example.com"
 // sampleData is the job data for each built-in template. Times are strings,
 // as they arrive after the job's JSON round trip.
 var sampleData = map[string]map[string]any{
-	"auth_code":       {"code": "482913", "token": "tok_abc-123/xyz", "email": "ada+test@example.com", "expires_in": "15 minutes"},
+	"auth_code":       {"code": "482913", "expires_in": "15 minutes"},
 	"auth_no_account": {"email": "ada+test@example.com"},
 	"email_change":    {"code": "073518", "expires_in": "15 minutes"},
 	"reauth_code":     {"code": "590214", "expires_in": "15 minutes"},

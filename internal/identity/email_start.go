@@ -72,10 +72,10 @@ type EmailStartDeps struct {
 
 // EmailStartBody is the request body of POST /api/v1/auth/email/start.
 type EmailStartBody struct {
-	Email    string `json:"email" format:"email" minLength:"3" maxLength:"254" doc:"Address to email the sign-in code and link to."`
+	Email    string `json:"email" format:"email" minLength:"3" maxLength:"254" doc:"Address to email the sign-in code to."`
 	Intent   string `json:"intent" enum:"signin,signup" doc:"signin for an existing account, signup to create one. Either way an existing account is signed in."`
 	Next     string `json:"next,omitempty" maxLength:"512" doc:"Relative path (starting with a single /) to open after sign-in."`
-	Remember bool   `json:"remember,omitempty" doc:"Accepted for symmetry with the UI form; the session lifetime is chosen when the code or link is verified."`
+	Remember bool   `json:"remember,omitempty" doc:"Accepted for symmetry with the UI form; the session lifetime is chosen when the code is verified."`
 }
 
 // EmailStartInput is the request of POST /api/v1/auth/email/start.
@@ -124,8 +124,8 @@ func (e *EmailStart) Register(api huma.API) {
 		OperationID: "start-email-sign-in",
 		Method:      http.MethodPost,
 		Path:        AuthPrefix + "/email/start",
-		Summary:     "Email a sign-in code and link",
-		Description: "Public. Emails a 6-digit code and a magic link (15 minutes, single use) to the address. " +
+		Summary:     "Email a sign-in code",
+		Description: "Public. Emails a 6-digit code (15 minutes, single use) to the address. " +
 			"Always answers 200 `{sent: true, retry_after}` whether or not the address has an account; " +
 			"for `intent=signin` with no account the email offers sign-up instead. " +
 			"Within 30 seconds of the previous email for the same address and intent no new email is sent and `retry_after` is the remaining wait. " +
@@ -217,8 +217,6 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 
 	job := email.SendArgs{To: addr, Template: email.TemplateAuthCode, Data: map[string]any{
 		"code":       issued.Code,
-		"token":      issued.LinkToken,
-		"email":      addr,
 		"expires_in": fmt.Sprintf("%d minutes", int(emailauth.TTL/time.Minute)),
 	}}
 	if userID == nil && intent == emailauth.IntentSignIn {

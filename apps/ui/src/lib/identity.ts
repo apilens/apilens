@@ -311,6 +311,7 @@ export interface AuthProviders {
   email: boolean;
   passkeys: boolean;
   sso: boolean;
+  google: boolean;
 }
 
 /** `GET /auth/sso/lookup` (#299): whether the email's domain signs in through an organization's SSO. */

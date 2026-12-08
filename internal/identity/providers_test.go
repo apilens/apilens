@@ -23,14 +23,14 @@ func TestProvidersEndpoint(t *testing.T) {
 	if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]bool{"email": true, "passkeys": true, "sso": false} {
+	for k, want := range map[string]bool{"email": true, "passkeys": true, "sso": false, "google": false} {
 		if got[k] != want {
 			t.Errorf("%s = %v, want %v (body %s)", k, got[k], want, resp.Body)
 		}
 	}
-	// Google and GitHub are gone: the deployment cannot offer them, so the
-	// response must not carry the keys a UI could switch a button on with.
-	for _, gone := range []string{"google", "github"} {
+	// GitHub is gone: the response must not carry a key a UI could switch a
+	// button on with.
+	for _, gone := range []string{"github"} {
 		if _, ok := got[gone]; ok {
 			t.Errorf("response still reports %q: %s", gone, resp.Body)
 		}
@@ -85,5 +85,25 @@ func TestProvidersSSOFollowsConnections(t *testing.T) {
 				t.Fatalf("sso = %v, want %v", got.SSO, tc.want)
 			}
 		})
+	}
+}
+
+func TestProvidersGoogleFollowsConfig(t *testing.T) {
+	for _, tc := range []struct {
+		cfg  config.GoogleConfig
+		want bool
+	}{
+		{config.GoogleConfig{}, false},
+		{config.GoogleConfig{ClientID: "id", ClientSecret: "secret"}, true},
+	} {
+		_, api := humatest.New(t)
+		RegisterProviders(api, config.IdentityConfig{Google: tc.cfg}, nil)
+		var got map[string]any
+		if err := json.Unmarshal(api.Get(AuthPrefix+"/providers").Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["google"] != tc.want {
+			t.Errorf("%+v: google = %v, want %v", tc.cfg, got["google"], tc.want)
+		}
 	}
 }

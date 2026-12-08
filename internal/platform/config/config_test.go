@@ -697,3 +697,36 @@ func TestEmailValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestIdentityGoogle(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Identity.Google.Enabled() {
+		t.Error("google enabled by default")
+	}
+	cfg, err = Load("", []string{kekEnv, "APILENS_IDENTITY__ISSUER=https://api.example.com", "APILENS_IDENTITY__GOOGLE__CLIENT_ID=cid", "APILENS_IDENTITY__GOOGLE__CLIENT_SECRET=sec"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := cfg.Identity.Google
+	if !g.Enabled() || g.ClientID != "cid" || g.ClientSecret != "sec" {
+		t.Errorf("google = %+v", g)
+	}
+	if got := cfg.Identity.GoogleRedirectURI(); got != "https://api.example.com/api/v1/auth/google/callback" {
+		t.Errorf("redirect = %q", got)
+	}
+	for _, tt := range []struct {
+		env     string
+		wantErr string
+	}{
+		{"APILENS_IDENTITY__GOOGLE__CLIENT_ID=cid", "identity.google.client_secret is required"},
+		{"APILENS_IDENTITY__GOOGLE__CLIENT_SECRET=sec", "identity.google.client_id is required"},
+	} {
+		_, err := Load("", []string{kekEnv, tt.env}, nil)
+		if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			t.Errorf("%s: err = %v, want %q", tt.env, err, tt.wantErr)
+		}
+	}
+}

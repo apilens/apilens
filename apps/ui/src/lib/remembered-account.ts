@@ -109,3 +109,10 @@ export function emailInitials(email: string): string {
   const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2);
   return (letters || "?").toUpperCase();
 }
+
+/** Whether `email` could be the masked address an invitation shows ("w***@example.com"). */
+export function fitsMaskedEmail(email: string, masked: string): boolean {
+  const [local = "", domain = ""] = email.toLowerCase().split("@");
+  const [mLocal = "", mDomain = ""] = masked.toLowerCase().split("@");
+  return local[0] === mLocal[0] && domain === mDomain;
+}

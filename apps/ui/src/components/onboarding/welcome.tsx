@@ -4,10 +4,10 @@ import { unstable_rethrow, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganization, createOrganization } from "@/app/(auth)/onboarding/welcome/actions";
 import { leaveFlow } from "@/lib/leave-flow";
-import { invitePath } from "@/lib/onboarding-invite";
 import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
 import { roleLabel } from "@/lib/scope";
 import { type WelcomeCard, suggestedOrgName } from "@/lib/welcome";
+import { DeletedOrgNotice } from "../org/deleted-org";
 import { ObIcon, ObShell } from "./ob";
 import "./welcome.css";
 
@@ -28,8 +28,9 @@ const mark = (name: string, slug: string) => (name.trim()[0] ?? slug[0] ?? "?").
  *     instead" stays as the quiet one.
  *   - Already a member of exactly one and nothing pending: there is no choice to make, so the
  *     cards go and the action continues into it.
- *   - Neither: name a new organization (created with its first project). The address follows the
- *     name and shows as one line under it, editable on demand.
+ *   - Neither: name a new organization. The address follows the name and shows as one line under
+ *     it, editable on demand. Its first project is the next step, on the organization's own
+ *     "Create a project" page (Supabase's /new, then /new/<org>).
  *
  * An invitation is the only way into an organization the user is not already in: verified-domain
  * join was removed. The user is already signed in, so the app's own top bar sits above this, and
@@ -43,6 +44,7 @@ export function Welcome({
   host = "",
   owned = [],
   preferred = "",
+  deletedOrg = null,
 }: {
   cards: WelcomeCard[];
   /** The signed-in user, for the top bar's account menu. */
@@ -52,6 +54,8 @@ export function Welcome({
   owned?: string[];
   /** The organization already chosen (an invitation accepted at its link), picked to start with. */
   preferred?: string;
+  /** The slug of the organization just deleted, when that was the last one. */
+  deletedOrg?: string | null;
 }) {
   const router = useRouter();
   // Always set: the page sends an account without a name to the name step first.
@@ -117,7 +121,9 @@ export function Welcome({
    * nothing pending — an invitee who has just accepted — had it settled for them, so a radio
    * group of one plus "create another" offers a choice that isn't one.
    */
-  const settled = cards.length === 1 && cards[0].kind === "member";
+  // Settled only while not creating: the title, the form and the button must agree, or the
+  // button reads "Create organization" over a screen that never asked for its name.
+  const settled = !creating && cards.length === 1 && cards[0].kind === "member";
 
   const submit = () =>
     startBusy(async () => {
@@ -139,8 +145,8 @@ export function Welcome({
         { ok: false as const, error: FAILED },
       );
       if (result.ok) {
-        // A new organization is empty: invite the team next, then land where the result says.
-        leaveFlow("org" in result ? invitePath(result.org, result.href) : result.href);
+        // A new organization goes on to its first project; the rest land where the result says.
+        leaveFlow(result.href);
         return;
       }
       if ("suggestions" in result) {
@@ -166,7 +172,7 @@ export function Welcome({
   const lead = settled
     ? "You’re in. Your team’s requests, traces and errors are waiting."
     : creating
-      ? "It’s where your projects and your team live. You can invite people next."
+      ? "It’s where your projects and your team live. Its first project comes next."
       : invited
         ? one
           ? "Join to see the same requests, traces and errors as your team."
@@ -194,6 +200,7 @@ export function Welcome({
         </>
       }
     >
+      {deletedOrg ? <DeletedOrgNotice slug={deletedOrg} /> : null}
       {/* Settled: neither the picker nor the create form — just the action that continues in. */}
       {settled ? null : creating ? (
         <>

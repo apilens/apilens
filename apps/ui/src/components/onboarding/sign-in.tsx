@@ -11,12 +11,13 @@ import {
   signInWithPasskey,
 } from "@/lib/auth/passkeys";
 import { LINKS, extLink } from "@/lib/links";
-import { fullName, rememberPendingName } from "@/lib/pending-name";
 import { NETWORK_MESSAGE, errorMessage, rateLimitMessage, startEmail } from "@/lib/email-start";
 import { suggestEmail } from "@/lib/email-typo";
+import { googleStartHref } from "@/lib/google-sign-in";
 import {
   type RememberedAccount,
   emailInitials,
+  fitsMaskedEmail,
   forgetAccount,
   readRememberedAccount,
   relativeDay,
@@ -74,12 +75,15 @@ export function SignIn({
   next,
   notice,
   invited,
+  googleStart,
 }: {
   mode?: "signin" | "signup";
   next?: string;
   notice?: SignInNotice | null;
   /** Who the invitation in `next` is for, resolved on the server (lib/invited-hint.ts). */
   invited?: InvitedHint;
+  /** Identity's Google start URL when Google sign-in is configured (lib/google-start.ts). */
+  googleStart?: string;
 }) {
   const router = useRouter();
   // Read after mount: the server render (and a blocked store) shows the email field.
@@ -92,20 +96,14 @@ export function SignIn({
     // Landing here means any earlier sign-in ended (finished, failed or abandoned).
     clearPending();
     // Creating an account always shows the form, never the remembered-account chooser.
-    const account = mode === "signup" ? null : readRememberedAccount();
+    let account = mode === "signup" ? null : readRememberedAccount();
+    // From an invitation, never offer an account the invitation isn't for.
+    if (account && invited && !fitsMaskedEmail(account.email, invited.emailMasked)) account = null;
     setRemembered(account);
     if (!account) setEmail((typed) => typed || readDraft());
     setDeviceRead(true);
   }, []);
   const [touched, setTouched] = useState(false);
-  // The create-account form also asks for a name, saved on the account once its code is verified.
-  const [first, setFirst] = useState("");
-  const [last, setLast] = useState("");
-  const [nameTouched, setNameTouched] = useState(false);
-  const firstInput = useRef<HTMLInputElement | null>(null);
-  const lastInput = useRef<HTMLInputElement | null>(null);
-  const missingFirst = mode === "signup" && nameTouched && !first.trim();
-  const missingLast = mode === "signup" && nameTouched && !last.trim();
   // Read by the autofill request, which starts before the box can change.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -236,11 +234,6 @@ export function SignIn({
   const submit = async (e?: React.FormEvent, opts?: { code?: boolean }) => {
     e?.preventDefault();
     if (busy || limited) return;
-    if (mode === "signup" && (!first.trim() || !last.trim())) {
-      setNameTouched(true);
-      (!first.trim() ? firstInput : lastInput).current?.focus();
-      return;
-    }
     if (!address) {
       setTouched(true);
       emailInput.current?.focus();
@@ -252,7 +245,6 @@ export function SignIn({
     setError(null);
     setSsoNotice(false);
     if (!remembered) writeDraft(address);
-    if (mode === "signup") rememberPendingName(address, fullName(first, last));
     // 1. A domain with SSO goes to it (the lookup may still be pending). An enforced one never
     //    gets a code or a passkey prompt; an optional one can ask for the code instead.
     const found = await sso.resolve(address);
@@ -359,7 +351,7 @@ export function SignIn({
         ) : joining ? (
           "Use the email your invitation was sent to. You’ll come straight back to it."
         ) : signup ? (
-          "Your name and work email. It takes under a minute."
+          "Your work email. It takes under a minute."
         ) : (
           "Enter your work email. We’ll find the fastest way to sign in."
         )
@@ -392,38 +384,27 @@ export function SignIn({
       }
     >
       {notices}
-      <form id="si-form" onSubmit={submit} noValidate>
-        {signup ? (
-          <div className="sx-row2">
-            <div className="ob-f">
-              <label className="ob-l" htmlFor="su-first">
-                First name
-              </label>
-              <div className={`ob-in${missingFirst ? " bad" : ""}`}>
-                <input ref={firstInput} id="su-first" name="given-name" autoComplete="given-name" autoFocus maxLength={60} value={first} onChange={(e) => setFirst(e.target.value)} aria-invalid={missingFirst || undefined} aria-describedby={missingFirst ? "su-name-err" : undefined} />
-              </div>
-            </div>
-            <div className="ob-f">
-              <label className="ob-l" htmlFor="su-last">
-                Last name
-              </label>
-              <div className={`ob-in${missingLast ? " bad" : ""}`}>
-                <input ref={lastInput} id="su-last" name="family-name" autoComplete="family-name" maxLength={60} value={last} onChange={(e) => setLast(e.target.value)} aria-invalid={missingLast || undefined} aria-describedby={missingLast ? "su-name-err" : undefined} />
-              </div>
-            </div>
-            {missingFirst || missingLast ? (
-              <p id="su-name-err" className="ob-err sx-row2-err">
-                Enter your first and last name.
-              </p>
-            ) : null}
-          </div>
+      {/* Supabase's order: the providers, then "or", then the work email. */}
+      <div className="au-provs">
+        {googleStart ? (
+          <a className="ah-btn ah-btn--secondary au-btn-full" href={googleStartHref(googleStart, next)}>
+            <GoogleMark />
+            Continue with Google
+          </a>
         ) : null}
+        <Link className="ah-btn ah-btn--secondary au-btn-full" href={`/sign-in-sso${keepNext}`}>
+          <ObIcon name="lock" />
+          Continue with SSO
+        </Link>
+      </div>
+      <div className="ob-or">or</div>
+      <form id="si-form" onSubmit={submit} noValidate>
         <div className="ob-f">
           <label className="ob-l" htmlFor="si-email">
             Work email
           </label>
           <div className={`ob-in${bad ? " bad" : ""}`}>
-            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} autoFocus={!signup} placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
+            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} autoFocus placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
           </div>
           {bad ? (
             <p id="si-err" className="ob-err">
@@ -461,5 +442,17 @@ export function SignIn({
         </div>
       </form>
     </ObShell>
+  );
+}
+
+/** Google's "G", in its own colours as Google's sign-in branding asks. */
+function GoogleMark() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
   );
 }

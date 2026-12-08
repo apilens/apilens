@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   REMEMBERED_ACCOUNT_KEY,
   emailInitials,
+  fitsMaskedEmail,
   forgetAccount,
   readRememberedAccount,
   relativeDay,
@@ -111,5 +112,16 @@ describe("emailInitials", () => {
     ["j_doe+x@example.com", "JD"],
   ])("%s → %s", (email, want) => {
     expect(emailInitials(email)).toBe(want);
+  });
+});
+
+describe("fitsMaskedEmail", () => {
+  it("matches the first letter and the domain of a masked address, ignoring case", () => {
+    expect(fitsMaskedEmail("wrong.1@example.com", "w***@example.com")).toBe(true);
+    expect(fitsMaskedEmail("Wrong.1@Example.com", "w***@example.com")).toBe(true);
+  });
+  it("rejects another account", () => {
+    expect(fitsMaskedEmail("exist.1@example.com", "w***@example.com")).toBe(false);
+    expect(fitsMaskedEmail("wrong.1@other.com", "w***@example.com")).toBe(false);
   });
 });
