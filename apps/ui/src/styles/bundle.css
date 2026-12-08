@@ -426,6 +426,9 @@ button.cp-link:disabled { cursor: default; opacity: .6; }
 .ob-card { border: 1px solid var(--border); border-radius: 14px; background: var(--surface-1); overflow: hidden; }
 .ob-card .hd { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); font: 500 13px/18px var(--font-sans); color: var(--ink); }
 .ob-card .hd small { margin-left: auto; font: 400 12px/1 var(--font-mono); color: var(--ink-muted); }
+/* Rows inside a card (the invitation): one card, rows split by a hairline. */
+.ob-card > .iv-org, .ob-card > .ob-row { margin: 0; padding: 12px 16px; border: 0; border-radius: 0; background: none; }
+.ob-card > .iv-org + .ob-row, .ob-card > .ob-row + .ob-row { border-top: 1px solid var(--border); }
 .ob-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-ink); box-shadow: 0 0 0 4px var(--accent-soft); flex: none; }
 
 /* live workspace preview */
