@@ -146,7 +146,7 @@ func TestInvitationProjectGrantAccepted(t *testing.T) {
 func TestInvitationProjectGrantForbidden(t *testing.T) {
 	f := setupInvitationGrants(t)
 	f.mustCreate(t, f.users["stranger"], "Beta", "beta")
-	f.mustCreateProject(t, f.users["stranger"], "beta", "Blog", "blog")
+	f.mustCreateProject(t, f.users["stranger"], "beta", "Journal", "journal")
 	nothingCreated := func(what string) {
 		t.Helper()
 		if n := f.count(t, `SELECT count(*) FROM invitations`); n != 0 {
@@ -167,7 +167,7 @@ func TestInvitationProjectGrantForbidden(t *testing.T) {
 	}
 	nothingCreated("editor")
 	// One project the caller cannot manage refuses the whole request.
-	resp = f.inviteWithGrants("owner", "new@example.com", "shop", "viewer", "blog", "viewer")
+	resp = f.inviteWithGrants("owner", "new@example.com", "shop", "viewer", "journal", "viewer")
 	if resp.Code != http.StatusForbidden {
 		t.Fatalf("project of an organization the owner is not in: %d", resp.Code)
 	}
@@ -179,7 +179,7 @@ func TestInvitationProjectGrantForbidden(t *testing.T) {
 	nothingCreated("no such project")
 	// manage_access on a project of another organization is not enough.
 	f.join(t, "acme", f.users["stranger"], "admin")
-	resp = f.inviteWithGrants("stranger", "new@example.com", "blog", "viewer")
+	resp = f.inviteWithGrants("stranger", "new@example.com", "journal", "viewer")
 	if resp.Code != http.StatusForbidden {
 		t.Fatalf("project of another organization: %d", resp.Code)
 	}

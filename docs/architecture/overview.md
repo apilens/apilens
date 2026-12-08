@@ -282,6 +282,11 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `alert_channel.deleted` | a notification channel is deleted and removed from the rules that used it |
 | `health_check.created` | a health check is created (changes: its URL, environment, expected status and state) |
 | `health_check.deleted` | a health check is deleted |
+| `detector_settings.updated` | a Detector is turned on or off or its Sensitivity changes, for the project or for one app (changes: `enabled`, `sensitivity`) |
+| `detector_exclusion.created` | an app, endpoint or status code is kept out of a Detector (changes: `detector`, `kind`, `app_id`, `value`) |
+| `detector_exclusion.deleted` | a Detector exclusion is removed |
+| `mute.created` | a Detector or alert rule is muted (changes: `detector` or `rule_id`, `app_id`, `endpoint`, `starts_at`, `ends_at`) |
+| `mute.deleted` | a Mute is lifted |
 | `app_settings.updated` | an app's settings change (changes: `latency_threshold_ms`) |
 | `endpoint_settings.updated` | an endpoint's settings are saved (changes: `expected_status_codes`, `latency_threshold_ms`, `excluded`) |
 | `llm_price_override.created` | an AI price override is added in Project settings, AI pricing (changes: `provider`, `model`, `operation`, `kind`, `discount_pct`, `rates`, `effective_from`, `note`) |

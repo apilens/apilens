@@ -1,6 +1,8 @@
 /* The Traces view (ADR 0012). Tables, tabs and chips are Traffic's and the AI view's; this adds
    the sampling note, the per-kind totals, the N+1 hint and the trace page's head. */
 .tc-note { margin: 0 0 12px; }
+/* A table section runs to the page edge, so its note takes the head's inset. */
+.tr-sec--table > .tc-note { padding: 0 16px; }
 .tc-table code { overflow-wrap: anywhere; }
 .tc-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0 0 16px; padding: 0; list-style: none; }
 .tc-kinds li { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); min-width: 0; }

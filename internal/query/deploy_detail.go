@@ -80,7 +80,7 @@ type deployPoint struct {
 }
 
 type deployDetail struct {
-	deployChange
+	DeployChange
 	ReceivedAt time.Time `json:"received_at" doc:"When APILens received the deploy report."`
 }
 
@@ -100,7 +100,7 @@ type deployDetailOutput struct {
 }
 
 type splitSide struct {
-	sideStats
+	SideStats
 	ClientErrors uint64 `json:"client_errors" doc:"Requests answered 4xx."`
 	ServerErrors uint64 `json:"server_errors" doc:"Requests answered 5xx."`
 }
@@ -223,7 +223,7 @@ func (s *Service) deployDetail(ctx context.Context, in *DeployIDInput) (*deployD
 	b.WindowMinutes = int(impactWindow.Minutes())
 	b.BeforeFrom, b.DeployMinute, b.AfterFrom, b.AfterTo = a.from, a.minute, a.afterFrom, a.to
 	b.AfterMinutes = max(0, int(a.to.Sub(a.afterFrom)/time.Minute))
-	if err := s.fillImpact(qctx, p.ProjectID, &a.d.deployChange, s.now()); err != nil {
+	if err := s.fillImpact(qctx, p.ProjectID, &a.d.DeployChange, s.now()); err != nil {
 		return nil, err
 	}
 	b.Deploy = a.d
@@ -380,7 +380,7 @@ func (s *Service) deployEndpoints(ctx context.Context, a deployAround) ([]deploy
 // larger of its error-rate move (in 0.5 pp steps) and its p95 move (in 10%
 // steps, only when it moved at least 5 ms). When neither got worse, the
 // larger improvement, as a negative number.
-func regression(b, a sideStats) float64 {
+func regression(b, a SideStats) float64 {
 	if b.Requests == 0 || a.Requests == 0 {
 		return 0
 	}
@@ -407,7 +407,7 @@ func sortDeployEndpoints(es []deployEndpoint) {
 		var kx, ky float64
 		switch x.Change {
 		case "compared":
-			kx, ky = regression(x.Before.sideStats, x.After.sideStats), regression(y.Before.sideStats, y.After.sideStats)
+			kx, ky = regression(x.Before.SideStats, x.After.SideStats), regression(y.Before.SideStats, y.After.SideStats)
 		case "new":
 			kx, ky = float64(x.After.Requests), float64(y.After.Requests)
 		default:
