@@ -19,3 +19,4 @@ decision, and what would make us revisit it. New ADRs are proposed in a PR
 | [0011](0011-llm-call-observability.md) | LLM call observability: never-sampled call rows on /v1/llm-calls, non-overlapping token buckets, cost priced at query time from a vendored catalog | Accepted |
 | [0012](0012-trace-first-observability.md) | Trace-first observability: spans as the one trace primitive, a never-sampled dependency summary on the request row, the api_traces index | Accepted |
 | [0018](0018-span-weights-consistent-sampling-performance-issues.md) | Span sampling weights with extrapolated aggregates, trace-consistent sampling seeded by the trace id, performance issues detected on stored traces | Accepted |
+| [0019](0019-real-user-monitoring.md) | Real user monitoring: sessions, views, web vitals, fetch calls and browser errors sent with a public write-only browser key, linked to API requests by trace id | Accepted |
