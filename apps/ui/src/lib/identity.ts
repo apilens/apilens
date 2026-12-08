@@ -827,8 +827,11 @@ export interface CreateProjectRequest {
   environments?: string[];
 }
 
-/** `apps:create` is set by the server on an ingest key that may create apps (`can_create_apps`). */
-export type ApiKeyScope = "ingest" | "read" | "apps:create";
+/**
+ * `apps:create` is set by the server on an ingest key that may create apps (`can_create_apps`).
+ * `rum` is a browser key (ADR 0019): it carries no other scope.
+ */
+export type ApiKeyScope = "ingest" | "read" | "apps:create" | "rum";
 
 /** An app a key has sent data for (`KeyApp`); `apps_seen` lists the most recent first. */
 export interface KeyApp {
@@ -859,6 +862,8 @@ export interface ApiKey {
   created_by?: KeyCreator;
   /** The environments the key may send data for; null for every environment. */
   environments: string[] | null;
+  /** The origins a browser key (scope `rum`) accepts events from; null for every other key. */
+  allowed_origins: string[] | null;
   /** The client IP of the last ingest request; null if never used or not recorded. */
   last_used_ip: string | null;
   /** The SDK name and version of the last ingest request (`apilenss/0.5.0`); null if none. */
@@ -3475,6 +3480,7 @@ export type RetentionSignalKey =
   | "llm_calls_pending"
   | "llm_calls_dead"
   | "llm_content"
+  | "rum_events"
   | "instance_rollups_1m"
   | "deploys"
   | "bodies";

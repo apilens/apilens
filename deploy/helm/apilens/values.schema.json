@@ -79,6 +79,7 @@
         "APILENS_RETENTION__LLM_ROLLUPS_1M": { "type": "integer", "minimum": 1, "maximum": 400, "description": "retention.llm_rollups_1m: days per-minute AI rollups are kept." },
         "APILENS_RETENTION__LLM_ROLLUPS_1H": { "type": "integer", "minimum": 30, "maximum": 3650, "description": "retention.llm_rollups_1h: days hourly AI rollups are kept." },
         "APILENS_RETENTION__LLM_CONSUMER_ROLLUPS_1H": { "type": "integer", "minimum": 30, "maximum": 3650, "description": "retention.llm_consumer_rollups_1h: days hourly AI rollups per consumer are kept." },
+        "APILENS_RETENTION__RUM_EVENTS": { "type": "integer", "minimum": 1, "maximum": 3650, "description": "retention.rum_events: days browser events (page views, web vitals, fetch calls, errors) are kept." },
         "APILENS_RETENTION__LLM_CONTENT": { "type": "integer", "minimum": 1, "maximum": 3650, "description": "retention.llm_content: days the prompts and replies of LLM calls are kept (stored only when an SDK captures them and the project allows it)." },
         "APILENS_RETENTION__BODIES": { "type": "integer", "minimum": 0, "maximum": 3650, "description": "retention.bodies: days bodies, headers and their searchable fields are kept; 0 keeps them as long as the request." }
       },

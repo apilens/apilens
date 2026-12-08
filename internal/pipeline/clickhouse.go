@@ -74,6 +74,15 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					nonNilStrings(r.ToolCalls), r.CaptureLayer, r.SDKName, r.Release, r.RootEndpoint)
 			})
 		},
+		RumEvents: func(ctx context.Context, rows []RumEventRow) error {
+			return insertBatch(ctx, conn, insertRumEvents, rows, func(b driver.Batch, r RumEventRow) error {
+				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.Type, r.EventID, r.SessionID,
+					r.ViewID, r.ViewName, r.ViewPath, r.NavigationType, r.ReferrerHost, r.VitalName, r.VitalValue,
+					r.Method, r.URLHost, r.URLPath, r.StatusCode, r.DurationMs, r.TraceID, r.SpanID, r.ErrorType,
+					r.Message, r.Stack, boolUInt8(r.Handled), nonNilMap(r.Attributes), r.Release, r.SDKName, r.Origin,
+					r.BrowserName, r.BrowserVersion, r.OSName, r.DeviceType, StoredSamplingWeight(r.SamplingWeight))
+			})
+		},
 		LlmPending: func(ctx context.Context, rows []LlmPendingRow) error {
 			return insertBatch(ctx, conn, insertLlmPending, rows, func(b driver.Batch, r LlmPendingRow) error {
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.TraceID, r.SpanID, r.ParentSpanID,
@@ -162,6 +171,10 @@ const (
 		audio_out_tokens, image_in_tokens, units, unit_kind, provider_cost_nusd, status, error_type,
 		finish_reason, attempt, streaming, usage_estimated, after_response, duration_ms, ttft_ms, agent_name,
 		conversation_id, tool_calls, capture_layer, sdk_name, release, root_endpoint)`
+	insertRumEvents = `INSERT INTO rum_events (project_id, app_id, environment, timestamp, type, event_id, session_id,
+		view_id, view_name, view_path, navigation_type, referrer_host, vital_name, vital_value, method, url_host,
+		url_path, status_code, duration_ms, trace_id, span_id, error_type, message, stack, handled, attributes,
+		release, sdk_name, origin, browser_name, browser_version, os_name, device_type, sampling_weight)`
 	insertLlmPending = `INSERT INTO api_llm_calls_pending (project_id, app_id, environment, timestamp, trace_id, span_id,
 		parent_span_id, response_id, provider, request_model, response_model, operation, pricing_tier, service_tier,
 		input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens,

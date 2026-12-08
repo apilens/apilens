@@ -18,6 +18,7 @@ type Sink interface {
 	SubmitLlmCalls(ctx context.Context, rows []LlmCallRow) error
 	SubmitLlmContent(ctx context.Context, rows []LlmContentRow) error
 	SubmitLlmPending(ctx context.Context, rows []LlmPendingRow) error
+	SubmitRumEvents(ctx context.Context, rows []RumEventRow) error
 }
 
 // Inserters bundles the per-table writers used by the direct sink.
@@ -32,6 +33,8 @@ type Inserters struct {
 	LlmContent Inserter[LlmContentRow]
 	// LlmPending holds framework-span calls until the reconcile job links them.
 	LlmPending Inserter[LlmPendingRow]
+	// RumEvents writes browser events (ADR 0019).
+	RumEvents Inserter[RumEventRow]
 }
 
 // DirectSink batches rows in-process and writes them straight to ClickHouse.
@@ -44,6 +47,7 @@ type DirectSink struct {
 	llmCalls   *Batcher[LlmCallRow]
 	llmContent *Batcher[LlmContentRow]
 	llmPending *Batcher[LlmPendingRow]
+	rumEvents  *Batcher[RumEventRow]
 }
 
 // NewDirectSink builds the sink; Run starts its batchers.
@@ -68,13 +72,14 @@ func NewDirectSink(cfg config.SinkConfig, ins Inserters, logger *slog.Logger, m 
 		llmCalls:   NewBatcher("api_llm_calls", ins.LlmCalls, opts, logger, m),
 		llmContent: NewBatcher("api_llm_content", ins.LlmContent, contentOpts(small), logger, m).WithSize(LlmContentBytes),
 		llmPending: NewBatcher("api_llm_calls_pending", ins.LlmPending, small, logger, m),
+		rumEvents:  NewBatcher("rum_events", ins.RumEvents, opts, logger, m),
 	}
 }
 
 // Run runs all batchers until ctx is cancelled and they have drained.
 func (s *DirectSink) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run, s.llmCalls.Run, s.llmContent.Run, s.llmPending.Run} {
+	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run, s.llmCalls.Run, s.llmContent.Run, s.llmPending.Run, s.rumEvents.Run} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -118,6 +123,11 @@ func (s *DirectSink) SubmitLlmCalls(ctx context.Context, rows []LlmCallRow) erro
 // SubmitLlmPending implements Sink.
 func (s *DirectSink) SubmitLlmPending(ctx context.Context, rows []LlmPendingRow) error {
 	return s.llmPending.Submit(ctx, rows)
+}
+
+// SubmitRumEvents implements Sink.
+func (s *DirectSink) SubmitRumEvents(ctx context.Context, rows []RumEventRow) error {
+	return s.rumEvents.Submit(ctx, rows)
 }
 
 // SubmitLlmContent implements Sink.

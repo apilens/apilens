@@ -36,6 +36,9 @@ import (
 const (
 	// Prefix marks keys issued by v2.
 	Prefix = "apl_live_"
+	// BrowserPrefix marks browser keys (scope rum, ADR 0019): public keys
+	// that ship in a web page.
+	BrowserPrefix = "apl_pub_"
 	// LegacyPrefix marks keys issued by v1 (Django).
 	LegacyPrefix = "apilens_"
 	// DisplayPrefixLen is how much of a key is kept in clear for display.
@@ -77,6 +80,9 @@ type Principal struct {
 	// ProjectPaused: ingest is paused for the key's project; the edge
 	// refuses the key with 403 project_paused (the query role does not).
 	ProjectPaused bool
+	// AllowedOrigins are the origins a browser key (scope rum) accepts
+	// events from, as NormalizeOrigins returns them; nil for other keys.
+	AllowedOrigins []string
 	// StoreLlmContent: the project and its organization allow storing the
 	// prompt and reply content of LLM calls; the edge drops it otherwise
 	// (P8.3). The zero value stores nothing.
@@ -116,12 +122,25 @@ func (p Principal) Authn() authn.Principal {
 }
 
 // Generate returns a new raw key, its display prefix and its storage hash.
-func Generate() (raw, prefix, hash string, err error) {
+func Generate() (raw, prefix, hash string, err error) { return generate(Prefix) }
+
+// GenerateBrowser is Generate for a browser key (BrowserPrefix).
+func GenerateBrowser() (raw, prefix, hash string, err error) { return generate(BrowserPrefix) }
+
+// generateFor returns a new key of the kind scopes describe.
+func generateFor(scopes []string) (raw, prefix, hash string, err error) {
+	if IsBrowser(scopes) {
+		return GenerateBrowser()
+	}
+	return Generate()
+}
+
+func generate(kind string) (raw, prefix, hash string, err error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", "", "", fmt.Errorf("apikeys: entropy: %w", err)
 	}
-	raw = Prefix + base64.RawURLEncoding.EncodeToString(buf)
+	raw = kind + base64.RawURLEncoding.EncodeToString(buf)
 	return raw, raw[:DisplayPrefixLen], Hash(raw), nil
 }
 
@@ -137,7 +156,7 @@ func WellFormed(raw string) bool {
 	if len(raw) < 20 || len(raw) > maxKeyLen {
 		return false
 	}
-	return strings.HasPrefix(raw, Prefix) || strings.HasPrefix(raw, LegacyPrefix)
+	return strings.HasPrefix(raw, Prefix) || strings.HasPrefix(raw, BrowserPrefix) || strings.HasPrefix(raw, LegacyPrefix)
 }
 
 // Lookup is the subset of the store the verifier needs.
@@ -275,6 +294,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, error) {
 		e := entry{valid: true, principal: Principal{
 			KeyID: row.ID, ProjectID: row.ProjectID, ProjectSlug: row.ProjectSlug,
 			OrgID: row.OrgID, Scopes: row.Scopes, AppIDs: row.AppIds, Environments: row.Environments, ExpiresAt: row.ExpiresAt,
+			AllowedOrigins:  row.AllowedOrigins,
 			ProjectPaused:   row.ProjectPaused,
 			StoreLlmContent: row.StoreLlmContent,
 		}}

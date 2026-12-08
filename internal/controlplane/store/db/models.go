@@ -109,6 +109,7 @@ type ApiKey struct {
 	RotatedTo          *uuid.UUID
 	ExpiryNotifiedAt   *time.Time
 	ExpiredRecordedAt  *time.Time
+	AllowedOrigins     []string
 }
 
 type ApiKeyApp struct {

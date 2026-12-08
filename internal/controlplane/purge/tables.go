@@ -42,4 +42,6 @@ var ClickHouseTables = []string{
 	"api_request_deps_estimated", // dependency summaries derived from spans
 	// performance issues (ADR 0018)
 	"api_perf_issue_events", // findings of the performance detectors
+	// real user monitoring (ADR 0019)
+	"rum_events", // browser events
 }

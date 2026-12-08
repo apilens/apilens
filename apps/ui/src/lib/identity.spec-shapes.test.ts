@@ -80,6 +80,7 @@ const key: Required<ApiKey> = {
   revoked_at: null,
   created_by: creator,
   environments: ["production"],
+  allowed_origins: null,
   last_used_ip: "203.0.113.7",
   last_used_sdk: "apilenss/0.5.0",
   rate_limit_per_minute: null,

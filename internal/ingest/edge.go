@@ -174,6 +174,8 @@ func (e *Edge) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/llm-calls", e.handleLlmCalls)
 	mux.HandleFunc("POST /v1/metadata", e.handleMetadata)
 	mux.HandleFunc("POST /v1/heartbeat", e.handleHeartbeat)
+	mux.HandleFunc("POST /v1/rum", e.handleRum)
+	mux.HandleFunc("OPTIONS /v1/rum", e.handleRumPreflight)
 	mux.HandleFunc("POST /otlp/v1/traces", e.handleOTLPTraces)
 	mux.HandleFunc("POST /otlp/v1/logs", e.handleOTLPLogs)
 }

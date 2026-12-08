@@ -68,6 +68,7 @@ const key = (over: Partial<ApiKey> = {}): ApiKey => ({
   expires_at: null,
   revoked_at: null,
   environments: null,
+  allowed_origins: null,
   last_used_ip: null,
   last_used_sdk: null,
   rate_limit_per_minute: null,

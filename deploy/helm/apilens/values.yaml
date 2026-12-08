@@ -151,6 +151,9 @@ config:
   # AI prompts and replies (stored only when an SDK captures them and the
   # project allows it): 1 to 3650 days.
   APILENS_RETENTION__LLM_CONTENT: 14
+  # Browser events sent by the browser SDK (page views, web vitals, fetch
+  # calls, errors): 1 to 3650 days.
+  APILENS_RETENTION__RUM_EVENTS: 30
 
 # Connection settings for externally operated datastores.
 externalPostgres:

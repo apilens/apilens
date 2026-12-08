@@ -202,6 +202,57 @@ type ResourceRow struct {
 	Pools        string // JSON array, "" when not sent
 }
 
+// RumEventRow is one browser event (table rum_events, ADR 0019): a page
+// view, a web vital, a fetch/XHR call or an uncaught error. Type says which
+// of the type-specific fields are set.
+type RumEventRow struct {
+	ProjectID   uuid.UUID
+	AppID       uuid.UUID
+	Environment string
+	Timestamp   time.Time
+	Type        string // view, vital, resource, error
+	EventID     string
+	SessionID   uuid.UUID
+	ViewID      uuid.UUID
+	ViewName    string // route template
+	ViewPath    string
+
+	NavigationType string // view, vital
+	ReferrerHost   string // view
+
+	VitalName  string // LCP, INP, CLS, FCP, TTFB
+	VitalValue float64
+
+	// resource
+	Method     string
+	URLHost    string
+	URLPath    string
+	StatusCode uint16 // 0: the call got no response
+	DurationMs float64
+	TraceID    string
+	SpanID     string
+
+	// error
+	ErrorType string
+	Message   string
+	Stack     string
+	Handled   bool
+
+	Attributes map[string]string
+	Release    string
+	SDKName    string
+	Origin     string // the page's origin, as the key allows it
+
+	// The User-Agent, reduced at the edge.
+	BrowserName    string
+	BrowserVersion string // major version
+	OSName         string
+	DeviceType     string // desktop, mobile, tablet, bot or ""
+
+	// SamplingWeight is 1 / the session's sample rate.
+	SamplingWeight float64
+}
+
 // DeployRow is one deploy/release event (table api_deploys). AppID is the
 // zero UUID for project-wide deploys.
 type DeployRow struct {
