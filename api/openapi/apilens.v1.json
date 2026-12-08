@@ -7180,7 +7180,7 @@
             "type": "string"
           },
           "email": {
-            "description": "Address to email the sign-in code and link to.",
+            "description": "Address to email the sign-in code to.",
             "format": "email",
             "maxLength": 254,
             "minLength": 3,
@@ -7200,7 +7200,7 @@
             "type": "string"
           },
           "remember": {
-            "description": "Accepted for symmetry with the UI form; the session lifetime is chosen when the code or link is verified.",
+            "description": "Accepted for symmetry with the UI form; the session lifetime is chosen when the code is verified.",
             "type": "boolean"
           }
         },
@@ -23036,7 +23036,7 @@
     },
     "/api/v1/auth/email/start": {
       "post": {
-        "description": "Public. Emails a 6-digit code and a magic link (15 minutes, single use) to the address. Always answers 200 `{sent: true, retry_after}` whether or not the address has an account; for `intent=signin` with no account the email offers sign-up instead. Within 30 seconds of the previous email for the same address and intent no new email is sent and `retry_after` is the remaining wait. An address at a domain whose organization enforces single sign-on gets 403 `sso_required` with the organization's `start_url` and no email (decided by the domain alone, so it reveals nothing about the account). Rate-limited per client IP and per email address (429 `rate_limited` with Retry-After).",
+        "description": "Public. Emails a 6-digit code (15 minutes, single use) to the address. Always answers 200 `{sent: true, retry_after}` whether or not the address has an account; for `intent=signin` with no account the email offers sign-up instead. Within 30 seconds of the previous email for the same address and intent no new email is sent and `retry_after` is the remaining wait. An address at a domain whose organization enforces single sign-on gets 403 `sso_required` with the organization's `start_url` and no email (decided by the domain alone, so it reveals nothing about the account). Rate-limited per client IP and per email address (429 `rate_limited` with Retry-After).",
         "operationId": "start-email-sign-in",
         "requestBody": {
           "content": {
@@ -23121,7 +23121,7 @@
             ]
           }
         },
-        "summary": "Email a sign-in code and link",
+        "summary": "Email a sign-in code",
         "tags": [
           "Auth"
         ]
