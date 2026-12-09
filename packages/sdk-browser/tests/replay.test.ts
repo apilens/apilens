@@ -3,7 +3,7 @@ import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SESSION_IDLE_MS } from "../src/session";
-import { REPLAY_KEY, SEGMENT_FLUSH_BYTES, replay, type Recorder, type RecorderEvent, type RecorderOptions, type ReplayOptions } from "../src/replay";
+import { IDLE_PAUSE_MS, MUTATION_MAX, REPLAY_KEY, SEGMENT_FLUSH_BYTES, replay, type Recorder, type RecorderEvent, type RecorderOptions, type ReplayOptions } from "../src/replay";
 import type { RumOptions } from "../src/types";
 import { cleanup, INGEST, KEY, resetPage, setVisibility, start, stubBeacon, UUID_V4 } from "./helpers";
 
@@ -62,7 +62,7 @@ function record(options: ReplayOptions = {}, rum: Partial<RumOptions> = {}) {
   const fake = fakeRecorder();
   // A hidden page sends its events with sendBeacon; here they go to the fake fetch.
   stubBeacon(false);
-  const page = start({ ...rum, replay: replay({ recorder: fake.recorder, flushIntervalMs: 3_600_000, ...options }) });
+  const page = start({ ...rum, replay: replay({ recorder: fake.recorder, flushIntervalMs: 3_600_000, retryAfterMs: [0, 0, 0], ...options }) });
   /** Every segment the endpoint has been sent so far, decoded. */
   const sent = (): Promise<Sent[]> =>
     Promise.all(
@@ -113,14 +113,15 @@ describe("session replay", () => {
       encoding: expect.stringMatching(/^(gzip|identity)$/),
       started_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
       ended_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
-      events: 3,
+      events: 4,
       full_snapshot: true,
       sdk: expect.stringMatching(/^apilens-browser-sdk\/\d+\.\d+\.\d+$/),
       environment: "production",
       release: "web@1.4.2",
     });
     expect(rum.sessionId).toMatch(UUID_V4);
-    expect(first.events.map((e) => e.type)).toEqual([4, 2, 3]);
+    // Meta, full snapshot, how the page is recorded, then what the person did.
+    expect(first.events.map((e) => e.type)).toEqual([4, 2, 5, 3]);
 
     emit({ data: { source: 3 } });
     const [, second] = await flushed(2);
@@ -143,7 +144,47 @@ describe("session replay", () => {
     const { emit, segments, sent } = record({ sessionSampleRate: 1 });
     emit({ pad: "x".repeat(SEGMENT_FLUSH_BYTES) });
     await vi.waitFor(() => expect(segments).toHaveBeenCalledTimes(1));
-    expect((await sent())[0].header.events).toBe(3);
+    expect((await sent())[0].header.events).toBe(4);
+  });
+
+  it("sends the first snapshot of a page with megabytes of stylesheets", async () => {
+    const { emit, flushed } = record({ sessionSampleRate: 1 });
+    const pad = "x".repeat(7 * 1024 * 1024);
+    emit({ type: 2, pad });
+    // What was waiting goes first; the snapshot is a segment of its own.
+    const all = await flushed(2);
+    expect(all[1].header).toMatchObject({ segment_id: 1, events: 1, full_snapshot: true });
+    expect((all[1].events[0] as RecorderEvent & { pad: string }).pad).toHaveLength(pad.length);
+    expect(stored()).toMatchObject({ done: false });
+  });
+
+  it("says after every full snapshot how the page is recorded", async () => {
+    const strict = record({ sessionSampleRate: 1 });
+    strict.checkout();
+    const [first] = await strict.flushed(1);
+    const options = first.events.filter((e) => e.type === 5);
+    expect(options).toHaveLength(2);
+    expect(options[0].data).toEqual({
+      tag: "apilens.options",
+      payload: { mask_all_text: true, mask_all_inputs: true, block_all_media: true, mask: false, block: false, unmask: false, unblock: false, console: false, network_details: false },
+    });
+    cleanup();
+    await wait(30);
+    resetPage();
+
+    const open = record({ sessionSampleRate: 1, maskAllText: false, maskAllInputs: false, blockAllMedia: false, mask: ".secret", block: ".ad", console: true, networkDetailUrls: ["https://api.example.com"] });
+    const [segment] = await open.flushed(1);
+    expect(segment.events.find((e) => e.type === 5)?.data?.payload).toEqual({
+      mask_all_text: false,
+      mask_all_inputs: false,
+      block_all_media: false,
+      mask: true,
+      block: true,
+      unmask: false,
+      unblock: false,
+      console: true,
+      network_details: true,
+    });
   });
 
   it("masks text and inputs and blocks media unless told otherwise", () => {
@@ -154,8 +195,12 @@ describe("session replay", () => {
       maskTextSelector: "*",
       maskTextClass: "apilens-mask",
       blockClass: "apilens-block",
-      blockSelector: "img,video,audio,picture,svg,canvas,object,embed,iframe",
+      blockSelector:
+        'base,iframe[srcdoc]:not([src]),img,video,audio,picture,svg,canvas,object,embed,iframe,map,link[rel~="icon"],link[rel="apple-touch-icon"]',
       ignoreClass: "apilens-ignore",
+      // The name of a chosen file is never recorded.
+      ignoreSelector: 'input[type="file"]',
+      ignoreCSSAttributes: new Set(["background-image"]),
       recordCanvas: false,
       recordCrossOriginIframes: false,
       inlineImages: false,
@@ -168,10 +213,95 @@ describe("session replay", () => {
       // Passwords are masked whatever the options say.
       maskInputOptions: { password: true },
       maskTextSelector: ".pii",
-      blockSelector: ".ads",
+      // A base URL and an inline frame are left out whatever the options say.
+      blockSelector: "base,iframe[srcdoc]:not([src]),.ads",
+      ignoreCSSAttributes: new Set(),
       recordCanvas: false,
       recordCrossOriginIframes: false,
     });
+  });
+
+  it("keeps text readable and media recorded where the app asks for it", () => {
+    document.body.innerHTML = '<p class="open"><b id="in">Plan</b></p><p id="out">Card</p><input id="pw" class="open" type="password">';
+    const { runs } = record({ sessionSampleRate: 1, unmask: ".open", unblock: ".logo" });
+    const el = (id: string): Element => document.getElementById(id)!;
+    expect(runs[0].maskTextFn("Plan", el("in"))).toBe("Plan");
+    expect(runs[0].maskTextFn("Card 42", el("out"))).toBe("**** **");
+    expect(runs[0].maskInputFn("hunter2", el("pw"))).toBe("*******");
+    expect(runs[0].blockSelector).toContain("img:not(.logo),video:not(.logo)");
+  });
+
+  it("does not throw the recorder's own errors into the page", () => {
+    const { runs } = record({ sessionSampleRate: 1 });
+    expect(runs[0].errorHandler(new Error("observer"))).toBe(true);
+  });
+
+  it("masks the attributes that carry text, and the images of an inline style", async () => {
+    const { emit, flushed } = record({ sessionSampleRate: 1 });
+    const input = { type: 2, id: 2, tagName: "input", attributes: { placeholder: "you@example.com", title: "Your email", "aria-label": "Email" }, childNodes: [] };
+    const submit = { type: 2, id: 3, tagName: "input", attributes: { type: "submit", value: "Pay now" }, childNodes: [] };
+    const file = { type: 2, id: 4, tagName: "input", attributes: { type: "file", value: "C:\\fakepath\\passport.pdf" }, childNodes: [] };
+    const hero = { type: 2, id: 5, tagName: "div", attributes: { style: "color: red; background: url('/me.png') center" }, childNodes: [input, submit, file] };
+    emit({ type: 2, data: { node: { type: 0, id: 1, childNodes: [hero] } } as RecorderEvent["data"] });
+    emit({ data: { source: 0, adds: [{ node: { type: 2, id: 6, tagName: "a", attributes: { title: "Open Jane's invoice" }, childNodes: [] } }], attributes: [{ id: 5, attributes: { "aria-label": "Jane Doe", style: { "background-image": "url(/me.png)" } } }] } });
+    const [segment] = await flushed(1);
+    const text = JSON.stringify(segment.events);
+    for (const secret of ["you@example.com", "Your email", "Pay now", "passport", "me.png", "Jane"]) expect(text).not.toContain(secret);
+    expect(text).toContain('"placeholder":"***************"');
+    expect(text).toContain('"value":"*** ***"');
+    expect(text).toContain("color: red; background: none center");
+  });
+
+  it("leaves those attributes alone when text is not masked and media is not blocked", async () => {
+    const { emit, flushed } = record({ sessionSampleRate: 1, maskAllText: false, blockAllMedia: false });
+    emit({ type: 2, data: { node: { type: 2, id: 1, tagName: "input", attributes: { placeholder: "Search", style: "background: url(/a.png)" }, childNodes: [] } } as RecorderEvent["data"] });
+    const [segment] = await flushed(1);
+    const text = JSON.stringify(segment.events);
+    expect(text).toContain('"placeholder":"Search"');
+    expect(text).toContain("url(/a.png)");
+  });
+});
+
+describe("session replay pauses", () => {
+  it("stops after five minutes without activity and starts over with the next one", async () => {
+    const { runs, stopped, emit, sent, rum } = record({ sessionSampleRate: 1, flushIntervalMs: 100 });
+    emit({ data: { source: 2 } });
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now + IDLE_PAUSE_MS + 1000);
+    await vi.waitFor(() => expect(stopped).toHaveBeenCalledTimes(1));
+    const id = rum.sessionId;
+    await vi.waitFor(async () => expect(tagged(await sent(), "apilens.pause")).toEqual([{ reason: "idle" }]));
+    expect(stored()).toMatchObject({ done: false });
+
+    window.dispatchEvent(new Event("keydown"));
+    expect(runs).toHaveLength(2);
+    expect(rum.sessionId).toBe(id);
+    // Once is enough: the listeners are gone.
+    window.dispatchEvent(new Event("keydown"));
+    expect(runs).toHaveLength(2);
+  });
+
+  it("does not keep a DOM change of more than ten thousand nodes", async () => {
+    const { runs, stopped, emit, flushed } = record({ sessionSampleRate: 1 });
+    emit({ data: { source: 0, adds: new Array(MUTATION_MAX + 1).fill({}) } });
+    expect(stopped).toHaveBeenCalledTimes(1);
+    const [segment] = await flushed(1);
+    expect(segment.events.some((e) => e.type === 3)).toBe(false);
+    expect(tagged([segment], "apilens.pause")).toEqual([{ reason: "mutations", count: MUTATION_MAX + 1 }]);
+
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(runs).toHaveLength(2);
+    expect(stored()).toMatchObject({ done: false });
+  });
+
+  it("gives up on a page that keeps changing that much", () => {
+    const { runs, emit } = record({ sessionSampleRate: 1 });
+    for (let i = 0; i < 4; i++) {
+      emit({ data: { source: 0, removes: new Array(MUTATION_MAX + 1).fill({}) } });
+      window.dispatchEvent(new Event("pointerdown"));
+    }
+    expect(runs).toHaveLength(4);
+    expect(stored()).toMatchObject({ done: true });
   });
 
   it("does not record a session that is not sampled for RUM", () => {
@@ -193,8 +323,8 @@ describe("session replay kept for errors", () => {
 
     rum.captureError(new Error("boom"));
     const [first] = await flushed(1);
-    expect(first.header).toMatchObject({ segment_id: 0, replay_type: "buffer", events: 3, full_snapshot: true });
-    expect(first.events.map((e) => e.type)).toEqual([4, 2, 3]);
+    expect(first.header).toMatchObject({ segment_id: 0, replay_type: "buffer", events: 4, full_snapshot: true });
+    expect(first.events.map((e) => e.type)).toEqual([4, 2, 5, 3]);
 
     emit({ data: { source: 5 } });
     const [, second] = await flushed(2);
@@ -214,9 +344,11 @@ describe("session replay kept for errors", () => {
     expect(segment.events.map((e) => [e.type, e.data?.source])).toEqual([
       [4, undefined],
       [2, undefined],
+      [5, undefined],
       [3, 2],
       [4, undefined],
       [2, undefined],
+      [5, undefined],
       [3, 3],
     ]);
   });
@@ -230,22 +362,53 @@ describe("session replay kept for errors", () => {
 });
 
 describe("session replay delivery", () => {
-  it("retries a failed segment once under the same number, then stops", async () => {
+  it("retries a failed segment three times under the same number, then stops", async () => {
     const { emit, segments, flushed, stopped } = record({ sessionSampleRate: 1 });
     segments.mockImplementation(async () => new Response("", { status: 503 }));
     const [first] = await flushed(1);
     emit({ data: { source: 2 } });
-    const [, second] = await flushed(2);
-    expect(second.header.segment_id).toBe(0);
+    await flushed(2);
+    await flushed(3);
+    expect(stopped).not.toHaveBeenCalled();
+    const all = await flushed(4);
+    expect(all.map((s) => s.header.segment_id)).toEqual([0, 0, 0, 0]);
     // The retry is the same segment, not the same number with other events.
-    expect(second.events).toEqual(first.events);
+    for (const again of all) expect(again.events).toEqual(first.events);
     expect(stopped).toHaveBeenCalledTimes(1);
     expect(stored()).toMatchObject({ next: 0, done: true });
 
     emit({ data: { source: 2 } });
     setVisibility("hidden");
     await wait(20);
-    expect(segments).toHaveBeenCalledTimes(2);
+    expect(segments).toHaveBeenCalledTimes(4);
+  });
+
+  it("waits before it sends a failed segment again", async () => {
+    const { segments, flushed } = record({ sessionSampleRate: 1, retryAfterMs: [60_000] });
+    segments.mockImplementationOnce(async () => new Response("", { status: 503 }));
+    await flushed(1);
+    setVisibility("hidden");
+    await wait(20);
+    expect(segments).toHaveBeenCalledTimes(1);
+    expect(stored()).toMatchObject({ next: 0, done: false });
+  });
+
+  it("sends everything that waits while the page is hidden, and when it goes away", async () => {
+    const { emit, segments, sent } = record({ sessionSampleRate: 1 });
+    let answer!: (res: Response) => void;
+    segments.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+    setVisibility("hidden");
+    await vi.waitFor(() => expect(segments).toHaveBeenCalledTimes(1));
+    emit({ data: { source: 2 } });
+    answer(new Response("", { status: 200 }));
+    // No tick and no other trigger: the answer to one segment sends the next.
+    await vi.waitFor(() => expect(segments).toHaveBeenCalledTimes(2));
+    setVisibility("visible");
+
+    emit({ data: { source: 2 } });
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.waitFor(() => expect(segments).toHaveBeenCalledTimes(3));
+    expect((await sent()).map((s) => s.header.segment_id)).toEqual([0, 1, 2]);
   });
 
   it("carries on after a retry that works", async () => {
@@ -358,6 +521,17 @@ describe("clicks in a recording", () => {
       { selector: "a.nav", tag: "a", classes: ["nav"], label: "Open orders", text: "Orders" },
       { selector: "button#secret", tag: "button", id: "secret" },
       { selector: "input#email", tag: "input", id: "email" },
+    ]);
+  });
+
+  it("carries the recorder's id of the element, and its text where the app unmasked it", async () => {
+    page('<nav class="open"><a href="/plans">Plans</a></nav><button id="card">4111</button>');
+    const { recorder, flushed } = record({ sessionSampleRate: 1, unmask: ".open" });
+    recorder.mirror = { getId: (node) => ((node as Element).tagName === "A" ? 41 : -1), getNode: () => null };
+    for (const el of ["a", "#card"]) document.querySelector(el)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(tagged(await flushed(1), "apilens.click")).toEqual([
+      { selector: "a", tag: "a", text: "Plans", node_id: 41 },
+      { selector: "button#card", tag: "button", id: "card" },
     ]);
   });
 

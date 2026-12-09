@@ -51546,7 +51546,7 @@
     },
     "/v1/rum/replay": {
       "post": {
-        "description": "Sent by the browser SDK's replay entry, only by apps that turn session replay on (ADR 0020): a few seconds of one session's recording. The body is one JSON header line, a newline and the recorder events, sent as `text/plain` so that the browser makes no CORS preflight. The request is limited to 2 MiB and the events to 8 MiB uncompressed. Segments of a session are numbered from 0 with no gaps; a segment sent again replaces itself. Text, inputs and media are masked in the browser before they leave it; the events are stored as sent except that card numbers, tokens and the patterns the install configured are replaced with asterisks inside their strings (ADR 0023). The key, the `Origin` check, the reduced `User-Agent` and the quota are those of `POST /v1/rum`.",
+        "description": "Sent by the browser SDK's replay entry, only by apps that turn session replay on (ADR 0020): a few seconds of one session's recording. The body is one JSON header line, a newline and the recorder events, sent as `text/plain` so that the browser makes no CORS preflight. The request is limited to 4 MiB and the events to 20 MiB uncompressed. Segments of a session are numbered from 0 with no gaps; a segment sent again replaces itself. Text, inputs and media are masked in the browser before they leave it; the events are stored as sent except that card numbers, tokens and the patterns the install configured are replaced with asterisks inside their strings (ADR 0023). The key, the `Origin` check, the reduced `User-Agent` and the quota are those of `POST /v1/rum`.",
         "operationId": "ingest-rum-replay",
         "requestBody": {
           "content": {
@@ -51618,7 +51618,7 @@
                 }
               }
             },
-            "description": "Request over 2 MiB, or events over 8 MiB uncompressed"
+            "description": "Request over 4 MiB, or events over 20 MiB uncompressed"
           },
           "415": {
             "content": {

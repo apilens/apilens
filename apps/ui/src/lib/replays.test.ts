@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RumReplayEvent } from "./identity";
-import { callFailed, clickTitle, currentAt, currentMark, eventKind, eventTitle, formatClock, isSessionId, matchLabel, matchStartMs, mergeExtras, networkDetails, NO_EXTRAS, pageEvents, parseReplayStart, parseReplaysQuery, replayClient, replayExtras, replayHref, replayMarks, replaySegmentsPath, replaysHref, replaysParams, replaysSearchParams, replaysSearched, timelineItems } from "./replays";
+import { callFailed, clampOpening, clickKinds, clickTitle, currentAt, currentUrl, DEFAULT_REPLAY_PREFS, hasFirstSnapshot, highlightBox, markTab, nearClick, PAUSE_LABEL, parseReplayPrefs, parseReplayTab, replayTabSearch, stageScale, trackTime, currentMark, eventKind, eventTitle, formatClock, isSessionId, matchLabel, matchStartMs, mergeExtras, networkDetails, NO_EXTRAS, pageEvents, parseReplayStart, parseReplaysQuery, placeholderRules, replayClicks, replayClient, replayExtras, replayHref, replayMarks, replaySegmentsPath, replaysHref, replaysParams, replaysSearchParams, replaysSearched, timelineItems } from "./replays";
 
 const event = (over: Partial<RumReplayEvent>): RumReplayEvent => ({ timestamp: "2026-12-09T10:00:00.000Z", type: "view", view_id: "v", view_name: "/orders/{id}", view_path: "/orders/42", ...over });
 
@@ -207,6 +207,58 @@ describe("clicks, console and calls in the recorder stream", () => {
     expect(clickTitle({ at: 0, selector: "a.nav", tag: "a", text: "Orders", label: "Open orders" })).toBe("Orders");
     expect(clickTitle({ at: 0, selector: "a.nav", tag: "a", label: "Open orders" })).toBe("Open orders");
     expect(clickTitle({ at: 0, selector: "a.nav", tag: "a" })).toBe("a.nav");
+    expect(clickTitle({ at: 0, selector: "", tag: "", x: 412, y: 96 })).toBe("Pointer at 412, 96");
+  });
+
+  const pointer = (timestamp: number, x: number, y: number) => ({ type: 3, timestamp, data: { source: 2, type: 2, id: 7, x, y } });
+
+  it("reads the recorder's own clicks, and no other pointer event", () => {
+    const x = replayExtras([pointer(1200, 40.4, 80.6), { type: 3, timestamp: 1300, data: { source: 2, type: 1, id: 7, x: 1, y: 1 } }, { type: 3, timestamp: 1400, data: { source: 1, positions: [] } }]);
+    expect(x.pointer).toEqual([{ at: 1200, selector: "", tag: "", x: 40, y: 81 }]);
+    expect(x.clicks).toEqual([]);
+  });
+
+  it("lists a click once: named by the SDK where it was, by its place where only the recorder saw it", () => {
+    const x = replayExtras([pointer(1000, 10, 20), pointer(1496, 300, 40), ...stream, pointer(5000, 7, 8)]);
+    expect(replayClicks(x).map((c) => [c.at, clickTitle(c)])).toEqual([
+      [1000, "Pointer at 10, 20"],
+      [1500, "Pay now"],
+      [5000, "Pointer at 7, 8"],
+    ]);
+    const named = replayExtras(stream);
+    expect(replayClicks(named)).toBe(named.clicks);
+  });
+
+  it("gives each of two quick clicks its own row", () => {
+    const x = replayExtras([pointer(1000, 1, 1), pointer(1100, 2, 2), custom(1004, "apilens.click", { selector: "button.add", tag: "button" })]);
+    expect(replayClicks(x).map((c) => clickTitle(c))).toEqual(["button.add", "Pointer at 2, 2"]);
+  });
+
+  it("reads how the page was recorded, from the first time the SDK says it", () => {
+    const strict = custom(1001, "apilens.options", { mask_all_text: true, mask_all_inputs: true, block_all_media: true });
+    const open = custom(61001, "apilens.options", { mask_all_text: false, mask_all_inputs: false, block_all_media: false });
+    expect(replayExtras(stream).privacy).toBeUndefined();
+    expect(replayExtras([strict, open]).privacy).toEqual({ maskAllText: true, maskAllInputs: true, blockAllMedia: true });
+    expect(mergeExtras(replayExtras([strict]), replayExtras([open])).privacy?.maskAllText).toBe(true);
+    // A recording whose first page of segments did not say it learns it from a later one.
+    expect(mergeExtras(NO_EXTRAS, replayExtras([open])).privacy).toEqual({ maskAllText: false, maskAllInputs: false, blockAllMedia: false });
+  });
+
+  it("opens a recording at its end when asked for a moment past it", () => {
+    expect(clampOpening(7000, 6200)).toBe(6200);
+    expect(clampOpening(3000, 6200)).toBe(3000);
+    expect(clampOpening(-5, 6200)).toBe(0);
+    expect(clampOpening(10, 0)).toBe(0);
+  });
+
+  it("marks blocked media in the player only where the recording blocked it", () => {
+    expect(placeholderRules(undefined).join(" ")).not.toContain("img");
+    expect(placeholderRules({ maskAllText: true, maskAllInputs: true, blockAllMedia: false }).join(" ")).not.toContain("img");
+    const rules = placeholderRules({ maskAllText: true, maskAllInputs: true, blockAllMedia: true });
+    expect(rules.join(" ")).toContain("img:not([src])");
+    expect(rules[0]).toMatch(/^canvas \{/);
+    // A canvas keeps its place in the layout though the player draws nothing in it.
+    expect(rules[0]).toContain("width: attr(width px, 300px)");
   });
 
   it("puts clicks between the session's events in time order", () => {
@@ -246,5 +298,160 @@ describe("clicks, console and calls in the recorder stream", () => {
     const rec = (at: number, method: string, url: string) => ({ at, method, url, status: 200, durationMs: 1, request: { headers: {} }, response: { headers: {} } });
     const calls = [rec(t + 2010, "POST", "https://api.example.com/orders"), rec(t + 20, "POST", "https://api.example.com/orders"), rec(t + 3000, "GET", "https://other.example.com/orders"), rec(t, "GET", "not a url")];
     expect(networkDetails(events, calls)).toEqual([calls[1], calls[0], undefined, undefined, undefined]);
+  });
+});
+
+describe("what the player reads from the recorder stream", () => {
+  const custom = (timestamp: number, tag: string, payload: unknown) => ({ type: 5, timestamp, data: { tag, payload } });
+  const incremental = (timestamp: number, source: number, more: object = {}) => ({ type: 3, timestamp, data: { source, ...more } });
+  const meta = (timestamp: number, href: string) => ({ type: 4, timestamp, data: { href, width: 1280, height: 720 } });
+
+  it("drops pointer moves without positions before the player sees them", () => {
+    const moved = incremental(3, 1, { positions: [{ x: 1, y: 2, id: 7, timeOffset: 0 }] });
+    const page = pageEvents([{ segment_id: 0, events: [meta(1, "https://app.example.com/"), incremental(2, 1, { positions: [] }), moved, incremental(4, 6, { positions: [] }), incremental(5, 0, { positions: [] }), incremental(6, 2, { type: 2 })] }], 0);
+    // A mouse move (1) and a touch move (6) with nothing in them go; a mutation that happens to carry the key stays.
+    expect(page.events.map((e) => e.timestamp)).toEqual([1, 3, 5, 6]);
+  });
+
+  it("tells a recording the player can draw from one without its first snapshot", () => {
+    expect(hasFirstSnapshot([meta(1, "/"), { type: 2, timestamp: 2, data: {} }, incremental(3, 0)])).toBe(true);
+    expect(hasFirstSnapshot([meta(1, "/"), incremental(3, 0)])).toBe(false);
+    expect(hasFirstSnapshot([{ type: 2, timestamp: 2, data: {} }])).toBe(false);
+    expect(hasFirstSnapshot([])).toBe(false);
+  });
+
+  it("follows the page the recording is on", () => {
+    const x = replayExtras([meta(1000, "https://app.example.com/"), incremental(1500, 0), meta(4000, "https://app.example.com/orders"), { type: 4, timestamp: 5000, data: { width: 1 } }]);
+    expect(x.pages).toEqual([
+      { at: 1000, href: "https://app.example.com/" },
+      { at: 4000, href: "https://app.example.com/orders" },
+    ]);
+    expect(currentUrl(x.pages, 500)).toBe("https://app.example.com/");
+    expect(currentUrl(x.pages, 3999)).toBe("https://app.example.com/");
+    expect(currentUrl(x.pages, 4000)).toBe("https://app.example.com/orders");
+    expect(currentUrl(x.pages, 99_000)).toBe("https://app.example.com/orders");
+    expect(currentUrl([], 1000)).toBe("");
+    // A later page of segments adds its pages to the ones known.
+    expect(mergeExtras(x, replayExtras([meta(9000, "https://app.example.com/pay")])).pages).toHaveLength(3);
+  });
+
+  it("reads the element a click landed on, where the SDK wrote it", () => {
+    const x = replayExtras([custom(1, "apilens.click", { selector: "button#pay", tag: "button", node_id: 42 }), custom(2, "apilens.click", { selector: "a.nav", tag: "a", node_id: "7" }), custom(3, "apilens.click", { selector: "a.nav", tag: "a", node_id: -1 })]);
+    expect(x.clicks.map((c) => c.nodeId)).toEqual([42, undefined, undefined]);
+  });
+
+  it("calls a click on a control dead when the page does not answer within three seconds", () => {
+    const click = (at: number, tag: string, role?: string) => custom(at, "apilens.click", { selector: `${tag}.x${at}`, tag, ...(role ? { role } : {}) });
+    const x = replayExtras([
+      meta(0, "https://app.example.com/"),
+      click(1000, "button"),
+      incremental(1200, 1, { positions: [{ x: 1, y: 1, id: 1, timeOffset: 0 }] }),
+      incremental(4001, 0),
+      click(10_000, "a"),
+      incremental(12_500, 3),
+      click(20_000, "div"),
+      click(30_000, "div", "button"),
+      click(40_000, "input"),
+      incremental(42_000, 5),
+      click(50_000, "summary"),
+      meta(53_000, "https://app.example.com/next"),
+      click(60_000, "button"),
+    ]);
+    const kinds = clickKinds(x.clicks, x.activity, 62_000);
+    // A pointer move is no answer and a change a millisecond late is too late; a scroll, an input and a new page are answers;
+    // a plain div is no control unless its role says so; the last click is too close to the end to judge.
+    expect(kinds).toEqual(["dead", undefined, undefined, "dead", undefined, undefined, undefined]);
+    expect(clickKinds(x.clicks, x.activity, 63_000)[6]).toBe("dead");
+  });
+
+  it("calls three clicks on one control within a second rage clicks, each of them", () => {
+    const at = [1000, 1400, 1900, 2300, 5000, 5600, 6200, 9000];
+    const clicks = [...at.map((t) => ({ at: t, selector: "button#pay", tag: "button" })), { at: 9100, selector: "a.nav", tag: "a" }, { at: 9200, selector: "", tag: "" }, { at: 9300, selector: "", tag: "" }, { at: 9400, selector: "", tag: "" }].sort((a, b) => a.at - b.at);
+    // Something changes right after every click, so none is dead.
+    const kinds = clickKinds(clicks, clicks.map((c) => c.at + 1), 99_000);
+    expect(kinds).toHaveLength(clicks.length);
+    expect(kinds).toEqual(["rage", "rage", "rage", "rage", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
+    // A click that is both is a rage click.
+    expect(clickKinds(clicks.slice(0, 3), [], 99_000)).toEqual(["rage", "rage", "rage"]);
+  });
+
+  it("lists the recorder's pauses on the timeline", () => {
+    const x = replayExtras([custom(3000, "apilens.pause", { reason: "idle" }), custom(8000, "apilens.pause", { reason: "mutations", count: 12_480 }), custom(9000, "apilens.pause", { reason: "other" }), custom(9500, "apilens.pause", "idle")]);
+    expect(x.pauses).toEqual([
+      { at: 3000, reason: "idle" },
+      { at: 8000, reason: "mutations", count: 12_480 },
+    ]);
+    expect(PAUSE_LABEL[x.pauses[0].reason]).toBe("Recording paused: no activity");
+    expect(PAUSE_LABEL[x.pauses[1].reason]).toBe("Recording paused: the page changed more than 10,000 elements at once");
+    expect(mergeExtras(NO_EXTRAS, x).pauses).toHaveLength(2);
+    const items = timelineItems([], [{ at: 3000, selector: "b", tag: "button" }], 1000, 6000, x.pauses);
+    expect(items.map((i) => [i.key, i.kind, i.offsetMs, i.inside])).toEqual([
+      ["c0", "click", 2000, true],
+      ["p0", "pause", 2000, true],
+      ["p1", "pause", 7000, false],
+    ]);
+    expect(items[1].pause).toBe(0);
+  });
+
+  it("reads how the page was recorded when the SDK also says what it unmasked", () => {
+    const x = replayExtras([custom(1, "apilens.options", { mask_all_text: true, mask_all_inputs: true, block_all_media: false, unmask: true, unblock: false })]);
+    expect(x.privacy).toEqual({ maskAllText: true, maskAllInputs: true, blockAllMedia: false });
+  });
+});
+
+describe("the player's own state", () => {
+  it("keeps the tab in the URL next to the opening moment", () => {
+    expect(parseReplayTab(undefined)).toBe("timeline");
+    expect(parseReplayTab("network")).toBe("network");
+    expect(parseReplayTab(["clicks", "console"])).toBe("clicks");
+    expect(parseReplayTab("nope")).toBe("timeline");
+    expect(replayTabSearch("?t=11000", "console")).toBe("?t=11000&tab=console");
+    expect(replayTabSearch("?t=11000&tab=console", "clicks")).toBe("?t=11000&tab=clicks");
+    expect(replayTabSearch("?tab=console&t=11000", "timeline")).toBe("?t=11000");
+    expect(replayTabSearch("?tab=console", "timeline")).toBe("");
+    expect(replayTabSearch("", "timeline")).toBe("");
+  });
+
+  it("opens the tab that lists a mark", () => {
+    expect(markTab("click")).toBe("clicks");
+    expect(markTab("failed")).toBe("network");
+    expect(markTab("call")).toBe("network");
+    expect(markTab("view")).toBe("timeline");
+    expect(markTab("error")).toBe("timeline");
+    expect(markTab("pause")).toBe("timeline");
+  });
+
+  it("reads the stored speed and skip setting, with defaults for anything else", () => {
+    expect(parseReplayPrefs(JSON.stringify({ speed: 16, skip: false }))).toEqual({ speed: 16, skip: false });
+    expect(parseReplayPrefs(JSON.stringify({ speed: 0.5 }))).toEqual({ speed: 0.5, skip: true });
+    expect(parseReplayPrefs(JSON.stringify({ speed: 3, skip: "no" }))).toEqual(DEFAULT_REPLAY_PREFS);
+    for (const bad of [null, undefined, "", "{", "null", "7", "[]"]) expect(parseReplayPrefs(bad)).toEqual(DEFAULT_REPLAY_PREFS);
+  });
+
+  it("fits the recorded page into the stage and enlarges it no more than one and a half times", () => {
+    expect(stageScale(960, 600, 1920, 1080)).toBe(0.5);
+    // A phone's page in a wide stage is bound by its height.
+    expect(stageScale(900, 700, 390, 844)).toBeCloseTo(700 / 844);
+    expect(stageScale(1800, 1200, 400, 300)).toBe(1.5);
+    expect(stageScale(0, 600, 1920, 1080)).toBe(1);
+    expect(stageScale(960, 600, 0, 0)).toBe(1);
+  });
+
+  it("reads the moment under the pointer on the scrubber", () => {
+    expect(trackTime(8, 216, 60_000, 8)).toBe(0);
+    expect(trackTime(108, 216, 60_000, 8)).toBe(30_000);
+    expect(trackTime(208, 216, 60_000, 8)).toBe(60_000);
+    expect(trackTime(-20, 216, 60_000, 8)).toBe(0);
+    expect(trackTime(500, 216, 60_000, 8)).toBe(60_000);
+    expect(trackTime(50, 100, 10_000)).toBe(5000);
+    expect(trackTime(50, 10, 10_000, 8)).toBe(0);
+    expect(trackTime(50, 100, 0)).toBe(0);
+  });
+
+  it("places the highlight of a clicked element on the stage", () => {
+    expect(nearClick(10_000, 11_500)).toBe(true);
+    expect(nearClick(13_000, 11_000)).toBe(true);
+    expect(nearClick(10_000, 12_001)).toBe(false);
+    expect(highlightBox({ left: 100, top: 40, width: 200, height: 30 }, 0.5, { left: 20, top: 10 })).toEqual({ left: 70, top: 30, width: 100, height: 15 });
   });
 });

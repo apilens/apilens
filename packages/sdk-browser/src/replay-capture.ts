@@ -38,6 +38,8 @@ export interface CaptureOptions {
 export interface CaptureContext {
   /** Whether the element's text may be recorded as it is. */
   readable(el: Element): boolean;
+  /** The recorder's id of the element, for the player to find it again. */
+  nodeId?(el: Element): number | undefined;
   emit(tag: string, payload: unknown): void;
   debug(...args: unknown[]): void;
 }
@@ -74,10 +76,16 @@ export interface ClickPayload {
   testid?: string;
   label?: string;
   text?: string;
+  /** The recorder's id of the element. */
+  node_id?: number;
 }
 
 /** The element a click is about: the nearest control above the target, or the target. */
-export function describeClick(target: Element, readable: (el: Element) => boolean): ClickPayload {
+export function describeClick(
+  target: Element,
+  readable: (el: Element) => boolean,
+  nodeId?: (el: Element) => number | undefined,
+): ClickPayload {
   const el = (typeof target.closest === "function" && target.closest(CLICKABLE)) || target;
   const attr = (name: string): string => cut(el.getAttribute(name) || "", 64);
   const tag = el.tagName.toLowerCase();
@@ -99,6 +107,8 @@ export function describeClick(target: Element, readable: (el: Element) => boolea
   if (classes.length) out.classes = classes;
   if (role) out.role = role;
   if (testid) out.testid = testid;
+  const node = nodeId && nodeId(el);
+  if (node) out.node_id = node;
   if (readable(el)) {
     const label = cut(collapse(el.getAttribute("aria-label") || el.getAttribute("title") || ""), 80);
     if (label) out.label = label;
@@ -273,7 +283,7 @@ export function capture(o: CaptureOptions, ctx: CaptureContext): () => void {
   if (o.clicks !== false) {
     const onClick = safe((event: Event) => {
       const target = event.target as Element | null;
-      if (target && target.nodeType === 1) ctx.emit(CLICK_TAG, describeClick(target, ctx.readable));
+      if (target && target.nodeType === 1) ctx.emit(CLICK_TAG, describeClick(target, ctx.readable, ctx.nodeId));
     });
     document.addEventListener("click", onClick, true);
     undo.push(() => document.removeEventListener("click", onClick, true));
