@@ -51,8 +51,6 @@ export const VIEWS = [
   { slug: "consumers", label: "Consumers", section: "Monitor" },
   // Recordings of browser sessions (ADR 0020); offered once the install releases the section (sections.rum).
   { slug: "replays", label: "Session replay", section: "Monitor" },
-  // Offered once the project has an LLM call (useAiPresence); ADR 0011.
-  { slug: "ai", label: "AI", section: "Monitor" },
   { slug: "apps", label: "Apps", section: "Catalog" },
   { slug: "deploys", label: "Deploys", section: "Catalog" },
   { slug: "access", label: "Access", section: "Configure" },

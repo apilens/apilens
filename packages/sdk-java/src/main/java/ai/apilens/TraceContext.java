@@ -37,8 +37,6 @@ public final class TraceContext {
   private boolean childrenReleased;
   private int childSpanCount;
   private long cappedChildSpans;
-  // LLM calls of this request, held until the request is captured (ai.apilens.llm).
-  private volatile Object llmState;
   // What the request called, per dependency; created on the first call.
   private volatile DepSummary deps;
   // The rate this trace is sampled at, as passed on in tracestate, and whether this request's
@@ -302,16 +300,6 @@ public final class TraceContext {
   public List<Map<String, Object>> dependencies() {
     DepSummary summary = deps;
     return summary == null ? List.of() : summary.toWire();
-  }
-
-  /** Internal to {@code ai.apilens.llm}: this request's LLM call state, or {@code null}. */
-  public Object llmState() {
-    return llmState;
-  }
-
-  /** Internal to {@code ai.apilens.llm}: sets this request's LLM call state. */
-  public void llmState(Object state) {
-    this.llmState = state;
   }
 
   public static String currentTraceId() {

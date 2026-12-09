@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { METRICS, checkRuleDraft, draftSummary, draftThreshold, newRuleDraft, withMetric } from "./alerts";
 import type { TrafficPoint } from "./identity";
 import type { InstanceEvent, ResourcePoint } from "./identity";
-import { breachCount, breachText, breachedBuckets, closestEnvironment, environmentWarning, eventBuckets, hasPreview, previewSeries, previewSource, previewValues, resourcePoints, aiValue } from "./rule-preview";
+import { breachCount, breachText, breachedBuckets, closestEnvironment, environmentWarning, eventBuckets, hasPreview, previewSeries, previewSource, previewValues, resourcePoints } from "./rule-preview";
 
 const pt = (requests: number, client_errors = 0, server_errors = 0, p95_ms = 0): TrafficPoint => ({ ts: "2026-11-16T00:00:00Z", requests, client_errors, server_errors, p95_ms });
 
@@ -91,16 +91,14 @@ describe("preview sources", () => {
     expect(previewSource("event_loop_p99_ms")).toEqual({ kind: "resource", metric: "event_loop_p99" });
     expect(previewSource("restarts")).toEqual({ kind: "events", events: ["restart", "oom", "suspected_oom"] });
     expect(previewSource("oom_kills")).toEqual({ kind: "events", events: ["oom_kill"] });
-    for (const m of ["ai_spend_usd", "ai_error_rate", "ai_ttft_p95"] as const) expect(previewSource(m)).toEqual({ kind: "ai" });
   });
 
   it("has no series for the metrics nothing carries over time", () => {
-    for (const m of ["p50", "p75", "apdex", "unique_consumers", "gc_pause_pct", "ai_calls_per_request"] as const) {
+    for (const m of ["p50", "p75", "apdex", "unique_consumers", "gc_pause_pct"] as const) {
       expect(previewSource(m)).toBeNull();
       expect(hasPreview(m)).toBe(false);
     }
     expect(hasPreview("oom_kills")).toBe(true);
-    expect(hasPreview("ai_spend_usd")).toBe(true);
   });
 
   it("turns a resources series into values, keeping gaps", () => {
@@ -126,23 +124,9 @@ describe("preview sources", () => {
     ];
     const data = { kind: "values" as const, bucket_seconds: 3600, points };
     expect(previewSeries("cpu_pct_of_limit", data, 300).map((p) => p.value)).toEqual([12, null]);
-    // restarts and AI spend are counted per bucket: a 5 min window of an hourly bucket is a twelfth.
+    // restarts are counted per bucket: a 5 min window of an hourly bucket is a twelfth, a 30 min one half.
     expect(previewSeries("restarts", data, 300).map((p) => p.value)).toEqual([1, null]);
-    expect(previewSeries("ai_spend_usd", data, 1800).map((p) => p.value)).toEqual([6, null]);
-  });
-
-  it("reads an AI metric off one bucket's overview", () => {
-    const none = { calls: 0, cost_nusd: 0, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 };
-    const o = { totals: { ...none, calls: 40, cost_nusd: 2_500_000_000 }, errors: 10, ttft_p95_ms: 1800 };
-    expect(aiValue("ai_spend_usd", o)).toBe(2.5);
-    expect(aiValue("ai_error_rate", o)).toBe(0.25);
-    expect(aiValue("ai_ttft_p95", o)).toBe(1800);
-    // No calls: spend is a real zero, the rest have nothing to say.
-    const empty = { totals: none, errors: 0, ttft_p95_ms: null };
-    expect(aiValue("ai_spend_usd", empty)).toBe(0);
-    expect(aiValue("ai_error_rate", empty)).toBeNull();
-    expect(aiValue("ai_ttft_p95", empty)).toBeNull();
-    expect(aiValue("p95", o)).toBeNull();
+    expect(previewSeries("restarts", data, 1800).map((p) => p.value)).toEqual([6, null]);
   });
 
   it("reads a traffic series as before", () => {

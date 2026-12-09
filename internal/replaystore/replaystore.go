@@ -26,7 +26,7 @@ import (
 // MaxPayloadBytes bounds a payload read back: what the edge accepts for one
 // segment (ingest's maxReplayPayloadBytes). An object that inflates past it
 // was not written by the edge.
-const MaxPayloadBytes = 8 << 20
+const MaxPayloadBytes = 20 << 20
 
 // ErrNotFound: no object has this key.
 var ErrNotFound = errors.New("replaystore: object not found")

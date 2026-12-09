@@ -24,16 +24,6 @@ var ClickHouseTables = []string{
 	"api_requests_instance_1m",  // per-instance request rollups
 	"api_request_fields",        // the field catalog (body., response., query. paths seen)
 	"api_log_fields",            // the log attribute catalog (ADR 0025)
-	// LLM calls (ADR 0011)
-	"api_llm_calls",         // per-call rows
-	"api_llm_1m",            // per-minute rollups
-	"api_llm_1h",            // per-hour rollups
-	"api_llm_consumer_1h",   // per-consumer hourly rollups
-	"api_llm_calls_pending", // framework-span calls not yet linked to a request
-	"api_llm_calls_dead",    // framework-span calls that could not be stored
-	// LLM call content (P8.1)
-	"api_llm_content",       // call -> message mapping
-	"api_llm_content_blobs", // messages by sha256
 	// traces and dependencies (ADR 0012)
 	"api_traces",  // per-trace index of api_spans
 	"api_deps_1m", // per-minute dependency rollups

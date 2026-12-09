@@ -53,8 +53,6 @@ from .client.spans import (
     mark_exception_reported,
     record_span,
 )
-from .client.llm import instrument_llm_calls
-from .client.llm import stamp_request as stamp_llm_calls
 from .client.trace import (
     begin_request_trace,
     end_request_trace,
@@ -173,7 +171,6 @@ def _get_client_from_settings() -> ApiLensClient:
         capture_resources=bool(_setting(settings, "CAPTURE_RESOURCES", True, env)),
         resources_interval=float(_setting(settings, "RESOURCES_INTERVAL", 15.0, env)),
         capture_process_list=bool(_setting(settings, "CAPTURE_PROCESS_LIST", True, env)),
-        capture_llm_content=bool(_setting(settings, "CAPTURE_LLM_CONTENT", False, env)),
     )
     _client_singleton = ApiLensClient(cfg)
     return _client_singleton
@@ -345,9 +342,6 @@ class ApiLensDjangoMiddleware:
                 instrument_db=self.capture_db_spans,
                 sample_rate=self.sampler.rate,
             )
-        # Calls to LLM providers are captured with their tokens and cost
-        # (``capture_llm_calls`` on the client config, default on).
-        instrument_llm_calls(self.client, app_id=self.app_id, environment=self.environment, redactor=self.redactor)
         # APILENS_CAPTURE_LOGS ("errors" default, "warning", "info", "debug",
         # "off"): records the app logs at that level and above become logs on
         # the current trace.
@@ -629,19 +623,6 @@ class ApiLensDjangoMiddleware:
                 )
             except Exception:
                 ctx.request_payload = ""
-            # Endpoint and consumer are final here, and the trace ends before
-            # the request is captured below: send its LLM calls now.
-            stamp_llm_calls(
-                self.client,
-                method=ctx.method,
-                path=ctx.path,
-                app_id=ctx.app_id,
-                environment=self.environment,
-                consumer_id=ctx.consumer_id,
-                consumer_name=ctx.consumer_name,
-                consumer_group=ctx.consumer_group,
-                sampled=ctx.sampled,
-            )
             _consumer_ctx.reset(consumer_token)
             end_request_attributes(attributes_token)
             reset_detail_sampled(sampled_token)

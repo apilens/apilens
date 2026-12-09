@@ -15,7 +15,7 @@ import (
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organizations (id, slug, name, created_by)
 VALUES ($1, $2, $3, $4)
-RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, store_llm_content
+RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by
 `
 
 type CreateOrganizationParams struct {
@@ -43,7 +43,6 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
-		&i.StoreLlmContent,
 	)
 	return i, err
 }
@@ -88,7 +87,7 @@ func (q *Queries) GetMemberOrganization(ctx context.Context, arg GetMemberOrgani
 }
 
 const getOrganizationBySlug = `-- name: GetOrganizationBySlug :one
-SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, store_llm_content FROM organizations
+SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by FROM organizations
 WHERE slug = $1 AND deleted_at IS NULL
 `
 
@@ -104,7 +103,6 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Organ
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
-		&i.StoreLlmContent,
 	)
 	return i, err
 }
@@ -280,7 +278,7 @@ func (q *Queries) LockOrganization(ctx context.Context, id uuid.UUID) (uuid.UUID
 }
 
 const lockOrganizationBySlug = `-- name: LockOrganizationBySlug :one
-SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, store_llm_content FROM organizations
+SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by FROM organizations
 WHERE slug = $1 AND deleted_at IS NULL
 FOR UPDATE
 `
@@ -299,7 +297,6 @@ func (q *Queries) LockOrganizationBySlug(ctx context.Context, slug string) (Orga
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
-		&i.StoreLlmContent,
 	)
 	return i, err
 }
@@ -384,7 +381,7 @@ SET name            = coalesce($1, name),
     allowed_domains = coalesce($2::text[], allowed_domains),
     domain_join     = coalesce($3, domain_join)
 WHERE id = $4 AND deleted_at IS NULL
-RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, store_llm_content
+RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by
 `
 
 type UpdateOrganizationParams struct {
@@ -413,7 +410,6 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
-		&i.StoreLlmContent,
 	)
 	return i, err
 }

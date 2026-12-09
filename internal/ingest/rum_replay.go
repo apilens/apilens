@@ -41,9 +41,9 @@ import (
 const (
 	signalRumReplay = "rum_replay"
 
-	maxReplayBodyBytes    = 2 << 20
+	maxReplayBodyBytes    = 4 << 20
 	maxReplayHeaderBytes  = 4 << 10
-	maxReplayPayloadBytes = 8 << 20
+	maxReplayPayloadBytes = 20 << 20
 	// maxReplaySegments bounds one recording: an hour of 5 second segments is
 	// 720, and a public key must not grow a session without bound.
 	maxReplaySegments = 4000
@@ -326,8 +326,8 @@ func addRumReplayOperation(oapi *huma.OpenAPI, errBody *huma.Schema) {
 		Summary:     "Send one segment of a session replay",
 		Description: "Sent by the browser SDK's replay entry, only by apps that turn session replay on (ADR 0020): a few " +
 			"seconds of one session's recording. The body is one JSON header line, a newline and the recorder events, " +
-			"sent as `text/plain` so that the browser makes no CORS preflight. The request is limited to 2 MiB and the " +
-			"events to 8 MiB uncompressed. Segments of a session are numbered from 0 with no gaps; a segment sent again " +
+			"sent as `text/plain` so that the browser makes no CORS preflight. The request is limited to 4 MiB and the " +
+			"events to 20 MiB uncompressed. Segments of a session are numbered from 0 with no gaps; a segment sent again " +
 			"replaces itself. Text, inputs and media are masked in the browser before they leave it; the events are stored " +
 			"as sent except that card numbers, tokens and the patterns the install configured are replaced with asterisks " +
 			"inside their strings (ADR 0023). The key, the `Origin` check, the reduced `User-Agent` and the quota are those of `POST /v1/rum`.",
@@ -342,7 +342,7 @@ func addRumReplayOperation(oapi *huma.OpenAPI, errBody *huma.Schema) {
 			"400": errResp("No header line, a header that is not JSON, or a payload that is not what `encoding` says"),
 			"401": errResp("Missing or invalid key"),
 			"403": errResp("Not a browser key (permission_denied), the origin is not on its list (origin_not_allowed), ingest is paused (project_paused) or the key is pinned to other environments (environment_not_allowed)"),
-			"413": errResp("Request over 2 MiB, or events over 8 MiB uncompressed"),
+			"413": errResp("Request over 4 MiB, or events over 20 MiB uncompressed"),
 			"415": errResp("Content-Type is not text/plain or application/octet-stream, or Content-Encoding is set"),
 			"422": errResp("A header field is invalid, or the payload is not a JSON array"),
 			"429": errResp("Project quota or key rate limit exceeded; retry after Retry-After"),

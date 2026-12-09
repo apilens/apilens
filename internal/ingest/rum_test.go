@@ -243,7 +243,7 @@ func TestRumWildcardOrigin(t *testing.T) {
 func TestBrowserKeyCannotSendServerTelemetry(t *testing.T) {
 	sink := &fakeSink{}
 	_, h := newRumEdge(t, rumVerifier{}, sink)
-	for _, path := range []string{"/v1/requests", "/v1/logs", "/v1/traces", "/v1/deploys", "/v1/llm-calls"} {
+	for _, path := range []string{"/v1/requests", "/v1/logs", "/v1/traces", "/v1/deploys"} {
 		rec := post(t, h, path+"?key="+rumTestKey, validRequest, map[string]string{"X-API-Key": rumTestKey})
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s: status %d: %s", path, rec.Code, rec.Body.String())

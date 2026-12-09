@@ -42,6 +42,6 @@ The list is short on purpose. Each rule matches something that is a secret in ev
 - The net is coarse. It knows shapes, not meaning: a secret with no fixed shape passes, and a 16 digit order number that happens to pass the Luhn check is blanked. Browser masking stays the place where an app decides what is recorded.
 - The ingest role now changes replay payloads. ADR 0020's "stored as sent" becomes "stored as sent, minus what the scrubber replaced". The payload stays opaque otherwise: the scrubber does not parse recorder events.
 - Scrubbing is not retroactive. Recordings stored before a rule existed keep what they have until retention removes them.
-- A segment costs more CPU to ingest. The limit of 8 MiB per inflated segment bounds the work per request.
+- A segment costs more CPU to ingest. The limit of 20 MiB per inflated segment bounds the work per request.
 
 **Out of scope.** Rules per project or per app, scrubbing at read time, re-scrubbing stored recordings, detection of personal data without a fixed shape (names, addresses), scrubbing of other signals (requests, logs and LLM content have their own privacy policy).

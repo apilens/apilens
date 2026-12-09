@@ -160,7 +160,7 @@ func registerTraces(api huma.API, s *Service) {
 		Path:        "/api/v1/traces",
 		Summary:     "The project's traces",
 		Description: "The traces that started in the window one by one (ADR 0012), latest or slowest first, narrowed by app, endpoint, consumer, " +
-			"outcome, duration, a span or dependency call they contain, or having an LLM call. A trace is described by the spans stored for it, " +
+			"outcome, duration, or a span or dependency call they contain. A trace is described by the spans stored for it, " +
 			"which are sampled. Pages with next_cursor (or offset, for the first 10,000)." + readAccess,
 		Tags:     []string{"Dashboard"},
 		Security: security,
@@ -171,8 +171,7 @@ func registerTraces(api huma.API, s *Service) {
 		Path:        "/api/v1/dependencies",
 		Summary:     "Where requests spend their time",
 		Description: "The databases, HTTP services, caches and queues the window's requests called, with calls, failures and time per dependency, " +
-			"for the whole project or one endpoint. The numbers are exact: SDKs count every call on the request record, which is never sampled. " +
-			"LLM calls are not dependencies; they are in the AI operations." + readAccess,
+			"for the whole project or one endpoint. The numbers are exact: SDKs count every call on the request record, which is never sampled." + readAccess,
 		Tags:     []string{"Dashboard"},
 		Security: security,
 	}, s.dependencies)

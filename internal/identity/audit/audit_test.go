@@ -178,7 +178,6 @@ func TestCatalogue(t *testing.T) {
 		"project.deleted", "project.restored",
 		"project.slug_changed",
 		"project.purged",
-		"llm_price_override.created", "llm_price_override.updated", "llm_price_override.deleted",
 		"detector_settings.updated", "detector_exclusion.created", "detector_exclusion.deleted", "mute.created", "mute.deleted",
 	}
 	got := Kinds()

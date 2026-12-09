@@ -36,15 +36,6 @@ import {
   type SpanStamp,
 } from "./spans.js";
 import { beginRequestTrace, parseTraceparent, runWithTrace, type TraceContext } from "./trace.js";
-import { instrumentLlmCalls } from "./llm/index.js";
-import {
-  beginRequestScope,
-  flushUnstamped,
-  type Recorder,
-  runWithScope,
-  stampRequest,
-  type LlmScope,
-} from "./llm/context.js";
 import { parametrizeEnabled, resolveEndpointPath } from "./routes.js";
 import {
   ContentTypeFilter,
@@ -191,11 +182,6 @@ export function buildClient(config: ApiLensExpressConfig = {}): ApiLensClient {
     heartbeatPath: config.heartbeatPath,
     sendMetadata: config.sendMetadata,
     metadataPath: config.metadataPath,
-    captureLlmCalls: config.captureLlmCalls,
-    llmHosts: config.llmHosts,
-    injectStreamUsage: config.injectStreamUsage,
-    captureLlmContent: config.captureLlmContent,
-    llmCallsPath: config.llmCallsPath,
   });
 }
 
@@ -229,8 +215,6 @@ export type CaptureRequestFinish = {
 export class RequestCapture {
   readonly trace?: TraceContext;
   readonly rawPath: string;
-  /** Where the request's LLM calls are held until it is recorded (see llm/context.ts). */
-  readonly llm?: LlmScope;
 
   private readonly startedAt = performance.now();
   private readonly startedAtDate = new Date();
@@ -265,9 +249,6 @@ export class RequestCapture {
       this.requestSpans = new RequestSpans(core.spanRecorder, undefined, core.captureDependencies);
       this.trace = beginRequestTrace(headers.traceparent, this.requestSpans);
       this.requestSpans.bind(this.trace);
-    }
-    if (core.llmRecorder) {
-      this.llm = beginRequestScope(this.trace?.traceId ?? "", core.llmRecorder);
     }
     this.method = String(start.method || "GET").toUpperCase();
     this.requestSize = toNonNegativeInt(headers["content-length"], 0);
@@ -318,10 +299,6 @@ export class RequestCapture {
       this.trace.sampled = decided.sampled;
       this.trace.sampleRate = decided.traceRate;
     }
-    if (this.llm?.request) {
-      // What its LLM calls' content follows if the request is never recorded.
-      this.llm.request.sampled = this.sampled;
-    }
   }
 
   private query(): string {
@@ -360,9 +337,7 @@ export class RequestCapture {
 
   /** Run `fn` (the rest of the request) inside this request's trace. */
   run<T>(fn: () => T): T {
-    const llm = this.llm;
-    const inner = llm ? () => runWithScope(llm, fn) : fn;
-    return this.trace ? runWithTrace(this.trace, inner) : inner();
+    return this.trace ? runWithTrace(this.trace, fn) : fn();
   }
 
   /**
@@ -422,7 +397,6 @@ export class RequestCapture {
     const { client, config, environment, redactor, contentTypes } = core;
     const method = this.method;
     const rawPath = this.rawPath;
-    let llmStamp: Parameters<typeof stampRequest>[1] | undefined;
     try {
       const responseTimeMs = Math.max(performance.now() - this.startedAt, 0);
       // Endpoint grouping path: matched route template, else id-looking
@@ -434,18 +408,6 @@ export class RequestCapture {
       const consumer =
         consumerFromStringOrObject(out.consumer) ||
         consumerFromStringOrObject(config.getConsumer?.(...out.consumerArgs));
-      // The request's LLM calls go out once it is queued, with its endpoint
-      // and consumer (a consumer set after a call still counts); later ones
-      // are stamped as they finish, flagged after_response.
-      llmStamp = {
-        method,
-        path,
-        appId: client.config.appId,
-        environment: environment || client.config.environment,
-        consumerId: consumer?.consumer_id || "",
-        consumerName: consumer?.consumer_name || "",
-        consumerGroup: consumer?.consumer_group || "",
-      };
       const statusCode = out.statusCode;
       const responseHeaders = out.responseHeaders;
       const threw = out.error !== undefined && out.error !== null;
@@ -554,13 +516,6 @@ export class RequestCapture {
         // The remote rate was part of the decision made at request start.
       }, { keep: failed, sampleDecided: true });
 
-      if (this.llm?.request) {
-        // Their content follows the request's final sample decision, the
-        // one its spans follow (spec D3); the call records always go.
-        stampRequest(this.llm.request, { ...llmStamp, sampled: kept });
-        llmStamp = undefined;
-      }
-
       // Spans are detail: only for a sampled-in (or failed) request, or one
       // sampling dropped when it arrived that turned out slow. A request
       // `sampleOnResponse` dropped stays dropped.
@@ -616,15 +571,6 @@ export class RequestCapture {
       }
     } catch (error) {
       client.config.logger.error?.("Error while logging request in API Lens middleware", error);
-      if (this.llm?.request) {
-        if (llmStamp) {
-          // Its endpoint was known: its calls keep it, without content.
-          stampRequest(this.llm.request, { ...llmStamp, sampled: false });
-        } else {
-          // Not recorded: its LLM calls still go out, unattributed.
-          flushUnstamped(this.llm.request);
-        }
-      }
     }
   }
 }
@@ -652,10 +598,6 @@ export class CaptureCore {
   readonly keepSlowTraces: boolean;
   /** Whether an incoming `tracestate: apilens=r:<rate>` replaces `sampleRate`. */
   readonly continueTraceSampling: boolean;
-  /** Whether requests hold their LLM calls for attribution (`captureLlmCalls`). */
-  readonly captureLlmCalls: boolean;
-  /** Where this middleware's requests send their LLM calls. */
-  readonly llmRecorder?: Recorder;
   readonly spanRecorder?: SpanRecorder;
   /** Where the error log goes; set whenever capture is enabled, spans or not. */
   readonly logRecorder?: SpanRecorder;
@@ -730,17 +672,6 @@ export class CaptureCore {
         instrumentDatabases();
       }
     }
-
-    // LLM calls (ADR 0011), read on fetch and http, whatever captureSpans says.
-    this.llmRecorder =
-      this.enabled && client.config.captureLlmCalls
-        ? instrumentLlmCalls(client, {
-            appId: client.config.appId,
-            environment: environment || client.config.environment,
-            redactor: this.redactor,
-          })
-        : undefined;
-    this.captureLlmCalls = this.llmRecorder !== undefined;
 
     // Heartbeats for this app and environment.
     client.registerApp(client.config.appId, environment);

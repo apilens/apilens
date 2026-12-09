@@ -329,15 +329,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 	apps := batch.apps
 
 	rows := make([]pipeline.LogRow, 0, len(recs))
-	var skipped []pipeline.LogRow // GenAI content records: accepted, not stored
 	for _, rec := range recs {
-		row := pipeline.LogRow{AppID: apps[strings.TrimSpace(rec.AppID)], Environment: environment(rec.Environment)}
-		// Prompts and replies only through the content channel (genai_content.go).
-		if isGenaiLogScope(rec.LoggerName) || isLlmContentEvent(rawToString(rec.Attributes["event.name"])) {
-			e.llmContent.WithLabelValues("dropped_telemetry").Inc()
-			skipped = append(skipped, row)
-			continue
-		}
 		level := logLevel(rec.Level)
 		code := rec.Code
 		if code == nil {
@@ -386,10 +378,10 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, row := range append(rows, skipped...) {
+	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}
-	e.answer(w, signal, len(rows)+len(skipped), batch, inv)
+	e.answer(w, signal, len(rows), batch, inv)
 }
 
 func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
@@ -447,7 +439,6 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 	apps := batch.apps
 
 	rows := make([]pipeline.SpanRow, 0, len(recs))
-	gspans := make([]genaiSpan, 0, len(recs)) // the GenAI view of rows, index for index
 	for _, rec := range recs {
 		traceID, spanID := hexID(rec.TraceID, traceIDHexLen), hexID(rec.SpanID, spanIDHexLen)
 		status := "ok"
@@ -465,7 +456,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			e.truncated.WithLabelValues(FieldSpanEvents).Inc()
 			t.app(appID).Truncated++
 		}
-		attrs := attributes(withoutLlmContent(rec.Attributes)) // prompts only through the content channel
+		attrs := attributes(rec.Attributes)
 		dk, ds, dt, dop := spanDependency(kind, attrs, rec.Name)
 		rows = append(rows, pipeline.SpanRow{
 			ProjectID:     p.ProjectID,
@@ -499,25 +490,6 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 
 			SamplingWeight: sampleRateWeight(rec.SampleRate),
 		})
-		last := rows[len(rows)-1]
-		gspans = append(gspans, genaiSpan{traceID: traceID, spanID: spanID, parentID: last.ParentSpanID, name: rec.Name,
-			scope: rec.ServiceName, start: last.Timestamp, durationMs: last.DurationMs, failed: status == "error",
-			attrs: genaiJSONAttrs(rec.Attributes), kind: genaiKindJSON(rec.Attributes)})
-	}
-	// GenAI spans (an SDK's OTel bridge) become LLM calls waiting to be linked (P7).
-	pending, held, _ := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
-	// Held before the spans are stored: a failure fails the batch with
-	// nothing stored, so the SDK's retry stores everything once.
-	if len(pending) > 0 {
-		if err := e.sink.SubmitLlmPending(r.Context(), pending); err != nil {
-			e.llmSeen.release(p.ProjectID, held)
-			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
-			for _, row := range rows {
-				t.reject(row.AppID, ReasonStorageUnavailable, 1)
-			}
-			e.fail(w, signal, e.submitError(err))
-			return
-		}
 	}
 	if err := e.sink.SubmitSpans(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))

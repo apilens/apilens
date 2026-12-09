@@ -16,8 +16,7 @@ format of the JSON ingest API (`internal/ingest/legacy.go`):
   "description": "what happens in the trace",
   "requests":  [ ... ],
   "spans":     [ ... ],
-  "logs":      [ ... ],
-  "llm_calls": [ ... ]
+  "logs":      [ ... ]
 }
 ```
 
@@ -26,7 +25,6 @@ format of the JSON ingest API (`internal/ingest/legacy.go`):
 | `requests` | `POST /v1/requests` | `{"requests": [...]}` |
 | `spans` | `POST /v1/traces` | `{"spans": [...]}` |
 | `logs` | `POST /v1/logs` | `{"logs": [...]}` |
-| `llm_calls` | `POST /v1/llm-calls` | `{"llm_calls": [...]}` |
 
 A member that is absent means the SDK sent nothing there. `name` is the file
 name without `.json`. Records name their app in `app_id` (`storefront`,
@@ -40,7 +38,6 @@ that needs recent data shifts them. Span and trace ids are W3C hex.
 | `failed_request.json` | A 500: the failing `INSERT` span, the exception as an `ERROR` log on the same trace, one error in `deps[]`. |
 | `sampled_out.json` | A request sampled out: `deps[]` on the request record, no spans, no logs. |
 | `multi_service.json` | One trace over two apps; the second app's server span is the child of the first app's outbound call. |
-| `llm_call.json` | A request with database calls and one LLM call. The LLM call is in `llm_calls` and has a span; it is not in `deps[]`. |
 
 `internal/ingest/trace_fixtures_test.go` posts every file to the real handlers
 and fails on a rejected record, on a field the wire format does not have, and

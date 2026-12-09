@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { pricingDegradedNote } from "@/lib/ai-view";
 import type { ConsumerSdk } from "@/lib/consumer-setup";
 import {
   CONSUMERS_LOAD_FAILED,
@@ -18,8 +17,7 @@ import {
 import { exploreHrefFor } from "@/lib/explore";
 import { formatAgo } from "@/lib/first-data";
 import { formatPercent, ratio } from "@/lib/format";
-import type { AiSpend, AnonymousCallers, ConsumerDetail, ConsumerGroupTraffic, ConsumerRow, ConsumersList, NamedApp, QueryRange } from "@/lib/identity";
-import { formatCost, spendCell } from "@/lib/llm-calls";
+import type { AnonymousCallers, ConsumerDetail, ConsumerGroupTraffic, ConsumerRow, ConsumersList, NamedApp, QueryRange } from "@/lib/identity";
 import type { SearchParams } from "@/lib/pagination";
 import { endpointHref, formatLatency, trafficHref } from "@/lib/traffic";
 import { Pagination } from "../pagination/pagination";
@@ -201,8 +199,6 @@ function Split({ n, requests }: { n: number; requests: number }) {
 /** The list: one row per username, its group beside it; the row opens the user's drawer. */
 function UsersTable({ project, q, params, list, now, scope }: { project: string; q: ConsumersQuery; params: SearchParams; list: ConsumersList; now: number; scope: string }) {
   const rows = list.consumers ?? [];
-  // The AI spend column shows only when the project's consumers made AI calls in the range.
-  const ai = list.ai_totals && list.ai_totals.calls > 0 ? list.ai_totals : undefined;
   if (rows.length === 0) {
     return (
       <p className="tr-empty" role="status">
@@ -212,16 +208,6 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
   }
   return (
     <div className="tr-tablewrap">
-      {list.ai_unavailable ? (
-        <p className="cs-ai-note" role="status">
-          AI spend couldn’t be loaded just now. Reload to try again.
-        </p>
-      ) : null}
-      {pricingDegradedNote(list) ? (
-        <p className="cs-ai-note" role="status">
-          {pricingDegradedNote(list)}
-        </p>
-      ) : null}
       <div className="tr-scroll">
         <table className="tr-table cs-table" aria-label="Consumers">
           <thead>
@@ -233,11 +219,6 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
               <th scope="col" className="tr-num">
                 5xx
               </th>
-              {ai ? (
-                <th scope="col" className="tr-num" title={`What each user's AI calls cost in ${scope}, and their share of ${formatCost(ai.cost_nusd)}`}>
-                  AI spend
-                </th>
-              ) : null}
               <SortHeader
                 project={project}
                 q={q}
@@ -257,7 +238,7 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
           </thead>
           <tbody>
             {rows.map((c) => (
-              <UserRow key={c.consumer_id} project={project} q={q} c={c} now={now} ai={ai} />
+              <UserRow key={c.consumer_id} project={project} q={q} c={c} now={now} />
             ))}
           </tbody>
         </table>
@@ -267,7 +248,7 @@ function UsersTable({ project, q, params, list, now, scope }: { project: string;
   );
 }
 
-function UserRow({ project, q, c, now, ai }: { project: string; q: ConsumersQuery; c: ConsumerRow; now: number; ai?: AiSpend }) {
+function UserRow({ project, q, c, now }: { project: string; q: ConsumersQuery; c: ConsumerRow; now: number }) {
   const label = consumerLabel(c);
   const open = q.consumer === c.consumer_id;
   return (
@@ -293,7 +274,6 @@ function UserRow({ project, q, c, now, ai }: { project: string; q: ConsumersQuer
       <td className="tr-num">
         <Split n={c.server_errors} requests={c.requests} />
       </td>
-      {ai ? <SpendCell spend={c.ai} total={ai} /> : null}
       <DepTimeCell ms={c.db_ms_per_request} summaries={c.summary_requests} requests={c.requests} what="database" />
       <DepTimeCell ms={c.http_ms_per_request} summaries={c.summary_requests} requests={c.requests} what="outbound HTTP" />
       <td className="tr-num tr-muted">{formatAgo(c.last_seen, now)}</td>
@@ -314,18 +294,6 @@ function DepTimeCell({ ms, summaries, requests, what }: { ms?: number; summaries
   return (
     <td className="tr-num" title={`Average ${what} time of the ${formatCount(summaries ?? 0)} of ${formatCount(requests)} requests that reported their calls`}>
       {text}
-    </td>
-  );
-}
-
-/** A user's AI spend: the cost, its share of every user's, any calls left out of the cost, and the calls and tokens on hover. */
-function SpendCell({ spend, total }: { spend?: AiSpend; total: AiSpend }) {
-  const cell = spendCell(spend, total);
-  return (
-    <td className={`tr-num${spend ? "" : " tr-muted"}`} title={cell.title}>
-      {cell.text}
-      {cell.share ? <span className="cs-ai-share"> ({cell.share})</span> : null}
-      {cell.unpriced ? <span className="cs-ai-unpriced">{cell.unpriced}</span> : null}
     </td>
   );
 }
@@ -355,7 +323,7 @@ function Drawer({ project, q, detail, now }: { project: string; q: ConsumersQuer
   );
 }
 
-/** A drawer's head (Consumers', and the AI view's call): its title, then the close link. */
+/** A drawer's head (Consumers'): its title, then the close link. */
 export function DrawerHead({ close, children }: { close: string; children: ReactNode }) {
   return (
     <div className="cs-drawer__head">

@@ -90,12 +90,6 @@ func buildQuery(m Metric, s queryScope) (evalQuery, error) {
 	if m.IsResource() {
 		return buildResourceQuery(m, s), nil
 	}
-	if m == MetricAISpendUSD {
-		return evalQuery{}, fmt.Errorf("alerts: %s is priced per price group (aiSpendQuery)", m)
-	}
-	if m.IsAI() {
-		return buildAIQuery(m, s), nil
-	}
 	if m.IsDependency() {
 		return buildDependencyQuery(m, s), nil
 	}

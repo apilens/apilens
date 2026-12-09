@@ -127,8 +127,8 @@ func TestDependencyMetricsCatalogue(t *testing.T) {
 		}
 	}
 	for _, m := range DependencyMetrics {
-		if !m.Valid() || !m.IsDependency() || m.IsAI() || m.IsResource() || m.IsGauge() || m.IsPercent() || m.Label() == string(m) {
-			t.Errorf("%s: valid %v dependency %v ai %v resource %v label %q", m, m.Valid(), m.IsDependency(), m.IsAI(), m.IsResource(), m.Label())
+		if !m.Valid() || !m.IsDependency() || m.IsResource() || m.IsGauge() || m.IsPercent() || m.Label() == string(m) {
+			t.Errorf("%s: valid %v dependency %v resource %v label %q", m, m.Valid(), m.IsDependency(), m.IsResource(), m.Label())
 		}
 		// No dependency metric is a count: none is 0 over a window without data.
 		if m.countLike() {

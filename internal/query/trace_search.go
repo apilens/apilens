@@ -33,7 +33,6 @@ type TraceFilterInput struct {
 	DepSystem     string  `query:"dep_system" maxLength:"64" doc:"Only traces with a stored call to this system (postgresql, redis, http, ...), as GET /api/v1/dependencies names it."`
 	DepTarget     string  `query:"dep_target" maxLength:"255" doc:"Only traces with a stored call to this target: the database name or the remote host."`
 	Kind          string  `query:"kind" enum:"request,job,unattributed," doc:"Only traces of this kind: request (attributed to an API request), job (started by a background job) or unattributed (neither); empty means all."`
-	HasAI         bool    `query:"has_ai" doc:"Only traces with at least one LLM call, read from the LLM calls themselves (not guessed from span names). A trace whose only record is an LLM call has no stored span and is not in this list."`
 }
 
 // containsSpan reports whether the filter asks for a span the trace must
@@ -47,9 +46,9 @@ func (f *TraceFilterInput) containsSpan() bool {
 // into one row per trace that started in w and matches f, with its arguments.
 // Filters on a trace as a whole are applied after the fold; what a trace must
 // contain is a set of trace ids read from the spans (the index keeps no list
-// of kinds or dependencies) or from the LLM calls, over the same hours the
-// fold reads. withDuration false leaves the duration bounds out, for the
-// histogram that draws every bucket around the selected one.
+// of kinds or dependencies), over the same hours the fold reads.
+// withDuration false leaves the duration bounds out, for the histogram that
+// draws every bucket around the selected one.
 func foldedTraces(project uuid.UUID, env string, w window, f *TraceFilterInput, withDuration bool) (string, []any, error) {
 	// A trace is listed in the window it started in; the read begins an hour
 	// early because the bucket holding from may begin before it.
@@ -69,11 +68,6 @@ func foldedTraces(project uuid.UUID, env string, w window, f *TraceFilterInput, 
 			}
 		}
 		where += " AND trace_id IN (SELECT trace_id FROM api_spans WHERE " + sub + ")"
-	}
-	if f.HasAI {
-		where += ` AND trace_id IN (SELECT trace_id FROM api_llm_calls
-			WHERE project_id = ? AND timestamp >= ? AND timestamp < ? AND trace_id != '')`
-		args = append(args, project, lo, hi.Add(time.Hour))
 	}
 
 	having := "t_start >= ? AND t_start < ?"

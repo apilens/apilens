@@ -34,10 +34,9 @@ const traceFixtureDir = "../../test/fixtures/traces"
 type traceFixture struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
-	Requests    []json.RawMessage `json:"requests"`  // POST /v1/requests
-	Spans       []json.RawMessage `json:"spans"`     // POST /v1/traces
-	Logs        []json.RawMessage `json:"logs"`      // POST /v1/logs
-	LlmCalls    []json.RawMessage `json:"llm_calls"` // POST /v1/llm-calls
+	Requests    []json.RawMessage `json:"requests"` // POST /v1/requests
+	Spans       []json.RawMessage `json:"spans"`    // POST /v1/traces
+	Logs        []json.RawMessage `json:"logs"`     // POST /v1/logs
 }
 
 // anyApp resolves every app name to its own id, like a key that may create
@@ -104,7 +103,6 @@ func ingestFixture(t *testing.T, f traceFixture) *fakeSink {
 	strictRecords[requestRecord](t, f.Name, "requests", f.Requests)
 	strictRecords[spanRecord](t, f.Name, "spans", f.Spans)
 	strictRecords[logRecord](t, f.Name, "logs", f.Logs)
-	strictRecords[llmCallRecord](t, f.Name, "llm_calls", f.LlmCalls)
 
 	sink := &fakeSink{}
 	cfg := config.IngestConfig{MaxBodyBytes: 1 << 20, MaxRecordsPerRequest: 1000}
@@ -119,7 +117,6 @@ func ingestFixture(t *testing.T, f traceFixture) *fakeSink {
 		{"/v1/requests", "requests", f.Requests},
 		{"/v1/traces", "spans", f.Spans},
 		{"/v1/logs", "logs", f.Logs},
-		{"/v1/llm-calls", "llm_calls", f.LlmCalls},
 	} {
 		if len(b.records) == 0 {
 			continue
@@ -140,8 +137,8 @@ func ingestFixture(t *testing.T, f traceFixture) *fakeSink {
 			t.Fatalf("%s: POST %s accepted %d of %d: %s", f.Name, b.path, got.Accepted, len(b.records), rec.Body)
 		}
 	}
-	if len(sink.requests) != len(f.Requests) || len(sink.spans) != len(f.Spans) || len(sink.logs) != len(f.Logs) || len(sink.llmCalls) != len(f.LlmCalls) {
-		t.Fatalf("%s: stored %d requests, %d spans, %d logs, %d llm calls", f.Name, len(sink.requests), len(sink.spans), len(sink.logs), len(sink.llmCalls))
+	if len(sink.requests) != len(f.Requests) || len(sink.spans) != len(f.Spans) || len(sink.logs) != len(f.Logs) {
+		t.Fatalf("%s: stored %d requests, %d spans, %d logs", f.Name, len(sink.requests), len(sink.spans), len(sink.logs))
 	}
 	return sink
 }
@@ -250,23 +247,6 @@ func TestTraceFixtures(t *testing.T) {
 			}
 			if calls, _ := depTime(billing.Deps, "queue"); calls != 1 {
 				t.Fatalf("billing deps: %+v", billing.Deps)
-			}
-		},
-		"llm_call": func(t *testing.T, sink *fakeSink) {
-			r, c := sink.requests[0], sink.llmCalls[0]
-			if c.TraceID != r.TraceID || c.Provider != "anthropic" || c.Path != r.Path || c.Attribution != "request" {
-				t.Fatalf("llm call: %+v", c)
-			}
-			// The model call is not in the summary: its time is read from the LLM rows.
-			if len(r.Deps) != 1 || r.Deps[0].Kind != "db" {
-				t.Fatalf("deps = %+v", r.Deps)
-			}
-			found := false
-			for _, s := range sink.spans {
-				found = found || s.SpanID == c.SpanID
-			}
-			if !found {
-				t.Fatal("the LLM call has no span in the trace")
 			}
 		},
 	}

@@ -50,7 +50,7 @@ export function DepsSummary({ deps, title = "Dependencies" }: { deps: RequestDep
                   </td>
                   <td>{KIND_LABEL[kind]}</td>
                   <td className="tr-num">{formatCount(g.calls)}</td>
-                  <td className={`tr-num${g.errors ? " ai-failed" : " tr-muted"}`}>{g.errors ? formatCount(g.errors) : "–"}</td>
+                  <td className={`tr-num${g.errors ? " tc-failed" : " tr-muted"}`}>{g.errors ? formatCount(g.errors) : "–"}</td>
                   <td className="tr-num">{formatLatency(g.total_ms)}</td>
                   <td className="tr-num">{formatLatency(g.max_ms)}</td>
                 </tr>

@@ -182,9 +182,9 @@ FOR NO KEY UPDATE;
 -- Records the result of a rule's latest evaluation and its trigger/resolve
 -- state.
 INSERT INTO alert_rule_state (rule_id, evaluated_at, window_start, window_end, value, requests, breached,
-                              status, status_since, unpriced_calls, pricing_degraded)
+                              status, status_since)
 VALUES (@rule_id, @evaluated_at, @window_start, @window_end, sqlc.narg(value)::float8, @requests, @breached,
-        @status, @status_since, @unpriced_calls, @pricing_degraded)
+        @status, @status_since)
 ON CONFLICT (rule_id) DO UPDATE
 SET evaluated_at = EXCLUDED.evaluated_at,
     window_start = EXCLUDED.window_start,
@@ -193,9 +193,7 @@ SET evaluated_at = EXCLUDED.evaluated_at,
     requests     = EXCLUDED.requests,
     breached     = EXCLUDED.breached,
     status       = EXCLUDED.status,
-    status_since = EXCLUDED.status_since,
-    unpriced_calls = EXCLUDED.unpriced_calls,
-    pricing_degraded = EXCLUDED.pricing_degraded;
+    status_since = EXCLUDED.status_since;
 
 -- name: GetAlertRuleState :one
 -- A rule's latest evaluation. Returns pgx.ErrNoRows before the first.

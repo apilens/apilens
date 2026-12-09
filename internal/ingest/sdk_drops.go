@@ -33,7 +33,7 @@ const (
 
 // SDKDropSignals are the signals an SDK reports drops for; other keys of the
 // heartbeat's "dropped" field are ignored.
-var SDKDropSignals = []string{"requests", "spans", "logs", "llm_calls"}
+var SDKDropSignals = []string{"requests", "spans", "logs"}
 
 // sdkDropReason is what a drop reason may look like: snake_case as the SDKs
 // name them (queue_full, retries_exhausted, ...).

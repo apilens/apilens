@@ -4,7 +4,6 @@ import ai.apilens.ApiLensClient;
 import ai.apilens.SpanRecord;
 import ai.apilens.TraceContext;
 import ai.apilens.internal.Strings;
-import ai.apilens.llm.LlmHttp;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Locale;
@@ -21,8 +20,7 @@ import java.util.Locale;
  * stripped), the response status, and status {@code error} when the call threw or answered 5xx.
  *
  * <p>Every traced call is also counted in the request's dependency summary ({@code
- * captureDependencies}), whatever the sampling verdict. A call to an LLM provider is not: it has
- * its own record.
+ * captureDependencies}), whatever the sampling verdict.
  */
 public final class ApiLensHttpTracing {
   static final int MAX_NAME_CHARS = 256;
@@ -58,7 +56,7 @@ public final class ApiLensHttpTracing {
     if (isOwnIngest(url)) {
       return null;
     }
-    boolean dependency = client.config().captureDependencies() && !LlmHttp.isLlmCall(uri);
+    boolean dependency = client.config().captureDependencies();
     return new OutboundSpan(
         trace, Strings.firstNonBlank(method, "GET").toUpperCase(Locale.ROOT), url, dependency);
   }

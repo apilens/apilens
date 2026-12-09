@@ -30,7 +30,7 @@ export type TraceSort = "latest" | "slowest";
  * The page's state, all of it in the URL: `?range=&from=&to=&env=&app=` (read as the Consumers
  * page reads them), `tab`, the list's filters (`method`, `path`, `consumer`, `status`, `min`,
  * `max`, `sort`, what a trace must contain: `span_kind`, `dep_kind`, `dep_system`, `dep_target`,
- * `ai`, and what the trace is: `type`), the span search (`span`), on Dependencies the `kind` shown and the dependency whose
+ * and what the trace is: `type`), the span search (`span`), on Dependencies the `kind` shown and the dependency whose
  * calls are open (`dep`), and on Spans the span kind (`span_kind`), the name search (`q`) and the order (`sort`).
  */
 export interface TracesQuery {
@@ -55,8 +55,6 @@ export interface TracesQuery {
   depKind: "" | DependencyKind;
   depSystem: string;
   depTarget: string;
-  /** Only traces with at least one LLM call. */
-  ai: boolean;
   /** Only request, job or unattributed traces (`?type=`); "" means any. */
   traceKind: "" | TraceKind;
   /** Span search: text a stored span's name must contain; "" shows the trace list. */
@@ -122,7 +120,6 @@ export function parseTracesQuery(params: SearchParams): TracesQuery {
     depKind: (DEPENDENCY_KINDS as readonly string[]).includes(depKind ?? "") ? (depKind as DependencyKind) : "",
     depSystem: text(first(params.dep_system), 64),
     depTarget: text(first(params.dep_target), 255),
-    ai: first(params.ai) === "1",
     traceKind: (TRACE_KINDS as readonly string[]).includes(first(params.type) ?? "") ? (first(params.type) as TraceKind) : "",
     span: text(first(params.span), 256),
     kind: (DEPENDENCY_KINDS as readonly string[]).includes(kind ?? "") ? (kind as DependencyKind) : "",
@@ -175,7 +172,6 @@ export function tracesHref(project: string, q: Partial<TracesQuery>): string {
     if (q.depKind) p.set("dep_kind", q.depKind);
     if (q.depSystem) p.set("dep_system", q.depSystem);
     if (q.depTarget) p.set("dep_target", q.depTarget);
-    if (q.ai) p.set("ai", "1");
     if (q.traceKind) p.set("type", q.traceKind);
     if (q.span) p.set("span", q.span);
   }
@@ -214,14 +210,13 @@ export function containsParams(q: TracesQuery): Pick<TraceFilterParams, "span_ki
 }
 
 /** The Traces tab's own filters as `GET /traces` and its histogram take them (the histogram leaves the duration bounds out itself). */
-export function filterParams(q: TracesQuery): Pick<TraceFilterParams, "consumer" | "status" | "min_duration_ms" | "max_duration_ms" | "span_kind" | "dep_kind" | "dep_system" | "dep_target" | "has_ai" | "kind"> {
+export function filterParams(q: TracesQuery): Pick<TraceFilterParams, "consumer" | "status" | "min_duration_ms" | "max_duration_ms" | "span_kind" | "dep_kind" | "dep_system" | "dep_target" | "kind"> {
   return {
     ...(q.consumer ? { consumer: q.consumer } : {}),
     ...(q.status ? { status: q.status } : {}),
     ...(q.min ? { min_duration_ms: q.min } : {}),
     ...(q.max ? { max_duration_ms: q.max } : {}),
     ...containsParams(q),
-    ...(q.ai ? { has_ai: true } : {}),
     ...(q.traceKind ? { kind: q.traceKind } : {}),
   };
 }
@@ -233,7 +228,7 @@ export function listParams(q: TracesQuery): ReturnType<typeof filterParams> & { 
 
 /** Whether the trace list is narrowed by anything but the page's scope (time, environment, app). */
 export function hasListFilter(q: TracesQuery): boolean {
-  return Boolean(q.status || q.min || q.max || q.consumer || q.method || q.path || q.spanKind || q.depKind || q.depSystem || q.depTarget || q.ai || q.traceKind);
+  return Boolean(q.status || q.min || q.max || q.consumer || q.method || q.path || q.spanKind || q.depKind || q.depSystem || q.depTarget || q.traceKind);
 }
 
 /** A dependency a trace must contain, in words: `Database postgresql shop`. */
@@ -555,7 +550,7 @@ export function serviceSummary(spans: readonly ServiceSpan[] | null | undefined)
 }
 
 /** The fill classes services cycle through, in summary order. */
-export const SERVICE_FILLS: readonly string[] = ["tc-fill-app", "tc-fill-db", "tc-fill-ai", "tc-fill-other", "tc-fill-http"];
+export const SERVICE_FILLS: readonly string[] = ["tc-fill-app", "tc-fill-db", "tc-fill-info", "tc-fill-other", "tc-fill-http"];
 
 /** The fill class of each service of a multi-service trace, by the name its spans carry. */
 export function serviceFills(summary: readonly ServiceSummary[]): Map<string, string> {

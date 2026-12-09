@@ -74,35 +74,6 @@ const (
 	MetricRestarts Metric = "restarts"
 )
 
-// The AI metrics (ADR 0011, plan P9.3) read the LLM calls of the rule's app
-// and environment (ClickHouse api_llm_calls), narrowed by its filters: the
-// endpoint whose requests made the calls, the consumer and the consumer
-// group they were made for. Calls are never sampled, so the values are
-// exact.
-const (
-	// MetricAISpendUSD is what the window's LLM calls cost, in USD, priced
-	// at read time as the dashboard prices them: a gateway's reported cost
-	// first, else the project's price override, else the catalog's list
-	// price. Calls with no known price add nothing and are counted in
-	// Result.Unpriced; a window whose calls are all unpriced has no value,
-	// not 0. 0 without calls. A failed call that reported no usage costs $0.
-	// Known limits, as on the dashboard: read from the minute rollup (no
-	// consumer filter), a successful call that reported no usage inside a
-	// price group that has usage adds $0 instead of counting as unpriced,
-	// and a call stored twice (two ingest replicas) is charged twice.
-	MetricAISpendUSD Metric = "ai_spend_usd"
-	// MetricAICallsPerRequest is the most LLM calls one request made in
-	// the window, for runaway agent loops (spec D1). The SDKs keep 500
-	// calls per request and fold the rest into an overflow row per price
-	// key, so a loop past the cap reads a little above 500. 0 without calls.
-	MetricAICallsPerRequest Metric = "ai_calls_per_request"
-	// MetricAIErrorRate is failed calls / calls, from 0 to 1.
-	MetricAIErrorRate Metric = "ai_error_rate"
-	// MetricAITTFTP95 is the 95th percentile time to first token of the
-	// window's streamed calls, in ms; no data without streamed calls.
-	MetricAITTFTP95 Metric = "ai_ttft_p95"
-)
-
 // The dependency metrics (ADR 0012, plan P10.1) read the dependency summary
 // every request carries (the database and outbound HTTP calls the SDK
 // counted before sampling), of the rule's app and environment, narrowed by
@@ -157,9 +128,6 @@ var ResourceMetrics = []Metric{
 	MetricEventLoopP99, MetricGCPausePct, MetricOOMKills, MetricRestarts,
 }
 
-// AIMetrics lists the metrics over LLM calls, in catalogue order.
-var AIMetrics = []Metric{MetricAISpendUSD, MetricAICallsPerRequest, MetricAIErrorRate, MetricAITTFTP95}
-
 // DependencyMetrics lists the metrics over the requests' dependency
 // summaries, in catalogue order.
 var DependencyMetrics = []Metric{MetricDependencyP95, MetricDependencyErrorRate, MetricDBTimePerRequest}
@@ -168,7 +136,7 @@ var DependencyMetrics = []Metric{MetricDependencyP95, MetricDependencyErrorRate,
 var LogMetrics = []Metric{MetricLogErrors, MetricLogWarnings}
 
 // Metrics lists every metric, in catalogue order.
-var Metrics = slices.Concat(RequestMetrics, ResourceMetrics, AIMetrics, DependencyMetrics, LogMetrics)
+var Metrics = slices.Concat(RequestMetrics, ResourceMetrics, DependencyMetrics, LogMetrics)
 
 // Valid reports whether m is a metric alert_rules accepts.
 func (m Metric) Valid() bool {
@@ -182,9 +150,6 @@ func (m Metric) Valid() bool {
 
 // IsResource reports whether m reads runtime resources, not requests.
 func (m Metric) IsResource() bool { return slices.Contains(ResourceMetrics, m) }
-
-// IsAI reports whether m reads LLM calls, not requests.
-func (m Metric) IsAI() bool { return slices.Contains(AIMetrics, m) }
 
 // IsDependency reports whether m reads the requests' dependency summaries.
 func (m Metric) IsDependency() bool { return slices.Contains(DependencyMetrics, m) }
@@ -208,19 +173,18 @@ func (m Metric) IsPercent() bool {
 // over a window with resource rows (see Evaluator.Evaluate).
 func (m Metric) countLike() bool {
 	switch m {
-	case MetricTraffic, MetricErrors, MetricServerErrors, MetricClientErrors, MetricUniqueConsumers,
-		MetricAISpendUSD, MetricAICallsPerRequest, MetricLogErrors, MetricLogWarnings:
+	case MetricTraffic, MetricErrors, MetricServerErrors, MetricClientErrors, MetricUniqueConsumers, MetricLogErrors, MetricLogWarnings:
 		return true
 	}
 	return false
 }
 
 // IsRate reports whether m is a fraction from 0 to 1: of the requests, of
-// the CPU periods for cpu_throttled_ratio, of the LLM calls for
-// ai_error_rate, or of the dependency calls for dependency_error_rate.
+// the CPU periods for cpu_throttled_ratio, or of the dependency calls for
+// dependency_error_rate.
 func (m Metric) IsRate() bool {
 	return m == MetricErrorRate || m == MetricServerErrorRate || m == MetricClientErrorRate || m == MetricCPUThrottledRatio ||
-		m == MetricAIErrorRate || m == MetricDependencyErrorRate
+		m == MetricDependencyErrorRate
 }
 
 // Aggregation is alert_rules.aggregation: how a resource gauge combines

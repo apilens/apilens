@@ -54,7 +54,6 @@ class StubClient:
         self.records: list[dict] = []
         self.spans: list = []
         self.logs: list = []
-        self.llm_calls: list = []
 
     def capture(self, **kwargs) -> None:
         self.records.append(kwargs)
@@ -65,8 +64,6 @@ class StubClient:
     def capture_log(self, record) -> None:
         self.logs.append(record)
 
-    def capture_llm_call(self, record) -> None:
-        self.llm_calls.append(record)
 
 
 class Harness:

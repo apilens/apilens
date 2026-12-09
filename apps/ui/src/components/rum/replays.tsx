@@ -4,7 +4,7 @@ import type { RumReplay, RumReplays } from "@/lib/identity";
 import { REPLAY_CONSOLE_LEVELS, REPLAY_SEARCH_MAX, REPLAY_SEARCH_MIN, REPLAY_TYPE_HINT, REPLAY_TYPE_LABEL, type ReplaysQuery, formatClock, matchLabel, matchStartMs, replayClient, replayHref, replaysHref, replaysParams, replaysSearched } from "@/lib/replays";
 import { projectHref } from "@/lib/routes";
 import { RUM_RANGES, RUM_RANGE_LABEL } from "@/lib/rum";
-import { CallTime } from "../ai/when";
+import { CallTime } from "../when";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
 import "./rum.css";

@@ -75,7 +75,7 @@ func redactLog(r *privacy.Redactor, rec *logRecord) bool {
 	rec.Message = r.Text(rec.Message)
 	rec.Payload = r.Body(rec.Payload)
 	rec.MessageTemplate = r.Text(rec.MessageTemplate)
-	rec.attrs, rec.nums = logAttributes(withoutLlmContent(rec.Attributes))
+	rec.attrs, rec.nums = logAttributes(rec.Attributes)
 	attrs := redactLogAttributes(r, rec.attrs, rec.nums)
 	return rec.Message != msg || rec.Payload != payload || rec.MessageTemplate != tmpl || attrs
 }

@@ -14,11 +14,6 @@ export const RETENTION_LIMITS: Partial<Record<RetentionSignalKey, { default: num
   rollups_1h: { default: 400, min: 30, max: 3650 },
   resources: { default: 30, min: 7, max: 400 },
   resources_1h: { default: 400, min: 30, max: 3650 },
-  llm_calls: { default: 90, min: 1, max: 3650 },
-  llm_rollups_1m: { default: 30, min: 1, max: 400 },
-  llm_rollups_1h: { default: 400, min: 30, max: 3650 },
-  llm_consumer_rollups_1h: { default: 400, min: 30, max: 3650 },
-  llm_content: { default: 14, min: 1, max: 3650 },
   rum_events: { default: 30, min: 1, max: 3650 },
   rum_replays: { default: 30, min: 1, max: 3650 },
   // Unset (0) keeps bodies as long as their requests, so its default is the Requests period.
@@ -102,20 +97,6 @@ export function afterRetention(
       return "Deleted. Resource charts over older ranges use the hourly resources.";
     case "resources_1h":
       return "Deleted. Resource charts show nothing older.";
-    case "llm_calls":
-      return "Deleted. Token and cost totals stay in the hourly AI metrics.";
-    case "llm_rollups_1m":
-      return "Deleted. AI charts over older ranges use the hourly AI metrics.";
-    case "llm_rollups_1h":
-      return "Deleted. AI charts show nothing older.";
-    case "llm_consumer_rollups_1h":
-      return "Deleted. AI spend by consumer shows nothing older.";
-    case "llm_calls_pending":
-      return "Deleted before they were linked: those AI calls are lost.";
-    case "llm_calls_dead":
-      return "Deleted. Those AI calls could not be stored and are gone.";
-    case "llm_content":
-      return "Deleted. The calls stay, with their tokens and cost, without their prompts and replies.";
     case "rum_events":
       return "Deleted. Page views, web vitals and browser errors older than this are gone.";
     case "rum_replays":

@@ -10,8 +10,8 @@ sampling as before.
 
 A request sends at most ``MAX_DEP_GROUPS`` groups; the smallest are folded
 into one ``other`` group per kind, which keeps calls and time per kind exact.
-LLM calls are not dependencies (they have their own records). Off with
-``capture_dependencies=False`` (env ``APILENS_CAPTURE_DEPENDENCIES=false``).
+Off with ``capture_dependencies=False`` (env
+``APILENS_CAPTURE_DEPENDENCIES=false``).
 
 The names are normalised the way ingest normalises them
 (``internal/ingest/deps.go``; the shared table is

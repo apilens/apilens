@@ -235,11 +235,13 @@ With script tags (the global is `ApiLensReplay`):
 | --- | --- | --- |
 | `sessionSampleRate` | `0` | Share of sessions recorded from their start, from 0 to 1. |
 | `onErrorSampleRate` | `0` | Share of the other sessions that keep the last one to two minutes in memory and send nothing. When an error is recorded, what led to it is sent and the recording continues. |
-| `maskAllText` | `true` | Every text on the page is recorded as asterisks of the same length. |
+| `maskAllText` | `true` | Every text on the page is recorded as asterisks of the same length. So are the attributes that carry text (`placeholder`, `title`, `aria-label`) and the label of an `input` button. |
 | `maskAllInputs` | `true` | Every input value is recorded as asterisks. Password inputs are masked whatever this says. |
-| `blockAllMedia` | `true` | `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed` and `iframe` are recorded as empty boxes of the same size. |
+| `blockAllMedia` | `true` | `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed`, `iframe`, `map` and icon links are recorded as empty boxes of the same size. Images named in an inline `style` are left out. Background images that come from a stylesheet are still recorded. |
 | `mask` | none | CSS selector of elements whose text is masked when `maskAllText` is off. |
 | `block` | none | CSS selector of more elements to record as empty boxes. |
+| `unmask` | none | CSS selector of elements whose text, labels and input values stay readable while the rest is masked. Passwords are masked whatever this says. |
+| `unblock` | none | CSS selector of media elements that are recorded while the rest is blocked, for example `.logo`. |
 | `flushIntervalMs` | `5000` | How often a segment of the recording is sent. At least 100. |
 | `compressionWorker` | `true` | Compress segments in a worker, off the main thread. Falls back to the main thread where a worker cannot start. |
 | `clicks` | `true` | Each click is recorded with the element it landed on: tag, id, classes, `role`, `data-testid`. Its text and label are added only where the recording shows text. |
@@ -261,12 +263,24 @@ What to know before you turn it on:
   recording. A session that is not sampled for RUM (`sessionSampleRate` of
   `init`) is never recorded.
 - Masking happens in the browser. Unmasked text never leaves the page, so the
-  first recording you watch is rows of asterisks. Turn `maskAllText` off only
-  after you have marked what is sensitive with `apilens-mask` or `mask`.
+  first recording you watch is rows of asterisks and empty boxes, and does
+  not look like your page. The recording says how it was made, so the player
+  tells whoever watches it why. To record the page as people see it, set
+  `maskAllText: false` and `blockAllMedia: false`, after you have marked what
+  is sensitive with `apilens-mask`, `apilens-block`, `mask` or `block`.
+- Stylesheets and fonts the page loads are recorded with it, so the replay
+  is drawn with the page's own styles and typefaces.
 - The page URL in the recording has no query string and no fragment. Link
   targets and other attributes inside the DOM are recorded as they are.
 - Canvas content and cross-origin frames are never recorded. No option
-  turns them on.
+  turns them on. Neither are a `<base>` element, a frame written inline
+  (`srcdoc`), and the name of a file chosen in a file input.
+- The recorder stops when nobody has done anything on the page for five
+  minutes, and starts over with a new snapshot at the next click, key,
+  scroll or touch. It does the same after a single change to the page that
+  touches more than 10,000 elements, which is left out; a page that does
+  this four times is not recorded further. The recording says where it
+  paused.
 - Console output and the headers and bodies of calls are recorded only when
   you turn them on (`console`, `networkDetailUrls`), and show up in the
   Console and Network tabs next to the recording. Console output is your
@@ -280,17 +294,23 @@ What to know before you turn it on:
   `cvv`, `ssn`, `credential`) is replaced by `[redacted]` before the body is
   cut at 10 KB. Binary and streamed bodies are not read.
 - The recording is sent to `POST ${endpoint}/v1/rum/replay` every five
-  seconds, when it reaches 512 KB, and when the page is hidden, compressed
-  with gzip where the browser has `CompressionStream`. The last seconds
-  before a tab is closed can be lost.
+  seconds, when it reaches 512 KB, and when the page is hidden, loses focus
+  or is left, compressed with gzip where the browser has
+  `CompressionStream`. While the page is hidden, everything that waits is
+  sent, one segment after the other. The last seconds before a tab is
+  closed can still be lost when they do not fit a request the browser
+  finishes after the page is gone (60 KB). The first snapshot of a page carries
+  all of its styles and is sent whole, as one segment of up to 18 MB before
+  compression and 4 MB after; a page heavier than that is not recorded.
 - Compression runs in a worker, so it takes no time from the page's main
   thread. The worker is part of the bundle and starts from a `blob:` URL
   with the first segment. Where it cannot start or does not answer,
   segments are compressed on the main thread instead, and none is lost.
   `compressionWorker: false` never starts one.
 - A recording stops after 60 minutes, when the endpoint refuses it (401, 403,
-  413, 422, 429), or when a segment fails twice. A recording with a hole
-  cannot be played, so the recorder stops instead of skipping a segment.
+  413, 422, 429), or when a segment still fails after three more tries, 5,
+  10 and 30 seconds apart. A recording with a hole cannot be played, so the
+  recorder stops instead of skipping a segment.
 - Recording costs time on the main thread: one pass over the DOM for every
   snapshot (at the start and once a minute) and a mutation observer.
   `onErrorSampleRate` pays that cost for sessions that are then thrown away.

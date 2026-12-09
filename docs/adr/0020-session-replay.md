@@ -35,17 +35,18 @@ init({ key: "apl_pub_…", replay: replay({ sessionSampleRate: 0, onErrorSampleR
 
 - `sessionSampleRate` (default 0) is the share of sessions recorded from their start. `onErrorSampleRate` (default 0) is the share of the remaining sessions that keep a rolling buffer and are stored only if an error happens. The decision is made once per session and kept in `sessionStorage`, so a multi-page session keeps its mode and its segment counter. Replay follows the RUM session sample: a session that is not sampled for RUM is not recorded.
 - The buffer holds the events since the full snapshot before last; a new full snapshot is taken every 60 seconds, so the buffer is between one and two minutes long and always starts with a snapshot.
-- A segment is flushed every 5 seconds, when it reaches 512 KiB uncompressed, and when the page becomes hidden. Segments are numbered from 0 with no gaps. One request is in flight at a time. A segment that fails is retried once under the same number; after a second failure, or an answer of 401, 403, 413, 422 or 429, the recorder stops for the rest of the session. The segment counter moves only when the endpoint has stored a segment, so a segment lost while the page was closing is replaced by the next page's first one and never leaves a hole. A recording with a hole cannot be played, so the recorder never skips a segment.
+- A segment is flushed every 5 seconds, when it reaches 512 KiB uncompressed, and when the page becomes hidden, loses focus or is left; while it is hidden, everything that waits is sent, one segment after the other. Segments are numbered from 0 with no gaps. One request is in flight at a time. A segment that gets no answer or a 5xx is sent again under the same number three times, 5, 10 and 30 seconds apart; after a fourth failure, or an answer of 401, 403, 413, 422 or 429, the recorder stops for the rest of the session. The segment counter moves only when the endpoint has stored a segment, so a segment lost while the page was closing is replaced by the next page's first one and never leaves a hole. A recording with a hole cannot be played, so the recorder never skips a segment.
 - A recording stops after 60 minutes, and starts again under the new id when the RUM session rotates.
 
 *Privacy defaults.* All on unless the app turns them off:
 
-- `maskAllText`: every text node is replaced by asterisks of the same length in the browser.
+- `maskAllText`: every text node is replaced by asterisks of the same length in the browser. The attributes that carry text (`placeholder`, `title`, `aria-label`) and the label of an `input` button are masked the same way, in each event before it is kept, because the recorder itself leaves them readable.
 - `maskAllInputs`: every input value is masked. Password inputs are masked whatever the option says.
-- `blockAllMedia`: `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed` and `iframe` are recorded as a grey box of the same size.
-- Classes on the page override per element: `apilens-block` (box), `apilens-mask` (mask text) and `apilens-ignore` (do not record input events). There is no unmask class in this phase: an app that wants readable text turns `maskAllText` off and masks what is sensitive.
+- `blockAllMedia`: `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed`, `iframe`, `map` and icon links are recorded as a grey box of the same size, and images named in an inline style are left out. `unblock` exempts elements by selector.
+- Classes on the page override per element: `apilens-block` (box), `apilens-mask` (mask text) and `apilens-ignore` (do not record input events). The `unmask` option keeps the text, labels and input values of chosen elements readable while the rest is masked; passwords stay masked.
 - The page URL in the recording is cut to origin and path, like every other RUM URL. Attributes inside the DOM, link targets among them, are recorded as they are.
-- Canvas content and cross-origin iframes are never recorded. No option turns them on. Request and response bodies and headers, and console output, are not recorded unless the app turns them on (ADR 0022).
+- Canvas content and cross-origin iframes are never recorded. No option turns them on. A `<base>` element, a frame written inline (`srcdoc`) and the name of a file chosen in a file input are never recorded either.
+- The recorder pauses when nobody has done anything for five minutes, and after a single DOM change of more than 10,000 nodes, which is dropped. It writes an `apilens.pause` event with the reason and starts over with a full snapshot at the next click, key, scroll or touch. After three pauses for DOM changes the recording ends at the fourth. Request and response bodies and headers, and console output, are not recorded unless the app turns them on (ADR 0022).
 - Masking happens in the browser: what an app leaves masked never reaches the server. The server adds a second pass for secrets with a fixed shape (ADR 0023).
 
 *Ingest.* `POST /v1/rum/replay?key=apl_pub_…` on the ingest role, next to `POST /v1/rum`, with the same browser key, origin check, quota and User-Agent reduction. The body is sent as `text/plain`, so the browser sends no preflight. It is one JSON header line, a newline, then the payload:
@@ -56,7 +57,7 @@ init({ key: "apl_pub_…", replay: replay({ sessionSampleRate: 0, onErrorSampleR
 ```
 
 - `encoding` is `gzip` (the browser's `CompressionStream`) or `identity` where that API is missing. The header is always plain, so the edge validates and routes a segment without inflating it first.
-- Limits: 2 MiB per request, 8 MiB inflated (the inflater stops there, so a small body cannot expand without bound), `segment_id` below 4000. The inflated payload must be a JSON array. The edge does not parse the recorder events: their format belongs to the recorder and the player.
+- Limits: 4 MiB per request, 20 MiB inflated (the inflater stops there, so a small body cannot expand without bound). They were 2 MiB and 8 MiB at first; the first snapshot of a page with several megabytes of stylesheets did not fit, and such a page recorded nothing, `segment_id` below 4000. The inflated payload must be a JSON array. The edge does not parse the recorder events: their format belongs to the recorder and the player.
 - A segment counts as one record against the key's rate limit and its stored bytes against the project's ingest volume.
 - A segment sent twice replaces itself: the table keeps one row per session and segment.
 - Answer: `200 {"accepted": 1}`.
