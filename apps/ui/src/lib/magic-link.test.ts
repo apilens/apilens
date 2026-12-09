@@ -134,6 +134,34 @@ describe("GET /api/auth/email/verify-link", () => {
     expect(opened).toMatchObject({ remember: false });
   });
 
+  it("from an invitation: accepts it on the way in, like the code does", async () => {
+    replies["POST /api/v1/auth/email/verify-link"] = () => ({ status: 200, body: { ...BUNDLE, next: "/invite/tok123" } });
+    replies["GET /api/v1/auth/invitations/tok123"] = () => ({
+      status: 200,
+      body: { org: { slug: "globex", name: "Globex" }, inviter_name: "Olive", email_masked: "a***@example.com", role: "member", expires_at: "2026-12-15T00:00:00Z", projects: [{ name: "Checkout", role: "viewer" }] },
+    });
+    replies["POST /api/v1/auth/invitations/tok123/accept"] = () => ({ status: 200, body: { org: { id: "o2", slug: "globex", name: "Globex", role: "member" }, joined: true } });
+    replies["GET /api/v1/users/me/context"] = () => ({
+      status: 200,
+      body: {
+        user: USER,
+        orgs: [{ id: "o2", slug: "globex", name: "Globex", role: "member", projects: [{ id: "p3", slug: "checkout", name: "Checkout", environments: ["production"], app_count: 0, role: "viewer" }] }],
+        last_project_slug: null,
+        onboarding: { step: null, completed: true },
+        capabilities: {},
+      },
+    });
+    const { location } = await open({ token: LINK });
+    expect(location).toBe("/project/checkout/traffic");
+    expect(seen.some((r) => r.path === "/api/v1/auth/invitations/tok123/accept" && r.headers.authorization === `Bearer ${ACCESS}`)).toBe(true);
+  });
+
+  it("from an invitation it can't accept: lands on the invitation", async () => {
+    replies["POST /api/v1/auth/email/verify-link"] = () => ({ status: 200, body: BUNDLE });
+    replies["POST /api/v1/auth/invitations/tok123/accept"] = problem(403, "invite_email_mismatch");
+    expect((await open({ token: LINK, next: "/invite/tok123" })).location).toBe("/invite/tok123");
+  });
+
   it("success: falls back to the next stored with the email, and refuses an off-origin next", async () => {
     replies["POST /api/v1/auth/email/verify-link"] = () => ({ status: 200, body: BUNDLE });
     const { location } = await open({ token: LINK, next: "//evil.example" });

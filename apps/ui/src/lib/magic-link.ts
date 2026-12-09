@@ -12,6 +12,8 @@
 // 3. `invalid_token`/`code_expired` (an unknown, used, superseded or expired link) redirect back to
 //    `/verify?link=expired&email=…` ({@link problemUrl}), which renders "This link has expired or
 //    was already used" with a "Send a new link" form. The token is dropped from that URL.
+// 4. A `next` that is an invitation (`/invite/…`) is accepted on the way in, as the code route
+//    does (`lib/invite-accept.ts`).
 import "server-only";
 import { type NextRequest, NextResponse } from "next/server";
 import { clearPreAuthCookie, setPreAuthCookie, setSessionCookie } from "./auth-routes";
@@ -26,6 +28,7 @@ import {
   isApiError,
   isTwoFactorRequired,
 } from "./identity";
+import { acceptedLanding } from "./invite-accept";
 import { REMEMBER_COOKIE, rememberFromCookie } from "./remember-choice";
 import { safeNext } from "./safe-next";
 import { SESSION_COOKIE_NAME, type SessionPayload, open } from "./session";
@@ -205,7 +208,11 @@ export async function exchangeLink(req: NextRequest, deps: ExchangeDeps = {}): P
     res = redirect(req, twoFactorPath(target));
     setPreAuthCookie(res, { token: result.pre_auth_token, remember, next: target });
   } else {
-    res = redirect(req, next ?? safeNext(result.next));
+    // An invitation in `next` is accepted on the way in, as the code route does, so its landing
+    // is not shown a second time. A refusal lands on the invitation, which explains it.
+    const target = next ?? safeNext(result.next);
+    const accepted = await acceptedLanding(req.headers, target, result.access_token);
+    res = redirect(req, accepted ?? target);
     try {
       await setSessionCookie(res, result, remember);
     } catch (err) {
