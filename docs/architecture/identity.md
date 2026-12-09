@@ -167,10 +167,13 @@ unknown or already removed one.
 
 When TOTP is confirmed, email, social and SSO sign-ins answer `2fa_required`
 with a `pre_auth_token`: 32 random bytes in Valkey for
-`identity.pre_auth_ttl` (5 min), at most 5 attempts. It is not a JWT and is
-accepted by one endpoint only: `POST /api/v1/auth/2fa/exchange`
+`identity.pre_auth_ttl` (5 min), at most 5 attempts. It is not a JWT and
+signs in at one endpoint only: `POST /api/v1/auth/2fa/exchange`
 `{pre_auth_token, code | backup_code}`, which returns the session bundle with
-`totp` (or `backup_code`) appended to `amr`. Enabling TOTP returns 10 single-use
+`totp` (or `backup_code`) appended to `amr`. `POST /api/v1/auth/2fa/pending`
+`{pre_auth_token}` answers `active` (with `expires_in` and `attempts_left`) or
+`expired` without counting an attempt, so the 2FA page can check its sign-in
+on load instead of showing a dead form. Enabling TOTP returns 10 single-use
 backup codes once. TOTP secrets are encrypted with the KEK.
 
 **Exchanging** (`internal/identity/twofactor_exchange.go`) counts the attempt

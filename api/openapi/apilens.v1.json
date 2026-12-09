@@ -20963,6 +20963,68 @@
         ],
         "type": "object"
       },
+      "TwoFactorPendingInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TwoFactorPendingInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "pre_auth_token": {
+            "description": "The pre_auth_token of the 2fa_required sign-in answer.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "pre_auth_token"
+        ],
+        "type": "object"
+      },
+      "TwoFactorPendingResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TwoFactorPendingResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "attempts_left": {
+            "description": "Only when active: how many more second factors /exchange accepts before the pending sign-in is dropped.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "expires_in": {
+            "description": "Only when active: seconds until the pending sign-in expires.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "status": {
+            "description": "active: the second factor can still be sent to /exchange; expired: the sign-in timed out, was used or ran out of attempts, so it starts over.",
+            "enum": [
+              "active",
+              "expired"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "TwoFactorRegenerateInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -23092,6 +23154,51 @@
           }
         },
         "summary": "Finish signing in with a second factor",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/2fa/pending": {
+      "post": {
+        "description": "Public; authenticated by the `pre_auth_token` in the body (a POST, so the token stays out of URLs and logs). Lets the two-factor page check, before showing its form, whether the sign-in it finishes is still `active` or has `expired` (timed out after 5 minutes, used, or out of attempts). Counts no attempt. An unusable token answers 200 `expired`, never an error.",
+        "operationId": "get-2fa-pending",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorPendingInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorPendingResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "summary": "Check a pending two-factor sign-in",
         "tags": [
           "Auth"
         ]

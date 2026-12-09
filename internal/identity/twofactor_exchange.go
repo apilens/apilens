@@ -64,10 +64,11 @@ func NewTwoFactorExchange(deps TwoFactorExchangeDeps, logger *slog.Logger) *TwoF
 	return &TwoFactorExchange{deps: deps, logger: logger, now: time.Now}
 }
 
-// Register mounts POST /api/v1/auth/2fa/exchange. It is public: the
-// pre-auth token in the body is the credential, and it is accepted nowhere
-// else.
+// Register mounts POST /api/v1/auth/2fa/exchange and POST
+// /api/v1/auth/2fa/pending. Both are public: the pre-auth token in the body
+// is the credential, and it is accepted nowhere else.
 func (x *TwoFactorExchange) Register(api huma.API) {
+	x.registerPending(api)
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "exchange-2fa",
 		Method:      http.MethodPost,

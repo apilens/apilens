@@ -42,6 +42,17 @@ func (f *fakeRedeemer) Attempt(_ context.Context, raw string, maxAttempts int) (
 	return *p, nil
 }
 
+func (f *fakeRedeemer) Peek(_ context.Context, raw string) (PreAuth, time.Duration, error) {
+	if f.attemptErr != nil {
+		return PreAuth{}, 0, f.attemptErr
+	}
+	p, ok := f.tokens[raw]
+	if !ok {
+		return PreAuth{}, 0, ErrPreAuthNotFound
+	}
+	return *p, 4 * time.Minute, nil
+}
+
 func (f *fakeRedeemer) Delete(_ context.Context, raw string) (bool, error) {
 	if f.deleteErr != nil {
 		return false, f.deleteErr
