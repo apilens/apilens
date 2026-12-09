@@ -98,7 +98,7 @@
 .tr-dot.ep-c-4xx { stroke: var(--chart-warn); fill: var(--surface-1); }
 .tr-dot.ep-c-5xx { stroke: var(--chart-error); fill: var(--surface-1); }
 .ct-tip__swatch.tr-sw-line { background: var(--chart-accent); }
-.tr-fill-ok { fill: var(--chart-neutral); background: var(--chart-neutral); }
+.tr-fill-ok { fill: var(--chart-accent); background: var(--chart-accent); }
 .tr-fill-4xx { fill: var(--chart-warn); background: var(--chart-warn); }
 .tr-fill-5xx { fill: var(--chart-error); background: var(--chart-error); }
 .tr-fill-line { background: var(--chart-accent); height: 2px; border-radius: 1px; }
@@ -358,7 +358,7 @@ a.tr-kpi__link:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 .tr-panel .tr-axis-y span { right: auto; left: 0; transform: translateY(calc(-100% - 2px)); font-size: 10px; }
 .tr-panel .tr-axis-y span:last-child { display: none; }
 .tr-panel .tr-axis-x__zone { display: none; }
-.tr-panel .tr-fill-ok { fill: color-mix(in srgb, var(--chart-neutral) 72%, transparent); }
+.tr-panel .tr-fill-ok { fill: color-mix(in srgb, var(--chart-accent) 72%, transparent); }
 
 .tr-sec__head { margin-bottom: 8px; min-height: 28px; }
 .tr .tr-table th { padding: 6px 12px; font-size: 12px; }
