@@ -261,6 +261,9 @@ type Problem struct {
 	// StartURL is where to start the SSO sign-in of the organization that
 	// enforces it (sso_required only).
 	StartURL string `json:"start_url,omitempty" doc:"Where to send the browser to sign in through the organization's identity provider (sso_required only)."`
+	// AttemptsLeft is how many more wrong guesses the emailed code tolerates
+	// (invalid_code from email sign-in only, when the guess was counted).
+	AttemptsLeft int `json:"attempts_left,omitempty" minimum:"1" doc:"Wrong guesses the emailed code still tolerates before it locks (invalid_code from email sign-in, when the guess was counted against a live code)."`
 }
 
 // GetHeaders sets Retry-After when the problem carries a retry delay.
@@ -297,6 +300,14 @@ func ErrAccountDeleting(deleteAfter time.Time) *Problem {
 func ErrSlugTaken(suggestions []string) *Problem {
 	p := Err(CodeSlugTaken)
 	p.Suggestions = suggestions
+	return p
+}
+
+// ErrInvalidCodeLeft builds the invalid_code problem saying how many more
+// wrong guesses the code tolerates.
+func ErrInvalidCodeLeft(attemptsLeft int) *Problem {
+	p := Err(CodeInvalidCode)
+	p.AttemptsLeft = attemptsLeft
 	return p
 }
 

@@ -107,6 +107,7 @@ func (e *EmailVerify) Register(api huma.API) {
 			"when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. " +
 			"Either answer carries the `next` path the email was requested with; a new user who requested none gets `/onboarding/welcome`. " +
 			"A wrong code, an unknown address and an address with no outstanding email all answer `invalid_code`; " +
+			"a wrong guess counted against a live code also carries `attempts_left`, kept on the server so a page refresh does not reset it; " +
 			"the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. " +
 			"Rate-limited per email address (429 `rate_limited` with Retry-After).",
 		Tags: []string{server.TagAuth},
@@ -133,7 +134,11 @@ func (e *EmailVerify) verify(ctx context.Context, in *EmailVerifyInput) (*SignIn
 	switch {
 	case err == nil:
 	case errors.Is(err, emailauth.ErrInvalidCode):
-		return nil, e.fail(ctx, addr, CodeInvalidCode)
+		p := e.fail(ctx, addr, CodeInvalidCode)
+		if left, ok := emailauth.AttemptsLeft(err); ok {
+			p.AttemptsLeft = left
+		}
+		return nil, p
 	case errors.Is(err, emailauth.ErrCodeExpired):
 		return nil, e.fail(ctx, addr, CodeCodeExpired)
 	case errors.Is(err, emailauth.ErrTooManyAttempts):
@@ -214,7 +219,7 @@ func (e *EmailVerify) signIn(ctx context.Context, addr string, row db.AuthEmailT
 
 // fail audits login.failed and returns the problem for code. The user is not
 // looked up, so the audit trail costs no extra query per guess.
-func (e *EmailVerify) fail(ctx context.Context, addr string, code ErrCode) error {
+func (e *EmailVerify) fail(ctx context.Context, addr string, code ErrCode) *Problem {
 	if err := e.deps.Audit.Record(ctx, audit.Event{
 		Kind: audit.LoginFailed,
 		Meta: map[string]any{"method": "email", "email": addr, "reason": string(code)},

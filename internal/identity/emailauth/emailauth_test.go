@@ -515,6 +515,51 @@ func TestVerifyCode(t *testing.T) {
 	})
 }
 
+func TestVerifyCodeAttemptsLeft(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := newTestService()
+	code := mustIssue(t, s).Code
+	for want := MaxAttempts - 1; want >= 1; want-- {
+		_, err := s.VerifyCode(ctx, email, wrongCode(code))
+		if !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("wrong guess = %v, want ErrInvalidCode", err)
+		}
+		if left, ok := AttemptsLeft(err); !ok || left != want {
+			t.Fatalf("attempts left = %d %v, want %d", left, ok, want)
+		}
+	}
+	_, err := s.VerifyCode(ctx, email, wrongCode(code))
+	if !errors.Is(err, ErrTooManyAttempts) {
+		t.Fatalf("last guess = %v", err)
+	}
+	if _, ok := AttemptsLeft(err); ok {
+		t.Fatal("a lockout carries no attempts left")
+	}
+
+	t.Run("a new service sees the same count", func(t *testing.T) {
+		// The count is on the row: a fresh Service (a refresh, another
+		// replica) answers from it rather than from memory.
+		s, st, c := newTestService()
+		code := mustIssue(t, s).Code
+		if _, err := s.VerifyCode(ctx, email, wrongCode(code)); err == nil {
+			t.Fatal("wrong code accepted")
+		}
+		again := New(st, Options{Now: c.now})
+		_, err := again.VerifyCode(ctx, email, wrongCode(code))
+		if left, _ := AttemptsLeft(err); left != MaxAttempts-2 {
+			t.Fatalf("attempts left = %d, want %d", left, MaxAttempts-2)
+		}
+	})
+
+	t.Run("nothing counted, nothing reported", func(t *testing.T) {
+		s, _, _ := newTestService()
+		_, err := s.VerifyCode(ctx, "nobody@example.com", "123456")
+		if _, ok := AttemptsLeft(err); ok || !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("no row = %v", err)
+		}
+	})
+}
+
 // racingStore simulates another request using or expiring the row between
 // the lookup and the write.
 type racingStore struct{ *fakeStore }

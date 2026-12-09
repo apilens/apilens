@@ -99,6 +99,32 @@ var (
 	ErrInvalidRequest = errors.New("emailauth: invalid request")
 )
 
+// WrongCodeError is a wrong guess counted against a live email: it is
+// ErrInvalidCode (errors.Is matches) plus how many more wrong guesses the
+// email tolerates. The count lives on the row, so a page refresh cannot
+// reset it.
+type WrongCodeError struct {
+	// AttemptsLeft is MaxAttempts minus the wrong guesses made so far; it is
+	// at least 1 (the guess that reaches 0 answers ErrTooManyAttempts).
+	AttemptsLeft int
+}
+
+func (e *WrongCodeError) Error() string { return ErrInvalidCode.Error() }
+
+// Is makes errors.Is(err, ErrInvalidCode) hold.
+func (e *WrongCodeError) Is(target error) bool { return target == ErrInvalidCode }
+
+// AttemptsLeft returns the wrong guesses the latest email still tolerates
+// when err is a counted wrong guess, and false otherwise (an address with no
+// outstanding email, or an expired one, counts nothing).
+func AttemptsLeft(err error) (int, bool) {
+	var w *WrongCodeError
+	if errors.As(err, &w) {
+		return w.AttemptsLeft, true
+	}
+	return 0, false
+}
+
 // Queries is the subset of the identity queries emailauth uses;
 // *db.Queries satisfies it.
 type Queries interface {
@@ -257,7 +283,8 @@ func (s *Service) Latest(ctx context.Context, email string) (db.AuthEmailToken, 
 // It returns ErrInvalidCode for a malformed or wrong code and for an address
 // with no outstanding email, ErrCodeExpired when the code matches an expired
 // email, and ErrTooManyAttempts once MaxAttempts wrong guesses were made. A
-// wrong guess on a live email counts one attempt.
+// wrong guess on a live email counts one attempt and answers a
+// *WrongCodeError carrying the attempts left.
 //
 // The hash compare runs whether or not a row exists, so response time does
 // not reveal which addresses have an outstanding email.
@@ -299,7 +326,7 @@ func (s *Service) VerifyCode(ctx context.Context, email, code string) (db.AuthEm
 		case n >= MaxAttempts:
 			return db.AuthEmailToken{}, ErrTooManyAttempts
 		}
-		return db.AuthEmailToken{}, ErrInvalidCode
+		return db.AuthEmailToken{}, &WrongCodeError{AttemptsLeft: MaxAttempts - int(n)}
 	}
 	return s.consume(ctx, row.ID, ErrInvalidCode)
 }

@@ -14975,6 +14975,12 @@
             "readOnly": true,
             "type": "string"
           },
+          "attempts_left": {
+            "description": "Wrong guesses the emailed code still tolerates before it locks (invalid_code from email sign-in, when the guess was counted against a live code).",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "code": {
             "description": "Stable machine-readable error code; see docs/architecture/identity.md.",
             "type": "string"
@@ -23399,7 +23405,7 @@
     },
     "/api/v1/auth/email/verify": {
       "post": {
-        "description": "Public. Checks the 6-digit code of the latest sign-in email sent to the address and consumes it. The user is found or, on first sign-in, created, and the address is marked verified. Answers the session bundle (`amr: [\"email\"]`; `remember` picks the session lifetime) or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. Either answer carries the `next` path the email was requested with; a new user who requested none gets `/onboarding/welcome`. A wrong code, an unknown address and an address with no outstanding email all answer `invalid_code`; the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. Rate-limited per email address (429 `rate_limited` with Retry-After).",
+        "description": "Public. Checks the 6-digit code of the latest sign-in email sent to the address and consumes it. The user is found or, on first sign-in, created, and the address is marked verified. Answers the session bundle (`amr: [\"email\"]`; `remember` picks the session lifetime) or, when the user has two-factor authentication enabled, `{status: \"2fa_required\", pre_auth_token}`. Either answer carries the `next` path the email was requested with; a new user who requested none gets `/onboarding/welcome`. A wrong code, an unknown address and an address with no outstanding email all answer `invalid_code`; a wrong guess counted against a live code also carries `attempts_left`, kept on the server so a page refresh does not reset it; the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. Rate-limited per email address (429 `rate_limited` with Retry-After).",
         "operationId": "verify-email-code",
         "requestBody": {
           "content": {
