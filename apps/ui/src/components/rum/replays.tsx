@@ -1,6 +1,7 @@
+import Link from "next/link";
 import { formatCount } from "@/lib/first-data";
 import type { RumReplay, RumReplays } from "@/lib/identity";
-import { REPLAY_TYPE_HINT, REPLAY_TYPE_LABEL, formatClock, replayClient, replaysHref } from "@/lib/replays";
+import { REPLAY_TYPE_HINT, REPLAY_TYPE_LABEL, formatClock, replayClient, replayHref, replaysHref } from "@/lib/replays";
 import { RUM_RANGES, RUM_RANGE_LABEL, type RumQuery } from "@/lib/rum";
 import { CallTime } from "../ai/when";
 import { ErrorState } from "../states";
@@ -58,7 +59,7 @@ export function ReplaysView({ project, query: q, replays, environments }: { proj
             </thead>
             <tbody>
               {replays.replays.map((r) => (
-                <ReplayRow key={r.session_id} replay={r} />
+                <ReplayRow key={r.session_id} project={project} replay={r} />
               ))}
             </tbody>
           </table>
@@ -69,12 +70,14 @@ export function ReplaysView({ project, query: q, replays, environments }: { proj
   );
 }
 
-function ReplayRow({ replay: r }: { replay: RumReplay }) {
+function ReplayRow({ project, replay: r }: { project: string; replay: RumReplay }) {
   const client = replayClient(r);
   return (
     <tr>
       <th scope="row">
-        <code className="rm-view">{r.first_path || r.first_view || "(no page view)"}</code>
+        <Link className="rp-open" href={replayHref(project, r.session_id)} prefetch={false}>
+          <code className="rm-view">{r.first_path || r.first_view || "(no page view)"}</code>
+        </Link>
         <span className="inl-sub">
           <CallTime at={r.started_at} />
           {r.environment ? ` · ${r.environment}` : ""}

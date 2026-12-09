@@ -36,6 +36,9 @@ importers:
 
   apps/ui:
     dependencies:
+      '@rrweb/replay':
+        specifier: 2.3.1
+        version: 2.3.1
       next:
         specifier: ^16.4.6
         version: 16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@playwright/test@1.64.1)(@types/node@22.19.19)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
@@ -926,6 +929,9 @@ packages:
 
   '@rrweb/record@2.3.1':
     resolution: {integrity: sha512-8FVTv6AE9XyrlKa1t5PlMQl01/eII0cQ1+a+marapTABzGbf0jXtCyaYr6jnhabt9ZjGdUfgINIie6rv3tOr4w==}
+
+  '@rrweb/replay@2.3.1':
+    resolution: {integrity: sha512-4EnJxaoE0Fl6IdhYlPATpCSQ4AgfaNUPv/Nm5g+lSLAuySwKJgZBNLuHPg5jkULd1Na7ZPEpkQXDyeSfXllQBw==}
 
   '@rrweb/types@2.3.1':
     resolution: {integrity: sha512-vgDUX6CTYxIqoohTC7HPNz+PonGxoajlinqt0NrltvZRtZ2lmRPPDDe8mj6V6KqpwnNuMIXCRFsG1kTwxKLwMQ==}
@@ -2997,6 +3003,11 @@ snapshots:
     dependencies:
       '@rrweb/types': 2.3.1
       '@rrweb/utils': 2.3.1
+      rrweb: 2.3.1
+
+  '@rrweb/replay@2.3.1':
+    dependencies:
+      '@rrweb/types': 2.3.1
       rrweb: 2.3.1
 
   '@rrweb/types@2.3.1': {}

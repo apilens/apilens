@@ -32,6 +32,36 @@ export function replayHref(project: string, sessionId: string): string {
   return projectHref(project, "replays", sessionId.toLowerCase());
 }
 
+/** Where the player reads a recording's recorder events from segment `from` on (the console's own route). */
+export function replaySegmentsPath(project: string, sessionId: string, from: number): string {
+  return `/api/projects/${encodeURIComponent(project)}/replays/${encodeURIComponent(sessionId.toLowerCase())}/segments?from=${Math.max(0, Math.floor(from))}`;
+}
+
+/** A recorder event as the player needs it: when it happened. The rest belongs to the recorder. */
+export interface RecorderEvent {
+  type: number;
+  timestamp: number;
+  data: unknown;
+}
+
+/**
+ * The recorder events of a page of segments, in order, and the segment to ask for after them.
+ * Anything that is not a recorder event (no numeric type and timestamp) is left out: the player
+ * would throw on it.
+ */
+export function pageEvents(segments: readonly { segment_id: number; events: unknown[] }[], from: number): { events: RecorderEvent[]; next: number } {
+  const events: RecorderEvent[] = [];
+  let next = from;
+  for (const s of [...segments].sort((a, b) => a.segment_id - b.segment_id)) {
+    for (const e of Array.isArray(s.events) ? s.events : []) {
+      const ev = e as Partial<RecorderEvent> | null;
+      if (ev && typeof ev.type === "number" && typeof ev.timestamp === "number") events.push(ev as RecorderEvent);
+    }
+    next = Math.max(next, s.segment_id + 1);
+  }
+  return { events, next };
+}
+
 /** A length of time as a player shows it: `0:07`, `12:05`, `1:02:03`. */
 export function formatClock(ms: number): string {
   const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
@@ -82,16 +112,26 @@ export interface ReplayMark {
   inside: boolean;
 }
 
+/** How far past the recording's last event a session event still counts as its end: the browser reports an event a moment before the recorder's next flush. */
+const REPLAY_END_SLACK_MS = 2000;
+
 /**
  * Where each session event falls in a recording that runs from `startedAt` to `endedAt`. A buffer
  * recording begins minutes into its session, so some events come before it: they are listed but
- * cannot be seeked to.
+ * cannot be seeked to. Two events are pulled onto the recording: the page view that was open when
+ * it started is its first moment, and an event just past its last recorder event is its end.
  */
 export function replayMarks(events: readonly RumReplayEvent[], startedAt: string, endedAt: string): ReplayMark[] {
   const start = Date.parse(startedAt);
   const length = Math.max(0, Date.parse(endedAt) - start);
+  let opening = -1;
+  events.forEach((e, i) => {
+    if (e.type === "view" && Date.parse(e.timestamp) <= start) opening = i;
+  });
   return events.map((e, index) => {
-    const offsetMs = Date.parse(e.timestamp) - start;
+    let offsetMs = Date.parse(e.timestamp) - start;
+    if (index === opening) offsetMs = 0;
+    else if (offsetMs > length && offsetMs <= length + REPLAY_END_SLACK_MS) offsetMs = length;
     return { index, kind: eventKind(e), offsetMs, inside: offsetMs >= 0 && offsetMs <= length };
   });
 }
