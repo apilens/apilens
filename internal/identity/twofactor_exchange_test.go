@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -333,5 +334,101 @@ func TestTwoFactorPending(t *testing.T) {
 	}
 	if out := pending("nope"); out["status"] != PendingExpired || out["expires_in"] != nil {
 		t.Fatalf("unknown = %v", out)
+	}
+}
+
+// fakeTrust trusts the browser token "browser" for knownUser.
+type fakeTrust struct {
+	allowed bool
+	issued  int
+}
+
+func (f *fakeTrust) TrustAllowed(context.Context, uuid.UUID) (bool, error) { return f.allowed, nil }
+
+func (f *fakeTrust) TrustBrowser(context.Context, uuid.UUID) (twofactor.TrustedBrowser, error) {
+	f.issued++
+	return twofactor.TrustedBrowser{Token: "browser", ExpiresAt: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}, nil
+}
+
+func (f *fakeTrust) BrowserTrusted(_ context.Context, user uuid.UUID, raw string) (db.User, bool, error) {
+	return knownUser, user == knownUser.ID && raw == "browser", nil
+}
+
+func newTrustHarness(t *testing.T, allowed bool) (*exchangeHarness, *fakeTrust) {
+	t.Helper()
+	h := newExchangeHarness(t)
+	trust := &fakeTrust{allowed: allowed}
+	x := NewTwoFactorExchange(TwoFactorExchangeDeps{
+		PreAuth: h.pre, TwoFactor: h.factor, Users: h.users, Sessions: h.sessions, Audit: h.audit, Trust: trust,
+	}, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
+	_, h.api = humatest.New(t)
+	x.Register(h.api)
+	return h, trust
+}
+
+func TestTwoFactorExchangeTrustsBrowser(t *testing.T) {
+	h, trust := newTrustHarness(t, true)
+	status, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456", "trust_browser": true})
+	if status != http.StatusOK || body["trusted_browser_token"] != "browser" || body["trusted_browser_expires_at"] != "2026-12-04T12:00:00Z" {
+		t.Fatalf("exchange: %d %v", status, body)
+	}
+	// Not asked: not trusted.
+	h, trust = newTrustHarness(t, true)
+	if _, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456"}); body["trusted_browser_token"] != nil || trust.issued != 0 {
+		t.Fatalf("unasked trust: %v", body)
+	}
+	// Policy says every time: never trusted, even when asked.
+	h, trust = newTrustHarness(t, false)
+	if _, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456", "trust_browser": true}); body["trusted_browser_token"] != nil || trust.issued != 0 {
+		t.Fatalf("trust against policy: %v", body)
+	}
+}
+
+func TestTwoFactorTrustedBrowser(t *testing.T) {
+	trusted := func(h *exchangeHarness, browser string) (int, map[string]any) {
+		resp := h.api.Post(TwoFactorPrefix+"/trusted", map[string]any{"pre_auth_token": "pre", "trusted_browser_token": browser})
+		var out map[string]any
+		if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
+			t.Fatalf("body %q: %v", resp.Body, err)
+		}
+		return resp.Code, out
+	}
+
+	h, _ := newTrustHarness(t, true)
+	if status, body := trusted(h, "stranger"); status != http.StatusBadRequest || body["code"] != string(CodeInvalidCode) {
+		t.Fatalf("untrusted browser: %d %v", status, body)
+	}
+	// The pending sign-in is still there, with every attempt left.
+	if p, ok := h.pre.tokens["pre"]; !ok || p.Attempts != 0 {
+		t.Fatalf("pending after an untrusted browser = %+v", p)
+	}
+	status, body := trusted(h, "browser")
+	if status != http.StatusOK || body["access_token"] != "access-token" || body["next"] != "/acme" {
+		t.Fatalf("trusted browser: %d %v", status, body)
+	}
+	// No second factor was presented: the first factor's amr only.
+	if !slices.Equal(h.sessions.metas[0].AMR, []string{"email"}) || !h.sessions.remember[0] {
+		t.Fatalf("session = %+v", h.sessions.metas)
+	}
+	if e := h.audit.events[0]; e.Kind != audit.LoginSucceeded || e.Meta["second_factor"] != "trusted_browser" {
+		t.Fatalf("audit = %+v", h.audit.events)
+	}
+	if status, body := trusted(h, "browser"); status != http.StatusUnauthorized || body["code"] != string(CodeInvalidToken) {
+		t.Fatalf("pending sign-in reused: %d %v", status, body)
+	}
+
+	// A policy requiring the second factor every time ignores trust.
+	h, _ = newTrustHarness(t, false)
+	if status, body := trusted(h, "browser"); status != http.StatusBadRequest || body["code"] != string(CodeInvalidCode) {
+		t.Fatalf("against policy: %d %v", status, body)
+	}
+	resp := h.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": "pre"})
+	if strings.Contains(resp.Body.String(), "trust_allowed") {
+		t.Fatalf("pending offers trust against policy: %s", resp.Body)
+	}
+	h, _ = newTrustHarness(t, true)
+	resp = h.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": "pre"})
+	if !strings.Contains(resp.Body.String(), `"trust_allowed":true`) {
+		t.Fatalf("pending hides trust: %s", resp.Body)
 	}
 }

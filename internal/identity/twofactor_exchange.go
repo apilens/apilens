@@ -28,14 +28,26 @@ type TwoFactorSignIn interface {
 	BackupCodesLeft(ctx context.Context, user uuid.UUID) (int, error)
 }
 
+// TrustedBrowsers lets a browser skip the second factor for 30 days;
+// *twofactor.Service satisfies it.
+type TrustedBrowsers interface {
+	// TrustAllowed is the policy hook: false means trust is neither offered
+	// nor honoured for user.
+	TrustAllowed(ctx context.Context, user uuid.UUID) (bool, error)
+	TrustBrowser(ctx context.Context, user uuid.UUID) (twofactor.TrustedBrowser, error)
+	BrowserTrusted(ctx context.Context, user uuid.UUID, raw string) (db.User, bool, error)
+}
+
 // TwoFactorExchangeDeps are the collaborators of POST
-// /api/v1/auth/2fa/exchange.
+// /api/v1/auth/2fa/exchange, /pending and /trusted.
 type TwoFactorExchangeDeps struct {
 	PreAuth   PreAuthRedeemer
 	TwoFactor TwoFactorSignIn
 	Users     LastLoginToucher
 	Sessions  SessionCreator
 	Audit     AuditRecorder
+	// Trust offers and honours trusted browsers. Nil: never.
+	Trust TrustedBrowsers
 }
 
 // TwoFactorExchangeBody is the request body of POST
@@ -44,6 +56,7 @@ type TwoFactorExchangeBody struct {
 	PreAuthToken string `json:"pre_auth_token" minLength:"1" maxLength:"128" doc:"The pre_auth_token of the 2fa_required sign-in answer."`
 	Code         string `json:"code,omitempty" required:"false" pattern:"^[0-9]{6}$" doc:"Current 6-digit code from the authenticator app. Send this or backup_code, not both."`
 	BackupCode   string `json:"backup_code,omitempty" required:"false" minLength:"1" maxLength:"32" doc:"An unused backup code (xxxx-xxxx; case, dashes and spaces are ignored). It is spent. Send this or code, not both."`
+	TrustBrowser bool   `json:"trust_browser,omitempty" doc:"Skip the second factor on this browser for 30 days: the answer then carries trusted_browser_token. Ignored when policy requires the second factor every time (see trust_allowed on /pending)."`
 }
 
 // TwoFactorExchangeInput is the request of POST /api/v1/auth/2fa/exchange.
@@ -64,11 +77,12 @@ func NewTwoFactorExchange(deps TwoFactorExchangeDeps, logger *slog.Logger) *TwoF
 	return &TwoFactorExchange{deps: deps, logger: logger, now: time.Now}
 }
 
-// Register mounts POST /api/v1/auth/2fa/exchange and POST
-// /api/v1/auth/2fa/pending. Both are public: the pre-auth token in the body
+// Register mounts POST /api/v1/auth/2fa/exchange, /pending and /trusted.
+// All are public: the pre-auth token in the body
 // is the credential, and it is accepted nowhere else.
 func (x *TwoFactorExchange) Register(api huma.API) {
 	x.registerPending(api)
+	x.registerTrusted(api)
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "exchange-2fa",
 		Method:      http.MethodPost,
@@ -170,6 +184,9 @@ func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeI
 		x.logger.ErrorContext(ctx, "2fa exchange: audit", "error", err, "user_id", user.ID)
 	}
 	body := NewSignInSession(t, pre.Next, x.now())
+	if in.Body.TrustBrowser {
+		x.trust(ctx, user.ID, &body)
+	}
 	if factor == token.AMRBackupCode {
 		// The count drives a reminder only: a failure must not fail the
 		// sign-in.
@@ -180,6 +197,29 @@ func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeI
 		}
 	}
 	return &SignInOutput{Body: body}, nil
+}
+
+// trust issues a trusted-browser token onto body when policy allows it. A
+// failure is logged: the sign-in itself succeeded.
+func (x *TwoFactorExchange) trust(ctx context.Context, user uuid.UUID, body *SignInResponse) {
+	if x.deps.Trust == nil {
+		return
+	}
+	ok, err := x.deps.Trust.TrustAllowed(ctx, user)
+	if err != nil || !ok {
+		if err != nil {
+			x.logger.ErrorContext(ctx, "2fa exchange: trust policy", "error", err, "user_id", user)
+		}
+		return
+	}
+	tb, err := x.deps.Trust.TrustBrowser(ctx, user)
+	if err != nil {
+		x.logger.ErrorContext(ctx, "2fa exchange: trust browser", "error", err, "user_id", user)
+		return
+	}
+	exp := tb.ExpiresAt.UTC()
+	body.TrustedBrowserToken = tb.Token
+	body.TrustedBrowserExpiresAt = &exp
 }
 
 // firstFactor names the first factor of amr in audit metadata.

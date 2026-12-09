@@ -97,6 +97,11 @@ type Querier interface {
 	// reads or writes sessions (ADR 0005); token_hash is the SHA-256 of the
 	// refresh token, never the token itself.
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	// Trusts a browser to skip the second factor of user until expires_at. Only
+	// identity reads or writes trusted_browsers (ADR 0005); token_hash is the
+	// SHA-256 of the cookie's token, never the token itself. Fails with a
+	// foreign key violation when the user's 2FA is not on (no user_totp row).
+	CreateTrustedBrowser(ctx context.Context, arg CreateTrustedBrowserParams) (TrustedBrowser, error)
 	// Only the identity module reads or writes users (ADR 0005); every lookup
 	// and update below ignores soft-deleted rows.
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
@@ -107,6 +112,9 @@ type Querier interface {
 	DeleteAuditEventsBefore(ctx context.Context, arg DeleteAuditEventsBeforeParams) (int64, error)
 	// Removes all of a user's backup codes, used or not (regenerate, disable).
 	DeleteBackupCodesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	// Drops a user's trust that ran out before now (the lookup ignores it
+	// anyway), each time they trust another browser, so rows do not pile up.
+	DeleteExpiredTrustedBrowsersForUser(ctx context.Context, arg DeleteExpiredTrustedBrowsersForUserParams) (int64, error)
 	DeleteOAuthAuthRequest(ctx context.Context, id uuid.UUID) error
 	// Removes one passkey of a user; scoped by user_id so a caller cannot remove
 	// another user's passkey. Returns 0 when nothing matched.
@@ -118,6 +126,8 @@ type Querier interface {
 	// Turns 2FA off for a user (disable, recovery). Delete the user's backup
 	// codes in the same transaction. Returns 0 when the user had no secret.
 	DeleteTOTP(ctx context.Context, userID uuid.UUID) (int64, error)
+	// Forgets every browser a user trusted (sign out everywhere).
+	DeleteTrustedBrowsersForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	// An access token that is neither revoked nor expired. Returns pgx.ErrNoRows
 	// otherwise.
 	GetActiveOAuthToken(ctx context.Context, id uuid.UUID) (OauthToken, error)
@@ -348,6 +358,10 @@ type Querier interface {
 	// the step was already used, or 2FA is not on; of two concurrent sign-ins
 	// with one code only one succeeds.
 	UseTOTPStep(ctx context.Context, arg UseTOTPStepParams) (UserTotp, error)
+	// The user's unexpired trusted browser with this token hash, its use
+	// recorded. Returns pgx.ErrNoRows for an unknown, expired or other user's
+	// token.
+	UseTrustedBrowser(ctx context.Context, arg UseTrustedBrowserParams) (TrustedBrowser, error)
 }
 
 var _ Querier = (*Queries)(nil)

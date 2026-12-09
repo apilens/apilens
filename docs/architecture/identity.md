@@ -191,6 +191,23 @@ the token is deleted (single use), the session keeps the first step's
 `remember` and `next`, and `login.succeeded` records `method` (the first
 factor), `second_factor` and `amr`.
 
+**Trusted browsers** (`internal/identity/twofactor/trusted.go`,
+`internal/identity/twofactor_trusted.go`). An exchange with `trust_browser`
+also answers `trusted_browser_token` (32 random bytes) and
+`trusted_browser_expires_at` (30 days); `trusted_browsers` stores only the
+token's SHA-256. The UI keeps it in an httpOnly cookie and, when a later
+sign-in answers `2fa_required`, sends it with the pre-auth token to
+`POST /api/v1/auth/2fa/trusted`, which signs in without a second factor
+(`amr` is the first factor's only; `login.succeeded` records
+`second_factor: trusted_browser`). An unknown, expired or other account's
+token answers `invalid_code` and leaves the pending sign-in, with all its
+attempts, to `/exchange`. Trust rows reference `user_totp`, so turning 2FA
+off and account recovery drop them by cascade; "sign out everywhere"
+deletes them too. `TwoFactor.TrustAllowed` is the single hook for a policy
+that requires the second factor every time (an organization setting, not
+built yet): when it says no, `/pending` leaves out `trust_allowed`, the
+exchange issues no token and `/trusted` refuses.
+
 **Enabling** (`internal/identity/twofactor.go`, `internal/identity/twofactor`)
 is two session-authenticated calls. `POST /api/v1/auth/2fa/enable` needs a
 sign-in less than 10 minutes old (`reauth_required` otherwise), generates a

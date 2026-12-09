@@ -34,6 +34,8 @@ type SignInResponse struct {
 	// unticked box has to arrive as an explicit false.
 	Remember bool `json:"remember" doc:"The remember choice of an OAuth or SSO sign-in, echoed in its handoff so the UI sets a matching cookie."`
 	// A pointer so that 0 (the last code was just spent) is sent.
+	TrustedBrowserToken     string     `json:"trusted_browser_token,omitempty" doc:"Only on POST /api/v1/auth/2fa/exchange with trust_browser: the token that lets this browser skip the second factor (POST /api/v1/auth/2fa/trusted) until trusted_browser_expires_at. Keep it in an httpOnly cookie."`
+	TrustedBrowserExpiresAt *time.Time `json:"trusted_browser_expires_at,omitempty" doc:"When trusted_browser_token stops working."`
 	BackupCodesRemaining *int `json:"backup_codes_remaining,omitempty" doc:"Only on POST /api/v1/auth/2fa/exchange with a backup code: how many unused backup codes are left after spending it."`
 }
 

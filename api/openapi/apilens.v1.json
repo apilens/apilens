@@ -19145,6 +19145,15 @@
             ],
             "type": "string"
           },
+          "trusted_browser_expires_at": {
+            "description": "When trusted_browser_token stops working.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "trusted_browser_token": {
+            "description": "Only on POST /api/v1/auth/2fa/exchange with trust_browser: the token that lets this browser skip the second factor (POST /api/v1/auth/2fa/trusted) until trusted_browser_expires_at. Keep it in an httpOnly cookie.",
+            "type": "string"
+          },
           "user": {
             "$ref": "#/components/schemas/AuthUser"
           }
@@ -20961,6 +20970,10 @@
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
+          },
+          "trust_browser": {
+            "description": "Skip the second factor on this browser for 30 days: the answer then carries trusted_browser_token. Ignored when policy requires the second factor every time (see trust_allowed on /pending).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -21023,6 +21036,10 @@
               "expired"
             ],
             "type": "string"
+          },
+          "trust_allowed": {
+            "description": "Only when active: whether \"trust this browser for 30 days\" may be offered (false when policy requires the second factor every time).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -21090,6 +21107,37 @@
           "enabled",
           "confirmed_at",
           "backup_codes_remaining"
+        ],
+        "type": "object"
+      },
+      "TwoFactorTrustedInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TwoFactorTrustedInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "pre_auth_token": {
+            "description": "The pre_auth_token of the 2fa_required sign-in answer.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "trusted_browser_token": {
+            "description": "The trusted_browser_token an earlier exchange with trust_browser handed this browser.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "pre_auth_token",
+          "trusted_browser_token"
         ],
         "type": "object"
       },
@@ -23258,6 +23306,77 @@
           }
         ],
         "summary": "Get two-factor authentication status",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/2fa/trusted": {
+      "post": {
+        "description": "Public. Completes a sign-in that answered `2fa_required` without a second factor, on a browser trusted within the last 30 days (`trust_browser` on /exchange). Answers the session bundle with the first factor's `amr` only: no second factor was presented. A token that is unknown, expired, of another account, or cleared (2FA turned off, recovery, sign out everywhere), or a policy that requires the second factor every time, answers `invalid_code` and the pending sign-in stays usable at /exchange. An unknown, expired or used pre-auth token answers `invalid_token`. Audited as `login.succeeded` with `second_factor: trusted_browser`.",
+        "operationId": "exchange-2fa-trusted-browser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorTrustedInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_code`.",
+            "x-apilens-codes": [
+              "invalid_code"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `invalid_token`.",
+            "x-apilens-codes": [
+              "invalid_token"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "summary": "Finish signing in on a trusted browser",
         "tags": [
           "Auth"
         ]

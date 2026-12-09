@@ -31,6 +31,7 @@ type TwoFactorPendingResponse struct {
 	Status       string `json:"status" enum:"active,expired" doc:"active: the second factor can still be sent to /exchange; expired: the sign-in timed out, was used or ran out of attempts, so it starts over."`
 	ExpiresIn    int    `json:"expires_in,omitempty" minimum:"1" doc:"Only when active: seconds until the pending sign-in expires."`
 	AttemptsLeft int    `json:"attempts_left,omitempty" minimum:"1" doc:"Only when active: how many more second factors /exchange accepts before the pending sign-in is dropped."`
+	TrustAllowed bool   `json:"trust_allowed,omitempty" doc:"Only when active: whether \"trust this browser for 30 days\" may be offered (false when policy requires the second factor every time)."`
 }
 
 // TwoFactorPendingOutput is the response of POST /api/v1/auth/2fa/pending.
@@ -65,9 +66,18 @@ func (x *TwoFactorExchange) pending(ctx context.Context, in *TwoFactorPendingInp
 	if left <= 0 {
 		return &TwoFactorPendingOutput{Body: TwoFactorPendingResponse{Status: PendingExpired}}, nil
 	}
+	trust := false
+	if x.deps.Trust != nil {
+		if trust, err = x.deps.Trust.TrustAllowed(ctx, pre.UserID); err != nil {
+			// Only the checkbox depends on it: leave it out.
+			x.logger.ErrorContext(ctx, "2fa pending: trust policy", "error", err, "user_id", pre.UserID)
+			trust = false
+		}
+	}
 	return &TwoFactorPendingOutput{Body: TwoFactorPendingResponse{
 		Status:       PendingActive,
 		ExpiresIn:    max(1, int(ttl.Seconds())),
 		AttemptsLeft: left,
+		TrustAllowed: trust,
 	}}, nil
 }

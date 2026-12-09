@@ -759,6 +759,17 @@ type SigningKey struct {
 	RetiredAt     *time.Time
 }
 
+type TrustedBrowser struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	TokenHash  string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	LastUsedAt *time.Time
+	Ip         *netip.Addr
+	UserAgent  string
+}
+
 type UptimeMonitor struct {
 	AppID       uuid.UUID
 	Environment string

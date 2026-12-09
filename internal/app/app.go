@@ -831,6 +831,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Users:     identity.NewPGSignInUsers(a.pool),
 		Sessions:  sessions,
 		Audit:     audit.New(a.pool),
+		Trust:     twoFactor,
 	}, a.logger).Register(a.server.API())
 	codes := emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode})
 	identity.NewEmailChange(emailchange.New(a.pool, codes, a.jobs), a.logger).Register(a.server.API())

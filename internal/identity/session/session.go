@@ -415,10 +415,14 @@ func (s *Service) RevokeOthers(ctx context.Context, user, currentSID uuid.UUID) 
 }
 
 // LogoutAll ends every session of user ("sign out everywhere"), audits
-// session.revoked and denylists their access tokens. It returns how many
-// sessions it ended.
+// session.revoked and denylists their access tokens. It also forgets every
+// browser trusted to skip the second factor, so signing back in anywhere
+// asks for it again. It returns how many sessions it ended.
 func (s *Service) LogoutAll(ctx context.Context, user uuid.UUID) (int64, error) {
 	return s.revokeMany(ctx, user, ReasonLogoutAll, nil, func(ctx context.Context, q *db.Queries) (int64, error) {
+		if _, err := q.DeleteTrustedBrowsersForUser(ctx, user); err != nil {
+			return 0, fmt.Errorf("session: forget trusted browsers: %w", err)
+		}
 		return q.RevokeAllForUser(ctx, db.RevokeAllForUserParams{Reason: ReasonLogoutAll, UserID: user})
 	})
 }
