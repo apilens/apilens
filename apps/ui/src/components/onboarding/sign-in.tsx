@@ -11,7 +11,7 @@ import {
 } from "@/lib/auth/passkeys";
 import { LINKS, extLink } from "@/lib/links";
 import { NETWORK_MESSAGE, errorMessage, rateLimitMessage, startEmail } from "@/lib/email-start";
-import { suggestEmail } from "@/lib/email-typo";
+import { entryEmailError, entryTypo, isEntryEmail } from "@/lib/entry-email";
 import { googleStartHref } from "@/lib/google-sign-in";
 import {
   type RememberedAccount,
@@ -34,8 +34,7 @@ import { ObIcon, ObShell, describedBy } from "./ob";
 import { SignInNoticeBanner } from "./sign-in-notice";
 import { useSSOLookup } from "./sso";
 
-const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const valid = isEntryEmail;
 
 /** The address typed before Continue, so Back from `/verify` returns to it (this tab only). */
 const DRAFT_KEY = "apilens.sign-in-email";
@@ -116,7 +115,8 @@ export function SignIn({
   const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [dismissedTypo, setDismissedTypo] = useState<string | null>(null);
-  const bad = touched && !remembered && !valid(email);
+  const emailErr = remembered ? null : entryEmailError(email, touched);
+  const bad = emailErr !== null;
   const signup = mode === "signup";
   const names = checkNames({ first: firstName, last: lastName });
   const firstErr = signup && namesChecked ? names.first : null;
@@ -147,8 +147,8 @@ export function SignIn({
 
   // Continue's passkey step: only for the account this device last signed in to with one.
   const passkeyFirst = passkeys && !passkeyFailed && remembered?.method === "passkey";
-  const typo = !remembered && valid(email) ? suggestEmail(email) : null;
-  const showTypo = typo !== null && typo !== dismissedTypo && !same(typo, email);
+  const typo = remembered ? null : entryTypo(email, dismissedTypo);
+  const showTypo = typo !== null;
 
   const waitLeft = limitedUntil ? Math.ceil((limitedUntil - now) / 1000) : 0;
   const limited = limitedUntil !== null && waitLeft > 0;
@@ -468,7 +468,7 @@ export function SignIn({
           </div>
           {bad ? (
             <p id="si-err" className="ob-err">
-              Enter a work email like you@company.com.
+              {emailErr}
             </p>
           ) : null}
           {showTypo ? (
@@ -479,6 +479,7 @@ export function SignIn({
                   type="button"
                   className="cp-link"
                   onClick={() => {
+                    if (!typo) return;
                     setEmail(typo);
                     setDismissedTypo(typo);
                     emailInput.current?.focus();
