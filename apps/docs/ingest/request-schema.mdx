@@ -46,7 +46,7 @@ Each element is one group of calls to the same dependency:
 | `max_ms` | number | No | The slowest one. |
 | `errors` | integer | No | Calls that failed. |
 
-Send at most 50 groups. A summary with more is kept, not rejected: the 45 largest by time stay as they are and the rest are merged into one `other` group per kind, so the request's dependency time is still exact. LLM calls are not dependencies; they are reported on their own.
+Send at most 50 groups. A summary with more is kept, not rejected: the 45 largest by time stay as they are and the rest are merged into one `other` group per kind, so the request's dependency time is still exact.
 
 ## SpanRecord — `POST /v1/traces`
 

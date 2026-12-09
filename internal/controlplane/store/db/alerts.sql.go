@@ -218,7 +218,7 @@ func (q *Queries) GetAlertRule(ctx context.Context, arg GetAlertRuleParams) (Ale
 }
 
 const getAlertRuleState = `-- name: GetAlertRuleState :one
-SELECT rule_id, evaluated_at, window_start, window_end, value, requests, breached, status, status_since, unpriced_calls, pricing_degraded FROM alert_rule_state
+SELECT rule_id, evaluated_at, window_start, window_end, value, requests, breached, status, status_since FROM alert_rule_state
 WHERE rule_id = $1
 `
 
@@ -236,8 +236,6 @@ func (q *Queries) GetAlertRuleState(ctx context.Context, ruleID uuid.UUID) (Aler
 		&i.Breached,
 		&i.Status,
 		&i.StatusSince,
-		&i.UnpricedCalls,
-		&i.PricingDegraded,
 	)
 	return i, err
 }
@@ -413,7 +411,7 @@ func (q *Queries) ListAlertEvents(ctx context.Context, arg ListAlertEventsParams
 
 const listAlertRuleStates = `-- name: ListAlertRuleStates :many
 
-SELECT s.rule_id, s.evaluated_at, s.window_start, s.window_end, s.value, s.requests, s.breached, s.status, s.status_since, s.unpriced_calls, s.pricing_degraded FROM alert_rule_state s
+SELECT s.rule_id, s.evaluated_at, s.window_start, s.window_end, s.value, s.requests, s.breached, s.status, s.status_since FROM alert_rule_state s
 JOIN alert_rules r ON r.id = s.rule_id
 WHERE r.project_id = $1
 `
@@ -439,8 +437,6 @@ func (q *Queries) ListAlertRuleStates(ctx context.Context, projectID uuid.UUID) 
 			&i.Breached,
 			&i.Status,
 			&i.StatusSince,
-			&i.UnpricedCalls,
-			&i.PricingDegraded,
 		); err != nil {
 			return nil, err
 		}
@@ -993,9 +989,9 @@ func (q *Queries) UpdateNotificationChannel(ctx context.Context, arg UpdateNotif
 
 const upsertAlertRuleState = `-- name: UpsertAlertRuleState :exec
 INSERT INTO alert_rule_state (rule_id, evaluated_at, window_start, window_end, value, requests, breached,
-                              status, status_since, unpriced_calls, pricing_degraded)
+                              status, status_since)
 VALUES ($1, $2, $3, $4, $5::float8, $6, $7,
-        $8, $9, $10, $11)
+        $8, $9)
 ON CONFLICT (rule_id) DO UPDATE
 SET evaluated_at = EXCLUDED.evaluated_at,
     window_start = EXCLUDED.window_start,
@@ -1004,23 +1000,19 @@ SET evaluated_at = EXCLUDED.evaluated_at,
     requests     = EXCLUDED.requests,
     breached     = EXCLUDED.breached,
     status       = EXCLUDED.status,
-    status_since = EXCLUDED.status_since,
-    unpriced_calls = EXCLUDED.unpriced_calls,
-    pricing_degraded = EXCLUDED.pricing_degraded
+    status_since = EXCLUDED.status_since
 `
 
 type UpsertAlertRuleStateParams struct {
-	RuleID          uuid.UUID
-	EvaluatedAt     time.Time
-	WindowStart     time.Time
-	WindowEnd       time.Time
-	Value           *float64
-	Requests        int64
-	Breached        bool
-	Status          string
-	StatusSince     time.Time
-	UnpricedCalls   int64
-	PricingDegraded bool
+	RuleID      uuid.UUID
+	EvaluatedAt time.Time
+	WindowStart time.Time
+	WindowEnd   time.Time
+	Value       *float64
+	Requests    int64
+	Breached    bool
+	Status      string
+	StatusSince time.Time
 }
 
 // Records the result of a rule's latest evaluation and its trigger/resolve
@@ -1036,8 +1028,6 @@ func (q *Queries) UpsertAlertRuleState(ctx context.Context, arg UpsertAlertRuleS
 		arg.Breached,
 		arg.Status,
 		arg.StatusSince,
-		arg.UnpricedCalls,
-		arg.PricingDegraded,
 	)
 	return err
 }

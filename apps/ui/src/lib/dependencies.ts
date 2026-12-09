@@ -3,26 +3,25 @@ import type { DependencyFilterQuery, DependencyRow, DependencyTime } from "./ide
 // Pure helpers of the Dependencies tab's time breakdown and dependency detail (ADR 0012, P4 and P6).
 
 /** The parts a request's time is drawn in, from the baseline up. */
-export type TimePart = "app" | "db" | "http" | "other" | "ai";
+export type TimePart = "app" | "db" | "http" | "other";
 
 export const TIME_PARTS: readonly { key: TimePart; label: string; className: string }[] = [
   { key: "app", label: "App code", className: "tc-fill-app" },
   { key: "db", label: "Database", className: "tc-fill-db" },
   { key: "http", label: "Outbound HTTP", className: "tc-fill-http" },
   { key: "other", label: "Other", className: "tc-fill-other" },
-  { key: "ai", label: "AI calls", className: "tc-fill-ai" },
 ];
 
 /** One bucket (or the window) as the parts' milliseconds: cache, queue and other dependencies are one part. */
-export function timeParts(t: Pick<DependencyTime, "app_ms" | "db_ms" | "http_ms" | "cache_ms" | "queue_ms" | "other_ms" | "ai_ms">): Record<TimePart, number> {
-  return { app: t.app_ms, db: t.db_ms, http: t.http_ms, other: t.cache_ms + t.queue_ms + t.other_ms, ai: t.ai_ms };
+export function timeParts(t: Pick<DependencyTime, "app_ms" | "db_ms" | "http_ms" | "cache_ms" | "queue_ms" | "other_ms">): Record<TimePart, number> {
+  return { app: t.app_ms, db: t.db_ms, http: t.http_ms, other: t.cache_ms + t.queue_ms + t.other_ms };
 }
 
 /** Whether anything but app code was counted: without it there is no breakdown to draw, only a total. */
 export function hasBreakdown(t: DependencyTime | null | undefined): t is DependencyTime {
   if (!t || t.requests <= 0 || t.request_ms <= 0) return false;
   const p = timeParts(t);
-  return p.db + p.http + p.other + p.ai > 0;
+  return p.db + p.http + p.other > 0;
 }
 
 /** The parts with time in the window; app code, database and outbound HTTP always, the rest only when they have any. */

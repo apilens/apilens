@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Removed: LLM / AI-call capture. `ApiLens` (`job`, `setConversation`,
+  `setAgent`), the `ai.apilens.llm` package (`ApiLensLlm`, `ApiLensExecutors`,
+  `ApiLensGenAiSpanProcessor`), `ApiLensAnthropicInterceptor`,
+  `ApiLensBedrockInterceptor` (and its AWS SDK registration) and
+  `ApiLensLlmAutoConfiguration` are gone, as are the `captureLlmCalls`,
+  `captureLlmContent`, `llmHosts` and `llmCallsPath` options (Spring
+  `apilens.capture-llm-calls`, `apilens.capture-llm-content`,
+  `apilens.llm-hosts`, `apilens.llm-calls-path`,
+  `apilens.propagate-thread-context`; env `APILENS_CAPTURE_LLM_CALLS`,
+  `APILENS_CAPTURE_LLM_CONTENT`), the `llm_content_overflow` drop reason and the
+  `POST /v1/llm-calls` upload. Calls to LLM providers are now ordinary outbound
+  HTTP spans and dependencies. `ApiLensOkHttpInterceptor` stays as a
+  spans-only interceptor (`new ApiLensOkHttpInterceptor(tracing)`); Spring Boot
+  no longer adds it to `OkHttpClient` beans. The optional Anthropic, AWS SDK and
+  OpenTelemetry SDK dependencies are dropped.
 - Trace-consistent sampling and span weights (ADR 0018). The rate decision is
   no longer a random draw: it is a function of the trace id
   (`Sampler.traceSampled(traceId, rate)`: the last 13 hex digits of the trace

@@ -57,7 +57,7 @@ Published ports: the API on 8080 and the dashboard on 3000. Postgres, ClickHouse
 
 ### Services and URLs
 
-`apilens` runs `-target=all`: every role in one process on port 8080, namely `edge` (ingest: `/v1`, `/otlp`), `query` and `api` (the dashboard API under `/api/v1`) and `identity` (`/api/v1/auth/*`). It also runs the background jobs over ClickHouse that only `all` runs today: alerts, exports, project purge and the AI call reconcile job. `web` is the dashboard; it calls `apilens` server-side over the compose network, so browsers only ever talk to port 3000 for the UI.
+`apilens` runs `-target=all`: every role in one process on port 8080, namely `edge` (ingest: `/v1`, `/otlp`), `query` and `api` (the dashboard API under `/api/v1`) and `identity` (`/api/v1/auth/*`). It also runs the background jobs over ClickHouse that only `all` runs today: alerts, exports, project purge and trace attribution. `web` is the dashboard; it calls `apilens` server-side over the compose network, so browsers only ever talk to port 3000 for the UI.
 
 | Variable | Default | Used by | Meaning |
 |---|---|---|---|
@@ -118,11 +118,6 @@ Limits and windows for project access, API keys, project deletion, the audit log
 | `APILENS_RETENTION__ROLLUPS_1H` | `retention.rollups_1h` | `400` | Days per-hour rollups are kept (30 to 3650) |
 | `APILENS_RETENTION__RESOURCES` | `retention.resources` | `30` | Days per-heartbeat runtime resources (CPU, memory) are kept (7 to 400) |
 | `APILENS_RETENTION__RESOURCES_1H` | `retention.resources_1h` | `400` | Days hourly runtime resource rollups are kept (30 to 3650) |
-| `APILENS_RETENTION__LLM_CALLS` | `retention.llm_calls` | `90` | Days individual LLM calls (tokens, model, latency) are kept (1 to 3650) |
-| `APILENS_RETENTION__LLM_ROLLUPS_1M` | `retention.llm_rollups_1m` | `30` | Days per-minute AI rollups are kept (1 to 400) |
-| `APILENS_RETENTION__LLM_ROLLUPS_1H` | `retention.llm_rollups_1h` | `400` | Days hourly AI rollups are kept (30 to 3650) |
-| `APILENS_RETENTION__LLM_CONSUMER_ROLLUPS_1H` | `retention.llm_consumer_rollups_1h` | `400` | Days hourly AI rollups per consumer are kept (30 to 3650) |
-| `APILENS_RETENTION__LLM_CONTENT` | `retention.llm_content` | `14` | Days the prompts and replies of LLM calls are kept (stored only when an SDK captures them and the project allows it) (1 to 3650) |
 | `APILENS_RETENTION__RUM_EVENTS` | `retention.rum_events` | `30` | Days browser events (page views, web vitals, fetch calls, errors) are kept (1 to 3650) |
 | `APILENS_RETENTION__RUM_REPLAYS` | `retention.rum_replays` | `30` | Days session replay recordings are kept (stored only when an app turns session replay on in the browser SDK) (1 to 3650) |
 | `APILENS_RETENTION__BODIES` | `retention.bodies` | `0` | Days request and response bodies, headers and their searchable fields are kept (1 to 3650); the request row stays for `retention.requests`. `0` keeps them as long as the request |

@@ -47,18 +47,6 @@ func spanEvents(in []spanEventRecord, start time.Time) ([]pipeline.SpanEventRow,
 	if len(in) == 0 {
 		return nil, false
 	}
-	// GenAI message and choice events are prompt and completion text: only
-	// the content channel stores them (genai_content.go).
-	kept := in[:0:0]
-	for _, ev := range in {
-		if !isLlmContentEvent(ev.Name) {
-			kept = append(kept, ev)
-		}
-	}
-	in = kept
-	if len(in) == 0 {
-		return nil, false
-	}
 	cut := len(in) > maxSpanEvents
 	in = in[:min(len(in), maxSpanEvents)]
 	out := make([]pipeline.SpanEventRow, len(in))
@@ -67,7 +55,7 @@ func spanEvents(in []spanEventRecord, start time.Time) ([]pipeline.SpanEventRow,
 		if ts.IsZero() {
 			ts = start
 		}
-		attrs, attrsCut := spanEventAttributes(withoutLlmContent(ev.Attributes))
+		attrs, attrsCut := spanEventAttributes(ev.Attributes)
 		cut = cut || attrsCut
 		out[i] = pipeline.SpanEventRow{Time: ts.UTC(), Name: short(ev.Name), Attributes: attrs}
 	}

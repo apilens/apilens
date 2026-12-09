@@ -279,8 +279,7 @@ func recordEvaluation(ctx context.Context, s TxStore, r Rule, res Result, now ti
 	if err := s.UpsertAlertRuleState(ctx, db.UpsertAlertRuleStateParams{
 		RuleID: r.ID, EvaluatedAt: now, WindowStart: res.Window.Start, WindowEnd: res.Window.End,
 		Value: res.Value, Requests: int64(min(res.Requests, math.MaxInt64)), Breached: res.Breached,
-		Status: string(next.Status), StatusSince: next.Since, UnpricedCalls: int64(min(res.Unpriced, math.MaxInt64)),
-		PricingDegraded: res.PricingDegraded,
+		Status: string(next.Status), StatusSince: next.Since,
 	}); err != nil {
 		return Transition{}, fmt.Errorf("alerts: record state: %w", err)
 	}

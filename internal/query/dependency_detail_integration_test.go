@@ -50,17 +50,6 @@ func TestDependencyDetail(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	llm := func(span, attribution string, ms float64) pipeline.LlmCallRow {
-		return pipeline.LlmCallRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at,
-			TraceID: "trace-ai", SpanID: span, ResponseID: "msg_" + span, Attribution: attribution, Method: "GET", Path: "/orders/{id}",
-			Provider: "anthropic", RequestModel: "claude-sonnet-4-5", Operation: "chat", Status: "ok", Attempt: 1, DurationMs: ms}
-	}
-	job := llm("b", "job", 999)
-	job.Method, job.Path, job.JobName = "", "", "nightly"
-	if err := ins.LlmCalls(ctx, []pipeline.LlmCallRow{llm("a", "request", 100), job}); err != nil {
-		t.Fatal(err)
-	}
-
 	type timeRow struct {
 		TS        time.Time `json:"ts"`
 		Requests  uint64    `json:"requests"`
@@ -70,7 +59,6 @@ func TestDependencyDetail(t *testing.T) {
 		CacheMs   float64   `json:"cache_ms"`
 		QueueMs   float64   `json:"queue_ms"`
 		OtherMs   float64   `json:"other_ms"`
-		AIMs      float64   `json:"ai_ms"`
 		AppMs     float64   `json:"app_ms"`
 		Calls     uint64    `json:"calls"`
 		Errors    uint64    `json:"errors"`
@@ -90,9 +78,9 @@ func TestDependencyDetail(t *testing.T) {
 		return out
 	}
 
-	// The project: 7 requests, 1311 ms; 449 ms database, 400 ms HTTP, 100 ms AI (the job's call is not a request's), the rest app code.
+	// The project: 7 requests, 1313 ms; 449 ms database, 400 ms HTTP, the rest app code.
 	all := timeseries(mine.ReadKey, "range=1h")
-	want := timeRow{Requests: 7, RequestMs: 1313, DBMs: 449, HTTPMs: 400, AIMs: 100, AppMs: 364, Calls: 35, Errors: 1, TotalMs: 849}
+	want := timeRow{Requests: 7, RequestMs: 1313, DBMs: 449, HTTPMs: 400, AppMs: 464, Calls: 35, Errors: 1, TotalMs: 849}
 	if got := all.Totals; got != want {
 		t.Fatalf("totals = %+v, want %+v", got, want)
 	}
@@ -125,7 +113,7 @@ func TestDependencyDetail(t *testing.T) {
 	orders := "method=get&path=" + url.QueryEscape("/orders/{id}")
 	stripeQ := "&kind=http&system=http&target=api.stripe.com&has_target=true&operation=POST"
 	one := timeseries(mine.ReadKey, "range=1h&"+orders+stripeQ).Totals
-	if want := (timeRow{Requests: 3, RequestMs: 1000, DBMs: 205, HTTPMs: 400, AIMs: 100, AppMs: 295, Calls: 1, Errors: 1, TotalMs: 400}); one != want {
+	if want := (timeRow{Requests: 3, RequestMs: 1000, DBMs: 205, HTTPMs: 400, AppMs: 395, Calls: 1, Errors: 1, TotalMs: 400}); one != want {
 		t.Fatalf("orders x stripe = %+v, want %+v", one, want)
 	}
 	// Parallel calls can sum past the response time: app code stops at 0.
@@ -133,7 +121,7 @@ func TestDependencyDetail(t *testing.T) {
 		t.Fatalf("health = %+v", got)
 	}
 	// Never another project's numbers, in either direction.
-	if got := timeseries(theirs.ReadKey, "range=1h").Totals; got.Requests != 1 || got.RequestMs != 5000 || got.DBMs != 4000 || got.HTTPMs != 0 || got.AIMs != 0 || got.Calls != 100 {
+	if got := timeseries(theirs.ReadKey, "range=1h").Totals; got.Requests != 1 || got.RequestMs != 5000 || got.DBMs != 4000 || got.HTTPMs != 0 || got.Calls != 100 {
 		t.Fatalf("their totals = %+v", got)
 	}
 	if got := timeseries(theirs.ReadKey, "range=1h&app="+mine.AppID.String()).Totals; got != (timeRow{}) {

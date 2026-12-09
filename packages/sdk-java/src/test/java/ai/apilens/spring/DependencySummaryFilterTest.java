@@ -13,7 +13,6 @@ import ai.apilens.TraceContext;
 import ai.apilens.http.ApiLensHttpTracing;
 import ai.apilens.jdbc.ApiLensDataSource;
 import ai.apilens.jdbc.ApiLensJdbcTracing;
-import ai.apilens.llm.ApiLensLlm;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletResponse;
@@ -45,7 +44,6 @@ class DependencySummaryFilterTest {
 
   @AfterEach
   void tearDown() {
-    ApiLensLlm.uninstrument();
     ApiLensConsumers.clear();
   }
 
@@ -203,28 +201,6 @@ class DependencySummaryFilterTest {
 
       assertFalse(requests(server).get(0).has("deps"));
       assertEquals(6, spans(server).size());
-      client.shutdown(false);
-    }
-  }
-
-  @Test
-  void llmCallsAreNotDependencies() throws Exception {
-    try (IngestServer server = IngestServer.start()) {
-      ApiLensClient client = client(server, builder -> builder);
-      ApiLensLlm.instrument(client);
-      ApiLensHttpTracing http = ApiLensHttpTracing.of(client);
-      ApiLensSpringFilter filter = new ApiLensSpringFilter(client, ApiLensSpringOptions.builder().build());
-
-      filter.doFilter(order(), new MockHttpServletResponse(), (request, response) -> {
-        http.start("POST", URI.create("https://api.openai.com/v1/chat/completions")).end(200, null);
-        http.start("GET", URI.create("http://inventory.internal/stock")).end(200, null);
-        ((HttpServletResponse) response).setStatus(200);
-      });
-      client.flushAll();
-
-      JsonNode deps = requests(server).get(0).get("deps");
-      assertEquals(1, deps.size(), deps.toString());
-      assertEquals("inventory.internal", deps.get(0).get("target").asText());
       client.shutdown(false);
     }
   }

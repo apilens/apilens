@@ -1182,75 +1182,7 @@ export interface TraceLog {
   attributes: Record<string, string> | null;
 }
 
-/** Tokens of one LLM call by bucket; the buckets never overlap (ADR 0011). */
-export interface LlmUsage {
-  input: number;
-  cache_read: number;
-  cache_write_5m: number;
-  cache_write_1h: number;
-  output: number;
-  reasoning: number;
-  audio_in: number;
-  audio_out: number;
-  image_in: number;
-}
-
-/** One call the request's trace made to an LLM provider, priced (`LlmCallOut`). */
-export interface LlmCall {
-  timestamp: string;
-  app_id: string;
-  /** The call's outbound HTTP span in the trace; empty when none was recorded. */
-  span_id: string;
-  response_id: string;
-  attribution: "request" | "job" | "propagated" | "none";
-  provider: string;
-  request_model: string;
-  response_model: string;
-  operation: string;
-  service_tier: string;
-  pricing_tier: string;
-  usage: LlmUsage;
-  units: number;
-  unit_kind: string;
-  /** Nano-USD (1e-9 USD); null when the price is unknown, never 0 for unknown. */
-  cost_nusd: number | null;
-  cost_source: "provider" | "catalog" | "approximate" | "override" | "failed" | "unpriced";
-  /** The cost rests on the list price of the same model at its first-party provider. */
-  cost_approximate?: boolean;
-  /** Why cost_nusd is null; "" when priced. */
-  unpriced_reason?: "unknown_model" | "no_rate" | "no_usage" | "";
-  /** With no_rate: the bucket in use without a rate (`output`, `unit:image`). */
-  missing_bucket?: string;
-  status: "ok" | "error";
-  error_type: string;
-  finish_reason: string;
-  attempt: number;
-  streaming: boolean;
-  usage_estimated: boolean;
-  after_response: boolean;
-  duration_ms: number;
-  ttft_ms: number | null;
-  tool_calls: string[];
-  agent_name: string;
-  conversation_id: string;
-}
-
-/** What a request's LLM calls add up to (`llmCallsSummary`). */
-export interface LlmCallsSummary {
-  calls: number;
-  errors: number;
-  input_tokens: number;
-  output_tokens: number;
-  cost_nusd: number;
-  unpriced_calls: number;
-  estimated_calls: number;
-  /** Union of the calls' intervals (parallel calls count once), without after-response calls. */
-  ai_time_ms: number;
-  /** ai_time_ms over the request's response time, 0 to 1. */
-  ai_share: number;
-}
-
-/** `GET /requests/{id}`: the request with the spans, logs and LLM calls of its trace, oldest first. */
+/** `GET /requests/{id}`: the request with the spans and logs of its trace, oldest first. */
 export interface RequestDetailRead {
   request: RequestDetail;
   spans: TraceSpan[] | null;
@@ -1259,15 +1191,6 @@ export interface RequestDetailRead {
   deps?: RequestDeps | null;
   /** True when the trace had more than 10,000 spans or 2,000 logs and the rest were left out. */
   trace_truncated: boolean;
-  /** Never sampled: present even when the spans were sampled out. Absent from older servers. */
-  llm_calls?: LlmCall[] | null;
-  llm_summary?: LlmCallsSummary;
-  /** More than 600 calls: the rest (and their share of llm_summary) were left out. */
-  llm_truncated?: boolean;
-  /** The calls could not be read; the rest of the detail is complete. */
-  llm_unavailable?: boolean;
-  /** Some of the project's price overrides could not be read; some call costs may be at list price. */
-  pricing_degraded?: boolean;
 }
 
 /** `GET /traces/{trace_id}`: the spans (at most 10,000) and logs (at most 2,000) of one trace. */
@@ -1280,11 +1203,6 @@ export interface TraceRead {
   truncated: boolean;
   /** What the trace is, with the reason the stored data gives. Absent from older servers. */
   attribution?: TraceAttribution;
-  /** The trace's LLM calls, oldest first (at most 600); never sampled. Absent from older servers. */
-  llm_calls?: LlmCall[] | null;
-  llm_truncated?: boolean;
-  llm_unavailable?: boolean;
-  pricing_degraded?: boolean;
   /** Performance findings in the trace, in span order; empty until the trace has been scanned. Absent from older servers. */
   performance_issues?: TracePerformanceFinding[] | null;
 }
@@ -1401,8 +1319,6 @@ export interface TraceFilterParams {
   dep_kind?: DependencyKind;
   dep_system?: string;
   dep_target?: string;
-  /** Only traces with at least one LLM call. */
-  has_ai?: boolean;
   /** Only request, job or unattributed traces. */
   kind?: TraceKind;
 }
@@ -1735,9 +1651,7 @@ export interface DependencyTime {
   cache_ms: number;
   queue_ms: number;
   other_ms: number;
-  /** AI calls attributed to the requests; they are not dependencies. */
-  ai_ms: number;
-  /** request_ms less the dependency and AI time, never below 0. */
+  /** request_ms less the dependency time, never below 0. */
   app_ms: number;
   /** Calls, failed calls and time of the dependency the read named (every dependency without one). */
   calls: number;
@@ -2176,10 +2090,6 @@ export type AlertMetric =
   | "gc_pause_pct"
   | "oom_kills"
   | "restarts"
-  | "ai_spend_usd"
-  | "ai_calls_per_request"
-  | "ai_error_rate"
-  | "ai_ttft_p95"
   | "dependency_p95"
   | "dependency_error_rate"
   | "db_time_per_request";
@@ -2205,10 +2115,6 @@ export interface AlertRuleState {
   /** Null when the window had no data. */
   value: number | null;
   breached: boolean;
-  /** ai_spend_usd: calls left out of the value for want of a price. */
-  unpriced_calls?: number;
-  /** ai_spend_usd: a price override could not be read and was skipped. */
-  pricing_degraded?: boolean;
 }
 
 /** An alert rule as `GET /projects/{slug}/alerts/rules` lists it. */
@@ -2696,264 +2602,12 @@ export interface ConsumerRow extends StatusSplit {
   new: boolean;
   /** Requests per bucket of the range, oldest first. */
   sparkline: number[] | null;
-  /** What the consumer's LLM calls cost in the range; absent when it made none (or from older servers). */
-  ai?: AiSpend;
   /** With `deps`: its requests in the range that carry a dependency summary. */
   summary_requests?: number;
   /** With `deps`: database time per request, in ms, over the requests that carry a summary; absent when none does. */
   db_ms_per_request?: number;
   /** With `deps`: outbound HTTP time per request, in ms, over the requests that carry a summary; absent when none does. */
   http_ms_per_request?: number;
-}
-
-/** What a set of LLM calls cost (ADR 0011): priced calls in `cost_nusd`, the rest counted as unpriced. */
-export interface AiSpend {
-  calls: number;
-  /** Nano-USD (1e-9 USD) of the priced calls. */
-  cost_nusd: number;
-  unpriced_calls: number;
-  input_tokens: number;
-  output_tokens: number;
-}
-
-/** `GET /ai/presence`: whether the project has any LLM call, which offers the AI view. */
-export interface AiPresence {
-  has_calls: boolean;
-}
-
-/** One call of `GET /ai/calls`: the call as request detail shows it, what made it and who for. */
-export type AiCallRow = LlmCall & {
-  /** Opaque, for `GET /ai/calls/{id}`. */
-  id: string;
-  environment: string;
-  trace_id: string;
-  /** The endpoint whose request made the call; both empty outside a request. */
-  method: string;
-  path: string;
-  consumer_id: string;
-  consumer_name: string;
-  /** The background job that made the call (attribution job). */
-  job_name: string;
-};
-
-/** `GET /ai/calls`: one page of the window's calls, latest first. */
-export interface AiCalls {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  total: number;
-  calls: AiCallRow[];
-}
-
-/** A tool a model asked for in a message, with its arguments (JSON text, redacted and capped). */
-export interface LlmToolCall {
-  /** "" when the provider gives none (Gemini). */
-  id: string;
-  name: string;
-  arguments: string;
-}
-
-/** One message of a call's content (P8.6). */
-export interface LlmMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  /** Media as `[image 412 KB sha256:…]` markers, masked values as `[redacted]`; ends with `…[truncated]` when cut. */
-  text: string;
-  /** The tool name of a tool result, when the provider gives one. */
-  name: string;
-  /** The tool call a tool result answers; "" otherwise. */
-  tool_call_id: string;
-  tool_calls: LlmToolCall[];
-  truncated: boolean;
-}
-
-/**
- * The prompt and reply of a call (P8.6). `captured`: messages and reply follow; `none`: not
- * captured or no longer kept; `hidden`: reading it needs `ai.content.read`; `omitted`: a session
- * thread's content budget ran out, the call's drawer has it; `unavailable`: it could not be read;
- * `off`: the project or its organization does not store content, so none is shown.
- */
-export interface LlmContent {
-  state: "captured" | "none" | "hidden" | "omitted" | "unavailable" | "off";
-  messages: LlmMessage[];
-  reply: LlmMessage | null;
-  truncated: boolean;
-  /** Messages no longer kept. */
-  expired: number;
-}
-
-/** `GET /ai/calls/{id}`: the call and the request whose serving made it ("" when none is kept). */
-export interface AiCall {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  call: AiCallRow;
-  request_id: string;
-  /** Older servers send none. */
-  content?: LlmContent;
-}
-
-/** One model of `GET /ai/models`: its spend, latency and the endpoints that call it most (at most 5). */
-export type AiModelRow = AiSpend & {
-  provider: string;
-  model: string;
-  errors: number;
-  duration_p50_ms: number | null;
-  duration_p95_ms: number | null;
-  ttft_p95_ms: number | null;
-  endpoints: (AiSpend & { method: string; path: string })[];
-  unlinked: AiSpend;
-};
-
-/** One session of `GET /ai/sessions`: a conversation (calls tagged with one conversation id) or one agent run (a trace that looped). */
-export type AiSessionRow = AiSpend & {
-  /** Opaque, for `GET /ai/sessions/{key}`: `c:<conversation>` or `t:<trace>`. */
-  key: string;
-  kind: "conversation" | "run";
-  conversation_id: string;
-  agent: string;
-  consumer_id: string;
-  consumer_name: string;
-  turns: number;
-  tool_calls: number;
-  /** At most 10. */
-  tools: string[];
-  errors: number;
-  first: string;
-  last: string;
-};
-
-/** `GET /ai/sessions`: one page of sessions, latest activity first. */
-export interface AiSessions {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  total: number;
-  sessions: AiSessionRow[];
-}
-
-/** A tool a model asked for, and how many times. */
-export interface AiToolUse {
-  name: string;
-  calls: number;
-}
-
-/** One model call of a turn: the tools it asked for and the spans the app recorded before the next step. */
-export interface AiSessionStep {
-  call: AiCallRow;
-  tools: AiToolUse[];
-  work: { spans: number; duration_ms: number; errors: number; names: string[] };
-  /** Older servers send none. */
-  content?: LlmContent;
-}
-
-/** One trace of a session. */
-export type AiSessionTurn = AiSpend & {
-  trace_id: string;
-  method: string;
-  path: string;
-  job_name: string;
-  /** The request that ran it, for the request drawer; "" when none is kept. */
-  request_id: string;
-  start: string;
-  duration_ms: number;
-  model_ms: number;
-  /** One tool asked for in 3 steps in a row, or 15 steps or more. */
-  loop: boolean;
-  /** The tool asked for in the longest run of consecutive steps (3 or more), and how many; "" and 0 when flagged for the step count. */
-  loop_tool: string;
-  loop_run: number;
-  steps: AiSessionStep[];
-};
-
-/** `GET /ai/sessions/{key}`: the session as a thread. */
-export interface AiSession {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  session: AiSessionRow;
-  turns: AiSessionTurn[];
-  tool_use: AiToolUse[];
-  /** More than 2000 model calls: the newest 2000 are shown. */
-  truncated: boolean;
-  /** A turn's trace has more than 2000 spans: its earliest 2000 count as tool work. */
-  spans_cut: boolean;
-}
-
-/** `GET /ai/models`: every model called in the window (at most 100), by cost. */
-export interface AiModels {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  models: AiModelRow[];
-  /** Models beyond the 100 listed. */
-  more: number;
-}
-
-/** An agent of `GET /ai/tools-agents`: its runs, the model calls made in them (as AiSpend: `calls` is model calls) and the tools they ran. */
-export type AiAgentRow = AiSpend & {
-  name: string;
-  /** Agent spans, or traces with its model calls when the framework sent no agent span. */
-  runs: number;
-  /** Agent spans that ended in error. */
-  failed_runs: number;
-  /** Tool spans under the agent. */
-  tool_calls: number;
-  /** Its model calls that failed. */
-  failed_calls: number;
-};
-
-/** A tool of `GET /ai/tools-agents`, from the tool spans frameworks send. */
-export interface AiToolRow {
-  name: string;
-  calls: number;
-  failures: number;
-  /** Milliseconds; null without durations. */
-  p50_ms: number | null;
-  p95_ms: number | null;
-  /** Up to five agents that ran it. */
-  agents: string[];
-  /** Model calls in the window that asked for a tool of this name (what the Sessions tool filter matches). */
-  asked_calls: number;
-}
-
-/** `GET /ai/tools-agents`: the agents and tools in the window (at most 200 each), by spend and calls. */
-export interface AiToolsAgents {
-  /** Some of the project's price overrides could not be read; some spend may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  agents: AiAgentRow[];
-  tools: AiToolRow[];
-}
-
-/** `GET /ai/overview`: what the window's LLM calls cost, and the models, endpoints and consumers that spent it (ADR 0011). */
-export interface AiOverview {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  totals: AiSpend;
-  errors: number;
-  /** Milliseconds; null without calls (TTFT: without streamed calls). */
-  duration_p50_ms: number | null;
-  duration_p95_ms: number | null;
-  ttft_p95_ms: number | null;
-  /** By cost, then calls; at most 10 each. */
-  models: (AiSpend & { provider: string; model: string; errors: number })[];
-  endpoints: (AiSpend & { method: string; path: string })[];
-  /** Calls not made while serving an endpoint (background jobs, work handed off without its route). */
-  unlinked: AiSpend;
-  consumers: (AiSpend & { consumer_id: string; consumer_name: string })[];
-  /** Models the price catalog cannot price, most calls first; their calls are in no cost. */
-  unpriced: { provider: string; model: string; calls: number }[];
-  /** Calls frameworks reported as spans that are still being linked to their request; in no total yet. */
-  pending: number;
 }
 
 export type ConsumerSortKey = "requests" | "errors" | "last_seen";
@@ -2974,12 +2628,6 @@ export interface ConsumersList {
   /** Consumers matching group and search, across all pages. */
   total: number;
   consumers: ConsumerRow[] | null;
-  /** Every identified consumer's AI spend in the range; absent when there was none. */
-  ai_totals?: AiSpend;
-  /** The AI spend could not be read; the rest of the page is complete. */
-  ai_unavailable?: boolean;
-  /** With ai: some of the project's price overrides could not be read; some spend may be at list price. */
-  pricing_degraded?: boolean;
 }
 
 /** One of the endpoints a consumer called most. */
@@ -3413,7 +3061,7 @@ export interface IngestDay extends IngestCounts {
 
 /** Records of one signal the app's SDKs dropped for one reason, as their heartbeats reported them (#927). */
 export interface SdkDroppedRecords {
-  signal: "requests" | "spans" | "logs" | "llm_calls";
+  signal: "requests" | "spans" | "logs";
   /** As the SDKs name it: `queue_full`, `retries_exhausted`, ... */
   reason: string;
   records: number;
@@ -3576,13 +3224,6 @@ export type RetentionSignalKey =
   | "rollups_1h"
   | "resources"
   | "resources_1h"
-  | "llm_calls"
-  | "llm_rollups_1m"
-  | "llm_rollups_1h"
-  | "llm_consumer_rollups_1h"
-  | "llm_calls_pending"
-  | "llm_calls_dead"
-  | "llm_content"
   | "rum_events"
   | "rum_replays"
   | "instance_rollups_1m"
@@ -3903,61 +3544,6 @@ export interface PrivacyDefaults {
   mask_body_fields: string[] | null;
 }
 
-/** Per-bucket LLM prices (P9.1), USD per million tokens; `units` USD per unit by unit kind. */
-export interface PriceRates {
-  input?: number;
-  cache_read?: number;
-  cache_write_5m?: number;
-  cache_write_1h?: number;
-  output?: number;
-  reasoning?: number;
-  audio_in?: number;
-  audio_out?: number;
-  image_in?: number;
-  units?: Record<string, number>;
-}
-
-/** `GET /projects/{slug}/ai/price-overrides` (P9.1): one of the project's own LLM prices. */
-export interface LlmPriceOverride {
-  id: string;
-  provider: string;
-  /** Empty: every model of the provider (discounts only). */
-  model: string;
-  /** Empty: any operation. */
-  operation: string;
-  kind: "discount" | "price";
-  /** Percent off the list price of a discount; null for a price. */
-  discount_pct: number | null;
-  /** The rates of a price; absent for a discount. */
-  rates?: PriceRates;
-  /** First UTC day (YYYY-MM-DD) it applies to; null means all history. */
-  effective_from: string | null;
-  note: string;
-  created_by: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-/** The body of `POST|PUT /projects/{slug}/ai/price-overrides`. */
-export interface LlmPriceOverrideBody {
-  provider: string;
-  model?: string;
-  operation?: string;
-  kind: "discount" | "price";
-  discount_pct?: number;
-  rates?: PriceRates;
-  effective_from?: string;
-  note?: string;
-}
-
-/** `GET /projects/{slug}/ai/price-catalog`: list prices matching a search. */
-export interface PriceCatalog {
-  source: string;
-  generated: string;
-  matches: number;
-  models: { provider: string; model: string; operation: string; standard: PriceRates; service_tiers: string[]; context_tiers: string[] }[];
-}
-
 /** `GET|PUT /projects/{slug}/privacy-policy` (#562): the project's server-side deny list. */
 export interface PrivacyPolicy {
   /** The app slug the policy is scoped to; null for the project-wide policy. */
@@ -3969,16 +3555,6 @@ export interface PrivacyPolicy {
   defaults: PrivacyDefaults;
   /** Null when the policy was never saved (only the defaults apply). */
   updated_at: string | null;
-}
-
-/** `GET/PUT /projects/{slug}/ai-content` (P8.3): whether LLM call prompts and replies are stored. */
-export interface ProjectAiContent {
-  /** The project's switch. */
-  store: boolean;
-  /** The organization's switch: false never stores content in any of its projects. */
-  org_store: boolean;
-  /** Whether the ingest edge keeps content an SDK sends: both switches on. */
-  stored: boolean;
 }
 
 export interface PutPrivacyPolicyRequest {
@@ -4618,36 +4194,6 @@ export function createClient(config: ClientConfig) {
       request<{ links: ExternalLink[] | null }>("DELETE", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/links/${seg(linkId)}`, o),
     incidentAssignees: (projectSlug: string, o: Authed) =>
       request<{ members: { user_id: string; name: string }[] | null }>("GET", `/projects/${seg(projectSlug)}/incidents/assignees`, o),
-    aiPresence: (projectSlug: string, o: Authed) => request<AiPresence>("GET", "/ai/presence", { ...o, query: { project: projectSlug } }),
-    aiCalls: (
-      projectSlug: string,
-      q: {
-        range?: QueryRange;
-        env?: string;
-        app?: string;
-        from?: string;
-        to?: string;
-        method?: string;
-        path?: string;
-        consumer?: string;
-        provider?: string;
-        model?: string;
-        status?: "ok" | "error";
-        attribution?: "request" | "job" | "propagated" | "none";
-        estimated?: boolean;
-        limit?: number;
-        offset?: number;
-      },
-      o: Authed,
-    ) => request<AiCalls>("GET", "/ai/calls", { ...o, query: { project: projectSlug, ...q } }),
-    aiCall: (projectSlug: string, id: string, o: Authed) => request<AiCall>("GET", `/ai/calls/${seg(id)}`, { ...o, query: { project: projectSlug } }),
-    aiSessions: (
-      projectSlug: string,
-      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; agent?: string; tool?: string; consumer?: string; limit?: number; offset?: number },
-      o: Authed,
-    ) => request<AiSessions>("GET", "/ai/sessions", { ...o, query: { project: projectSlug, ...q } }),
-    aiSession: (projectSlug: string, key: string, q: { env?: string; app?: string }, o: Authed) =>
-      request<AiSession>("GET", `/ai/sessions/${seg(key)}`, { ...o, query: { project: projectSlug, ...q } }),
     trace: (projectSlug: string, traceId: string, o: Authed) => request<TraceRead>("GET", `/traces/${seg(traceId)}`, { ...o, query: { project: projectSlug } }),
     traces: (projectSlug: string, q: TraceFilterParams & { sort?: "latest" | "slowest"; limit?: number; offset?: number; cursor?: string }, o: Authed) =>
       request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
@@ -4728,12 +4274,6 @@ export function createClient(config: ClientConfig) {
         ...o,
         query: { project: projectSlug, ...q },
       }),
-    aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
-      request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
-    aiToolsAgents: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
-      request<AiToolsAgents>("GET", "/ai/tools-agents", { ...o, query: { project: projectSlug, ...q } }),
-    aiOverview: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
-      request<AiOverview>("GET", "/ai/overview", { ...o, query: { project: projectSlug, ...q } }),
     listConsumers: (
       projectSlug: string,
       q: {
@@ -4752,8 +4292,6 @@ export function createClient(config: ClientConfig) {
         offset?: number;
         from?: string;
         to?: string;
-        /** Also read AI spend (`ai`, `ai_totals`); a status filter does not apply to it. */
-        ai?: boolean;
         /** Also read each consumer's database and outbound HTTP time per request, from its requests' dependency summaries. */
         deps?: boolean;
       },
@@ -4857,19 +4395,6 @@ export function createClient(config: ClientConfig) {
       request<AppSettings>("PUT", `/apps/${seg(appId)}/settings`, { ...o, body }),
 
     // api: project privacy policy (#562, #599) -------------------------------------------
-    listPriceOverrides: (projectSlug: string, o: Authed) =>
-      request<{ overrides: LlmPriceOverride[] | null }>("GET", `/projects/${seg(projectSlug)}/ai/price-overrides`, o),
-    createPriceOverride: (projectSlug: string, body: LlmPriceOverrideBody, o: Authed) =>
-      request<LlmPriceOverride>("POST", `/projects/${seg(projectSlug)}/ai/price-overrides`, { ...o, body }),
-    updatePriceOverride: (projectSlug: string, id: string, body: LlmPriceOverrideBody, o: Authed) =>
-      request<LlmPriceOverride>("PUT", `/projects/${seg(projectSlug)}/ai/price-overrides/${seg(id)}`, { ...o, body }),
-    deletePriceOverride: (projectSlug: string, id: string, o: Authed) =>
-      request<void>("DELETE", `/projects/${seg(projectSlug)}/ai/price-overrides/${seg(id)}`, o),
-    searchPriceCatalog: (projectSlug: string, q: { q?: string; provider?: string; limit?: number }, o: Authed) =>
-      request<PriceCatalog>("GET", `/projects/${seg(projectSlug)}/ai/price-catalog`, { ...o, query: q }),
-    getProjectAiContent: (projectSlug: string, o: Authed) => request<ProjectAiContent>("GET", `/projects/${seg(projectSlug)}/ai-content`, o),
-    putProjectAiContent: (projectSlug: string, store: boolean, o: Authed) =>
-      request<ProjectAiContent>("PUT", `/projects/${seg(projectSlug)}/ai-content`, { ...o, body: { store } }),
     getPrivacyPolicy: (projectSlug: string, o: Authed) =>
       request<PrivacyPolicy>("GET", `/projects/${seg(projectSlug)}/privacy-policy`, o),
     putPrivacyPolicy: (projectSlug: string, body: PutPrivacyPolicyRequest, o: Authed) =>

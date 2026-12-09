@@ -17,10 +17,9 @@ import java.util.regex.Pattern;
  * same calls follow sampling as before.
  *
  * <p>A request sends at most {@link #MAX_DEP_GROUPS} groups; the smallest are folded into one
- * {@code other} group per kind, which keeps calls and time per kind exact. LLM calls are not
- * dependencies (they have their own records). Names are normalised the way ingest normalises
- * them ({@code internal/ingest/deps.go}; the shared table is {@code deps_golden.json} in the
- * tests). Thread-safe: a request's calls may finish on worker threads.
+ * {@code other} group per kind, which keeps calls and time per kind exact. Names are normalised
+ * the way ingest normalises them ({@code internal/ingest/deps.go}; the shared table is {@code
+ * deps_golden.json} in the tests). Thread-safe: a request's calls may finish on worker threads.
  */
 public final class DepSummary {
   /** Most groups one request sends. */

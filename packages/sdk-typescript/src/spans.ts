@@ -38,8 +38,6 @@ import {
 } from "./trace.js";
 import { MAX_DB_STATEMENT_CHARS } from "./db.js";
 import { DepSummary, type DependencyCall } from "./deps.js";
-import { matchTarget } from "./llm/providers.js";
-import { llmSettings } from "./llm/settings.js";
 import { exceptionContent, MAX_EXCEPTION_PAYLOAD_CHARS, truncateHeadTail } from "./exception.js";
 import type { ApiLensDependency, ApiLensLogRecord, ApiLensSpanRecord } from "./types.js";
 
@@ -371,17 +369,6 @@ function beginCall(ctx: TraceContext, method: string, url: string): OutboundCall
   };
 }
 
-/** Whether `url` is a call to an LLM provider: those have their own records. */
-function isLlmCall(url: string): boolean {
-  if (!llmSettings.enabled) {
-    return false;
-  }
-  const rest = url.slice(url.indexOf("://") + 3);
-  const slash = rest.indexOf("/");
-  const host = slash === -1 ? rest : rest.slice(0, slash);
-  return matchTarget(host, slash === -1 ? "/" : rest.slice(slash), llmSettings.hosts) !== undefined;
-}
-
 function finishCall(call: OutboundCall, statusCode: number, error: boolean): void {
   if (call.done) {
     return;
@@ -391,7 +378,7 @@ function finishCall(call: OutboundCall, statusCode: number, error: boolean): voi
     const durationMs = Math.max(performance.now() - call.t0, 0);
     const failed = error || statusCode >= 500;
     // Counted before sampling decides whether the span below is kept.
-    if (call.ctx.sink?.dependency && !isLlmCall(call.url)) {
+    if (call.ctx.sink?.dependency) {
       call.ctx.sink.dependency({
         kind: "http",
         target: call.url,

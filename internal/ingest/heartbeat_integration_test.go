@@ -31,15 +31,12 @@ import (
 
 type discardSink struct{}
 
-func (discardSink) SubmitRequests(context.Context, []pipeline.RequestRow) error      { return nil }
-func (discardSink) SubmitLogs(context.Context, []pipeline.LogRow) error              { return nil }
-func (discardSink) SubmitSpans(context.Context, []pipeline.SpanRow) error            { return nil }
-func (discardSink) SubmitDeploys(context.Context, []pipeline.DeployRow) error        { return nil }
-func (discardSink) SubmitResources(context.Context, []pipeline.ResourceRow) error    { return nil }
-func (discardSink) SubmitLlmCalls(context.Context, []pipeline.LlmCallRow) error      { return nil }
-func (discardSink) SubmitLlmContent(context.Context, []pipeline.LlmContentRow) error { return nil }
-func (discardSink) SubmitLlmPending(context.Context, []pipeline.LlmPendingRow) error { return nil }
-func (discardSink) SubmitRumEvents(context.Context, []pipeline.RumEventRow) error    { return nil }
+func (discardSink) SubmitRequests(context.Context, []pipeline.RequestRow) error   { return nil }
+func (discardSink) SubmitLogs(context.Context, []pipeline.LogRow) error           { return nil }
+func (discardSink) SubmitSpans(context.Context, []pipeline.SpanRow) error         { return nil }
+func (discardSink) SubmitDeploys(context.Context, []pipeline.DeployRow) error     { return nil }
+func (discardSink) SubmitResources(context.Context, []pipeline.ResourceRow) error { return nil }
+func (discardSink) SubmitRumEvents(context.Context, []pipeline.RumEventRow) error { return nil }
 func (discardSink) SubmitRumReplaySegments(context.Context, []pipeline.RumReplaySegmentRow) error {
 	return nil
 }

@@ -32,7 +32,6 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
   - [Express](#express) · [Fastify](#fastify) · [NestJS](#nestjs) · [Koa](#koa) · [Hono](#hono-node-bun-deno-cloudflare-workers-vercel-edge)
 - [Consumer attribution](#consumer-attribution)
 - [Distributed tracing](#distributed-tracing)
-- [AI calls](#ai-calls)
 - [Configuration reference](#configuration-reference)
 - [Manual capture](#manual-capture)
 - [Reliability & performance](#reliability--performance)
@@ -470,9 +469,8 @@ counted before sampling and sent for every request, so "this endpoint spends
 70% of its time in Postgres" is exact at any `sampleRate`; the spans are the
 examples behind those numbers. A request sends at most 50 groups: past that
 the 45 with the most time are kept and the rest are folded into one `other`
-group per kind, so calls and time per kind stay exact. LLM calls are not
-dependencies (see [AI calls](#ai-calls)). The database name is read from the
-`pg` client or `mysql2` connection; Prisma groups have no target.
+group per kind, so calls and time per kind stay exact. The database name is
+read from the `pg` client or `mysql2` connection; Prisma groups have no target.
 
 The counting uses the span hooks: `captureSpans: false` turns it off too, and
 `captureDbSpans: false` its database part. `captureDependencies: false` (env
@@ -527,101 +525,6 @@ ids and still propagates `traceparent`, but sends no spans, unless it was
 
 ---
 
-## AI calls
-
-Calls your app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini,
-Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) are captured with their
-model, tokens, latency and the **endpoint and consumer of the request that made
-them**, and sent to `POST /v1/llm-calls`. They are read on the global `fetch` and
-on Node's `http`/`https`, so `openai`, `@anthropic-ai/sdk`, `@google/genai`,
-`@aws-sdk/client-bedrock-runtime`, the Vercel AI SDK, LangChain.js and other
-libraries built on them are covered with no code. Calls are never sampled.
-Prompts and completions are read only with the opt-in `captureLlmContent`
-(see [Prompt and reply content](#prompt-and-reply-content)).
-
-The adapters turn it on. Importing the SDK wraps `globalThis.fetch` (once per
-process, whichever entry point you import; it passes calls straight through
-until capture is on, and `APILENS_CAPTURE_LLM_CALLS=false` leaves `fetch`
-alone). Import the SDK before your code builds its provider clients: the OpenAI
-and Anthropic SDKs keep the `fetch` they find at construction. Outside a web
-request:
-
-```ts
-import { instrumentLlmCalls, job, setConversation } from "apilens-js-sdk";
-
-instrumentLlmCalls(client, { appId: "worker" });
-
-await job("nightly_digest", () => summariseEverything()); // attribute to a background job
-
-await job("chat", async () => {
-  setConversation("chat-123"); // group a chat session or agent run
-  await answer();
-});
-```
-
-`setConversation()` and `setAgent()` apply to the current request or `job()`;
-outside both they do nothing. Each request's calls go to the client of the
-middleware that captured it; calls outside a request go to the last client
-instrumented. `llmHosts` add up across clients; `injectStreamUsage` is per
-client. If ingest answers `/v1/llm-calls` with 404 (a server without AI-call
-support), LLM calls pause for 10 minutes and are then tried again; calls made
-during the pause are discarded.
-
-With a `fetch` polyfill whose body is a Node stream (`node-fetch`), the SDK
-reads a copy of the body for at most 30 seconds and 8 MB without waiting on
-your code; a body your code never reads is recorded without its tokens
-(flagged estimated).
-
-Known limit: run one version of the SDK per process. Every entry point of one
-version shares one capture (a call is recorded once); a different version in
-the same process leaves the shared state alone and captures nothing, and a
-release older than this shared state wraps `fetch` and `http` on its own, so
-calls can be recorded twice.
-
-A consumer set after the call still counts, and a call that finishes after the
-response (a stream read later, background work) stays with its request, flagged
-`after_response`. Streamed responses reach your code byte for byte, as you read
-them. Turn it off with `captureLlmCalls: false` (env
-`APILENS_CAPTURE_LLM_CALLS=false`). Details:
-[AI calls](https://apilens.ai/docs/sdk-reference/llm-calls).
-
-### Prompt and reply content
-
-Off by default. `captureLlmContent: true` (env `APILENS_CAPTURE_LLM_CONTENT=true`)
-adds a `content` member to the call records of chat-like calls (OpenAI chat
-completions and Responses, Anthropic messages, Gemini `generateContent`,
-Bedrock Converse, Ollama `/api/chat`): the prompt messages in order and the
-reply, normalised to `{role, text, name?, tool_call_id?, tool_calls?}`.
-Embeddings, images, audio and other calls never carry it.
-
-- It follows the request's sample decision: a request sampled out (by
-  `sampleRate`, `sampleOnResponse` or the remote policy) still sends its call
-  records, without `content`. A call started in a request already sampled out
-  when it arrived never reads its content, so an error that later keeps the
-  request does not bring it back. A request holds at most 1 MiB of content
-  while it waits to be recorded; later calls go without theirs (counted as
-  `llm_content_overflow` drops). A call outside a request carries it while
-  the option is on.
-- Base64 images, audio and files never leave the process: each becomes
-  `[image 12 KB sha256:3f2a9c0d1e4b]` (size and the first 12 hex characters
-  of the SHA-256 of the base64 text); a remote image URL becomes `[image]`.
-- Emails and API keys (OpenAI-style `sk-`, Stripe `sk_live_`/`rk_test_`,
-  AWS `AKIA`, Google `AIza`, GitHub, Slack, JWTs) become `[redacted]`, also
-  right after a literal JSON escape such as `\n`; JSON tool arguments and
-  tool results also get the `redactBodyFields` rules (built-ins included). A
-  text that is JSON is redacted value by value (object keys included, and
-  JSON inside string values up to three levels deep) and re-serialised
-  compactly only when something changed.
-- Each text and each tool call's arguments is capped at 64 KB, the whole call
-  at 256 KB (UTF-8): the reply first, then the system prompt, then the other
-  messages from the newest to the oldest, so the oldest turns are cut first.
-  A cut string ends with `…[truncated]` and the message and the content are
-  flagged `truncated`.
-- Prompts and replies never appear in any SDK log line. A failure while
-  reading them drops only `content`, never the call record or your call.
-
----
-
 ## Configuration reference
 
 Option names are the Python SDK's, camelCased. Durations are in milliseconds
@@ -647,7 +550,7 @@ adapter (which builds the client for you).
 | `flushMode` | `"background"` | `"background"`: timers flush every `flushIntervalMs`. `"inline"`: no timers; `client.flushInline()` sends what is queued, and the Hono adapter calls it at the end of each request. Hono defaults to `"auto"` (inline on an edge runtime). See [serverless](#serverless). |
 | `timeoutMs` | `5000` | Per-request HTTP timeout, in milliseconds. |
 | `maxQueueSize` | `10_000` | Record cap per queue; oldest records drop once full. |
-| `maxQueueBytes` | `64 * 1024 * 1024` | Memory cap of each of the request, span, log and LLM call queues (estimated bytes); oldest records drop once exceeded. |
+| `maxQueueBytes` | `64 * 1024 * 1024` | Memory cap of each of the request, span and log queues (estimated bytes); oldest records drop once exceeded. |
 | `maxRetrySeconds` | `300` | How long a batch that failed with 408, 429, 5xx or a network error keeps being retried (full-jitter exponential backoff, or the server's `Retry-After`) before it is dropped as `retries_exhausted`. One batch retries at a time while the queues keep filling. |
 | `maxRetries` | no cap | Optional cap on retry attempts per batch, on top of `maxRetrySeconds` (`0` never retries). Inline flush mode defaults to `3`. |
 | `compress` | `true` | gzip each batch (level 5, `Content-Encoding: gzip`) off the request path; falls back to plain JSON if compression fails. `false` sends plain JSON. |
@@ -659,18 +562,14 @@ adapter (which builds the client for you).
 | `sendHeartbeat` | `true` | Send `POST /v1/heartbeat` on start, every `heartbeatIntervalMs` and on shutdown; its response carries the remote capture policy. Env `APILENS_SEND_HEARTBEAT=false` also turns it off. See [Heartbeat](#heartbeat). |
 | `heartbeatIntervalMs` | `60000` | Milliseconds between heartbeats. Minimum 10 000 (ingest answers 429 to faster ones); a lower value throws. |
 | `appId` | `APILENS_APP_ID` → `OTEL_SERVICE_NAME` → `""` | App the client sends records and heartbeats for (free-form name). Empty: everything (records, heartbeats, metadata) goes to the project's default app with `app_id: ""`. The adapters pass theirs through. |
-| `captureLlmCalls` | `true` | Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) with their tokens, model, latency and the endpoint and consumer that made them. Read on `fetch` and `http`/`https`; never sampled; prompts and completions are read only with `captureLlmContent`. Env `APILENS_CAPTURE_LLM_CALLS`. See [AI calls](#ai-calls). |
 | `captureDependencies` | `true` | Count every database statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record. Never sampled, so time per dependency is exact at any `sampleRate`. Needs `captureSpans`. Set on the middleware. |
 | `keepSlowTraces` | `true` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sampleRate` dropped its detail. Its headers and bodies stay dropped. Set on the middleware. |
-| `captureLlmContent` | `false` | Also send each LLM call's prompt messages and reply (chat-like calls only). Follows the request's sample decision; base64 media become size+hash markers, emails and API keys become `[redacted]`, tool arguments and results go through `redactBodyFields`, and text is capped at 64 KB per string and 256 KB per call. Per client. Env `APILENS_CAPTURE_LLM_CONTENT`. See [Prompt and reply content](#prompt-and-reply-content). |
-| `llmHosts` | `undefined` | Extra hosts to read as LLM calls, e.g. `{ "llm-gateway.internal:4000": "litellm" }` for a gateway or a self-hosted model server. |
-| `injectStreamUsage` | `false` | Ask OpenAI-compatible streamed chat calls sent with `fetch` for their usage chunk (`stream_options.include_usage`) so their tokens are exact, not estimated. Off by default: the extra final chunk has no `choices`. Env `APILENS_INJECT_STREAM_USAGE`. |
 | `onStats` | `undefined` | `(stats) => void`, called after every flush with a [stats snapshot](#sdk-health--stats), e.g. to export to Prometheus or StatsD. A throw is logged at debug and ignored. |
 | `retryBackoffBaseMs` / `retryBackoffMaxMs` | `250` / `5000` | Base and ceiling, in milliseconds, of the exponential retry backoff. |
 | `maskLogRecord` | — | **Not in the JS SDK**: the auto error log carries only the error message and stack, with no request data. |
 | `release` / `commit` | `""` | Deploy correlation stamped on every record. Empty auto-detects from `APILENS_RELEASE` / `APILENS_COMMIT` (also `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`, `VERCEL_GIT_COMMIT_SHA`, `HEROKU_SLUG_COMMIT`). |
 | `userAgent` | `"apilens-js-sdk/<version>"` | `User-Agent` header the SDK sends to ingest. |
-| `ingestPath` / `tracesPath` / `logsPath` / `llmCallsPath` | `"requests"` / `"traces"` / `"logs"` / `"llm-calls"` | Endpoint paths, relative to `baseUrl` (a leading `/` resolves from the host root, a full `https://` URL is used as-is). |
+| `ingestPath` / `tracesPath` / `logsPath` | `"requests"` / `"traces"` / `"logs"` | Endpoint paths, relative to `baseUrl` (a leading `/` resolves from the host root, a full `https://` URL is used as-is). |
 | `metadataPath` / `heartbeatPath` | `"metadata"` / `"heartbeat"` | Metadata and heartbeat endpoint paths, relative to `baseUrl`. |
 | `captureResources` | `true` | Sample CPU, memory, the container's cgroup and runtime health (event loop, heap, GC, DB pools) and send them with every heartbeat. Env `APILENS_CAPTURE_RESOURCES=false` turns it off. See [Runtime resources](#runtime-resources). |
 | `resourcesIntervalMs` | `15000` | Milliseconds between resource samples; minimum 15 000 (a lower value is raised to it). The remote policy can only lengthen it. |
@@ -949,12 +848,9 @@ the parsed values and `resolveConfig(config)` the effective config.
 | `APILENS_CAPTURE_RESOURCES` | `captureResources` | bool | `true` |
 | `APILENS_RESOURCES_INTERVAL` | `resourcesIntervalMs` | number, **seconds** | `15` (15 000 ms, the minimum) |
 | `APILENS_CAPTURE_PROCESS_LIST` | `captureProcessList` | bool | `true` |
-| `APILENS_CAPTURE_LLM_CALLS` | `captureLlmCalls` | bool | `true` |
 | `APILENS_CAPTURE_DEPENDENCIES` | `captureDependencies` | bool | `true` |
 | `APILENS_KEEP_SLOW_TRACES` | `keepSlowTraces` | bool | `true` |
 | `APILENS_CONTINUE_TRACE_SAMPLING` | `continueTraceSampling` | bool | `true` |
-| `APILENS_CAPTURE_LLM_CONTENT` | `captureLlmContent` | bool | `false` |
-| `APILENS_INJECT_STREAM_USAGE` | `injectStreamUsage` | bool | `false` |
 
 Also read from the environment, with their own rules: `APILENS_RELEASE` /
 `APILENS_COMMIT` (release stamping), `APILENS_PARAMETRIZE_PATHS=false` (wins

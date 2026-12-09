@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -61,7 +60,6 @@ type consumersInput struct {
 	Sort          string `query:"sort" enum:"requests,errors,last_seen,db_ms,http_ms" default:"requests" doc:"Order of consumers, largest or latest first: requests, errors (4xx and 5xx), last_seen (last request in the range), or db_ms or http_ms (database or outbound HTTP time per request, consumers without a dependency summary last; these read the summaries whether or not deps is set)."`
 	Limit         int    `query:"limit" minimum:"1" maximum:"500" default:"100" doc:"Most consumers to list."`
 	Deps          bool   `query:"deps" doc:"Also read each listed consumer's database and outbound HTTP time per request (summary_requests, db_ms_per_request, http_ms_per_request) from the dependency summaries of its requests (ADR 0012). Exact, never from spans; it follows every filter of the read."`
-	AI            bool   `query:"ai" doc:"Also read each listed consumer's AI spend (ai) and every consumer's (ai_totals). It follows range, env, app, the route filters (method, path, path_contains: calls made on those routes) and the group filters (group, group_contains: consumers their requests put in the group); status and search do not apply to it."`
 	Offset        int    `query:"offset" minimum:"0" maximum:"100000" default:"0" doc:"Consumers to skip, for paging. Past the end answers an empty page with the real total."`
 }
 
@@ -78,7 +76,6 @@ type consumerRow struct {
 	SummaryRequests  *uint64  `json:"summary_requests,omitempty" doc:"With deps=true: the consumer's requests in the range that carry a dependency summary (called at least one database or other dependency through an SDK that counts them). 0 means none was counted, which is also what an SDK that does not count them sends."`
 	DBMsPerRequest   *float64 `json:"db_ms_per_request,omitempty" doc:"With deps=true: summed duration of the consumer's database calls / summary_requests, in milliseconds: the database time of one of its requests that carry a summary, on average. Absent when summary_requests is 0. Note GET /api/v1/dependencies/consumers divides by every request instead."`
 	HTTPMsPerRequest *float64 `json:"http_ms_per_request,omitempty" doc:"With deps=true: summed duration of the consumer's outbound HTTP calls / summary_requests, in milliseconds. Absent when summary_requests is 0."`
-	AI               *AISpend `json:"ai,omitempty" doc:"What the consumer's LLM calls cost in the range (ADR 0011), with ai=true; absent when it made none. Follows the filters ai describes."`
 }
 
 // ConsumerCounts counts unique consumers, split by whether they were first
@@ -97,18 +94,15 @@ type consumersPoint struct {
 
 type consumersOutput struct {
 	Body struct {
-		Range           string           `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d."`
-		From            time.Time        `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
-		To              time.Time        `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
-		BucketSeconds   int              `json:"bucket_seconds" doc:"Width of each series bucket, in seconds."`
-		Summary         ConsumerCounts   `json:"summary" doc:"Unique consumers of the whole range; new means first seen within the range."`
-		Totals          StatusSplit      `json:"totals" doc:"Requests of identified consumers in the range by outcome (group applied, search not)."`
-		Points          []consumersPoint `json:"points" doc:"Unique consumers per bucket, zero-filled; new means first seen within that bucket."`
-		Total           uint64           `json:"total" doc:"Consumers matching group and search in the range, across all pages."`
-		Consumers       []consumerRow    `json:"consumers" doc:"One page of consumers (limit, offset), in sort order."`
-		PricingDegraded bool             `json:"pricing_degraded" doc:"With ai=true: some of the project's AI price overrides could not be read, so some AI spend may be at list price."`
-		AITotals        *AISpend         `json:"ai_totals,omitempty" doc:"With ai=true, what every identified consumer's LLM calls cost under the filters ai describes, on every page; absent when there were none. It includes consumers with no listed requests (their requests sampled out, or only background calls). A consumer's share is its ai.cost_nusd over this."`
-		AIUnavailable   bool             `json:"ai_unavailable,omitempty" doc:"True when the AI spend could not be read; the rest of the page is complete."`
+		Range         string           `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d."`
+		From          time.Time        `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
+		To            time.Time        `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
+		BucketSeconds int              `json:"bucket_seconds" doc:"Width of each series bucket, in seconds."`
+		Summary       ConsumerCounts   `json:"summary" doc:"Unique consumers of the whole range; new means first seen within the range."`
+		Totals        StatusSplit      `json:"totals" doc:"Requests of identified consumers in the range by outcome (group applied, search not)."`
+		Points        []consumersPoint `json:"points" doc:"Unique consumers per bucket, zero-filled; new means first seen within that bucket."`
+		Total         uint64           `json:"total" doc:"Consumers matching group and search in the range, across all pages."`
+		Consumers     []consumerRow    `json:"consumers" doc:"One page of consumers (limit, offset), in sort order."`
 	}
 }
 
@@ -336,29 +330,6 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 	}
 	b.Summary.Returning = b.Summary.Consumers - b.Summary.New
 
-	// AI spend (ADR 0011), when asked for: the listed consumers' and every consumer's. A
-	// failure leaves the page whole and says so, as request detail does.
-	if !in.AI {
-		return out, nil
-	}
-	listed := make([]string, len(b.Consumers))
-	for i, c := range b.Consumers {
-		listed[i] = c.ConsumerID
-	}
-	spend, total, degraded, spendErr := s.consumersAISpend(qctx, p.ProjectID, w, in, listed)
-	switch {
-	case spendErr != nil:
-		slog.Warn("consumers AI spend unavailable", "project_id", p.ProjectID, "range", w.name, "error", spendErr)
-		b.AIUnavailable = true
-	case total.Calls > 0:
-		b.AITotals = &total
-		b.PricingDegraded = degraded // from the pricer that priced this spend
-		for i := range b.Consumers {
-			if sp, ok := spend[b.Consumers[i].ConsumerID]; ok {
-				b.Consumers[i].AI = &sp
-			}
-		}
-	}
 	return out, nil
 }
 

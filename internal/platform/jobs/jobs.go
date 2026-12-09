@@ -175,7 +175,7 @@ func (c *Client) InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, op
 
 // InsertTxElsewhere enqueues, inside tx, a job of a kind another role works
 // (this role does not register its worker, so InsertTx would refuse it as
-// unknown): the api role enqueues the LLM content purge the worker role runs.
+// unknown): the query role enqueues incident notifications another role sends.
 // Use InsertTx for kinds this role works, so a typo is still caught.
 func (c *Client) InsertTxElsewhere(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error) {
 	return c.elsewhere.InsertTx(ctx, tx, args, opts)

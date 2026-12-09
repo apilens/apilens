@@ -35,7 +35,7 @@ import {
   tracesHref,
 } from "@/lib/traces";
 import { formatLatency, scopeText } from "@/lib/traffic";
-import { CallTime } from "../ai/when";
+import { CallTime } from "../when";
 import { Pagination } from "../pagination/pagination";
 import { ErrorState } from "../states";
 import { DependencyCallsChart, TimeSplitChart } from "./dependency-charts";
@@ -44,7 +44,6 @@ import { OutboundStatus } from "./outbound-status";
 import { TracesTabs } from "./tabs";
 import "../explore/explore.css";
 import "../traffic/traffic.css";
-import "../ai/ai.css";
 import "./traces.css";
 
 /** What the open tab read: its own answer (null when the API could not answer). */
@@ -84,10 +83,10 @@ export interface DependenciesData {
 export function TracesView({ project, query: q, params, data }: { project: string; query: TracesQuery; params: SearchParams; data: TracesData }) {
   const chips = filterChips(project, q, formatLatency);
   return (
-    <div className="page tr ai tc">
+    <div className="page tr tc tc-list">
       <TracesTabs project={project} query={q} />
       {chips.length ? (
-        <ul className="ai-chips" aria-label="Filters">
+        <ul className="tc-chips" aria-label="Filters">
           {chips.map((c) => (
             <li key={c.key}>
               <span>{c.label}</span>
@@ -150,10 +149,10 @@ function SpanSearchResults({ project, query: q, found }: { project: string; quer
           {found.more ? `The first ${formatCount(found.traces.length)}` : formatCount(found.traces.length)} in {scope}, by their {q.sort === "slowest" ? "slowest" : "latest"} match
         </span>
       </div>
-      <p className="ai-note tc-note">{SPAN_SEARCH_NOTE}</p>
+      <p className="tc-note">{SPAN_SEARCH_NOTE}</p>
       <div className="tr-tablewrap">
         <div className="tr-scroll">
-          <table className="tr-table ai-table tc-table" aria-label="Traces with a matching span">
+          <table className="tr-table tc-table" aria-label="Traces with a matching span">
             <thead>
               <tr>
                 <th scope="col">First match</th>
@@ -179,7 +178,7 @@ function SpanSearchResults({ project, query: q, found }: { project: string; quer
                     <code>{t.name || t.span_id}</code>
                     {t.service_name ? <span className="tr-muted"> · {t.service_name}</span> : null}
                     {t.errors ? (
-                      <span className="ai-failed">
+                      <span className="tc-failed">
                         {" "}
                         {t.errors} failed
                       </span>
@@ -194,7 +193,7 @@ function SpanSearchResults({ project, query: q, found }: { project: string; quer
           </table>
         </div>
       </div>
-      {found.more ? <p className="tr-fnote ai-more">More traces match than are listed. Narrow the search or the time range to reach them.</p> : null}
+      {found.more ? <p className="tr-fnote tc-more">More traces match than are listed. Narrow the search or the time range to reach them.</p> : null}
     </section>
   );
 }
@@ -215,7 +214,7 @@ function DurationHistogram({ project, query: q, histogram }: { project: string; 
           {formatCount(histogram.total)} stored {histogram.total === 1 ? "trace" : "traces"}; pick a bar to list its traces
         </span>
       </div>
-      <p className="ai-note tc-note">{HISTOGRAM_NOTE}</p>
+      <p className="tc-note">{HISTOGRAM_NOTE}</p>
       <ol className="tc-hist__bars">
         {bars.map((b) => {
           const count = b.traces ? `${formatCount(b.traces)} stored ${b.traces === 1 ? "trace" : "traces"}` : "no stored traces";
@@ -270,10 +269,10 @@ function TraceList({ project, query: q, params, list, histogram }: { project: st
           {formatCount(list.total)} stored in {scope}, {q.sort === "slowest" ? "slowest" : "latest"} first
         </span>
       </div>
-      <p className="ai-note tc-note">{SAMPLED_NOTE}</p>
+      <p className="tc-note">{SAMPLED_NOTE}</p>
       <div className="tr-tablewrap">
         <div className="tr-scroll">
-          <table className="tr-table ai-table tc-table" aria-label="Traces">
+          <table className="tr-table tc-table" aria-label="Traces">
             <thead>
               <tr>
                 <th scope="col">Started</th>
@@ -307,7 +306,7 @@ function TraceList({ project, query: q, params, list, histogram }: { project: st
                       ) : null}
                       {t.path || t.job_name ? <code>{traceName(t)}</code> : <span>{traceName(t)}</span>}
                       {t.errors ? (
-                        <span className="ai-failed">
+                        <span className="tc-failed">
                           {" "}
                           {t.errors} failed {t.errors === 1 ? "span" : "spans"}
                         </span>
@@ -328,7 +327,7 @@ function TraceList({ project, query: q, params, list, histogram }: { project: st
           </table>
         </div>
       </div>
-      {list.total > pageable(list.total, per) ? <p className="tr-fnote ai-more">The pages reach the first {formatCount(MAX_TRACE_OFFSET + per)} traces; narrow the time range or the filters for the rest.</p> : null}
+      {list.total > pageable(list.total, per) ? <p className="tr-fnote tc-more">The pages reach the first {formatCount(MAX_TRACE_OFFSET + per)} traces; narrow the time range or the filters for the rest.</p> : null}
       <Pagination pathname={projectHref(project, "traces")} params={params} total={pageable(list.total, per)} label="Traces pages" always className="tr-pg" />
       </section>
     </>
@@ -387,7 +386,7 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
         </div>
         <div className="tr-tablewrap">
           <div className="tr-scroll">
-            <table className="tr-table ai-table tc-table" aria-label="Dependencies">
+            <table className="tr-table tc-table" aria-label="Dependencies">
               <thead>
                 <tr>
                   <th scope="col">Dependency</th>
@@ -431,7 +430,7 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
                         <Link className="tr-ep__link" href={tracesHref(project, { ...q, dep: on ? "" : key })} scroll={false} prefetch={false} aria-current={on ? "true" : undefined}>
                           <code>{depName(d)}</code>
                         </Link>
-                        {d.errors ? <span className="ai-failed"> {formatCount(d.errors)} failed</span> : null}
+                        {d.errors ? <span className="tc-failed"> {formatCount(d.errors)} failed</span> : null}
                       </td>
                       <td className="tr-muted">{KIND_LABEL[d.kind]}</td>
                       <td className="tr-num">{formatCount(d.calls)}</td>
@@ -460,7 +459,7 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
             </table>
           </div>
         </div>
-        {deps.more ? <p className="tr-fnote ai-more">{formatCount(deps.more)} more with less time are not listed; narrow the kind or the endpoint to see them.</p> : null}
+        {deps.more ? <p className="tr-fnote tc-more">{formatCount(deps.more)} more with less time are not listed; narrow the kind or the endpoint to see them.</p> : null}
       </section>
       {open ? <DependencyDetail project={project} query={q} open={open} data={data} /> : null}
       {open ? <OutboundStatus project={project} query={q} open={open} /> : null}
@@ -486,7 +485,7 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
           ) : (
             <div className="tr-tablewrap">
               <div className="tr-scroll">
-                <table className="tr-table ai-table tc-table" aria-label="Stored calls">
+                <table className="tr-table tc-table" aria-label="Stored calls">
                   <thead>
                     <tr>
                       <th scope="col">Started</th>
@@ -507,7 +506,7 @@ function DependenciesTab({ project, query: q, data }: { project: string; query: 
                         </td>
                         <td>
                           <code>{s.name}</code>
-                          {s.status === "error" ? <span className="ai-failed"> failed</span> : null}
+                          {s.status === "error" ? <span className="tc-failed"> failed</span> : null}
                         </td>
                         <td className={s.path ? undefined : "tr-muted"}>{s.path ? `${s.method} ${s.path}`.trim() : "–"}</td>
                         <td className="tr-num">{formatLatency(s.duration_ms)}</td>
@@ -577,10 +576,10 @@ function SpansTab({ project, query: q, stats }: { project: string; query: Traces
             {stats.more ? `The first ${formatCount(stats.spans.length)}` : formatCount(stats.spans.length)} span {stats.spans.length === 1 ? "name" : "names"} in {scope}, {order}
           </span>
         </div>
-        <p className="ai-note tc-note">{SPAN_STATS_NOTE}</p>
+        <p className="tc-note">{SPAN_STATS_NOTE}</p>
         <div className="tr-tablewrap">
           <div className="tr-scroll">
-            <table className="tr-table ai-table tc-table" aria-label="Spans">
+            <table className="tr-table tc-table" aria-label="Spans">
               <thead>
                 <tr>
                   <th scope="col">Span</th>
@@ -628,7 +627,7 @@ function SpansTab({ project, query: q, stats }: { project: string; query: Traces
                       <td className="tr-num">{formatLatency(s.avg_ms)}</td>
                       <td className="tr-num">{formatLatency(s.p50_ms)}</td>
                       <td className="tr-num">{formatLatency(s.p95_ms)}</td>
-                      <td className="tr-num">{s.error_rate > 0 ? <span className="ai-failed">{shareText(s.error_rate)}</span> : "0%"}</td>
+                      <td className="tr-num">{s.error_rate > 0 ? <span className="tc-failed">{shareText(s.error_rate)}</span> : "0%"}</td>
                     </tr>
                   );
                 })}
@@ -636,7 +635,7 @@ function SpansTab({ project, query: q, stats }: { project: string; query: Traces
             </table>
           </div>
         </div>
-        {stats.more ? <p className="tr-fnote ai-more">More span names match than are listed. Narrow the name, the kind or the time range to reach them.</p> : null}
+        {stats.more ? <p className="tr-fnote tc-more">More span names match than are listed. Narrow the name, the kind or the time range to reach them.</p> : null}
       </section>
     </>
   );
@@ -644,7 +643,7 @@ function SpansTab({ project, query: q, stats }: { project: string; query: Traces
 
 /**
  * Where the response time of the scope's requests went: app code, database, outbound HTTP and the
- * rest, as shares of the window and stacked over time. Nothing is drawn when no dependency or AI
+ * rest, as shares of the window and stacked over time. Nothing is drawn when no dependency
  * time was counted: the whole time would read as app code, which an SDK without summaries cannot say.
  */
 function TimeBreakdown({ query: q, time }: { query: TracesQuery; time: DependencyTimeseries | null }) {
@@ -678,7 +677,7 @@ function TimeBreakdown({ query: q, time }: { query: TracesQuery; time: Dependenc
         ))}
       </ul>
       <TimeSplitChart points={time.points} range={time.range} parts={shownParts(t)} />
-      <p className="tr-fnote ai-more">App code is the response time left after the dependencies{t.ai_ms > 0 ? " and AI calls" : ""}. Calls that run in parallel can add up to more than the response time.</p>
+      <p className="tr-fnote tc-more">App code is the response time left after the dependencies. Calls that run in parallel can add up to more than the response time.</p>
     </section>
   );
 }
@@ -693,7 +692,7 @@ function AppShares({ project, query: q, apps }: { project: string; query: Traces
       </div>
       <div className="tr-tablewrap">
         <div className="tr-scroll">
-          <table className="tr-table ai-table tc-table" aria-label="Apps">
+          <table className="tr-table tc-table" aria-label="Apps">
             <thead>
               <tr>
                 <th scope="col">App</th>
@@ -789,7 +788,7 @@ function DependencyDetail({ project, query: q, open, data }: { project: string; 
         ) : (
           <div className="tr-tablewrap">
             <div className="tr-scroll">
-              <table className="tr-table ai-table tc-table" aria-label="Endpoints that call it">
+              <table className="tr-table tc-table" aria-label="Endpoints that call it">
                 <thead>
                   <tr>
                     <th scope="col">Endpoint</th>
@@ -851,7 +850,7 @@ function DependencyDetail({ project, query: q, open, data }: { project: string; 
             </div>
           </div>
         )}
-        {callers?.more ? <p className="tr-fnote ai-more">{formatCount(callers.more)} more with less time in it are not listed.</p> : null}
+        {callers?.more ? <p className="tr-fnote tc-more">{formatCount(callers.more)} more with less time in it are not listed.</p> : null}
       </section>
       {consumers?.consumers.length ? (
         <section className="tr-sec tr-sec--table" aria-label="Consumers that trigger it">
@@ -861,7 +860,7 @@ function DependencyDetail({ project, query: q, open, data }: { project: string; 
           </div>
           <div className="tr-tablewrap">
             <div className="tr-scroll">
-              <table className="tr-table ai-table tc-table" aria-label="Consumers that trigger it">
+              <table className="tr-table tc-table" aria-label="Consumers that trigger it">
                 <thead>
                   <tr>
                     <th scope="col">Consumer</th>
@@ -903,7 +902,7 @@ function DependencyDetail({ project, query: q, open, data }: { project: string; 
               </table>
             </div>
           </div>
-          {consumers.more ? <p className="tr-fnote ai-more">{formatCount(consumers.more)} more with less time in it are not listed.</p> : null}
+          {consumers.more ? <p className="tr-fnote tc-more">{formatCount(consumers.more)} more with less time in it are not listed.</p> : null}
         </section>
       ) : null}
     </>

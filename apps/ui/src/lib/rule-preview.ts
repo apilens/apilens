@@ -1,7 +1,7 @@
 // The rule editor's preview (#982): the rule's metric over the last 24 hours of its app and
 // environment (`GET /traffic/timeseries`), checked against the threshold being typed, and the
 // environment typo check. Pure helpers, unit-tested in rule-preview.test.ts.
-import type { AiOverview, AlertCondition, AlertMetric, InstanceEvent, InstanceEventKind, QueryRange, ResourceMetric, ResourcePoint, TrafficPoint } from "./identity";
+import type { AlertCondition, AlertMetric, InstanceEvent, InstanceEventKind, QueryRange, ResourceMetric, ResourcePoint, TrafficPoint } from "./identity";
 import { hasSeries, metricValues } from "./incident-metric";
 
 /** How far back the preview looks. */
@@ -9,12 +9,11 @@ export const PREVIEW_RANGE: QueryRange = "24h";
 /** How long the editor waits after the app or environment changes before it loads the preview. */
 export const PREVIEW_DEBOUNCE_MS = 400;
 
-/** Where the preview reads `metric` from: the traffic series, a resources series, instance events or the AI overview. */
+/** Where the preview reads `metric` from: the traffic series, a resources series or instance events. */
 export type PreviewSource =
   | { kind: "traffic" }
   | { kind: "resource"; metric: ResourceMetric }
-  | { kind: "events"; events: InstanceEventKind[] }
-  | { kind: "ai" };
+  | { kind: "events"; events: InstanceEventKind[] };
 
 const RESOURCE_SERIES: Partial<Record<AlertMetric, ResourceMetric>> = {
   cpu_pct_of_limit: "cpu_pct",
@@ -26,22 +25,20 @@ const EVENT_SERIES: Partial<Record<AlertMetric, InstanceEventKind[]>> = {
   restarts: ["restart", "oom", "suspected_oom"],
   oom_kills: ["oom_kill"],
 };
-const AI_SERIES = new Set<AlertMetric>(["ai_spend_usd", "ai_error_rate", "ai_ttft_p95"]);
 
-/** The series the preview reads `metric` from; null for p50, p75, Apdex, unique consumers, GC pause and AI calls per request, which have none. */
+/** The series the preview reads `metric` from; null for p50, p75, Apdex, unique consumers and GC pause, which have none. */
 export function previewSource(metric: AlertMetric): PreviewSource | null {
   if (hasSeries(metric)) return { kind: "traffic" };
   const resource = RESOURCE_SERIES[metric];
   if (resource) return { kind: "resource", metric: resource };
   const events = EVENT_SERIES[metric];
-  if (events) return { kind: "events", events };
-  return AI_SERIES.has(metric) ? { kind: "ai" } : null;
+  return events ? { kind: "events", events } : null;
 }
 
 /** Whether the preview can chart `metric`. */
 export const hasPreview = (metric: AlertMetric): boolean => previewSource(metric) !== null;
 
-const COUNTS = new Set<AlertMetric>(["traffic", "errors", "server_errors", "client_errors", "restarts", "oom_kills", "ai_spend_usd"]);
+const COUNTS = new Set<AlertMetric>(["traffic", "errors", "server_errors", "client_errors", "restarts", "oom_kills"]);
 
 /** Whether a count metric is scaled from the bucket to the rule's window. */
 export const isScaledCount = (metric: AlertMetric): boolean => COUNTS.has(metric);
@@ -70,23 +67,6 @@ export function eventBuckets(events: readonly InstanceEvent[], kinds: readonly I
     if (kinds.includes(e.kind) && k >= 0 && k < counts.length) counts[k]++;
   }
   return counts.map((value, k) => ({ ts: new Date(start + k * width).toISOString(), value }));
-}
-
-/** The part of `GET /ai/overview` an AI metric reads. */
-export type AiOverviewValues = Pick<AiOverview, "totals" | "errors" | "ttft_p95_ms">;
-
-/** An AI metric over one overview window; null when the window has no calls to say it (spend is a real 0). */
-export function aiValue(metric: AlertMetric, o: AiOverviewValues): number | null {
-  switch (metric) {
-    case "ai_spend_usd":
-      return o.totals.cost_nusd / 1e9;
-    case "ai_error_rate":
-      return o.totals.calls > 0 ? o.errors / o.totals.calls : null;
-    case "ai_ttft_p95":
-      return o.ttft_p95_ms;
-    default:
-      return null;
-  }
 }
 
 /**

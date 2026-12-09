@@ -7,27 +7,24 @@ import type { TraceRead } from "@/lib/identity";
 import { callsText, detectorLabel, findingsBySpan, issueHref } from "@/lib/issues";
 import { attributionText, leadRequest, serviceFills, serviceSummary, shareText, tracesHref } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
-import { CallTime } from "../ai/when";
+import { CallTime } from "../when";
 import { CopyValue } from "../copy-value";
 import { type SpanFinding, Timeline } from "../explore/request-panel";
 import { PageHeader } from "../page-header";
 import { DepsSummary } from "./deps-summary";
 import "../explore/explore.css";
 import "../traffic/traffic.css";
-import "../ai/ai.css";
 import "./traces.css";
 
 /**
  * One trace's page (ADR 0012): what made it (the request, its consumer; each request of the
- * trace opens in Explore), then the waterfall of its spans and logs, the request drawer's own,
- * read as an agent tree: agent and tool spans named, AI calls under the agent that made them.
+ * trace opens in Explore), then the waterfall of its spans and logs, the request drawer's own.
  */
 export function TraceView({ project, trace, focusSpanId = "" }: { project: string; trace: TraceRead; focusSpanId?: string }) {
   const requests = trace.requests ?? [];
   const lead = leadRequest(requests);
   const spans = trace.spans ?? [];
   const logs = trace.logs ?? [];
-  const llmCalls = trace.llm_calls ?? [];
   const services = [...new Set(spans.map((s) => s.service_name).filter(Boolean))];
   const what = attributionText(trace.attribution);
   // More than one service: each gets a colour, in the summary and on its rows of the waterfall.
@@ -154,7 +151,7 @@ export function TraceView({ project, trace, focusSpanId = "" }: { project: strin
                       {s.service}
                     </td>
                     <td className="tr-num">{s.spans.toLocaleString("en-US")}</td>
-                    <td className={`tr-num${s.errors ? " ai-failed" : " tr-muted"}`}>{s.errors ? s.errors.toLocaleString("en-US") : "–"}</td>
+                    <td className={`tr-num${s.errors ? " tc-failed" : " tr-muted"}`}>{s.errors ? s.errors.toLocaleString("en-US") : "–"}</td>
                     <td className="tr-num">{formatLatency(s.selfMs)}</td>
                     <td className="tr-num">{shareText(s.share)}</td>
                   </tr>
@@ -189,8 +186,6 @@ export function TraceView({ project, trace, focusSpanId = "" }: { project: strin
           <p className="exd-tl__note">Found in this trace’s stored spans. Each is marked on its span below.</p>
         </section>
       ) : null}
-      {trace.llm_unavailable ? <p className="exd-tl__note">This trace’s AI calls couldn’t be loaded just now. Reload to try again.</p> : null}
-      {trace.llm_truncated ? <p className="exd-tl__note">This trace has more than 600 AI calls; the first 600 show here.</p> : null}
       {trace.truncated ? <p className="exd-tl__note">This trace is larger than what one page shows; its first 10,000 spans and 2,000 logs are here.</p> : null}
       <Timeline
         spans={spans}
@@ -198,15 +193,10 @@ export function TraceView({ project, trace, focusSpanId = "" }: { project: strin
         at={lead?.timestamp ?? spans[0]?.start ?? ""}
         requestSpanId={lead?.span_id ?? ""}
         traced
-        llmCalls={llmCalls}
-        llmNote={null}
         inlineExceptions
-        agentTree
         serviceFills={fills}
         findings={findings}
         focusSpanId={focusSpanId}
-        pricingNote={trace.pricing_degraded ? "Some of this project’s AI prices couldn’t be read, so some costs here may be at list price." : ""}
-        sampled={spans.length > 0 || llmCalls.length === 0}
         empty={
           requests.length
             ? "This trace’s spans were not kept: the request was not sampled, did not fail and was not slow. Its request above still has the exact numbers."

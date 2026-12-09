@@ -17,9 +17,6 @@ e2e, failure-drill and benchmark tasks can drive all three SDKs alike:
     GET  /leak?mb=N       keep N MiB (default 16, at most 64 per call) allocated
                           in this process for good: drives memory and OOM kills
     GET  /burn?ms=N       spin one core for N ms (default 200, at most 5000)
-    POST /summarize       an LLM call (OpenAI chat completions) answered by an
-                          in-process fake provider: AI tokens and cost per
-                          endpoint and consumer with no provider key
     GET  /reports/orders  an N+1 query: one SELECT for 25 orders, then one
                           SELECT per order for its items (SQLAlchemy on an
                           in-memory SQLite database)
@@ -234,44 +231,6 @@ async def outbound() -> dict[str, object]:
             status_code=502, detail=f"outbound call failed: {exc}"
         ) from exc
     return {"url": outbound_url, "status": resp.status_code}
-
-
-# AI calls (ADR 0011): the SDK reads calls to LLM providers on the HTTP client.
-# The "provider" here is an in-process fake behind httpx.MockTransport, so the
-# call goes to https://api.openai.com/v1/chat/completions without a key or a
-# network: the SDK records its model, tokens and latency against
-# POST /summarize and the calling consumer, as it would a real one.
-def _fake_openai(request: httpx.Request) -> httpx.Response:
-    import json
-
-    body = json.loads(request.content or b"{}")
-    words = sum(len(str(m.get("content", "")).split()) for m in body.get("messages", []))
-    prompt = 40 + words * 2
-    completion = 60
-    return httpx.Response(200, json={
-        "id": f"chatcmpl-example-{time.time_ns()}",
-        "object": "chat.completion",
-        "model": "gpt-4o-mini-2024-07-18",
-        "choices": [{"index": 0, "finish_reason": "stop",
-                     "message": {"role": "assistant", "content": "A short summary."}}],
-        "usage": {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion,
-                  "prompt_tokens_details": {"cached_tokens": 32 if prompt > 64 else 0}},
-    })
-
-
-class SummarizeIn(BaseModel):
-    text: str = Field(min_length=1, max_length=20_000)
-
-
-@app.post("/summarize")
-async def summarize(payload: SummarizeIn) -> dict[str, object]:
-    async with httpx.AsyncClient(transport=httpx.MockTransport(_fake_openai)) as llm:
-        resp = await llm.post(
-            "https://api.openai.com/v1/chat/completions",
-            json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": payload.text}]},
-        )
-    data = resp.json()
-    return {"summary": data["choices"][0]["message"]["content"], "model": data["model"]}
 
 
 # Runtime-resources drivers (M7): memory that is never freed and CPU spent on

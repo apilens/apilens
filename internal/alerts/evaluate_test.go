@@ -16,11 +16,10 @@ import (
 func ptr[T any](v T) *T { return &v }
 
 func TestMetricCatalogueMatchesSchema(t *testing.T) {
-	// alert_rules.metric CHECK in 00072_alert_dependency_metrics.sql.
+	// alert_rules.metric CHECK in 00076_drop_llm.sql.
 	want := []string{
 		"traffic", "errors", "error_rate", "server_errors", "server_error_rate", "client_errors", "client_error_rate", "p50", "p75", "p95", "apdex", "unique_consumers",
 		"cpu_pct_of_limit", "memory_pct_of_limit", "cpu_throttled_ratio", "event_loop_p99_ms", "gc_pause_pct", "oom_kills", "restarts",
-		"ai_spend_usd", "ai_calls_per_request", "ai_error_rate", "ai_ttft_p95",
 		"dependency_p95", "dependency_error_rate", "db_time_per_request"}
 	if len(Metrics) != len(want) {
 		t.Fatalf("Metrics = %v, want %v", Metrics, want)
@@ -289,11 +288,11 @@ func TestBuildQueryErrorSplit(t *testing.T) {
 	}
 	for _, m := range Metrics {
 		if got, want := m.countLike(), m == MetricTraffic || m == MetricErrors || m == MetricServerErrors ||
-			m == MetricClientErrors || m == MetricUniqueConsumers || m == MetricAISpendUSD || m == MetricAICallsPerRequest; got != want {
+			m == MetricClientErrors || m == MetricUniqueConsumers; got != want {
 			t.Errorf("%s countLike = %v, want %v", m, got, want)
 		}
 		if got, want := m.IsRate(), m == MetricErrorRate || m == MetricServerErrorRate || m == MetricClientErrorRate ||
-			m == MetricCPUThrottledRatio || m == MetricAIErrorRate || m == MetricDependencyErrorRate; got != want {
+			m == MetricCPUThrottledRatio || m == MetricDependencyErrorRate; got != want {
 			t.Errorf("%s IsRate = %v, want %v", m, got, want)
 		}
 	}

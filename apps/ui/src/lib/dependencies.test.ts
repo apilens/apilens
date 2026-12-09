@@ -10,7 +10,6 @@ const time = (over: Partial<DependencyTime> = {}): DependencyTime => ({
   cache_ms: 0,
   queue_ms: 0,
   other_ms: 0,
-  ai_ms: 0,
   app_ms: 395,
   calls: 4,
   errors: 1,
@@ -20,20 +19,20 @@ const time = (over: Partial<DependencyTime> = {}): DependencyTime => ({
 
 describe("time breakdown", () => {
   it("folds cache, queue and other into one part", () => {
-    expect(timeParts(time({ cache_ms: 10, queue_ms: 20, other_ms: 5 }))).toEqual({ app: 395, db: 205, http: 400, other: 35, ai: 0 });
+    expect(timeParts(time({ cache_ms: 10, queue_ms: 20, other_ms: 5 }))).toEqual({ app: 395, db: 205, http: 400, other: 35 });
   });
 
-  it("has nothing to draw without requests or without any dependency or AI time", () => {
+  it("has nothing to draw without requests or without any dependency time", () => {
     expect(hasBreakdown(null)).toBe(false);
     expect(hasBreakdown(time({ requests: 0, request_ms: 0 }))).toBe(false);
     expect(hasBreakdown(time({ db_ms: 0, http_ms: 0, app_ms: 1000 }))).toBe(false);
-    expect(hasBreakdown(time({ db_ms: 0, http_ms: 0, ai_ms: 100 }))).toBe(true);
+    expect(hasBreakdown(time({ db_ms: 0, http_ms: 0, other_ms: 100 }))).toBe(true);
     expect(hasBreakdown(time())).toBe(true);
   });
 
   it("always shows app code, database and HTTP, and the rest only with time", () => {
     expect(shownParts(time())).toEqual(["app", "db", "http"]);
-    expect(shownParts(time({ queue_ms: 1, ai_ms: 9 }))).toEqual(["app", "db", "http", "other", "ai"]);
+    expect(shownParts(time({ queue_ms: 1 }))).toEqual(["app", "db", "http", "other"]);
   });
 
   it("gives each shown part its share of the response time", () => {

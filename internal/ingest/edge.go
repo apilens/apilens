@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -78,10 +77,6 @@ type Edge struct {
 	keySeen       keyAppSeen          // throttles keyApps writes
 	appRejections AppRejectionStore   // nil: app rejections count in Prometheus only
 	envs          EnvironmentRegistry // nil: environments are not registered from ingest
-	llmSeen       llmDedupe           // LLM response ids stored recently (ADR 0011)
-	llmCatalogLog sync.Once           // logs an unparsable price catalog once
-	llmBlobs      llmBlobs            // LLM content blobs written recently (P8.1)
-	llmWriter     llmContentWriter    // writes LLM content after the answer
 
 	records   *prometheus.CounterVec
 	batches   *prometheus.CounterVec
@@ -93,17 +88,8 @@ type Edge struct {
 	// appRejected counts records refused because of their app, by reason.
 	appRejected *prometheus.CounterVec
 	appsCreated prometheus.Counter
-	// llmDuplicates counts LLM calls dropped as already stored (same response id).
-	llmDuplicates prometheus.Counter
-	// llmContent counts LLM call content by result: stored, not_allowed (the
-	// project or org never stores it), invalid, failed, dropped (the write
-	// queue was full), dropped_telemetry.
-	llmContent *prometheus.CounterVec
-	// llmOtelDropped counts calls derived from framework spans that are not
-	// held because they started more than 7 days ago (llmMaxAge).
-	llmOtelDropped prometheus.Counter
-	quotaLog       atomic.Int64 // unix nanos of the last "quota unavailable" log line
-	statsLog       atomic.Int64 // unix nanos of the last "stats unavailable" log line
+	quotaLog    atomic.Int64 // unix nanos of the last "quota unavailable" log line
+	statsLog    atomic.Int64 // unix nanos of the last "stats unavailable" log line
 }
 
 // New builds the edge. reg may be nil.
@@ -134,15 +120,6 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		appsCreated: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_apps_created_total", Help: "Apps created by ingest from an app name it had not seen.",
 		}),
-		llmDuplicates: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "apilens_ingest_llm_duplicates_total", Help: "LLM calls not stored again because a call with the same provider response id was stored recently; counted as accepted.",
-		}),
-		llmContent: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "apilens_ingest_llm_content_total", Help: "LLM call content (prompts and replies) by result: stored, not_allowed (the project or its organization never stores content), invalid (malformed, dropped), failed (the write failed; the call is kept) dropped (the content write queue was full; the call is kept) or dropped_telemetry (a GenAI message event sent as an OTLP log, never stored as one).",
-		}, []string{"result"}),
-		llmOtelDropped: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "apilens_ingest_llm_otel_dropped_total", Help: "LLM calls derived from framework spans that were not kept because they started more than 7 days ago; the spans are still stored.",
-		}),
 	}
 	for _, r := range catalog.Reasons {
 		e.appRejected.WithLabelValues(r)
@@ -158,11 +135,8 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 	for _, r := range replayscrub.Rules {
 		e.replayScrubbed.WithLabelValues(r)
 	}
-	for _, r := range []string{"stored", "not_allowed", "invalid", "failed", "dropped", "dropped_telemetry"} {
-		e.llmContent.WithLabelValues(r)
-	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.replayScrubbed, e.appRejected, e.appsCreated, e.llmDuplicates, e.llmContent, e.llmOtelDropped)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.replayScrubbed, e.appRejected, e.appsCreated)
 	}
 	return e
 }
@@ -182,7 +156,6 @@ func (e *Edge) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/logs", e.handleLogs)
 	mux.HandleFunc("POST /v1/traces", e.handleSpans)
 	mux.HandleFunc("POST /v1/deploys", e.handleDeploys)
-	mux.HandleFunc("POST /v1/llm-calls", e.handleLlmCalls)
 	mux.HandleFunc("POST /v1/metadata", e.handleMetadata)
 	mux.HandleFunc("POST /v1/heartbeat", e.handleHeartbeat)
 	mux.HandleFunc("POST /v1/rum", e.handleRum)

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Removed: LLM / AI-call capture. `instrumentLlmCalls`, `job`, `setAgent`,
+  `setConversation`, `MAX_LLM_CALLS_PER_REQUEST`, `ApiLensGenAiSpanProcessor`,
+  `genAiCallRecord` and the `ApiLensLlm*` types are gone, as are the
+  `captureLlmCalls`, `captureLlmContent`, `llmHosts`, `injectStreamUsage` and
+  `llmCallsPath` options (and `APILENS_CAPTURE_LLM_CALLS`,
+  `APILENS_CAPTURE_LLM_CONTENT`, `APILENS_INJECT_STREAM_USAGE`), the
+  `llm_content_overflow` drop reason, the `llm_calls` signal and the
+  `POST /v1/llm-calls` upload. Calls to LLM providers are now ordinary
+  outbound HTTP spans and dependencies.
 - Trace-consistent sampling and span weights (ADR 0018). The sampling
   decision is now a function of the trace id instead of a random draw: the
   last 13 hex digits of the trace id, as a number, are compared with

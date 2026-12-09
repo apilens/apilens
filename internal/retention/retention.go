@@ -35,8 +35,9 @@ type Signal struct {
 	// the values in these columns go back to empty after this one.
 	Columns []string
 	// Also are tables kept for the same period with the same TTL
-	// expression as Table (a signal stored across tables, such as LLM
-	// content and its message blobs). Table holds the period read back.
+	// expression as Table (a signal stored across tables, such as the
+	// request rollup and its dependency rollup). Table holds the period
+	// read back.
 	Also []string
 	// AlsoTimeExpr is the TTL expression of a table in Also whose time
 	// column differs from Table's (a rollup of the signal keyed by bucket).
@@ -65,20 +66,6 @@ var Signals = []Signal{
 		Label: "Runtime resources", Covers: "Per-minute CPU, memory and runtime health of each SDK process and its container."},
 	{Key: "resources_1h", Table: "app_instance_resources_1h", TimeExpr: "bucket", Configurable: true,
 		Label: "Hourly runtime resources", Covers: "Hourly CPU, memory and runtime aggregates behind long-range resource charts."},
-	{Key: "llm_calls", Table: "api_llm_calls", TimeExpr: "toDateTime(timestamp)", Configurable: true,
-		Label: "AI calls", Covers: "Individual LLM calls: tokens, model, latency and the request, endpoint and consumer that made them."},
-	{Key: "llm_rollups_1m", Table: "api_llm_1m", TimeExpr: "bucket", Configurable: true,
-		Label: "Per-minute AI metrics", Covers: "Per-minute AI tokens, cost and latency per endpoint and model behind short-range charts."},
-	{Key: "llm_rollups_1h", Table: "api_llm_1h", TimeExpr: "bucket", Configurable: true,
-		Label: "Hourly AI metrics", Covers: "Hourly AI tokens, cost and latency per endpoint and model behind long-range charts."},
-	{Key: "llm_consumer_rollups_1h", Table: "api_llm_consumer_1h", TimeExpr: "bucket", Configurable: true,
-		Label: "Hourly AI metrics by consumer", Covers: "Hourly AI tokens and cost per consumer behind AI spend by consumer."},
-	{Key: "llm_calls_pending", Table: "api_llm_calls_pending", TimeExpr: "toDate(timestamp)", FixedDays: 9,
-		Label: "AI calls being linked", Covers: "AI calls reported by framework spans, held until they are linked to their request (normally within minutes)."},
-	{Key: "llm_calls_dead", Table: "api_llm_calls_dead", TimeExpr: "toDateTime(dead_at)", FixedDays: 30,
-		Label: "AI calls that could not be stored", Covers: "AI calls from framework spans that could not be stored on their own, kept with the error for an operator."},
-	{Key: "llm_content", Table: "api_llm_content", Also: []string{"api_llm_content_blobs"}, TimeExpr: "toDateTime(timestamp)", Configurable: true,
-		Label: "AI prompts and replies", Covers: "The messages and replies of LLM calls, stored only when an SDK captures content and the project allows it."},
 	{Key: "rum_events", Table: "rum_events", TimeExpr: "toDateTime(timestamp)", Configurable: true,
 		Label: "Browser events", Covers: "Page views, web vitals, fetch and XHR calls and uncaught errors sent by the browser SDK."},
 	{Key: "rum_replays", Table: "rum_replay_segments", TimeExpr: "toDateTime(first_timestamp)", Configurable: true,

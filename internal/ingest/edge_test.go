@@ -72,21 +72,16 @@ func staticResolve(c catalog.Caller, idents []string, known map[string]uuid.UUID
 }
 
 type fakeSink struct {
-	mu         sync.Mutex
-	err        error
-	errs       map[string]error // per method ("spans", "pending", ...), checked after err
-	requests   []pipeline.RequestRow
-	logs       []pipeline.LogRow
-	spans      []pipeline.SpanRow
-	deploys    []pipeline.DeployRow
-	resources  []pipeline.ResourceRow
-	llmCalls   []pipeline.LlmCallRow
-	pending    []pipeline.LlmPendingRow
-	rum        []pipeline.RumEventRow
-	replays    []pipeline.RumReplaySegmentRow
-	llmContent []pipeline.LlmContentRow
-	// contentErr fails only SubmitLlmContent.
-	contentErr error
+	mu        sync.Mutex
+	err       error
+	errs      map[string]error // per method ("spans", "pending", ...), checked after err
+	requests  []pipeline.RequestRow
+	logs      []pipeline.LogRow
+	spans     []pipeline.SpanRow
+	deploys   []pipeline.DeployRow
+	resources []pipeline.ResourceRow
+	rum       []pipeline.RumEventRow
+	replays   []pipeline.RumReplaySegmentRow
 }
 
 func (s *fakeSink) SubmitRequests(_ context.Context, rows []pipeline.RequestRow) error {
@@ -136,36 +131,6 @@ func (s *fakeSink) SubmitResources(_ context.Context, rows []pipeline.ResourceRo
 		return err
 	}
 	s.resources = append(s.resources, rows...)
-	return nil
-}
-
-func (s *fakeSink) SubmitLlmCalls(_ context.Context, rows []pipeline.LlmCallRow) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.fail("llm_calls"); err != nil {
-		return err
-	}
-	s.llmCalls = append(s.llmCalls, rows...)
-	return nil
-}
-
-func (s *fakeSink) SubmitLlmContent(_ context.Context, rows []pipeline.LlmContentRow) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.err != nil || s.contentErr != nil {
-		return errors.Join(s.err, s.contentErr)
-	}
-	s.llmContent = append(s.llmContent, rows...)
-	return nil
-}
-
-func (s *fakeSink) SubmitLlmPending(_ context.Context, rows []pipeline.LlmPendingRow) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.fail("pending"); err != nil {
-		return err
-	}
-	s.pending = append(s.pending, rows...)
 	return nil
 }
 
@@ -488,7 +453,6 @@ func TestEveryRouteGuards(t *testing.T) {
 		"/v1/logs":        {`{"logs":[{"app_id":"storefront","timestamp":"2026-10-22T11:00:00Z","message":"m"}]}`, true},
 		"/v1/traces":      {`{"spans":[{"app_id":"storefront","timestamp":"2026-10-22T11:00:00Z","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"}]}`, true},
 		"/v1/deploys":     {`{"deploys":[{"release":"v1"}]}`, true},
-		"/v1/llm-calls":   {validLlmCall, true},
 		"/v1/metadata":    {validMetadata, true},
 		"/v1/heartbeat":   {validHeartbeat, true},
 		"/otlp/v1/traces": {`{}`, false},

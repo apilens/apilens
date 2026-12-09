@@ -58,7 +58,6 @@ import (
 	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/issues"
-	"github.com/apilens/apilens/internal/llmreconcile"
 	"github.com/apilens/apilens/internal/perfissues"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/authn"
@@ -75,6 +74,7 @@ import (
 	"github.com/apilens/apilens/internal/query"
 	"github.com/apilens/apilens/internal/replayscrub"
 	"github.com/apilens/apilens/internal/replaystore"
+	"github.com/apilens/apilens/internal/spanattr"
 )
 
 // Module names. Visible ones are role targets (-target=...).
@@ -99,7 +99,7 @@ const (
 	modAlerts     = "alerts"
 	modExports    = "exports"
 	modPurge      = "purge"
-	modLlmLink    = "llm-reconcile"
+	modSpanAttr   = "trace-attribution"
 	modIssues     = "issues-upkeep"
 	modImpact     = "incident-impact"
 	modEvidence   = "incident-evidence"
@@ -227,17 +227,17 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	// SpiceDB; like exports it runs in the all-in-one process until the M4
 	// worker role exists.
 	m.Register(modPurge, a.initPurge, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modValkey, modJobs))
-	// Linking framework-span LLM calls to their requests (ADR 0011, P7.3) is
-	// a periodic job over ClickHouse; like purge it runs in the all-in-one
+	// Attributing OpenTelemetry spans to their requests (ADR 0012) is a
+	// periodic job over ClickHouse; like purge it runs in the all-in-one
 	// process until the M4 worker role exists.
-	m.Register(modLlmLink, a.initLlmReconcile, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modSpanAttr, a.initSpanAttribution, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	// Issues are kept fresh from the error rollups every minute, also in the
 	// all-in-one process until the M4 worker role exists.
 	m.Register(modIssues, a.initIssues, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(modImpact, a.initIncidentImpact, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(modEvidence, a.initIncidentEvidence, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modImpact, modEvidence))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modSpanAttr, modIssues, modImpact, modEvidence))
 	return a
 }
 
@@ -487,7 +487,6 @@ func (a *App) initPurge(ctx context.Context) (modules.Service, error) {
 	}
 	purger := newPurger(a.pool, a.chConn, a.valkey, store, objects, a.cfg, a.logger)
 	jobs.Register(a.workers, purge.NewWorker(purger, a.logger))
-	jobs.Register(a.workers, purge.NewContentWorker(a.chConn).WithSwitches(db.New(a.pool)))
 	a.workers.Periodic(purge.Interval, purge.Args{})
 	return nil, nil
 }
@@ -524,12 +523,11 @@ func (a *App) initIncidentEvidence(context.Context) (modules.Service, error) {
 	return nil, nil
 }
 
-// initLlmReconcile registers the 60 s job that moves LLM calls reported as
-// framework spans from api_llm_calls_pending to api_llm_calls with their
-// request's endpoint and consumer.
-func (a *App) initLlmReconcile(context.Context) (modules.Service, error) {
-	jobs.Register(a.workers, llmreconcile.NewWorker(llmreconcile.New(a.chConn, a.pool, a.logger, llmreconcile.NewMetrics(a.registry)), a.logger))
-	a.workers.Periodic(llmreconcile.Interval, llmreconcile.Args{})
+// initSpanAttribution registers the 60 s job that attributes spans that
+// arrived without a request to the request they belong to.
+func (a *App) initSpanAttribution(context.Context) (modules.Service, error) {
+	jobs.Register(a.workers, spanattr.NewWorker(spanattr.New(a.chConn, a.pool, a.logger, spanattr.NewMetrics(a.registry)), a.logger))
+	a.workers.Periodic(spanattr.Interval, spanattr.Args{})
 	return nil, nil
 }
 
@@ -542,7 +540,7 @@ func newPurger(pool *pgxpool.Pool, conn driver.Conn, vk valkey.Client, files pur
 }
 
 func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
-	edge := ingest.New(a.verifier, a.apps, a.sink, a.cfg.Ingest, a.logger, a.registry).WithPrivacy(a.privacy).WithMetadata(a.queries).WithLlmContentPolicy(llmContentPolicy{a.queries}).
+	edge := ingest.New(a.verifier, a.apps, a.sink, a.cfg.Ingest, a.logger, a.registry).WithPrivacy(a.privacy).WithMetadata(a.queries).
 		WithCapture(capture.NewResolver(a.queries, a.cfg.Ingest.AppCacheTTL))
 	// Config validation guarantees Valkey when a project quota is set.
 	// Per-key rate limits (api_keys.rate_limit_per_minute) share the same
@@ -680,26 +678,13 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		Projects:      projects.New(a.pool).WithAudit(audit.New(a.pool)).WithAnyRepositoryHost(a.cfg.Integrations.AllowAnyRepositoryHost).WithDataRetention(time.Duration(a.cfg.Retention.Longest())*24*time.Hour).WithDeletion(a.cfg.Project.DeletionGrace, a.invalidateAPIKey, a.logger).WithNotifier(notify.New(a.jobs)),
 		APIKeys:       apikeys.NewService(a.pool, audit.New(a.pool), a.invalidateAPIKey, a.logger).WithMaxKeys(a.cfg.Ingest.MaxKeysPerProject),
 		Privacy:       privacy.NewService(a.pool).WithAudit(audit.New(a.pool)),
-		AIContent: privacy.NewService(a.pool).WithAudit(audit.New(a.pool)).WithKeyInvalidation(a.invalidateAPIKey).
-			WithContentPurge(func(ctx context.Context, tx pgx.Tx, projects []uuid.UUID) error {
-				// Worked by the role that runs purges, not necessarily this one: now, and again once
-				// content in flight at the edges has landed.
-				args := purge.ContentArgs{ProjectIDs: projects}
-				if _, err := a.jobs.InsertTxElsewhere(ctx, tx, args, nil); err != nil {
-					return err
-				}
-				later := time.Now().Add(purge.ContentRepurgeDelay(a.cfg.Ingest.KeyCacheTTL, a.cfg.Sink.FlushInterval))
-				args.Delayed = true
-				_, err := a.jobs.InsertTxElsewhere(ctx, tx, args, &river.InsertOpts{ScheduledAt: later})
-				return err
-			}),
-		Capture: capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
-		Context: usercontext.New(a.pool, a.checker()),
-		Guard:   a.guard(),
-		Roles:   a.checker(),
-		Limiter: limiter,
-		Limits:  a.cfg.Identity.RateLimits,
-		Logger:  a.logger,
+		Capture:       capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
+		Context:       usercontext.New(a.pool, a.checker()),
+		Guard:         a.guard(),
+		Roles:         a.checker(),
+		Limiter:       limiter,
+		Limits:        a.cfg.Identity.RateLimits,
+		Logger:        a.logger,
 
 		SensitiveActionMaxAge: a.cfg.Identity.SensitiveActionMaxAge,
 		AuditRetentionDays:    a.cfg.Audit.Retention,
