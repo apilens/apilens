@@ -32,6 +32,7 @@ import (
 //	trace_id, span_id, request_span_id
 //	                          eq, neq
 //	request                   eq (true: written while serving a request; false: not)
+//	pattern                   eq, neq (a pattern of GET /logs/patterns)
 //	attr.<key>                eq, neq, contains, ncontains; gt, lt, between on
 //	                          numeric attributes; exists (true or false)
 //
@@ -84,6 +85,7 @@ var logConditionOps = map[string][]string{
 	"span_id":         {"eq", "neq"},
 	"request_span_id": {"eq", "neq"},
 	"request":         {"eq"},
+	"pattern":         {"eq", "neq"},
 }
 
 var logAttrOps = []string{"eq", "neq", "contains", "ncontains", "gt", "lt", "between", "exists"}
@@ -103,7 +105,7 @@ func attrKey(field string) (string, bool) {
 const logFilterDoc = "Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); " +
 	"logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; " +
 	"template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and " +
-	"request_span_id take eq and neq; request takes eq true (written while serving a request) or false; attr.<key> takes eq, " +
+	"request_span_id take eq and neq; pattern takes eq and neq (a pattern of GET /logs/patterns); request takes eq true (written while serving a request) or false; attr.<key> takes eq, " +
 	"neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. " +
 	"The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed."
 
@@ -211,6 +213,8 @@ func logConditionClause(c condition) (string, []any, error) {
 			return "", nil, fmt.Errorf("filter app takes an app id, not %q", c.value)
 		}
 		return "app_id = ?", []any{id}, nil
+	case "pattern":
+		return logPattern + " = ?", []any{c.value}, nil
 	case "request":
 		switch strings.ToLower(c.value) {
 		case "true":

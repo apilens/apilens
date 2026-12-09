@@ -282,3 +282,40 @@ func TestLogDetail(t *testing.T) {
 		}
 	}
 }
+
+func TestLogPatterns(t *testing.T) {
+	get, key, _ := seedLogs(t)
+	var out struct {
+		Patterns []struct {
+			Pattern   string `json:"pattern"`
+			Templated bool   `json:"templated"`
+			Count     uint64 `json:"count"`
+			Errors    uint64 `json:"errors"`
+			Warnings  uint64 `json:"warnings"`
+			SampleID  string `json:"sample_id"`
+		} `json:"patterns"`
+		Total uint64 `json:"total"`
+	}
+	if code := get(key, "/api/v1/logs/patterns?range=1h", &out); code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	got := map[string][3]uint64{}
+	for _, p := range out.Patterns {
+		got[p.Pattern] = [3]uint64{p.Count, p.Warnings, p.Errors}
+	}
+	// m0 has a template; the others are their message with numbers replaced.
+	if out.Total != 6 || len(out.Patterns) != 6 || got["charge declined for order {order_id}"] != [3]uint64{1, 0, 1} ||
+		got["m<n> retrying"] != [3]uint64{1, 1, 0} || got["m<n> worker died"] != [3]uint64{1, 0, 1} {
+		t.Errorf("total %d, patterns %v", out.Total, got)
+	}
+	// pattern:eq lists a pattern's logs, and the sample opens.
+	var l logList
+	if code := get(key, "/api/v1/logs?range=1h&filter="+url.QueryEscape("pattern:eq:m<n> retrying"), &l); code != http.StatusOK || len(l.Logs) != 1 || l.Logs[0].Message != "m1 retrying" {
+		t.Errorf("pattern filter: %d %v", code, l.messages())
+	}
+	for _, p := range out.Patterns {
+		if code := get(key, "/api/v1/logs/"+p.SampleID, nil); code != http.StatusOK {
+			t.Errorf("sample of %q: status %d", p.Pattern, code)
+		}
+	}
+}

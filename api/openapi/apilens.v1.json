@@ -15181,6 +15181,107 @@
         ],
         "type": "object"
       },
+      "LogPatternRow": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "Logs with this pattern.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "errors": {
+            "description": "Of them, logs at error or above.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_seen": {
+            "description": "The oldest of them in the window.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "The newest of them.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pattern": {
+            "description": "The pattern: the message template, or the message with ids and numbers replaced.",
+            "type": "string"
+          },
+          "sample_id": {
+            "description": "The newest log's id, for GET /logs/{id}.",
+            "type": "string"
+          },
+          "sample_level": {
+            "description": "The newest log's level.",
+            "type": "string"
+          },
+          "sample_message": {
+            "description": "The newest log's message.",
+            "type": "string"
+          },
+          "templated": {
+            "description": "True when the pattern is the template the SDK sent.",
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "Of them, logs at warning.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pattern",
+          "templated",
+          "count",
+          "warnings",
+          "errors",
+          "first_seen",
+          "last_seen",
+          "sample_id",
+          "sample_message",
+          "sample_level"
+        ],
+        "type": "object"
+      },
+      "LogPatternsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LogPatternsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "patterns": {
+            "description": "Most logs first, then by pattern.",
+            "items": {
+              "$ref": "#/components/schemas/LogPatternRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "total": {
+            "description": "Logs of the filtered list, every pattern.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "patterns",
+          "total"
+        ],
+        "type": "object"
+      },
       "LogRequest": {
         "additionalProperties": false,
         "properties": {
@@ -32666,7 +32767,7 @@
     },
     "/api/v1/logs": {
       "get": {
-        "description": "The application logs of the range, newest first, narrowed by app, a text search (message, template and attribute values, ignoring case) and filter conditions. attr names attribute keys to return with each row, for extra columns. Pages with next_cursor. An invalid filter or cursor answers 422. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The application logs of the range, newest first, narrowed by app, a text search (message, template and attribute values, ignoring case) and filter conditions. attr names attribute keys to return with each row, for extra columns. Pages with next_cursor. An invalid filter or cursor answers 422. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; pattern takes eq and neq (a pattern of GET /logs/patterns); request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-logs",
         "parameters": [
           {
@@ -32853,7 +32954,7 @@
     },
     "/api/v1/logs/facets": {
       "get": {
-        "description": "How many logs of the filtered list carry each value of field (level, app, env, logger, origin, endpoint, status, consumer, release, template, or attr.\u003ckey\u003e), most first, at most limit values. The conditions on field itself are left out, so every value is counted under the other filters. search keeps values containing it, ignoring case. offset pages a long list; has_more says whether values follow. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "How many logs of the filtered list carry each value of field (level, app, env, logger, origin, endpoint, status, consumer, release, template, or attr.\u003ckey\u003e), most first, at most limit values. The conditions on field itself are left out, so every value is counted under the other filters. search keeps values containing it, ignoring case. offset pages a long list; has_more says whether values follow. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; pattern takes eq and neq (a pattern of GET /logs/patterns); request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-log-facets",
         "parameters": [
           {
@@ -33143,9 +33244,168 @@
         ]
       }
     },
+    "/api/v1/logs/patterns": {
+      "get": {
+        "description": "The logs of the filtered list grouped by pattern, most logs first: the message template the SDK sent, else the message with UUIDs, hex ids and numbers replaced (\u003cuuid\u003e, \u003chex\u003e, \u003cn\u003e). Each pattern has its count, how many of its logs are at warning and at error or above, when it was first and last seen in the window, and its newest log as a sample. filter pattern:eq:\u003cpattern\u003e lists a pattern's logs. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; pattern takes eq and neq (a pattern of GET /logs/patterns); request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-log-patterns",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs before this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only logs before this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs of this app (id); empty means every app of the project.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only logs of this app (id); empty means every app of the project.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable field:op:value conditions, as the operation describes.",
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "description": "Repeatable field:op:value conditions, as the operation describes.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Most patterns to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Most patterns to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogPatternsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Log patterns: the filtered logs grouped by what wrote them",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/logs/timeline": {
       "get": {
-        "description": "The same filters as list-logs, counted per bucket and level, for the chart above the log list. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The same filters as list-logs, counted per bucket and level, for the chart above the log list. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; pattern takes eq and neq (a pattern of GET /logs/patterns); request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "get-log-timeline",
         "parameters": [
           {
