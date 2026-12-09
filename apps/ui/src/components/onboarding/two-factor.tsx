@@ -10,14 +10,14 @@ import {
   TWO_FACTOR_NETWORK_MESSAGE,
   type TwoFactorProof,
   cleanBackupCode,
-  cleanTotp,
   exchangeTwoFactor,
   isBackupCode,
   startOverPath,
   twoFactorErrorMessage,
   wrongTwoFactorMessage,
 } from "@/lib/two-factor";
-import { useCodeKeys } from "./code-keys";
+import { BusyButton, QuietAction } from "./auth-primitives";
+import { CodeBoxes } from "./code-boxes";
 import { ObShell, ObWay, ObWays } from "./ob";
 
 type Mode = "totp" | "backup";
@@ -42,11 +42,11 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   const [sending, setSending] = useState(false);
   const [wrong, setWrong] = useState(0);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [shake, setShake] = useState(false);
   const [ways, setWays] = useState(false);
 
   const usingBackup = mode === "backup";
-  const ready = !sending && (usingBackup ? isBackupCode(backup) : code.length === 6);
+  // A wrong code stays in the boxes while they shake; it is not ready to send again.
+  const ready = !sending && problem?.kind !== "invalid_code" && (usingBackup ? isBackupCode(backup) : code.length === 6);
 
   const submit = async (proof?: TwoFactorProof) => {
     const body: TwoFactorProof | null =
@@ -75,29 +75,18 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
       const n = wrong + 1;
       setWrong(n);
       setProblem({ kind: "invalid_code", left: MAX_TWO_FACTOR_ATTEMPTS - n });
-      if ("backup_code" in body) {
-        backupInput.current?.select();
-      } else {
-        setCode("");
-        setShake(true);
-        totpInput.current?.focus();
-      }
+      // A backup code is selected for retyping; the authenticator boxes shake, then clear and refocus.
+      if ("backup_code" in body) backupInput.current?.select();
       return;
     }
     setProblem(res);
   };
 
-  /** The authenticator code's new value, from the input, a key typed elsewhere, or a paste. */
-  const enterTotp = (text: string) => {
-    if (sending) return;
-    const next = cleanTotp(text);
+  /** New digits in the boxes. Typing clears an error about the last code; the boxes clearing themselves after a wrong code does not. */
+  const enterTotp = (next: string) => {
     setCode(next);
-    if (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error") setProblem(null);
-    // A pasted or autofilled code submits itself.
-    if (next.length === 6 && code.length < 6) void submit({ code: next });
+    if (next && (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error")) setProblem(null);
   };
-  // Digits typed or a code pasted anywhere on the page go into the authenticator code.
-  useCodeKeys(totpInput, code, enterTotp, !ways && !usingBackup);
 
   const toggle = () => {
     const next: Mode = usingBackup ? "totp" : "backup";
@@ -122,21 +111,13 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   })();
   const clearable = problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error";
 
-  const cell = (i: number) => (
-    <span key={i} className={i === code.length ? "cur" : undefined} aria-hidden="true">
-      {code[i] ?? ""}
-    </span>
-  );
-
   if (ways) {
     return (
       <ObShell
         title="Choose how to sign in"
         lead="Pick another way to confirm it’s you."
         actions={
-          <button type="button" className="ah-btn ah-btn--ghost" onClick={() => setWays(false)}>
-            Back
-          </button>
+          <QuietAction onClick={() => setWays(false)}>Back</QuietAction>
         }
       >
         <ObWays>
@@ -165,18 +146,12 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
       }
       actions={
         <>
-          <button
-            type="button"
-            className={`ah-btn ah-btn--primary ah-btn--lg${!ready ? " is-disabled" : ""}${sending ? " is-loading" : ""}`}
-            onClick={() => submit()}
-            disabled={!ready}
-            aria-busy={sending || undefined}
-          >
+          <BusyButton busy={sending} disabled={!ready} onClick={() => submit()}>
             Verify
-          </button>
-          <button type="button" className="ah-btn ah-btn--ghost" onClick={() => setWays(true)} disabled={sending}>
+          </BusyButton>
+          <QuietAction onClick={() => setWays(true)} disabled={sending}>
             Try another way
-          </button>
+          </QuietAction>
         </>
       }
     >
@@ -215,23 +190,16 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           </div>
         </form>
       ) : (
-        <div className={`ob-code6${shake ? " is-shake" : ""}`} onClick={() => totpInput.current?.focus()} onAnimationEnd={() => setShake(false)}>
-          {[0, 1, 2, 3, 4, 5].map(cell)}
-          <input
-            ref={totpInput}
-            value={code}
-            onChange={(e) => enterTotp(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submit()}
-            name="code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            autoFocus
-            maxLength={6}
-            aria-label="6-digit code"
-            aria-invalid={problem?.kind === "invalid_code" || undefined}
-            aria-describedby={problemText ? "tf-problem" : undefined}
-          />
-        </div>
+        <CodeBoxes
+          inputRef={totpInput}
+          value={code}
+          onChange={enterTotp}
+          onComplete={(value) => void submit({ code: value })}
+          wrong={wrong}
+          invalid={problem?.kind === "invalid_code"}
+          busy={sending}
+          describedBy={problemText ? "tf-problem" : undefined}
+        />
       )}
       <div aria-live="polite">
         {problemText ? (

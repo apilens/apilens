@@ -179,9 +179,6 @@
    blurred, a cursor promised typing that went nowhere. (Typing anywhere refocuses it: code-keys.ts.) */
 .sx .ob-code6:not(:focus-within) span.cur { border-color: var(--border-strong); box-shadow: none; }
 .sx .ob-code6:not(:focus-within) span.cur::after { display: none; }
-.sx-resend { margin: 16px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-.sx-resend .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }
-.sx-resend .t { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 
 .sx-row2:last-child { margin-bottom: 0; }
 
@@ -201,6 +198,8 @@
 .sx-quiet .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); color: var(--accent-ink); cursor: pointer; }
 .sx-quiet .cp-link:disabled { cursor: default; opacity: 0.55; }
 .sx-quiet .t { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+/* In the form (verify's "Didn't get a code?") it sits under the field like a helper line's sibling. */
+.sx-body .sx-quiet { margin-top: 16px; }
 
 @media (prefers-reduced-motion: reduce) {
   .sx-spin { animation: none; border-right-color: currentColor; opacity: 0.6; }

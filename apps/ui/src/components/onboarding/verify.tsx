@@ -22,7 +22,8 @@ import { useRetryAfter } from "@/lib/retry-after";
 import { leaveFlow } from "@/lib/leave-flow";
 import { namePath } from "@/lib/onboarding-invite";
 import { accountHasName } from "@/app/(auth)/verify/actions";
-import { useCodeKeys } from "./code-keys";
+import { BusyButton, QuietAction } from "./auth-primitives";
+import { CodeBoxes } from "./code-boxes";
 import { ObIcon, ObShell } from "./ob";
 
 type Problem =
@@ -54,7 +55,6 @@ export function Verify() {
   const [wrong, setWrong] = useState(0);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [sent, setSent] = useState(false);
-  const [shake, setShake] = useState(false);
   // Signed in: the button says so while the next page loads.
   const [done, setDone] = useState(false);
   // The resend cooldown starts where `/api/auth/email/start` said (`retry_after`, #313).
@@ -76,14 +76,11 @@ export function Verify() {
     if (problem?.kind === "rate_limited" && wait <= 0) setProblem(null);
   }, [problem, wait]);
 
-  // Digits typed or a code pasted anywhere on the page go into the code (see `enter` below).
-  const enterRef = useRef<(text: string) => void>(() => {});
-  useCodeKeys(input, code, (text) => enterRef.current(text));
-
   if (!email) return null;
 
   const locked = problem?.kind === "too_many_attempts";
-  const ready = code.length === 6 && !sending && !locked && wait <= 0;
+  // A wrong code stays in the boxes while they shake; it is not ready to send again.
+  const ready = code.length === 6 && !sending && !locked && wait <= 0 && problem?.kind !== "invalid_code";
 
   const verify = async (value = code) => {
     if (value.length !== 6 || sending || locked || wait > 0) return;
@@ -112,11 +109,9 @@ export function Verify() {
     switch (res.kind) {
       case "invalid_code": {
         const n = wrong + 1;
+        // The boxes shake, then clear and take focus (CodeBoxes `wrong`).
         setWrong(n);
-        setCode("");
-        setShake(true);
         setProblem({ kind: "invalid_code", left: MAX_CODE_ATTEMPTS - n });
-        input.current?.focus();
         break;
       }
       case "rate_limited":
@@ -199,22 +194,11 @@ export function Verify() {
   })();
   const offerResend = problem?.kind === "code_expired" || problem?.kind === "too_many_attempts";
 
-  /** The code field's new value, from the input, a key typed elsewhere, or a paste. */
-  const enter = (text: string) => {
-    if (locked || sending) return;
-    const next = text.replace(/\D/g, "").slice(0, 6);
+  /** New digits in the boxes. Typing clears an error about the last code; the boxes clearing themselves after a wrong code does not. */
+  const enter = (next: string) => {
     setCode(next);
-    if (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error") setProblem(null);
-    // A pasted or autofilled code submits itself.
-    if (next.length === 6 && code.length < 6) void verify(next);
+    if (next && (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error")) setProblem(null);
   };
-  enterRef.current = enter;
-
-  const cell = (i: number) => (
-    <span key={i} className={i === code.length && !locked ? "cur" : undefined} aria-hidden="true">
-      {code[i] ?? ""}
-    </span>
-  );
 
   const changeHref = asked ? `/sign-in?${new URLSearchParams({ next: asked })}` : "/sign-in";
 
@@ -226,13 +210,7 @@ export function Verify() {
       lead="Type the 6-digit code we just emailed you."
       actions={
         <>
-          <button
-            type="button"
-            className={`ah-btn ah-btn--primary ah-btn--lg${!ready && !done ? " is-disabled" : ""}${sending && !done ? " is-loading" : ""}`}
-            onClick={() => verify()}
-            disabled={!ready}
-            aria-busy={sending || undefined}
-          >
+          <BusyButton busy={sending && !done} disabled={!ready && !done} onClick={() => verify()}>
             {done ? (
               <>
                 <ObIcon name="done" />
@@ -241,38 +219,27 @@ export function Verify() {
             ) : (
               "Verify"
             )}
-          </button>
+          </BusyButton>
           {/* The one other way in: a new code and another address are already on screen. */}
           {passkeys ? (
-            <button type="button" className="ah-btn ah-btn--ghost" onClick={passkey} disabled={sending || passkeyBusy} aria-busy={passkeyBusy || undefined}>
+            <QuietAction onClick={passkey} disabled={sending} busy={passkeyBusy}>
               {passkeyBusy ? "Waiting for your passkey…" : "Use a passkey instead"}
-            </button>
+            </QuietAction>
           ) : null}
         </>
       }
     >
-      <div
-        className={`ob-code6${shake ? " is-shake" : ""}${locked ? " is-locked" : ""}`}
-        onClick={() => input.current?.focus()}
-        onAnimationEnd={() => setShake(false)}
-      >
-        {[0, 1, 2, 3, 4, 5].map(cell)}
-        <input
-          ref={input}
-          value={code}
-          onChange={(e) => enter(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && verify()}
-          name="code"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          autoFocus
-          maxLength={6}
-          disabled={locked}
-          aria-label="6-digit code"
-          aria-invalid={problem?.kind === "invalid_code" || undefined}
-          aria-describedby={problemText ? "verify-problem" : undefined}
-        />
-      </div>
+      <CodeBoxes
+        inputRef={input}
+        value={code}
+        onChange={enter}
+        onComplete={(value) => void verify(value)}
+        wrong={wrong}
+        invalid={problem?.kind === "invalid_code"}
+        locked={locked}
+        busy={sending}
+        describedBy={problemText ? "verify-problem" : undefined}
+      />
       <div aria-live="polite">
         {problemText ? (
           <p id="verify-problem" className="ob-err" role="alert">
@@ -301,16 +268,9 @@ export function Verify() {
           </p>
         ) : null}
       </div>
-      <p className="sx-resend" aria-live="off">
-        Didn’t get a code?{" "}
-        {left > 0 ? (
-          <span className="t">Resend in {countdown(left)}</span>
-        ) : (
-          <button type="button" className="cp-link" onClick={resend} disabled={resending} aria-busy={resending || undefined}>
-            {resending ? "Sending…" : "Resend code"}
-          </button>
-        )}
-      </p>
+      <QuietAction lead="Didn’t get a code?" onClick={left > 0 ? undefined : resend} busy={resending}>
+        {left > 0 ? `Resend in ${countdown(left)}` : resending ? "Sending…" : "Resend code"}
+      </QuietAction>
     </ObShell>
   );
 }
