@@ -1,6 +1,7 @@
 import { record } from "@rrweb/record";
 
 import { capture, type CaptureOptions } from "./replay-capture";
+import { createCompressor } from "./replay-compress";
 import type { ReplayHandle, ReplayHost, ReplayIntegration } from "./types";
 
 export type { CaptureOptions, ClickPayload, ConsoleLevel, NetworkPart, NetworkPayload } from "./replay-capture";
@@ -81,6 +82,13 @@ export interface ReplayOptions extends CaptureOptions {
   mask?: string;
   /** Default 5000. */
   flushIntervalMs?: number;
+  /**
+   * Default true: segments are compressed in a worker, off the page's main
+   * thread. The worker is started from a `blob:` URL; where the page's
+   * Content Security Policy does not allow that, compression falls back to
+   * the main thread. Set false to never start a worker.
+   */
+  compressionWorker?: boolean;
   /** @internal The recorder, replaced in tests. */
   recorder?: Recorder;
 }
@@ -139,20 +147,6 @@ function add(to: Chunk, json: string, event: RecorderEvent): void {
   to.bytes += json.length;
 }
 
-/** gzip where the browser can; nothing when it cannot, and the segment goes out as it is. */
-function gzip(text: string): Promise<Blob | undefined> {
-  try {
-    if (typeof CompressionStream === "undefined") return Promise.resolve(undefined);
-    const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
-    return new Response(stream).blob().then(
-      (blob) => blob,
-      () => undefined,
-    );
-  } catch {
-    return Promise.resolve(undefined);
-  }
-}
-
 /**
  * The replay integration for `init`:
  *
@@ -188,6 +182,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
   let again: Segment | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let closed = false;
+  const compressor = createCompressor(o.compressionWorker !== false, debug);
 
   const guard =
     <A extends unknown[]>(fn: (...args: A) => void) =>
@@ -383,7 +378,8 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
       first = Math.min(first, item.at);
       last = Math.max(last, item.at);
     }
-    void gzip(payload)
+    void compressor
+      .gzip(payload)
       .then((packed) => {
         const header = JSON.stringify({
           session_id: owner.id,
@@ -461,6 +457,8 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
       flush();
       closed = true;
       halt();
+      // A segment the worker still has is finished on the main thread.
+      compressor.close();
       document.removeEventListener("visibilitychange", onHidden);
     }),
   };

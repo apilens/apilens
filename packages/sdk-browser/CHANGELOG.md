@@ -12,3 +12,6 @@
   output (`console`) and the headers and bodies of calls to listed URLs
   (`networkDetailUrls`), with credentials and secret fields left out
   (ADR 0022).
+- Replay segments are compressed in a worker, off the page's main thread,
+  with the main thread as the fallback where a worker cannot start
+  (`compressionWorker: false` turns the worker off).

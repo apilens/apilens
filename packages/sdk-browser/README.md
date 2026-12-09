@@ -6,7 +6,7 @@ errors, and links each call to the backend trace it started.
 
 - About 7 KB gzipped, including `web-vitals`. No other dependency.
 - Session replay is a separate entry (`apilens-browser-sdk/replay`, about
-  26 KB gzipped). It is off unless you import it and turn it on.
+  29 KB gzipped). It is off unless you import it and turn it on.
 - Works in any browser that supports ES2019. Does nothing when imported on a
   server.
 - Does not set cookies and does not record anything a user typed or saw.
@@ -241,6 +241,7 @@ With script tags (the global is `ApiLensReplay`):
 | `mask` | none | CSS selector of elements whose text is masked when `maskAllText` is off. |
 | `block` | none | CSS selector of more elements to record as empty boxes. |
 | `flushIntervalMs` | `5000` | How often a segment of the recording is sent. At least 100. |
+| `compressionWorker` | `true` | Compress segments in a worker, off the main thread. Falls back to the main thread where a worker cannot start. |
 | `clicks` | `true` | Each click is recorded with the element it landed on: tag, id, classes, `role`, `data-testid`. Its text and label are added only where the recording shows text. |
 | `console` | `false` | `true` records `log`, `info`, `warn`, `error` and `debug`; a list picks levels. One line per call, cut at 1000 characters, at most 100 lines in 5 seconds. |
 | `networkDetailUrls` | none | Calls to these URLs are recorded with headers and bodies. Matched like `traceTargets`; the page's own origin is not included unless you list it. |
@@ -282,6 +283,11 @@ What to know before you turn it on:
   seconds, when it reaches 512 KB, and when the page is hidden, compressed
   with gzip where the browser has `CompressionStream`. The last seconds
   before a tab is closed can be lost.
+- Compression runs in a worker, so it takes no time from the page's main
+  thread. The worker is part of the bundle and starts from a `blob:` URL
+  with the first segment. Where it cannot start or does not answer,
+  segments are compressed on the main thread instead, and none is lost.
+  `compressionWorker: false` never starts one.
 - A recording stops after 60 minutes, when the endpoint refuses it (401, 403,
   413, 422, 429), or when a segment fails twice. A recording with a hole
   cannot be played, so the recorder stops instead of skipping a segment.
@@ -299,8 +305,18 @@ Content-Security-Policy: connect-src 'self' https://ingest.example.com
 ```
 
 If you load the script build from a CDN, also allow that origin in
-`script-src`. The SDK does not use `eval`, inline scripts, workers or
-images.
+`script-src`. The SDK does not use `eval`, inline scripts or images.
+
+Session replay compresses in a worker started from a `blob:` URL. A policy
+with `worker-src`, or without it a `script-src` or `default-src`, that does
+not list `blob:` blocks the worker: the browser reports one violation and
+the recorder compresses on the main thread from then on. Either allow it:
+
+```
+Content-Security-Policy: worker-src 'self' blob:
+```
+
+or pass `replay({ compressionWorker: false })` and no worker is started.
 
 ## Sending through your own origin
 
