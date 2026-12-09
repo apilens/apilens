@@ -64,6 +64,38 @@ describe("verifyView", () => {
   });
 });
 
+describe("verifyView when the check itself failed", () => {
+  it("keeps the digits and offers Try again when offline (V17)", () => {
+    expect(verifyView({ kind: "network" })).toMatchObject({
+      message: "We couldn’t reach APILens. Check your connection and try again.",
+      primary: "retry",
+      invalid: false,
+      clear: false,
+      enabled: true,
+    });
+  });
+
+  it("keeps the digits and Verify on a server error (V18)", () => {
+    expect(verifyView({ kind: "error", code: "http_500" })).toMatchObject({
+      message: "Something went wrong checking your code. Try again.",
+      primary: "verify",
+      invalid: false,
+      clear: false,
+      enabled: true,
+    });
+  });
+
+  it("counts a rate limit down with Verify off until it ends (V19)", () => {
+    expect(verifyView({ kind: "rate_limited" }, 24)).toMatchObject({
+      message: "Too many attempts. Try again in 24 seconds.",
+      primary: "verify",
+      clear: false,
+      enabled: false,
+    });
+    expect(verifyView({ kind: "rate_limited" }, 0).enabled).toBe(true);
+  });
+});
+
 describe("clearsOnTyping", () => {
   it("clears errors about the last code but not a dead code", () => {
     expect(clearsOnTyping({ kind: "invalid_code", left: 2 })).toBe(true);

@@ -187,6 +187,11 @@ export function Verify() {
               <ObIcon name="redo" />
               {left > 0 ? `Send a new code in ${countdown(left)}` : "Send a new code"}
             </BusyButton>
+          ) : view.primary === "retry" ? (
+            <BusyButton busy={sending} disabled={code.length !== 6} onClick={() => verify()}>
+              <ObIcon name="redo" />
+              Try again
+            </BusyButton>
           ) : (
             <BusyButton busy={sending && !done} disabled={!ready && !done} onClick={() => verify()}>
               {done ? (
@@ -223,14 +228,6 @@ export function Verify() {
         {problemText ? (
           <p id="verify-problem" className="ob-err" role="alert">
             {problemText}
-            {problem?.kind === "network" ? (
-              <>
-                {" "}
-                <button type="button" className="cp-link" onClick={() => verify()}>
-                  Try again
-                </button>
-              </>
-            ) : null}
           </p>
         ) : sent ? (
           <p className="ob-note">

@@ -67,11 +67,14 @@ export function verifyView(problem: VerifyProblem | null, wait = 0): VerifyView 
       // V5: locked and emptied; the way on is a new code.
       return { ...base, message: LOCKED_MESSAGE, primary: "new_code", locked: true, clear: true, resendRow: false, enabled: true };
     case "rate_limited":
+      // V19: the digits stay; Verify comes back by itself when the wait runs out.
       return { ...base, message: verifyRateLimitMessage(wait), enabled: wait <= 0 };
     case "network":
-      return { ...base, message: VERIFY_NETWORK_MESSAGE };
+      // V17: nothing was checked, so the digits stay and the button tries the same code again.
+      return { ...base, message: VERIFY_NETWORK_MESSAGE, primary: "retry", enabled: true };
     case "error":
-      return { ...base, message: verifyErrorMessage(problem.code) };
+      // V18: the digits stay and Verify sends them again.
+      return { ...base, message: verifyErrorMessage(problem.code), enabled: true };
     case "resend":
     case "passkey":
       return { ...base, message: problem.message };
