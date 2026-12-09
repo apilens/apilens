@@ -64,7 +64,7 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `config.APILENS_INGEST__MAX_PAYLOAD_BYTES_LIMIT` | `1048576` | Largest body cap an app's capture policy may set (64 KiB up to `ingest.max_body_bytes`) |
 | `config.APILENS_INGEST__RECORD_KEY_IP` | `true` | Record the client IP of an API key's last ingest request |
 | `config.APILENS_AUDIT__RETENTION` | `400` | Days audit events are kept (at least 30, or 0 = forever) |
-| `config.APILENS_SECTIONS__INCIDENTS` / `__ERRORS` / `__NOTIFICATION_CHANNELS` / `__DETECTORS` | `false` | Release a console section still being built; off shows "Coming soon". `DETECTORS` also lets the built-in detectors run |
+| `config.APILENS_SECTIONS__INCIDENTS` / `__ERRORS` / `__NOTIFICATION_CHANNELS` / `__DETECTORS` / `__RUM` | `false` | Release a console section still being built; off shows "Coming soon". `DETECTORS` also lets the built-in detectors run |
 | `config.APILENS_RETENTION__*` | requests `90`, logs `90`, spans `90`, rollups_1m `30`, rollups_1h `400`, resources `30`, resources_1h `400`, llm_calls `90`, llm_rollups_1m `30`, llm_rollups_1h `400`, llm_consumer_rollups_1h `400`, llm_content `14` (AI prompts and replies), rum_events `30` (browser events), bodies `0` (as long as requests) | Telemetry retention in days, applied to the ClickHouse TTLs by the migrations Job; shortening one needs `apilens migrate -confirm-retention-change` once. See `deploy/README.md` |
 | `externalClickHouse.*` | `clickhouse:9000`, db `apilens` | Native protocol addresses, user, TLS, cluster name |
 | `externalValkey.addr` | `[]` (disabled) | API-key cache invalidation; when empty, falls back to TTL |

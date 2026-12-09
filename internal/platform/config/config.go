@@ -71,6 +71,8 @@ type SectionsConfig struct {
 	// Detectors shows the Detector settings and lets the built-in
 	// Detectors evaluate and notify.
 	Detectors bool `koanf:"detectors"`
+	// Rum shows the Web vitals page of the browser app (ADR 0019).
+	Rum bool `koanf:"rum"`
 }
 
 // AccessConfig configures project access management.
@@ -563,6 +565,7 @@ func Defaults() map[string]any {
 		"sections.errors":                false,
 		"sections.notification_channels": false,
 		"sections.detectors":             false,
+		"sections.rum":                   false,
 
 		"identity.rate_limits.trusted_proxies":                   []string{},
 		"identity.rate_limits.email_start_per_email.limit":       5,
