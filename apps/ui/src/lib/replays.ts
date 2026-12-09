@@ -1,35 +1,102 @@
 // Session replay (ADR 0020): the list of recordings and the player. Pure helpers (URL state,
 // labels, formats, the timeline's marks), unit-tested in replays.test.ts.
-import type { QueryRange, RumReplay, RumReplayEvent } from "./identity";
+import type { QueryRange, RumReplay, RumReplayEvent, RumReplayMatch } from "./identity";
 import { projectHref } from "./routes";
 import { DEFAULT_RUM_RANGE, RUM_RANGES, type RumQuery } from "./rum";
 
 type Raw = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-/** The list's URL state: a range and an environment. */
-export function parseReplaysQuery(raw: Raw): RumQuery {
+/** The console levels a recording can be searched by (ADR 0024), the loudest first. */
+export const REPLAY_CONSOLE_LEVELS = ["error", "warn", "info", "log", "debug"] as const;
+export type ReplayConsoleLevel = (typeof REPLAY_CONSOLE_LEVELS)[number];
+
+/** The longest search the API takes, and the shortest it does not refuse. */
+export const REPLAY_SEARCH_MAX = 100;
+export const REPLAY_SEARCH_MIN = 2;
+
+/**
+ * The list's URL state: a range, an environment, and the search inside the recordings (ADR 0024):
+ * what was clicked, what the console printed, and at which level.
+ */
+export interface ReplaysQuery extends RumQuery {
+  click: string;
+  console: string;
+  level: ReplayConsoleLevel | "";
+}
+
+const NO_QUERY: ReplaysQuery = { range: DEFAULT_RUM_RANGE, env: "", click: "", console: "", level: "" };
+
+/** A search term as the API takes it: trimmed, cut to the limit; one too short to search is dropped. */
+function term(v: string): string {
+  const t = [...v.trim()].slice(0, REPLAY_SEARCH_MAX).join("").trim();
+  return [...t].length < REPLAY_SEARCH_MIN ? "" : t;
+}
+
+export function parseReplaysQuery(raw: Raw): ReplaysQuery {
   const range = one(raw.range);
-  return { range: (RUM_RANGES as readonly string[]).includes(range) ? (range as QueryRange) : DEFAULT_RUM_RANGE, env: one(raw.env).slice(0, 64) };
+  const level = one(raw.level);
+  return {
+    range: (RUM_RANGES as readonly string[]).includes(range) ? (range as QueryRange) : DEFAULT_RUM_RANGE,
+    env: one(raw.env).slice(0, 64),
+    click: term(one(raw.click)),
+    console: term(one(raw.console)),
+    level: (REPLAY_CONSOLE_LEVELS as readonly string[]).includes(level) ? (level as ReplayConsoleLevel) : "",
+  };
+}
+
+/** Whether `q` searches inside the recordings. */
+export const replaysSearched = (q: ReplaysQuery): boolean => q.click !== "" || q.console !== "" || q.level !== "";
+
+/** The search of `q` as `GET /rum/replays` takes it. */
+export function replaysSearchParams(q: ReplaysQuery): { click?: string; console?: string; console_level?: string } {
+  return { ...(q.click ? { click: q.click } : {}), ...(q.console ? { console: q.console } : {}), ...(q.level ? { console_level: q.level } : {}) };
+}
+
+/** The list's URL state as query pairs, defaults left out: also the hidden fields of its search form. */
+export function replaysParams(q: ReplaysQuery): [string, string][] {
+  const p: [string, string][] = [];
+  if (q.range !== DEFAULT_RUM_RANGE) p.push(["range", q.range]);
+  if (q.env) p.push(["env", q.env]);
+  if (q.click) p.push(["click", q.click]);
+  if (q.console) p.push(["console", q.console]);
+  if (q.level) p.push(["level", q.level]);
+  return p;
 }
 
 /** The Session replay list with `change` applied to `q`. */
-export function replaysHref(project: string, q: RumQuery = { range: DEFAULT_RUM_RANGE, env: "" }, change: Partial<RumQuery> = {}): string {
-  const merged = { ...q, ...change };
-  const p = new URLSearchParams();
-  if (merged.range !== DEFAULT_RUM_RANGE) p.set("range", merged.range);
-  if (merged.env) p.set("env", merged.env);
-  const s = p.toString();
+export function replaysHref(project: string, q: Partial<ReplaysQuery> = {}, change: Partial<ReplaysQuery> = {}): string {
+  const s = new URLSearchParams(replaysParams({ ...NO_QUERY, ...q, ...change })).toString();
   return `${projectHref(project, "replays")}${s ? `?${s}` : ""}`;
+}
+
+/** How long before a match the player opens, so the reader sees what led to it. */
+export const REPLAY_MATCH_LEAD_MS = 2000;
+
+/** Where to open the player for a match: a little before it. */
+export const matchStartMs = (m: Pick<RumReplayMatch, "offset_ms">): number => Math.max(0, Math.floor(m.offset_ms) - REPLAY_MATCH_LEAD_MS);
+
+/** The player's `?t=`: milliseconds from the start of the recording; 0 for anything else. */
+export function parseReplayStart(raw: string | string[] | undefined): number {
+  const v = one(raw);
+  const n = /^\d{1,9}$/.test(v) ? Number(v) : 0;
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** What a match says in the list: `Clicked` or `Console error`, then what and where. */
+export function matchLabel(m: RumReplayMatch): { lead: string; what: string; quote: string } {
+  if (m.kind === "click") return { lead: "Clicked", what: m.target ?? "", quote: m.text ?? "" };
+  return { lead: `Console ${m.level || "log"}`, what: "", quote: m.text ?? "" };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Whether `id` can name a recording: a RUM session id. */
 export const isSessionId = (id: string): boolean => UUID.test(id);
 
-/** One recording's player page. */
-export function replayHref(project: string, sessionId: string): string {
-  return projectHref(project, "replays", sessionId.toLowerCase());
+/** One recording's player page, opened `startMs` into the recording when given. */
+export function replayHref(project: string, sessionId: string, startMs = 0): string {
+  const href = projectHref(project, "replays", sessionId.toLowerCase());
+  return startMs > 0 ? `${href}?t=${Math.floor(startMs)}` : href;
 }
 
 /** Where the player reads a recording's recorder events from segment `from` on (the console's own route). */

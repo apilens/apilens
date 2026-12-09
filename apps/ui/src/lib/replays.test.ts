@@ -1,14 +1,55 @@
 import { describe, expect, it } from "vitest";
 import type { RumReplayEvent } from "./identity";
-import { callFailed, clickTitle, currentAt, currentMark, eventKind, eventTitle, formatClock, isSessionId, mergeExtras, networkDetails, NO_EXTRAS, pageEvents, parseReplaysQuery, replayClient, replayExtras, replayHref, replayMarks, replaySegmentsPath, replaysHref, timelineItems } from "./replays";
+import { callFailed, clickTitle, currentAt, currentMark, eventKind, eventTitle, formatClock, isSessionId, matchLabel, matchStartMs, mergeExtras, networkDetails, NO_EXTRAS, pageEvents, parseReplayStart, parseReplaysQuery, replayClient, replayExtras, replayHref, replayMarks, replaySegmentsPath, replaysHref, replaysParams, replaysSearchParams, replaysSearched, timelineItems } from "./replays";
 
 const event = (over: Partial<RumReplayEvent>): RumReplayEvent => ({ timestamp: "2026-12-09T10:00:00.000Z", type: "view", view_id: "v", view_name: "/orders/{id}", view_path: "/orders/42", ...over });
 
 describe("replays URL state", () => {
   it("reads the range and environment, with defaults for anything unknown", () => {
-    expect(parseReplaysQuery({})).toEqual({ range: "24h", env: "" });
-    expect(parseReplaysQuery({ range: "7d", env: "staging" })).toEqual({ range: "7d", env: "staging" });
-    expect(parseReplaysQuery({ range: "30d", env: ["a", "b"] })).toEqual({ range: "24h", env: "a" });
+    const none = { click: "", console: "", level: "" };
+    expect(parseReplaysQuery({})).toEqual({ range: "24h", env: "", ...none });
+    expect(parseReplaysQuery({ range: "7d", env: "staging" })).toEqual({ range: "7d", env: "staging", ...none });
+    expect(parseReplaysQuery({ range: "30d", env: ["a", "b"] })).toEqual({ range: "24h", env: "a", ...none });
+  });
+
+  it("reads the search inside recordings as the API takes it", () => {
+    const q = parseReplaysQuery({ click: "  button#pay ", console: "declined", level: "error" });
+    expect(q).toMatchObject({ click: "button#pay", console: "declined", level: "error" });
+    expect(replaysSearched(q)).toBe(true);
+    expect(replaysSearchParams(q)).toEqual({ click: "button#pay", console: "declined", console_level: "error" });
+    // Too short to search, an unknown level, and a term past the limit.
+    const odd = parseReplaysQuery({ click: "p", console: " é ", level: "fatal" });
+    expect(odd).toMatchObject({ click: "", console: "", level: "" });
+    expect(replaysSearched(odd)).toBe(false);
+    expect(replaysSearchParams(odd)).toEqual({});
+    expect(parseReplaysQuery({ click: "é".repeat(150) }).click).toBe("é".repeat(100));
+    // A level alone is a search.
+    expect(replaysSearched(parseReplaysQuery({ level: "warn" }))).toBe(true);
+  });
+
+  it("keeps the search in links and clears it on request", () => {
+    const q = parseReplaysQuery({ range: "7d", env: "staging", click: "button#pay", level: "error" });
+    expect(replaysHref("shop", q)).toBe("/project/shop/replays?range=7d&env=staging&click=button%23pay&level=error");
+    expect(replaysHref("shop", q, { range: "24h" })).toBe("/project/shop/replays?env=staging&click=button%23pay&level=error");
+    expect(replaysHref("shop", q, { click: "", console: "", level: "" })).toBe("/project/shop/replays?range=7d&env=staging");
+    expect(replaysParams({ ...q, click: "", level: "" })).toEqual([["range", "7d"], ["env", "staging"]]);
+  });
+
+  it("opens a recording just before a match", () => {
+    expect(matchStartMs({ offset_ms: 13_000 })).toBe(11_000);
+    expect(matchStartMs({ offset_ms: 900 })).toBe(0);
+    const id = "0b6f2d7e-1111-4222-8333-444455556666";
+    expect(replayHref("shop", id, 11_000)).toBe(`/project/shop/replays/${id}?t=11000`);
+    expect(replayHref("shop", id, 0)).toBe(`/project/shop/replays/${id}`);
+    expect(parseReplayStart("11000")).toBe(11_000);
+    expect(parseReplayStart(["500", "9"])).toBe(500);
+    for (const bad of [undefined, "", "-5", "1.5", "1e3", "abc", "12345678901"]) expect(parseReplayStart(bad)).toBe(0);
+  });
+
+  it("says what matched", () => {
+    expect(matchLabel({ kind: "click", at: "", offset_ms: 0, target: "button#pay", text: "Pay now" })).toEqual({ lead: "Clicked", what: "button#pay", quote: "Pay now" });
+    expect(matchLabel({ kind: "click", at: "", offset_ms: 0, target: "div.card" })).toEqual({ lead: "Clicked", what: "div.card", quote: "" });
+    expect(matchLabel({ kind: "console", at: "", offset_ms: 0, level: "error", text: "declined" })).toEqual({ lead: "Console error", what: "", quote: "declined" });
   });
 
   it("keeps defaults out of the URL", () => {

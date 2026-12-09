@@ -6,7 +6,7 @@ import { ReplaysView } from "@/components/rum/replays";
 import { getContext } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
 import type { SearchParams } from "@/lib/pagination";
-import { parseReplaysQuery, replaysHref } from "@/lib/replays";
+import { parseReplaysQuery, replaysHref, replaysSearchParams } from "@/lib/replays";
 import { findProject, released } from "@/lib/scope";
 import { read } from "@/lib/server-read";
 
@@ -24,7 +24,7 @@ export default async function ReplaysPage({ params, searchParams }: { params: Pr
   }
   const found = findProject(context, project);
   if (!found) notFound();
-  const replays = await read(next, (o) => identity().rumReplays(project, { range: q.range, ...(q.env ? { env: q.env } : {}) }, o));
+  const replays = await read(next, (o) => identity().rumReplays(project, { range: q.range, ...(q.env ? { env: q.env } : {}), ...replaysSearchParams(q) }, o));
   return (
     <AppShell context={context} project={project} view="replays">
       <ReplaysView project={project} query={q} replays={replays === 404 ? null : replays} environments={found.project.environments ?? []} />

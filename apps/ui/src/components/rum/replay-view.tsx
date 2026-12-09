@@ -82,8 +82,10 @@ async function readSegments(project: string, sessionId: string, from: number): P
  * and bodies (ADR 0022). Choosing a row moves the recording to it. A recording still being made is
  * followed: new segments are appended as they arrive.
  */
-export function ReplayView({ project, detail }: { project: string; detail: RumReplayDetail }) {
+export function ReplayView({ project, detail, startMs = 0 }: { project: string; detail: RumReplayDetail; startMs?: number }) {
   const { replay, events } = detail;
+  // Where to open the recording (`?t=`), until it is reached or the reader moves the player.
+  const opening = useRef(startMs);
   const stage = useRef<HTMLDivElement>(null);
   const player = useRef<Player | null>(null);
   const size = useRef({ width: 0, height: 0 });
@@ -122,6 +124,20 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
       const meta = p.getMetaData();
       setSpan({ start: meta.startTime, total: meta.totalTime });
     };
+    // Opens at `?t=` once the segments loaded so far reach it. `t` counts from the recording's
+    // start as the list knows it; the player counts from its first event.
+    const open = () => {
+      const p = player.current;
+      if (!p || opening.current <= 0) return;
+      const meta = p.getMetaData();
+      const to = opening.current + Date.parse(replay.started_at) - meta.startTime;
+      if (!(to > 0)) opening.current = 0;
+      else if (to <= meta.totalTime) {
+        opening.current = 0;
+        p.pause(to);
+        setTime(to);
+      }
+    };
     const append = (list: RecorderEvent[]) => {
       const p = player.current;
       if (!p || list.length === 0) return;
@@ -129,6 +145,7 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
       for (const e of list) p.addEvent(e);
       setExtras((x) => mergeExtras(x, replayExtras(list)));
       sync();
+      open();
       // A recording that had played to its end goes on with what just arrived.
       if (ended) {
         ended = false;
@@ -158,6 +175,7 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
         });
         sync();
         p.pause(0);
+        open();
         setLoad("ready");
 
         let next = first.next;
@@ -202,7 +220,7 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
       }
       player.current = null;
     };
-  }, [project, replay.session_id, replay.playable, replay.live, fit]);
+  }, [project, replay.session_id, replay.playable, replay.live, replay.started_at, fit]);
 
   // The clock follows the player.
   useEffect(() => {
@@ -226,6 +244,7 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
     const p = player.current;
     if (!p) return;
     const to = Math.min(Math.max(0, ms), span.total);
+    opening.current = 0;
     if (playing) p.play(to);
     else p.pause(to);
     setTime(to);
@@ -233,6 +252,7 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
   const toggle = () => {
     const p = player.current;
     if (!p) return;
+    opening.current = 0;
     if (playing) {
       p.pause();
       setPlaying(false);

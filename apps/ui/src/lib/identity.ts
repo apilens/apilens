@@ -1635,6 +1635,22 @@ export interface RumReplay {
   errors: number;
   first_view?: string;
   first_path?: string;
+  /** Only when the list was searched: the first click or console line of the recording that matched. */
+  match?: RumReplayMatch;
+}
+
+/** Where in a recording a search matched (ADR 0024). */
+export interface RumReplayMatch {
+  kind: "click" | "console";
+  at: string;
+  /** `at` minus the recording's `started_at`, in milliseconds. */
+  offset_ms: number;
+  /** For a click: the element, as a selector. */
+  target?: string;
+  /** For a console line: its level. */
+  level?: string;
+  /** For a click: what the element said, when text is not masked. For a console line: the message. */
+  text?: string;
 }
 
 /** `GET /rum/replays`: the recordings in a window, the latest started first. */
@@ -4700,7 +4716,7 @@ export function createClient(config: ClientConfig) {
     /** `GET /rum/replays`: the session replays in a window, the latest started first. */
     rumReplays: (
       projectSlug: string,
-      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; limit?: number },
+      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; limit?: number; click?: string; console?: string; console_level?: string },
       o: Authed,
     ) => request<RumReplays>("GET", "/rum/replays", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /rum/replays/{session_id}`: one recording, its segment index and its session's events. */

@@ -5,18 +5,21 @@ import { ReplayView } from "@/components/rum/replay-view";
 import { ErrorState } from "@/components/states";
 import { getContext } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
-import { isSessionId, replayHref, replaysHref } from "@/lib/replays";
+import type { SearchParams } from "@/lib/pagination";
+import { isSessionId, parseReplayStart, replayHref, replaysHref } from "@/lib/replays";
 import { findProject, released } from "@/lib/scope";
 import { read } from "@/lib/server-read";
 
 export const metadata: Metadata = { title: "Session replay" };
 
 // One session replay (ADR 0020): the recording of a browser session next to the session's page
-// views, API calls and errors. Reached from the Session replay list.
-export default async function ReplayPage({ params }: { params: Promise<{ project: string; session: string }> }) {
+// views, API calls and errors. Reached from the Session replay list; `?t=` (milliseconds from the
+// start) opens it at a moment, which is how a search match is opened (ADR 0024).
+export default async function ReplayPage({ params, searchParams }: { params: Promise<{ project: string; session: string }>; searchParams: Promise<SearchParams> }) {
   const { project, session } = await params;
   if (!isSessionId(session)) notFound();
-  const next = replayHref(project, session);
+  const startMs = parseReplayStart((await searchParams).t);
+  const next = replayHref(project, session, startMs);
   const context = await getContext(next);
   if (!released(context, "rum") || !findProject(context, project)) notFound();
   const detail = await read(next, (o) => identity().rumReplay(project, session.toLowerCase(), o));
@@ -28,7 +31,7 @@ export default async function ReplayPage({ params }: { params: Promise<{ project
           <ErrorState text="The recording couldn’t be loaded just now." href={next} />
         </div>
       ) : (
-        <ReplayView project={project} detail={detail} />
+        <ReplayView project={project} detail={detail} startMs={startMs} />
       )}
     </AppShell>
   );
