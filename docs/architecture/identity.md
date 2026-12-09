@@ -176,7 +176,10 @@ backup codes once. TOTP secrets are encrypted with the KEK.
 **Exchanging** (`internal/identity/twofactor_exchange.go`) counts the attempt
 atomically in Valkey (a Lua script) before the factor is checked, so parallel
 guesses cannot exceed the cap. A wrong code (or a wrong or spent backup code)
-answers `invalid_code`; the fifth wrong one answers `too_many_attempts` and
+answers `invalid_code`. An authenticator code signs in once: the 30-second
+step of the last accepted code is kept in `user_totp.last_used_step`, and a
+code of that step or an earlier one answers `code_used` (a replay). Every
+refusal counts as an attempt; the fifth one answers `too_many_attempts` and
 deletes the token, so the sign-in starts over. An unknown, expired or used
 token answers `invalid_token`. A used backup code gets `used_at`; on success
 the token is deleted (single use), the session keeps the first step's
@@ -842,6 +845,7 @@ Rules:
 | `invalid_request` | 400 Bad Request | Something about this request isn't right. Please try again. |
 | `invalid_code` | 400 Bad Request | That code isn't right. Check it and try again. |
 | `code_expired` | 400 Bad Request | That code has expired. We'll send you a new one. |
+| `code_used` | 400 Bad Request | That code was just used. Wait for the next one in your app. |
 | `too_many_attempts` | 429 Too Many Requests | Too many incorrect attempts. Request a new code. |
 | `rate_limited` | 429 Too Many Requests | Too many requests. Try again in {retry_after} seconds. |
 | `unauthenticated` | 401 Unauthorized | Sign in to continue. |

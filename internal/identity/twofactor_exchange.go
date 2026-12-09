@@ -74,10 +74,10 @@ func (x *TwoFactorExchange) Register(api huma.API) {
 		Description: "Public. Completes an email, social or SSO sign-in that answered `{status: \"2fa_required\", pre_auth_token}`. " +
 			"Send the `pre_auth_token` with exactly one of `code` (from the authenticator app) or `backup_code` (`invalid_request` otherwise); a backup code is spent. " +
 			"Answers the session bundle with `totp` or `backup_code` appended to the first factor's `amr`, the session lifetime (`remember`) and `next` of the first step. " +
-			"A wrong code answers `invalid_code`; a token allows 5 attempts and the fifth wrong one answers `too_many_attempts` and deletes it, so the sign-in starts over. " +
+			"A wrong code answers `invalid_code`; a right authenticator code that already signed in once (same 30-second step) answers `code_used`. A token allows 5 attempts and the fifth wrong one answers `too_many_attempts` and deletes it, so the sign-in starts over. " +
 			"An unknown, expired (5 minutes) or used token answers `invalid_token`. The pre-auth token is not a JWT and no other endpoint accepts it.",
 		Tags: []string{server.TagAuth},
-	}, CodeInvalidRequest, CodeInvalidCode, CodeInvalidToken, CodeTooManyAttempts, CodeInternal), x.exchange)
+	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeInvalidToken, CodeTooManyAttempts, CodeInternal), x.exchange)
 }
 
 func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeInput) (*SignInOutput, error) {
@@ -101,6 +101,9 @@ func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeI
 	case err == nil:
 	case errors.Is(err, twofactor.ErrInvalidCode), errors.Is(err, twofactor.ErrNotEnabled):
 		code := CodeInvalidCode
+		if errors.Is(err, twofactor.ErrCodeUsed) {
+			code = CodeCodeUsed
+		}
 		if pre.Attempts >= PreAuthMaxAttempts {
 			code = CodeTooManyAttempts
 			x.drop(ctx, raw)

@@ -39,3 +39,15 @@ WHERE user_id = @user_id;
 SELECT * FROM user_totp
 WHERE user_id = @user_id AND confirmed_at IS NOT NULL
 FOR UPDATE;
+
+-- name: UseTOTPStep :one
+-- Records that a code of time step `step` signed the user in, when no code of
+-- that step or a later one has (the replay check). Returns pgx.ErrNoRows when
+-- the step was already used, or 2FA is not on; of two concurrent sign-ins
+-- with one code only one succeeds.
+UPDATE user_totp
+SET last_used_step = @step::bigint
+WHERE user_id = @user_id
+  AND confirmed_at IS NOT NULL
+  AND (last_used_step IS NULL OR last_used_step < @step::bigint)
+RETURNING *;

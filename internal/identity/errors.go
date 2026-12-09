@@ -31,6 +31,9 @@ const (
 	CodeInvalidCode ErrCode = "invalid_code"
 	// CodeCodeExpired: the submitted one-time code matched but has expired.
 	CodeCodeExpired ErrCode = "code_expired"
+	// CodeCodeUsed: the authenticator code is right but already signed in
+	// once (a replay within its 30-second window); wait for the next one.
+	CodeCodeUsed ErrCode = "code_used"
 	// CodeTooManyAttempts: too many wrong guesses for one challenge; the
 	// challenge is burned and a new code must be requested.
 	CodeTooManyAttempts ErrCode = "too_many_attempts"
@@ -188,6 +191,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeInvalidRequest:        {http.StatusBadRequest, "Invalid request", "The request cannot be processed."},
 	CodeInvalidCode:           {http.StatusBadRequest, "Invalid code", "The code is incorrect."},
 	CodeCodeExpired:           {http.StatusBadRequest, "Code expired", "The code has expired. Request a new one."},
+	CodeCodeUsed:              {http.StatusBadRequest, "Code already used", "This code was already used. Wait for the next one in your authenticator app."},
 	CodeTooManyAttempts:       {http.StatusTooManyRequests, "Too many attempts", "Too many incorrect attempts. Request a new code."},
 	CodeRateLimited:           {http.StatusTooManyRequests, "Rate limited", "Too many requests. Try again later."},
 	CodeUnauthenticated:       {http.StatusUnauthorized, "Unauthenticated", "Sign in to continue."},

@@ -15,7 +15,7 @@ const confirmTOTP = `-- name: ConfirmTOTP :one
 UPDATE user_totp
 SET confirmed_at = now()
 WHERE user_id = $1 AND confirmed_at IS NULL
-RETURNING user_id, secret_enc, confirmed_at, created_at
+RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step
 `
 
 // Marks a pending secret confirmed after the first valid code (enable step
@@ -29,6 +29,7 @@ func (q *Queries) ConfirmTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, 
 		&i.SecretEnc,
 		&i.ConfirmedAt,
 		&i.CreatedAt,
+		&i.LastUsedStep,
 	)
 	return i, err
 }
@@ -49,7 +50,7 @@ func (q *Queries) DeleteTOTP(ctx context.Context, userID uuid.UUID) (int64, erro
 }
 
 const getTOTPForUser = `-- name: GetTOTPForUser :one
-SELECT user_id, secret_enc, confirmed_at, created_at FROM user_totp
+SELECT user_id, secret_enc, confirmed_at, created_at, last_used_step FROM user_totp
 WHERE user_id = $1
 `
 
@@ -63,12 +64,13 @@ func (q *Queries) GetTOTPForUser(ctx context.Context, userID uuid.UUID) (UserTot
 		&i.SecretEnc,
 		&i.ConfirmedAt,
 		&i.CreatedAt,
+		&i.LastUsedStep,
 	)
 	return i, err
 }
 
 const lockConfirmedTOTP = `-- name: LockConfirmedTOTP :one
-SELECT user_id, secret_enc, confirmed_at, created_at FROM user_totp
+SELECT user_id, secret_enc, confirmed_at, created_at, last_used_step FROM user_totp
 WHERE user_id = $1 AND confirmed_at IS NOT NULL
 FOR UPDATE
 `
@@ -84,6 +86,7 @@ func (q *Queries) LockConfirmedTOTP(ctx context.Context, userID uuid.UUID) (User
 		&i.SecretEnc,
 		&i.ConfirmedAt,
 		&i.CreatedAt,
+		&i.LastUsedStep,
 	)
 	return i, err
 }
@@ -95,7 +98,7 @@ ON CONFLICT (user_id) DO UPDATE
 SET secret_enc = EXCLUDED.secret_enc,
     created_at = now()
 WHERE user_totp.confirmed_at IS NULL
-RETURNING user_id, secret_enc, confirmed_at, created_at
+RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step
 `
 
 type UpsertPendingTOTPParams struct {
@@ -115,6 +118,38 @@ func (q *Queries) UpsertPendingTOTP(ctx context.Context, arg UpsertPendingTOTPPa
 		&i.SecretEnc,
 		&i.ConfirmedAt,
 		&i.CreatedAt,
+		&i.LastUsedStep,
+	)
+	return i, err
+}
+
+const useTOTPStep = `-- name: UseTOTPStep :one
+UPDATE user_totp
+SET last_used_step = $1::bigint
+WHERE user_id = $2
+  AND confirmed_at IS NOT NULL
+  AND (last_used_step IS NULL OR last_used_step < $1::bigint)
+RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step
+`
+
+type UseTOTPStepParams struct {
+	Step   int64
+	UserID uuid.UUID
+}
+
+// Records that a code of time step `step` signed the user in, when no code of
+// that step or a later one has (the replay check). Returns pgx.ErrNoRows when
+// the step was already used, or 2FA is not on; of two concurrent sign-ins
+// with one code only one succeeds.
+func (q *Queries) UseTOTPStep(ctx context.Context, arg UseTOTPStepParams) (UserTotp, error) {
+	row := q.db.QueryRow(ctx, useTOTPStep, arg.Step, arg.UserID)
+	var i UserTotp
+	err := row.Scan(
+		&i.UserID,
+		&i.SecretEnc,
+		&i.ConfirmedAt,
+		&i.CreatedAt,
+		&i.LastUsedStep,
 	)
 	return i, err
 }

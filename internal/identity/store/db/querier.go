@@ -340,6 +340,11 @@ type Querier interface {
 	// Spends one unused backup code of a user. Returns pgx.ErrNoRows when the
 	// code is wrong or already used; of two concurrent uses only one succeeds.
 	UseBackupCode(ctx context.Context, arg UseBackupCodeParams) (BackupCode, error)
+	// Records that a code of time step `step` signed the user in, when no code of
+	// that step or a later one has (the replay check). Returns pgx.ErrNoRows when
+	// the step was already used, or 2FA is not on; of two concurrent sign-ins
+	// with one code only one succeeds.
+	UseTOTPStep(ctx context.Context, arg UseTOTPStepParams) (UserTotp, error)
 }
 
 var _ Querier = (*Queries)(nil)
