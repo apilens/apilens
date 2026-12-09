@@ -23312,7 +23312,7 @@
     },
     "/api/v1/auth/email/start": {
       "post": {
-        "description": "Public. Emails a 6-digit code (15 minutes, single use) to the address. Always answers 200 `{sent: true, retry_after}` whether or not the address has an account; for `intent=signin` with no account the email offers sign-up instead. Within 30 seconds of the previous email for the same address and intent no new email is sent and `retry_after` is the remaining wait. An address at a domain whose organization enforces single sign-on gets 403 `sso_required` with the organization's `start_url` and no email (decided by the domain alone, so it reveals nothing about the account). Rate-limited per client IP and per email address (429 `rate_limited` with Retry-After).",
+        "description": "Public. Emails a 6-digit code (15 minutes, single use) to the address. Answers 200 `{sent: true, retry_after}` whether or not the address has an account; for `intent=signin` with no account the email offers sign-up instead. Within 30 seconds of the previous email for the same address and intent no new email is sent and the answer is 429 `resend_cooldown` with the remaining wait as `retry_after` (the earlier email still works). Every address gets a row, so the cooldown says nothing about whether an account exists. An address at a domain whose organization enforces single sign-on gets 403 `sso_required` with the organization's `start_url` and no email (decided by the domain alone, so it reveals nothing about the account). Rate-limited per client IP and per email address (429 `rate_limited` with Retry-After).",
         "operationId": "start-email-sign-in",
         "requestBody": {
           "content": {
@@ -23369,7 +23369,7 @@
                 }
               }
             },
-            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "description": "Too Many Requests. Codes: `rate_limited`, `resend_cooldown`.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying; mirrors `retry_after`.",
@@ -23380,7 +23380,8 @@
               }
             },
             "x-apilens-codes": [
-              "rate_limited"
+              "rate_limited",
+              "resend_cooldown"
             ]
           },
           "500": {

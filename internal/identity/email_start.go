@@ -27,8 +27,8 @@ import (
 )
 
 // EmailResendCooldown is how long after one sign-in email another one for the
-// same address and intent is not sent. Requests inside it still answer 200,
-// with the remaining wait as retry_after.
+// same address and intent is not sent. Requests inside it answer 429
+// resend_cooldown with the remaining wait as retry_after.
 const EmailResendCooldown = 30 * time.Second
 
 // maxEmailLen is the longest address accepted (RFC 5321 path limit).
@@ -126,14 +126,15 @@ func (e *EmailStart) Register(api huma.API) {
 		Path:        AuthPrefix + "/email/start",
 		Summary:     "Email a sign-in code",
 		Description: "Public. Emails a 6-digit code (15 minutes, single use) to the address. " +
-			"Always answers 200 `{sent: true, retry_after}` whether or not the address has an account; " +
+			"Answers 200 `{sent: true, retry_after}` whether or not the address has an account; " +
 			"for `intent=signin` with no account the email offers sign-up instead. " +
-			"Within 30 seconds of the previous email for the same address and intent no new email is sent and `retry_after` is the remaining wait. " +
+			"Within 30 seconds of the previous email for the same address and intent no new email is sent and the answer is 429 `resend_cooldown` with the remaining wait as `retry_after` (the earlier email still works). " +
+			"Every address gets a row, so the cooldown says nothing about whether an account exists. " +
 			"An address at a domain whose organization enforces single sign-on gets 403 `sso_required` with the organization's `start_url` and no email (decided by the domain alone, so it reveals nothing about the account). " +
 			"Rate-limited per client IP and per email address (429 `rate_limited` with Retry-After).",
 		Tags:        []string{server.TagAuth},
 		Middlewares: huma.Middlewares{e.limiter.Limit(api, "email_start", e.perIP, ratelimit.Key{})},
-	}, CodeInvalidRequest, CodeSSORequired, CodeRateLimited, CodeInternal), e.start)
+	}, CodeInvalidRequest, CodeSSORequired, CodeResendCooldown, CodeRateLimited, CodeInternal), e.start)
 }
 
 func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStartOutput, error) {
@@ -183,7 +184,8 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 		return nil, Err(CodeInternal)
 	}
 
-	// Resend cooldown: the same answer either way, but no second email.
+	// Resend cooldown: no second email, and say so rather than claim one was
+	// sent. Unknown addresses get rows too, so this reveals no account.
 	latest, found, err := e.deps.Tokens.Latest(ctx, addr)
 	if err != nil {
 		e.logger.ErrorContext(ctx, "email start: latest email", "error", err)
@@ -196,7 +198,7 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 		issuedAt := latest.ExpiresAt.Add(-emailauth.TTL)
 		if wait := min(issuedAt.Add(EmailResendCooldown).Sub(e.now()), EmailResendCooldown); wait > 0 {
 			e.record(ctx, userID, addr, intent, false)
-			return startOutput(wait), nil
+			return nil, ErrRetryAfter(CodeResendCooldown, wait)
 		}
 	}
 

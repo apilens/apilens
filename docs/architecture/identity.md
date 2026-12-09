@@ -844,6 +844,7 @@ Rules:
 | `code_expired` | 400 Bad Request | That code has expired. We'll send you a new one. |
 | `code_used` | 400 Bad Request | That code was already used or replaced by a newer one. Use the newest email. |
 | `too_many_attempts` | 429 Too Many Requests | Too many incorrect attempts. Request a new code. |
+| `resend_cooldown` | 429 Too Many Requests | We just sent you a code. You can ask for another in {retry_after} seconds. |
 | `rate_limited` | 429 Too Many Requests | Too many requests. Try again in {retry_after} seconds. |
 | `unauthenticated` | 401 Unauthorized | Sign in to continue. |
 | `invalid_token` | 401 Unauthorized | This link is invalid or has already been used. |

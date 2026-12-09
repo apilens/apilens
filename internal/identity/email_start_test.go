@@ -234,8 +234,8 @@ func TestEmailStartCooldown(t *testing.T) {
 
 	*h.clock = h.clock.Add(12 * time.Second)
 	code, body := h.start(t, req)
-	if code != http.StatusOK || body["sent"] != true || body["retry_after"] != float64(18) {
-		t.Fatalf("inside cooldown: %d %v, want 200 retry_after 18", code, body)
+	if code != http.StatusTooManyRequests || body["code"] != string(CodeResendCooldown) || body["retry_after"] != float64(18) {
+		t.Fatalf("inside cooldown: %d %v, want 429 resend_cooldown retry_after 18", code, body)
 	}
 	if len(h.jobs.jobs) != 1 || len(h.tokens.rows) != 1 {
 		t.Fatalf("inside cooldown: jobs %d, rows %d; want no new email", len(h.jobs.jobs), len(h.tokens.rows))

@@ -37,6 +37,10 @@ const (
 	// CodeTooManyAttempts: too many wrong guesses for one challenge; the
 	// challenge is burned and a new code must be requested.
 	CodeTooManyAttempts ErrCode = "too_many_attempts"
+	// CodeResendCooldown: a sign-in email went to the address moments ago, so
+	// no new one was sent; retry_after says when one can be. The email
+	// already sent still works.
+	CodeResendCooldown ErrCode = "resend_cooldown"
 	// CodeRateLimited: the caller (IP or email bucket) exceeded a rate limit.
 	CodeRateLimited ErrCode = "rate_limited"
 	// CodeUnauthenticated: no session or bearer token was presented.
@@ -193,6 +197,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeCodeExpired:           {http.StatusBadRequest, "Code expired", "The code has expired. Request a new one."},
 	CodeCodeUsed:              {http.StatusBadRequest, "Code already used", "This code was already used or replaced by a newer one."},
 	CodeTooManyAttempts:       {http.StatusTooManyRequests, "Too many attempts", "Too many incorrect attempts. Request a new code."},
+	CodeResendCooldown:        {http.StatusTooManyRequests, "Email just sent", "A sign-in email was sent moments ago. Wait before asking for another."},
 	CodeRateLimited:           {http.StatusTooManyRequests, "Rate limited", "Too many requests. Try again later."},
 	CodeUnauthenticated:       {http.StatusUnauthorized, "Unauthenticated", "Sign in to continue."},
 	CodeInvalidToken:          {http.StatusUnauthorized, "Invalid token", "The token is invalid or has been revoked."},
