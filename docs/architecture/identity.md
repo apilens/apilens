@@ -842,6 +842,7 @@ Rules:
 | `invalid_request` | 400 Bad Request | Something about this request isn't right. Please try again. |
 | `invalid_code` | 400 Bad Request | That code isn't right. Check it and try again. |
 | `code_expired` | 400 Bad Request | That code has expired. We'll send you a new one. |
+| `code_used` | 400 Bad Request | That code was already used or replaced by a newer one. Use the newest email. |
 | `too_many_attempts` | 429 Too Many Requests | Too many incorrect attempts. Request a new code. |
 | `rate_limited` | 429 Too Many Requests | Too many requests. Try again in {retry_after} seconds. |
 | `unauthenticated` | 401 Unauthorized | Sign in to continue. |

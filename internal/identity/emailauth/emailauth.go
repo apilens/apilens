@@ -83,6 +83,11 @@ var (
 	// ErrInvalidCode means the code is malformed or wrong, or the address has
 	// no outstanding email. The cases are indistinguishable on purpose.
 	ErrInvalidCode = errors.New("emailauth: invalid_code")
+	// ErrCodeUsed means the code is not the address's live one but matches an
+	// email that was already used (by its link or code) or retired by a newer
+	// email, before it expired. errors.Is(ErrCodeUsed, ErrInvalidCode)
+	// holds, so callers that do not tell the two apart answer invalid_code.
+	ErrCodeUsed = fmt.Errorf("emailauth: code_used: %w", ErrInvalidCode)
 	// ErrCodeExpired means the code matched the address's latest email, but
 	// that email has expired.
 	ErrCodeExpired = errors.New("emailauth: code_expired")
@@ -131,6 +136,7 @@ type Queries interface {
 	CreateEmailToken(ctx context.Context, arg db.CreateEmailTokenParams) (db.AuthEmailToken, error)
 	GetEmailTokenByLinkHash(ctx context.Context, linkTokenHash string) (db.AuthEmailToken, error)
 	GetLatestUnconsumedEmailTokenForEmail(ctx context.Context, email string) (db.AuthEmailToken, error)
+	ListSpentEmailTokensForEmail(ctx context.Context, email string) ([]db.ListSpentEmailTokensForEmailRow, error)
 	IncrementEmailTokenAttempts(ctx context.Context, id uuid.UUID) (int32, error)
 	ConsumeEmailToken(ctx context.Context, id uuid.UUID) (db.AuthEmailToken, error)
 	InvalidateEmailTokensForEmail(ctx context.Context, email string) (int64, error)
@@ -281,10 +287,12 @@ func (s *Service) Latest(ctx context.Context, email string) (db.AuthEmailToken, 
 // when it matches, consumes the row and returns it.
 //
 // It returns ErrInvalidCode for a malformed or wrong code and for an address
-// with no outstanding email, ErrCodeExpired when the code matches an expired
-// email, and ErrTooManyAttempts once MaxAttempts wrong guesses were made. A
-// wrong guess on a live email counts one attempt and answers a
-// *WrongCodeError carrying the attempts left.
+// with no outstanding email, ErrCodeUsed when it matches an unexpired email
+// that was already used or superseded by a resend, ErrCodeExpired when the
+// code matches an expired email, and ErrTooManyAttempts once MaxAttempts
+// wrong guesses were made. A wrong guess on a live email counts one attempt
+// and answers a *WrongCodeError carrying the attempts left; a used code
+// counts none (it says nothing about the live code).
 //
 // The hash compare runs whether or not a row exists, so response time does
 // not reveal which addresses have an outstanding email.
@@ -307,7 +315,7 @@ func (s *Service) VerifyCode(ctx context.Context, email, code string) (db.AuthEm
 
 	switch {
 	case !found:
-		return db.AuthEmailToken{}, ErrInvalidCode
+		return db.AuthEmailToken{}, s.spentOr(ctx, email, parsed, parseErr, ErrInvalidCode)
 	case row.Attempts >= MaxAttempts:
 		return db.AuthEmailToken{}, ErrTooManyAttempts
 	case !s.now().Before(row.ExpiresAt):
@@ -316,6 +324,9 @@ func (s *Service) VerifyCode(ctx context.Context, email, code string) (db.AuthEm
 		}
 		return db.AuthEmailToken{}, ErrInvalidCode
 	case !match:
+		if err := s.spentOr(ctx, email, parsed, parseErr, nil); err != nil {
+			return db.AuthEmailToken{}, err
+		}
 		n, err := s.store.IncrementEmailTokenAttempts(ctx, row.ID)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
@@ -329,6 +340,24 @@ func (s *Service) VerifyCode(ctx context.Context, email, code string) (db.AuthEm
 		return db.AuthEmailToken{}, &WrongCodeError{AttemptsLeft: MaxAttempts - int(n)}
 	}
 	return s.consume(ctx, row.ID, ErrInvalidCode)
+}
+
+// spentOr answers ErrCodeUsed when code matches one of the address's recently
+// spent emails, and otherwise fallback. A lookup failure is returned as is.
+func (s *Service) spentOr(ctx context.Context, email, code string, parseErr error, fallback error) error {
+	if parseErr != nil {
+		return fallback
+	}
+	spent, err := s.store.ListSpentEmailTokensForEmail(ctx, email)
+	if err != nil {
+		return fmt.Errorf("emailauth: spent lookup: %w", err)
+	}
+	for _, r := range spent {
+		if subtle.ConstantTimeCompare([]byte(hashCode(r.ID, code)), []byte(r.CodeHash)) == 1 {
+			return ErrCodeUsed
+		}
+	}
+	return fallback
 }
 
 // VerifyLink checks a magic-link token and, when it is live, consumes its row

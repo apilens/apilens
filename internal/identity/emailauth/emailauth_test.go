@@ -89,6 +89,18 @@ func (f *fakeStore) GetLatestUnconsumedEmailTokenForEmail(_ context.Context, ema
 	return db.AuthEmailToken{}, pgx.ErrNoRows
 }
 
+func (f *fakeStore) ListSpentEmailTokensForEmail(_ context.Context, email string) ([]db.ListSpentEmailTokensForEmailRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []db.ListSpentEmailTokensForEmailRow
+	for i := len(f.rows) - 1; i >= 0 && len(out) < 5; i-- {
+		if r := f.rows[i]; strings.EqualFold(r.Email, email) && r.ConsumedAt != nil && f.now().Before(r.ExpiresAt) {
+			out = append(out, db.ListSpentEmailTokensForEmailRow{ID: r.ID, CodeHash: r.CodeHash})
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeStore) find(id uuid.UUID) *db.AuthEmailToken {
 	for i := range f.rows {
 		if f.rows[i].ID == id {
@@ -380,6 +392,30 @@ func TestVerifyCode(t *testing.T) {
 				}
 				return is.Code
 			},
+			want: ErrCodeUsed, attempt: -1,
+		},
+		{
+			name: "code superseded by a resend is used, not counted",
+			setup: func(t *testing.T, s *Service, _ *fakeStore, _ *clock) string {
+				old := mustIssue(t, s).Code
+				fresh := mustIssue(t, s).Code
+				if old == fresh {
+					t.Skip("random codes collided")
+				}
+				return old
+			},
+			want: ErrCodeUsed, attempt: 0,
+		},
+		{
+			name: "spent code past its lifetime is just wrong",
+			setup: func(t *testing.T, s *Service, _ *fakeStore, c *clock) string {
+				is := mustIssue(t, s)
+				if _, err := s.VerifyLink(context.Background(), is.LinkToken); err != nil {
+					t.Fatal(err)
+				}
+				c.t = c.t.Add(TTL)
+				return is.Code
+			},
 			want: ErrInvalidCode, attempt: -1,
 		},
 		{
@@ -457,6 +493,9 @@ func TestVerifyCode(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("VerifyCode = %v, want %v", err, tc.want)
 			}
+			if tc.want != ErrCodeUsed && errors.Is(err, ErrCodeUsed) {
+				t.Fatalf("VerifyCode = %v, want %v (not used)", err, tc.want)
+			}
 			if tc.want == nil && (row.ConsumedAt == nil || row.Email != email) {
 				t.Fatalf("success must return the consumed row: %+v", row)
 			}
@@ -492,7 +531,7 @@ func TestVerifyCode(t *testing.T) {
 		if _, err := s.VerifyCode(ctx, email, is.Code); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.VerifyCode(ctx, email, is.Code); !errors.Is(err, ErrInvalidCode) {
+		if _, err := s.VerifyCode(ctx, email, is.Code); !errors.Is(err, ErrCodeUsed) {
 			t.Fatalf("second use: %v", err)
 		}
 		if _, err := s.VerifyLink(ctx, is.LinkToken); !errors.Is(err, ErrInvalidLink) {

@@ -227,6 +227,10 @@ type Querier interface {
 	// Soft-deleted users whose grace period has passed, oldest first, locked so
 	// concurrent purges skip each other's rows. Served by users_delete_after.
 	ListPurgeableUsers(ctx context.Context, batchSize int32) ([]uuid.UUID, error)
+	// The newest rows of an address that were consumed before they expired: an
+	// email whose link or code was used, or that a newer email retired. A typed
+	// code matching one of them is told apart as used rather than wrong.
+	ListSpentEmailTokensForEmail(ctx context.Context, email string) ([]ListSpentEmailTokensForEmailRow, error)
 	// The rows of a user whose access tokens may not have expired yet: an access
 	// token's sid is the row it was issued with, so these are the rows still
 	// live or ended after @since (now minus the access-token TTL), excluding

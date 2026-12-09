@@ -108,10 +108,11 @@ func (e *EmailVerify) Register(api huma.API) {
 			"Either answer carries the `next` path the email was requested with; a new user who requested none gets `/onboarding/welcome`. " +
 			"A wrong code, an unknown address and an address with no outstanding email all answer `invalid_code`; " +
 			"a wrong guess counted against a live code also carries `attempts_left`, kept on the server so a page refresh does not reset it; " +
+			"a code whose email was already used (by its link or code) or superseded by a resend answers `code_used` and counts no attempt; " +
 			"the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. " +
 			"Rate-limited per email address (429 `rate_limited` with Retry-After).",
 		Tags: []string{server.TagAuth},
-	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeExpired, CodeTooManyAttempts, CodeRateLimited, CodeInternal), e.verify)
+	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeCodeExpired, CodeTooManyAttempts, CodeRateLimited, CodeInternal), e.verify)
 	e.registerLink(api)
 }
 
@@ -133,6 +134,8 @@ func (e *EmailVerify) verify(ctx context.Context, in *EmailVerifyInput) (*SignIn
 	row, err := e.deps.Codes.VerifyCode(ctx, addr, in.Body.Code)
 	switch {
 	case err == nil:
+	case errors.Is(err, emailauth.ErrCodeUsed):
+		return nil, e.fail(ctx, addr, CodeCodeUsed)
 	case errors.Is(err, emailauth.ErrInvalidCode):
 		p := e.fail(ctx, addr, CodeInvalidCode)
 		if left, ok := emailauth.AttemptsLeft(err); ok {

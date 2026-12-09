@@ -43,7 +43,7 @@ func TestEmailAuthPostgres(t *testing.T) {
 		if _, err := s.VerifyLink(ctx, is.LinkToken); !errors.Is(err, emailauth.ErrInvalidLink) {
 			t.Fatalf("reuse: %v", err)
 		}
-		if _, err := s.VerifyCode(ctx, addr, is.Code); !errors.Is(err, emailauth.ErrInvalidCode) {
+		if _, err := s.VerifyCode(ctx, addr, is.Code); !errors.Is(err, emailauth.ErrCodeUsed) {
 			t.Fatalf("code after link: %v", err)
 		}
 	})
@@ -54,6 +54,11 @@ func TestEmailAuthPostgres(t *testing.T) {
 		if _, err := s.VerifyLink(ctx, old.LinkToken); !errors.Is(err, emailauth.ErrInvalidLink) {
 			t.Fatalf("old link: %v", err)
 		}
+		if old.Code != fresh.Code {
+			if _, err := s.VerifyCode(ctx, addr, old.Code); !errors.Is(err, emailauth.ErrCodeUsed) {
+				t.Fatalf("superseded code: %v", err)
+			}
+		}
 		if row, err := s.VerifyCode(ctx, "ADA@example.com", fresh.Code); err != nil || row.ID != fresh.Row.ID {
 			t.Fatalf("fresh code: %+v %v", row, err)
 		}
@@ -62,8 +67,9 @@ func TestEmailAuthPostgres(t *testing.T) {
 	t.Run("attempts lock out the code", func(t *testing.T) {
 		is := issue(t)
 		for i := 1; i < emailauth.MaxAttempts; i++ {
-			if _, err := s.VerifyCode(ctx, addr, wrong(is.Code)); !errors.Is(err, emailauth.ErrInvalidCode) {
-				t.Fatalf("guess %d: %v", i, err)
+			_, err := s.VerifyCode(ctx, addr, wrong(is.Code))
+			if left, ok := emailauth.AttemptsLeft(err); !ok || left != emailauth.MaxAttempts-i {
+				t.Fatalf("guess %d: %v (attempts left %d)", i, err, left)
 			}
 		}
 		if _, err := s.VerifyCode(ctx, addr, wrong(is.Code)); !errors.Is(err, emailauth.ErrTooManyAttempts) {

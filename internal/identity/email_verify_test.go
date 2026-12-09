@@ -275,6 +275,7 @@ func TestEmailVerifyCodeErrors(t *testing.T) {
 	}{
 		{emailauth.ErrInvalidCode, http.StatusBadRequest, CodeInvalidCode},
 		{emailauth.ErrCodeExpired, http.StatusBadRequest, CodeCodeExpired},
+		{emailauth.ErrCodeUsed, http.StatusBadRequest, CodeCodeUsed},
 		{emailauth.ErrTooManyAttempts, http.StatusTooManyRequests, CodeTooManyAttempts},
 		{errors.New("db down"), http.StatusInternalServerError, CodeInternal},
 	}
