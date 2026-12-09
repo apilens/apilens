@@ -18,6 +18,7 @@ import {
 import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
+import { useRetryAfter } from "@/lib/retry-after";
 import { leaveFlow } from "@/lib/leave-flow";
 import { namePath } from "@/lib/onboarding-invite";
 import { accountHasName } from "@/app/(auth)/verify/actions";
@@ -33,23 +34,6 @@ type Problem =
   | { kind: "error"; code: string }
   | { kind: "resend"; message: string }
   | { kind: "passkey"; message: string };
-
-/** Whole seconds from a query value, or 0. */
-function secondsParam(raw: string | null): number {
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.min(Math.ceil(n), 3600) : 0;
-}
-
-/** Counts `seconds` down to zero, one tick a second. */
-function useCountdown(initial: number) {
-  const [left, setLeft] = useState(initial);
-  useEffect(() => {
-    if (left <= 0) return;
-    const t = setTimeout(() => setLeft((s) => s - 1), 1000);
-    return () => clearTimeout(t);
-  }, [left]);
-  return [left, setLeft] as const;
-}
 
 /**
  * Six boxes over one real input, so typing, paste, autofill and one-time-code all work. The code
@@ -74,9 +58,9 @@ export function Verify() {
   // Signed in: the button says so while the next page loads.
   const [done, setDone] = useState(false);
   // The resend cooldown starts where `/api/auth/email/start` said (`retry_after`, #313).
-  const [left, setLeft] = useCountdown(secondsParam(params.get("retry_after")));
+  const [left, setLeft] = useRetryAfter(params.get("retry_after"));
   // A verify rate limit (429 `rate_limited`) blocks checking codes until it runs out.
-  const [wait, setWait] = useCountdown(0);
+  const [wait, setWait] = useRetryAfter(0);
   // A passkey is the way out when the email is slow (read after mount: SSR has none).
   const [passkeys, setPasskeys] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
