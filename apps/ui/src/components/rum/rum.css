@@ -89,10 +89,18 @@
 .rp-privacy { margin: 0; padding: 10px 12px; border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .rp-privacy strong { font-weight: 500; color: var(--ink); }
 .rp-privacy code { font: 400 12px/18px var(--font-mono); color: var(--ink); }
-.rp-bar { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.rp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
 .rp-btn { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
-.rp-btn:disabled { opacity: 0.5; cursor: default; }
+.rp-btn:disabled, .rp-btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.rp-btn--text { width: auto; padding: 0 10px; font: 400 12px/16px var(--font-sans); white-space: nowrap; }
 .rp-track { position: relative; flex: 1; min-width: 80px; height: 32px; display: flex; align-items: center; }
+/* The scrubber's lane is as wide as the track until it is zoomed; then it is wider and the track scrolls sideways. */
+.rp-scroll { flex: 1; min-width: 0; }
+.rp-lane { position: relative; display: flex; align-items: center; height: 32px; }
+.rp-track.is-zoomed { height: auto; }
+.rp-track.is-zoomed .rp-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.rp-zoom { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.rp-zoom__n { min-width: 26px; text-align: center; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .rp-range { width: 100%; margin: 0; accent-color: var(--accent, var(--ink)); }
 .rp-marks { position: absolute; left: 8px; right: 8px; top: 2px; height: 6px; pointer-events: none; }
 .rp-marks .rp-mark { position: absolute; top: 0; margin-left: -3px; padding: 0; border: 0; appearance: none; cursor: pointer; pointer-events: auto; }
@@ -140,6 +148,9 @@
 .rp-kind--dead { background: var(--warn-soft, transparent); color: var(--warn); }
 .rp-kind--rage { background: var(--error-soft, transparent); color: var(--error); }
 .rp-ev--pause .rp-ev__title { font-family: var(--font-sans); color: var(--ink-muted); }
+.rp-mark--end { border-radius: 0; background: var(--ink); }
+.rp-ev--end .rp-ev__title { font-family: var(--font-sans); }
+.rp-ev--end .rp-ev__meta { white-space: normal; }
 .rp-follow { position: relative; }
 .rp-jump { position: absolute; left: 50%; bottom: 10px; height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-1); color: var(--ink); font: 500 12px/16px var(--font-sans); cursor: pointer; transform: translateX(-50%); }
 .rp-jump:hover { background: var(--surface-2, var(--surface-1)); }
@@ -161,6 +172,15 @@
 .rp-part__headers dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .rp-part__body { margin: 0; max-height: 240px; overflow: auto; padding: 8px; border: 1px solid var(--border); border-radius: 6px; font: 400 12px/18px var(--font-mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rp-part__none { margin: 4px 0 0; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+/* The replayed page's HTML at one moment: a modal dialog over the player. */
+.rp-html { width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-frame); overflow: hidden; }
+.rp-html::backdrop { background: color-mix(in srgb, #000 45%, transparent); }
+.rp-html__in { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); max-height: calc(100vh - 34px); padding: var(--space-6); }
+.rp-html__title { margin: 0; font: 600 16px/22px var(--font-sans); color: var(--ink); }
+.rp-html__note { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.rp-html__code { flex: 1; min-height: 120px; margin: var(--space-2) 0 0; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2, var(--surface-1)); font: 400 12px/18px var(--font-mono); color: var(--ink); white-space: pre; tab-size: 2; }
+.rp-html__code:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.rp-html__row { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 
 @media (max-width: 1100px) {
   .rp-grid { grid-template-columns: minmax(0, 1fr); }
