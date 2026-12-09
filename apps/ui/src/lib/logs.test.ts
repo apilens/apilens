@@ -3,10 +3,10 @@ import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSea
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
-    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false, tab: "logs" });
+    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false, tab: "logs", more: "", fsearch: "", facets: [] });
   });
   it("keeps known values and drops the rest", () => {
-    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false, tab: "logs" });
+    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false, tab: "logs", more: "", fsearch: "", facets: [] });
     expect(parseLogsQuery({ range: "30d", level: "loud" })).toMatchObject({ range: DEFAULT_LOG_RANGE, level: "" });
   });
 });
@@ -197,5 +197,29 @@ describe("open in Logs", () => {
   it("lists a trace's logs over the last 7 days", async () => {
     const { traceLogsHref } = await import("./logs");
     expect(traceLogsHref("p", "abc")).toBe("/project/p/logs?range=7d&filter=trace_id%3Aeq%3Aabc");
+  });
+});
+
+describe("sidebar with many values", () => {
+  it("keeps the opened field, its search and the chosen attribute fields in the URL", () => {
+    const q = parseLogsQuery({ more: "logger", fsearch: " bill ", facet: ["attr.gateway", "logger", "attr.tenant"] });
+    expect(q).toMatchObject({ more: "logger", fsearch: "bill", facets: ["attr.gateway", "attr.tenant"] });
+    expect(logsHref("p", q)).toBe("/project/p/logs?facet=attr.gateway&facet=attr.tenant&more=logger&fsearch=bill");
+    expect(parseLogsQuery({ more: "nope" }).more).toBe("");
+  });
+  it("calls a field id-like when every value is counted once and more follow", async () => {
+    const { highCardinality } = await import("./logs");
+    expect(highCardinality([{ count: 1 }, { count: 1 }, { count: 1 }], true)).toBe(true);
+    expect(highCardinality([{ count: 1 }, { count: 1 }, { count: 1 }], false)).toBe(false);
+    expect(highCardinality([{ count: 9 }, { count: 1 }, { count: 1 }], true)).toBe(false);
+  });
+  it("shows the most seen attributes until the user picks, then their picks", async () => {
+    const { sidebarAttrs, toggleFacet } = await import("./logs");
+    const seen = ["attr.a", "attr.b", "attr.c", "attr.d", "attr.e", "attr.f"];
+    const q = parseLogsQuery({});
+    expect(sidebarAttrs(q, seen)).toEqual(["attr.a", "attr.b", "attr.c", "attr.d", "attr.e"]);
+    expect(toggleFacet(q, sidebarAttrs(q, seen), "attr.a")).toEqual(["attr.b", "attr.c", "attr.d", "attr.e"]);
+    expect(toggleFacet(q, sidebarAttrs(q, seen), "attr.f")).toEqual([...seen]);
+    expect(sidebarAttrs(parseLogsQuery({ facet: "attr.f" }), seen)).toEqual(["attr.f"]);
   });
 });

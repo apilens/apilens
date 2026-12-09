@@ -46,6 +46,12 @@ export interface LogsQuery {
   live: boolean;
   /** Which view: the logs themselves, or their patterns. */
   tab: "logs" | "patterns";
+  /** The sidebar field opened to its longer list; empty when none. */
+  more: string;
+  /** Text the opened field's values must contain. */
+  fsearch: string;
+  /** The attribute keys the sidebar shows (attr.<key>); empty: the most seen. */
+  facets: string[];
 }
 
 /** The most logs pinned at once. */
@@ -54,7 +60,7 @@ export const MAX_LOG_PINS = 5;
 /** The most attribute columns the list shows. */
 export const MAX_LOG_COLUMNS = 8;
 
-const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false, tab: "logs" };
+const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false, tab: "logs", more: "", fsearch: "", facets: [] };
 
 /** An instant as the URL keeps it: RFC 3339 that parses, else empty. */
 function instant(v: string): string {
@@ -66,6 +72,7 @@ function instant(v: string): string {
 const LISTING: (keyof LogsQuery)[] = ["range", "env", "q", "level", "filters", "from", "to"];
 
 const ATTR_KEY = /^[^\s]{1,64}$/;
+const SIDEBAR_FIELD_RE = /^(level|logger|endpoint|status|consumer|release|template|attr\.[^\s]{1,64})$/;
 const LOG_ID = /^[A-Za-z0-9_-]{1,256}$/;
 
 const all = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
@@ -90,6 +97,9 @@ export function parseLogsQuery(raw: Raw): LogsQuery {
     pins: [...new Set(all(raw.pin).filter((p) => LOG_ID.test(p)))].slice(0, MAX_LOG_PINS),
     live: one(raw.live) === "1",
     tab: one(raw.tab) === "patterns" ? "patterns" : "logs",
+    more: SIDEBAR_FIELD_RE.test(one(raw.more)) ? one(raw.more) : "",
+    fsearch: [...one(raw.fsearch).trim()].slice(0, 256).join(""),
+    facets: [...new Set(all(raw.facet).filter((f) => f.startsWith("attr.") && SIDEBAR_FIELD_RE.test(f)))].slice(0, MAX_SIDEBAR_ATTRS),
   };
 }
 
@@ -124,6 +134,9 @@ export function logsUrlParams(q: LogsQuery): [string, string][] {
   for (const id of q.pins) p.push(["pin", id]);
   if (q.live) p.push(["live", "1"]);
   if (q.tab !== "logs") p.push(["tab", q.tab]);
+  for (const f of q.facets) p.push(["facet", f]);
+  if (q.more) p.push(["more", q.more]);
+  if (q.more && q.fsearch) p.push(["fsearch", q.fsearch]);
   if (q.cursor) p.push(["cursor", q.cursor]);
   if (q.log) p.push(["log", q.log]);
   return p;
@@ -354,11 +367,20 @@ export const SIDEBAR_FIELDS = [
   { field: "consumer", label: "Consumer" },
 ] as const;
 
-/** How many attribute keys the sidebar adds after them, the most seen first. */
+/** How many attribute keys the sidebar adds after them when none are chosen, the most seen first. */
 export const SIDEBAR_ATTRS = 5;
+/** The most attribute keys the sidebar shows. */
+export const MAX_SIDEBAR_ATTRS = 12;
+/** How many attribute keys the field picker offers. */
+export const SIDEBAR_KEYS = 50;
 
-/** Values a sidebar field lists. */
+/** Values a sidebar field lists; an opened field ("Show more") lists more. */
 export const SIDEBAR_VALUES = 6;
+export const SIDEBAR_MORE_VALUES = 50;
+
+/** The fields a sidebar value search narrows (the API searches these; level, status and app are short lists). */
+export const SEARCHABLE_FIELDS = new Set(["logger", "endpoint", "consumer", "release", "template"]);
+export const isSearchable = (field: string): boolean => SEARCHABLE_FIELDS.has(field) || field.startsWith("attr.");
 
 /** The condition a sidebar value ticks: show only logs with it (values of one field are alternatives). */
 export function facetCondition(field: string, value: string): string {
@@ -439,4 +461,22 @@ export function logCsvLine(r: LogRow, cols: readonly string[]): string {
 /** Every log of a trace on the Logs page, from another page (a trace, a request, an Issue). */
 export function traceLogsHref(project: string, traceId: string): string {
   return logsHref(project, {}, { range: "7d", filters: [`trace_id:eq:${traceId}`] });
+}
+
+/**
+ * Whether a field's values are all different (an id, a timestamp): every value counted once and
+ * more beyond them. Listing such values helps no one; the sidebar offers a search instead.
+ */
+export function highCardinality(values: readonly { count: number }[], hasMore: boolean): boolean {
+  return hasMore && values.length >= 3 && values.every((v) => v.count <= 1);
+}
+
+/** The attribute keys the sidebar shows: the chosen ones, else the most seen. */
+export function sidebarAttrs(q: LogsQuery, mostSeen: readonly string[]): string[] {
+  return q.facets.length ? q.facets : mostSeen.slice(0, SIDEBAR_ATTRS);
+}
+
+/** The chosen attribute fields with `key` added or, when shown, removed. Starting from the defaults keeps them. */
+export function toggleFacet(q: LogsQuery, shown: readonly string[], key: string): string[] {
+  return shown.includes(key) ? shown.filter((k) => k !== key) : [...shown, key].slice(-MAX_SIDEBAR_ATTRS);
 }

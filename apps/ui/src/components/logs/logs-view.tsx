@@ -28,6 +28,8 @@ export function LogsView({
   timeline,
   total,
   fields,
+  attrKeys,
+  shownAttrs,
   alertHref,
   views,
   userId,
@@ -43,6 +45,9 @@ export function LogsView({
   /** Logs of the window before the search and conditions; null when nothing narrows it. */
   total: number | null;
   fields: SidebarField[];
+  /** The attribute keys seen lately, for the sidebar's field picker, and those it shows. */
+  attrKeys: readonly { field: string; type: string; seen: number }[];
+  shownAttrs: readonly string[];
   /** The saved views of the page; null when they could not be read. */
   views: readonly SavedView[] | null;
   userId: string;
@@ -83,7 +88,7 @@ export function LogsView({
       <LogSearchForm key={`${q.q}|${q.level}`} project={project} query={q} />
       {q.filters.length > 0 ? <FilterPills project={project} query={q} /> : null}
       <div className="lg-layout">
-        <LogFieldsPanel project={project} query={q} fields={fields} />
+        <LogFieldsPanel project={project} query={q} fields={fields} attrKeys={attrKeys} shownAttrs={shownAttrs} />
         <div className="lg-main">
       {timeline && !q.cursor && (timeline.buckets ?? []).some((b) => b.total > 0) ? <LogHistogram project={project} query={q} timeline={timeline} total={total} alertHref={alertHref} /> : null}
       {q.tab === "patterns" ? (

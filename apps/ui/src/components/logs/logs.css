@@ -179,3 +179,13 @@
 .lg-views__err { margin: 0; font-size: 12px; color: var(--error); }
 .lg-export { color: var(--ink-muted); border-top: 1px solid var(--border); }
 .lg-wait { display: inline-flex; margin-top: 12px; font-size: 13px; color: var(--ink-muted); }
+.lg-field > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+.lg-field > summary::-webkit-details-marker { display: none; }
+.lg-field > summary::before { content: ""; width: 0; height: 0; border-left: 4px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .15s; }
+.lg-field[open] > summary::before { transform: rotate(90deg); }
+.lg-field__note { margin: 2px 0 4px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.lg-field__more { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.lg-field__more a { color: var(--accent-ink); }
+.lg-field__search { margin: 4px 0 6px; }
+.lg-fields .ob-in.lg-field__in { height: 28px; padding: 0 8px; font: 400 12px/1 var(--font-sans); }
+.lg-picker ul { max-height: 280px; overflow: auto; }
