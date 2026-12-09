@@ -5,7 +5,8 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import type { AddressInfo } from "node:net";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { lookupSSO, ssoLabel, ssoRequiredMatch, ssoStartHref } from "./sso";
+import { signInLayout } from "./sign-in-layout";
+import { lookupSSO, sameAddress, ssoLabel, ssoOrgName, ssoRequiredMatch, ssoStartHref } from "./sso";
 
 const PUBLIC_URL = "http://ui.apilens.test";
 const START = "https://id.apilens.test/api/v1/auth/sso/acme/start";
@@ -44,6 +45,26 @@ describe("ssoStartHref", () => {
   it("ssoLabel names the organization when known", () => {
     expect(ssoLabel("Acme")).toBe("Continue with Acme SSO");
     expect(ssoLabel(null)).toBe("Continue with SSO");
+  });
+});
+
+describe("SSO states on sign in", () => {
+  it("B1: a lookup that finds enforced SSO names the organization and offers no code", () => {
+    const match = { orgName: "Acme", enforced: true, startUrl: "https://id.example.com/sso/acme/start" };
+    expect(ssoOrgName(match)).toBe("Acme");
+    expect(signInLayout({ google: true, passkeyAutofill: true, sso: match })).toMatchObject({ primary: "Continue with SSO", quiet: "create_account" });
+  });
+
+  it("B2: a sso_required refusal is enforced SSO for an unnamed organization", () => {
+    const match = ssoRequiredMatch("https://id.example.com/sso/acme/start");
+    expect(match).toMatchObject({ orgName: null, enforced: true });
+    expect(ssoOrgName(match!)).toBe("Your organization");
+    expect(signInLayout({ google: true, passkeyAutofill: false, sso: match }).quiet).toBe("create_account");
+  });
+
+  it("keeps the refusal notice only while the refused address is typed", () => {
+    expect(sameAddress(" Neel@Acme.dev ", "neel@acme.dev")).toBe(true);
+    expect(sameAddress("neel@acme.dev", "neel@globex.io")).toBe(false);
   });
 });
 

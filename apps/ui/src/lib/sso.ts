@@ -84,6 +84,16 @@ export async function lookupSSO(
   return { kind: "match", match: { orgName, enforced: data.enforced === true, startUrl: data.start_url as string } };
 }
 
+/** Who signs in with SSO in the note under the field: the organization, or "Your organization" (B2). */
+export function ssoOrgName(match: SSOMatch): string {
+  return match.orgName ?? "Your organization";
+}
+
+/** Whether two typed addresses are the same one (trimmed, any case). */
+export function sameAddress(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
 /** The button label: "Continue with Acme SSO", or "Continue with SSO" without a name. */
 export function ssoLabel(orgName: string | null): string {
   return orgName ? `Continue with ${orgName} SSO` : "Continue with SSO";

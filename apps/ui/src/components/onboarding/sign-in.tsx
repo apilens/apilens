@@ -25,7 +25,7 @@ import {
 } from "@/lib/remembered-account";
 import { SIGN_IN_NOTICES, type SignInNotice } from "@/lib/sign-in-notice";
 import { clearPending, forgetSignIn, markPending, rememberSignIn } from "@/lib/last-signin";
-import { ssoRequiredMatch } from "@/lib/sso";
+import { sameAddress, ssoOrgName, ssoRequiredMatch } from "@/lib/sso";
 import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
 import { signInLayout } from "@/lib/sign-in-layout";
@@ -126,7 +126,9 @@ export function SignIn({
   const address = remembered ? remembered.email : valid(email) ? email.trim() : null;
   const sso = useSSOLookup(address, next);
   const enforced = sso.match?.enforced === true;
-  const [ssoNotice, setSsoNotice] = useState(false);
+  // B2: the address identity refused with sso_required. Its notice stays up while that address
+  // is in the field, and goes once the address changes.
+  const [ssoRefused, setSsoRefused] = useState<string | null>(null);
   // Passkeys: assumed until the browser proves it has no WebAuthn (most do, so no layout shift).
   const [passkeys, setPasskeys] = useState(true);
   // The browser offers passkeys in the field's autofill: the field then carries the Passkey badge.
@@ -223,7 +225,7 @@ export function SignIn({
       const required = ssoRequiredMatch(res.startUrl);
       if (required) {
         sso.remember(address, required);
-        setSsoNotice(true);
+        setSsoRefused(address);
         return;
       }
     }
@@ -257,7 +259,6 @@ export function SignIn({
     stopAutofill();
     setBusy(true);
     setError(null);
-    setSsoNotice(false);
     if (!remembered) writeDraft(address);
     // 1. A domain with SSO goes to it (the lookup may still be pending). An enforced one never
     //    gets a code or a passkey prompt; an optional one can ask for the code instead.
@@ -309,7 +310,8 @@ export function SignIn({
   const keepNext = next ? `?${new URLSearchParams({ next })}` : "";
   // Arriving from "Accept invitation": the address has to be the one the invitation names.
   const joining = next?.startsWith("/invite/") === true;
-  const ssoName = sso.match?.orgName || "Your organization";
+  const ssoName = sso.match ? ssoOrgName(sso.match) : "";
+  const ssoNotice = ssoRefused !== null && address !== null && sameAddress(ssoRefused, address);
   const layout = signInLayout({ mode, google: Boolean(googleStart), passkeyAutofill: autofillReady, sso: sso.match });
 
   const notices = ssoNotice ? (
