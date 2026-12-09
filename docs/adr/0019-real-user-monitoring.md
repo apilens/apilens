@@ -33,7 +33,7 @@ The shape that is adopted is the one Datadog, Faro and PostHog converge on: sess
   - `resource`: one `fetch` or `XMLHttpRequest` call: method, host, path, status, duration and the trace id it was sent with.
   - `error`: an uncaught error or unhandled rejection: type, message, stack, and whether it was handled.
 - There is no transaction and no browser span tree. The link to the backend is the `trace_id` on a `resource` event, which is the trace id of the API request it caused.
-- Session replay, long tasks, user actions (clicks) and static asset timing are out of scope for this ADR.
+- Session replay, long tasks, user actions (clicks) and static asset timing are out of scope for this ADR. Session replay was added later as an opt-in module: [ADR 0020](0020-session-replay.md).
 
 *Trace link.*
 - The SDK adds a W3C `traceparent` header to fetch and XHR calls whose URL is same-origin or matches `traceTargets`. It never adds it anywhere else: a custom header on a cross-origin call forces a preflight and needs the API to allow the header.

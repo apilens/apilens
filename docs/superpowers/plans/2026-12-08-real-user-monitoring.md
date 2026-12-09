@@ -55,4 +55,6 @@ Rules the edge enforces:
 | P4 | Source map upload with debug ids, first-party proxy recipe, framework route helpers (React Router, Next.js, Vue Router) | later |
 | P5 | Billing meter for browser events (pricing plan) | before Cloud ships it |
 
-Not planned: session replay, heatmaps, click tracking, browser span trees.
+Session replay has its own design and plan: [ADR 0020](../../adr/0020-session-replay.md), [plan](2026-12-09-session-replay.md).
+
+Not planned: heatmaps, click tracking, browser span trees.
