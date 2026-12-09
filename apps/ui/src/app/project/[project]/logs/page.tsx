@@ -24,10 +24,13 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
   }
   const found = findProject(context, project);
   if (!found) notFound();
-  const logs = await read(next, (o) => identity().logs(project, { ...logsParams(q), limit: 200 }, o));
+  const [logs, apps] = await Promise.all([
+    read(next, (o) => identity().logs(project, { ...logsParams(q), limit: 200 }, o)),
+    read(next, (o) => identity().projectApps(project, o)),
+  ]);
   return (
     <AppShell context={context} project={project} view="logs">
-      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} environments={found.project.environments ?? []} />
+      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
     </AppShell>
   );
 }

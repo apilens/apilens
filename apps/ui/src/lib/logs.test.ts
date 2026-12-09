@@ -3,10 +3,10 @@ import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSea
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
-    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "" });
+    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [] });
   });
   it("keeps known values and drops the rest", () => {
-    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc" });
+    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [] });
     expect(parseLogsQuery({ range: "30d", level: "loud" })).toMatchObject({ range: DEFAULT_LOG_RANGE, level: "" });
   });
 });
@@ -41,5 +41,33 @@ describe("helpers", () => {
   it("writes the request a log was written in", () => {
     expect(logEndpoint({ endpoint_method: "POST", endpoint_path: "/orders/{id}", status_code: 402 })).toBe("POST /orders/{id} · 402");
     expect(logEndpoint({ endpoint_method: "", endpoint_path: "", status_code: 0 })).toBe("");
+  });
+});
+
+describe("conditions", () => {
+  it("reads repeated filters and drops malformed ones", () => {
+    const q = parseLogsQuery({ filter: ["logger:eq:orders", "nope", "attr.tenant:neq:acme", "logger:eq:orders"] });
+    expect(q.filters).toEqual(["logger:eq:orders", "attr.tenant:neq:acme"]);
+    expect(logsParams({ ...q, level: "error" }).filter).toEqual(["level:gte:error", "logger:eq:orders", "attr.tenant:neq:acme"]);
+    expect(logsHref("p", q)).toBe("/project/p/logs?filter=logger%3Aeq%3Aorders&filter=attr.tenant%3Aneq%3Aacme");
+  });
+  it("words a pill", async () => {
+    const { filterWords } = await import("./logs");
+    expect(filterWords("attr.gateway:neq:stripe")).toBe("gateway ≠ stripe");
+    expect(filterWords("attr.gateway:exists:true")).toBe("has gateway");
+    expect(filterWords("message:contains:a:b")).toBe("message contains a:b");
+  });
+  it("replaces the opposite condition on the same value", async () => {
+    const { withFilter } = await import("./logs");
+    expect(withFilter(["logger:eq:orders", "x:eq:1"], "logger:neq:orders")).toEqual(["x:eq:1", "logger:neq:orders"]);
+  });
+  it("cuts text around matches, ignoring case", async () => {
+    const { matchPieces } = await import("./logs");
+    expect(matchPieces("Charge declined, charge", "CHARGE")).toEqual([
+      { text: "Charge", match: true },
+      { text: " declined, ", match: false },
+      { text: "charge", match: true },
+    ]);
+    expect(matchPieces("abc", "")).toEqual([{ text: "abc", match: false }]);
   });
 });

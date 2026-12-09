@@ -9,6 +9,13 @@
 .lg-find__clear { align-self: center; margin-top: 20px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .lg-find__clear:hover { color: var(--ink); }
 
+.lg-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: var(--space-2) var(--page-gutter); list-style: none; border-bottom: 1px solid var(--border); }
+.lg-pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border: 1px solid var(--border-strong); border-radius: 13px; background: var(--surface-1); font: 400 12px/1 var(--font-mono); color: var(--ink); }
+.lg-pill__x { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--ink-muted); text-decoration: none; font: 400 14px/1 var(--font-sans); }
+.lg-pill__x:hover, .lg-pill__x:focus-visible { background: var(--surface-2); color: var(--ink); }
+.lg-pills .lg-find__clear { margin-top: 0; }
+.lg-mark { background: var(--warn-soft); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px var(--warn-soft); }
+
 .lg-caption { caption-side: top; padding: var(--space-3) var(--page-gutter); text-align: left; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .lg-table td, .lg-table tbody th { padding-top: 8px; padding-bottom: 8px; vertical-align: top; }
 .lg-time { white-space: nowrap; font: 400 12px/20px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink-muted); }

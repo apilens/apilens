@@ -18,7 +18,10 @@ export type LogLevelKey = (typeof LOG_LEVELS)[number];
 /** The longest text search the API takes. */
 export const LOG_SEARCH_MAX = 512;
 
-/** The list's URL state: range, environment, a text search, a lowest level and the page. */
+/** The most conditions the API takes on one read. */
+export const MAX_LOG_FILTERS = 50;
+
+/** The list's URL state: range, environment, a text search, a lowest level, conditions and the page. */
 export interface LogsQuery {
   range: QueryRange;
   env: string;
@@ -28,9 +31,16 @@ export interface LogsQuery {
   level: LogLevelKey | "";
   /** `next_cursor` of the page before; empty is the newest page. */
   cursor: string;
+  /** `field:op:value` conditions as `GET /logs` takes them (logger:eq:orders, attr.tenant:neq:acme). */
+  filters: string[];
 }
 
-const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "" };
+const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [] };
+
+const all = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
+
+/** A condition is `field:op:value` with a known operator and a value; anything else is dropped. */
+const FILTER_SHAPE = /^[A-Za-z0-9_.\-\[\]]{1,128}:(eq|neq|contains|ncontains|gt|lt|between|gte|exists):.{1,1024}$/s;
 
 export function parseLogsQuery(raw: Raw): LogsQuery {
   const range = one(raw.range);
@@ -41,11 +51,12 @@ export function parseLogsQuery(raw: Raw): LogsQuery {
     q: [...one(raw.q).trim()].slice(0, LOG_SEARCH_MAX).join("").trim(),
     level: (LOG_LEVELS as readonly string[]).includes(level) ? (level as LogLevelKey) : "",
     cursor: one(raw.cursor).slice(0, 256),
+    filters: [...new Set(all(raw.filter).filter((f) => FILTER_SHAPE.test(f)))].slice(0, MAX_LOG_FILTERS),
   };
 }
 
 /** Whether `q` narrows the list beyond the range and environment. */
-export const logsSearched = (q: LogsQuery): boolean => q.q !== "" || q.level !== "";
+export const logsSearched = (q: LogsQuery): boolean => q.q !== "" || q.level !== "" || q.filters.length > 0;
 
 /** `q` as `GET /logs` takes it. */
 export function logsParams(q: LogsQuery): LogsFilter & { cursor?: string } {
@@ -53,7 +64,7 @@ export function logsParams(q: LogsQuery): LogsFilter & { cursor?: string } {
     range: q.range,
     ...(q.env ? { env: q.env } : {}),
     ...(q.q ? { q: q.q } : {}),
-    ...(q.level ? { filter: [`level:gte:${q.level}`] } : {}),
+    ...(q.level || q.filters.length ? { filter: [...(q.level ? [`level:gte:${q.level}`] : []), ...q.filters] } : {}),
     ...(q.cursor ? { cursor: q.cursor } : {}),
   };
 }
@@ -65,6 +76,7 @@ export function logsUrlParams(q: LogsQuery): [string, string][] {
   if (q.env) p.push(["env", q.env]);
   if (q.q) p.push(["q", q.q]);
   if (q.level) p.push(["level", q.level]);
+  for (const f of q.filters) p.push(["filter", f]);
   if (q.cursor) p.push(["cursor", q.cursor]);
   return p;
 }
@@ -101,4 +113,72 @@ export function logEndpoint(l: Pick<LogRow, "endpoint_method" | "endpoint_path" 
   if (!l.endpoint_path) return "";
   const route = l.endpoint_method ? `${l.endpoint_method} ${l.endpoint_path}` : l.endpoint_path;
   return l.status_code ? `${route} · ${l.status_code}` : route;
+}
+
+/** One condition read back: field, operator and value (the value may hold colons). */
+export interface LogFilter {
+  field: string;
+  op: string;
+  value: string;
+}
+
+export function parseLogFilter(raw: string): LogFilter | null {
+  const a = raw.indexOf(":");
+  const b = a < 0 ? -1 : raw.indexOf(":", a + 1);
+  if (a <= 0 || b < 0) return null;
+  return { field: raw.slice(0, a), op: raw.slice(a + 1, b), value: raw.slice(b + 1) };
+}
+
+const OP_WORDS: Record<string, string> = {
+  eq: "=",
+  neq: "≠",
+  contains: "contains",
+  ncontains: "does not contain",
+  gt: "≥",
+  lt: "≤",
+  gte: "≥",
+  between: "between",
+};
+
+/** How a condition reads in its pill: `logger = orders`, `tenant ≠ acme`, `has gateway`. */
+export function filterWords(raw: string): string {
+  const f = parseLogFilter(raw);
+  if (!f) return raw;
+  const field = f.field.startsWith("attr.") ? f.field.slice(5) : f.field;
+  if (f.op === "exists") return f.value === "false" ? `no ${field}` : `has ${field}`;
+  return `${field} ${OP_WORDS[f.op] ?? f.op} ${f.value}`;
+}
+
+/**
+ * The conditions with `raw` added. "Show only" and "exclude" of the same value replace each
+ * other, so a value is never both required and excluded.
+ */
+export function withFilter(filters: readonly string[], raw: string): string[] {
+  const f = parseLogFilter(raw);
+  if (!f) return [...filters];
+  const opposite = { eq: "neq", neq: "eq", contains: "ncontains", ncontains: "contains" }[f.op];
+  const drop = opposite ? `${f.field}:${opposite}:${f.value}` : "";
+  return [...filters.filter((x) => x !== drop && x !== raw), raw].slice(0, MAX_LOG_FILTERS);
+}
+
+/** The conditions without `raw`. */
+export const withoutFilter = (filters: readonly string[], raw: string): string[] => filters.filter((x) => x !== raw);
+
+/**
+ * `text` cut around every case-insensitive match of `term`, for highlighting: the pieces in order,
+ * matches flagged. No term, or no match, is one piece.
+ */
+export function matchPieces(text: string, term: string): { text: string; match: boolean }[] {
+  const t = term.trim().toLowerCase();
+  if (!t) return [{ text, match: false }];
+  const lower = text.toLowerCase();
+  const out: { text: string; match: boolean }[] = [];
+  let at = 0;
+  for (let i = lower.indexOf(t); i >= 0; i = lower.indexOf(t, i + t.length)) {
+    if (i > at) out.push({ text: text.slice(at, i), match: false });
+    out.push({ text: text.slice(i, i + t.length), match: true });
+    at = i + t.length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), match: false });
+  return out.length ? out : [{ text, match: false }];
 }

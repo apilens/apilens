@@ -1,6 +1,6 @@
 import Link from "next/link";
-import type { LogList, LogRow } from "@/lib/identity";
-import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, levelKey, logEndpoint, logsHref, logsSearched, logsUrlParams } from "@/lib/logs";
+import type { LogList, LogRow, NamedApp } from "@/lib/identity";
+import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, logEndpoint, logsHref, logsSearched, logsUrlParams, matchPieces, withoutFilter } from "@/lib/logs";
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
@@ -13,8 +13,10 @@ import "./logs.css";
  * was written in. Environment and range beside the title; under them, a text search and the
  * lowest level to list. Pages go older with the cursor. State is in the URL.
  */
-export function LogsView({ project, query: q, logs, environments }: { project: string; query: LogsQuery; logs: LogList | null; environments: readonly string[] }) {
+export function LogsView({ project, query: q, logs, environments, apps }: { project: string; query: LogsQuery; logs: LogList | null; environments: readonly string[]; apps: readonly NamedApp[] }) {
   const rows = logs?.logs ?? [];
+  // The app column only when there is more than one app to tell apart.
+  const appNames = apps.length > 1 ? new Map(apps.map((a) => [a.id.toLowerCase(), a.name])) : null;
   const searched = logsSearched(q);
   return (
     <div className="page st">
@@ -28,6 +30,7 @@ export function LogsView({ project, query: q, logs, environments }: { project: s
         }
       />
       <LogSearchForm project={project} query={q} />
+      {q.filters.length > 0 ? <FilterPills project={project} query={q} /> : null}
       {logs === null ? (
         <div className="st-body">
           <ErrorState text="The logs couldn’t be loaded just now." href={logsHref(project, q)} />
@@ -35,7 +38,7 @@ export function LogsView({ project, query: q, logs, environments }: { project: s
       ) : rows.length === 0 && searched ? (
         <p className="st-empty">
           No log in the last {LOG_RANGE_LABEL[q.range]} matches. The search looks in the message, the template and attribute values.{" "}
-          <Link href={logsHref(project, q, { q: "", level: "" })}>Clear the search</Link>
+          <Link href={logsHref(project, q, { q: "", level: "", filters: [] })}>Clear the search</Link>
         </p>
       ) : rows.length === 0 && q.cursor ? (
         <p className="st-empty">
@@ -53,6 +56,7 @@ export function LogsView({ project, query: q, logs, environments }: { project: s
               <tr>
                 <th scope="col">Time</th>
                 <th scope="col">Level</th>
+                {appNames ? <th scope="col">App</th> : null}
                 <th scope="col">Message</th>
                 <th scope="col">Logger</th>
                 <th scope="col">Request</th>
@@ -60,7 +64,7 @@ export function LogsView({ project, query: q, logs, environments }: { project: s
             </thead>
             <tbody>
               {rows.map((l) => (
-                <LogLine key={l.id} log={l} />
+                <LogLine key={l.id} log={l} search={q.q} app={appNames ? (appNames.get(l.app_id.toLowerCase()) ?? "") : null} />
               ))}
             </tbody>
           </table>
@@ -79,6 +83,7 @@ export function LogsView({ project, query: q, logs, environments }: { project: s
 /** Finds logs by text and level: a plain GET form, so the search is the URL's `q` and `level`. */
 function LogSearchForm({ project, query: q }: { project: string; query: LogsQuery }) {
   const kept = logsUrlParams({ ...q, q: "", level: "", cursor: "" });
+  const searched = q.q !== "" || q.level !== "";
   return (
     <form className="lg-find" action={projectHref(project, "logs")} method="get" role="search" aria-label="Search logs">
       {kept.map(([k, v]) => (
@@ -104,7 +109,7 @@ function LogSearchForm({ project, query: q }: { project: string; query: LogsQuer
       <button type="submit" className="ah-btn ah-btn--secondary ah-btn--sm">
         Search
       </button>
-      {logsSearched(q) ? (
+      {searched ? (
         <Link className="lg-find__clear" href={logsHref(project, q, { q: "", level: "" })}>
           Clear
         </Link>
@@ -113,7 +118,48 @@ function LogSearchForm({ project, query: q }: { project: string; query: LogsQuer
   );
 }
 
-function LogLine({ log: l }: { log: LogRow }) {
+/** The conditions as pills, each with a link that removes it; "Clear all" when there are several. */
+function FilterPills({ project, query: q }: { project: string; query: LogsQuery }) {
+  return (
+    <ul className="lg-pills" aria-label="Filters">
+      {q.filters.map((f) => (
+        <li key={f} className="lg-pill">
+          <span>{filterWords(f)}</span>
+          <Link href={logsHref(project, q, { filters: withoutFilter(q.filters, f) })} aria-label={`Remove the filter ${filterWords(f)}`} className="lg-pill__x">
+            ×
+          </Link>
+        </li>
+      ))}
+      {q.filters.length > 1 ? (
+        <li>
+          <Link className="lg-find__clear" href={logsHref(project, q, { filters: [] })}>
+            Clear all
+          </Link>
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+/** `text` with every match of the search marked. */
+function Marked({ text, term }: { text: string; term: string }) {
+  return (
+    <>
+      {matchPieces(text, term).map((p, i) =>
+        p.match ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: pieces are positional
+          <mark key={i} className="lg-mark">
+            {p.text}
+          </mark>
+        ) : (
+          p.text
+        ),
+      )}
+    </>
+  );
+}
+
+function LogLine({ log: l, search, app }: { log: LogRow; search: string; app: string | null }) {
   const level = levelKey(l.level);
   const endpoint = logEndpoint(l);
   const template = l.message_template && l.message_template !== l.message ? l.message_template : "";
@@ -125,9 +171,10 @@ function LogLine({ log: l }: { log: LogRow }) {
       <td>
         <span className={`lg-level lg-level--${level}`}>{LEVEL_LABEL[l.level] ?? l.level.toLowerCase()}</span>
       </td>
+      {app === null ? null : <td className="lg-logger">{app || <span className="st-quiet">–</span>}</td>}
       <th scope="row" className="lg-msg">
         <span className="lg-msg__text" title={l.message}>
-          {l.message || <span className="st-quiet">(empty message)</span>}
+          {l.message ? <Marked text={l.message} term={search} /> : <span className="st-quiet">(empty message)</span>}
         </span>
         {template ? (
           <span className="lg-sub" title={template}>
