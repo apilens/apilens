@@ -56,7 +56,7 @@ init({ key: "apl_pub_…", replay: replay({ sessionSampleRate: 0, onErrorSampleR
 ```
 
 - `encoding` is `gzip` (the browser's `CompressionStream`) or `identity` where that API is missing. The header is always plain, so the edge validates and routes a segment without inflating it first.
-- Limits: 2 MiB per request, 8 MiB inflated (the inflater stops there, so a small body cannot expand without bound), `segment_id` below 4000. The inflated payload must be a JSON array. The edge does not parse the recorder events: their format belongs to the recorder and the player.
+- Limits: 4 MiB per request, 20 MiB inflated (the inflater stops there, so a small body cannot expand without bound). They were 2 MiB and 8 MiB at first; the first snapshot of a page with several megabytes of stylesheets did not fit, and such a page recorded nothing, `segment_id` below 4000. The inflated payload must be a JSON array. The edge does not parse the recorder events: their format belongs to the recorder and the player.
 - A segment counts as one record against the key's rate limit and its stored bytes against the project's ingest volume.
 - A segment sent twice replaces itself: the table keeps one row per session and segment.
 - Answer: `200 {"accepted": 1}`.

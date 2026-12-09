@@ -190,7 +190,7 @@ func TestRumReplayRejectsBadSegments(t *testing.T) {
 	}
 }
 
-// The request is capped at 2 MiB and the events at 8 MiB uncompressed: a
+// The request is capped at 4 MiB and the events at 20 MiB uncompressed: a
 // small compressed body that inflates past the cap is refused without being
 // inflated whole.
 func TestRumReplaySizeLimits(t *testing.T) {
