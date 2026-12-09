@@ -50,8 +50,7 @@ Research behind the decision: the log data model of OpenTelemetry and of the com
   - `message_template`
   - `origin`
   - `request_span_id`
-  - `attr_number Map(LowCardinality(String), Float64)` and `attr_bool Map(LowCardinality(String), Bool)`, next to the existing string map
-  - `observed_at`
+  - `attr_number Map(LowCardinality(String), Float64)`, next to the existing string map (which keeps every attribute as text)
   - `code_file`, `code_line`, `code_function`
 - `level` keeps its five stored values plus `TRACE`, so the error rollups and Issues are untouched. `severity_number` is what sorts and filters by threshold.
 

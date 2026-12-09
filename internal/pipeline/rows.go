@@ -102,6 +102,21 @@ type LogRow struct {
 	// set at ingest on exception logs only; FingerprintVersion is 0 without one.
 	Fingerprint        string
 	FingerprintVersion uint8
+	// LogID identifies the log (UUIDv7, stamped at ingest when absent).
+	LogID uuid.UUID
+	// SeverityNumber is the OTel severity, 1-24; 0 when unknown.
+	SeverityNumber  uint8
+	MessageTemplate string
+	// Origin is what produced the log: manual, auto.log.<library>, otlp.
+	Origin string
+	// RequestSpanID is the span id of the request the log was written in.
+	RequestSpanID string
+	// AttrNumber holds the attributes whose value is a number; they are in
+	// Attributes as text too.
+	AttrNumber   map[string]float64
+	CodeFile     string
+	CodeLine     uint32
+	CodeFunction string
 }
 
 // SpanRow is one span (table api_spans).
