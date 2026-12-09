@@ -23,3 +23,4 @@ decision, and what would make us revisit it. New ADRs are proposed in a PR
 | [0020](0020-session-replay.md) | Session replay: opt-in DOM recording in a separate SDK bundle, masked by default, stored as numbered segments under the RUM session id and played next to the session's events | Accepted |
 | [0021](0021-replay-payloads-object-store.md) | Replay payloads: an optional S3-compatible object store for the recorder events, one object per segment, with ClickHouse as the default and the row naming where its payload is | Accepted |
 | [0022](0022-replay-clicks-console-network.md) | Session replay: clicks, opt-in console output and opt-in per-URL network details as custom events inside the recording, read by the player with no new storage | Accepted |
+| [0023](0023-replay-server-side-scrubbing.md) | Session replay: the ingest role replaces card numbers, tokens and operator-defined patterns in a segment's strings with asterisks before it is stored | Accepted |

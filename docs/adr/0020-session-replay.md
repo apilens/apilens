@@ -46,7 +46,7 @@ init({ key: "apl_pub_…", replay: replay({ sessionSampleRate: 0, onErrorSampleR
 - Classes on the page override per element: `apilens-block` (box), `apilens-mask` (mask text) and `apilens-ignore` (do not record input events). There is no unmask class in this phase: an app that wants readable text turns `maskAllText` off and masks what is sensitive.
 - The page URL in the recording is cut to origin and path, like every other RUM URL. Attributes inside the DOM, link targets among them, are recorded as they are.
 - Canvas content and cross-origin iframes are never recorded. No option turns them on. Request and response bodies and headers, and console output, are not recorded unless the app turns them on (ADR 0022).
-- Masking happens in the browser: what an app leaves masked never reaches the server.
+- Masking happens in the browser: what an app leaves masked never reaches the server. The server adds a second pass for secrets with a fixed shape (ADR 0023).
 
 *Ingest.* `POST /v1/rum/replay?key=apl_pub_…` on the ingest role, next to `POST /v1/rum`, with the same browser key, origin check, quota and User-Agent reduction. The body is sent as `text/plain`, so the browser sends no preflight. It is one JSON header line, a newline, then the payload:
 
@@ -84,4 +84,4 @@ There is no object store. A recorded minute is 50 to 300 KiB of JSON before comp
 - A recording shows what the masking let through. Operators who turn masking off take on the review of what their pages render.
 - The recorder's event format is stored as is. A recorder upgrade must stay readable by the player in the console; the SDK and console pin the same major version of `rrweb`.
 
-**Out of scope.** Canvas and WebGL, cross-origin iframes, console and network body capture, heatmaps and click analytics, mobile, search inside recordings, server-side scrubbing, sharing a recording outside the project, a billing meter. An object store backend was out of scope here and is ADR 0021. Clicks, console output and network details were out of scope here and are ADR 0022.
+**Out of scope.** Canvas and WebGL, cross-origin iframes, console and network body capture, heatmaps and click analytics, mobile, search inside recordings, server-side scrubbing, sharing a recording outside the project, a billing meter. An object store backend was out of scope here and is ADR 0021. Clicks, console output and network details were out of scope here and are ADR 0022. Server-side scrubbing was out of scope here and is ADR 0023.
