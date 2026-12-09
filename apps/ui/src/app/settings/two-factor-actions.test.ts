@@ -74,7 +74,7 @@ describe("startTwoFactor", () => {
 
   it("says when a fresh sign-in is needed", async () => {
     twoFactorEnable.mockRejectedValue(new ApiError({ status: 403, code: "reauth_required" }));
-    expect(await startTwoFactor()).toMatchObject({ ok: false, code: "reauth_required", error: expect.stringMatching(/sign in again/) });
+    expect(await startTwoFactor()).toMatchObject({ ok: false, code: "reauth_required", error: expect.stringMatching(/Confirm it’s you/) });
   });
 
   it("sends an expired session to sign-in", async () => {

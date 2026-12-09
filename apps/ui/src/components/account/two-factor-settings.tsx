@@ -1,11 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { encode } from "uqr";
-import { confirmTwoFactor, disableTwoFactor, regenerateBackupCodes, startTwoFactor } from "@/app/settings/two-factor-actions";
+import { type EnrollResult, confirmTwoFactor, disableTwoFactor, regenerateBackupCodes, startTwoFactor } from "@/app/settings/two-factor-actions";
 import type { TwoFactorStatus } from "@/lib/identity";
-import { signOut } from "@/lib/sign-out";
+import { type Cancelled, REAUTH_CANCELLED } from "@/lib/reauth";
 import { cleanBackupCode, cleanTotp, isBackupCode } from "@/lib/two-factor";
 import {
   BACKUP_CODES_FILE,
@@ -17,12 +16,11 @@ import {
   groupSecret,
 } from "@/lib/two-factor-settings";
 import { Notice } from "../onboarding/auth-primitives";
+import { useReauth } from "../reauth-dialog";
 import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import "../org-settings/org-settings.css";
 import "./two-factor.css";
-
-const SECURITY_PATH = "/settings/security";
 
 type Flow = "enable" | "disable" | "regenerate" | null;
 
@@ -38,8 +36,25 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
   const [status, setStatus] = useState(initial);
   const [flow, setFlow] = useState<Flow>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [enrollment, setEnrollment] = useState<EnrollResult | null>(null);
+  const [starting, setStarting] = useState(false);
+  const { withReauth, dialog } = useReauth();
   const codes = backupCodesBadge(status.backup_codes_remaining);
   const low = status.enabled ? backupCodesNotice(status.backup_codes_remaining) : null;
+
+  // Starting setup needs a recent sign-in: an older one first asks the user to confirm it's them
+  // (the shared re-auth dialog), then starts it. Closing that dialog changes nothing.
+  const begin = () => withReauth(() => startTwoFactor());
+  const setUp = async () => {
+    if (starting) return;
+    setStarting(true);
+    setNotice(null);
+    const res = await begin();
+    setStarting(false);
+    if (!res.ok && res.code === REAUTH_CANCELLED) return;
+    setEnrollment(res);
+    setFlow("enable");
+  };
 
   const done = (next: TwoFactorStatus, message: string) => {
     setStatus(next);
@@ -66,7 +81,7 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
               Turn off
             </button>
           ) : (
-            <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => setFlow("enable")}>
+            <button type="button" className={`ah-btn ah-btn--primary ah-btn--sm${starting ? " is-loading" : ""}`} onClick={setUp} disabled={starting}>
               Set up
             </button>
           )}
@@ -93,9 +108,16 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
         </p>
       </div>
 
-      {flow === "enable" ? (
-        <EnableDialog email={email} onClose={() => setFlow(null)} onDone={(s) => done(s, "Two-factor authentication is on.")} />
+      {flow === "enable" && enrollment ? (
+        <EnableDialog
+          initial={enrollment}
+          restart={begin}
+          email={email}
+          onClose={() => setFlow(null)}
+          onDone={(s) => done(s, "Two-factor authentication is on.")}
+        />
       ) : null}
+      {dialog}
       {flow === "disable" ? (
         <DisableDialog onClose={() => setFlow(null)} onDone={(s) => done(s, "Two-factor authentication is off.")} />
       ) : null}
@@ -376,29 +398,41 @@ function BackupCodesStep({ codes, email, lead, onDone }: { codes: string[]; emai
 
 type Enrollment = { secret: string; otpauthUri: string };
 
-function EnableDialog({ email, onClose, onDone }: { email: string | null; onClose: () => void; onDone: (s: TwoFactorStatus) => void }) {
-  const router = useRouter();
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
-  const [startError, setStartError] = useState<{ code: string; text: string } | null>(null);
+function EnableDialog({
+  initial,
+  restart,
+  email,
+  onClose,
+  onDone,
+}: {
+  /** The answer of starting setup, already past the re-auth gate. */
+  initial: EnrollResult;
+  /** Starts setup again (Try again), through the re-auth gate. */
+  restart: () => Promise<EnrollResult | Cancelled>;
+  email: string | null;
+  onClose: () => void;
+  onDone: (s: TwoFactorStatus) => void;
+}) {
+  const [enrollment, setEnrollment] = useState<Enrollment | null>(initial.ok ? { secret: initial.secret, otpauthUri: initial.otpauthUri } : null);
+  const [startError, setStartError] = useState<{ code: string; text: string } | null>(initial.ok ? null : { code: initial.code, text: initial.error });
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ codes: string[]; status: TwoFactorStatus } | null>(null);
   const [pending, start] = useTransition();
   const [copied, copy] = useCopy();
-  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
 
-  useEffect(() => {
-    let live = true;
-    setStartError(null);
-    void startTwoFactor().then((res) => {
-      if (!live) return;
-      if (res.ok) setEnrollment({ secret: res.secret, otpauthUri: res.otpauthUri });
-      else setStartError({ code: res.code, text: res.error });
-    });
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
+  const retry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    const res = await restart();
+    setRetrying(false);
+    if (!res.ok && res.code === REAUTH_CANCELLED) return;
+    if (res.ok) {
+      setStartError(null);
+      setEnrollment({ secret: res.secret, otpauthUri: res.otpauthUri });
+    } else setStartError({ code: res.code, text: res.error });
+  };
 
   const verify = (value: string) => {
     if (pending || value.length !== 6) return;
@@ -418,11 +452,6 @@ function EnableDialog({ email, onClose, onDone }: { email: string | null; onClos
     verify(code);
   };
 
-  const signInAgain = async () => {
-    await signOut();
-    router.replace(`/sign-in?${new URLSearchParams({ next: SECURITY_PATH })}`);
-  };
-
   if (result) {
     return (
       <Dialog title="Save your backup codes" onClose={onClose} locked>
@@ -437,27 +466,21 @@ function EnableDialog({ email, onClose, onDone }: { email: string | null; onClos
   }
 
   return (
-    <Dialog title="Turn on two-factor authentication" onClose={onClose}>
+    <Dialog title="Set up authenticator app" onClose={onClose}>
       {startError ? (
         <>
           <div className="tf-dialog__body">
-            <p className="tf-lead" role="alert">
+            <Notice tone="error" key={startError.text}>
               {startError.text}
-            </p>
+            </Notice>
           </div>
           <div className="tf-dialog__foot">
             <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose}>
               Cancel
             </button>
-            {startError.code === "reauth_required" ? (
-              <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={signInAgain}>
-                Sign in again
-              </button>
-            ) : (
-              <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => setAttempt((n) => n + 1)}>
-                Try again
-              </button>
-            )}
+            <button type="button" className={`ah-btn ah-btn--primary ah-btn--sm${retrying ? " is-loading" : ""}`} onClick={retry} disabled={retrying}>
+              Try again
+            </button>
           </div>
         </>
       ) : !enrollment ? (

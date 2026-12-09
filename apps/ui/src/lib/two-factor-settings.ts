@@ -90,7 +90,7 @@ export function twoFactorSettingsError(code: string, backup = false): string {
     case "invalid_request":
       return backup ? "Enter a backup code like abcd-1234." : "Enter the 6-digit code from your authenticator app.";
     case "reauth_required":
-      return "For your security, sign in again before turning on two-factor authentication.";
+      return "Confirm it’s you to set up two-factor authentication. Try again.";
     case "already_enabled":
       return "Two-factor authentication is already on.";
     case "not_enabled":

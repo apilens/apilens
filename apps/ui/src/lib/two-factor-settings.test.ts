@@ -52,7 +52,7 @@ describe("twoFactorSettingsError", () => {
   it("has a sentence for each code identity answers", () => {
     expect(twoFactorSettingsError("invalid_totp")).toMatch(/^Wrong code\./);
     expect(twoFactorSettingsError("invalid_totp", true)).toMatch(/^That backup code didn’t work\./);
-    expect(twoFactorSettingsError("reauth_required")).toMatch(/sign in again/);
+    expect(twoFactorSettingsError("reauth_required")).toMatch(/Confirm it’s you/);
     expect(twoFactorSettingsError("not_enabled")).toMatch(/already off/);
     expect(twoFactorSettingsError("already_enabled")).toMatch(/already on/);
     expect(twoFactorSettingsError("network_error")).toMatch(/couldn’t reach/);
