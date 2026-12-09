@@ -150,7 +150,7 @@ describe("decide: signed in", () => {
 
   it("an ?error= on /sign-in keeps the usual bounce for a signed-in user", () => {
     // Account linking is gone, so no error code sends a signed-in user anywhere but their app.
-    for (const error of ["oauth_identity_taken", "oauth_denied", "sso_required"]) {
+    for (const error of ["account_deleting", "oauth_denied", "sso_required"]) {
       expect(decide(signedIn("/sign-in", { search: `?${new URLSearchParams({ error })}` }))).toEqual({ action: "redirect", location: "/" });
     }
   });
