@@ -84,4 +84,4 @@ There is no object store. A recorded minute is 50 to 300 KiB of JSON before comp
 - A recording shows what the masking let through. Operators who turn masking off take on the review of what their pages render.
 - The recorder's event format is stored as is. A recorder upgrade must stay readable by the player in the console; the SDK and console pin the same major version of `rrweb`.
 
-**Out of scope.** Canvas and WebGL, cross-origin iframes, console and network body capture, heatmaps and click analytics, mobile, search inside recordings, server-side scrubbing, sharing a recording outside the project, a billing meter. An object store backend was out of scope here and is ADR 0021.
+**Out of scope.** Canvas and WebGL, cross-origin iframes, console and network body capture, heatmaps and click analytics, mobile, search inside recordings, server-side scrubbing, sharing a recording outside the project, a billing meter. An object store backend was out of scope here and is ADR 0021. Clicks, console output and network details were out of scope here and are ADR 0022.
