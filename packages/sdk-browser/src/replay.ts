@@ -57,6 +57,9 @@ const MEDIA = [
 ];
 /** Never recorded: a base URL would send the replay's links elsewhere, and an inline frame is a document of its own. */
 const ALWAYS_BLOCKED = "base,iframe[srcdoc]:not([src])";
+/** Pictures of a canvas a second, and how they are encoded: small enough to send, clear enough to read a chart. */
+const CANVAS_FPS = 2;
+const CANVAS_PICTURE = { type: "image/webp", quality: 0.5 };
 const ACTIVITY = ["pointerdown", "keydown", "scroll", "touchstart"];
 /** The custom event that says how the page was recorded: what was masked and blocked. */
 export const OPTIONS_TAG = "apilens.options";
@@ -97,10 +100,11 @@ export interface RecorderOptions {
   inlineStylesheet: boolean;
   inlineImages: false;
   collectFonts: true;
-  recordCanvas: false;
+  recordCanvas: boolean;
+  dataURLOptions?: { type: string; quality: number };
   recordCrossOriginIframes: false;
   slimDOMOptions: "all";
-  sampling: { mousemove: number | false; scroll: number; input: "last" };
+  sampling: { mousemove: number | false; scroll: number; input: "last"; canvas?: number };
   /** True: the error is dealt with, and is not thrown into the page. */
   errorHandler(error: unknown): boolean;
 }
@@ -133,6 +137,13 @@ export interface ReplayOptions extends CaptureOptions {
   unmask?: string;
   /** Media elements that are recorded while the rest is blocked, as a CSS selector. */
   unblock?: string;
+  /**
+   * Default false: what the page draws on `<canvas>` elements is recorded as
+   * pictures, a few a second, also while media is blocked. A canvas cannot be
+   * masked: turn this on only where the drawings show nothing private, and
+   * keep the others out with `block`.
+   */
+  recordCanvas?: boolean;
   /** Default 5000. */
   flushIntervalMs?: number;
   /**
@@ -256,6 +267,10 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     element: (id) => {
       const node = recorder.mirror && recorder.mirror.getNode(id);
       return node && node.nodeType === 1 ? (node as Element) : undefined;
+    },
+    styleText: (id) => {
+      const node = recorder.mirror && recorder.mirror.getNode(id);
+      return !!node && node.nodeType === 3 && !!node.parentNode && node.parentNode.nodeName === "STYLE";
     },
   };
   /** Whether the element's text was asked to stay readable. */
@@ -396,6 +411,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
           mask_all_text: o.maskAllText !== false,
           mask_all_inputs: o.maskAllInputs !== false,
           block_all_media: o.blockAllMedia !== false,
+          record_canvas: !!o.recordCanvas,
           mask: !!o.mask,
           block: !!o.block,
           unmask: !!o.unmask,
@@ -458,7 +474,8 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
   /** Starts the recorder for the session `state` describes. It begins with a full snapshot. */
   function run(): void {
     const unblock = o.unblock ? ":not(" + o.unblock + ")" : "";
-    const blocked = [ALWAYS_BLOCKED, o.blockAllMedia !== false && MEDIA.map((m) => m + unblock).join(","), o.block]
+    const media = o.recordCanvas ? MEDIA.filter((m) => m !== "canvas") : MEDIA;
+    const blocked = [ALWAYS_BLOCKED, o.blockAllMedia !== false && media.map((m) => m + unblock).join(","), o.block]
       .filter(Boolean)
       .join(",");
     recording = true;
@@ -482,11 +499,13 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
         inlineStylesheet: true,
         inlineImages: false,
         collectFonts: true,
-        recordCanvas: false,
+        recordCanvas: !!o.recordCanvas,
+        dataURLOptions: CANVAS_PICTURE,
         recordCrossOriginIframes: false,
         slimDOMOptions: "all",
         // Safari on iOS fires moves faster than it can afford to have them recorded.
-        sampling: { mousemove: IOS ? false : 50, scroll: 150, input: "last" },
+        // A canvas is recorded as pictures of it, not as every call that drew it.
+        sampling: { mousemove: IOS ? false : 50, scroll: 150, input: "last", ...(o.recordCanvas ? { canvas: CANVAS_FPS } : {}) },
         errorHandler: (err) => {
           debug(err);
           return true;

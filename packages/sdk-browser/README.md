@@ -237,11 +237,12 @@ With script tags (the global is `ApiLensReplay`):
 | `onErrorSampleRate` | `0` | Share of the other sessions that keep the last one to two minutes in memory and send nothing. When an error is recorded, what led to it is sent and the recording continues. |
 | `maskAllText` | `true` | Every text on the page is recorded as asterisks of the same length. So are the attributes that carry text (`placeholder`, `title`, `aria-label`) and the label of an `input` button. |
 | `maskAllInputs` | `true` | Every input value is recorded as asterisks. Password inputs are masked whatever this says. |
-| `blockAllMedia` | `true` | `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed`, `iframe`, `map` and icon links are recorded as empty boxes of the same size. Images named in an inline `style` are left out. Background images that come from a stylesheet are still recorded. |
+| `blockAllMedia` | `true` | `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed`, `iframe`, `map` and icon links are recorded as empty boxes of the same size. Images named in CSS are left out too, in an inline `style`, in a stylesheet and in rules added from script: every `url()` is recorded as `none`, except fonts, imported stylesheets and references into the page such as `url(#clip)`. |
 | `mask` | none | CSS selector of elements whose text is masked when `maskAllText` is off. |
 | `block` | none | CSS selector of more elements to record as empty boxes. |
 | `unmask` | none | CSS selector of elements whose text, labels and input values stay readable while the rest is masked. Passwords are masked whatever this says. |
 | `unblock` | none | CSS selector of media elements that are recorded while the rest is blocked, for example `.logo`. |
+| `recordCanvas` | `false` | Record what the page draws on `<canvas>` elements, as two pictures a second, also while media is blocked. A canvas cannot be masked, so turn this on only where the drawings show nothing private, and keep single ones out with `block`. A WebGL canvas is read between frames and may record as blank. |
 | `flushIntervalMs` | `5000` | How often a segment of the recording is sent. At least 100. |
 | `compressionWorker` | `true` | Compress segments in a worker, off the main thread. Falls back to the main thread where a worker cannot start. |
 | `clicks` | `true` | Each click is recorded with the element it landed on: tag, id, classes, `role`, `data-testid`. Its text and label are added only where the recording shows text. |

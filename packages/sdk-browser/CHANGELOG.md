@@ -37,3 +37,9 @@
 - An error inside the recorder is no longer thrown into the page.
 - A click carries the recorder's id of its element, so the player can point
   at it.
+- While media is blocked, images named in a stylesheet are left out too:
+  in the stylesheets of a snapshot, in ones that load or change later, and
+  in rules and properties set from script. Fonts, imported stylesheets and
+  references into the page (`url(#clip)`) are kept.
+- `recordCanvas` records what the page draws on `<canvas>` elements, as two
+  pictures a second. Off by default, because a canvas cannot be masked.
