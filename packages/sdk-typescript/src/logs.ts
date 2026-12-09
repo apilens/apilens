@@ -28,6 +28,7 @@
 import type { ApiLensClient } from "./client.js";
 import { exceptionContent, MAX_EXCEPTION_PAYLOAD_CHARS, markReported, truncateHeadTail, wasReported } from "./exception.js";
 import { builtin } from "./runtime.js";
+import { shared } from "./shared.js";
 import { currentTraceContext } from "./trace.js";
 import type { ApiLensLogRecord, CaptureLogs, Logger } from "./types.js";
 
@@ -101,14 +102,18 @@ export function shipsLevel(mode: CaptureLogs, level: LogLevel): boolean {
 
 // Depth of SDK code running on this stack that must not be captured: its own
 // diagnostics, and shipping a log (a logged error inside it would loop).
-let quiet = 0;
+// Shared by every entry point, like the console patch below.
+const state = shared("logs", () => ({
+  quiet: 0,
+  consoleOriginals: new Map<ConsoleMethod, (...args: unknown[]) => void>(),
+}));
 
 function withQuiet<T>(fn: () => T): T {
-  quiet++;
+  state.quiet++;
   try {
     return fn();
   } finally {
-    quiet--;
+    state.quiet--;
   }
 }
 
@@ -153,7 +158,7 @@ export type AppLog = {
 
 /** The live client when it takes app logs of `level`, else undefined. */
 function takingClient(level: LogLevel): ApiLensClient | undefined {
-  if (quiet > 0) {
+  if (state.quiet > 0) {
     return undefined;
   }
   const client = clientOf();
@@ -388,7 +393,7 @@ const CONSOLE_LEVELS: ReadonlyArray<readonly [ConsoleMethod, LogLevel]> = [
   ["trace", "trace"],
 ];
 
-const consoleOriginals = new Map<ConsoleMethod, (...args: unknown[]) => void>();
+const consoleOriginals = state.consoleOriginals;
 
 /**
  * Wrap `console.*` once per process so the calls are also shipped (they

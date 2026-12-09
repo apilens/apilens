@@ -11,6 +11,7 @@
  * downstream.
  */
 
+import { shared } from "./shared.js";
 import type { DependencyCall } from "./deps.js";
 import { createContextStore, randomHex, type ContextStore } from "./runtime.js";
 import { buildTracestate } from "./sampling.js";
@@ -59,12 +60,13 @@ export type TraceContext = {
   sampleRate?: number;
 };
 
-let contextStore: ContextStore<TraceContext> | undefined;
+// One per process, shared by every entry point (see shared.ts).
+const contexts = shared<{ store?: ContextStore<TraceContext> }>("traceContext", () => ({}));
 
 /** Created on first use, once the Node adapters have registered the builtins. */
 function storage(): ContextStore<TraceContext> {
-  contextStore ??= createContextStore<TraceContext>();
-  return contextStore;
+  contexts.store ??= createContextStore<TraceContext>();
+  return contexts.store;
 }
 
 /**

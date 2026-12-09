@@ -229,6 +229,27 @@ describe("console", () => {
   });
 });
 
+describe("entry points", () => {
+  it("share the live client and the request, as separately bundled copies of the SDK do", async () => {
+    const c = client({ captureLogs: "info" });
+    // A second copy of the modules, like the main entry next to an adapter's bundle.
+    vi.resetModules();
+    const other = await import("../src/client.js");
+    const otherLogs = await import("../src/logs.js");
+    const otherTrace = await import("../src/trace.js");
+    expect(other.ApiLensClient).not.toBe(ApiLensClient);
+    expect(other.ApiLensClient.current()).toBe(c);
+
+    const ctx = beginRequestTrace(undefined);
+    runWithTrace(ctx, () => {
+      expect(otherTrace.currentTraceId()).toBe(ctx.traceId);
+      otherLogs.logger.info("from the other copy");
+    });
+    expect(logs(c)).toHaveLength(1);
+    expect(logs(c)[0].request_span_id).toBe(ctx.spanId);
+  });
+});
+
 describe("logStream", () => {
   it("ships pino lines with their fields, level and error", () => {
     const c = client({ captureLogs: "info" });

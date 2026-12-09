@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed: `captureException`, `currentTraceId()` and the other helpers
+  imported from `apilens-js-sdk` did nothing next to an adapter imported from
+  `apilens-js-sdk/express` (or `/fastify`, `/koa`, ...): every entry point
+  is bundled on its own and kept its own client and request context. The
+  live client, the request context and the set of reported errors are now
+  one per process, shared by every entry point.
 - Application logs (ADR 0025). `captureLogs` (`APILENS_CAPTURE_LOGS`) sets
   the lowest level of app logs shipped to `/v1/logs`: `"errors"` (the
   default), `"warning"`, `"info"` or `"debug"`; `"off"` ships none. Three

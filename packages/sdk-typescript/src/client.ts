@@ -9,6 +9,7 @@ import {
 } from "./utils.js";
 import { detectCommit, detectRelease } from "./release.js";
 import { resolveConfig } from "./env.js";
+import { shared } from "./shared.js";
 import { exceptionContent, markReported, truncateHeadTail } from "./exception.js";
 import { installConsoleCapture, normalizeCaptureLogs, quietLogger, registerLogClient } from "./logs.js";
 import { SpanRecorder } from "./spans.js";
@@ -748,8 +749,17 @@ function normalizeRecord(
   };
 }
 
+// The live client, shared by every entry point.
+const live = shared<{ client?: ApiLensClient }>("client", () => ({}));
+
 class ApiLensClient {
-  private static instance?: ApiLensClient;
+  private static get instance(): ApiLensClient | undefined {
+    return live.client;
+  }
+
+  private static set instance(client: ApiLensClient | undefined) {
+    live.client = client;
+  }
 
   public static getInstance(): ApiLensClient {
     if (!ApiLensClient.instance) {
