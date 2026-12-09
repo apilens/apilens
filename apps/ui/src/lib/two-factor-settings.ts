@@ -7,6 +7,9 @@ import { zoned } from "./time-zone";
 /** At or below this many unused backup codes the card suggests regenerating them. */
 export const LOW_BACKUP_CODES = 3;
 
+/** How many backup codes turning two-factor on (or regenerating them) hands out. */
+export const BACKUP_CODE_TOTAL = 10;
+
 /** File name of the backup codes download. */
 export const BACKUP_CODES_FILE = "apilens-backup-codes.txt";
 
@@ -24,6 +27,28 @@ export function groupSecret(secret: string): string {
 export function backupCodesLeft(n: number): string {
   if (n <= 0) return "No backup codes left";
   return `${n} backup ${n === 1 ? "code" : "codes"} left`;
+}
+
+export type RowTone = "neutral" | "ok" | "warn" | "error";
+
+/** The badge on the Backup codes row: "8 of 10 left", warning at {@link LOW_BACKUP_CODES} or fewer, "None left" at 0. */
+export function backupCodesBadge(n: number): { label: string; tone: RowTone } {
+  if (n <= 0) return { label: "None left", tone: "error" };
+  return { label: `${n} of ${BACKUP_CODE_TOTAL} left`, tone: n <= LOW_BACKUP_CODES ? "warn" : "neutral" };
+}
+
+/** The notice under the rows when backup codes run low or out; null while there are enough. */
+export function backupCodesNotice(n: number): { tone: "warn" | "error"; text: string } | null {
+  if (n <= 0) return { tone: "error", text: "You’ve used every backup code. If you lose your phone you can’t sign in. Make new ones now." };
+  if (n > LOW_BACKUP_CODES) return null;
+  return { tone: "warn", text: `Only ${n} backup ${n === 1 ? "code" : "codes"} left. Make new ones so you can still sign in if you lose your phone.` };
+}
+
+/** The Authenticator app row's line: what turning it on does, or since when it is on. */
+export function authenticatorLine(enabled: boolean, confirmedAt: string | null, tz: string, locale?: string): string {
+  if (!enabled) return "Each sign-in asks for a 6-digit code from an app like 1Password, Google Authenticator or Authy.";
+  const since = enabledSince(confirmedAt, tz, locale);
+  return `${since ? `On ${since}. ` : ""}Signing in asks for a code from your app.`;
 }
 
 const SINCE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };

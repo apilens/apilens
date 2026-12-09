@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupCodesLeft, backupCodesText, enabledSince, groupSecret, isTotp, twoFactorSettingsError } from "./two-factor-settings";
+import { authenticatorLine, backupCodesBadge, backupCodesLeft, backupCodesNotice, backupCodesText, enabledSince, groupSecret, isTotp, twoFactorSettingsError } from "./two-factor-settings";
 
 describe("isTotp", () => {
   it("accepts exactly six digits", () => {
@@ -63,5 +63,35 @@ describe("twoFactorSettingsError", () => {
     for (const code of ["invalid_totp", "invalid_request", "reauth_required", "rate_limited", "x"]) {
       expect(twoFactorSettingsError(code)).not.toContain("!");
     }
+  });
+});
+
+describe("backupCodesBadge", () => {
+  it("counts out of ten, warns at three or fewer and says none left at zero", () => {
+    expect(backupCodesBadge(8)).toEqual({ label: "8 of 10 left", tone: "neutral" });
+    expect(backupCodesBadge(4)).toEqual({ label: "4 of 10 left", tone: "neutral" });
+    expect(backupCodesBadge(3)).toEqual({ label: "3 of 10 left", tone: "warn" });
+    expect(backupCodesBadge(1)).toEqual({ label: "1 of 10 left", tone: "warn" });
+    expect(backupCodesBadge(0)).toEqual({ label: "None left", tone: "error" });
+  });
+});
+
+describe("backupCodesNotice", () => {
+  it("says nothing while there are enough", () => {
+    expect(backupCodesNotice(10)).toBeNull();
+    expect(backupCodesNotice(4)).toBeNull();
+  });
+  it("warns when low and alarms when none are left", () => {
+    expect(backupCodesNotice(2)).toEqual({ tone: "warn", text: "Only 2 backup codes left. Make new ones so you can still sign in if you lose your phone." });
+    expect(backupCodesNotice(1)?.text).toMatch(/^Only 1 backup code left\./);
+    expect(backupCodesNotice(0)?.tone).toBe("error");
+  });
+});
+
+describe("authenticatorLine", () => {
+  it("explains the app when off and says since when when on", () => {
+    expect(authenticatorLine(false, null, "UTC")).toMatch(/^Each sign-in asks for a 6-digit code/);
+    expect(authenticatorLine(true, "2026-12-09T10:00:00Z", "UTC", "en-GB")).toBe("On since 9 Dec 2026. Signing in asks for a code from your app.");
+    expect(authenticatorLine(true, null, "UTC")).toBe("Signing in asks for a code from your app.");
   });
 });

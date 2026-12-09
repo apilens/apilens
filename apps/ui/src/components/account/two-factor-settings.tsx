@@ -9,14 +9,17 @@ import { signOut } from "@/lib/sign-out";
 import { cleanBackupCode, cleanTotp, isBackupCode } from "@/lib/two-factor";
 import {
   BACKUP_CODES_FILE,
-  LOW_BACKUP_CODES,
-  backupCodesLeft,
+  type RowTone,
+  authenticatorLine,
+  backupCodesBadge,
+  backupCodesNotice,
   backupCodesText,
-  enabledSince,
   groupSecret,
 } from "@/lib/two-factor-settings";
+import { Notice } from "../onboarding/auth-primitives";
 import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
+import "../org-settings/org-settings.css";
 import "./two-factor.css";
 
 const SECURITY_PATH = "/settings/security";
@@ -24,17 +27,19 @@ const SECURITY_PATH = "/settings/security";
 type Flow = "enable" | "disable" | "regenerate" | null;
 
 /**
- * Security → Two-factor (#342): whether two-factor authentication is on, since when and how many
- * backup codes are left, with the three flows that change it, each in a modal dialog: turning it
- * on (QR code and secret, a code from the app, then the backup codes shown once), turning it off
- * (a code or a backup code) and regenerating the backup codes (a code, then the new ones).
+ * Security → Two-factor (#342, Figma 115:7062–8034): one row for the authenticator app (set up, or
+ * on since when) and, once it is on, one for the backup codes (how many of ten are left, warning
+ * at three or fewer). The flows that change them each run in a modal dialog: turning it on (QR
+ * code and secret, a code from the app, then the backup codes shown once), turning it off (a code
+ * or a backup code) and regenerating the backup codes (a code, then the new ones).
  */
 export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus; email: string | null }) {
   const tz = useTimeZone();
   const [status, setStatus] = useState(initial);
   const [flow, setFlow] = useState<Flow>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const low = status.enabled && status.backup_codes_remaining <= LOW_BACKUP_CODES;
+  const codes = backupCodesBadge(status.backup_codes_remaining);
+  const low = status.enabled ? backupCodesNotice(status.backup_codes_remaining) : null;
 
   const done = (next: TwoFactorStatus, message: string) => {
     setStatus(next);
@@ -43,55 +48,50 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
   };
 
   return (
-    <section className="tf-card" aria-labelledby="tf-title">
-      <div className="tf-card__row">
-        <span className="tf-card__ic" aria-hidden="true">
-          <ObIcon name="lock" />
-        </span>
-        <div className="tf-card__t">
-          <h2 id="tf-title">
-            Two-factor authentication
-            <span className={`ah-badge ${status.enabled ? "ah-badge--ok" : "tf-off"}`} data-testid="tf-state">
-              {status.enabled ? "On" : "Off"}
-            </span>
-          </h2>
+    <section className="os-card tf-card" aria-labelledby="tf-title">
+      <div className="os-card__head">
+        <h2 id="tf-title">Two-factor authentication</h2>
+        <p>A second step after your email or passkey, so a stolen inbox isn’t enough to get in.</p>
+      </div>
+      <div className="os-card__body tf-rows">
+        <Row
+          icon="phone"
+          title="Authenticator app"
+          badge={status.enabled ? { label: "On", tone: "ok" } : { label: "Not set up", tone: "neutral" }}
+          line={authenticatorLine(status.enabled, status.confirmed_at, tz)}
+          testId="tf-state"
+        >
           {status.enabled ? (
-            <p>
-              {["Signing in asks for a code from your authenticator app", enabledSince(status.confirmed_at, tz)].filter(Boolean).join(" ")}.{" "}
-              <span className={low ? "tf-low" : undefined} data-testid="tf-remaining">
-                {backupCodesLeft(status.backup_codes_remaining)}.
-              </span>
-            </p>
-          ) : (
-            <p>Add a second step to signing in: a 6-digit code from an authenticator app like 1Password, Google Authenticator or Authy.</p>
-          )}
-        </div>
-        <div className="tf-card__act">
-          {status.enabled ? (
-            <>
-              <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => setFlow("regenerate")}>
-                Regenerate backup codes
-              </button>
-              <button type="button" className="ah-btn ah-btn--sm tf-btn-outline-danger" onClick={() => setFlow("disable")}>
-                Turn off
-              </button>
-            </>
+            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => setFlow("disable")}>
+              Turn off
+            </button>
           ) : (
             <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => setFlow("enable")}>
-              Turn on
+              Set up
             </button>
           )}
-        </div>
-      </div>
-      {low ? (
-        <p className="tf-warn">
-          <ObIcon name="info" />
-          <span>You’re running low on backup codes. Regenerate them so you can still sign in if you lose your device.</span>
+        </Row>
+        {status.enabled ? (
+          <Row icon="key" title="Backup codes" badge={codes} line="Each code signs you in once if you can’t use your phone." testId="tf-remaining">
+            <button
+              type="button"
+              className={`ah-btn ah-btn--sm ${status.backup_codes_remaining > 0 ? "ah-btn--secondary" : "ah-btn--primary"}`}
+              onClick={() => setFlow("regenerate")}
+            >
+              Regenerate
+            </button>
+          </Row>
+        ) : null}
+        {low ? (
+          // Keyed by the count, so a dismissed warning comes back when the count changes.
+          <Notice key={status.backup_codes_remaining} tone={low.tone} dismissible>
+            {low.text}
+          </Notice>
+        ) : null}
+        <p className="tf-notice" role="status" aria-live="polite">
+          {notice ?? ""}
         </p>
-      ) : null}
-      <p className="tf-notice" role="status" aria-live="polite">
-        {notice ?? ""}
-      </p>
+      </div>
 
       {flow === "enable" ? (
         <EnableDialog email={email} onClose={() => setFlow(null)} onDone={(s) => done(s, "Two-factor authentication is on.")} />
@@ -103,6 +103,57 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
         <RegenerateDialog email={email} onClose={() => setFlow(null)} onDone={(s) => done(s, "New backup codes saved. The old ones no longer work.")} />
       ) : null}
     </section>
+  );
+}
+
+// 18px row icons from the design's product set (1.5 stroke, like ObIcon).
+const ROW_ICONS = {
+  phone: (
+    <>
+      <rect x="4.5" y="1.75" width="9" height="14.5" rx="2" />
+      <path d="M8 13.5h2" />
+    </>
+  ),
+  key: (
+    <>
+      <circle cx="6" cy="12" r="3.25" />
+      <path d="m8.3 9.7 6.2-6.2M12.5 5.5l2 2M10.75 7.25l1.5 1.5" />
+    </>
+  ),
+} as const;
+
+/** One setting in the card: an icon tile, the name with its status badge and a line, then actions. */
+function Row({
+  icon,
+  title,
+  badge,
+  line,
+  testId,
+  children,
+}: {
+  icon: keyof typeof ROW_ICONS;
+  title: string;
+  badge: { label: string; tone: RowTone };
+  line: ReactNode;
+  testId?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="tf-row">
+      <span className="tf-row__ic" aria-hidden="true">
+        <svg viewBox="0 0 18 18">{ROW_ICONS[icon]}</svg>
+      </span>
+      <div className="tf-row__t">
+        <h3>
+          {title}
+          <span className={`tf-pill tf-pill--${badge.tone}`} data-testid={testId}>
+            {badge.label}
+          </span>
+        </h3>
+        <p>{line}</p>
+      </div>
+      {children ? <div className="tf-row__act">{children}</div> : null}
+    </div>
   );
 }
 

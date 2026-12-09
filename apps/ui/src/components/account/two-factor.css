@@ -1,19 +1,23 @@
 /* Security → Two-factor (#342). Tokens from tokens.css only; the code entry reuses .ob-code6,
    inputs .ob-in, the checkbox .ob-keep. */
-.tf-card { max-width: 760px; margin-top: var(--space-6); padding: var(--space-4) var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
-.tf-card__row { display: flex; align-items: flex-start; gap: var(--space-4); }
-.tf-card__ic { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink-muted); }
-.tf-card__t { flex: 1; min-width: 0; }
-.tf-card__t h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
-.tf-card__t h2 .ah-badge.tf-off { background: var(--surface-2); color: var(--ink-muted); }
-.tf-card__t h2 .ah-badge.tf-off::before { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
-.tf-card__t p { margin: 2px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-.tf-low { color: var(--warn); font-weight: 500; }
-.tf-card__act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); flex: none; }
-.tf-warn { display: flex; gap: 10px; align-items: flex-start; margin: var(--space-4) 0 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius-md); background: var(--warn-soft); font: 400 13px/20px var(--font-sans); color: var(--ink); }
-.tf-warn > .ob-ic { margin-top: 2px; color: var(--warn); }
+.tf-card { margin-top: var(--space-6); }
+.tf-rows { display: grid; gap: var(--space-4); padding-top: var(--space-4); }
+.tf-rows > .tf-row { padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.tf-rows > .ob-notice { margin: 0; }
+.tf-row { display: flex; align-items: flex-start; gap: var(--space-3); }
+.tf-row__ic { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink-muted); }
+.tf-row__ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tf-row__t { flex: 1; min-width: 0; }
+.tf-row__t h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font: 500 14px/20px var(--font-sans); color: var(--ink); }
+.tf-row__t p { margin: 4px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.tf-row__act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); flex: none; }
+.tf-pill { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-pill); font: 500 11px/1 var(--font-sans); white-space: nowrap; }
+.tf-pill--neutral { background: var(--surface-2); color: var(--ink-muted); }
+.tf-pill--ok { background: var(--ok-soft); color: var(--ok); }
+.tf-pill--warn { background: var(--warn-soft); color: var(--warn); }
+.tf-pill--error { background: var(--error-soft); color: var(--error); }
 .tf-notice { margin: 0; font: 400 13px/18px var(--font-sans); color: var(--ok); }
-.tf-notice:not(:empty) { margin-top: var(--space-3); }
+.tf-notice:empty { display: none; }
 
 .tf-btn-danger { background: var(--error-fill); border-color: var(--error-fill); color: var(--on-accent); } /* Supabase danger, Button.tsx:80-88 */
 .tf-btn-danger:hover { background: color-mix(in srgb, var(--error-fill) 88%, var(--ink)); }
@@ -62,9 +66,8 @@
 .tf-saved { margin-top: var(--space-4); font-size: 13px; }
 
 @media (max-width: 860px) {
-  .tf-card { padding: var(--space-4); }
-  .tf-card__row { flex-wrap: wrap; }
-  .tf-card__act { width: 100%; justify-content: flex-start; }
+  .tf-row { flex-wrap: wrap; }
+  .tf-row__act { width: 100%; justify-content: flex-start; padding-left: 48px; }
 }
 @media (max-width: 520px) {
   .tf-dialog__head, .tf-dialog__body, .tf-dialog__foot { padding-left: var(--space-4); padding-right: var(--space-4); }
