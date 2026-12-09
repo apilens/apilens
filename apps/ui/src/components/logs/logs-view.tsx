@@ -195,7 +195,7 @@ function LogSearchForm({ project, query: q }: { project: string; query: LogsQuer
   return (
     <form className="lg-find" action={projectHref(project, "logs")} method="get" role="search" aria-label="Search logs">
       {kept.map(([k, v]) => (
-        <input key={k} type="hidden" name={k} value={v} />
+        <input key={`${k}=${v}`} type="hidden" name={k} value={v} />
       ))}
       <label className="lg-find__f">
         <span>Search</span>
