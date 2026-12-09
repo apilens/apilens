@@ -92,6 +92,20 @@ func (f *exchangeFixture) emailSignIn(t *testing.T, addr string) SignInResponse 
 	return out
 }
 
+// pending checks a pre-auth token at POST /api/v1/auth/2fa/pending.
+func (f *exchangeFixture) pending(t *testing.T, raw string) TwoFactorPendingResponse {
+	t.Helper()
+	resp := f.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": raw})
+	if resp.Code != http.StatusOK {
+		t.Fatalf("pending: %d %s", resp.Code, resp.Body)
+	}
+	var out TwoFactorPendingResponse
+	if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func (f *exchangeFixture) exchange(t *testing.T, body map[string]any) (int, SignInResponse, ErrCode) {
 	t.Helper()
 	resp := f.api.Post(TwoFactorPrefix+"/exchange", body)
@@ -173,10 +187,60 @@ func TestTwoFactorExchangeEmailFlow(t *testing.T) {
 		if err := f.pool.QueryRow(f.ctx, `SELECT used_at FROM backup_codes WHERE user_id = $1 AND used_at IS NOT NULL`, u.ID).Scan(&used); err != nil || used == nil {
 			t.Fatalf("used_at = %v (%v)", used, err)
 		}
-		// A spent backup code does not work twice.
+		if out.BackupCodesRemaining == nil || *out.BackupCodesRemaining != len(backups)-1 {
+			t.Fatalf("backup_codes_remaining = %v", out.BackupCodesRemaining)
+		}
+		// A spent backup code does not work twice, and says so.
 		pre = f.emailSignIn(t, addr)
-		if status, _, code := f.exchange(t, map[string]any{"pre_auth_token": pre.PreAuthToken, "backup_code": backups[0]}); status != http.StatusBadRequest || code != CodeInvalidCode {
+		if status, _, code := f.exchange(t, map[string]any{"pre_auth_token": pre.PreAuthToken, "backup_code": backups[0]}); status != http.StatusBadRequest || code != CodeBackupCodeUsed {
 			t.Fatalf("spent backup code: %d %s", status, code)
+		}
+		// One that was never issued is just wrong.
+		if status, _, code := f.exchange(t, map[string]any{"pre_auth_token": pre.PreAuthToken, "backup_code": "zzzz-zzzz"}); status != http.StatusBadRequest || code != CodeInvalidCode {
+			t.Fatalf("unknown backup code: %d %s", status, code)
+		}
+	})
+
+	t.Run("a code signs in once", func(t *testing.T) {
+		if _, err := f.pool.Exec(f.ctx, `UPDATE user_totp SET last_used_step = NULL WHERE user_id = $1`, u.ID); err != nil {
+			t.Fatal(err)
+		}
+		c := totpCode(t, secret)
+		pre := f.emailSignIn(t, addr)
+		if status, _, code := f.exchange(t, map[string]any{"pre_auth_token": pre.PreAuthToken, "code": c}); status != http.StatusOK {
+			t.Fatalf("first use: %d %s", status, code)
+		}
+		var step *int64
+		if err := f.pool.QueryRow(f.ctx, `SELECT last_used_step FROM user_totp WHERE user_id = $1`, u.ID).Scan(&step); err != nil || step == nil {
+			t.Fatalf("last_used_step = %v (%v)", step, err)
+		}
+		// The same code on a new sign-in is a replay, even if its step has
+		// rolled over since: its step is not after the recorded one.
+		pre = f.emailSignIn(t, addr)
+		if status, _, code := f.exchange(t, map[string]any{"pre_auth_token": pre.PreAuthToken, "code": c}); status != http.StatusBadRequest || code != CodeCodeUsed {
+			t.Fatalf("replay: %d %s", status, code)
+		}
+		// The refusal counted as an attempt.
+		if left := f.pending(t, pre.PreAuthToken); left.Status != PendingActive || left.AttemptsLeft != PreAuthMaxAttempts-1 {
+			t.Fatalf("pending after replay = %+v", left)
+		}
+	})
+
+	t.Run("pending", func(t *testing.T) {
+		pre := f.emailSignIn(t, addr)
+		got := f.pending(t, pre.PreAuthToken)
+		if got.Status != PendingActive || got.AttemptsLeft != PreAuthMaxAttempts || got.ExpiresIn < 1 || got.ExpiresIn > 300 {
+			t.Fatalf("pending = %+v", got)
+		}
+		// An expired (here: deleted, as Valkey does at the TTL) sign-in.
+		if err := f.vk.Do(f.ctx, f.vk.B().Del().Key(PreAuthKey(pre.PreAuthToken)).Build()).Error(); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.pending(t, pre.PreAuthToken); got.Status != PendingExpired || got.AttemptsLeft != 0 {
+			t.Fatalf("expired = %+v", got)
+		}
+		if got := f.pending(t, "never-issued"); got.Status != PendingExpired {
+			t.Fatalf("unknown = %+v", got)
 		}
 	})
 

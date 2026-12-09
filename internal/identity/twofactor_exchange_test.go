@@ -255,3 +255,83 @@ func TestTwoFactorExchangeFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestTwoFactorExchangeUsedCodes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		body map[string]any
+		code ErrCode
+	}{
+		"replayed code":    {twofactor.ErrCodeUsed, map[string]any{"pre_auth_token": "pre", "code": "123456"}, CodeCodeUsed},
+		"spent backup":     {twofactor.ErrBackupCodeUsed, map[string]any{"pre_auth_token": "pre", "backup_code": "abcd-efgh"}, CodeBackupCodeUsed},
+		"wrong code stays": {twofactor.ErrInvalidCode, map[string]any{"pre_auth_token": "pre", "code": "000000"}, CodeInvalidCode},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newExchangeHarness(t)
+			h.factor.err = tc.err
+			if status, body := h.exchange(t, tc.body); status != http.StatusBadRequest || body["code"] != string(tc.code) {
+				t.Fatalf("exchange: %d %v", status, body)
+			}
+			// A refused reuse counts as an attempt and is audited.
+			if h.pre.tokens["pre"].Attempts != 1 {
+				t.Fatalf("attempts = %d", h.pre.tokens["pre"].Attempts)
+			}
+			if len(h.audit.events) != 1 || h.audit.events[0].Meta["reason"] != string(tc.code) {
+				t.Fatalf("audit = %+v", h.audit.events)
+			}
+		})
+	}
+	t.Run("last attempt locks", func(t *testing.T) {
+		h := newExchangeHarness(t)
+		h.factor.err = twofactor.ErrCodeUsed
+		h.pre.tokens["pre"].Attempts = PreAuthMaxAttempts - 1
+		if status, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456"}); status != http.StatusTooManyRequests || body["code"] != string(CodeTooManyAttempts) {
+			t.Fatalf("exchange: %d %v", status, body)
+		}
+	})
+}
+
+func TestTwoFactorExchangeBackupCodesRemaining(t *testing.T) {
+	h := newExchangeHarness(t)
+	h.factor.left = 0
+	_, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "backup_code": "abcd-efgh"})
+	// 0 is sent: the last code was just spent.
+	if n, ok := body["backup_codes_remaining"].(float64); !ok || n != 0 {
+		t.Fatalf("backup_codes_remaining = %v in %v", body["backup_codes_remaining"], body)
+	}
+	h = newExchangeHarness(t)
+	_, body = h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456"})
+	if _, ok := body["backup_codes_remaining"]; ok {
+		t.Fatalf("totp sign-in carries backup_codes_remaining: %v", body)
+	}
+}
+
+func TestTwoFactorPending(t *testing.T) {
+	h := newExchangeHarness(t)
+	pending := func(token string) map[string]any {
+		t.Helper()
+		resp := h.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": token})
+		if resp.Code != http.StatusOK {
+			t.Fatalf("pending: %d %s", resp.Code, resp.Body)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := pending("pre"); out["status"] != PendingActive || out["attempts_left"] != float64(PreAuthMaxAttempts) || out["expires_in"] != float64(240) {
+		t.Fatalf("active = %v", out)
+	}
+	// Checking spends no attempt.
+	if h.pre.tokens["pre"].Attempts != 0 {
+		t.Fatalf("attempts = %d", h.pre.tokens["pre"].Attempts)
+	}
+	h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "000000"})
+	if out := pending("pre"); out["attempts_left"] != float64(PreAuthMaxAttempts-1) {
+		t.Fatalf("after a wrong code = %v", out)
+	}
+	if out := pending("nope"); out["status"] != PendingExpired || out["expires_in"] != nil {
+		t.Fatalf("unknown = %v", out)
+	}
+}
