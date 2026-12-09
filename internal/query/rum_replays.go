@@ -34,6 +34,9 @@ const (
 	// rumReplayLiveWindow is how recently a recording's last segment must have
 	// arrived for it to count as live: the recorder sends one every 5 seconds.
 	rumReplayLiveWindow = 30 * time.Second
+	// rumSessionMaxLife is the longest a RUM session lasts: its events lie
+	// within this of any moment of its recording.
+	rumSessionMaxLife = 4 * time.Hour
 	// rumReplayPageBytes is the inflated size one page of segments stays under.
 	// One segment is returned whatever it weighs.
 	rumReplayPageBytes = 4 << 20
@@ -240,7 +243,7 @@ func (s *Service) rumReplaySessionCounts(ctx context.Context, project uuid.UUID,
 			`countIf(type = 'resource' AND (status_code = 0 OR status_code >= 400)), countIf(type = 'error'), `+
 			`argMinIf(view_name, timestamp, type = 'view'), argMinIf(view_path, timestamp, type = 'view') `+
 			`FROM rum_events WHERE project_id = ? AND session_id IN (?) AND timestamp >= ? AND timestamp < ? GROUP BY session_id`,
-		project, ids, from.Add(-4*time.Hour), to.Add(4*time.Hour))
+		project, ids, from.Add(-rumSessionMaxLife), to.Add(rumSessionMaxLife))
 	if err != nil {
 		return internalError("rum replay session counts", err)
 	}
@@ -271,7 +274,9 @@ type rumReplaysInput struct {
 	Click        string `query:"click" maxLength:"100" doc:"Only recordings with a click in the window whose element (a selector such as button#pay) or text contains this, ignoring case. At least 2 characters. Text is searchable only where the app does not mask it."`
 	Console      string `query:"console" maxLength:"100" doc:"Only recordings with a console line in the window whose message contains this, ignoring case. At least 2 characters. Console output is recorded only by apps that turned it on."`
 	ConsoleLevel string `query:"console_level" enum:"log,info,warn,error,debug" doc:"Only console lines of this level. Alone it finds the recordings that printed anything at that level."`
+	Sort         string `query:"sort" enum:"started,duration,errors" default:"started" doc:"Order of the recordings: started (the latest started first), duration (the longest first) or errors (the most errors in the session first). Ties are broken by the latest started."`
 	Limit        int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Most recordings to list."`
+	Offset       int    `query:"offset" minimum:"0" maximum:"10000" default:"0" doc:"Recordings to skip, in the same order, for paging. Past the end answers no recordings and the real total."`
 }
 
 type rumReplaysOutput struct {
@@ -279,8 +284,9 @@ type rumReplaysOutput struct {
 		Range   string      `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window)."`
 		From    time.Time   `json:"from" doc:"Start of the window (inclusive)."`
 		To      time.Time   `json:"to" doc:"End of the window (exclusive)."`
-		Replays []rumReplay `json:"replays" nullable:"false" doc:"The recordings with a segment in the window, the latest started first. Each one is summed over all of its segments, also those outside the window."`
-		More    bool        `json:"more" doc:"Whether more recordings match than the limit lists; narrow the window to reach them."`
+		Replays []rumReplay `json:"replays" nullable:"false" doc:"One page of the recordings with a segment in the window, in the order sort names. Each one is summed over all of its segments, also those outside the window."`
+		Total   uint64      `json:"total" doc:"Recordings with a segment in the window that match, over every page."`
+		More    bool        `json:"more" doc:"Whether recordings follow this page: ask again with offset moved by the number listed."`
 	}
 }
 
@@ -354,7 +360,8 @@ func registerRumReplays(api huma.API, s *Service) {
 		Method:      http.MethodGet,
 		Path:        "/api/v1/rum/replays",
 		Summary:     "Session replays of the browser app",
-		Description: "The recorded sessions of the browser app (ADR 0020), the latest started first: how long each recording is, " +
+		Description: "The recorded sessions of the browser app (ADR 0020), the latest started first unless `sort` says otherwise, " +
+			"a page at a time (`limit`, `offset`, with `total` over every page): how long each recording is, " +
 			"whether it was recorded from the start or kept because of an error, whether it is still being recorded, and the " +
 			"session's page views, calls and errors. A recording is made only by a browser app that turned session replay on in " +
 			"the browser SDK. `click`, `console` and `console_level` search inside the recordings (ADR 0024): they keep the " +
@@ -430,10 +437,27 @@ func (s *Service) rumReplays(ctx context.Context, in *rumReplaysInput) (*rumRepl
 	// when searching, with a matching click or console line in it); the
 	// outer one sums each over all of its segments, so a recording that began
 	// before the window keeps its real start and length.
-	rows, err := s.ch.Query(qctx,
-		`SELECT `+rumReplayColumns+` FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id IN (`+
-			`SELECT session_id FROM rum_replay_segments WHERE `+where+`) GROUP BY session_id ORDER BY started DESC, session_id LIMIT ?`,
-		append(append([]any{p.ProjectID}, args...), limit+1)...)
+	const sessions = `SELECT session_id FROM rum_replay_segments WHERE `
+	if err := s.ch.QueryRow(qctx, `SELECT uniqExact(session_id) FROM (`+sessions+where+`)`, args...).Scan(&b.Total); err != nil {
+		return nil, internalError("rum replays total", err)
+	}
+	summed := `SELECT ` + rumReplayColumns + ` FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id IN (` + sessions + where + `) GROUP BY session_id`
+	sumArgs := append([]any{p.ProjectID}, args...)
+	var sql string
+	switch in.Sort {
+	case "duration":
+		sql = summed + ` ORDER BY dateDiff('millisecond', started, ended) DESC, started DESC, session_id`
+	case "errors":
+		// The errors are the session's, in rum_events. A session lives at most
+		// 4 hours, so its errors lie within that of the window on each side.
+		sql = `SELECT r.* FROM (` + summed + `) AS r LEFT JOIN (SELECT session_id, count() AS errors FROM rum_events ` +
+			`WHERE project_id = ? AND type = 'error' AND timestamp >= ? AND timestamp < ? AND session_id IN (` + sessions + where +
+			`) GROUP BY session_id) AS e USING (session_id) ORDER BY e.errors DESC, r.started DESC, r.session_id`
+		sumArgs = append(append(sumArgs, p.ProjectID, w.from.Add(-rumSessionMaxLife), w.to.Add(rumSessionMaxLife)), args...)
+	default:
+		sql = summed + ` ORDER BY started DESC, session_id`
+	}
+	rows, err := s.ch.Query(qctx, sql+` LIMIT ? OFFSET ?`, append(sumArgs, limit, max(in.Offset, 0))...)
 	if err != nil {
 		return nil, internalError("rum replays", err)
 	}
@@ -449,9 +473,7 @@ func (s *Service) rumReplays(ctx context.Context, in *rumReplaysInput) (*rumRepl
 	if err := rows.Err(); err != nil {
 		return nil, internalError("rum replays rows", err)
 	}
-	if len(b.Replays) > limit {
-		b.Replays, b.More = b.Replays[:limit], true
-	}
+	b.More = uint64(max(in.Offset, 0)+len(b.Replays)) < b.Total
 	if err := s.rumReplaySessionCounts(qctx, p.ProjectID, b.Replays); err != nil {
 		return nil, err
 	}
@@ -517,7 +539,7 @@ func (s *Service) rumReplay(ctx context.Context, in *RumReplayPath) (*rumReplayO
 		`SELECT timestamp, type, view_id, view_name, view_path, method, url_host, url_path, status_code, duration_ms, trace_id, `+
 			`error_type, message, handled FROM rum_events WHERE project_id = ? AND session_id = ? AND type IN ('view', 'resource', 'error') `+
 			`AND timestamp >= ? AND timestamp < ? ORDER BY timestamp, event_id LIMIT ?`,
-		p.ProjectID, session, b.Replay.StartedAt.Add(-4*time.Hour), b.Replay.EndedAt.Add(4*time.Hour), rumReplayEventsMax+1)
+		p.ProjectID, session, b.Replay.StartedAt.Add(-rumSessionMaxLife), b.Replay.EndedAt.Add(rumSessionMaxLife), rumReplayEventsMax+1)
 	if err != nil {
 		return nil, internalError("rum replay events", err)
 	}

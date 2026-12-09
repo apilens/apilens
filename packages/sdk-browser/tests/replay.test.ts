@@ -166,7 +166,7 @@ describe("session replay", () => {
     expect(options).toHaveLength(2);
     expect(options[0].data).toEqual({
       tag: "apilens.options",
-      payload: { mask_all_text: true, mask_all_inputs: true, block_all_media: true, mask: false, block: false, unmask: false, unblock: false, console: false, network_details: false },
+      payload: { mask_all_text: true, mask_all_inputs: true, block_all_media: true, record_canvas: false, mask: false, block: false, unmask: false, unblock: false, console: false, network_details: false },
     });
     cleanup();
     await wait(30);
@@ -178,6 +178,7 @@ describe("session replay", () => {
       mask_all_text: false,
       mask_all_inputs: false,
       block_all_media: false,
+      record_canvas: false,
       mask: true,
       block: true,
       unmask: false,
@@ -250,6 +251,33 @@ describe("session replay", () => {
     expect(text).toContain('"placeholder":"***************"');
     expect(text).toContain('"value":"*** ***"');
     expect(text).toContain("color: red; background: none center");
+  });
+
+  it("records no canvas unless asked to, and then records it as pictures while other media stays blocked", () => {
+    const off = record({ sessionSampleRate: 1 });
+    expect(off.runs[0].recordCanvas).toBe(false);
+    expect(off.runs[0].sampling.canvas).toBeUndefined();
+    expect(off.runs[0].blockSelector).toContain("canvas");
+    cleanup();
+    resetPage();
+    const on = record({ sessionSampleRate: 1, recordCanvas: true });
+    expect(on.runs[0].recordCanvas).toBe(true);
+    expect(on.runs[0].sampling.canvas).toBe(2);
+    expect(on.runs[0].dataURLOptions).toEqual({ type: "image/webp", quality: 0.5 });
+    expect(on.runs[0].blockSelector).not.toContain("canvas");
+    expect(on.runs[0].blockSelector).toContain("img,video");
+  });
+
+  it("strips the images a stylesheet names when media is blocked", async () => {
+    const { emit, flushed } = record({ sessionSampleRate: 1 });
+    const link = { type: 2, id: 2, tagName: "link", attributes: { _cssText: "@font-face{src:url(/i.woff2)}.hero{background:url(/me.png)}" }, childNodes: [] };
+    emit({ type: 2, data: { node: { type: 0, id: 1, childNodes: [link] } } as RecorderEvent["data"] });
+    emit({ data: { source: 8, adds: [{ rule: ".b{background-image:url(/team.jpg)}", index: 0 }] } as RecorderEvent["data"] });
+    const [segment] = await flushed(1);
+    const text = JSON.stringify(segment.events);
+    expect(text).not.toContain("me.png");
+    expect(text).not.toContain("team.jpg");
+    expect(text).toContain("url(/i.woff2)");
   });
 
   it("leaves those attributes alone when text is not masked and media is not blocked", async () => {

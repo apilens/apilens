@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { RumReplayEvent } from "./identity";
-import { callFailed, clampOpening, clickKinds, clickTitle, currentAt, currentUrl, DEFAULT_REPLAY_PREFS, hasFirstSnapshot, highlightBox, markTab, nearClick, PAUSE_LABEL, parseReplayPrefs, parseReplayTab, replayTabSearch, stageScale, trackTime, currentMark, eventKind, eventTitle, formatClock, isSessionId, matchLabel, matchStartMs, mergeExtras, networkDetails, NO_EXTRAS, pageEvents, parseReplayStart, parseReplaysQuery, placeholderRules, replayClicks, replayClient, replayExtras, replayHref, replayMarks, replaySegmentsPath, replaysHref, replaysParams, replaysSearchParams, replaysSearched, timelineItems } from "./replays";
+import { callFailed, clampOpening, clickKinds, clickTitle, currentAt, currentUrl, DEFAULT_REPLAY_PREFS, addCanvasFrames, canvasFrame, canvasFrameAt, snapshotCanvasFrames, hasFirstSnapshot, highlightBox, markTab, nearClick, PAUSE_LABEL, parseReplayPrefs, parseReplayTab, replayTabSearch, stageScale, trackTime, currentMark, eventKind, eventTitle, formatClock, isSessionId, matchLabel, matchStartMs, mergeExtras, networkDetails, NO_EXTRAS, pageEvents, parseReplayStart, parseReplaysQuery, placeholderRules, replayClicks, replayClient, replayExtras, replayHref, replayMarks, replaySegmentsPath, replaysHref, replaysParams, replaysSearchParams, replaysSearched, timelineItems, END_LABEL, FORMAT_HTML_CUT, FORMAT_HTML_MAX, followScroll, formatHtml, inZoomWindow, recordingEndMs, REPLAY_ZOOMS, xAtTime, zoomAnchor, zoomScroll, zoomStep, zoomWindow, type ZoomedTrack } from "./replays";
 
 const event = (over: Partial<RumReplayEvent>): RumReplayEvent => ({ timestamp: "2026-12-09T10:00:00.000Z", type: "view", view_id: "v", view_name: "/orders/{id}", view_path: "/orders/42", ...over });
 
 describe("replays URL state", () => {
   it("reads the range and environment, with defaults for anything unknown", () => {
-    const none = { click: "", console: "", level: "" };
+    const none = { click: "", console: "", level: "", sort: "started", per: 25 };
     expect(parseReplaysQuery({})).toEqual({ range: "24h", env: "", ...none });
     expect(parseReplaysQuery({ range: "7d", env: "staging" })).toEqual({ range: "7d", env: "staging", ...none });
     expect(parseReplaysQuery({ range: "30d", env: ["a", "b"] })).toEqual({ range: "24h", env: "a", ...none });
@@ -33,6 +33,15 @@ describe("replays URL state", () => {
     expect(replaysHref("shop", q, { range: "24h" })).toBe("/project/shop/replays?env=staging&click=button%23pay&level=error");
     expect(replaysHref("shop", q, { click: "", console: "", level: "" })).toBe("/project/shop/replays?range=7d&env=staging");
     expect(replaysParams({ ...q, click: "", level: "" })).toEqual([["range", "7d"], ["env", "staging"]]);
+  });
+
+  it("reads the order and the page size, and keeps them in links without the page", () => {
+    expect(parseReplaysQuery({ sort: "errors", per: "50" })).toMatchObject({ sort: "errors", per: 50 });
+    expect(parseReplaysQuery({ sort: "size", per: "7" })).toMatchObject({ sort: "started", per: 25 });
+    const q = parseReplaysQuery({ sort: "duration", per: "100", page: "3" });
+    expect(replaysHref("shop", q)).toBe("/project/shop/replays?sort=duration&per=100");
+    expect(replaysHref("shop", q, { sort: "started" })).toBe("/project/shop/replays?per=100");
+    expect(replaysParams(q)).toEqual([["sort", "duration"], ["per", "100"]]);
   });
 
   it("opens a recording just before a match", () => {
@@ -453,5 +462,248 @@ describe("the player's own state", () => {
     expect(nearClick(13_000, 11_000)).toBe(true);
     expect(nearClick(10_000, 12_001)).toBe(false);
     expect(highlightBox({ left: 100, top: 40, width: 200, height: 30 }, 0.5, { left: 20, top: 10 })).toEqual({ left: 70, top: 30, width: 100, height: 15 });
+  });
+});
+
+describe("the recording's end on the timeline", () => {
+  const start = Date.parse("2026-12-09T10:00:00.000Z");
+
+  it("places the end inside what the player has", () => {
+    expect(recordingEndMs("2026-12-09T10:01:00.000Z", start, 60_000)).toBe(60_000);
+    // The player's first event came a little after the start the list knows.
+    expect(recordingEndMs("2026-12-09T10:01:00.000Z", start + 400, 59_600)).toBe(59_600);
+    // Never past what can be played, never before the start, and the end for a time that is none.
+    expect(recordingEndMs("2026-12-09T10:05:00.000Z", start, 60_000)).toBe(60_000);
+    expect(recordingEndMs("2026-12-09T09:00:00.000Z", start, 60_000)).toBe(0);
+    expect(recordingEndMs("", start, 60_000)).toBe(60_000);
+    expect(recordingEndMs("2026-12-09T10:01:00.000Z", start, -5)).toBe(0);
+  });
+
+  it("adds the end as the last row of its moment, only when asked", () => {
+    const marks = replayMarks([event({ timestamp: "2026-12-09T10:00:01.000Z" }), event({ type: "error", timestamp: "2026-12-09T10:00:10.000Z" }), event({ type: "error", timestamp: "2026-12-09T10:02:00.000Z" })], "2026-12-09T10:00:00.000Z", "2026-12-09T10:00:10.000Z");
+    const clicks = [{ at: start + 10_000, selector: "b", tag: "button" }];
+    const without = timelineItems(marks, clicks, start, 10_000);
+    expect(without.some((it) => it.kind === "end")).toBe(false);
+    const items = timelineItems(marks, clicks, start, 10_000, [], 10_000);
+    expect(items).toHaveLength(without.length + 1);
+    // After the click and the error of the same moment, before what the session sent later.
+    expect(items.map((it) => it.key)).toEqual(["e0", "c0", "e1", "end", "e2"]);
+    expect(items[3]).toEqual({ key: "end", kind: "end", offsetMs: 10_000, inside: true });
+    expect(currentAt(items, 9000)).toBe(0);
+    expect(currentAt(items, 10_000)).toBe(3);
+    expect(markTab("end")).toBe("timeline");
+    expect(END_LABEL).toBe("Recording ended");
+    // A recording with nothing in it still says where it stops.
+    expect(timelineItems([], [], start, 0, [], 0)).toEqual([{ key: "end", kind: "end", offsetMs: 0, inside: true }]);
+  });
+});
+
+describe("the zoomed scrubber", () => {
+  const track = (zoom: number, over: Partial<ZoomedTrack> = {}): ZoomedTrack => ({ totalMs: 600_000, view: 416, zoom, inset: 8, ...over });
+
+  it("places a moment on the scrubber, the way the pointer reads it back", () => {
+    expect(xAtTime(0, 216, 60_000, 8)).toBe(8);
+    expect(xAtTime(30_000, 216, 60_000, 8)).toBe(108);
+    expect(xAtTime(60_000, 216, 60_000, 8)).toBe(208);
+    expect(xAtTime(-5, 216, 60_000, 8)).toBe(8);
+    expect(xAtTime(90_000, 216, 60_000, 8)).toBe(208);
+    expect(xAtTime(5000, 100, 10_000)).toBe(50);
+    expect(xAtTime(5000, 10, 10_000, 8)).toBe(8);
+    expect(xAtTime(5000, 100, 0)).toBe(0);
+    for (const zoom of REPLAY_ZOOMS) {
+      const width = 416 * zoom;
+      for (const ms of [0, 1000, 123_400, 300_000, 599_900, 600_000]) expect(Math.abs(trackTime(xAtTime(ms, width, 600_000, 8), width, 600_000, 8) - ms)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("steps through the zoom levels and stops at either end", () => {
+    expect(REPLAY_ZOOMS).toEqual([1, 2, 4, 8, 16]);
+    expect(zoomStep(1, 1)).toBe(2);
+    expect(zoomStep(4, 1)).toBe(8);
+    expect(zoomStep(16, 1)).toBe(16);
+    expect(zoomStep(16, -1)).toBe(8);
+    expect(zoomStep(2, -1)).toBe(1);
+    expect(zoomStep(1, -1)).toBe(1);
+    expect(zoomStep(3 as never, 1)).toBe(2);
+  });
+
+  it("shows the whole recording at 1x and a part of it when zoomed", () => {
+    expect(zoomWindow(track(1), 0)).toEqual({ fromMs: 0, toMs: 600_000 });
+    expect(inZoomWindow(track(1), 0, 0)).toBe(true);
+    expect(inZoomWindow(track(1), 0, 600_000)).toBe(true);
+    expect(zoomScroll(track(1), 300_000, 0)).toBe(0);
+    // Four times as wide: 1,664 pixels, 1,648 of them the recording's ten minutes.
+    const first = zoomWindow(track(4), 0);
+    expect(first.fromMs).toBe(0);
+    expect(first.toMs).toBe(Math.round((408 / 1648) * 600_000));
+    const last = zoomWindow(track(4), 1664 - 416);
+    expect(last.toMs).toBe(600_000);
+    expect(last.toMs - last.fromMs).toBe(first.toMs - first.fromMs);
+    expect(inZoomWindow(track(4), 0, 100_000)).toBe(true);
+    expect(inZoomWindow(track(4), 0, 300_000)).toBe(false);
+    expect(inZoomWindow(track(4), 1248, 100_000)).toBe(false);
+    expect(inZoomWindow(track(4), 1248, 600_000)).toBe(true);
+  });
+
+  it("zooms around the pointer: the moment under it stays under it", () => {
+    for (const [from, to] of [[1, 2], [2, 4], [4, 16], [16, 8], [8, 1]] as const) {
+      for (const [scroll, x] of [[0, 100], [0, 300], [200, 208], [40, 400]] as const) {
+        const before = track(from);
+        const left = from === 1 ? 0 : Math.min(scroll, 416 * (from - 1));
+        const ms = trackTime(left + x, 416 * from, 600_000, 8);
+        const next = zoomScroll(track(to), ms, x);
+        expect(next).toBeGreaterThanOrEqual(0);
+        expect(next).toBeLessThanOrEqual(416 * (to - 1));
+        // Held in place unless the scrubber's end is reached first.
+        const landed = xAtTime(ms, 416 * to, 600_000, 8) - next;
+        if (next > 0 && next < 416 * (to - 1)) expect(landed).toBeCloseTo(x, 6);
+        expect(inZoomWindow(track(to), next, ms)).toBe(true);
+        expect(before.view).toBe(416);
+      }
+    }
+  });
+
+  it("zooms around the playhead with the buttons, or the middle when it is out of sight", () => {
+    // In view at 2x: it stays where it shows.
+    const a = zoomAnchor(track(2), 0, 150_000);
+    expect(a.ms).toBe(150_000);
+    expect(a.x).toBeCloseTo(8 + 0.25 * 816);
+    const scroll = zoomScroll(track(4), a.ms, a.x);
+    expect(xAtTime(150_000, 1664, 600_000, 8) - scroll).toBeCloseTo(a.x);
+    // Out of sight: brought to the middle.
+    expect(zoomAnchor(track(4), 0, 500_000)).toEqual({ ms: 500_000, x: 208 });
+    expect(inZoomWindow(track(8), zoomScroll(track(8), 500_000, 208), 500_000)).toBe(true);
+    // At 1x the playhead is always in view.
+    expect(zoomAnchor(track(1), 0, 300_000)).toEqual({ ms: 300_000, x: 208 });
+  });
+
+  it("follows the playhead out of the view, and leaves a reader who scrolled away alone", () => {
+    const t = track(4);
+    const edge = zoomWindow(t, 0).toMs;
+    // Still in view: nothing moves.
+    expect(followScroll(t, 0, edge - 1000, edge - 1200)).toBe(0);
+    // Played past the right edge: the view turns so the playhead is a tenth of the way in.
+    const turned = followScroll(t, 0, edge + 200, edge - 100);
+    expect(turned).toBeGreaterThan(0);
+    expect(xAtTime(edge + 200, 1664, 600_000, 8) - turned).toBeCloseTo(41.6);
+    expect(inZoomWindow(t, turned, edge + 200)).toBe(true);
+    // The reader scrolled away while it played: the playhead was already out of sight.
+    expect(followScroll(t, 1000, 20_200, 20_000)).toBe(1000);
+    // A seek is followed wherever the view is, back to the start too.
+    expect(inZoomWindow(t, followScroll(t, 1000, 20_200, 20_000, true), 20_200)).toBe(true);
+    expect(followScroll(t, 1000, 0, 500_000, true)).toBe(0);
+    expect(followScroll(t, 0, 600_000, 0, true)).toBe(1248);
+    // At 1x there is nowhere to go.
+    expect(followScroll(track(1), 0, 600_000, 0, true)).toBe(0);
+  });
+});
+
+describe("the replayed page's HTML as text", () => {
+  it("indents by nesting and keeps short elements on one line", () => {
+    expect(formatHtml('<html lang="en"><head><meta charset="utf-8"><title>Orders</title></head><body><div id="app"><h1>Orders</h1><p>Total: <b>3</b> open</p><br><ul></ul></div></body></html>')).toBe(
+      ['<html lang="en">', "  <head>", '    <meta charset="utf-8">', "    <title>Orders</title>", "  </head>", "  <body>", '    <div id="app">', "      <h1>Orders</h1>", "      <p>", "        Total:", "        <b>3</b>", "        open", "      </p>", "      <br>", "      <ul></ul>", "    </div>", "  </body>", "</html>"].join("\n"),
+    );
+    expect(formatHtml("")).toBe("");
+    expect(formatHtml("<!DOCTYPE html><p>a</p>")).toBe("<!DOCTYPE html>\n<p>a</p>");
+    expect(formatHtml("<div>\n   spaced \n  out   text </div><!-- kept -->")).toBe("<div>spaced out text</div>\n<!-- kept -->");
+  });
+
+  it("leaves out what the player wrote on the page for itself", () => {
+    const out = formatHtml('<html class="rrweb-paused"><style></style><head><style>a { color: red }</style></head><body class="dark rrweb-paused"><dialog rr_open_mode="modal" open="">x</dialog><input type="text" data-rr-is-password="true" value="***" autocomplete="off"><img rrweb-original-src="/a.png" src="/b.png" alt="it\'s > 1"><a data-rrx="1" data-row="2" href="/x?a=1&amp;b=2">go</a></body></html>');
+    expect(out).toBe(["<html>", "  <head>", "    <style>a { color: red }</style>", "  </head>", '  <body class="dark">', '    <dialog open="">x</dialog>', '    <input type="text" value="***" autocomplete="off">', '    <img src="/b.png" alt="it\'s > 1">', '    <a data-row="2" href="/x?a=1&amp;b=2">go</a>', "  </body>", "</html>"].join("\n"));
+    // An empty stylesheet of the page itself, inside the head, is the page's.
+    expect(formatHtml("<html><head><style></style></head></html>")).toContain("<style></style>");
+  });
+
+  it("keeps what is inside pre, script, style and textarea as written", () => {
+    const pre = "<pre>  a\n    <b>b</b>\n  c</pre>";
+    expect(formatHtml(`<div>${pre}</div>`)).toBe(`<div>\n  ${pre}\n</div>`);
+    expect(formatHtml("<div><textarea>  one\n  two  </textarea><noscript>if (a < b) {\n  go();\n}</noscript><style>\n.a > .b { }\n</style></div>")).toContain("<textarea>  one\n  two  </textarea>");
+    expect(formatHtml("<body><style>\n.a > .b { }\n</style><p>x</p></body>")).toBe("<body>\n  <style>\n.a > .b { }\n</style>\n  <p>x</p>\n</body>");
+    // Masked text is text like any other: it is shown as it was recorded.
+    expect(formatHtml("<p>**** ******</p>")).toBe("<p>**** ******</p>");
+  });
+
+  it("cuts a long stylesheet, a long data URL and a long page, and says so", () => {
+    const css = `.a{color:red}`.repeat(1000);
+    const sheet = formatHtml(`<head><style>${css}</style></head>`);
+    expect(sheet.length).toBeLessThan(4300);
+    expect(sheet).toContain(`/* ${(css.length - 4000).toLocaleString("en-US")} more characters not shown */`);
+    expect(sheet.endsWith("</style>\n</head>")).toBe(true);
+    const img = formatHtml(`<img src="data:image/png;base64,${"A".repeat(5000)}" alt="x">`);
+    expect(img.length).toBeLessThan(200);
+    expect(img).toContain("... (5,022 characters)");
+    expect(img).toContain('alt="x"');
+    const long = formatHtml(`<body>${'<div class="row"><span>cell</span></div>'.repeat(40_000)}</body>`);
+    expect(long.length).toBeLessThanOrEqual(FORMAT_HTML_MAX);
+    expect(long.endsWith(`\n${FORMAT_HTML_CUT}`)).toBe(true);
+    expect(formatHtml("<p>short</p>")).not.toContain(FORMAT_HTML_CUT);
+  });
+
+  it("gets through markup that is not well formed", () => {
+    expect(formatHtml("</div></div><p>a < b</p>")).toBe("</div>\n</div>\n<p>\n  a\n  < b\n</p>");
+    expect(formatHtml("<div><pre>never closed")).toBe("<div>\n  <pre>never closed</pre>");
+    expect(formatHtml('<div title="unclosed>text')).toBe('<div title="unclosed>text');
+    expect(formatHtml("<!-- open")).toBe("<!-- open");
+    expect(formatHtml("<div>".repeat(200)).split("\n").every((l) => l.length <= 125)).toBe(true);
+  });
+});
+
+describe("canvas frames", () => {
+  const frame = (id: number, at: number, base64 = "UklGRg==", type = "image/webp") => ({
+    type: 3,
+    timestamp: at,
+    data: { source: 9, id, type: 0, commands: [{ property: "clearRect", args: [0, 0, 300, 150] }, { property: "drawImage", args: [{ rr_type: "ImageBitmap", args: [{ rr_type: "Blob", data: [{ rr_type: "ArrayBuffer", base64 }], type }] }, 0, 0] }] },
+  });
+
+  it("reads the picture of a canvas frame, and nothing else", () => {
+    expect(canvasFrame(frame(7, 1000))).toEqual({ id: 7, at: 1000, url: "data:image/webp;base64,UklGRg==" });
+    expect(canvasFrame(frame(7, 1000, "iVBORw0KGgo=", "image/png"))?.url).toBe("data:image/png;base64,iVBORw0KGgo=");
+    // Another source, another event type, a broken payload, and drawing commands recorded one by one.
+    expect(canvasFrame({ type: 3, timestamp: 2, data: { source: 0 } })).toBeNull();
+    expect(canvasFrame({ type: 5, timestamp: 2, data: frame(7, 2).data })).toBeNull();
+    expect(canvasFrame({ type: 3, timestamp: 3, data: null })).toBeNull();
+    expect(canvasFrame({ type: 3, timestamp: 4, data: { source: 9, id: 7, type: 0, commands: [{ property: "fillRect", args: [0, 0, 10, 10] }] } })).toBeNull();
+  });
+
+  it("takes only a plain image as base64", () => {
+    expect(canvasFrame(frame(7, 1, "UklGRg==", "image/svg+xml"))).toBeNull();
+    expect(canvasFrame(frame(7, 1, "UklGRg==", "text/html"))).toBeNull();
+    expect(canvasFrame(frame(7, 1, 'x") , url("https://evil.example/a'))).toBeNull();
+    expect(canvasFrame(frame(7, 1, ""))).toBeNull();
+  });
+
+  it("shows each canvas the last picture taken by a moment", () => {
+    const frames = addCanvasFrames(new Map(), [frame(7, 1000, "AAAA"), frame(8, 1500, "BBBB"), { type: 3, timestamp: 1600, data: { source: 0 } }]);
+    // A later segment, with one picture out of order.
+    addCanvasFrames(frames, [frame(7, 3000, "DDDD"), frame(7, 2000, "CCCC")]);
+    expect([...frames.keys()]).toEqual([7, 8]);
+    const seven = frames.get(7) ?? [];
+    expect(seven.map((f) => f.at)).toEqual([1000, 2000, 3000]);
+    expect(canvasFrameAt(seven, 999)).toBeNull();
+    expect(canvasFrameAt(seven, 1000)?.url).toContain("AAAA");
+    expect(canvasFrameAt(seven, 2500)?.url).toContain("CCCC");
+    expect(canvasFrameAt(seven, 9000)?.url).toContain("DDDD");
+    expect(canvasFrameAt([], 9000)).toBeNull();
+  });
+
+  it("starts a canvas with the picture its snapshot carries", () => {
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    const canvas = (id: number, url: string) => ({ type: 2, id, tagName: "canvas", attributes: { width: 300, rr_dataURL: url }, childNodes: [] });
+    const snapshot = { type: 2, timestamp: 500, data: { node: { type: 0, id: 1, childNodes: [{ type: 2, id: 2, tagName: "body", attributes: {}, childNodes: [canvas(7, png), canvas(8, "javascript:alert(1)"), { type: 2, id: 9, tagName: "img", attributes: { rr_dataURL: png }, childNodes: [] }] }] } } };
+    expect(snapshotCanvasFrames(snapshot)).toEqual([{ id: 7, at: 500, url: png }]);
+    // A canvas added later, and events that carry none.
+    const added = { type: 3, timestamp: 900, data: { source: 0, adds: [{ parentId: 2, node: canvas(11, png) }] } };
+    expect(snapshotCanvasFrames(added)).toEqual([{ id: 11, at: 900, url: png }]);
+    expect(snapshotCanvasFrames({ type: 3, timestamp: 1, data: { source: 2 } })).toEqual([]);
+    expect(snapshotCanvasFrames({ type: 4, timestamp: 1, data: null })).toEqual([]);
+    const frames = addCanvasFrames(new Map(), [snapshot, frame(7, 1000, "AAAA"), added]);
+    expect(canvasFrameAt(frames.get(7) ?? [], 600)?.url).toBe(png);
+    expect(canvasFrameAt(frames.get(7) ?? [], 1000)?.url).toContain("AAAA");
+    expect(frames.get(11)?.length).toBe(1);
+  });
+
+  it("keeps the placeholder that gives a canvas its size", () => {
+    expect(placeholderRules(undefined).join(" ")).toContain("canvas {");
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Component, type Dispatch, type KeyboardEvent, type ReactNode, type Ref, type SetStateAction, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { Component, type Dispatch, type KeyboardEvent, type ReactNode, type Ref, type SetStateAction, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "@rrweb/replay/dist/style.css";
 import { formatBytes } from "@/lib/format";
 import type { RumReplay, RumReplayDetail, RumReplayEvent } from "@/lib/identity";
@@ -10,12 +10,15 @@ import {
   CLICK_KIND_LABEL,
   type ClickKind,
   DEFAULT_REPLAY_PREFS,
+  END_HINT,
+  END_LABEL,
   NO_EXTRAS,
   PAUSE_LABEL,
   REPLAY_PREFS_KEY,
   REPLAY_SPEEDS,
   REPLAY_TYPE_HINT,
   REPLAY_TYPE_LABEL,
+  REPLAY_ZOOMS,
   type RecorderEvent,
   type ReplayClick,
   type ReplayConsoleLine,
@@ -27,7 +30,9 @@ import {
   type ReplayPrivacy,
   type ReplaySpeed,
   type ReplayTab,
+  type ReplayZoom,
   type TimelineItem,
+  type ZoomedTrack,
   callFailed,
   clampOpening,
   clickKinds,
@@ -35,7 +40,12 @@ import {
   currentAt,
   currentUrl,
   eventTitle,
+  followScroll,
   formatClock,
+  formatHtml,
+  addCanvasFrames,
+  type CanvasFrames,
+  canvasFrameAt,
   hasFirstSnapshot,
   highlightBox,
   markTab,
@@ -45,6 +55,7 @@ import {
   pageEvents,
   parseReplayPrefs,
   placeholderRules,
+  recordingEndMs,
   replayClicks,
   replayClient,
   replayExtras,
@@ -55,11 +66,17 @@ import {
   stageScale,
   timelineItems,
   trackTime,
+  zoomAnchor,
+  zoomScroll,
+  zoomStep,
+  zoomWindow,
 } from "@/lib/replays";
 import { traceHref } from "@/lib/traces";
 import { CallTime } from "../when";
 import { CopyValue } from "../copy-value";
 import { PageHeader } from "../page-header";
+// The visually hidden labels (st-sr-text) are the stream's: a direct visit loads no list first.
+import "../stream/stream.css";
 import "./rum.css";
 
 /** How often a live recording is asked for new segments, and how many empty answers end the wait. */
@@ -71,6 +88,10 @@ const BACK_MS = 10_000;
 const TRACK_INSET_PX = 8;
 /** How long the pointer's trail stays drawn. */
 const TAIL_MS = 300;
+/** How much wheel, with Ctrl or Cmd held over the scrubber, is one step of zoom: a pinch sends many small ones. */
+const WHEEL_STEP_PX = 40;
+/** How long "Copied" stays on the button. */
+const COPIED_MS = 1500;
 
 /** What the page uses of the recorder's player (`Replayer` of @rrweb/replay). */
 interface Player {
@@ -165,14 +186,18 @@ export function ReplayView({ project, detail, startMs = 0, tab: openTab = "timel
   const marks = useMemo(() => replayMarks(events, new Date(span.start).toISOString(), new Date(span.start + span.total).toISOString()), [events, span.start, span.total]);
   const clicks = useMemo(() => replayClicks(extras), [extras]);
   const kinds = useMemo(() => clickKinds(clicks, extras.activity, span.start + span.total), [clicks, extras.activity, span.start, span.total]);
-  const items = useMemo(() => timelineItems(marks, clicks, span.start, span.total, extras.pauses), [marks, clicks, span.start, span.total, extras.pauses]);
+  // A recording still being made has no end yet.
+  const endMs = replay.live ? undefined : recordingEndMs(replay.ended_at, span.start, span.total);
+  const items = useMemo(() => timelineItems(marks, clicks, span.start, span.total, extras.pauses, endMs), [marks, clicks, span.start, span.total, extras.pauses, endMs]);
   const clickItems = useMemo(() => items.filter((it) => it.click !== undefined), [items]);
-  const trackMarks = useMemo<TrackMark[]>(() => items.filter((m) => m.inside && m.kind !== "call").map((m) => (m.click !== undefined && kinds[m.click] ? { ...m, flag: kinds[m.click] } : m)), [items, kinds]);
+  const trackMarks = useMemo<TrackMark[]>(() => items.filter((m) => m.inside && m.kind !== "call" && m.kind !== "end").map((m) => (m.click !== undefined && kinds[m.click] ? { ...m, flag: kinds[m.click] } : m)), [items, kinds]);
   const current = currentAt(items, time);
   const currentClick = currentAt(clickItems, time);
   const details = useMemo(() => networkDetails(events, extras.network), [events, extras.network]);
   const calls = useMemo(() => events.flatMap((e, i) => (e.type === "resource" && marks[i] ? [{ event: e, mark: marks[i], detail: details[i] }] : [])), [events, marks, details]);
-  const counts: Record<ReplayTab, number> = { timeline: items.length, clicks: clickItems.length, console: extras.console.length, network: calls.length };
+  // The end of the recording is a row, not something that happened in the session.
+  const happened = items.length - (endMs === undefined ? 0 : 1);
+  const counts: Record<ReplayTab, number> = { timeline: happened, clicks: clickItems.length, console: extras.console.length, network: calls.length };
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!step) return;
@@ -261,7 +286,7 @@ export function ReplayView({ project, detail, startMs = 0, tab: openTab = "timel
           </div>
           <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
             {tab === "timeline" ? (
-              items.length === 0 ? (
+              happened === 0 ? (
                 <p className="rp-note rp-note--flat">The browser sent no page views, calls, errors or clicks for this session.</p>
               ) : (
                 <FollowList current={current}>
@@ -270,6 +295,8 @@ export function ReplayView({ project, detail, startMs = 0, tab: openTab = "timel
                       <ClickRow key={it.key} click={clicks[it.click]} kind={kinds[it.click]} item={it} ready={ready} on={i === current} onSeek={seek} onPoint={onPoint} />
                     ) : it.pause !== undefined ? (
                       <PauseRow key={it.key} pause={extras.pauses[it.pause]} offsetMs={it.offsetMs} inside={it.inside && ready} on={i === current} onSeek={seek} />
+                    ) : it.kind === "end" ? (
+                      <EndRow key={it.key} offsetMs={it.offsetMs} inside={it.inside && ready} on={i === current} onSeek={seek} />
                     ) : (
                       <EventRow key={it.key} project={project} event={events[it.event ?? 0]} kind={it.kind as keyof typeof KIND_LABEL} offsetMs={it.offsetMs} inside={it.inside && ready} on={i === current} onSeek={seek} />
                     ),
@@ -367,6 +394,19 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
   const [full, setFull] = useState(false);
   const [hover, setHover] = useState<{ x: number; ms: number } | null>(null);
   const [box, setBox] = useState<Box | null>(null);
+  // The pictures the recorder took of canvases, and which one each canvas element shows now.
+  const frames = useRef<CanvasFrames>(new Map());
+  const painted = useRef(new WeakMap<Element, string>());
+  const [page, setPage] = useState<{ html: string; at: number } | null>(null);
+  // The scrubber's zoom, for this visit only. Enlarged, it scrolls sideways inside `scroller`.
+  const track = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState<ReplayZoom>(1);
+  const [scroll, setScroll] = useState(0);
+  // What the next zoom holds still, the playhead as the scrubber last followed it, and a seek it has yet to follow.
+  const anchor = useRef<{ ms: number; x: number } | null>(null);
+  const seen = useRef(0);
+  const moved = useRef(false);
 
   const setRunning = useCallback((on: boolean) => {
     running.current = on;
@@ -427,6 +467,7 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
       if (!p || list.length === 0) return;
       const at = p.getMetaData().totalTime;
       for (const e of list) p.addEvent(e);
+      addCanvasFrames(frames.current, list);
       onExtras((x) => mergeExtras(x, replayExtras(list)));
       sync();
       open();
@@ -464,6 +505,9 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
           onLoad("nosnapshot");
           return;
         }
+        // The player draws a canvas only with script allowed in its frame, so it is left off: the
+        // recorded pictures are painted by this page instead (see the clock below).
+        frames.current = addCanvasFrames(new Map(), events);
         const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
         const accent = getComputedStyle(stage.current).getPropertyValue("--accent").trim() || "rgb(73, 80, 246)";
         const p = new Replayer(events as never, { root: stage.current, skipInactive: prefs.current.skip, speed: prefs.current.speed, mouseTail: calm ? false : { duration: TAIL_MS, lineWidth: 2, strokeStyle: accent }, showWarning: false, blockClass: "apilens-block", insertStyleRules: placeholderRules(found.privacy) }) as unknown as Player;
@@ -541,7 +585,21 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
     if (load !== "ready") return;
     const id = setInterval(() => {
       const p = player.current;
-      if (p) onTime(Math.min(Math.max(0, p.getCurrentTime()), p.getMetaData().totalTime));
+      if (!p) return;
+      onTime(Math.min(Math.max(0, p.getCurrentTime()), p.getMetaData().totalTime));
+      // Each recorded canvas shows the last picture taken of it by now, as its background: set from
+      // here, so nothing has to run in the frame. An element the player rebuilt is painted again.
+      const now = p.getMetaData().startTime + p.getCurrentTime();
+      for (const [id, list] of frames.current) {
+        const el = p.getMirror().getNode(id);
+        if (!el || el.nodeType !== 1 || (el as Element).tagName.toLowerCase() !== "canvas") continue;
+        const url = canvasFrameAt(list, now)?.url ?? "";
+        if ((painted.current.get(el as Element) ?? "") === url) continue;
+        painted.current.set(el as Element, url);
+        const style = (el as HTMLElement).style;
+        if (url) style.setProperty("background", `url("${url}") 0 0 / 100% 100% no-repeat`, "important");
+        else style.removeProperty("background");
+      }
     }, 200);
     return () => clearInterval(id);
   }, [load, onTime]);
@@ -585,6 +643,7 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
     if (!p) return;
     const to = Math.min(Math.max(0, ms), span.total);
     opening.current = 0;
+    moved.current = true;
     onTime(to);
     setSkipping(false);
     setBox(null);
@@ -688,7 +747,85 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
   };
   useImperativeHandle(ref, () => ({ seek, highlight }));
 
+  // The page as the player has it at this moment, as text. Playback stops: the page would move on under the reader.
+  const viewHtml = () => {
+    const p = player.current;
+    if (!p) return;
+    let html = "";
+    let at = time;
+    try {
+      if (running.current) {
+        p.pause();
+        p.setConfig({ skipInactive: false });
+        p.setConfig({ skipInactive: prefs.current.skip });
+        setRunning(false);
+      }
+      at = Math.min(Math.max(0, p.getCurrentTime()), span.total);
+      html = formatHtml(p.iframe.contentDocument?.documentElement.outerHTML ?? "");
+    } catch {
+      // Shown as a page that could not be read.
+    }
+    setPage({ html, at });
+  };
+
   const ready = load === "ready";
+  const lane = (): ZoomedTrack => ({ totalMs: span.total, view: scroller.current?.clientWidth ?? 0, zoom, inset: TRACK_INSET_PX });
+  // Changes the zoom around `at` (a moment, and where it shows): the playhead when not given.
+  const zoomTo = (next: ReplayZoom, at?: { ms: number; x: number }) => {
+    const el = scroller.current;
+    if (!el || next === zoom || !ready) return;
+    anchor.current = at ?? zoomAnchor(lane(), zoom === 1 ? 0 : el.scrollLeft, time);
+    setZoom(next);
+  };
+  // Ctrl or Cmd with the wheel over the scrubber zooms around the pointer.
+  const onWheelZoom = useRef<(by: 1 | -1, clientX: number) => void>(() => undefined);
+  onWheelZoom.current = (by, clientX) => {
+    const el = scroller.current;
+    if (!el || !(span.total > 0)) return;
+    const x = clientX - el.getBoundingClientRect().left;
+    const left = zoom === 1 ? 0 : el.scrollLeft;
+    zoomTo(zoomStep(zoom, by), { ms: trackTime(left + x, el.clientWidth * zoom, span.total, TRACK_INSET_PX), x });
+  };
+  useEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    let sum = 0;
+    // Not passive: the browser would zoom the whole page.
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      sum += e.deltaMode === 0 ? e.deltaY : e.deltaY * WHEEL_STEP_PX;
+      if (Math.abs(sum) < WHEEL_STEP_PX) return;
+      const by = sum < 0 ? 1 : -1;
+      sum = 0;
+      onWheelZoom.current(by, e.clientX);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  // The scrubber has its new width: put what the zoom was made around back where it was.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a change of zoom moves it.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const at = anchor.current;
+    anchor.current = null;
+    if (!el || !at) return;
+    el.scrollLeft = zoom === 1 ? 0 : zoomScroll(lane(), at.ms, at.x);
+    setScroll(el.scrollLeft);
+  }, [zoom]);
+  // An enlarged scrubber keeps the playhead in view as it plays and after a seek.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the playhead is what it follows.
+  useEffect(() => {
+    const el = scroller.current;
+    const prev = seen.current;
+    const seeked = moved.current;
+    seen.current = time;
+    moved.current = false;
+    if (!el || zoom === 1) return;
+    const to = followScroll(lane(), el.scrollLeft, time, prev, seeked);
+    if (to !== el.scrollLeft) el.scrollLeft = to;
+  }, [time, zoom]);
+  const shown = zoom > 1 ? zoomWindow(lane(), scroll) : null;
 
   return (
     <section className={`rp-player${full ? " is-full" : ""}`} aria-label="Recording" ref={card}>
@@ -724,25 +861,49 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
           </svg>
         </button>
         <div
-          className="rp-track"
+          className={`rp-track${zoom > 1 ? " is-zoomed" : ""}`}
+          ref={track}
           onPointerMove={(e) => {
             if (!ready || !(span.total > 0)) return;
             const r = e.currentTarget.getBoundingClientRect();
-            const x = e.clientX - r.left;
-            setHover({ x: Math.min(Math.max(TRACK_INSET_PX, x), r.width - TRACK_INSET_PX), ms: trackTime(x, r.width, span.total, TRACK_INSET_PX) });
+            // The scrubber is `zoom` times as wide as the part of it that shows, and scrolled.
+            const width = r.width * zoom;
+            const left = zoom === 1 ? 0 : (scroller.current?.scrollLeft ?? 0);
+            const x = e.clientX - r.left + left;
+            setHover({ x: Math.min(Math.max(TRACK_INSET_PX, x), width - TRACK_INSET_PX) - left, ms: trackTime(x, width, span.total, TRACK_INSET_PX) });
           }}
           onPointerLeave={() => setHover(null)}
         >
-          <input type="range" className="rp-range" min={0} max={Math.max(1, span.total)} step={100} value={Math.min(time, span.total)} disabled={!ready} onChange={(e) => seek(Number(e.target.value))} aria-label="Position in the recording" aria-valuetext={`${formatClock(time)} of ${formatClock(span.total)}`} />
-          {/* For the pointer only: the same moments are rows beside the player. */}
-          <div className="rp-marks" aria-hidden="true">
-            {span.total > 0 ? marks.map((m) => <button key={m.key} type="button" tabIndex={-1} className={`rp-mark rp-mark--${m.kind}${m.flag ? ` rp-mark--${m.flag}` : ""}`} style={{ left: `${(m.offsetMs / span.total) * 100}%` }} disabled={!ready} onClick={() => onMark(m)} />) : null}
+          <div className="rp-scroll" ref={scroller} onScroll={(e) => setScroll(e.currentTarget.scrollLeft)}>
+            <div className="rp-lane" style={zoom > 1 ? { width: `${zoom * 100}%` } : undefined}>
+              <input type="range" className="rp-range" min={0} max={Math.max(1, span.total)} step={100} value={Math.min(time, span.total)} disabled={!ready} onChange={(e) => seek(Number(e.target.value))} aria-label="Position in the recording" aria-valuetext={`${formatClock(time)} of ${formatClock(span.total)}`} />
+              {/* For the pointer only: the same moments are rows beside the player. */}
+              <div className="rp-marks" aria-hidden="true">
+                {span.total > 0 ? marks.map((m) => <button key={m.key} type="button" tabIndex={-1} className={`rp-mark rp-mark--${m.kind}${m.flag ? ` rp-mark--${m.flag}` : ""}`} style={{ left: `${(m.offsetMs / span.total) * 100}%` }} disabled={!ready} onClick={() => onMark(m)} />) : null}
+              </div>
+            </div>
           </div>
           {hover ? (
             <span className="rp-tip" style={{ left: hover.x }} aria-hidden="true">
               {formatClock(hover.ms)}
             </span>
           ) : null}
+        </div>
+        <div className="rp-zoom" role="group" aria-label="Timeline zoom">
+          <button type="button" className="rp-btn" onClick={() => zoomTo(zoomStep(zoom, -1))} disabled={!ready} aria-disabled={zoom === REPLAY_ZOOMS[0]} aria-label="Zoom out" title="Zoom out of the timeline">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+              <path d="M6 12h12" />
+            </svg>
+          </button>
+          <span className="rp-zoom__n" aria-live="polite" title={shown ? `Showing ${formatClock(shown.fromMs)} to ${formatClock(shown.toMs)}` : "The whole recording"}>
+            <span className="st-sr-text">Timeline zoom </span>
+            {zoom}x
+          </span>
+          <button type="button" className="rp-btn" onClick={() => zoomTo(zoomStep(zoom, 1))} disabled={!ready} aria-disabled={zoom === REPLAY_ZOOMS[REPLAY_ZOOMS.length - 1]} aria-label="Zoom in" title="Zoom in to the timeline (or Ctrl or Cmd with the wheel)">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+              <path d="M6 12h12M12 6v12" />
+            </svg>
+          </button>
         </div>
         <span className="rp-clock">
           {formatClock(time)} / {formatClock(span.total)}
@@ -761,6 +922,9 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
           <input type="checkbox" checked={skip} onChange={(e) => changeSkip(e.target.checked)} disabled={!ready} />
           Skip idle
         </label>
+        <button type="button" className="rp-btn rp-btn--text" onClick={viewHtml} disabled={!ready} title="Show the HTML of the page at this moment">
+          View HTML
+        </button>
         {canFull ? (
           <button type="button" className="rp-btn" onClick={toggleFull} aria-label={full ? "Exit full screen" : "Full screen"} title={full ? "Exit full screen" : "Full screen"}>
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -770,7 +934,67 @@ function ReplayPlayer({ ref, project, replay, startMs, load, time, span, url, ma
         ) : null}
       </div>
       {ready ? <PrivacyNote privacy={privacy} /> : null}
+      {page ? <HtmlDialog html={page.html} at={page.at} onClose={() => setPage(null)} /> : null}
     </section>
+  );
+}
+
+/**
+ * The HTML of the replayed page at one moment, as text to read and copy. A native modal dialog:
+ * focus stays inside it, Escape closes it, and focus goes back to the control that opened it.
+ */
+function HtmlDialog({ html, at, onClose }: { html: string; at: number; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [said, setSaid] = useState("");
+  const titleId = useId();
+  const noteId = useId();
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  useEffect(() => {
+    if (!said) return;
+    const id = setTimeout(() => setSaid(""), COPIED_MS);
+    return () => clearTimeout(id);
+  }, [said]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(html);
+      setSaid("Copied");
+    } catch {
+      setSaid("Could not copy");
+    }
+  };
+  return (
+    <dialog ref={ref} className="rp-html" aria-labelledby={titleId} aria-describedby={noteId} onClose={onClose}>
+      <div className="rp-html__in">
+        <h2 id={titleId} className="rp-html__title">
+          Page HTML at {formatClock(at)}
+        </h2>
+        <p id={noteId} className="rp-html__note">
+          Text and inputs appear as they were recorded, so masked content stays masked.
+        </p>
+        {html ? (
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls is reached with the keyboard.
+          <pre className="rp-html__code" tabIndex={0} aria-label="HTML of the page">
+            {html}
+          </pre>
+        ) : (
+          <p className="rp-html__note">The page’s HTML could not be read at this moment.</p>
+        )}
+        <div className="rp-html__row">
+          <span className="st-sr-text" role="status">
+            {said}
+          </span>
+          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={copy} disabled={!html}>
+            {said || "Copy"}
+          </button>
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => ref.current?.close()}>
+            Close
+          </button>
+        </div>
+      </div>
+    </dialog>
   );
 }
 
@@ -892,6 +1116,22 @@ function PauseRow({ pause, offsetMs, inside, on, onSeek }: { pause: ReplayPause;
   );
 }
 
+/** Where the recording stops. Not when the person left: only the last thing the recorder sent. */
+function EndRow({ offsetMs, inside, on, onSeek }: { offsetMs: number; inside: boolean; on: boolean; onSeek: (ms: number) => void }) {
+  return (
+    <li className={`rp-ev rp-ev--end${on ? " on" : ""}`}>
+      <button type="button" className="rp-ev__go" onClick={() => onSeek(offsetMs)} disabled={!inside} title={END_HINT}>
+        <span className="rp-ev__at">{formatClock(offsetMs)}</span>
+        <i className="rp-mark rp-mark--end" aria-hidden="true" />
+        <span className="rp-ev__what">
+          <span className="rp-ev__title">{END_LABEL}</span>
+          <span className="rp-ev__meta">{END_HINT}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 /**
  * What the recording replaced before it left the browser, and how the app changes that. Without it
  * a masked page reads as a broken one: rows of asterisks and empty boxes where the app shows text
@@ -905,7 +1145,7 @@ function PrivacyNote({ privacy }: { privacy?: ReplayPrivacy }) {
   const said = hidden.join(" and ");
   return (
     <p className="rp-privacy">
-      <strong>This is not what the person saw.</strong> {said.charAt(0).toUpperCase() + said.slice(1)}, the SDK’s privacy default; layout, clicks and scrolling are as they happened. To record the page as shown: <code>replay({`{ ${off} }`})</code>. A canvas is never recorded.
+      <strong>This is not what the person saw.</strong> {said.charAt(0).toUpperCase() + said.slice(1)}, the SDK’s privacy default; layout, clicks and scrolling are as they happened. To record the page as shown: <code>replay({`{ ${off} }`})</code>. A canvas is recorded only when the app asks for it, as a picture twice a second.
     </p>
   );
 }
