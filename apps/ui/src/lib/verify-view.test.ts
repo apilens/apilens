@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXPIRED_MESSAGE, LOCKED_MESSAGE, USED_MESSAGE } from "./email-verify";
-import { clearsOnTyping, verifyView } from "./verify-view";
+import { clearsOnTyping, verifyView, verifyWays, verifyWaysCopy } from "./verify-view";
 
 describe("verifyView", () => {
   it("starts with Verify and the resend row", () => {
@@ -103,5 +103,32 @@ describe("clearsOnTyping", () => {
     expect(clearsOnTyping({ kind: "code_used", resent: false, left: null })).toBe(false);
     expect(clearsOnTyping({ kind: "code_expired" })).toBe(false);
     expect(clearsOnTyping({ kind: "too_many_attempts" })).toBe(false);
+  });
+});
+
+describe("verifyWays", () => {
+  const email = "neel@acme.dev";
+
+  it("lists help rows: a new code, another email, a passkey (V10)", () => {
+    const rows = verifyWays("help", { email, resendIn: 18, passkeys: true });
+    expect(rows.map((r) => r.key)).toEqual(["new_code", "email", "passkey"]);
+    expect(rows[0]).toEqual({ key: "new_code", label: "Send a new code", hint: "Available in 0:18. The old code stops working.", disabled: true });
+    expect(rows[1].hint).toBe("Fix a typo or try your work address");
+  });
+
+  it("lists other ways: a new code, a passkey, another email (94:1042)", () => {
+    const rows = verifyWays("other", { email, resendIn: 0, passkeys: true });
+    expect(rows.map((r) => r.key)).toEqual(["new_code", "passkey", "email"]);
+    expect(rows[0]).toMatchObject({ hint: "To neel@acme.dev. The old code stops working.", disabled: false });
+    expect(rows[2].hint).toBe("Start again with another address");
+  });
+
+  it("leaves the passkey out where this browser has none", () => {
+    expect(verifyWays("other", { email, resendIn: 0, passkeys: false }).map((r) => r.key)).toEqual(["new_code", "email"]);
+  });
+
+  it("titles each screen", () => {
+    expect(verifyWaysCopy("help", email).title).toBe("Didn’t get the email?");
+    expect(verifyWaysCopy("other", email)).toEqual({ title: "Try another way", lead: "Choose how to get into neel@acme.dev." });
   });
 });

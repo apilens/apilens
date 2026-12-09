@@ -15,13 +15,13 @@ import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/p
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
 import { useRetryAfter } from "@/lib/retry-after";
-import { type VerifyProblem, clearsOnTyping, verifyView } from "@/lib/verify-view";
+import { type VerifyProblem, type VerifyWaysScreen, clearsOnTyping, verifyView, verifyWays, verifyWaysCopy } from "@/lib/verify-view";
 import { leaveFlow } from "@/lib/leave-flow";
 import { namePath } from "@/lib/onboarding-invite";
 import { accountHasName } from "@/app/(auth)/verify/actions";
 import { BusyButton, QuietAction } from "./auth-primitives";
 import { CodeBoxes } from "./code-boxes";
-import { ObIcon, ObShell } from "./ob";
+import { ObIcon, ObShell, ObWay, ObWays } from "./ob";
 
 /**
  * Six boxes over one real input, so typing, paste, autofill and one-time-code all work. The code
@@ -46,6 +46,8 @@ export function Verify() {
   const [attempts, setAttempts] = useState<number | null>(null);
   // This tab asked for a newer code: a used code is then most likely the older one (V7).
   const [resent, setResent] = useState(false);
+  // "Didn't get the email?" (V10) or "Try another way" (94:1042) over the code step, or null.
+  const [ways, setWays] = useState<VerifyWaysScreen | null>(null);
   // Signed in: the button says so while the next page loads.
   const [done, setDone] = useState(false);
   // The resend cooldown starts where `/api/auth/email/start` said (`retry_after`, #313).
@@ -162,6 +164,7 @@ export function Verify() {
 
   const passkey = async () => {
     if (passkeyBusy || sending) return;
+    setWays(null);
     setPasskeyBusy(true);
     setProblem(null);
     const res = await signInWithPasskey({ mediation: "optional", email, next: asked });
@@ -186,6 +189,41 @@ export function Verify() {
   };
 
   const changeHref = asked ? `/sign-in?${new URLSearchParams({ next: asked })}` : "/sign-in";
+
+  if (ways) {
+    const copy = verifyWaysCopy(ways, email);
+    const pick = (key: "new_code" | "passkey" | "email") => {
+      if (key === "passkey") return void passkey();
+      setWays(null);
+      void resend();
+    };
+    return (
+      <ObShell
+        busy={resending || passkeyBusy}
+        account={ways === "help" ? { email, changeHref } : undefined}
+        title={copy.title}
+        lead={copy.lead}
+        actions={<QuietAction onClick={() => setWays(null)}>Back</QuietAction>}
+      >
+        <ObWays>
+          {verifyWays(ways, { email, resendIn: left, passkeys }).map((w) =>
+            w.key === "email" ? (
+              <ObWay key={w.key} icon="user" label={w.label} hint={w.hint} href={changeHref} />
+            ) : (
+              <ObWay
+                key={w.key}
+                icon={w.key === "passkey" ? "finger" : ways === "help" ? "redo" : "mail"}
+                label={w.label}
+                hint={w.hint}
+                disabled={w.disabled}
+                onClick={() => pick(w.key)}
+              />
+            ),
+          )}
+        </ObWays>
+      </ObShell>
+    );
+  }
 
   return (
     <ObShell
@@ -217,12 +255,19 @@ export function Verify() {
               )}
             </BusyButton>
           )}
-          {/* The one other way in: a new code and another address are already on screen. */}
-          {passkeys ? (
-            <QuietAction onClick={passkey} disabled={sending} busy={passkeyBusy}>
-              {passkeyBusy ? "Waiting for your passkey…" : "Use a passkey instead"}
-            </QuietAction>
+          {view.resendRow ? (
+            resent ? (
+              // After one resend, the next step is help rather than a third email (V8).
+              <QuietAction lead="Still nothing?" onClick={() => setWays("help")}>
+                Get help
+              </QuietAction>
+            ) : (
+              <QuietAction lead="Didn’t get a code?" onClick={left > 0 ? undefined : resend} busy={resending}>
+                {left > 0 ? `Resend in ${countdown(left)}` : resending ? "Sending…" : "Resend code"}
+              </QuietAction>
+            )
           ) : null}
+          <QuietAction onClick={() => setWays("other")}>Try another way</QuietAction>
         </>
       }
     >
@@ -249,11 +294,6 @@ export function Verify() {
           </p>
         ) : null}
       </div>
-      {view.resendRow ? (
-        <QuietAction lead="Didn’t get a code?" onClick={left > 0 ? undefined : resend} busy={resending}>
-          {left > 0 ? `Resend in ${countdown(left)}` : resending ? "Sending…" : "Resend code"}
-        </QuietAction>
-      ) : null}
     </ObShell>
   );
 }

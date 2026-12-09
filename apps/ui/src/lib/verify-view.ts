@@ -98,3 +98,50 @@ export function clearsOnTyping(problem: VerifyProblem): boolean {
       return false;
   }
 }
+
+/** The two lists of other ways in: "Didn't get the email?" (V10) and "Try another way" (94:1042). */
+export type VerifyWaysScreen = "help" | "other";
+
+export interface VerifyWay {
+  key: "new_code" | "passkey" | "email";
+  label: string;
+  hint: string;
+  /** Not available yet (a new code inside the resend wait). */
+  disabled: boolean;
+}
+
+/**
+ * The rows of a ways screen, in the design's order. `resendIn` is the seconds left before another
+ * code can be sent; `passkeys` whether this browser can use one (the row is left out otherwise).
+ */
+export function verifyWays(screen: VerifyWaysScreen, { email, resendIn, passkeys }: { email: string; resendIn: number; passkeys: boolean }): VerifyWay[] {
+  const wait = resendIn > 0 ? `Available in ${clock(resendIn)}. ` : "";
+  const newCode: VerifyWay = {
+    key: "new_code",
+    label: "Send a new code",
+    hint: screen === "help" ? `${wait}The old code stops working.` : `${wait || `To ${email}. `}The old code stops working.`,
+    disabled: resendIn > 0,
+  };
+  const passkey: VerifyWay = { key: "passkey", label: "Use a passkey", hint: "If you saved one on this device", disabled: false };
+  const other: VerifyWay = {
+    key: "email",
+    label: "Use a different email",
+    hint: screen === "help" ? "Fix a typo or try your work address" : "Start again with another address",
+    disabled: false,
+  };
+  const rows = screen === "help" ? [newCode, other, passkey] : [newCode, passkey, other];
+  return passkeys ? rows : rows.filter((r) => r.key !== "passkey");
+}
+
+/** Title and lead of a ways screen. */
+export function verifyWaysCopy(screen: VerifyWaysScreen, email: string): { title: string; lead: string } {
+  return screen === "help"
+    ? { title: "Didn’t get the email?", lead: "It can take a minute. Check your spam or promotions folder, and make sure the address is right." }
+    : { title: "Try another way", lead: `Choose how to get into ${email}.` };
+}
+
+/** `m:ss`. */
+function clock(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
