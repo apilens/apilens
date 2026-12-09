@@ -19,6 +19,7 @@ import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/p
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
 import { useRetryAfter } from "@/lib/retry-after";
+import { entryHref } from "@/lib/entry-links";
 import { leaveFlow } from "@/lib/leave-flow";
 import { namePath } from "@/lib/onboarding-invite";
 import { accountHasName } from "@/app/(auth)/verify/actions";
@@ -200,7 +201,8 @@ export function Verify() {
     if (next && (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error")) setProblem(null);
   };
 
-  const changeHref = asked ? `/sign-in?${new URLSearchParams({ next: asked })}` : "/sign-in";
+  // "Change" opens the page the code came from with the address in the field, keeping `next`.
+  const changeHref = entryHref(intent === "signin" ? "/sign-in" : "/sign-up", { email, next: asked });
 
   return (
     <ObShell

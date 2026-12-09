@@ -13,6 +13,7 @@ import { LINKS, extLink } from "@/lib/links";
 import { rateLimitMessage, startEmail, startProblem } from "@/lib/email-start";
 import { useRetryAfter } from "@/lib/retry-after";
 import { entryEmailError, entryTypo, isEntryEmail } from "@/lib/entry-email";
+import { writeEntryDraft, readEntryDraft } from "@/lib/entry-draft";
 import { entryHref } from "@/lib/entry-links";
 import { googleStartHref } from "@/lib/google-sign-in";
 import {
@@ -38,23 +39,6 @@ import { SignInNoticeBanner } from "./sign-in-notice";
 import { useSSOLookup } from "./sso";
 
 const valid = isEntryEmail;
-
-/** The address typed before Continue, so Back from `/verify` returns to it (this tab only). */
-const DRAFT_KEY = "apilens.sign-in-email";
-function readDraft(): string {
-  try {
-    return window.sessionStorage.getItem(DRAFT_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-function writeDraft(email: string) {
-  try {
-    window.sessionStorage.setItem(DRAFT_KEY, email);
-  } catch {
-    // Blocked storage: Back just shows an empty field.
-  }
-}
 
 /**
  * Identifier first (Figma 78:557): one work email and Continue, and APILens picks the way in,
@@ -112,7 +96,10 @@ export function SignIn({
     // From an invitation, never offer an account the invitation isn't for.
     if (invited) list = list.filter((a) => fitsMaskedEmail(a.email, invited.emailMasked));
     setAccounts(list);
-    if (list.length === 0) setEmail((typed) => typed || readDraft());
+    // Back from Verify (G8): the address typed before Continue, in the field, over the chooser.
+    const draft = readEntryDraft();
+    if (draft || list.length === 0) setEmail((typed) => typed || draft);
+    if (draft) setUseField(true);
     setDeviceRead(true);
   }, []);
   const [touched, setTouched] = useState(false);
@@ -290,7 +277,7 @@ export function SignIn({
     stopAutofill();
     setBusy(true);
     setError(null);
-    if (!remembered) writeDraft(address);
+    if (!remembered) writeEntryDraft(address);
     // 1. A domain with SSO goes to it (the lookup may still be pending). An enforced one never
     //    gets a code or a passkey prompt; an optional one can ask for the code instead.
     const found = await sso.resolve(address);
