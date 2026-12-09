@@ -2,6 +2,8 @@
 
 Dec 1, 2026 · Draft, not yet approved
 
+> **2026-12-09:** the AI module was removed to be redesigned from scratch, so the LLM-call meter below has nothing to count. Revisit it with the new AI design.
+
 APILens Cloud bills per **captured request** (a request stored with its bodies, headers and spans) and per **LLM call**, while metrics stay unlimited and unsampled on every plan. Four plans differ only in volume, retention, support and hosting: Free $0 (1M captures), Team $29 (5M), Business $149 (25M), and Enterprise on contract; annual saves 17%. At a limit, capture narrows to metrics and errors instead of billing a surprise or breaking the app, and customers control the bill with sampling and a monthly budget. Self-hosting stays free and unlimited.
 
 ## What a request costs us

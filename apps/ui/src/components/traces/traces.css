@@ -1,6 +1,39 @@
-/* The Traces view (ADR 0012). Tables, tabs and chips are Traffic's and the AI view's; this adds
-   the sampling note, the per-kind totals, the N+1 hint and the trace page's head. */
-.tc-note { margin: 0 0 12px; }
+/* The Traces view (ADR 0012). Tables are Traffic's; this adds the tabs, the filter chips, the
+   sampling note, the per-kind totals, the N+1 hint and the trace page's head. */
+/* The list page stacks several tables, so it scrolls as a whole (Traffic's single table fills the
+   window and scrolls on its own). */
+.page.tr.tc-list { overflow-y: auto; }
+.page.tr.tc-list > :first-child { margin-top: 16px; }
+.tc-list > .tr-sec--table { flex: none; margin-bottom: 24px; }
+.tc-list .tr-sec--table .tr-sec__head { margin: 0; padding: 12px 16px; }
+.tc-list .tr-sec--table .tr-empty { padding: 0 16px 16px; }
+.tc-list .tr-strip { margin-bottom: var(--space-3); }
+/* On a phone the tables stay tables (Traffic's turn rows into label-less stacks) and scroll
+   sideways inside their own box, so the page itself never scrolls sideways. */
+@media (max-width: 767px) {
+  .tc-list .tr-scroll { overflow-x: auto; }
+  .tc-list .tc-table { display: table; width: max-content; min-width: 100%; }
+  .tc-list .tc-table thead { display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  .tc-list .tc-table tbody { display: table-row-group; }
+  .tc-list .tc-table tr { display: table-row; }
+  .tc-list .tc-table th, .tc-list .tc-table td, .tc-list .tc-table td.tr-num { display: table-cell; height: 30px; padding: 0 8px; white-space: nowrap; }
+  .tc-list .tc-table td.tr-num, .tc-list .tc-table th.tr-num { text-align: right; }
+  .tc-list .tc-table th:first-child, .tc-list .tc-table td:first-child { padding-left: 16px; }
+}
+/* The tabs: links under the page's scope, the open one underlined. */
+.tc-tabs { display: flex; gap: 4px; margin: 0 calc(-1 * var(--page-gutter)) 16px; padding: 0 var(--page-gutter); border-bottom: 1px solid var(--border); }
+.tc-tabs__tab { padding: 10px 8px; margin-bottom: -1px; border-bottom: 2px solid transparent; font: 500 13px/20px var(--font-sans); color: var(--ink-muted); text-decoration: none; }
+.tc-tabs__tab:hover { color: var(--ink); }
+.tc-tabs__tab[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
+.page.tr.tc-list > .tc-tabs:first-child { margin-top: 0; }
+/* The filters, each removable. */
+.tc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+.tc-chips li { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); font: 400 12px/16px var(--font-sans); color: var(--ink); }
+.tc-chips a { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; color: var(--ink-muted); text-decoration: none; }
+.tc-chips a:hover { background: var(--surface-2); color: var(--ink); }
+.tc-failed { color: var(--error); font-family: var(--font-sans); }
+.tc-more { margin: 8px 16px; }
+.tc-note { margin: 0 0 12px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 /* A table section runs to the page edge, so its note takes the head's inset. */
 .tr-sec--table > .tc-note { padding: 0 16px; }
 .tc-table code { overflow-wrap: anywhere; }
@@ -28,7 +61,7 @@
 .tc-fill-db { fill: var(--chart-accent); background: var(--chart-accent); }
 .tc-fill-http { fill: var(--chart-warn); background: var(--chart-warn); }
 .tc-fill-other { fill: var(--chart-muted); background: var(--chart-muted); }
-.tc-fill-ai { fill: var(--info); background: var(--info); }
+.tc-fill-info { fill: var(--info); background: var(--info); }
 .tc-shares { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; padding: 0; list-style: none; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .tc-shares li { display: inline-flex; align-items: baseline; gap: 6px; }
 .tc-shares .tr-swatch { align-self: center; }
@@ -71,4 +104,4 @@
 .exd-step__bar.tc-fill-db { background: var(--chart-accent); }
 .exd-step__bar.tc-fill-http { background: var(--chart-warn); }
 .exd-step__bar.tc-fill-other { background: var(--chart-muted); }
-.exd-step__bar.tc-fill-ai { background: var(--info); }
+.exd-step__bar.tc-fill-info { background: var(--info); }

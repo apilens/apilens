@@ -48,10 +48,6 @@ var timeColumn = map[string]string{
 	"app_instance_resources":    "ts",
 	"app_instance_resources_1h": "bucket",
 	"api_requests_instance_1m":  "bucket",
-	"api_llm_calls":             "timestamp",
-	"api_llm_1m":                "bucket",
-	"api_llm_1h":                "bucket",
-	"api_llm_consumer_1h":       "bucket",
 	"api_perf_issue_events":     "timestamp",
 }
 

@@ -202,7 +202,7 @@ export function RuleEditor({
         <section className="os-card" aria-labelledby={`${id}-scope-h`}>
           <div className="os-card__head">
             <h2 id={`${id}-scope-h`}>What to watch</h2>
-            <p>One app in one environment. Request and AI metrics can be narrowed to a consumer, a consumer group or an endpoint.</p>
+            <p>One app in one environment. Request and dependency metrics can be narrowed to a consumer, a consumer group or an endpoint.</p>
           </div>
           <div className="os-card__body">
             {field("name", "Name", text("name", { placeholder: "Checkout error rate" }))}

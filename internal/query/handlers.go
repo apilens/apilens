@@ -157,8 +157,7 @@ var dashboardDescriptions = map[string]string{
 	"get-request-timeline": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. " +
 		"Every bucket of the window is listed, empty ones with zeros. filter: " + filterDoc,
 	"get-request": "One request of the log by its id, with what was captured of it (headers, bodies, attributes, validation " +
-		"errors), the spans and logs of its trace in the project, and the trace's LLM calls with their tokens, cost and time " +
-		"(never sampled, so present even when the spans were sampled out). An unknown id or another project's answers 404.",
+		"errors), and the spans and logs of its trace in the project. An unknown id or another project's answers 404.",
 	"list-errors": "Requests answered with 400 or above, grouped by endpoint and status code, most frequent first, with distinct " +
 		"consumers and the last occurrence. Expected status codes and excluded endpoints are left out.",
 	"get-trace": "The spans and correlated log records of one trace, restricted to the caller's project even when another project " +
@@ -188,7 +187,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	huma.Register(api, op("get-consumer", http.MethodGet, "/api/v1/consumers/{consumer_id}", "Consumer detail: first/last seen, requests and errors over time, recent requests and errors"), s.consumer)
 	huma.Register(api, op("list-requests", http.MethodGet, "/api/v1/requests", "Request log: filtered requests, newest first, with cursor pagination"), s.requests)
 	huma.Register(api, op("get-request-timeline", http.MethodGet, "/api/v1/requests/timeline", "Request timeline: the filtered request log counted per time bucket by status class"), s.requestTimeline)
-	huma.Register(api, op("get-request", http.MethodGet, "/api/v1/requests/{id}", "Request detail: headers, bodies, validation errors, and the spans, logs and LLM calls of its trace"), s.requestDetail)
+	huma.Register(api, op("get-request", http.MethodGet, "/api/v1/requests/{id}", "Request detail: headers, bodies, validation errors, and the spans and logs of its trace"), s.requestDetail)
 	huma.Register(api, op("list-errors", http.MethodGet, "/api/v1/errors", "Failed requests grouped by endpoint and status"), s.errors)
 	huma.Register(api, op("get-trace", http.MethodGet, "/api/v1/traces/{trace_id}", "Spans and correlated logs of one trace"), s.trace)
 	huma.Register(api, op("list-deploys", http.MethodGet, "/api/v1/deploys", "Deploy markers in a time range"), s.deploys)
@@ -209,11 +208,6 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerAppIngestStats(api, s)
 	registerSavedViews(api, s, guard)
 	registerConsumerGroupTraffic(api, s)
-	registerAI(api, s)
-	registerAICalls(api, s)
-	registerAISessions(api, s)
-	registerPriceOverrides(api, s, guard)
-	registerAIToolsAgents(api, s)
 	registerAnonymousCallers(api, s)
 	registerTraces(api, s)
 	registerTraceSearch(api, s)
@@ -791,11 +785,6 @@ type traceOutput struct {
 		Requests  []traceRequest `json:"requests" doc:"API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace."`
 		Truncated bool           `json:"truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
 
-		LlmCalls        []LLMCallOut `json:"llm_calls" nullable:"false" doc:"LLM calls of the trace in the project, oldest first, each priced (at most 600). They are never sampled, so they are here even when the trace's spans were not kept."`
-		LlmTruncated    bool         `json:"llm_truncated" doc:"True when the trace had more than 600 LLM calls and the rest were left out."`
-		PricingDegraded bool         `json:"pricing_degraded" doc:"Some of the project's AI price overrides could not be read, so some LLM call costs may be at list price."`
-		LlmFailed       bool         `json:"llm_unavailable" doc:"True when the LLM calls could not be read; the rest of the trace is still complete."`
-
 		PerformanceIssues []TracePerformanceFinding `json:"performance_issues" nullable:"false" doc:"Performance findings in the trace (an N+1 query, a slow query, a repeated outbound call), in span order, each on its offender span and with its Issue (at most 50). Empty until the trace has been scanned, a few minutes after it was stored."`
 
 		// Attribution says what the trace is (plan P8.5).
@@ -827,17 +816,8 @@ func (s *Service) trace(ctx context.Context, in *traceInput) (*traceOutput, erro
 		slog.Warn("performance findings of trace unavailable", "error", err)
 		out.Body.PerformanceIssues = []TracePerformanceFinding{}
 	}
-	out.Body.LlmCalls = []LLMCallOut{}
-	if calls, cut, degraded, callsErr := s.traceLlmCalls(qctx, p.ProjectID, in.TraceID); callsErr != nil {
-		// The trace stays whole (e.g. a query role ahead of its migration); the page says so.
-		slog.Warn("llm calls of trace unavailable", "error", callsErr)
-		out.Body.LlmFailed = true
-	} else {
-		out.Body.LlmCalls, out.Body.LlmTruncated = calls, cut
-		out.Body.PricingDegraded = degraded && len(calls) > 0
-	}
-	if len(out.Body.Spans) == 0 && len(out.Body.Logs) == 0 && len(out.Body.Requests) == 0 && len(out.Body.LlmCalls) == 0 {
-		return nil, huma.Error404NotFound("no spans, logs, requests or LLM calls for this trace in the project")
+	if len(out.Body.Spans) == 0 && len(out.Body.Logs) == 0 && len(out.Body.Requests) == 0 {
+		return nil, huma.Error404NotFound("no spans, logs or requests for this trace in the project")
 	}
 	return out, nil
 }

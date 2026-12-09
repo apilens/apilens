@@ -13,7 +13,7 @@ import (
 )
 
 // TestTraceSearch checks finding traces (ADR 0012): the list's "contains a
-// span" and "has an LLM call" filters, its keyset cursor under equal sort
+// span" filters, its keyset cursor under equal sort
 // keys, the duration histogram of the same filter, and the span search. A
 // second project holds rows that would match everything; none of them may
 // show.
@@ -23,7 +23,7 @@ func TestTraceSearch(t *testing.T) {
 	at := time.Now().UTC().Add(-20 * time.Minute).Truncate(time.Millisecond)
 
 	// Five traces of one start and one root duration, so only the trace id
-	// orders them; t1 calls postgres and redis, t2 stripe, t3 has an LLM call.
+	// orders them; t1 calls postgres and redis, t2 stripe.
 	id := func(n int) string { return fmt.Sprintf("%032x", 0xa0+n) }
 	span := func(trace, spanID, parent, name, kind string, ms float64) pipeline.SpanRow {
 		return pipeline.SpanRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at,
@@ -54,21 +54,6 @@ func TestTraceSearch(t *testing.T) {
 	theirDB := dep(span(foreign, "pgx", "rootx", "SELECT orders", "db", 9999), "db", "postgresql", "shop", "SELECT")
 	theirRoot.ProjectID, theirRoot.AppID, theirDB.ProjectID, theirDB.AppID = theirs.ProjectID, theirs.AppID, theirs.ProjectID, theirs.AppID
 	if err := ins.Spans(ctx, append(spans, theirRoot, theirDB)); err != nil {
-		t.Fatal(err)
-	}
-	llm := func(trace, spanID string) pipeline.LlmCallRow {
-		return pipeline.LlmCallRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at,
-			TraceID: trace, SpanID: spanID, ResponseID: "resp-" + spanID, Attribution: "request", Provider: "openai",
-			RequestModel: "gpt-4o-mini", ResponseModel: "gpt-4o-mini", Operation: "chat", InputTokens: 10, OutputTokens: 5, Status: "ok", DurationMs: 50}
-	}
-	// Their LLM call names one of my traces: it must not make that trace "has AI".
-	theirCall := llm(id(4), "lx")
-	theirCall.ProjectID, theirCall.AppID = theirs.ProjectID, theirs.AppID
-	if err := ins.LlmCalls(ctx, []pipeline.LlmCallRow{llm(id(3), "l3"), theirCall, func() pipeline.LlmCallRow {
-		c := llm(foreign, "ly")
-		c.ProjectID, c.AppID = theirs.ProjectID, theirs.AppID
-		return c
-	}()}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -125,16 +110,6 @@ func TestTraceSearch(t *testing.T) {
 		}
 		// The other project sees its own trace and nothing of mine.
 		same(t, "their db traces", ids(list(t, theirs.ReadKey, "&dep_kind=db")), []string{foreign})
-	})
-
-	t.Run("has ai", func(t *testing.T) {
-		out := list(t, mine.ReadKey, "&has_ai=true")
-		same(t, "has_ai", ids(out), []string{id(3)})
-		if out.Total != 1 {
-			t.Fatalf("has_ai total %d", out.Total)
-		}
-		same(t, "has_ai and a dependency", ids(list(t, mine.ReadKey, "&has_ai=true&dep_kind=db")), []string{})
-		same(t, "their has_ai", ids(list(t, theirs.ReadKey, "&has_ai=true")), []string{foreign})
 	})
 
 	t.Run("cursor", func(t *testing.T) {
@@ -221,9 +196,6 @@ func TestTraceSearch(t *testing.T) {
 		same(t, "last bucket", ids(list(t, mine.ReadKey, "&min_duration_ms=2000&max_duration_ms=5000")), []string{id(6)})
 		if code := get(mine.ReadKey, "/api/v1/traces?range=1h&min_duration_ms=100&max_duration_ms=50", nil); code != http.StatusUnprocessableEntity {
 			t.Fatalf("max below min: status %d, want 422", code)
-		}
-		if got := read(mine.ReadKey, "&has_ai=true"); got.Total != 1 {
-			t.Fatalf("ai histogram total %d", got.Total)
 		}
 		if got := read(theirs.ReadKey, ""); got.Total != 1 {
 			t.Fatalf("their histogram total %d, want 1", got.Total)

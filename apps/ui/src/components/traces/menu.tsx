@@ -12,9 +12,9 @@ import "../explore/explore.css";
 import "../traffic/traffic.css";
 
 /**
- * The Traces sidebar, the AI view's facet panel: Time Range, then Environment and Endpoint (the
+ * The Traces sidebar, Explore's facet panel: Time Range, then Environment and Endpoint (the
  * scope's busiest, searchable; not under a span search, which reads every endpoint's spans); on Traces what a
- * trace must contain (a call to a kind of dependency, an AI call), then what started the trace
+ * trace must contain (a call to a kind of dependency), then what started the trace
  * (a request, a job, neither), the traces' Outcome,
  * Duration and Order (under a span search: the kind of call the span makes, and its order); on
  * Dependencies the Kind; on Spans the span Kind (`spanKinds`: those of the listed spans) and the
@@ -41,7 +41,7 @@ export function TracesMenu({
   // A span search finds traces by a span, so the filters on a trace as a whole do not apply to it.
   const search = list && Boolean(q.span);
   const any = Boolean(q.env || q.method || q.path || (list ? hasListFilter(q) || q.span || q.sort !== "latest" : spans ? q.spanKind || q.spanQuery || q.spanSort !== DEFAULT_SPAN_SORT : q.kind));
-  const cleared = { env: "", method: "", path: "", consumer: "", status: "", min: 0, max: 0, sort: "latest", kind: "", spanKind: "", depKind: "", depSystem: "", depTarget: "", ai: false, traceKind: "", span: "", spanQuery: "", spanSort: DEFAULT_SPAN_SORT } as const;
+  const cleared = { env: "", method: "", path: "", consumer: "", status: "", min: 0, max: 0, sort: "latest", kind: "", spanKind: "", depKind: "", depSystem: "", depTarget: "", traceKind: "", span: "", spanQuery: "", spanSort: DEFAULT_SPAN_SORT } as const;
   const eps = endpointRows(project, q, endpoints);
   const envs = q.env && !environments.includes(q.env) ? [...environments, q.env] : environments;
   return (
@@ -80,11 +80,10 @@ export function TracesMenu({
                     key={k}
                     on={q.depKind === k}
                     href={href(q.depKind === k ? { depKind: "", depSystem: "", depTarget: "" } : { depKind: k, depSystem: "", depTarget: "" })}
-                    only={href({ depKind: k, depSystem: "", depTarget: "", ai: false, spanKind: "" })}
+                    only={href({ depKind: k, depSystem: "", depTarget: "", spanKind: "" })}
                     label={`${KIND_LABEL[k]} call`}
                   />
                 ))}
-                {search ? null : <Item on={q.ai} href={href({ ai: !q.ai })} only={href({ ai: true, depKind: "", depSystem: "", depTarget: "", spanKind: "" })} label="AI call" />}
               </ul>
             </Section>
           ) : null}

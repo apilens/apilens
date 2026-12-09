@@ -122,9 +122,9 @@ describe("copy", () => {
 });
 
 describe("finding traces", () => {
-  it("round-trips what a trace must contain, the duration bucket, AI and the span search", () => {
-    const q = parseTracesQuery({ span_kind: "client", dep_kind: "db", dep_system: "postgresql", dep_target: "shop", ai: "1", min: "50", max: "100", span: " SELECT orders " });
-    expect(q).toMatchObject({ spanKind: "client", depKind: "db", depSystem: "postgresql", depTarget: "shop", ai: true, min: 50, max: 100, span: "SELECT orders" });
+  it("round-trips what a trace must contain, the duration bucket and the span search", () => {
+    const q = parseTracesQuery({ span_kind: "client", dep_kind: "db", dep_system: "postgresql", dep_target: "shop", min: "50", max: "100", span: " SELECT orders " });
+    expect(q).toMatchObject({ spanKind: "client", depKind: "db", depSystem: "postgresql", depTarget: "shop", min: 50, max: 100, span: "SELECT orders" });
     const url = new URL(tracesHref("shop", q), "http://x");
     expect(parseTracesQuery(Object.fromEntries(url.searchParams))).toEqual(q);
     // None of it rides along to Dependencies.
@@ -132,20 +132,20 @@ describe("finding traces", () => {
   });
 
   it("drops what it does not know and an upper bound that is not above the lower one", () => {
-    expect(parseTracesQuery({ dep_kind: "nope", ai: "true", min: "100", max: "100", span: "x".repeat(257) })).toMatchObject({ depKind: "", ai: false, min: 100, max: 0, span: "" });
+    expect(parseTracesQuery({ dep_kind: "nope", min: "100", max: "100", span: "x".repeat(257) })).toMatchObject({ depKind: "", min: 100, max: 0, span: "" });
     expect(parseTracesQuery({ max: "1" })).toMatchObject({ min: 0, max: 1 });
   });
 
   it("sends the filters to the API by its names", () => {
-    const q = parseTracesQuery({ dep_kind: "db", dep_system: "postgresql", ai: "1", min: "50", max: "100", span_kind: "client" });
-    expect(listParams(q)).toEqual({ min_duration_ms: 50, max_duration_ms: 100, span_kind: "client", dep_kind: "db", dep_system: "postgresql", has_ai: true, sort: "latest" });
+    const q = parseTracesQuery({ dep_kind: "db", dep_system: "postgresql", min: "50", max: "100", span_kind: "client" });
+    expect(listParams(q)).toEqual({ min_duration_ms: 50, max_duration_ms: 100, span_kind: "client", dep_kind: "db", dep_system: "postgresql", sort: "latest" });
     expect(containsParams(q)).toEqual({ span_kind: "client", dep_kind: "db", dep_system: "postgresql" });
     expect(containsParams(parseTracesQuery({}))).toEqual({});
   });
 
   it("knows when the list is filtered", () => {
     expect(hasListFilter(parseTracesQuery({ env: "production", sort: "slowest" }))).toBe(false);
-    for (const p of [{ ai: "1" }, { dep_kind: "db" }, { max: "5" }, { span_kind: "server" }, { dep_target: "shop" }]) expect(hasListFilter(parseTracesQuery(p))).toBe(true);
+    for (const p of [{ dep_kind: "db" }, { max: "5" }, { span_kind: "server" }, { dep_target: "shop" }]) expect(hasListFilter(parseTracesQuery(p))).toBe(true);
   });
 
   it("offers the filters the sidebar does not show as chips", () => {
@@ -157,8 +157,8 @@ describe("finding traces", () => {
     expect(by.contains).toContain("dep_kind=db");
     expect(by.contains).not.toContain("dep_system");
     expect(by.duration).not.toMatch(/min=|max=/);
-    // A dependency kind alone, AI and a lower bound alone are sidebar values, not chips.
-    expect(filterChips("shop", parseTracesQuery({ dep_kind: "db", ai: "1", min: "100" }))).toEqual([]);
+    // A dependency kind alone and a lower bound alone are sidebar values, not chips.
+    expect(filterChips("shop", parseTracesQuery({ dep_kind: "db", min: "100" }))).toEqual([]);
   });
 
   it("keeps the page's state in the span search form", () => {

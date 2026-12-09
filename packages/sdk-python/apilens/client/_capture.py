@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from .client import ApiLensClient
-from .llm._context import stamp_request
 
 
 @dataclass(slots=True)
@@ -238,16 +237,4 @@ def capture_response(
         attributes=ctx.attributes or None,
         validation_errors=ctx.validation_errors or None,
         deps=ctx.deps,
-    )
-    # The request's endpoint and consumer are final now: send its LLM calls with them.
-    stamp_request(
-        client,
-        method=ctx.method,
-        path=ctx.path,
-        app_id=ctx.app_id,
-        environment=environment,
-        consumer_id=ctx.consumer_id,
-        consumer_name=ctx.consumer_name,
-        consumer_group=ctx.consumer_group,
-        sampled=ctx.sampled,
     )

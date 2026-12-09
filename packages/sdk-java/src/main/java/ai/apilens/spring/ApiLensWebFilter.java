@@ -18,7 +18,6 @@ import ai.apilens.SpanRecord;
 import ai.apilens.TraceContext;
 import ai.apilens.internal.ExceptionInfo;
 import ai.apilens.internal.Strings;
-import ai.apilens.llm.LlmContext;
 import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -238,9 +237,6 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     Instant startedAt = Instant.now();
     long startedNanos = System.nanoTime();
     exchange.getAttributes().put(TRACE_CONTEXT_ATTRIBUTE, trace);
-    // LLM calls made during the request are held until it is captured, then stamped with its
-    // endpoint and consumer.
-    LlmContext.beginRequest(trace, sampling.mayKeep());
 
     ServerWebExchange decorated = exchange.mutate()
         .request(new RecordingRequest(request, requestBody))
@@ -262,9 +258,6 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
                 trace, signal, failure.get());
           } catch (Exception ex) {
             LOGGER.log(Level.WARNING, "Error while logging request in API Lens WebFlux filter", ex);
-          } finally {
-            // Calls of a request that was not captured (capture failed) go out unattributed.
-            LlmContext.endRequest(trace);
           }
         })
         .contextWrite(context -> context.put(TraceContext.class, trace));
@@ -320,23 +313,12 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     // Errors are never sampled (D1): a request that failed or answered 5xx is always kept, even
     // at sampleRate 0 or when a sampling callback drops it. Remote enabled=false still wins,
     // because shouldNotFilter bypasses the filter entirely.
-    Sampler.Verdict verdict;
-    try {
-      verdict = threw
-          ? new Sampler.Verdict(Sampler.Outcome.KEPT, 1.0)
-          : sampler.verdict(sampling, () -> new SampleResponseInfo(
-              requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()));
-    } catch (RuntimeException ex) {
-      LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
-          consumer, false);
-      throw ex;
-    }
+    Sampler.Verdict verdict = threw
+        ? new Sampler.Verdict(Sampler.Outcome.KEPT, 1.0)
+        : sampler.verdict(sampling, () -> new SampleResponseInfo(
+            requestInfo(request), endpointPath, finalStatusCode, elapsedMs, consumer, sampling.callback()));
     Sampler.Outcome outcome = verdict.outcome();
     boolean sampled = outcome == Sampler.Outcome.KEPT;
-    // LLM calls are never sampled: they carry the endpoint and consumer whatever the verdict.
-    // Their content (opt-in prompts and replies) follows it.
-    LlmContext.stampRequest(client, trace, method, endpointPath, client.config().appId(), options.environment(),
-        consumer, sampled);
     int maxPayloadBytes = policy.limitPayloadBytes(options.maxPayloadBytes());
     boolean captureHeaders = sampled && options.captureHeaders() && policy.captureHeaders();
     long requestSize = size(request.getHeaders(), requestBody);

@@ -8,7 +8,7 @@ import type { QueryRange } from "@/lib/identity";
 import { type TracesQuery, tracesHref } from "@/lib/traces";
 import { TimeRangeFacet } from "../explore/time-range";
 
-/** The sidebar's Time Range, Explore's own, applied as the AI view applies it (pickedScope). */
+/** The sidebar's Time Range, Explore's own, applied as Consumers applies it (pickedScope). */
 export function TracesTimeRange({ project, query: q }: { project: string; query: TracesQuery }) {
   const router = useRouter();
   const [open, setOpen] = useState(true);

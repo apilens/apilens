@@ -26,7 +26,6 @@ import {
 } from "../src/deps.js";
 import { loadEnvConfig } from "../src/env.js";
 import { useApiLens } from "../src/express.js";
-import { resetLlmSettings } from "../src/llm/settings.js";
 import { currentTraceContext } from "../src/trace.js";
 import type { ApiLensExpressConfig } from "../src/types.js";
 
@@ -59,7 +58,6 @@ afterEach(async () => {
   process.env.APILENS_CAPTURE_SPANS = "false";
   slowTracker.floorMs = SLOW_FLOOR_MS;
   await ApiLensClient.shutdown();
-  resetLlmSettings();
   await Promise.all(servers.splice(0).map((s) => new Promise((resolve) => s.close(resolve))));
 });
 
@@ -287,23 +285,6 @@ describe("dependency summary on the request record", () => {
     await request(app).get("/hello").expect(200);
     const { record } = await flushed(calls);
     expect(record).not.toHaveProperty("deps");
-  });
-
-  it("does not count LLM calls", async () => {
-    const calls: Call[] = [];
-    const llm = await listen((_req, res) => res.end("{}"));
-    const other = await listen((_req, res) => res.end("ok"));
-    const app = express();
-    useApiLens(app, config(calls, { llmHosts: { [new URL(llm).host]: "openai" } }));
-    app.get("/chat", async (_req, res) => {
-      await (await fetch(`${llm}/v1/chat/completions`, { method: "POST", body: "{}" })).text();
-      await (await fetch(`${other}/stock`)).text();
-      res.end("ok");
-    });
-
-    await request(app).get("/chat").expect(200);
-    const { record } = await flushed(calls);
-    expect((record.deps as Dep[]).map((d) => d.target)).toEqual([new URL(other).host]);
   });
 
   it("captureDependencies: false sends no summary but still sends spans", async () => {

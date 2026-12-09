@@ -83,10 +83,6 @@ type Principal struct {
 	// AllowedOrigins are the origins a browser key (scope rum) accepts
 	// events from, as NormalizeOrigins returns them; nil for other keys.
 	AllowedOrigins []string
-	// StoreLlmContent: the project and its organization allow storing the
-	// prompt and reply content of LLM calls; the edge drops it otherwise
-	// (P8.3). The zero value stores nothing.
-	StoreLlmContent bool
 }
 
 // AllowsEnvironment reports whether the key may send data for env, the
@@ -294,9 +290,8 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, error) {
 		e := entry{valid: true, principal: Principal{
 			KeyID: row.ID, ProjectID: row.ProjectID, ProjectSlug: row.ProjectSlug,
 			OrgID: row.OrgID, Scopes: row.Scopes, AppIDs: row.AppIds, Environments: row.Environments, ExpiresAt: row.ExpiresAt,
-			AllowedOrigins:  row.AllowedOrigins,
-			ProjectPaused:   row.ProjectPaused,
-			StoreLlmContent: row.StoreLlmContent,
+			AllowedOrigins: row.AllowedOrigins,
+			ProjectPaused:  row.ProjectPaused,
 		}}
 		if row.RateLimitPerMinute != nil {
 			e.principal.RateLimitPerMinute = int(*row.RateLimitPerMinute)

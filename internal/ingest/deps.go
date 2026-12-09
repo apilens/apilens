@@ -267,7 +267,7 @@ func finiteNonNegative(f float64) float64 {
 // "client", "producer" and "consumer" from OpenTelemetry. It reads both
 // generations of the semantic conventions (db.system and db.system.name,
 // http.method and http.request.method, ...). GenAI spans are not
-// dependencies here: LLM calls have their own tables (ADR 0011).
+// dependencies here, as in every SDK (testdata/deps_golden.json).
 func spanDependency(kind string, attrs map[string]string, name string) (kindOut, system, target, operation string) {
 	if _, genai := attrs["gen_ai.system"]; genai {
 		return "", "", "", ""

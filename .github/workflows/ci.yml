@@ -52,7 +52,6 @@ jobs:
       authz: ${{ github.event_name == 'merge_group' || steps.filter.outputs.authz == 'true' }}
       web: ${{ github.event_name == 'merge_group' || steps.filter.outputs.web == 'true' }}
       e2e: ${{ github.event_name == 'merge_group' || steps.filter.outputs.e2e == 'true' }}
-      ai: ${{ github.event_name == 'merge_group' || steps.filter.outputs.ai == 'true' }}
       sdk-python: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-python == 'true' }}
       sdk-ts: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-ts == 'true' }}
       sdk-browser: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-browser == 'true' }}
@@ -95,11 +94,6 @@ jobs:
               - package.json
               - 'pnpm-*.yaml'
               - turbo.json
-              - .github/workflows/ci.yml
-            ai:
-              - 'apps/ai/**'
-              - pyproject.toml
-              - uv.lock
               - .github/workflows/ci.yml
             sdk-python:
               - 'packages/sdk-python/**'
@@ -302,37 +296,6 @@ jobs:
         run: pnpm --filter ui build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
-
-  ai:
-    name: AI service (lint, types, tests)
-    needs: changes
-    if: needs.changes.outputs.ai == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-      - name: Sync workspace
-        run: uv sync --frozen --all-packages
-      - name: ruff check
-        working-directory: apps/ai
-        run: uv run --frozen ruff check .
-      - name: ruff format
-        working-directory: apps/ai
-        run: uv run --frozen ruff format --check .
-      - name: pyright
-        working-directory: apps/ai
-        run: uv run --frozen pyright
-      - name: pytest
-        working-directory: apps/ai
-        run: uv run --frozen pytest
 
   sdk-python:
     name: Python SDK (py${{ matrix.python }})
@@ -618,7 +581,7 @@ jobs:
       - name: actionlint
         if: needs.changes.outputs.workflows == 'true'
         run: go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}" -color
-      # Scans go.mod, pnpm-lock.yaml, uv.lock, the SDK lockfiles and pom.xml
+      # Scans go.mod, pnpm-lock.yaml, the SDK lockfiles and pom.xml
       # against the OSV database. Triage false positives in osv-scanner.toml.
       - name: osv-scanner
         run: |
@@ -636,7 +599,6 @@ jobs:
       - proto
       - codegen
       - web
-      - ai
       - sdk-python
       - sdk-ts
       - sdk-browser

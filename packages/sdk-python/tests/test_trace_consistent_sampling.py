@@ -147,7 +147,6 @@ class Client:
         self.records: list[dict] = []
         self.spans: list[SpanRecord] = []
         self.logs: list = []
-        self.llm_calls: list = []
 
     def policy(self, app_id: str = "") -> Policy:
         return self.current
@@ -161,8 +160,6 @@ class Client:
     def capture_log(self, record) -> None:
         self.logs.append(record)
 
-    def capture_llm_call(self, record) -> None:
-        self.llm_calls.append(record)
 
 
 @pytest.fixture(autouse=True)

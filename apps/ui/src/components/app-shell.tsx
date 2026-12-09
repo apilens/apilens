@@ -11,7 +11,7 @@ import { TimeZoneProvider } from "@/lib/time-zone-context";
 import { PausedBanner } from "./paused-banner";
 import { homeView } from "@/lib/landing";
 import { ScopeSwitcher } from "./scope-switcher";
-import { useAiPresence, useOpenIncidents } from "./sidebar";
+import { useOpenIncidents } from "./sidebar";
 import { Rail, useRailMode } from "./shell/rail";
 import { OpenIncidentsContext } from "./shell/shell-context";
 import { hadPanel, notePanel, panelWidth } from "./shell/side-panel";
@@ -78,7 +78,6 @@ export function AppShell({
   // Asked again on every page, as when each page had its own shell; never while Incidents is
   // "Coming soon", so the rail and the top bar show no badge then.
   const openIncidents = useOpenIncidents(released(context, "incidents") ? project?.slug : undefined, path || view);
-  const ai = useAiPresence(project?.slug);
   // Leaving a section with a menu for a page without one: the menu's width folds to 0 once (120ms).
   const [exit, setExit] = useState(() => (!menu && hadPanel() === true ? panelWidth() : 0));
 
@@ -123,7 +122,7 @@ export function AppShell({
               <div className={`shell-side${menu ? " has-menu" : ""}${account ? " no-rail" : ""}`}>
                 {account ? null : (
                   <div className="shell-rail">
-                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} openIncidents={openIncidents} data={{ ai, rum: released(context, "rum") }} mode={mode} onMode={setMode} drawer={drawer} />
+                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} openIncidents={openIncidents} data={{ rum: released(context, "rum") }} mode={mode} onMode={setMode} drawer={drawer} />
                   </div>
                 )}
                 {menu ? <div className="shell-menu">{menu}</div> : null}

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/fields"
 )
@@ -62,18 +61,6 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					nonNilStrings(r.Flags), r.Processes, r.Pools)
 			})
 		},
-		LlmCalls: func(ctx context.Context, rows []LlmCallRow) error {
-			return insertBatch(ctx, conn, insertLlmCalls, rows, func(b driver.Batch, r LlmCallRow) error {
-				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.TraceID, r.SpanID, r.ResponseID,
-					r.Attribution, r.Method, r.Path, r.ConsumerID, r.ConsumerName, r.ConsumerGroup, r.JobName,
-					r.Provider, r.RequestModel, r.ResponseModel, r.Operation, r.PricingTier, r.ServiceTier,
-					r.InputTokens, r.CacheRead, r.CacheWrite5m, r.CacheWrite1h, r.OutputTokens, r.ReasoningTokens,
-					r.AudioIn, r.AudioOut, r.ImageIn, r.Units, r.UnitKind, r.ProviderCostNUSD, r.Status, r.ErrorType,
-					r.FinishReason, r.Attempt, boolUInt8(r.Streaming), boolUInt8(r.UsageEstimated),
-					boolUInt8(r.AfterResponse), r.DurationMs, r.TTFTMs, r.AgentName, r.ConversationID,
-					nonNilStrings(r.ToolCalls), r.CaptureLayer, r.SDKName, r.Release, r.RootEndpoint)
-			})
-		},
 		RumEvents: func(ctx context.Context, rows []RumEventRow) error {
 			return insertBatch(ctx, conn, insertRumEvents, rows, func(b driver.Batch, r RumEventRow) error {
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.Type, r.EventID, r.SessionID,
@@ -99,70 +86,11 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					clickAt, clickTarget, clickText, lineAt, lineLevel, lineMessage)
 			})
 		},
-		LlmPending: func(ctx context.Context, rows []LlmPendingRow) error {
-			return insertBatch(ctx, conn, insertLlmPending, rows, func(b driver.Batch, r LlmPendingRow) error {
-				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.TraceID, r.SpanID, r.ParentSpanID,
-					r.ResponseID, r.Provider, r.RequestModel, r.ResponseModel, r.Operation, r.PricingTier, r.ServiceTier,
-					r.InputTokens, r.CacheRead, r.CacheWrite5m, r.CacheWrite1h, r.OutputTokens, r.ReasoningTokens,
-					r.AudioIn, r.AudioOut, r.ImageIn, r.Units, r.UnitKind, r.ProviderCostNUSD, r.Status, r.ErrorType,
-					r.FinishReason, r.Attempt, boolUInt8(r.Streaming), boolUInt8(r.UsageEstimated), r.DurationMs, r.TTFTMs,
-					r.AgentName, r.ConversationID, nonNilStrings(r.ToolCalls), r.CaptureLayer, r.SDKName, r.Release,
-					r.ReceivedAt)
-			})
-		},
-		LlmContent: func(ctx context.Context, rows []LlmContentRow) error {
-			// Blobs first: a mapping row never names a message that was not written. A retried
-			// batch writes blobs again (the table keeps one per hash) and mapping rows twice
-			// (reads keep one per call).
-			type blob struct {
-				project uuid.UUID
-				hash    string
-			}
-			seen := map[blob]bool{}
-			var blobs []blobRow
-			for _, r := range rows {
-				for _, b := range r.Blobs {
-					k := blob{r.ProjectID, b.Hash}
-					if seen[k] {
-						continue
-					}
-					seen[k] = true
-					at := b.At
-					if at.IsZero() {
-						at = r.Timestamp
-					}
-					blobs = append(blobs, blobRow{r.ProjectID, b.Hash, at, b.Message})
-				}
-			}
-			if len(blobs) > 0 {
-				if err := insertBatch(ctx, conn, insertLlmContentBlobs, blobs, func(b driver.Batch, r blobRow) error {
-					return b.Append(r.project, r.hash, r.at, r.message)
-				}); err != nil {
-					return fmt.Errorf("content blobs: %w", err)
-				}
-			}
-			return insertBatch(ctx, conn, insertLlmContent, rows, func(b driver.Batch, r LlmContentRow) error {
-				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.Attempt, r.TraceID, r.SpanID,
-					r.RequestModel, r.ResponseID, r.ConversationID, r.Method, r.Path, nonNilStrings(r.Roles),
-					nonNilStrings(r.Hashes), r.ReplyHash, boolUInt8(r.Truncated))
-			})
-		},
 	}
 }
 
-// blobRow is one api_llm_content_blobs row.
-type blobRow struct {
-	project uuid.UUID
-	hash    string
-	at      time.Time
-	message string
-}
-
 const (
-	insertLlmContent = `INSERT INTO api_llm_content (project_id, app_id, environment, timestamp, attempt, trace_id, span_id,
-		request_model, response_id, conversation_id, method, path, message_roles, message_hashes, reply_hash, truncated)`
-	insertLlmContentBlobs = `INSERT INTO api_llm_content_blobs (project_id, hash, timestamp, message)`
-	insertRequests        = `INSERT INTO api_requests (project_id, app_id, environment, timestamp, method, path, raw_path,
+	insertRequests = `INSERT INTO api_requests (project_id, app_id, environment, timestamp, method, path, raw_path,
 		status_code, response_time_ms, request_size, response_size, ip_address, user_agent, consumer_id,
 		consumer_name, consumer_group, request_payload, response_payload, request_headers, response_headers,
 		base_url, trace_id, span_id, release, commit, sampled, attributes, validation_errors, instance_id,
@@ -180,13 +108,6 @@ const (
 	insertResources = `INSERT INTO app_instance_resources (project_id, app_id, environment, instance_id, ts, window_s,
 		samples, container_id, hostname, pod_name, namespace, node_name, platform, limit_source, sdk_name, runtime,
 		release, metrics, capabilities, flags, processes, pools)`
-	insertLlmCalls = `INSERT INTO api_llm_calls (project_id, app_id, environment, timestamp, trace_id, span_id,
-		response_id, attribution, method, path, consumer_id, consumer_name, consumer_group, job_name, provider,
-		request_model, response_model, operation, pricing_tier, service_tier, input_tokens, cache_read_tokens,
-		cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, audio_in_tokens,
-		audio_out_tokens, image_in_tokens, units, unit_kind, provider_cost_nusd, status, error_type,
-		finish_reason, attempt, streaming, usage_estimated, after_response, duration_ms, ttft_ms, agent_name,
-		conversation_id, tool_calls, capture_layer, sdk_name, release, root_endpoint)`
 	insertRumEvents = `INSERT INTO rum_events (project_id, app_id, environment, timestamp, type, event_id, session_id,
 		view_id, view_name, view_path, navigation_type, referrer_host, vital_name, vital_value, method, url_host,
 		url_path, status_code, duration_ms, trace_id, span_id, error_type, message, stack, handled, attributes,
@@ -195,12 +116,6 @@ const (
 		first_timestamp, last_timestamp, event_count, size_bytes, has_full_snapshot, replay_type, payload, payload_key,
 		release, sdk_name, origin, browser_name, browser_version, os_name, device_type, click_at, click_target,
 		click_text, console_at, console_level, console_message)`
-	insertLlmPending = `INSERT INTO api_llm_calls_pending (project_id, app_id, environment, timestamp, trace_id, span_id,
-		parent_span_id, response_id, provider, request_model, response_model, operation, pricing_tier, service_tier,
-		input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens,
-		reasoning_tokens, audio_in_tokens, audio_out_tokens, image_in_tokens, units, unit_kind, provider_cost_nusd,
-		status, error_type, finish_reason, attempt, streaming, usage_estimated, duration_ms, ttft_ms, agent_name,
-		conversation_id, tool_calls, capture_layer, sdk_name, release, received_at)`
 )
 
 func insertBatch[T any](ctx context.Context, conn driver.Conn, query string, rows []T, appendRow func(driver.Batch, T) error) error {

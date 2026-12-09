@@ -2,15 +2,13 @@
 
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { pricingDegradedNote } from "@/lib/ai-view";
 import { copyText } from "@/lib/clipboard";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText, statusClass } from "@/lib/explore";
-import { AGENT_GROUP_NOTE, TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
+import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
 import { isTraceId, traceHref } from "@/lib/traces";
-import type { LlmCall, LlmCallsSummary, RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
-import { ESTIMATED_NOTE, callModel, chipLabel, chipText, costText, summaryText, tokenRows } from "@/lib/llm-calls";
+import type { RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
 import {
   type Body,
   type BodyCut,
@@ -283,11 +281,6 @@ export function RequestPanel({
               at={load.data.request.timestamp}
               requestSpanId={load.data.request.span_id}
               traced={Boolean(load.data.request.trace_id)}
-              llmCalls={load.data.llm_calls ?? []}
-              llmSummary={load.data.llm_summary}
-              llmNote={load.data.llm_unavailable ? "unavailable" : load.data.llm_truncated ? "truncated" : null}
-              pricingNote={pricingDegradedNote(load.data)}
-              sampled={load.data.request.sampled !== false}
               openHref={isTraceId(load.data.request.trace_id) ? traceHref(project, load.data.request.trace_id) : undefined}
               />
             </>
@@ -885,10 +878,6 @@ export interface SpanFinding {
  * siblings by time. A row is its marker (a span's bar, a log's dot), its name, its place on the
  * waterfall, its duration and its start from the request. The first TIMELINE_FIRST show, then
  * "Show N more" under them. A row opens what it reported (attributes, events, payload).
- *
- * LLM calls (ADR 0011): a call's span reads by its model with a chip of its cost (or error) and
- * opens to the call's detail; a call whose span was not recorded is a row of its own, with a note
- * when the request's spans were sampled out. The head adds up the request's calls.
  */
 export function Timeline({
   spans,
@@ -896,15 +885,9 @@ export function Timeline({
   at: requestAt,
   requestSpanId,
   traced,
-  llmCalls,
-  llmSummary,
-  llmNote,
-  pricingNote = "",
-  sampled,
   empty,
   openHref,
   inlineExceptions = false,
-  agentTree = false,
   serviceFills,
   findings,
   focusSpanId = "",
@@ -914,24 +897,12 @@ export function Timeline({
   at: string;
   requestSpanId: string;
   traced: boolean;
-  llmCalls: LlmCall[];
-  llmSummary?: LlmCallsSummary;
-  llmNote: "unavailable" | "truncated" | null;
-  /** Said when some of the project's price overrides could not be read (pricing_degraded). */
-  pricingNote?: string;
-  sampled: boolean;
   /** What to say when there is nothing to show, in place of the request drawer's wording (the trace page). */
   empty?: string;
   /** The trace's own page, linked from the head as "Open trace"; left out on that page. */
   openHref?: string;
   /** Show an exception log's stack trace in the log itself: the trace page has no Response tab to point at. */
   inlineExceptions?: boolean;
-  /**
-   * The trace page's agent tree: agent and tool spans are named as such, and LLM calls without a
-   * stored span are grouped under the agent they name. Off for the request drawer, which keeps
-   * its flat list of such calls.
-   */
-  agentTree?: boolean;
   /**
    * The trace page of a trace with more than one service: the fill class of each service name.
    * Each span row then carries its service's colour, on its label and on its bar (a failed span
@@ -947,7 +918,7 @@ export function Timeline({
   focusSpanId?: string;
 }) {
   const at = useMemo(() => timelineOrigin(spans, requestSpanId, requestAt), [spans, requestSpanId, requestAt]);
-  const steps = useMemo(() => timelineSteps(spans, logs, at, llmCalls, { agentTree }), [spans, logs, at, llmCalls, agentTree]);
+  const steps = useMemo(() => timelineSteps(spans, logs, at), [spans, logs, at]);
   const focus = focusSpanId ? steps.findIndex((s) => s.kind === "span" && s.span.span_id === focusSpanId) : -1;
   const [all, setAll] = useState(focus >= TIMELINE_FIRST);
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(focus >= 0 ? [focus] : []));
@@ -957,7 +928,7 @@ export function Timeline({
   }
   const shown = all ? steps : steps.slice(0, TIMELINE_FIRST);
   // The waterfall's scale: from the earliest step (or the request) to the latest end.
-  const dur = (s: (typeof steps)[number]) => (s.kind === "span" ? s.span.duration_ms : s.kind === "llm" ? s.llm.duration_ms : s.kind === "agent" ? s.durationMs : 0);
+  const dur = (s: (typeof steps)[number]) => (s.kind === "span" ? s.span.duration_ms : 0);
   const lo = Math.min(0, ...steps.map((s) => s.offset));
   const hi = Math.max(1, ...steps.map((s) => s.offset + dur(s)));
   const range = hi - lo;
@@ -988,41 +959,24 @@ export function Timeline({
           ) : null}
         </span>
       </p>
-      {llmSummary && llmSummary.calls ? <p className="exd-tl__ai">{summaryText(llmSummary)}</p> : null}
-      {llmNote === "unavailable" ? <p className="exd-tl__note">This request’s AI calls couldn’t be loaded just now. Reopen it to try again.</p> : null}
-      {llmNote === "truncated" ? <p className="exd-tl__note">This request made more than 600 AI calls; the first 600 show and are summed here.</p> : null}
-      {pricingNote ? <p className="exd-tl__note">{pricingNote}</p> : null}
-      {!sampled && llmCalls.length ? <p className="exd-tl__note">This request’s spans were sampled out. Its AI calls are always kept, so they show here on their own.</p> : null}
-      {steps.some((s) => s.kind === "agent") ? <p className="exd-tl__note">{AGENT_GROUP_NOTE}</p> : null}
       <ol className="exd-rail">
         {shown.map((s, i) => {
           const tone = s.kind === "log" ? s.level : s.failed ? "error" : "plain";
           const isOpen = open.has(i);
-          const llm = s.kind === "log" || s.kind === "agent" ? undefined : s.llm;
-          // In an agent tree, what the step is in the run: an agent, or a tool it called.
-          const role = s.kind === "agent" ? "agent" : s.kind === "span" && !llm ? s.ai?.role : undefined;
-          // An AI call reads by its model; the span's name (its URL) stays in the title.
           const name = stepName(s);
-          const title = llm ? `${name} · ${llm.provider}${s.kind === "span" ? ` · ${s.span.name}` : ""}` : name;
           const fill = serviceFills && s.kind === "span" ? (serviceFills.get(s.span.service_name) ?? "") : "";
           const found = (s.kind === "span" && findings?.get(s.span.span_id)) || [];
           return (
-            <li key={`${s.kind}${s.at}#${i}`} className={`exd-step exd-step--${s.kind} exd-step--${tone}${llm ? " exd-step--ai" : ""}${isOpen ? " is-open" : ""}`}>
+            <li key={`${s.kind}${s.at}#${i}`} className={`exd-step exd-step--${s.kind} exd-step--${tone}${isOpen ? " is-open" : ""}`}>
               <button type="button" className="exd-step__row" aria-expanded={isOpen} aria-controls={`${id}-${i}`} onClick={() => toggle(i)}>
-                <span className="exd-step__name" style={{ paddingLeft: `${s.depth * 14}px` }} title={title}>
+                <span className="exd-step__name" style={{ paddingLeft: `${s.depth * 14}px` }} title={name}>
                   <span className="exd-step__mark" aria-hidden="true" />
                   {s.kind === "log" && s.level !== "plain" ? <span className="exd-step__lvl">{s.log.level.toLowerCase()}</span> : null}
-                  {role ? <span className="exd-step__svc">{role}</span> : null}
                   <span className="exd-step__text">{s.kind === "log" ? <Marked text={name} /> : name}</span>
-                  {!llm && s.kind === "span" && s.span.service_name ? (
+                  {s.kind === "span" && s.span.service_name ? (
                     <span className="exd-step__svc">
                       {fill ? <span className={`tr-swatch exd-step__swatch ${fill}`} aria-hidden="true" /> : null}
                       {s.span.service_name}
-                    </span>
-                  ) : null}
-                  {s.kind === "agent" ? (
-                    <span className="exd-step__svc">
-                      {s.calls} AI {s.calls === 1 ? "call" : "calls"}
                     </span>
                   ) : null}
                   {found.map((f) => (
@@ -1030,12 +984,6 @@ export function Timeline({
                       {f.label}
                     </span>
                   ))}
-                  {llm ? (
-                    <span className="exd-ai-chip" title={chipLabel(llm)}>
-                      <span aria-hidden="true">{chipText(llm)}</span>
-                      <span className="sr-only">{chipLabel(llm)}</span>
-                    </span>
-                  ) : null}
                 </span>
                 <span className="exd-step__track" aria-hidden="true">
                   <span
@@ -1058,13 +1006,7 @@ export function Timeline({
                       ) : null}
                     </p>
                   ))}
-                  {llm ? <LlmCallDetail call={llm} /> : null}
-                  {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : s.kind === "log" ? <LogDetail log={s.log} inlineException={inlineExceptions} /> : null}
-                  {s.kind === "agent" ? (
-                    <p className="exd-tl__note">
-                      {s.calls} AI {s.calls === 1 ? "call names" : "calls name"} the agent {s.agent}. Their spans were not stored, so they are grouped by that name in time order.
-                    </p>
-                  ) : null}
+                  {s.kind === "span" ? <SpanDetail span={s.span} at={at} /> : <LogDetail log={s.log} inlineException={inlineExceptions} />}
                 </div>
               ) : null}
             </li>
@@ -1080,75 +1022,9 @@ export function Timeline({
   );
 }
 
-/** A Timeline row's name: a log's message, an LLM call's model, else the span's name. */
+/** A Timeline row's name: a log's message, else the span's name. */
 function stepName(s: ReturnType<typeof timelineSteps>[number]): string {
-  switch (s.kind) {
-    case "log":
-      return s.log.message;
-    case "llm":
-      return callModel(s.llm);
-    case "agent":
-      return s.agent;
-    default:
-      if (s.llm) return callModel(s.llm);
-      return s.ai?.name || s.span.name || s.span.span_id;
-  }
-}
-
-/**
- * What an LLM call reported: model asked for and answering, tokens by bucket, cost and where the
- * price came from, time to first token, how it ended. Prompts and replies, when captured, are the
- * AI call drawer's (components/ai/transcript.tsx).
- */
-export function LlmCallDetail({ call: c }: { call: LlmCall }) {
-  const model = c.response_model && c.response_model !== c.request_model ? `${c.response_model} (asked for ${c.request_model || "—"})` : callModel(c);
-  const tokens = tokenRows(c.usage);
-  const items: [string, ReactNode][] = [
-    ["Provider", c.provider],
-    ["Model", model],
-    ["Operation", c.operation],
-    ["Cost", costText(c)],
-    ["Duration", formatLatency(c.duration_ms)],
-    ["Time to first token", c.ttft_ms !== null ? formatLatency(c.ttft_ms) : null],
-    ["Finished", c.finish_reason || null],
-    ["Error", c.status === "error" ? c.error_type || "failed" : null],
-    ["Attempt", c.attempt > 1 ? `${c.attempt} (retry)` : null],
-    ["Tools called", c.tool_calls.length ? c.tool_calls.join(", ") : null],
-    ["Billed units", c.units ? `${c.units} ${c.unit_kind.replaceAll("_", " ")}` : null],
-    ["Service tier", c.service_tier || null],
-    ["Agent", c.agent_name || null],
-    ["Conversation", c.conversation_id ? <code key="conv">{c.conversation_id}</code> : null],
-    ["Response ID", c.response_id ? <code key="rid">{c.response_id}</code> : null],
-  ];
-  return (
-    <section className="rd-section rd-span exd-ai" aria-label={`AI call to ${callModel(c)}`}>
-      <dl className="rd-dl">
-        {items
-          .filter(([, v]) => v !== null && v !== undefined && v !== "")
-          .map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-      </dl>
-      {tokens.length ? (
-        <>
-          <h4 className="rd-h rd-h--sub">Tokens{c.usage_estimated ? " (estimated)" : ""}</h4>
-          <dl className="rd-dl exd-ai__tokens">
-            {tokens.map(([k, n]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{n.toLocaleString("en-US")}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      ) : null}
-      {c.after_response ? <p className="exd-ai__note">Made after the response was sent: counted in this request’s cost, not its latency.</p> : null}
-      {c.usage_estimated ? <p className="exd-ai__note">{`${ESTIMATED_NOTE.charAt(0).toUpperCase()}${ESTIMATED_NOTE.slice(1)}.`}</p> : null}
-    </section>
-  );
+  return s.kind === "log" ? s.log.message : s.span.name || s.span.span_id;
 }
 
 // ---------------------------------------------------------------- consumer

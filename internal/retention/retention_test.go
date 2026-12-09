@@ -65,17 +65,17 @@ func TestModifyTTL(t *testing.T) {
 
 // A signal stored across tables changes them all.
 func TestModifyTTLsAlso(t *testing.T) {
-	var content Signal
+	var rollups Signal
 	for _, s := range Signals {
-		if s.Key == "llm_content" {
-			content = s
+		if s.Key == "rollups_1m" {
+			rollups = s
 		}
 	}
-	got := content.ModifyTTLs(7)
-	// The blobs first: the mapping is the period read back, so it changes last.
+	got := rollups.ModifyTTLs(7)
+	// The dependency rollup first: the request rollup is the period read back, so it changes last.
 	want := []string{
-		"ALTER TABLE api_llm_content_blobs MODIFY TTL toDateTime(timestamp) + INTERVAL 7 DAY",
-		"ALTER TABLE api_llm_content MODIFY TTL toDateTime(timestamp) + INTERVAL 7 DAY",
+		"ALTER TABLE api_deps_1m MODIFY TTL bucket + INTERVAL 7 DAY",
+		"ALTER TABLE api_requests_1m MODIFY TTL bucket + INTERVAL 7 DAY",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("ModifyTTLs = %q, want %q", got, want)
@@ -128,15 +128,24 @@ func TestEveryTTLTableHasASignal(t *testing.T) {
 		t.Fatal(err)
 	}
 	create := regexp.MustCompile(`(?s)CREATE TABLE IF NOT EXISTS (\w+)\s*\((.*?);`)
+	drop := regexp.MustCompile(`DROP TABLE IF EXISTS (\w+);`)
+	ups := map[string][]byte{}
+	dropped := map[string]bool{} // tables a later migration drops (00024_drop_llm_calls.sql)
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		up, _, _ := bytes.Cut(b, []byte("-- +goose Down"))
-		for _, m := range create.FindAllSubmatch(up, -1) {
+		ups[f] = up
+		for _, m := range drop.FindAllSubmatch(up, -1) {
+			dropped[string(m[1])] = true
+		}
+	}
+	for _, f := range files {
+		for _, m := range create.FindAllSubmatch(ups[f], -1) {
 			table := string(m[1])
-			if !bytes.Contains(m[2], []byte("\nTTL ")) || known[table] {
+			if !bytes.Contains(m[2], []byte("\nTTL ")) || known[table] || dropped[table] {
 				continue
 			}
 			if _, ok := exempt[table]; !ok {

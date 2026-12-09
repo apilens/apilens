@@ -51,15 +51,6 @@ export {
   trackConsumer,
   useApiLens,
 } from "./express.js";
-export {
-  instrumentLlmCalls,
-  job,
-  MAX_LLM_CALLS_PER_REQUEST,
-  setAgent,
-  setConversation,
-} from "./llm/index.js";
-export type { GenAiReadableSpan } from "./llm/otel.js";
-export { ApiLensGenAiSpanProcessor, genAiCallRecord } from "./llm/otel.js";
 export type { AppRoute } from "./metadata.js";
 export { listExpressRoutes, MAX_METADATA_ROUTES } from "./metadata.js";
 export type { RemotePolicy } from "./policy.js";
@@ -149,11 +140,6 @@ export type {
   ApiLensDropReason,
   ApiLensExpressConfig,
   ApiLensFlushMode,
-  ApiLensLlmCallRecord,
-  ApiLensLlmContent,
-  ApiLensLlmMessage,
-  ApiLensLlmToolCall,
-  ApiLensLlmUsage,
   ApiLensLogRecord,
   ApiLensRecord,
   ApiLensRecordInput,

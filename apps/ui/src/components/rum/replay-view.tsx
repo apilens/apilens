@@ -32,7 +32,7 @@ import {
   timelineItems,
 } from "@/lib/replays";
 import { traceHref } from "@/lib/traces";
-import { CallTime } from "../ai/when";
+import { CallTime } from "../when";
 import { CopyValue } from "../copy-value";
 import { PageHeader } from "../page-header";
 import "./rum.css";

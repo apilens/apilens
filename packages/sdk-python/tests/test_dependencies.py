@@ -33,11 +33,10 @@ def _query(statement="SELECT 1", system="postgresql", target="shop", error=None)
     db_spans.finish_db_span(db_spans.start_db_span(system, statement, target), error)
 
 
-def _http(method="POST", url="https://api.stripe.com/v1/charges", status=200, dependency=True):
+def _http(method="POST", url="https://api.stripe.com/v1/charges", status=200):
     spans._finish_http_span(
         method=method, url=url, trace_id=spans.current_trace_id(), span_id=spans.generate_span_id(),
         parent=spans.current_span_id(), started=time.perf_counter(), status_code=status, error=False,
-        dependency=dependency,
     )
 
 
@@ -128,11 +127,6 @@ def test_request_without_calls_sends_no_deps():
         response_time_ms=1.0,
     ).to_wire()
     assert "deps" not in wire
-
-
-def test_llm_calls_are_not_dependencies():
-    record = _request(StubClient(), lambda: _http(url="https://api.openai.com/v1/chat/completions", dependency=False))
-    assert record["deps"] is None
 
 
 def test_capture_dependencies_off():

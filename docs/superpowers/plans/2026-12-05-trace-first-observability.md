@@ -10,6 +10,8 @@ is only visible inside one request's drawer, and only AI has its own page and pe
 **Builds on:** ADR 0011 and `docs/superpowers/plans/2026-12-01-ai-call-observability.md`
 (P0–P9, merged to `main-sandbox`). Nothing in that work is undone.
 
+> **2026-12-09:** the AI module was removed from the codebase to be redesigned from scratch (ADR 0011 withdrawn, its plan deleted). The AI parts of this plan (T10, P2.5, P8.1's LLM paths, P9) describe work that no longer exists.
+
 **Tech stack:** Go (ingest, query, ClickHouse, River jobs), the Python, TS and Java SDKs, and
 Next.js `apps/ui`. Target branch: `main-sandbox`.
 

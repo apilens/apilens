@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Removed: LLM / AI-call capture. `instrument_llm_calls`, `set_conversation`
+  and `set_agent` are gone, as are the `capture_llm_calls`,
+  `capture_llm_content`, `llm_hosts`, `inject_stream_usage` and
+  `llm_calls_path` options (and `APILENS_CAPTURE_LLM_CALLS`,
+  `APILENS_CAPTURE_LLM_CONTENT`, `APILENS_INJECT_STREAM_USAGE`), the
+  `llm_content_overflow` drop reason and the `POST /v1/llm-calls` upload.
+  Calls to LLM providers are now ordinary outbound HTTP spans and
+  dependencies. `apilens.job()` stays: it now only opens a job trace, and
+  Celery tasks are job roots whenever spans are on. The thread-pool context
+  patch (`APILENS_PROPAGATE_THREAD_CONTEXT`) is gone with it.
 - Span weights and trace-consistent sampling (ADR 0018): the `sample_rate`
   decision is now made from the trace id (its last 13 hex digits against
   `rate * 2**52`) instead of a random draw, so services that share a trace

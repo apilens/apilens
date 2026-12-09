@@ -197,10 +197,8 @@ func TestEvaluate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// AI spend and calls per request are 0 without LLM calls, as the request counts are.
 			count := m == alerts.MetricTraffic || m == alerts.MetricErrors || m == alerts.MetricServerErrors ||
-				m == alerts.MetricClientErrors || m == alerts.MetricUniqueConsumers ||
-				m == alerts.MetricAISpendUSD || m == alerts.MetricAICallsPerRequest
+				m == alerts.MetricClientErrors || m == alerts.MetricUniqueConsumers
 			switch {
 			case count && (res.Value == nil || *res.Value != 0 || !res.Breached):
 				t.Errorf("%s: value %v breached %v, want 0 and breached (>= 0)", m, deref(res.Value), res.Breached)

@@ -68,42 +68,7 @@
               "sdk-reference/delivery",
               "sdk-reference/tracing",
               "sdk-reference/exceptions",
-              "sdk-reference/runtime-resources",
-              "sdk-reference/llm-calls"
-            ]
-          },
-          {
-            "group": "AI observability",
-            "pages": [
-              "ai/overview",
-              "ai/pricing",
-              "ai/privacy",
-              {
-                "group": "Providers",
-                "pages": [
-                  "ai/providers/openai",
-                  "ai/providers/anthropic",
-                  "ai/providers/gemini",
-                  "ai/providers/bedrock",
-                  "ai/providers/azure-openai",
-                  "ai/providers/gateways"
-                ]
-              }
-            ]
-          },
-          {
-            "group": "AI Frameworks",
-            "pages": [
-              "ai-frameworks/overview",
-              "ai-frameworks/pydantic-ai",
-              "ai-frameworks/openai-agents",
-              "ai-frameworks/langchain",
-              "ai-frameworks/llamaindex",
-              "ai-frameworks/crewai",
-              "ai-frameworks/vercel-ai-sdk",
-              "ai-frameworks/mastra",
-              "ai-frameworks/spring-ai",
-              "ai-frameworks/langchain4j"
+              "sdk-reference/runtime-resources"
             ]
           },
           {

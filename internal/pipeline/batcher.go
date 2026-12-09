@@ -80,7 +80,7 @@ type Batcher[T any] struct {
 }
 
 // WithSize makes the batcher weigh rows with size and flush once
-// BatchBytes are buffered, so large rows (LLM content) never make one
+// BatchBytes are buffered, so large rows (replay segments) never make one
 // oversized insert. It returns b.
 func (b *Batcher[T]) WithSize(size func(T) int) *Batcher[T] {
 	b.size = size

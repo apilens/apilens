@@ -26,12 +26,9 @@ from ._policy import ALLOW_ALL, DISABLED, Policy, ResourcesPolicy, parse_policy
 from ._routes import cap_routes
 from ._sanitize import mask_log_attributes, mask_log_text
 from ._stats import ClientStats
-from .models import LlmCallRecord, LogRecord, RequestRecord, SpanRecord
+from .models import LogRecord, RequestRecord, SpanRecord
 
 logger = logging.getLogger("apilens")
-
-# How long LLM call capture pauses after ingest answers /llm-calls with 404.
-LLM_UNSUPPORTED_PAUSE_S = 600
 
 # Drop reasons reported by ``ApiLensClient.drop_counts()``.
 DROP_QUEUE_FULL = "queue_full"  # record-count cap (max_queue_size) hit
@@ -54,9 +51,6 @@ DROP_REASONS = (
 # first) and still delivered. Reported by ``drop_counts()`` but not counted in
 # ``dropped_count``.
 DROP_TRUNCATED = "truncated"
-# Not a record drop either: the prompt/reply content of LLM calls held for one
-# request past its bound (1 MiB) was left off; the call records were sent.
-DROP_LLM_CONTENT_OVERFLOW = "llm_content_overflow"
 # Reasons not reported in the heartbeat's ``dropped``: truncated records were
 # delivered, and ingest already counts the records it refused as invalid.
 _UNREPORTED_REASONS = frozenset({DROP_TRUNCATED, DROP_INVALID})
@@ -64,7 +58,6 @@ _UNREPORTED_REASONS = frozenset({DROP_TRUNCATED, DROP_INVALID})
 SIGNAL_REQUESTS = "requests"
 SIGNAL_SPANS = "spans"
 SIGNAL_LOGS = "logs"
-SIGNAL_LLM_CALLS = "llm_calls"
 
 # Floor for ``max_batch_bytes``: room for one record with its variable-length
 # fields truncated (ids, scalars and field names stay intact).
@@ -296,16 +289,7 @@ def _attrs_size(attributes: dict[str, str] | None) -> int:
     return sum(len(str(k)) + len(str(v)) for k, v in attributes.items())
 
 
-def _content_size(content: dict | None) -> int:
-    """The text and tool arguments of an LLM call's ``content`` (capped at 256 KiB)."""
-    if not content:
-        return 0
-    messages = [*content.get("messages", ()), content.get("reply") or {}]
-    return sum(len(m.get("text", "")) + sum(len(c.get("arguments", "")) for c in m.get("tool_calls", ()))
-               for m in messages)
-
-
-def estimate_record_bytes(record: RequestRecord | SpanRecord | LogRecord | LlmCallRecord) -> int:
+def estimate_record_bytes(record: RequestRecord | SpanRecord | LogRecord) -> int:
     """Serialised-size estimate of a queued record: its variable-length string
     fields plus a fixed ``RECORD_OVERHEAD_BYTES``. Cheap (no JSON encoding)."""
     if isinstance(record, RequestRecord):
@@ -322,13 +306,6 @@ def estimate_record_bytes(record: RequestRecord | SpanRecord | LogRecord | LlmCa
         variable = len(record.name) + _attrs_size(record.attributes)
     elif isinstance(record, LogRecord):
         variable = len(record.message) + len(record.payload) + _attrs_size(record.attributes)
-    elif isinstance(record, LlmCallRecord):
-        variable = (
-            len(record.path) + len(record.request_model) + len(record.response_model) + len(record.response_id)
-            + len(record.consumer_id) + len(record.consumer_name) + len(record.conversation_id)
-            + sum(len(t) for t in record.tool_calls or ())
-            + _content_size(record.content)
-        )
     else:  # pragma: no cover - defensive
         variable = 0
     return RECORD_OVERHEAD_BYTES + variable
@@ -431,7 +408,6 @@ class ApiLensConfig:
     ingest_path: str = "/requests"
     spans_path: str = "/traces"
     logs_path: str = "/logs"
-    llm_calls_path: str = "/llm-calls"
     metadata_path: str = "/metadata"
     # Report framework, versions, route templates and the effective capture
     # config once per process start (``POST /v1/metadata``). Env
@@ -480,7 +456,7 @@ class ApiLensConfig:
     # ``NO_PROXY`` variables that urllib honours.
     proxy_url: str = ""
 
-    # Queue bounds, applied to the request, span, log and LLM call queues. The record cap
+    # Queue bounds, applied to the request, span and log queues. The record cap
     # is per queue; the byte cap is shared by all of them (estimated size of the
     # queued records). Either limit drops the oldest records first.
     max_queue_size: int = 10_000
@@ -529,13 +505,6 @@ class ApiLensConfig:
     # The process list (top 20 by RSS in the SDK's own container: pid, ppid,
     # comm, CPU, RSS; never command lines or environments).
     capture_process_list: bool = True
-    # LLM calls (ADR 0011): calls to OpenAI, Anthropic, Gemini, Bedrock and
-    # other providers, read on the outbound HTTP client and sent with their
-    # tokens, model and latency, attributed to the request's endpoint and
-    # consumer. Never sampled; prompts and completions are read only with
-    # ``capture_llm_content`` below. Env
-    # APILENS_CAPTURE_LLM_CALLS=false turns it off.
-    capture_llm_calls: bool = True
     # Dependency summary (ADR 0012): every database statement and outbound
     # HTTP call a request makes is counted per dependency and sent on the
     # request record, so time per dependency is exact at any sample rate.
@@ -547,24 +516,6 @@ class ApiLensConfig:
     # every slow endpoint has example traces. Its headers and bodies stay
     # dropped. Env APILENS_KEEP_SLOW_TRACES=false turns it off.
     keep_slow_traces: bool = True
-    # Also send each LLM call's prompt messages and reply (P8.2). Off by
-    # default; follows the request's sample decision (a request sampled out
-    # when it starts never builds it, even if an error keeps the request later;
-    # at most 1 MiB is held per request, the rest counted as
-    # ``llm_content_overflow`` drops). Media become size+hash markers, emails and API
-    # keys are redacted, tool arguments go through ``redact_body_fields``,
-    # and text is capped (64 KiB per string, 256 KiB per call). Env
-    # APILENS_CAPTURE_LLM_CONTENT=true turns it on.
-    capture_llm_content: bool = False
-    # Extra hosts to read as LLM calls: ``{"llm-gateway.internal:4000":
-    # "litellm"}`` (a gateway, a self-hosted model server). The path picks
-    # the API shape (``/chat/completions``, ``/messages``, ...).
-    llm_hosts: dict[str, str] | None = None
-    # Add ``stream_options.include_usage`` to OpenAI-compatible streamed chat
-    # requests that do not ask for it, so their usage is exact rather than
-    # estimated. Off by default: the extra final chunk has no ``choices``,
-    # which breaks code that indexes ``chunk.choices[0]`` unguarded.
-    inject_stream_usage: bool = False
     user_agent: str = f"apilenss/{__version__}"
 
     def __post_init__(self) -> None:
@@ -629,16 +580,10 @@ class ApiLensClient:
         self._queue: deque[RequestRecord] = deque()
         self._span_queue: deque[SpanRecord] = deque()
         self._log_queue: deque[LogRecord] = deque()
-        self._llm_queue: deque[LlmCallRecord] = deque()
-        # Until when (time.monotonic) LLM calls are not queued: set when ingest
-        # answers /llm-calls with 404 (a server older than ADR 0011, or a proxy
-        # mid-deploy), so batches stop failing; asked again after the pause.
-        self._llm_paused_until = 0.0
-        self._llm_paused_once = False
         # Estimated size of each queued record, kept in a parallel deque per
         # queue (keyed by id(queue)) so a pop releases exactly what was charged.
         self._sizes: dict[int, deque[int]] = {
-            id(q): deque() for q in (self._queue, self._span_queue, self._log_queue, self._llm_queue)
+            id(q): deque() for q in (self._queue, self._span_queue, self._log_queue)
         }
         self._bytes_by_queue: dict[int, int] = dict.fromkeys(self._sizes, 0)
         self._queued_bytes = 0
@@ -646,7 +591,6 @@ class ApiLensClient:
             id(self._queue): SIGNAL_REQUESTS,
             id(self._span_queue): SIGNAL_SPANS,
             id(self._log_queue): SIGNAL_LOGS,
-            id(self._llm_queue): SIGNAL_LLM_CALLS,
         }
         # Retry state. id(record) -> monotonic time of its first failed
         # attempt, for records put back after a failure; per queue: when it
@@ -661,7 +605,7 @@ class ApiLensClient:
         self._stop = threading.Event()
         self._wakeup = threading.Event()
         self._thread: threading.Thread | None = None
-        self._drops: dict[str, int] = dict.fromkeys((*DROP_REASONS, DROP_TRUNCATED, DROP_LLM_CONTENT_OVERFLOW), 0)
+        self._drops: dict[str, int] = dict.fromkeys((*DROP_REASONS, DROP_TRUNCATED), 0)
         # status -> monotonic time its rejection was last logged.
         self._non_retryable_logged_at: dict[int, float] = {}
         # Delivery counters for ``stats()``; written on the flush path only.
@@ -1145,8 +1089,7 @@ class ApiLensClient:
         partial accept), ``shutdown`` (still queued at shutdown) and
         ``span_cap`` (child spans over the per-request cap); plus
         ``truncated``, the records cut down to fit ``max_batch_bytes`` (sent,
-        not dropped), and ``llm_content_overflow``, LLM calls sent without
-        their prompt and reply (a request held over 1 MiB of it). Drops other
+        not dropped). Drops other
         than ``truncated`` and ``invalid`` are also reported to ingest in the
         next heartbeat's ``dropped`` field."""
         with self._lock:
@@ -1311,13 +1254,6 @@ class ApiLensClient:
         self._stamp_release(masked)
         self._enqueue(self._log_queue, masked)
 
-    def capture_llm_call(self, record: LlmCallRecord) -> None:
-        """Queue one LLM call. Never sampled (ADR 0011)."""
-        if time.monotonic() < self._llm_paused_until or not self._capture_allowed(record):
-            return
-        self._stamp_release(record)
-        self._enqueue(self._llm_queue, record)
-
     def _mask_log(self, record: LogRecord) -> LogRecord | None:
         """Run ``mask_log_record`` then the built-in masking on one log record.
 
@@ -1374,17 +1310,6 @@ class ApiLensClient:
         if queue_size >= self.config.batch_size:
             self._wakeup.set()
 
-    def count_llm_content_drops(self, app_id: str, count: int = 1) -> None:
-        """Count ``count`` LLM calls of ``app_id`` sent without their content
-        because their request held too much (``llm_content_overflow``, in
-        ``drop_counts()`` and the next heartbeat's ``dropped.llm_calls``)."""
-        if count <= 0:
-            return
-        key = ((app_id or "").strip(), SIGNAL_LLM_CALLS, DROP_LLM_CONTENT_OVERFLOW)
-        with self._lock:
-            self._drops[DROP_LLM_CONTENT_OVERFLOW] += count
-            self._unreported_drops[key] = self._unreported_drops.get(key, 0) + count
-
     def count_span_cap_drops(self, app_id: str, count: int = 1) -> None:
         """Count ``count`` spans of ``app_id`` recorded past a request's span
         cap as ``span_cap`` (in ``drop_counts()`` and the next heartbeat's
@@ -1415,20 +1340,16 @@ class ApiLensClient:
         self._failed_at.pop(id(record), None)
         return record
 
-    def _queues(self) -> tuple[deque, deque, deque, deque]:
-        return (self._queue, self._span_queue, self._log_queue, self._llm_queue)
+    def _queues(self) -> tuple[deque, deque, deque]:
+        return (self._queue, self._span_queue, self._log_queue)
 
     def _largest_queue(self) -> deque | None:
-        # LLM calls are small and carry cost: under memory pressure the other
-        # queues give way first.
         best: deque | None = None
         best_bytes = -1
         for q in self._queues():
-            if q is self._llm_queue:
-                continue
             if q and self._bytes_by_queue[id(q)] > best_bytes:
                 best, best_bytes = q, self._bytes_by_queue[id(q)]
-        return best if best is not None else (self._llm_queue if self._llm_queue else None)
+        return best
 
     def retry_window(self) -> float:
         """Seconds a failed record keeps being retried after its first failed
@@ -1445,29 +1366,17 @@ class ApiLensClient:
         )
 
     def flush_once(self) -> int:
-        """One pass over the request, span, log and LLM call queues: send one batch of
+        """One pass over the request, span and log queues: send one batch of
         each queue that is not waiting out a retry backoff. Returns the
         number of records delivered."""
-        self._finish_abandoned_llm_calls()
         return sum(
             self._flush_queue(queue, key, send)
             for queue, key, send in (
                 (self._queue, "requests", self._send_batch),
                 (self._span_queue, "spans", self._send_span_batch),
                 (self._log_queue, "logs", self._send_log_batch),
-                (self._llm_queue, "llm_calls", self._send_llm_batch),
             )
         )
-
-    def _finish_abandoned_llm_calls(self) -> None:
-        # Streams the app dropped unread are finished here, on the flush path,
-        # never inside the garbage collector (llm._context.abandon).
-        try:
-            from .llm._context import drain_abandoned
-
-            drain_abandoned()
-        except Exception:  # pragma: no cover - telemetry must never break the app
-            logger.debug("API Lens: finishing abandoned LLM calls failed", exc_info=True)
 
     def _flush_queue(self, queue: deque, key: str, send) -> int:
         """Send one batch of ``queue``; return the records delivered.
@@ -1490,9 +1399,6 @@ class ApiLensClient:
             try:
                 raw = send(encoded)
             except _NonRetryableIngestError as exc:
-                if queue is self._llm_queue and exc.status == 404:
-                    self._disable_llm_calls(entries)
-                    return delivered
                 with self._lock:
                     self._count_drops_locked(DROP_NON_RETRYABLE, queue, [e[0] for e in entries])
                     self._failed_batches += 1
@@ -1511,24 +1417,6 @@ class ApiLensClient:
                 self._drops[DROP_INVALID] += invalid
             delivered += len(entries)
         return delivered
-
-    def _disable_llm_calls(self, entries: list) -> None:
-        """Ingest has no /llm-calls (an older self-hosted server, or a route
-        not yet deployed): pause LLM call capture for LLM_UNSUPPORTED_PAUSE_S
-        rather than failing a batch every flush, then ask again."""
-        with self._lock:
-            first = not self._llm_paused_once
-            self._llm_paused_once = True
-            self._llm_paused_until = time.monotonic() + LLM_UNSUPPORTED_PAUSE_S
-            left = [self._popleft_locked(self._llm_queue) for _ in range(len(self._llm_queue))]
-            self._drops[DROP_NON_RETRYABLE] += len(entries) + len(left)
-        # Said once at INFO; each later re-probe that still finds no /llm-calls at DEBUG.
-        (logger.info if first else logger.debug)(
-            "API Lens: this ingest server does not accept LLM calls (POST %s returned 404); "
-            "LLM call capture is paused for %d minutes, then tried again",
-            self.config.llm_calls_path,
-            LLM_UNSUPPORTED_PAUSE_S // 60,
-        )
 
     def _retry_later(self, queue: deque, entries: list, exc: Exception) -> None:
         """Put the ``entries`` still inside the retry window back at the front
@@ -1814,9 +1702,6 @@ class ApiLensClient:
 
     def _send_log_batch(self, batch: list[LogRecord] | list[bytes]) -> bytes:
         return self._post_body(self.config.logs_path, _envelope("logs", batch), read_response=True)
-
-    def _send_llm_batch(self, batch: list[LlmCallRecord] | list[bytes]) -> bytes:
-        return self._post_body(self.config.llm_calls_path, _envelope("llm_calls", batch), read_response=True)
 
     def _post_body(self, path: str, body: bytes, *, read_response: bool = False) -> bytes:
         """POST ``body`` to ``path``; returns the response body when

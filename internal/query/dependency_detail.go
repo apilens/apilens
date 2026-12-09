@@ -94,14 +94,6 @@ func (in DependencyScope) filter(ctx context.Context) (string, []any, error) {
 	return where, args, nil
 }
 
-// llmTable is the AI rollup at the grain of a window's request rollup.
-func llmTable(w window) string {
-	if w.table == "api_requests_1h" {
-		return "api_llm_1h"
-	}
-	return "api_llm_1m"
-}
-
 // DependencyTime is where the time of a set of requests went.
 type DependencyTime struct {
 	Requests  uint64  `json:"requests" doc:"Requests in scope, whether or not they called a dependency."`
@@ -111,8 +103,7 @@ type DependencyTime struct {
 	CacheMs   float64 `json:"cache_ms" doc:"Summed duration of their cache calls."`
 	QueueMs   float64 `json:"queue_ms" doc:"Summed duration of their queue calls."`
 	OtherMs   float64 `json:"other_ms" doc:"Summed duration of their other dependency calls."`
-	AIMs      float64 `json:"ai_ms" doc:"Summed duration of the AI calls attributed to them. The AI rollup does not separate the calls a request made after its response was sent, so those are in it too."`
-	AppMs     float64 `json:"app_ms" doc:"What is left for the app's own code: request_ms less the dependency and AI time, never below 0 (calls that run in parallel can sum to more than the response time)."`
+	AppMs     float64 `json:"app_ms" doc:"What is left for the app's own code: request_ms less the dependency time, never below 0 (calls that run in parallel can sum to more than the response time)."`
 	Calls     uint64  `json:"calls" doc:"Calls to the dependencies kind, system, target and operation name (every dependency without them)."`
 	Errors    uint64  `json:"errors" doc:"Those calls that failed."`
 	TotalMs   float64 `json:"total_ms" doc:"Their summed duration, in milliseconds."`
@@ -120,8 +111,8 @@ type DependencyTime struct {
 
 // settle derives app_ms and rounds the times.
 func (t *DependencyTime) settle() {
-	t.AppMs = round2(math.Max(t.RequestMs-t.DBMs-t.HTTPMs-t.CacheMs-t.QueueMs-t.OtherMs-t.AIMs, 0))
-	t.RequestMs, t.TotalMs, t.AIMs = round2(t.RequestMs), round2(t.TotalMs), round2(t.AIMs)
+	t.AppMs = round2(math.Max(t.RequestMs-t.DBMs-t.HTTPMs-t.CacheMs-t.QueueMs-t.OtherMs, 0))
+	t.RequestMs, t.TotalMs = round2(t.RequestMs), round2(t.TotalMs)
 	t.DBMs, t.HTTPMs, t.CacheMs, t.QueueMs, t.OtherMs = round2(t.DBMs), round2(t.HTTPMs), round2(t.CacheMs), round2(t.QueueMs), round2(t.OtherMs)
 }
 
@@ -252,11 +243,10 @@ func registerDependencyDetail(api huma.API, s *Service) {
 		Path:        "/api/v1/dependencies/timeseries",
 		Summary:     "Where the request time goes, over time",
 		Description: "Per bucket and for the whole window: the requests in scope and their summed response time, the time they spent in " +
-			"each kind of dependency (database, outbound HTTP, cache, queue, other) and in AI calls, and what is left for the app's own " +
-			"code (app_ms = request_ms - dependency time - ai_ms, never below 0). calls, errors and total_ms are of the dependencies " +
+			"each kind of dependency (database, outbound HTTP, cache, queue, other), and what is left for the app's own " +
+			"code (app_ms = request_ms - dependency time, never below 0). calls, errors and total_ms are of the dependencies " +
 			"kind, system, target and operation name, so one dependency can be charted. Exact: the dependency numbers are counted by " +
-			"the SDK on every request, sampled or not, and read from the dependency rollup; AI time is the duration of AI calls " +
-			"attributed to a request. The buckets are those of GET /api/v1/timeseries." + readAccess,
+			"the SDK on every request, sampled or not, and read from the dependency rollup. The buckets are those of GET /api/v1/timeseries." + readAccess,
 		Tags:     []string{"Dashboard"},
 		Security: security,
 	}, s.dependencyTimeseries)
@@ -375,28 +365,6 @@ func (s *Service) dependencyTimeseries(ctx context.Context, in *dependencyTimese
 		return nil, wrapErr("dependency timeseries rows", err)
 	}
 
-	// AI calls are not dependencies (ADR 0012); their time comes from the AI rollup, for the calls
-	// made while serving a request.
-	rows, err = s.ch.Query(qctx, `SELECT `+ts+`, sum(duration_sum_ms) FROM `+llmTable(w)+` WHERE `+where+` AND attribution = 'request' GROUP BY ts`, args...)
-	if err != nil {
-		return nil, internalError("dependency timeseries ai", err)
-	}
-	for rows.Next() {
-		var (
-			t  time.Time
-			ms float64
-		)
-		if err := rows.Scan(&t, &ms); err != nil {
-			_ = rows.Close()
-			return nil, internalError("dependency timeseries ai scan", err)
-		}
-		at(t).AIMs = ms
-	}
-	_ = rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, wrapErr("dependency timeseries ai rows", err)
-	}
-
 	out := &dependencyTimeseriesOutput{}
 	b := &out.Body
 	b.Range, b.From, b.To, b.BucketSeconds = w.name, w.from, w.to, seconds
@@ -413,7 +381,6 @@ func (s *Service) dependencyTimeseries(ctx context.Context, in *dependencyTimese
 			tot.CacheMs += d.CacheMs
 			tot.QueueMs += d.QueueMs
 			tot.OtherMs += d.OtherMs
-			tot.AIMs += d.AIMs
 			tot.Calls += d.Calls
 			tot.Errors += d.Errors
 			tot.TotalMs += d.TotalMs

@@ -21,10 +21,8 @@ type Deps struct {
 	Projects ProjectService
 	APIKeys  APIKeyService
 	Privacy  PrivacyService
-	// AIContent reads and sets whether LLM call content is stored (P8.3).
-	AIContent AIContentService
-	Capture   CaptureService
-	Context   ContextService
+	Capture  CaptureService
+	Context  ContextService
 	// Apps manages a project's apps; AppRejections (nil without Valkey)
 	// reads the records ingest refused because of their app.
 	Apps          AppService
@@ -74,7 +72,6 @@ func Register(api huma.API, d Deps) {
 	NewProjects(d.Projects, d.Guard, d.Roles, d.Limiter, ratelimit.Rate(d.Limits.SlugCheckPerUser), d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewAPIKeys(d.APIKeys, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewPrivacy(d.Privacy, guard, d.Logger).Register(api)
-	NewAIContent(d.AIContent, guard, d.Guard, d.Logger).Register(api)
 	NewCapturePolicies(d.Capture, d.Guard, d.Logger).Register(api)
 	NewApps(d.Apps, d.AppRejections, guard, d.Logger).Register(api)
 	NewAccess(d.Access, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)

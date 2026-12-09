@@ -1,5 +1,7 @@
 package alerts
 
+import "strings"
+
 // Dependency metrics (ADR 0012, plan P10.1): rules over the dependency
 // summary every request carries, the database and outbound HTTP calls the
 // SDK counted before the sampling decision. They never read spans: spans are
@@ -30,8 +32,7 @@ const depsDigestP95 = "quantilesTDigestMerge(0.5, 0.95, 0.99)(request_ms)[2]"
 // the requests of the scope for db_time_per_request.
 func buildDependencyQuery(m Metric, s queryScope) evalQuery {
 	raw := depsRaw(s)
-	// The scope of requests and of their LLM calls is the same: reuse it.
-	where, args := aiWhere(s, raw)
+	where, args := scopeWhere(s, raw)
 	if raw {
 		switch m {
 		case MetricDependencyP95:
@@ -78,4 +79,30 @@ func buildDependencyQuery(m Metric, s queryScope) evalQuery {
 			args: append(append([]any{}, args...), args...),
 		}
 	}
+}
+
+// scopeWhere is the WHERE of the rule's requests (or of their minute
+// rollup when not raw): app, environment and window, narrowed by the
+// endpoint, consumer and consumer group filters.
+func scopeWhere(s queryScope, raw bool) (string, []any) {
+	ts := "bucket"
+	if raw {
+		ts = "timestamp"
+	}
+	where := []string{"project_id = ?", "app_id = ?", "environment = ?", ts + " >= ?", ts + " < ?"}
+	args := []any{s.project, s.app, s.environment, s.window.Start, s.window.End}
+	method, path := s.filters.endpoint()
+	if method != "" {
+		where, args = append(where, "method = ?"), append(args, method)
+	}
+	if path != "" {
+		where, args = append(where, "path = ?"), append(args, path)
+	}
+	if s.filters.Consumer != "" {
+		where, args = append(where, "consumer_id = ?"), append(args, s.filters.Consumer)
+	}
+	if s.filters.Group != "" {
+		where, args = append(where, "consumer_group = ?"), append(args, s.filters.Group)
+	}
+	return strings.Join(where, " AND "), args
 }

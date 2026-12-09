@@ -96,7 +96,6 @@ tasks:
       - task: lint:go
       - task: lint:proto
       - task: lint:web
-      - task: lint:ai
       - task: lint:authz
 
   lint:go:
@@ -119,13 +118,6 @@ tasks:
     desc: Validate the SpiceDB schema against its assertions (zed validate)
     cmds:
       - docker run --rm -v "{{.ROOT_DIR}}/authz:/authz:ro" -w /authz {{.ZED_IMAGE}} validate schema.validation.yaml
-
-  lint:ai:
-    dir: apps/ai
-    cmds:
-      - uv run ruff check
-      - uv run ruff format --check
-      - uv run pyright
 
   test:
     desc: Go unit tests

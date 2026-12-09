@@ -58,7 +58,7 @@ When the stored data gives no reason, the page says only that the trace names no
 ### Filters
 
 - **Started by**: request traces, job traces or unattributed traces.
-- **Contains**: traces with a stored span that calls a database, an outbound HTTP service, a cache, a queue or another dependency. **AI call** keeps the traces that made at least one LLM call.
+- **Contains**: traces with a stored span that calls a database, an outbound HTTP service, a cache, a queue or another dependency.
 - **Outcome**: traces with no failed span, or traces with a failed span.
 - **Duration**: at least 100 ms, 500 ms, 1 s or 5 s.
 - **Order**: latest first (the default) or slowest first.
@@ -67,7 +67,7 @@ A link from another page can also narrow the list to one endpoint, one consumer,
 
 The list shows 50 traces a page and reaches the first 10,000 traces that match.
 
-**Contains** reads the stored spans, so it finds a trace only when the span that made the call was kept. When you pick a kind and a link also names a system or a target, one span has to match all of them. **AI call** is different: LLM calls are never sampled, so it matches every stored trace that has an LLM call in the same time range. A request that made an LLM call but whose spans were not kept has no trace in this list. Find it on the [AI page](/ai/overview), whose Calls table links here with the AI filter set.
+**Contains** reads the stored spans, so it finds a trace only when the span that made the call was kept. When you pick a kind and a link also names a system or a target, one span has to match all of them.
 
 **Traces that call it**, next to a dependency's stored example calls on the Dependencies tab, opens this list narrowed to that dependency.
 
@@ -102,7 +102,7 @@ A dependency is one combination of:
 
 It reads like `SELECT postgresql orders` or `GET api.stripe.com`. The summary never holds SQL text, URL paths or parameters. See [Data & privacy](/getting-started/data-privacy#dependency-summary) for the full list.
 
-A request sends at most 50 dependencies. When it called more, the smallest by time are merged into one `other` entry per kind, so calls and time per kind stay exact. Calls to LLM providers are not dependencies. They are on the [AI page](/ai/overview).
+A request sends at most 50 dependencies. When it called more, the smallest by time are merged into one `other` entry per kind, so calls and time per kind stay exact.
 
 The counts are on by default (`capture_dependencies` in Python, `captureDependencies` in TypeScript and Java) and need span capture to be on.
 
@@ -114,18 +114,14 @@ The first block on the tab splits the response time of the requests in scope int
 - **Database**: time in database statements
 - **Outbound HTTP**: time in outbound HTTP calls
 - **Other**: time in cache, queue and other calls, shown when there is any
-- **AI calls**: time in LLM calls made during a request, shown when there is any
 
 Each part shows its time and its share of the response time for the time range. The chart below them stacks the same parts over time, so you can see when a slow period was the database and when it was your own code. Hover a bar for the numbers of that interval.
 
 These are exact numbers. They come from the request records and the dependency counts, not from stored spans. When a link from another page narrowed the tab to one endpoint, the block covers that endpoint only.
 
-Two things to keep in mind:
+Calls that run in parallel add up, so the parts can sum to more than the response time. App code is then shown as 0, never as a negative number.
 
-- Calls that run in parallel add up, so the parts can sum to more than the response time. App code is then shown as 0, never as a negative number.
-- AI time counts every LLM call tied to a request, including calls a handler started that finished after the response was sent.
-
-The block is hidden when the requests in scope reported no dependency and no AI time. That happens for an SDK without dependency counts, and the page will not call all of that time app code.
+The block is hidden when the requests in scope reported no dependency. That happens for an SDK without dependency counts, and the page will not call all of that time app code.
 
 ### Apps
 
@@ -213,7 +209,6 @@ Opening a trace shows:
 - **Kind**: whether this is a request trace, a job trace (with the job's name) or an unattributed trace, with the same reasons as the list. When a request was recorded but the SDK sampled its detail out, so that no span was kept, the page says that here.
 - **What made it**: the request that started the trace, with its status and latency and a link to that request in [Request Logs](/dashboard/request-logs). Also the trace id, when it ran, its environment, its consumer and the services that took part. A trace that crossed more than one of your services lists each service's request.
 - **The waterfall**: every stored span and log line of the trace on one timeline. A bar starts when the step started and is as long as the step took. Failed spans are marked. See [Tracing](/dashboard/tracing) for how to read it.
-- **AI steps**: a span the SDK recorded for an agent, a tool or a model call is labelled as such, and the steps it started sit under it, so an agent run reads as agent, then tool, then model call. An LLM call that has no stored span but carries an agent name is listed under a group for that agent, in time order. The page says when it grouped calls this way, because the call record holds the agent's name and not which step started it.
 
 A trace with more than 10,000 spans or 2,000 log lines shows the first ones and says so.
 

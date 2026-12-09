@@ -39,8 +39,6 @@ type Store interface {
 	ListProjectEndpointLatencyThresholds(ctx context.Context, projectID uuid.UUID) ([]db.ListProjectEndpointLatencyThresholdsRow, error)
 	ListProjectAppLatencyThresholds(ctx context.Context, projectID uuid.UUID) ([]db.ListProjectAppLatencyThresholdsRow, error)
 	CountAppInstanceRestarts(ctx context.Context, arg db.CountAppInstanceRestartsParams) (int64, error)
-	// ListLlmPriceOverrides prices ai_spend_usd as the dashboard does.
-	ListLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) ([]db.LlmPriceOverride, error)
 }
 
 // Pool is the Postgres pool the evaluator reads rules from and records
@@ -156,13 +154,7 @@ type Result struct {
 	// Requests is how many requests the value is over; for a resource
 	// metric, how many resource rows (heartbeats) measured it.
 	Requests uint64
-	// Unpriced is, for ai_spend_usd, how many of the calls had no known
-	// price and are left out of the value (all of them: no value).
-	Unpriced uint64
-	// PricingDegraded is, for ai_spend_usd, whether a price override of the
-	// project could not be read and was skipped.
-	PricingDegraded bool
-	Breached        bool
+	Breached bool
 }
 
 // Evaluator evaluates alert rules over ClickHouse, steps their
@@ -235,29 +227,14 @@ func (e *Evaluator) Evaluate(ctx context.Context, r Rule, now time.Time) (Result
 		n     uint64
 		value float64
 	)
-	var (
-		unpriced uint64
-		degraded bool
-	)
-	if r.Metric == MetricAISpendUSD {
-		var err error
-		if n, value, unpriced, degraded, err = e.aiSpend(ctx, scope); err != nil {
-			return Result{}, err
-		}
-	} else {
-		q, err := buildQuery(r.Metric, scope)
-		if err != nil {
-			return Result{}, err
-		}
-		qctx := ctx
-		if r.Metric.IsAI() {
-			qctx = aiQueryCtx(ctx)
-		}
-		if err := e.ch.QueryRow(qctx, q.sql, q.args...).Scan(&n, &value); err != nil {
-			return Result{}, fmt.Errorf("alerts: evaluate %s: %w", r.Metric, err)
-		}
+	q, err := buildQuery(r.Metric, scope)
+	if err != nil {
+		return Result{}, err
 	}
-	res := Result{Window: scope.window, Requests: n, Unpriced: unpriced, PricingDegraded: degraded}
+	if err := e.ch.QueryRow(ctx, q.sql, q.args...).Scan(&n, &value); err != nil {
+		return Result{}, fmt.Errorf("alerts: evaluate %s: %w", r.Metric, err)
+	}
+	res := Result{Window: scope.window, Requests: n}
 	switch {
 	case r.Metric == MetricRestarts:
 		restarts, err := e.store.CountAppInstanceRestarts(ctx, db.CountAppInstanceRestartsParams{

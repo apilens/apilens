@@ -38,5 +38,3 @@ procs:
       APILENS_PUBLIC_URL: http://localhost:3200
   agentation:
     shell: npx -y agentation-mcp@1.3.2 server --port 4747
-  ai:
-    shell: uv run --package apilens-ai uvicorn apilens_ai.main:app --reload --port 8000
