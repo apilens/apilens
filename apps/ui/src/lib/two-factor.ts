@@ -44,6 +44,8 @@ export type TwoFactorResult =
   | { kind: "invalid_code" }
   /** A right authenticator code that already signed in once (T6): wait for the next one. */
   | { kind: "code_used" }
+  /** One of the account's backup codes, already spent (W4). */
+  | { kind: "backup_code_used" }
   /** The fifth wrong one: identity dropped the pending sign-in, start over. */
   | { kind: "too_many_attempts" }
   /** The pending sign-in is gone (expired after 5 minutes, used, or never set in this browser). */
@@ -105,7 +107,9 @@ export async function exchangeTwoFactor(proof: TwoFactorProof, fetcher: typeof f
   if (res.ok && body.ok === true) return { kind: "signed_in", next: localPath(body.next) ?? "/" };
 
   const code = typeof body.code === "string" && body.code !== "" ? body.code : `http_${res.status}`;
-  if (code === "invalid_code" || code === "code_used" || code === "too_many_attempts") return { kind: code };
+  if (code === "invalid_code" || code === "code_used" || code === "backup_code_used" || code === "too_many_attempts") {
+    return { kind: code };
+  }
   if (EXPIRED.has(code)) return { kind: "expired" };
   if (UNREACHABLE.has(code)) return { kind: "network" };
   return { kind: "error", code };
@@ -182,6 +186,34 @@ export function usedTwoFactorMessage(attemptsLeft: number): string {
   const used = "That code was just used. Wait for the next one in your app.";
   if (attemptsLeft <= 0) return used;
   return `${used} ${attemptsLeft} ${attemptsLeft === 1 ? "attempt" : "attempts"} left.`;
+}
+
+/** Inline copy for a backup code that was already spent (W4), counting what is left. */
+export function spentBackupCodeMessage(attemptsLeft: number): string {
+  const spent = "That code was already used. Each code works once.";
+  if (attemptsLeft <= 0) return spent;
+  return `${spent} ${attemptsLeft} ${attemptsLeft === 1 ? "attempt" : "attempts"} left.`;
+}
+
+/** Where "Use a passkey" on the two-factor step sends the assertion (it also ends the pending sign-in). */
+export const TWO_FACTOR_PASSKEY_PATH = "/api/auth/2fa/passkey";
+
+/** Copy for a passkey that did not get past the two-factor step (P2, P3). */
+export function twoFactorPasskeyMessage(code: string): string {
+  switch (code) {
+    case "cancelled":
+      return "The passkey request was cancelled. Try again, or choose another way.";
+    case "passkey_unknown":
+      return "That passkey isn’t on any APILens account. Try another one, or choose another way.";
+    case "passkey_failed":
+      return "That passkey didn’t work. Try again, or choose another way.";
+    case "rate_limited":
+      return "Too many attempts. Try again in a moment.";
+    case "network_error":
+      return TWO_FACTOR_NETWORK_MESSAGE;
+    default:
+      return "Couldn’t sign in with a passkey right now. Try again, or choose another way.";
+  }
 }
 
 /** Inline copy when the code could not be checked for lack of a connection. */

@@ -7,9 +7,11 @@ import {
   isBackupCode,
   lastAttemptMessage,
   signInAgainPath,
+  spentBackupCodeMessage,
   startOverPath,
   twoFactorHint,
   twoFactorErrorMessage,
+  twoFactorPasskeyMessage,
   usedTwoFactorMessage,
   wrongTwoFactorMessage,
 } from "./two-factor";
@@ -51,6 +53,8 @@ describe("exchangeTwoFactor", () => {
   it("tells a reused authenticator code from a wrong one", async () => {
     const used = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "code_used" }));
     expect(await exchangeTwoFactor({ code: "123456" }, used)).toEqual({ kind: "code_used" });
+    const spent = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "backup_code_used" }));
+    expect(await exchangeTwoFactor({ backup_code: "abcd-efgh" }, spent)).toEqual({ kind: "backup_code_used" });
   });
 
   it("treats a missing, expired or used pending sign-in as expired", async () => {
@@ -122,6 +126,19 @@ describe("copy", () => {
     expect(usedTwoFactorMessage(3)).toBe("That code was just used. Wait for the next one in your app. 3 attempts left.");
     expect(usedTwoFactorMessage(1)).toMatch(/1 attempt left\.$/);
     expect(usedTwoFactorMessage(0)).toBe("That code was just used. Wait for the next one in your app.");
+  });
+
+  it("tells a spent backup code from a wrong one (W3, W4)", () => {
+    expect(spentBackupCodeMessage(3)).toBe("That code was already used. Each code works once. 3 attempts left.");
+    expect(spentBackupCodeMessage(0)).toBe("That code was already used. Each code works once.");
+    expect(wrongTwoFactorMessage(true, 3)).toBe("That backup code didn’t work. 3 attempts left.");
+  });
+
+  it("explains a passkey that did not get through (P2, P3)", () => {
+    expect(twoFactorPasskeyMessage("cancelled")).toMatch(/cancelled/);
+    expect(twoFactorPasskeyMessage("passkey_unknown")).toMatch(/isn’t on any APILens account/);
+    expect(twoFactorPasskeyMessage("network_error")).toBe("We couldn’t reach APILens. Check your connection and try again.");
+    expect(twoFactorPasskeyMessage("whatever")).toMatch(/^Couldn’t sign in with a passkey/);
   });
 
   it("explains validation per mode and falls back to a generic line", () => {

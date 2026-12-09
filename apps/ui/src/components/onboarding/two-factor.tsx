@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { PASSKEY_CANCELLED, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { clearPending, settlePending } from "@/lib/last-signin";
 import { RECOVERY_PATH } from "@/lib/recovery-client";
 import { leaveFlow } from "@/lib/leave-flow";
@@ -9,6 +10,7 @@ import {
   CLOCK_HINT_MESSAGE,
   MAX_TWO_FACTOR_ATTEMPTS,
   TWO_FACTOR_NETWORK_MESSAGE,
+  TWO_FACTOR_PASSKEY_PATH,
   type TwoFactorHint,
   type TwoFactorProof,
   checkTwoFactor,
@@ -17,9 +19,11 @@ import {
   isBackupCode,
   lastAttemptMessage,
   signInAgainPath,
+  spentBackupCodeMessage,
   startOverPath,
   twoFactorErrorMessage,
   twoFactorHint,
+  twoFactorPasskeyMessage,
   usedTwoFactorMessage,
   wrongTwoFactorMessage,
 } from "@/lib/two-factor";
@@ -32,11 +36,15 @@ type Mode = "totp" | "backup";
 type Problem =
   | { kind: "invalid_code"; left: number }
   | { kind: "code_used"; left: number }
+  | { kind: "backup_code_used"; left: number }
   | { kind: "network" }
   | { kind: "error"; code: string };
 
 /** Refusals that spent an attempt: the answer shakes and is not sent again as it is. */
-const REFUSED = new Set<Problem["kind"]>(["invalid_code", "code_used"]);
+const REFUSED = new Set<Problem["kind"]>(["invalid_code", "code_used", "backup_code_used"]);
+
+/** "Use a passkey" (P1–P3): the browser's prompt is up, or it ended without signing in (by code). */
+type PasskeyState = { kind: "waiting" } | { kind: "failed"; code: string };
 
 /**
  * The two-factor step (#320): a sign-in (email code, magic link, Google/GitHub, SSO) answered
@@ -44,7 +52,8 @@ const REFUSED = new Set<Problem["kind"]>(["invalid_code", "code_used"]);
  * 6-digit code from the authenticator app (or, toggled, a `xxxx-xxxx` backup code) and posts it to
  * `/api/auth/2fa/exchange`, which reads the token from that cookie. Identity allows five wrong
  * answers per pending sign-in; the fifth, or a pending sign-in that has expired, goes back to
- * sign-in with a notice. "Lost your device?" starts account recovery.
+ * sign-in with a notice. "Try another way" offers a backup code, a passkey (a full sign-in of its
+ * own, which ends the pending one), account recovery and starting over.
  *
  * Before the last attempt a warning points at backup codes (T4); two wrong authenticator codes in
  * a row suggest the phone's clock is off (T5). On load it asks whether the pending sign-in can
@@ -69,6 +78,10 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   const [dismissed, setDismissed] = useState<TwoFactorHint | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [ways, setWays] = useState(false);
+  const [passkey, setPasskey] = useState<PasskeyState | null>(null);
+  // Read after mount: the server render cannot know, and the list must not jump after hydration.
+  const [canPasskey, setCanPasskey] = useState(false);
+  useEffect(() => setCanPasskey(passkeysSupported()), []);
   /** Whether the pending sign-in can still finish: being checked, yes, or timed out. */
   const [phase, setPhase] = useState<"checking" | "active" | "expired">("checking");
 
@@ -123,7 +136,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
         return;
     }
     setSending(false);
-    if (res.kind === "invalid_code" || res.kind === "code_used") {
+    if (res.kind === "invalid_code" || res.kind === "code_used" || res.kind === "backup_code_used") {
       const n = left - 1;
       setWrong((w) => w + 1);
       setLeft(n);
@@ -144,6 +157,19 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     if (next && problem) setProblem(null);
   };
 
+  /** P1: the browser asks for a passkey; signing in with it lands like any other sign-in. */
+  const usePasskey = async () => {
+    setWays(false);
+    setPasskey({ kind: "waiting" });
+    const res = await signInWithPasskey({ mediation: "optional", verifyPath: TWO_FACTOR_PASSKEY_PATH });
+    if (res.ok) {
+      settlePending();
+      leaveFlow(res.next);
+      return; // keep waiting until the next page replaces this one
+    }
+    setPasskey({ kind: "failed", code: res.code });
+  };
+
   const toggle = () => {
     const next: Mode = usingBackup ? "totp" : "backup";
     setMode(next);
@@ -159,6 +185,8 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
         return wrongTwoFactorMessage(usingBackup, problem.left);
       case "code_used":
         return usedTwoFactorMessage(problem.left);
+      case "backup_code_used":
+        return spentBackupCodeMessage(problem.left);
       case "network":
         return TWO_FACTOR_NETWORK_MESSAGE;
       case "error":
@@ -181,23 +209,59 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     );
   }
 
+  if (passkey) {
+    const waiting = passkey.kind === "waiting";
+    return (
+      <ObShell
+        busy={waiting}
+        title="Sign in with a passkey"
+        lead="Use your fingerprint, face or security key when your browser asks."
+        actions={
+          <>
+            <BusyButton busy={waiting} onClick={usePasskey}>
+              {waiting ? "Waiting for your passkey" : "Try again"}
+            </BusyButton>
+            <QuietAction
+              disabled={waiting}
+              onClick={() => {
+                setPasskey(null);
+                setWays(true);
+              }}
+            >
+              Try another way
+            </QuietAction>
+          </>
+        }
+      >
+        <div aria-live="polite">
+          {passkey.kind === "failed" ? (
+            <p className="ob-err" role={passkey.code === PASSKEY_CANCELLED ? undefined : "alert"}>
+              {twoFactorPasskeyMessage(passkey.code)}
+            </p>
+          ) : null}
+        </div>
+      </ObShell>
+    );
+  }
+
   if (ways) {
     return (
       <ObShell
         title="Choose how to sign in"
         lead="Pick another way to confirm it’s you."
-        actions={
-          <QuietAction onClick={() => setWays(false)}>Back</QuietAction>
-        }
+        actions={<QuietAction onClick={() => setWays(false)}>Back</QuietAction>}
       >
         <ObWays>
           {usingBackup ? (
             <ObWay icon="lock" label="Use your authenticator app" hint="The 6-digit code that changes every 30 seconds" onClick={toggle} />
           ) : (
-            <ObWay icon="lock" label="Use a backup code" hint="One of the codes you saved when you turned on two-factor" onClick={toggle} />
+            <ObWay icon="key" label="Use a backup code" hint="One of the codes you saved when you turned on two-factor" onClick={toggle} />
           )}
-          <ObWay icon="help" label="I lost my device" hint="Turn two-factor off after a 24-hour wait" href={RECOVERY_PATH} />
-          <ObWay icon="back" label="Start over" hint="Sign in with a different account" href="/sign-in" />
+          {canPasskey ? (
+            <ObWay icon="finger" label="Use a passkey" hint="Your fingerprint, face or security key" onClick={() => void usePasskey()} />
+          ) : null}
+          <ObWay icon="phone" label="I lost access to everything" hint="Turn two-factor off after a 24-hour wait" href={RECOVERY_PATH} />
+          <ObWay icon="redo" label="Start over" hint="Sign in with a different account" href="/sign-in" />
         </ObWays>
       </ObShell>
     );
