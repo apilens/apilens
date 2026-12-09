@@ -135,3 +135,12 @@ describe("preview sources", () => {
     expect(previewSeries("apdex", data, 300)).toEqual([]);
   });
 });
+
+describe("log metrics preview", () => {
+  it("reads the logs timeline at the metric's level and scales the count to the window", async () => {
+    const { previewSource, isScaledCount } = await import("./rule-preview");
+    expect(previewSource("log_errors")).toEqual({ kind: "logs", level: "error" });
+    expect(previewSource("log_warnings")).toEqual({ kind: "logs", level: "warning" });
+    expect(isScaledCount("log_errors")).toBe(true);
+  });
+});

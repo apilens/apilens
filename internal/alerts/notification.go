@@ -96,6 +96,8 @@ var metricLabels = map[Metric]string{
 	MetricDependencyP95:       "Dependency time per request p95",
 	MetricDependencyErrorRate: "Dependency error rate",
 	MetricDBTimePerRequest:    "DB time per request",
+	MetricLogErrors:           "Error logs",
+	MetricLogWarnings:         "Warning logs",
 }
 
 // Label is the metric's display name.
@@ -138,6 +140,8 @@ func FormatValue(m Metric, v *float64) string {
 	case m == MetricP50, m == MetricP75, m == MetricP95, m == MetricEventLoopP99,
 		m == MetricDependencyP95, m == MetricDBTimePerRequest:
 		return trimFloat(x, 1) + " ms"
+	case m.IsLog():
+		return strconv.FormatFloat(x, 'f', 0, 64)
 	case m == MetricApdex:
 		return strconv.FormatFloat(x, 'f', 2, 64)
 	default:

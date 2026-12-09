@@ -25,7 +25,7 @@ const base = (project: string) => projectHref(project);
 export const incidentsHref = (project: string) => `${base(project)}/incidents`;
 export const incidentHref = (project: string, ref: number) => `${base(project)}/incidents/${ref}`;
 export const rulesHref = (project: string) => `${base(project)}/incidents/rules`;
-export const newRuleHref = (project: string) => `${base(project)}/incidents/rules/new`;
+export const newRuleHref = (project: string, metric?: AlertMetric) => `${base(project)}/incidents/rules/new${metric ? `?metric=${metric}` : ""}`;
 export const ruleHref = (project: string, id: string) => `${base(project)}/incidents/rules/${encodeURIComponent(id)}`;
 export const channelsHref = (project: string) => `${base(project)}/settings/${CHANNELS_SECTION}`;
 
@@ -152,6 +152,8 @@ export const METRICS: { value: AlertMetric; label: string; unit: Unit; defaultCo
   { value: "dependency_p95", label: "Dependency time per request p95", unit: "ms", defaultCondition: "gt", defaultThreshold: 500 },
   { value: "dependency_error_rate", label: "Dependency error rate", unit: "rate", defaultCondition: "gt", defaultThreshold: 0.05 },
   { value: "db_time_per_request", label: "DB time per request", unit: "ms", defaultCondition: "gt", defaultThreshold: 200 },
+  { value: "log_errors", label: "Error logs", unit: "count", defaultCondition: "gt", defaultThreshold: 0 },
+  { value: "log_warnings", label: "Warning logs", unit: "count", defaultCondition: "gt", defaultThreshold: 10 },
 ];
 
 /** The metrics over runtime resources, not requests: filters do not apply to them. */
@@ -166,8 +168,23 @@ export const isResourceMetric = (metric: AlertMetric): boolean => RESOURCE_METRI
 const DEPENDENCY_METRICS = new Set<AlertMetric>(["dependency_p95", "dependency_error_rate", "db_time_per_request"]);
 export const isDependencyMetric = (metric: AlertMetric): boolean => DEPENDENCY_METRICS.has(metric);
 
+/**
+ * The metrics over the app's application logs (ADR 0025): the logs at error or above, and at
+ * warning or above. The endpoint, consumer and group filters narrow them to the logs written while
+ * serving such requests.
+ */
+const LOG_METRICS = new Set<AlertMetric>(["log_errors", "log_warnings"]);
+export const isLogMetric = (metric: AlertMetric): boolean => LOG_METRICS.has(metric);
+
+/** The metric a new rule starts from when a link names one (`?metric=`); null for none or an unknown one. */
+export function startMetric(raw: string | string[] | undefined): AlertMetric | null {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  return METRICS.some((m) => m.value === v) ? (v as AlertMetric) : null;
+}
+
 /** What a metric reads, for the editor's grouped picker. */
-export function metricGroup(metric: AlertMetric): "Requests" | "Runtime resources" | "Dependencies" {
+export function metricGroup(metric: AlertMetric): "Requests" | "Runtime resources" | "Dependencies" | "Logs" {
+  if (isLogMetric(metric)) return "Logs";
   if (isResourceMetric(metric)) return "Runtime resources";
   return isDependencyMetric(metric) ? "Dependencies" : "Requests";
 }

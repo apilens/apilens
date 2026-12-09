@@ -16,11 +16,12 @@ import (
 func ptr[T any](v T) *T { return &v }
 
 func TestMetricCatalogueMatchesSchema(t *testing.T) {
-	// alert_rules.metric CHECK in 00076_drop_llm.sql.
+	// alert_rules.metric CHECK in 00077_alert_log_metrics.sql.
 	want := []string{
 		"traffic", "errors", "error_rate", "server_errors", "server_error_rate", "client_errors", "client_error_rate", "p50", "p75", "p95", "apdex", "unique_consumers",
 		"cpu_pct_of_limit", "memory_pct_of_limit", "cpu_throttled_ratio", "event_loop_p99_ms", "gc_pause_pct", "oom_kills", "restarts",
-		"dependency_p95", "dependency_error_rate", "db_time_per_request"}
+		"dependency_p95", "dependency_error_rate", "db_time_per_request",
+		"log_errors", "log_warnings"}
 	if len(Metrics) != len(want) {
 		t.Fatalf("Metrics = %v, want %v", Metrics, want)
 	}
@@ -288,7 +289,7 @@ func TestBuildQueryErrorSplit(t *testing.T) {
 	}
 	for _, m := range Metrics {
 		if got, want := m.countLike(), m == MetricTraffic || m == MetricErrors || m == MetricServerErrors ||
-			m == MetricClientErrors || m == MetricUniqueConsumers; got != want {
+			m == MetricClientErrors || m == MetricUniqueConsumers || m == MetricLogErrors || m == MetricLogWarnings; got != want {
 			t.Errorf("%s countLike = %v, want %v", m, got, want)
 		}
 		if got, want := m.IsRate(), m == MetricErrorRate || m == MetricServerErrorRate || m == MetricClientErrorRate ||
@@ -330,5 +331,29 @@ func TestApdexThresholdPrecedence(t *testing.T) {
 	e, args := apdexThresholds{app: 200, endpoints: []endpointThreshold{{"GET", "/a", 50}}}.expr()
 	if e != "multiIf(method = ? AND path = ?, 50, 200)" || len(args) != 2 || args[0] != "GET" || args[1] != "/a" {
 		t.Errorf("endpoint = %q %v", e, args)
+	}
+}
+
+// Log metrics count api_logs at or above their level, narrowed by the
+// rule's filters on the request columns every in-request log carries.
+func TestBuildLogQuery(t *testing.T) {
+	scope := queryScope{project: uuid.New(), app: uuid.New(), environment: "production",
+		filters: Filters{Endpoint: "POST /orders", Consumer: "acme", Group: "pro"}}
+	for m, sev := range map[Metric]int{MetricLogErrors: 17, MetricLogWarnings: 13} {
+		q, err := buildQuery(m, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"FROM api_logs ", " >= ?)) ", "endpoint_method = ?", "endpoint_path = ?", "consumer_id = ?", "consumer_group = ?"} {
+			if !strings.Contains(q.sql, want) {
+				t.Errorf("%s: %q not in\n%s", m, want, q.sql)
+			}
+		}
+		if q.args[0] != sev {
+			t.Errorf("%s threshold = %v, want %d", m, q.args[0], sev)
+		}
+		if got := FormatValue(m, ptr(3.0)); got != "3" {
+			t.Errorf("%s FormatValue = %q", m, got)
+		}
 	}
 }

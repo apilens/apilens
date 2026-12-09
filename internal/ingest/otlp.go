@@ -572,11 +572,12 @@ func exceptionMessage(typ, msg string) string {
 // message and payload (masking sees whole values). It reports whether
 // anything was masked.
 func redactLogRow(r *privacy.Redactor, row *pipeline.LogRow) bool {
-	msg, payload := r.Text(row.Message), r.Body(row.Payload)
-	masked := msg != row.Message || payload != row.Payload
+	msg, payload, tmpl := r.Text(row.Message), r.Body(row.Payload), r.Text(row.MessageTemplate)
+	masked := msg != row.Message || payload != row.Payload || tmpl != row.MessageTemplate
 	row.Message = truncate(msg, maxLogMessageChars)
 	row.Payload = truncateHeadTail(payload, maxLogPayloadChars)
-	return masked
+	row.MessageTemplate = truncate(tmpl, maxLogMessageChars)
+	return redactLogAttributes(r, row.Attributes, row.AttrNumber) || masked
 }
 
 // unixNano converts OTLP nanoseconds; out-of-range values become the zero
@@ -718,21 +719,31 @@ func logRow(lr *logspb.LogRecord, ri resourceInfo, scope string, now time.Time) 
 	if lr.GetSeverityText() == "" {
 		level = severityLevel(lr.GetSeverityNumber())
 	}
+	line, _ := strconv.ParseInt(firstNonEmpty(attrs["code.line.number"], attrs["code.lineno"]), 10, 64)
 	return pipeline.LogRow{
-		Environment:    environment(ri.environment),
-		Timestamp:      ts,
-		Level:          level,
-		Message:        anyString(lr.GetBody()), // capped by redactLogRow
-		LoggerName:     short(scope),
-		Payload:        stack,
-		EndpointMethod: truncate(strings.ToUpper(attrs["http.request.method"]), 16),
-		EndpointPath:   short(canonicalRoute(firstNonEmpty(attrs["http.route"], attrs["url.path"]))),
-		StatusCode:     statusCode,
-		TraceID:        hexID(hex.EncodeToString(lr.GetTraceId()), traceIDHexLen),
-		SpanID:         hexID(hex.EncodeToString(lr.GetSpanId()), spanIDHexLen),
-		Attributes:     attrs,
-		Release:        release(ri.release),
-		Commit:         commit(ri.commit),
+		LogID:           logID("", ts),
+		SeverityNumber:  severityNumber(level, int(lr.GetSeverityNumber())),
+		MessageTemplate: firstNonEmpty(attrs["log.record.template"], attrs["message.template"]),
+		Origin:          "otlp",
+		RequestSpanID:   hexID(attrs["apilens.request_span_id"], spanIDHexLen),
+		AttrNumber:      otlpNumbers(kvs, attrs),
+		CodeFile:        short(firstNonEmpty(attrs["code.file.path"], attrs["code.filepath"])),
+		CodeLine:        codeLine(line),
+		CodeFunction:    short(firstNonEmpty(attrs["code.function.name"], attrs["code.function"])),
+		Environment:     environment(ri.environment),
+		Timestamp:       ts,
+		Level:           level,
+		Message:         anyString(lr.GetBody()), // capped by redactLogRow
+		LoggerName:      short(scope),
+		Payload:         stack,
+		EndpointMethod:  truncate(strings.ToUpper(attrs["http.request.method"]), 16),
+		EndpointPath:    short(canonicalRoute(firstNonEmpty(attrs["http.route"], attrs["url.path"]))),
+		StatusCode:      statusCode,
+		TraceID:         hexID(hex.EncodeToString(lr.GetTraceId()), traceIDHexLen),
+		SpanID:          hexID(hex.EncodeToString(lr.GetSpanId()), spanIDHexLen),
+		Attributes:      attrs,
+		Release:         release(ri.release),
+		Commit:          commit(ri.commit),
 	}, true
 }
 
@@ -746,9 +757,40 @@ func severityLevel(n logspb.SeverityNumber) string {
 		return "WARNING"
 	case n >= logspb.SeverityNumber_SEVERITY_NUMBER_INFO, n == logspb.SeverityNumber_SEVERITY_NUMBER_UNSPECIFIED:
 		return "INFO"
-	default:
+	case n >= logspb.SeverityNumber_SEVERITY_NUMBER_DEBUG:
 		return "DEBUG"
+	default:
+		return "TRACE"
 	}
+}
+
+// otlpNumbers returns the integer and double attributes that were kept in
+// attrs, as numbers.
+func otlpNumbers(kvs []*commonpb.KeyValue, attrs map[string]string) map[string]float64 {
+	var out map[string]float64
+	for _, kv := range kvs {
+		key := truncate(strings.TrimSpace(kv.GetKey()), maxAttributeKeyChars)
+		if _, kept := attrs[key]; !kept {
+			continue
+		}
+		var f float64
+		switch x := kv.GetValue().GetValue().(type) {
+		case *commonpb.AnyValue_IntValue:
+			f = float64(x.IntValue)
+		case *commonpb.AnyValue_DoubleValue:
+			if math.IsInf(x.DoubleValue, 0) || math.IsNaN(x.DoubleValue) {
+				continue
+			}
+			f = x.DoubleValue
+		default:
+			continue
+		}
+		if out == nil {
+			out = map[string]float64{}
+		}
+		out[key] = f
+	}
+	return out
 }
 
 // otlpAttributes flattens OTLP attributes into bounded strings and extracts

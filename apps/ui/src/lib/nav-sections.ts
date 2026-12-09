@@ -12,6 +12,8 @@ export function navGroups(): { section: Section; views: View[] }[] {
 export interface ViewData {
   /** The install released the browser app's pages (sections.rum): offers Session replay. */
   rum: boolean;
+  /** The install released the Logs page (sections.logs). */
+  logs?: boolean;
 }
 
 /**
@@ -22,6 +24,7 @@ export interface ViewData {
 export function viewOffered(slug: string, data: ViewData, current: string): boolean {
   if (slug === current) return true;
   if (slug === "replays") return data.rum;
+  if (slug === "logs") return data.logs === true;
   return true;
 }
 

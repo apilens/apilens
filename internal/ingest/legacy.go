@@ -70,6 +70,17 @@ type logRecord struct {
 	Attributes     map[string]json.RawMessage `json:"attributes"`
 	Release        string                     `json:"release"`
 	Commit         string                     `json:"commit"`
+	// Application logs (ADR 0025); all optional.
+	LogID           string   `json:"log_id"`
+	SeverityNumber  int      `json:"severity_number"`
+	MessageTemplate string   `json:"message_template"`
+	Origin          string   `json:"origin"`
+	RequestSpanID   string   `json:"request_span_id"`
+	Code            *logCode `json:"code"`
+
+	// Set by redactLog: the attributes flattened and masked.
+	attrs map[string]string
+	nums  map[string]float64
 }
 
 type spanRecord struct {
@@ -319,12 +330,17 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 
 	rows := make([]pipeline.LogRow, 0, len(recs))
 	for _, rec := range recs {
+		level := logLevel(rec.Level)
+		code := rec.Code
+		if code == nil {
+			code = &logCode{}
+		}
 		rows = append(rows, pipeline.LogRow{
 			ProjectID:      p.ProjectID,
 			AppID:          apps[strings.TrimSpace(rec.AppID)],
 			Environment:    environment(rec.Environment),
 			Timestamp:      rec.Timestamp.Time,
-			Level:          logLevel(rec.Level),
+			Level:          level,
 			Message:        truncate(redactSecrets(rec.Message), maxLogMessageChars),
 			LoggerName:     short(rec.LoggerName),
 			EndpointMethod: truncate(strings.ToUpper(strings.TrimSpace(rec.EndpointMethod)), 16),
@@ -336,9 +352,19 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			TraceID:        hexID(rec.TraceID, traceIDHexLen),
 			SpanID:         hexID(rec.SpanID, spanIDHexLen),
 			Payload:        truncateHeadTail(redactSecrets(rec.Payload), maxLogPayloadChars),
-			Attributes:     attributes(rec.Attributes),
+			Attributes:     rec.attrs,
 			Release:        release(rec.Release),
 			Commit:         commit(rec.Commit),
+
+			LogID:           logID(rec.LogID, rec.Timestamp.Time),
+			SeverityNumber:  severityNumber(level, rec.SeverityNumber),
+			MessageTemplate: truncate(redactSecrets(rec.MessageTemplate), maxLogMessageChars),
+			Origin:          origin(rec.Origin),
+			RequestSpanID:   hexID(rec.RequestSpanID, spanIDHexLen),
+			AttrNumber:      rec.nums,
+			CodeFile:        short(code.File),
+			CodeLine:        codeLine(code.Line),
+			CodeFunction:    short(code.Function),
 		})
 	}
 	if len(rows) > 0 {

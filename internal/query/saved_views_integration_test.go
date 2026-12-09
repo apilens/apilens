@@ -199,6 +199,17 @@ func TestSavedViews(t *testing.T) {
 	if got := names(alice, "?surface=explore"); len(got) != 1 || got[0] != "My slow calls" {
 		t.Errorf("alice explore views: %v", got)
 	}
+	// The Logs page saves its URL state under the surface "logs" (ADR 0025).
+	var logsView view
+	if code := do(http.MethodPost, views, alice, map[string]any{"name": "Declines", "surface": "logs", "filter": map[string]any{"query": "level=error&q=declined"}}, &logsView); code != http.StatusCreated {
+		t.Fatalf("create logs view: %d", code)
+	}
+	if got := names(alice, "?surface=logs"); len(got) != 1 || got[0] != "Declines" || logsView.Filter["query"] != "level=error&q=declined" {
+		t.Errorf("alice logs views: %v, filter %v", got, logsView.Filter)
+	}
+	if code := do(http.MethodDelete, views+"/"+logsView.ID, alice, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("delete logs view: %d", code)
+	}
 	if code := do(http.MethodGet, views, outsider, nil, nil); code != http.StatusNotFound {
 		t.Errorf("outsider list: %d, want 404", code)
 	}

@@ -619,6 +619,8 @@ export interface Sections {
   detectors: boolean;
   /** Session replay of the browser app (ADR 0020). */
   rum?: boolean;
+  /** The Logs page (ADR 0025). */
+  logs?: boolean;
 }
 
 /** `GET /users/me/context` (#286): everything the app shell needs in one call. */
@@ -1795,6 +1797,155 @@ export interface RequestConditions {
   filter?: readonly string[];
 }
 
+/** A stored log level (ADR 0025), lowest first. */
+export type LogLevel = "TRACE" | "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+
+/** `GET /logs` row: one application log. */
+export interface LogRow {
+  /** Opaque id for `GET /logs/{id}`. */
+  id: string;
+  timestamp: string;
+  app_id: string;
+  environment: string;
+  level: LogLevel;
+  /** OTel severity, 1-24. */
+  severity_number: number;
+  message: string;
+  /** The message before its parameters were filled in; empty when the SDK sent none. */
+  message_template: string;
+  logger_name: string;
+  origin: string;
+  /** The request the log was written in; empty outside a request. */
+  endpoint_method: string;
+  endpoint_path: string;
+  status_code: number;
+  consumer_id: string;
+  consumer_name: string;
+  trace_id: string;
+  span_id: string;
+  /** The span id of the request the log was written in; empty outside a request or from older SDKs. */
+  request_span_id: string;
+  /** Only the keys asked for with `attr`. */
+  attributes?: Record<string, string>;
+}
+
+/** `GET /logs`: a page of logs, newest first. */
+export interface LogList {
+  logs: LogRow[] | null;
+  /** Pass as `cursor` for the next (older) page; empty on the last page. */
+  next_cursor: string;
+}
+
+/** The request a log was written in, as `GET /logs/{id}` summarises it. */
+export interface LogRequest {
+  /** Opaque request id for `GET /requests/{id}`. */
+  id: string;
+  timestamp: string;
+  method: string;
+  path: string;
+  status_code: number;
+  response_time_ms: number;
+  consumer_id: string;
+  consumer_name: string;
+  /** span: found by the request span id the SDK stamped; trace: by the log's trace. */
+  link: "span" | "trace";
+  /** What the request detail holds: headers or bodies, a base record only, or neither. */
+  capture: "captured" | "sampled_out" | "not_stored";
+}
+
+/** `GET /logs/{id}`: one log with every attribute and the request it was written in. */
+export interface LogDetail {
+  log: LogRow;
+  attributes: Record<string, string> | null;
+  numbers: Record<string, number> | null;
+  payload: string;
+  release: string;
+  code: { file: string; line: number; function: string } | null;
+  request: LogRequest | null;
+}
+
+/** One bucket of `GET /logs/timeline`: logs per level. */
+export interface LogTimelineBucket {
+  ts: string;
+  total: number;
+  trace: number;
+  debug: number;
+  info: number;
+  warning: number;
+  error: number;
+  critical: number;
+}
+
+/** `GET /logs/timeline`: the filtered logs counted per bucket and level. */
+export interface LogTimeline {
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: LogTimelineBucket[] | null;
+}
+
+/** `GET /logs/facets`: logs per value of one field under the other conditions. */
+export interface LogFacets {
+  field: string;
+  values: { value: string; label: string; count: number }[] | null;
+  has_more: boolean;
+}
+
+/** `GET /logs/fields`: the attribute keys seen in the project's logs. */
+export interface LogFields {
+  fields: { field: string; type: "string" | "number"; seen: number; last_seen: string }[] | null;
+}
+
+/** The dashboard surfaces a saved view belongs to. */
+export type SavedViewSurface = "explore" | "endpoints" | "errors" | "performance" | "consumers" | "apps" | "logs";
+
+/** A saved view (`/projects/{project}/views`): a named filter state of one surface, private or shared. */
+export interface SavedView {
+  id: string;
+  name: string;
+  surface: SavedViewSurface;
+  /** The surface's filter state as the UI saved it; the server stores it as is. */
+  filter: Record<string, unknown> | null;
+  shared: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One pattern of `GET /logs/patterns`. */
+export interface LogPattern {
+  pattern: string;
+  /** True when the pattern is the template the SDK sent. */
+  templated: boolean;
+  count: number;
+  warnings: number;
+  errors: number;
+  first_seen: string;
+  last_seen: string;
+  sample_id: string;
+  sample_message: string;
+  sample_level: LogLevel;
+}
+
+/** `GET /logs/patterns`: the filtered logs grouped by what wrote them. */
+export interface LogPatterns {
+  patterns: LogPattern[] | null;
+  total: number;
+}
+
+/** What every logs read takes: the range, a narrower window, an app, a text search and conditions. */
+export interface LogsFilter {
+  range?: QueryRange;
+  env?: string;
+  from?: string;
+  to?: string;
+  app?: string;
+  /** Case-insensitive text in the message, the template or an attribute value. */
+  q?: string;
+  /** `field:op:value` conditions (level:gte:warning, logger:eq:orders, attr.tenant:eq:acme, ...). */
+  filter?: readonly string[];
+}
+
 /** The fields `GET /requests/facets` counts (#1052). */
 export type RequestFacetField =
   | "status"
@@ -2094,7 +2245,9 @@ export type AlertMetric =
   | "restarts"
   | "dependency_p95"
   | "dependency_error_rate"
-  | "db_time_per_request";
+  | "db_time_per_request"
+  | "log_errors"
+  | "log_warnings";
 /** How the value compares to the threshold for the rule to breach. */
 export type AlertCondition = "gt" | "gte" | "lt" | "lte";
 /** Where a rule stands after its latest evaluation. */
@@ -4131,6 +4284,12 @@ export function createClient(config: ClientConfig) {
       request<AlertRule>("POST", `/projects/${seg(projectSlug)}/alerts/rules`, { ...o, body }),
     updateAlertRule: (projectSlug: string, id: string, body: AlertRuleBody, o: Authed) =>
       request<AlertRule>("PUT", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, { ...o, body }),
+    /** `GET /projects/{project}/views`: the shared views and the caller's own of one surface. */
+    listSavedViews: (projectSlug: string, surface: SavedViewSurface, o: Authed) =>
+      request<{ views: SavedView[] | null }>("GET", `/projects/${seg(projectSlug)}/views`, { ...o, query: { surface } }),
+    createSavedView: (projectSlug: string, body: { name: string; surface: SavedViewSurface; filter: Record<string, unknown>; shared: boolean }, o: Authed) =>
+      request<SavedView>("POST", `/projects/${seg(projectSlug)}/views`, { ...o, body }),
+    deleteSavedView: (projectSlug: string, id: string, o: Authed) => request<void>("DELETE", `/projects/${seg(projectSlug)}/views/${seg(id)}`, o),
     deleteAlertRule: (projectSlug: string, id: string, o: Authed) =>
       request<void>("DELETE", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, o),
     listDetectors: (projectSlug: string, o: Authed) =>
@@ -4261,6 +4420,24 @@ export function createClient(config: ClientConfig) {
       request<DependencyLatency>("GET", "/dependencies/latency", { ...o, query: { project: projectSlug, ...q } }),
     spanStats: (projectSlug: string, q: DependencyScopeQuery & { kind?: string; q?: string; sort?: SpanStatsSort; limit?: number }, o: Authed) =>
       request<SpanStats>("GET", "/traces/span-stats", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs` (ADR 0025): the application logs of a window, newest first. */
+    logs: (projectSlug: string, q: LogsFilter & { attr?: readonly string[]; cursor?: string; limit?: number }, o: Authed) =>
+      request<LogList>("GET", "/logs", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/timeline` (ADR 0025): the filtered logs per bucket and level. */
+    logTimeline: (projectSlug: string, q: LogsFilter, o: Authed) =>
+      request<LogTimeline>("GET", "/logs/timeline", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/facets` (ADR 0025): the filtered logs per value of `field`, its own conditions left out. */
+    logFacets: (projectSlug: string, q: LogsFilter & { field: string; limit?: number; search?: string }, o: Authed) =>
+      request<LogFacets>("GET", "/logs/facets", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/fields` (ADR 0025): the attribute keys of the project's logs, most seen first. */
+    logFields: (projectSlug: string, q: { app?: string; search?: string; limit?: number }, o: Authed) =>
+      request<LogFields>("GET", "/logs/fields", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/patterns` (ADR 0025): the filtered logs grouped by template or normalised message. */
+    logPatterns: (projectSlug: string, q: LogsFilter & { limit?: number }, o: Authed) =>
+      request<LogPatterns>("GET", "/logs/patterns", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/{id}` (ADR 0025): one log, every attribute, and the request it was written in. */
+    getLog: (projectSlug: string, id: string, o: Authed) =>
+      request<LogDetail>("GET", `/logs/${encodeURIComponent(id)}`, { ...o, query: { project: projectSlug } }),
     /** `GET /rum/replays`: one page of the session replays in a window, the latest started first unless `sort` says otherwise. */
     rumReplays: (
       projectSlug: string,

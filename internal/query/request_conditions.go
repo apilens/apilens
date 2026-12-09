@@ -360,6 +360,12 @@ func conditionFilter(raw []string, clauses []string, args []any) ([]string, []an
 	if err != nil {
 		return nil, nil, err
 	}
+	return applyConditions(conds, clauses, args, conditionClause)
+}
+
+// applyConditions appends the WHERE clauses of parsed conditions, built by
+// clause, to clauses, grouped as conditionFilter describes.
+func applyConditions(conds []condition, clauses []string, args []any, clause func(condition) (string, []any, error)) ([]string, []any, error) {
 	type group struct {
 		sql  []string
 		args []any
@@ -367,7 +373,7 @@ func conditionFilter(raw []string, clauses []string, args []any) ([]string, []an
 	groups := map[string]*group{}
 	var order []string
 	for _, c := range conds {
-		sql, a, err := conditionClause(c)
+		sql, a, err := clause(c)
 		if err != nil {
 			return nil, nil, huma.Error422UnprocessableEntity("invalid filter: " + err.Error())
 		}

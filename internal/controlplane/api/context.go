@@ -64,6 +64,7 @@ type Sections struct {
 	NotificationChannels bool `json:"notification_channels" doc:"Whether the Notification channels settings are released."`
 	Detectors            bool `json:"detectors" doc:"Whether the Detector settings are released and built-in detectors run."`
 	Rum                  bool `json:"rum" doc:"Whether Session replay of the browser app is released."`
+	Logs                 bool `json:"logs" doc:"Whether the Logs page is released."`
 }
 
 // UserContext is the response body of GET /api/v1/users/me/context.

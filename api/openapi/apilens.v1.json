@@ -733,7 +733,9 @@
               "restarts",
               "dependency_p95",
               "dependency_error_rate",
-              "db_time_per_request"
+              "db_time_per_request",
+              "log_errors",
+              "log_warnings"
             ],
             "type": "string"
           },
@@ -861,7 +863,7 @@
             "$ref": "#/components/schemas/AlertFilters"
           },
           "metric": {
-            "description": "What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it. Over the dependency summary every request carries (database and outbound HTTP calls, counted by the SDK on every request, sampled or not; the same filters as requests): dependency_p95, the p95 of the time one request spent in one dependency (all its calls to it together, not a per-call percentile) in ms; dependency_error_rate, failed dependency calls / dependency calls (0 to 1); db_time_per_request, the summed duration of the database calls over every request of the window, whether or not it called a database, in ms. A dependency metric has no data, never 0, when the window's requests carried no dependency summary.",
+            "description": "What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it. Over the dependency summary every request carries (database and outbound HTTP calls, counted by the SDK on every request, sampled or not; the same filters as requests): dependency_p95, the p95 of the time one request spent in one dependency (all its calls to it together, not a per-call percentile) in ms; dependency_error_rate, failed dependency calls / dependency calls (0 to 1); db_time_per_request, the summed duration of the database calls over every request of the window, whether or not it called a database, in ms. A dependency metric has no data, never 0, when the window's requests carried no dependency summary. Over the app's application logs (the endpoint, consumer and group filters narrow them to the logs written while serving such requests): log_errors, the logs at error or above, and log_warnings, the logs at warning or above; both counts, 0 without such logs.",
             "enum": [
               "traffic",
               "errors",
@@ -884,7 +886,9 @@
               "restarts",
               "dependency_p95",
               "dependency_error_rate",
-              "db_time_per_request"
+              "db_time_per_request",
+              "log_errors",
+              "log_warnings"
             ],
             "type": "string"
           },
@@ -3982,7 +3986,7 @@
             "$ref": "#/components/schemas/AlertFilters"
           },
           "metric": {
-            "description": "What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it. Over the dependency summary every request carries (database and outbound HTTP calls, counted by the SDK on every request, sampled or not; the same filters as requests): dependency_p95, the p95 of the time one request spent in one dependency (all its calls to it together, not a per-call percentile) in ms; dependency_error_rate, failed dependency calls / dependency calls (0 to 1); db_time_per_request, the summed duration of the database calls over every request of the window, whether or not it called a database, in ms. A dependency metric has no data, never 0, when the window's requests carried no dependency summary.",
+            "description": "What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it. Over the dependency summary every request carries (database and outbound HTTP calls, counted by the SDK on every request, sampled or not; the same filters as requests): dependency_p95, the p95 of the time one request spent in one dependency (all its calls to it together, not a per-call percentile) in ms; dependency_error_rate, failed dependency calls / dependency calls (0 to 1); db_time_per_request, the summed duration of the database calls over every request of the window, whether or not it called a database, in ms. A dependency metric has no data, never 0, when the window's requests carried no dependency summary. Over the app's application logs (the endpoint, consumer and group filters narrow them to the logs written while serving such requests): log_errors, the logs at error or above, and log_warnings, the logs at warning or above; both counts, 0 without such logs.",
             "enum": [
               "traffic",
               "errors",
@@ -4005,7 +4009,9 @@
               "restarts",
               "dependency_p95",
               "dependency_error_rate",
-              "db_time_per_request"
+              "db_time_per_request",
+              "log_errors",
+              "log_warnings"
             ],
             "type": "string"
           },
@@ -4412,7 +4418,8 @@
               "errors",
               "performance",
               "consumers",
-              "apps"
+              "apps",
+              "logs"
             ],
             "type": "string"
           }
@@ -12747,6 +12754,624 @@
         ],
         "type": "object"
       },
+      "LogCodeLocation": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "description": "Source file.",
+            "type": "string"
+          },
+          "function": {
+            "description": "Function name; empty when unknown.",
+            "type": "string"
+          },
+          "line": {
+            "description": "Line number; 0 when unknown.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file",
+          "line",
+          "function"
+        ],
+        "type": "object"
+      },
+      "LogDetailOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LogDetailOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Every attribute, as text.",
+            "type": "object"
+          },
+          "code": {
+            "$ref": "#/components/schemas/LogCodeLocation",
+            "description": "Where the log was written; null when the SDK did not say."
+          },
+          "log": {
+            "$ref": "#/components/schemas/LogRow",
+            "description": "The log, as the list shows it."
+          },
+          "numbers": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "The attributes whose value is a number.",
+            "type": "object"
+          },
+          "payload": {
+            "description": "Free-form payload, e.g. a stack trace; empty when none.",
+            "type": "string"
+          },
+          "release": {
+            "description": "Release the app reported.",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/LogRequest",
+            "description": "The request the log was written in; null when none is stored."
+          }
+        },
+        "required": [
+          "log",
+          "attributes",
+          "numbers",
+          "payload",
+          "release",
+          "code",
+          "request"
+        ],
+        "type": "object"
+      },
+      "LogFacetsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LogFacetsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "field": {
+            "description": "The field counted.",
+            "type": "string"
+          },
+          "has_more": {
+            "description": "Whether more values follow this page.",
+            "type": "boolean"
+          },
+          "values": {
+            "description": "Most logs first, then by value.",
+            "items": {
+              "$ref": "#/components/schemas/FacetValue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "values",
+          "has_more"
+        ],
+        "type": "object"
+      },
+      "LogField": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "description": "The key as a filter condition names it: attr.\u003ckey\u003e.",
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "When a log last carried it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "seen": {
+            "description": "Logs that carried the key in the last 30 days.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "number when every value seen was a number, else string.",
+            "enum": [
+              "string",
+              "number"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "type",
+          "seen",
+          "last_seen"
+        ],
+        "type": "object"
+      },
+      "LogFieldsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LogFieldsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "fields": {
+            "description": "Most seen first, then by key.",
+            "items": {
+              "$ref": "#/components/schemas/LogField"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
+      "LogPatternRow": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "Logs with this pattern.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "errors": {
+            "description": "Of them, logs at error or above.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_seen": {
+            "description": "The oldest of them in the window.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "The newest of them.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pattern": {
+            "description": "The pattern: the message template, or the message with ids and numbers replaced.",
+            "type": "string"
+          },
+          "sample_id": {
+            "description": "The newest log's id, for GET /logs/{id}.",
+            "type": "string"
+          },
+          "sample_level": {
+            "description": "The newest log's level.",
+            "type": "string"
+          },
+          "sample_message": {
+            "description": "The newest log's message.",
+            "type": "string"
+          },
+          "templated": {
+            "description": "True when the pattern is the template the SDK sent.",
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "Of them, logs at warning.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pattern",
+          "templated",
+          "count",
+          "warnings",
+          "errors",
+          "first_seen",
+          "last_seen",
+          "sample_id",
+          "sample_message",
+          "sample_level"
+        ],
+        "type": "object"
+      },
+      "LogPatternsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LogPatternsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "patterns": {
+            "description": "Most logs first, then by pattern.",
+            "items": {
+              "$ref": "#/components/schemas/LogPatternRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "total": {
+            "description": "Logs of the filtered list, every pattern.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "patterns",
+          "total"
+        ],
+        "type": "object"
+      },
+      "LogRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "capture": {
+            "description": "What the request detail holds: captured, headers or bodies were stored; sampled_out, the SDK sent a base record without them; not_stored, the app's capture policy left them out or the bodies retention has passed.",
+            "enum": [
+              "captured",
+              "sampled_out",
+              "not_stored"
+            ],
+            "type": "string"
+          },
+          "consumer_id": {
+            "description": "Consumer id; empty when none.",
+            "type": "string"
+          },
+          "consumer_name": {
+            "description": "Consumer name; empty when none.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Opaque request id for GET /api/v1/requests/{id}.",
+            "type": "string"
+          },
+          "link": {
+            "description": "How the request was found: span, by the request span id the SDK stamped on the log; trace, by the log's trace when it carries no request span id.",
+            "enum": [
+              "span",
+              "trace"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "description": "HTTP method.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Route template.",
+            "type": "string"
+          },
+          "response_time_ms": {
+            "description": "Response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "status_code": {
+            "description": "HTTP status code.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timestamp": {
+            "description": "When the request was received.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "timestamp",
+          "method",
+          "path",
+          "status_code",
+          "response_time_ms",
+          "consumer_id",
+          "consumer_name",
+          "link",
+          "capture"
+        ],
+        "type": "object"
+      },
+      "LogRow": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "description": "The app that wrote it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "attributes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The attributes named by the attr parameter, when any.",
+            "type": "object"
+          },
+          "consumer_id": {
+            "description": "Consumer of that request; empty when none.",
+            "type": "string"
+          },
+          "consumer_name": {
+            "description": "Consumer name; empty when none.",
+            "type": "string"
+          },
+          "endpoint_method": {
+            "description": "HTTP method of the request the log was written in; empty outside a request.",
+            "type": "string"
+          },
+          "endpoint_path": {
+            "description": "Route template of that request.",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Environment the app reported from.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Opaque log id for GET /api/v1/logs/{id}.",
+            "type": "string"
+          },
+          "level": {
+            "description": "Level.",
+            "enum": [
+              "TRACE",
+              "DEBUG",
+              "INFO",
+              "WARNING",
+              "ERROR",
+              "CRITICAL"
+            ],
+            "type": "string"
+          },
+          "logger_name": {
+            "description": "Logger name; empty when none.",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message, after redaction.",
+            "type": "string"
+          },
+          "message_template": {
+            "description": "The message before its parameters were filled in; empty when the SDK sent none.",
+            "type": "string"
+          },
+          "origin": {
+            "description": "What produced the log: manual, auto.log.\u003clibrary\u003e or otlp; empty for older SDKs.",
+            "type": "string"
+          },
+          "request_span_id": {
+            "description": "Span id of the request the log was written in; empty outside a request or from older SDKs.",
+            "type": "string"
+          },
+          "severity_number": {
+            "description": "OTel severity, 1-24.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "span_id": {
+            "description": "Span the log was written in; empty when none.",
+            "type": "string"
+          },
+          "status_code": {
+            "description": "Status code of that request, when the SDK knew it; 0 otherwise.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timestamp": {
+            "description": "When the log was written.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "W3C trace id; empty when none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "timestamp",
+          "app_id",
+          "environment",
+          "level",
+          "severity_number",
+          "message",
+          "message_template",
+          "logger_name",
+          "origin",
+          "endpoint_method",
+          "endpoint_path",
+          "status_code",
+          "consumer_id",
+          "consumer_name",
+          "trace_id",
+          "span_id",
+          "request_span_id"
+        ],
+        "type": "object"
+      },
+      "LogTimelineBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "critical": {
+            "description": "CRITICAL logs.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "debug": {
+            "description": "DEBUG logs.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "description": "ERROR logs.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "info": {
+            "description": "INFO logs.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "Logs in the bucket.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trace": {
+            "description": "TRACE logs.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ts": {
+            "description": "Start of the bucket.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "warning": {
+            "description": "WARNING logs.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ts",
+          "total",
+          "trace",
+          "debug",
+          "info",
+          "warning",
+          "error",
+          "critical"
+        ],
+        "type": "object"
+      },
+      "LogTimelineOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LogTimelineOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bucket_seconds": {
+            "description": "Width of each bucket, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "buckets": {
+            "description": "Oldest first, every bucket of the window, empty ones with zeros.",
+            "items": {
+              "$ref": "#/components/schemas/LogTimelineBucket"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "bucket_seconds",
+          "buckets"
+        ],
+        "type": "object"
+      },
+      "LogsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/LogsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "logs": {
+            "description": "Newest first, then by log id descending.",
+            "items": {
+              "$ref": "#/components/schemas/LogRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next_cursor": {
+            "description": "Pass as cursor for the next (older) page; empty on the last page.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "logs",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
       "ManagedApp": {
         "additionalProperties": false,
         "properties": {
@@ -18088,7 +18713,8 @@
               "errors",
               "performance",
               "consumers",
-              "apps"
+              "apps",
+              "logs"
             ],
             "type": "string"
           },
@@ -18153,6 +18779,10 @@
             "description": "Whether the Incidents pages and the open-incident badge are released.",
             "type": "boolean"
           },
+          "logs": {
+            "description": "Whether the Logs page is released.",
+            "type": "boolean"
+          },
           "notification_channels": {
             "description": "Whether the Notification channels settings are released.",
             "type": "boolean"
@@ -18167,7 +18797,8 @@
           "errors",
           "notification_channels",
           "detectors",
-          "rum"
+          "rum",
+          "logs"
         ],
         "type": "object"
       },
@@ -28600,6 +29231,871 @@
         ]
       }
     },
+    "/api/v1/logs": {
+      "get": {
+        "description": "The application logs of the range, newest first, narrowed by app, a text search (message, template and attribute values, ignoring case) and filter conditions. attr names attribute keys to return with each row, for extra columns. Pages with next_cursor. An invalid filter or cursor answers 422. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; pattern takes eq and neq (a pattern of GET /logs/patterns); request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-logs",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs before this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only logs before this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs of this app (id); empty means every app of the project.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only logs of this app (id); empty means every app of the project.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable field:op:value conditions, as the operation describes.",
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "description": "Repeatable field:op:value conditions, as the operation describes.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Attribute keys to return with each row.",
+            "explode": true,
+            "in": "query",
+            "name": "attr",
+            "schema": {
+              "description": "Attribute keys to return with each row.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 20,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "next_cursor of the previous page; omitted means the first page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor of the previous page; omitted means the first page.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "description": "Page size.",
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Logs: application logs of the range, newest first",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/logs/facets": {
+      "get": {
+        "description": "How many logs of the filtered list carry each value of field (level, app, env, logger, origin, endpoint, status, consumer, release, template, or attr.\u003ckey\u003e), most first, at most limit values. The conditions on field itself are left out, so every value is counted under the other filters. search keeps values containing it, ignoring case. offset pages a long list; has_more says whether values follow. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; pattern takes eq and neq (a pattern of GET /logs/patterns); request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-log-facets",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs before this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only logs before this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs of this app (id); empty means every app of the project.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only logs of this app (id); empty means every app of the project.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable field:op:value conditions, as the operation describes.",
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "description": "Repeatable field:op:value conditions, as the operation describes.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The field to count values of.",
+            "explode": false,
+            "in": "query",
+            "name": "field",
+            "required": true,
+            "schema": {
+              "description": "The field to count values of.",
+              "examples": [
+                "level"
+              ],
+              "maxLength": 128,
+              "pattern": "^(level|app|env|logger|origin|endpoint|status|consumer|release|template|attr\\..+)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only values containing this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Only values containing this text, ignoring case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most values to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 10,
+              "description": "Most values to list.",
+              "format": "int64",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Values to skip, in the same order, to page a long list.",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "description": "Values to skip, in the same order, to page a long list.",
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogFacetsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Log facets: logs per value of one field of the filtered logs",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/logs/fields": {
+      "get": {
+        "description": "The attribute keys of the project's logs in the last 30 days, most seen first, as attr.\u003ckey\u003e filter conditions name them. app narrows to one app; search keeps keys containing it, ignoring case. type is number when every value seen was a number. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-log-fields",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the keys of this app's logs.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only the keys of this app's logs.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only keys containing this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Only keys containing this text, ignoring case.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most keys to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "description": "Most keys to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogFieldsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Log fields: the attribute keys seen in the project's logs",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/logs/patterns": {
+      "get": {
+        "description": "The logs of the filtered list grouped by pattern, most logs first: the message template the SDK sent, else the message with UUIDs, hex ids and numbers replaced (\u003cuuid\u003e, \u003chex\u003e, \u003cn\u003e). Each pattern has its count, how many of its logs are at warning and at error or above, when it was first and last seen in the window, and its newest log as a sample. filter pattern:eq:\u003cpattern\u003e lists a pattern's logs. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; pattern takes eq and neq (a pattern of GET /logs/patterns); request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-log-patterns",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs before this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only logs before this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs of this app (id); empty means every app of the project.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only logs of this app (id); empty means every app of the project.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable field:op:value conditions, as the operation describes.",
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "description": "Repeatable field:op:value conditions, as the operation describes.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Most patterns to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Most patterns to list.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogPatternsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Log patterns: the filtered logs grouped by what wrote them",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/logs/timeline": {
+      "get": {
+        "description": "The same filters as list-logs, counted per bucket and level, for the chart above the log list. Every bucket of the window is listed, empty ones with zeros. filter: Repeatable field:op:value conditions. level takes eq, neq and gte (the threshold: level:gte:warning); logger, origin, release and consumer take eq, neq, contains and ncontains; message takes contains and ncontains; template, endpoint (\"POST /orders/{id}\" or a route), status (a code, class or range), app, env, trace_id, span_id and request_span_id take eq and neq; pattern takes eq and neq (a pattern of GET /logs/patterns); request takes eq true (written while serving a request) or false; attr.\u003ckey\u003e takes eq, neq, contains, ncontains, gt, lt and between (a-b, or a..b with negatives) on numeric attributes, and exists true or false. The values of one field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-log-timeline",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only logs at or after this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs before this time (RFC 3339); clamped to the range.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only logs before this time (RFC 3339); clamped to the range.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs of this app (id); empty means every app of the project.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only logs of this app (id); empty means every app of the project.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only logs whose message, template or an attribute value contains this text, ignoring case.",
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable field:op:value conditions, as the operation describes.",
+            "explode": true,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "description": "Repeatable field:op:value conditions, as the operation describes.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Bucket width; omitted, the finest width that draws the window in at most 100 bars.",
+            "explode": false,
+            "in": "query",
+            "name": "bucket",
+            "schema": {
+              "description": "Bucket width; omitted, the finest width that draws the window in at most 100 bars.",
+              "enum": [
+                "minute",
+                "hour",
+                "day"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogTimelineOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Log timeline: the filtered logs counted per time bucket by level",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/logs/{id}": {
+      "get": {
+        "description": "One log by its id, with every attribute, its code location and payload, and a summary of the request it was written in. Open that request with GET /api/v1/requests/{id} for its headers and bodies, under the request's own capture policy and retention. request is null when the log was written outside a request or the request is not stored. An unknown id, or another project's, answers 404. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-log",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Log id from the id field of a log list row.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Log id from the id field of a log list row.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogDetailOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Log detail: one log with every attribute and the request it was written in",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/meta": {
       "get": {
         "operationId": "get-meta",
@@ -37244,7 +38740,8 @@
                 "errors",
                 "performance",
                 "consumers",
-                "apps"
+                "apps",
+                "logs"
               ],
               "type": "string"
             }

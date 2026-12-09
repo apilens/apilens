@@ -115,6 +115,7 @@ func TestEveryTTLTableHasASignal(t *testing.T) {
 		"api_errors_1m":      "exception rollups: a fixed period, not a signal of the catalogue",
 		"api_errors_1h":      "exception rollups: a fixed period, not a signal of the catalogue",
 		"api_request_fields": "the field catalog: a fixed period, not a signal of the catalogue",
+		"api_log_fields":     "the log attribute catalog: a fixed period, not a signal of the catalogue",
 	}
 	known := map[string]bool{}
 	for _, s := range Signals {

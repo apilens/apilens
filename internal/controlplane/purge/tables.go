@@ -23,6 +23,7 @@ var ClickHouseTables = []string{
 	"app_instance_resources_1h", // their hourly rollup
 	"api_requests_instance_1m",  // per-instance request rollups
 	"api_request_fields",        // the field catalog (body., response., query. paths seen)
+	"api_log_fields",            // the log attribute catalog (ADR 0025)
 	// traces and dependencies (ADR 0012)
 	"api_traces",  // per-trace index of api_spans
 	"api_deps_1m", // per-minute dependency rollups

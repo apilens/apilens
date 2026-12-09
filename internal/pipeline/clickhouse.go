@@ -35,7 +35,8 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.Level, r.Message, r.LoggerName,
 					r.EndpointMethod, r.EndpointPath, r.StatusCode, r.ConsumerID, r.ConsumerName, r.ConsumerGroup,
 					r.TraceID, r.SpanID, r.Payload, nonNilMap(r.Attributes), r.Release, r.Commit,
-					r.Fingerprint, r.FingerprintVersion)
+					r.Fingerprint, r.FingerprintVersion, r.LogID, r.SeverityNumber, r.MessageTemplate, r.Origin,
+					r.RequestSpanID, nonNilMap(r.AttrNumber), r.CodeFile, r.CodeLine, r.CodeFunction)
 			})
 		},
 		Spans: func(ctx context.Context, rows []SpanRow) error {
@@ -98,7 +99,8 @@ const (
 		dep_kinds, dep_systems, dep_targets, dep_operations, dep_calls, dep_total_ms, dep_max_ms, dep_errors)`
 	insertLogs = `INSERT INTO api_logs (project_id, app_id, environment, timestamp, level, message, logger_name,
 		endpoint_method, endpoint_path, status_code, consumer_id, consumer_name, consumer_group, trace_id, span_id,
-		payload, attributes, release, commit, fingerprint, fingerprint_version)`
+		payload, attributes, release, commit, fingerprint, fingerprint_version, log_id, severity_number,
+		message_template, origin, request_span_id, attr_number, code_file, code_line, code_function)`
 	insertSpans = `INSERT INTO api_spans (project_id, app_id, environment, timestamp, trace_id, span_id,
 		parent_span_id, name, kind, service_name, duration_ms, status, status_code, attributes, release, commit,
 		status_message, events.time, events.name, events.attributes, links,
@@ -142,9 +144,9 @@ func nonNil[T any](s []T) []T {
 	return s
 }
 
-func nonNilMap(m map[string]string) map[string]string {
+func nonNilMap[V any](m map[string]V) map[string]V {
 	if m == nil {
-		return map[string]string{}
+		return map[string]V{}
 	}
 	return m
 }

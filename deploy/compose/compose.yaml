@@ -108,6 +108,7 @@ x-apilens-env: &apilens-env
   APILENS_SECTIONS__NOTIFICATION_CHANNELS: ${APILENS_SECTIONS__NOTIFICATION_CHANNELS:-false}
   APILENS_SECTIONS__DETECTORS: ${APILENS_SECTIONS__DETECTORS:-false}
   APILENS_SECTIONS__RUM: ${APILENS_SECTIONS__RUM:-false}
+  APILENS_SECTIONS__LOGS: ${APILENS_SECTIONS__LOGS:-false}
   # Telemetry retention in days, per signal. `migrate` applies it to the
   # ClickHouse TTLs; shortening a period deletes data and needs
   # `migrate -confirm-retention-change`.

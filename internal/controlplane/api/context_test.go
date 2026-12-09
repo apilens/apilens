@@ -82,7 +82,7 @@ func TestGetUserContext(t *testing.T) {
 		"last_project_slug": "checkout",
 		"onboarding":        map[string]any{"step": "install", "completed": false},
 		"capabilities":      map[string]any{"checkout": []any{"project.read"}},
-		"sections":          map[string]any{"incidents": false, "errors": false, "notification_channels": false, "detectors": false, "rum": false},
+		"sections":          map[string]any{"incidents": false, "errors": false, "notification_channels": false, "detectors": false, "rum": false, "logs": false},
 	}
 	for k, v := range want {
 		gb, _ := json.Marshal(got[k])
@@ -126,7 +126,7 @@ func TestGetUserContextSections(t *testing.T) {
 	if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{"incidents": true, "errors": false, "notification_channels": true, "detectors": false, "rum": false}
+	want := map[string]bool{"incidents": true, "errors": false, "notification_channels": true, "detectors": false, "rum": false, "logs": false}
 	if fmt.Sprint(got.Sections) != fmt.Sprint(want) {
 		t.Errorf("sections = %v, want %v", got.Sections, want)
 	}

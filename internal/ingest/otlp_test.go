@@ -112,6 +112,35 @@ func TestOTLPLogs(t *testing.T) {
 		l.EndpointMethod != "POST" || l.EndpointPath != "/charge" || l.SpanID != "00f067aa0ba902b7" {
 		t.Fatalf("log row = %+v", l)
 	}
+	if l.SeverityNumber != 18 || l.Origin != "otlp" || l.LogID.Version() != 7 {
+		t.Errorf("severity %d, origin %q, id %v", l.SeverityNumber, l.Origin, l.LogID)
+	}
+}
+
+// OTLP logs carry the template, request link, code location and numeric
+// attributes from their semantic-convention attributes; severity 1-4 is trace.
+func TestOTLPLogsApplicationFields(t *testing.T) {
+	sink := &fakeSink{}
+	h := newEdge(t, fakeVerifier{}, sink)
+	req := &collogs.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
+		Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{str("apilens.app", "storefront")}},
+		ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{{
+			TimeUnixNano: startNs, SeverityNumber: logspb.SeverityNumber_SEVERITY_NUMBER_TRACE2,
+			Body: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "retry 2"}},
+			Attributes: []*commonpb.KeyValue{
+				str("log.record.template", "retry {n}"), str("apilens.request_span_id", "a3ce929d0e0e4736"),
+				str("code.file.path", "app.go"), num("code.line.number", 12), num("attempt", 2),
+			},
+		}}}},
+	}}}
+	if rec := otlpPost(t, h, "/otlp/v1/logs", req); rec.Code != 200 || len(sink.logs) != 1 {
+		t.Fatalf("code = %d, logs = %d", rec.Code, len(sink.logs))
+	}
+	l := sink.logs[0]
+	if l.Level != "TRACE" || l.SeverityNumber != 2 || l.MessageTemplate != "retry {n}" || l.RequestSpanID != "a3ce929d0e0e4736" ||
+		l.CodeFile != "app.go" || l.CodeLine != 12 || l.AttrNumber["attempt"] != 2 {
+		t.Errorf("log row = %+v", l)
+	}
 }
 
 func TestOTLPSpanEventsLinksStatusAndExceptionLog(t *testing.T) {

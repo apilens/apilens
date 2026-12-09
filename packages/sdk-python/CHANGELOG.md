@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Application logs (ADR 0025): `capture_logs` (`APILENS_CAPTURE_LOGS`) now
+  takes a level: `"errors"` (the default, unchanged), `"warning"`, `"info"`
+  or `"debug"`; `"off"` still disables the handler. `"error"` and `"warn"`
+  are accepted. A record must still pass its own logger's level; the SDK
+  never changes the app's logging configuration. Every log the handler sends
+  now carries:
+  - `request_span_id`, the span id of the request it was written in, so the
+    dashboard can show that request (and its headers and bodies) next to
+    the log. It is set even when `capture_spans` is off.
+  - `message_template`, the format string of a record logged with
+    arguments, and the arguments as `message.parameter.<n>` attributes
+    (`<name>` for a mapping).
+  - The fields passed with `extra=` as attributes (at most 32). Numbers,
+    booleans, mappings and lists are sent as JSON values, anything else as
+    text cut at 512 characters.
+  - `origin` (`auto.log.stdlib`) and `code` (file, line, function).
+  Attributes are masked as before. `LogRecord.attributes` may now hold
+  non-string values.
+
 - Removed: LLM / AI-call capture. `instrument_llm_calls`, `set_conversation`
   and `set_agent` are gone, as are the `capture_llm_calls`,
   `capture_llm_content`, `llm_hosts`, `inject_stream_usage` and

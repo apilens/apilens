@@ -71,10 +71,13 @@ func redactRequest(r *privacy.Redactor, rec *requestRecord) bool {
 // redactLog masks a log record in place: key=value pairs in the message and
 // the payload's JSON body fields. It reports whether anything was masked.
 func redactLog(r *privacy.Redactor, rec *logRecord) bool {
-	msg, payload := rec.Message, rec.Payload
+	msg, payload, tmpl := rec.Message, rec.Payload, rec.MessageTemplate
 	rec.Message = r.Text(rec.Message)
 	rec.Payload = r.Body(rec.Payload)
-	return rec.Message != msg || rec.Payload != payload
+	rec.MessageTemplate = r.Text(rec.MessageTemplate)
+	rec.attrs, rec.nums = logAttributes(rec.Attributes)
+	attrs := redactLogAttributes(r, rec.attrs, rec.nums)
+	return rec.Message != msg || rec.Payload != payload || rec.MessageTemplate != tmpl || attrs
 }
 
 // redactRequests masks every record and counts the masked ones per app.
