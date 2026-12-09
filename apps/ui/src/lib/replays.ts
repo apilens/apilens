@@ -83,6 +83,49 @@ export function parseReplayStart(raw: string | string[] | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** The tabs beside the player; the first is the one a recording opens on. */
+export const REPLAY_TABS = ["timeline", "clicks", "console", "network"] as const;
+export type ReplayTab = (typeof REPLAY_TABS)[number];
+
+/** The player's `?tab=`: the first tab for anything else. */
+export function parseReplayTab(raw: string | string[] | undefined): ReplayTab {
+  const v = one(raw);
+  return (REPLAY_TABS as readonly string[]).includes(v) ? (v as ReplayTab) : REPLAY_TABS[0];
+}
+
+/** The page's query string with `tab` chosen: the rest (`?t=`) is kept, the first tab is left out. */
+export function replayTabSearch(search: string, tab: ReplayTab): string {
+  const p = new URLSearchParams(search);
+  if (tab === REPLAY_TABS[0]) p.delete("tab");
+  else p.set("tab", tab);
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+/** The speeds the player offers. */
+export const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8, 16] as const;
+export type ReplaySpeed = (typeof REPLAY_SPEEDS)[number];
+
+/** What the player remembers between recordings, in the browser's storage under `REPLAY_PREFS_KEY`. */
+export interface ReplayPrefs {
+  speed: ReplaySpeed;
+  /** Jump over stretches where the person did nothing. */
+  skip: boolean;
+}
+export const REPLAY_PREFS_KEY = "apilens.replay.prefs";
+export const DEFAULT_REPLAY_PREFS: ReplayPrefs = { speed: 1, skip: true };
+
+/** The stored preferences, with the default for anything missing or not one of the choices. */
+export function parseReplayPrefs(raw: string | null | undefined): ReplayPrefs {
+  try {
+    const v = JSON.parse(raw ?? "") as Partial<ReplayPrefs> | null;
+    if (!v || typeof v !== "object") return DEFAULT_REPLAY_PREFS;
+    return { speed: (REPLAY_SPEEDS as readonly number[]).includes(v.speed as number) ? (v.speed as ReplaySpeed) : DEFAULT_REPLAY_PREFS.speed, skip: typeof v.skip === "boolean" ? v.skip : DEFAULT_REPLAY_PREFS.skip };
+  } catch {
+    return DEFAULT_REPLAY_PREFS;
+  }
+}
+
 /** What a match says in the list: `Clicked` or `Console error`, then what and where. */
 export function matchLabel(m: RumReplayMatch): { lead: string; what: string; quote: string } {
   if (m.kind === "click") return { lead: "Clicked", what: m.target ?? "", quote: m.text ?? "" };
@@ -111,10 +154,28 @@ export interface RecorderEvent {
   data: unknown;
 }
 
+// The recorder's event types and the sources of its incremental snapshots that the page reads.
+const FULL_SNAPSHOT_EVENT = 2;
+const INCREMENTAL_EVENT = 3;
+const META_EVENT = 4;
+const MUTATION = 0;
+const MOUSE_MOVE = 1;
+const MOUSE_INTERACTION = 2;
+const SCROLL = 3;
+const INPUT = 5;
+const TOUCH_MOVE = 6;
+
+/** A pointer-move frame that carries no position: the player throws on one when it seeks. */
+function emptyMove(e: RecorderEvent): boolean {
+  if (e.type !== INCREMENTAL_EVENT || !e.data || typeof e.data !== "object") return false;
+  const d = e.data as { source?: unknown; positions?: unknown };
+  return (d.source === MOUSE_MOVE || d.source === TOUCH_MOVE) && Array.isArray(d.positions) && d.positions.length === 0;
+}
+
 /**
  * The recorder events of a page of segments, in order, and the segment to ask for after them.
- * Anything that is not a recorder event (no numeric type and timestamp) is left out: the player
- * would throw on it.
+ * Anything that is not a recorder event (no numeric type and timestamp) is left out, and so is a
+ * pointer-move frame without positions: the player would throw on either.
  */
 export function pageEvents(segments: readonly { segment_id: number; events: unknown[] }[], from: number): { events: RecorderEvent[]; next: number } {
   const events: RecorderEvent[] = [];
@@ -122,12 +183,15 @@ export function pageEvents(segments: readonly { segment_id: number; events: unkn
   for (const s of [...segments].sort((a, b) => a.segment_id - b.segment_id)) {
     for (const e of Array.isArray(s.events) ? s.events : []) {
       const ev = e as Partial<RecorderEvent> | null;
-      if (ev && typeof ev.type === "number" && typeof ev.timestamp === "number") events.push(ev as RecorderEvent);
+      if (ev && typeof ev.type === "number" && typeof ev.timestamp === "number" && !emptyMove(ev as RecorderEvent)) events.push(ev as RecorderEvent);
     }
     next = Math.max(next, s.segment_id + 1);
   }
   return { events, next };
 }
+
+/** Whether the player can draw `events`: it needs the page's size (a meta event) and its first full snapshot. */
+export const hasFirstSnapshot = (events: readonly RecorderEvent[]): boolean => events.some((e) => e.type === META_EVENT) && events.some((e) => e.type === FULL_SNAPSHOT_EVENT);
 
 /** A length of time as a player shows it: `0:07`, `12:05`, `1:02:03`. */
 export function formatClock(ms: number): string {
@@ -220,9 +284,8 @@ export const CLICK_TAG = "apilens.click";
 export const CONSOLE_TAG = "apilens.console";
 export const NETWORK_TAG = "apilens.network";
 export const OPTIONS_TAG = "apilens.options";
+export const PAUSE_TAG = "apilens.pause";
 // The recorder's own event for a click: an incremental snapshot (3) of a mouse interaction (2) of type click (2).
-const INCREMENTAL_EVENT = 3;
-const MOUSE_INTERACTION = 2;
 const POINTER_CLICK = 2;
 
 /** One click of the person: the control it landed on. Text and label only where the recording shows text. */
@@ -239,6 +302,8 @@ export interface ReplayClick {
   text?: string;
   role?: string;
   testid?: string;
+  /** The control's id in the recorder's mirror, where the SDK wrote it: the player finds the element by it. */
+  nodeId?: number;
 }
 
 export const CONSOLE_LEVELS = ["log", "info", "warn", "error", "debug"] as const;
@@ -282,16 +347,39 @@ export interface ReplayPrivacy {
   blockAllMedia: boolean;
 }
 
+/** A page the recording was on, from the moment it opened. */
+export interface ReplayPage {
+  /** Epoch milliseconds. */
+  at: number;
+  href: string;
+}
+
+/** Why the recorder stopped for a while: nobody did anything, or one change of the page was too large to record. */
+export type ReplayPauseReason = "idle" | "mutations";
+/** A moment the recorder paused. It goes on with a fresh snapshot at the next activity. */
+export interface ReplayPause {
+  at: number;
+  reason: ReplayPauseReason;
+  /** Elements the change touched, for `mutations`. */
+  count?: number;
+}
+export const PAUSE_LABEL: Record<ReplayPauseReason, string> = { idle: "Recording paused: no activity", mutations: "Recording paused: the page changed more than 10,000 elements at once" };
+
 export interface ReplayExtras {
   clicks: ReplayClick[];
   /** Clicks as the recorder saw them: a place on the page, no control. Recordings made before the SDK named clicks have only these. */
   pointer: ReplayClick[];
   console: ReplayConsoleLine[];
   network: ReplayNetworkCall[];
+  /** The pages the recording went through, in time order. */
+  pages: ReplayPage[];
+  /** When the page answered: every change of the DOM, scroll, input and new page, in time order. What a dead click is judged against. */
+  activity: number[];
+  pauses: ReplayPause[];
   /** Absent in recordings made before the SDK wrote it. */
   privacy?: ReplayPrivacy;
 }
-export const NO_EXTRAS: ReplayExtras = { clicks: [], pointer: [], console: [], network: [] };
+export const NO_EXTRAS: ReplayExtras = { clicks: [], pointer: [], console: [], network: [], pages: [], activity: [], pauses: [] };
 
 const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -314,11 +402,18 @@ function networkPart(v: unknown): ReplayNetworkPart {
  * that is not what the SDK writes is left out: the stream is whatever a browser sent.
  */
 export function replayExtras(events: readonly RecorderEvent[]): ReplayExtras {
-  const out: ReplayExtras = { clicks: [], pointer: [], console: [], network: [] };
+  const out: ReplayExtras = { clicks: [], pointer: [], console: [], network: [], pages: [], activity: [], pauses: [] };
   for (const e of events) {
     if (!e.data || typeof e.data !== "object") continue;
+    if (e.type === META_EVENT) {
+      const href = str((e.data as { href?: unknown }).href);
+      if (href) out.pages.push({ at: e.timestamp, href });
+      out.activity.push(e.timestamp);
+      continue;
+    }
     if (e.type === INCREMENTAL_EVENT) {
       const d = e.data as { source?: unknown; type?: unknown; x?: unknown; y?: unknown };
+      if (d.source === MUTATION || d.source === SCROLL || d.source === INPUT) out.activity.push(e.timestamp);
       if (d.source === MOUSE_INTERACTION && d.type === POINTER_CLICK) out.pointer.push({ at: e.timestamp, selector: "", tag: "", x: Math.round(num(d.x)), y: Math.round(num(d.y)) });
       continue;
     }
@@ -331,6 +426,7 @@ export function replayExtras(events: readonly RecorderEvent[]): ReplayExtras {
       if (!selector) continue;
       const click: ReplayClick = { at: e.timestamp, selector, tag: str(p.tag, 40) };
       for (const k of ["label", "text", "role", "testid"] as const) if (str(p[k], 200)) click[k] = str(p[k], 200);
+      if (typeof p.node_id === "number" && Number.isInteger(p.node_id) && p.node_id > 0) click.nodeId = p.node_id;
       out.clicks.push(click);
     } else if (tag === CONSOLE_TAG) {
       const level = (CONSOLE_LEVELS as readonly string[]).includes(str(p.level)) ? (p.level as ConsoleLevel) : "log";
@@ -339,7 +435,13 @@ export function replayExtras(events: readonly RecorderEvent[]): ReplayExtras {
       const url = str(p.url);
       if (!url) continue;
       out.network.push({ at: num(p.started_at) || e.timestamp, method: str(p.method, 16).toUpperCase() || "GET", url, status: num(p.status), durationMs: num(p.duration_ms), request: networkPart(p.request), response: networkPart(p.response) });
+    } else if (tag === PAUSE_TAG) {
+      if (p.reason !== "idle" && p.reason !== "mutations") continue;
+      const pause: ReplayPause = { at: e.timestamp, reason: p.reason };
+      if (num(p.count) > 0) pause.count = Math.round(num(p.count));
+      out.pauses.push(pause);
     } else if (tag === OPTIONS_TAG && !out.privacy) {
+      // The payload also says what the app unmasked and unblocked (`unmask`, `unblock`): not shown.
       out.privacy = { maskAllText: p.mask_all_text === true, maskAllInputs: p.mask_all_inputs === true, blockAllMedia: p.block_all_media === true };
     }
   }
@@ -348,9 +450,9 @@ export function replayExtras(events: readonly RecorderEvent[]): ReplayExtras {
 
 /** `a` with `b` after it: what a newly loaded page of segments adds. */
 export function mergeExtras(a: ReplayExtras, b: ReplayExtras): ReplayExtras {
-  if (b.clicks.length + b.pointer.length + b.console.length + b.network.length === 0 && (a.privacy || !b.privacy)) return a;
+  if (b.clicks.length + b.pointer.length + b.console.length + b.network.length + b.pages.length + b.activity.length + b.pauses.length === 0 && (a.privacy || !b.privacy)) return a;
   // A page is recorded one way from its first snapshot on: the first word on it stands.
-  return { clicks: [...a.clicks, ...b.clicks], pointer: [...a.pointer, ...b.pointer], console: [...a.console, ...b.console], network: [...a.network, ...b.network], privacy: a.privacy ?? b.privacy };
+  return { clicks: [...a.clicks, ...b.clicks], pointer: [...a.pointer, ...b.pointer], console: [...a.console, ...b.console], network: [...a.network, ...b.network], pages: [...a.pages, ...b.pages], activity: [...a.activity, ...b.activity], pauses: [...a.pauses, ...b.pauses], privacy: a.privacy ?? b.privacy };
 }
 
 /** How far apart the SDK's report of a click and the recorder's may be and still be one click. */
@@ -379,6 +481,94 @@ export function replayClicks(x: Pick<ReplayExtras, "clicks" | "pointer">): Repla
 /** What a click is called on the timeline: what the control says when the recording has it, its selector when not, its place when neither. */
 export const clickTitle = (c: ReplayClick): string => c.text || c.label || c.selector || `Pointer at ${c.x ?? 0}, ${c.y ?? 0}`;
 
+/** What a click turned out to be: one the page did not answer, or one of a burst on the same control. */
+export type ClickKind = "dead" | "rage";
+export const CLICK_KIND_LABEL: Record<ClickKind, string> = { dead: "Dead click", rage: "Rage click" };
+
+/** How long the page has to answer a click before it counts as dead. */
+const DEAD_CLICK_MS = 3000;
+/** A rage click: this many clicks on one control within this long. */
+const RAGE_CLICKS = 3;
+const RAGE_CLICK_MS = 1000;
+const CONTROL_TAGS = ["button", "a", "input", "summary"];
+const CONTROL_ROLES = ["button", "link"];
+const isControl = (c: ReplayClick): boolean => CONTROL_TAGS.includes(c.tag.toLowerCase()) || CONTROL_ROLES.includes((c.role ?? "").toLowerCase());
+
+/**
+ * The kind of each click, `out[i]` for `clicks[i]` (in time order); undefined for an ordinary one.
+ * Dead: a click on a control that nothing follows for three seconds, no change of the DOM, scroll,
+ * input or new page (`activity`, in time order). A click less than three seconds before the
+ * recording's end (`endAt`) is not judged. Rage: three or more clicks on the same selector within a
+ * second; each of them is one, and rage is what a click that is both is called.
+ */
+export function clickKinds(clicks: readonly ReplayClick[], activity: readonly number[], endAt: number): (ClickKind | undefined)[] {
+  const kinds = clicks.map((c): ClickKind | undefined => {
+    if (!isControl(c) || c.at + DEAD_CLICK_MS > endAt) return undefined;
+    // The first activity at or after the click.
+    let lo = 0;
+    let hi = activity.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (activity[mid] < c.at) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < activity.length && activity[lo] <= c.at + DEAD_CLICK_MS ? undefined : "dead";
+  });
+  const by = new Map<string, number[]>();
+  clicks.forEach((c, i) => {
+    if (c.selector) by.set(c.selector, [...(by.get(c.selector) ?? []), i]);
+  });
+  for (const hits of by.values()) {
+    for (let i = 0; i + RAGE_CLICKS <= hits.length; i++) {
+      if (clicks[hits[i + RAGE_CLICKS - 1]].at - clicks[hits[i]].at > RAGE_CLICK_MS) continue;
+      for (let k = 0; k < RAGE_CLICKS; k++) kinds[hits[i + k]] = "rage";
+    }
+  }
+  return kinds;
+}
+
+/** The address of the page the recording shows at `atMs` (epoch milliseconds): the last one opened by then, the first before that. */
+export function currentUrl(pages: readonly ReplayPage[], atMs: number): string {
+  let href = pages[0]?.href ?? "";
+  for (const p of pages) {
+    if (p.at <= atMs) href = p.href;
+    else break;
+  }
+  return href;
+}
+
+/** How far the player enlarges a page recorded smaller than the stage. */
+export const REPLAY_MAX_UPSCALE = 1.5;
+
+/** The scale that fits a page recorded at `pageW` by `pageH` into the stage, enlarged no further than the limit. */
+export function stageScale(stageW: number, stageH: number, pageW: number, pageH: number): number {
+  if (!(stageW > 0 && stageH > 0 && pageW > 0 && pageH > 0)) return 1;
+  return Math.min(stageW / pageW, stageH / pageH, REPLAY_MAX_UPSCALE);
+}
+
+/** The moment under the pointer on a scrubber `width` wide, `x` from its left; the thumb stops `inset` short of each end. */
+export function trackTime(x: number, width: number, totalMs: number, inset = 0): number {
+  const run = width - 2 * inset;
+  if (!(run > 0) || !(totalMs > 0)) return 0;
+  return Math.round(Math.min(Math.max(0, (x - inset) / run), 1) * totalMs);
+}
+
+/** How far from a click the playhead may be for the player to still show the page the click landed on. */
+export const HIGHLIGHT_WINDOW_MS = 2000;
+export const nearClick = (timeMs: number, clickMs: number): boolean => Math.abs(timeMs - clickMs) <= HIGHLIGHT_WINDOW_MS;
+
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Where an element of the recorded page (`rect`, in its pixels) is on the stage: the page is drawn at `scale`, its corner at `offset`. */
+export function highlightBox(rect: Box, scale: number, offset: { left: number; top: number }): Box {
+  return { left: offset.left + rect.left * scale, top: offset.top + rect.top * scale, width: rect.width * scale, height: rect.height * scale };
+}
+
 /** Where in the recording `?t=` opens it: `atMs` past its end is its end, never its start. */
 export const clampOpening = (atMs: number, totalMs: number): number => Math.min(Math.max(0, atMs), Math.max(0, totalMs));
 
@@ -396,24 +586,33 @@ export function placeholderRules(privacy: ReplayPrivacy | undefined): string[] {
   return rules;
 }
 
-/** One row of the timeline: a session event or a click. */
+/** One row of the timeline: a session event, a click, or a pause of the recorder. */
 export interface TimelineItem {
   key: string;
-  kind: ReplayMarkKind | "click";
+  kind: ReplayMarkKind | "click" | "pause";
   offsetMs: number;
   inside: boolean;
   /** Position in the session's events, for an event. */
   event?: number;
   /** Position in the recording's clicks, for a click. */
   click?: number;
+  /** Position in the recording's pauses, for a pause. */
+  pause?: number;
 }
 
-/** The session's events and the recording's clicks as one list in time order. */
-export function timelineItems(marks: readonly ReplayMark[], clicks: readonly ReplayClick[], startMs: number, totalMs: number): TimelineItem[] {
+/** The tab a mark on the scrubber opens: the one that lists it. */
+export const markTab = (kind: TimelineItem["kind"]): ReplayTab => (kind === "click" ? "clicks" : kind === "call" || kind === "failed" ? "network" : "timeline");
+
+/** The session's events and the recording's clicks and pauses as one list in time order. */
+export function timelineItems(marks: readonly ReplayMark[], clicks: readonly ReplayClick[], startMs: number, totalMs: number, pauses: readonly ReplayPause[] = []): TimelineItem[] {
   const items: TimelineItem[] = marks.map((m) => ({ key: `e${m.index}`, kind: m.kind, offsetMs: m.offsetMs, inside: m.inside, event: m.index }));
   clicks.forEach((c, i) => {
     const offsetMs = c.at - startMs;
     items.push({ key: `c${i}`, kind: "click", offsetMs, inside: offsetMs >= 0 && offsetMs <= totalMs, click: i });
+  });
+  pauses.forEach((p, i) => {
+    const offsetMs = p.at - startMs;
+    items.push({ key: `p${i}`, kind: "pause", offsetMs, inside: offsetMs >= 0 && offsetMs <= totalMs, pause: i });
   });
   // At the same moment the click comes first: it is what set the call or the navigation off. The
   // sort is stable, so events keep their own order.
