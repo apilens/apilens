@@ -55,6 +55,8 @@ type Config struct {
 	Project      ProjectConfig      `koanf:"project"`
 	// Sections releases console sections that are still being built.
 	Sections SectionsConfig `koanf:"sections"`
+	// Replay configures session replay (ADR 0020, 0021).
+	Replay ReplayConfig `koanf:"replay"`
 }
 
 // SectionsConfig releases the sections of the incidents work
@@ -553,6 +555,16 @@ func Defaults() map[string]any {
 		"jobs.metrics_interval":            "15s",
 		"exports.dir":                      "",
 
+		"replay.storage.backend":              ReplayBackendClickHouse,
+		"replay.storage.s3.endpoint":          "",
+		"replay.storage.s3.region":            "",
+		"replay.storage.s3.bucket":            "",
+		"replay.storage.s3.prefix":            "replays",
+		"replay.storage.s3.access_key_id":     "",
+		"replay.storage.s3.secret_access_key": "",
+		"replay.storage.s3.insecure":          false,
+		"replay.storage.s3.path_style":        false,
+
 		"alerts.health_checks_allow_private": false,
 
 		"identity.sensitive_action_max_age": "10m",
@@ -772,6 +784,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateRetention()...)
 	errs = append(errs, c.validateAudit()...)
 	errs = append(errs, c.validateProject()...)
+	errs = append(errs, c.validateReplay()...)
 	if len(errs) > 0 {
 		return fmt.Errorf("config: %w", errors.Join(errs...))
 	}
