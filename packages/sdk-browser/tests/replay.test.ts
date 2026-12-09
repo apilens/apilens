@@ -113,14 +113,15 @@ describe("session replay", () => {
       encoding: expect.stringMatching(/^(gzip|identity)$/),
       started_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
       ended_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
-      events: 3,
+      events: 4,
       full_snapshot: true,
       sdk: expect.stringMatching(/^apilens-browser-sdk\/\d+\.\d+\.\d+$/),
       environment: "production",
       release: "web@1.4.2",
     });
     expect(rum.sessionId).toMatch(UUID_V4);
-    expect(first.events.map((e) => e.type)).toEqual([4, 2, 3]);
+    // Meta, full snapshot, how the page is recorded, then what the person did.
+    expect(first.events.map((e) => e.type)).toEqual([4, 2, 5, 3]);
 
     emit({ data: { source: 3 } });
     const [, second] = await flushed(2);
@@ -143,7 +144,45 @@ describe("session replay", () => {
     const { emit, segments, sent } = record({ sessionSampleRate: 1 });
     emit({ pad: "x".repeat(SEGMENT_FLUSH_BYTES) });
     await vi.waitFor(() => expect(segments).toHaveBeenCalledTimes(1));
-    expect((await sent())[0].header.events).toBe(3);
+    expect((await sent())[0].header.events).toBe(4);
+  });
+
+  it("sends the first snapshot of a page with megabytes of stylesheets", async () => {
+    const { emit, flushed } = record({ sessionSampleRate: 1 });
+    const pad = "x".repeat(7 * 1024 * 1024);
+    emit({ type: 2, pad });
+    // What was waiting goes first; the snapshot is a segment of its own.
+    const all = await flushed(2);
+    expect(all[1].header).toMatchObject({ segment_id: 1, events: 1, full_snapshot: true });
+    expect((all[1].events[0] as RecorderEvent & { pad: string }).pad).toHaveLength(pad.length);
+    expect(stored()).toMatchObject({ done: false });
+  });
+
+  it("says after every full snapshot how the page is recorded", async () => {
+    const strict = record({ sessionSampleRate: 1 });
+    strict.checkout();
+    const [first] = await strict.flushed(1);
+    const options = first.events.filter((e) => e.type === 5);
+    expect(options).toHaveLength(2);
+    expect(options[0].data).toEqual({
+      tag: "apilens.options",
+      payload: { mask_all_text: true, mask_all_inputs: true, block_all_media: true, mask: false, block: false, console: false, network_details: false },
+    });
+    cleanup();
+    await wait(30);
+    resetPage();
+
+    const open = record({ sessionSampleRate: 1, maskAllText: false, maskAllInputs: false, blockAllMedia: false, mask: ".secret", block: ".ad", console: true, networkDetailUrls: ["https://api.example.com"] });
+    const [segment] = await open.flushed(1);
+    expect(segment.events.find((e) => e.type === 5)?.data?.payload).toEqual({
+      mask_all_text: false,
+      mask_all_inputs: false,
+      block_all_media: false,
+      mask: true,
+      block: true,
+      console: true,
+      network_details: true,
+    });
   });
 
   it("masks text and inputs and blocks media unless told otherwise", () => {
@@ -193,8 +232,8 @@ describe("session replay kept for errors", () => {
 
     rum.captureError(new Error("boom"));
     const [first] = await flushed(1);
-    expect(first.header).toMatchObject({ segment_id: 0, replay_type: "buffer", events: 3, full_snapshot: true });
-    expect(first.events.map((e) => e.type)).toEqual([4, 2, 3]);
+    expect(first.header).toMatchObject({ segment_id: 0, replay_type: "buffer", events: 4, full_snapshot: true });
+    expect(first.events.map((e) => e.type)).toEqual([4, 2, 5, 3]);
 
     emit({ data: { source: 5 } });
     const [, second] = await flushed(2);
@@ -214,9 +253,11 @@ describe("session replay kept for errors", () => {
     expect(segment.events.map((e) => [e.type, e.data?.source])).toEqual([
       [4, undefined],
       [2, undefined],
+      [5, undefined],
       [3, 2],
       [4, undefined],
       [2, undefined],
+      [5, undefined],
       [3, 3],
     ]);
   });

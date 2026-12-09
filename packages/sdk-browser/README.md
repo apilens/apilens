@@ -261,8 +261,13 @@ What to know before you turn it on:
   recording. A session that is not sampled for RUM (`sessionSampleRate` of
   `init`) is never recorded.
 - Masking happens in the browser. Unmasked text never leaves the page, so the
-  first recording you watch is rows of asterisks. Turn `maskAllText` off only
-  after you have marked what is sensitive with `apilens-mask` or `mask`.
+  first recording you watch is rows of asterisks and empty boxes, and does
+  not look like your page. The recording says how it was made, so the player
+  tells whoever watches it why. To record the page as people see it, set
+  `maskAllText: false` and `blockAllMedia: false`, after you have marked what
+  is sensitive with `apilens-mask`, `apilens-block`, `mask` or `block`.
+- Stylesheets and fonts the page loads are recorded with it, so the replay
+  is drawn with the page's own styles and typefaces.
 - The page URL in the recording has no query string and no fragment. Link
   targets and other attributes inside the DOM are recorded as they are.
 - Canvas content and cross-origin frames are never recorded. No option
@@ -282,7 +287,9 @@ What to know before you turn it on:
 - The recording is sent to `POST ${endpoint}/v1/rum/replay` every five
   seconds, when it reaches 512 KB, and when the page is hidden, compressed
   with gzip where the browser has `CompressionStream`. The last seconds
-  before a tab is closed can be lost.
+  before a tab is closed can be lost. The first snapshot of a page carries
+  all of its styles and is sent whole, as one segment of up to 18 MB before
+  compression and 4 MB after; a page heavier than that is not recorded.
 - Compression runs in a worker, so it takes no time from the page's main
   thread. The worker is part of the bundle and starts from a `blob:` URL
   with the first segment. Where it cannot start or does not answer,

@@ -17,11 +17,14 @@ export const REPLAY_KEY = "apilens_rum_replay";
 export const SEGMENT_FLUSH_BYTES = 512 * 1024;
 /** One segment never holds more than this, unless a single event is larger. */
 const SEGMENT_MAX_BYTES = 1024 * 1024;
-/** The endpoint takes 2 MiB per request and 8 MiB of events; stay clear of both. */
-const BODY_MAX_BYTES = 2 * 1024 * 1024 - 8 * 1024;
-const EVENTS_MAX_BYTES = 6 * 1024 * 1024;
+/**
+ * The endpoint takes 4 MiB per request and 20 MiB of events; stay clear of both.
+ * One event may be that large: the first snapshot of a page carries all of its stylesheets.
+ */
+const BODY_MAX_BYTES = 4 * 1024 * 1024 - 8 * 1024;
+const EVENTS_MAX_BYTES = 18 * 1024 * 1024;
 /** What may wait in memory before the recorder gives up. */
-const MEMORY_MAX_BYTES = 10 * 1024 * 1024;
+const MEMORY_MAX_BYTES = 40 * 1024 * 1024;
 const MAX_SEGMENTS = 4000;
 export const REPLAY_MAX_MS = 60 * 60 * 1000;
 const CHECKOUT_MS = 60 * 1000;
@@ -29,6 +32,8 @@ const CHECKOUT_MS = 60 * 1000;
 const KEEPALIVE_MAX_BYTES = 60 * 1024;
 
 const MEDIA = "img,video,audio,picture,svg,canvas,object,embed,iframe";
+/** The custom event that says how the page was recorded: what was masked and blocked. */
+export const OPTIONS_TAG = "apilens.options";
 
 /** One recorder event. Only these fields are read; the rest belongs to the recorder and the player. */
 export interface RecorderEvent {
@@ -50,7 +55,7 @@ export interface RecorderOptions {
   ignoreClass: string;
   inlineStylesheet: boolean;
   inlineImages: false;
-  collectFonts: false;
+  collectFonts: true;
   recordCanvas: false;
   recordCrossOriginIframes: false;
   slimDOMOptions: "all";
@@ -264,6 +269,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     if (state.live) {
       add(pending, json, event);
       if (pending.bytes > MEMORY_MAX_BYTES) return end("segments are not getting through");
+      if (event.type === 2) describe(event.timestamp);
       if (pending.bytes >= SEGMENT_FLUSH_BYTES) flush();
       return;
     }
@@ -275,9 +281,34 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     add(current, json, event);
     if (previous.bytes + current.bytes > MEMORY_MAX_BYTES) {
       if (previous.items.length) previous = chunk();
-      else end("the page is too large to keep in memory");
+      else return end("the page is too large to keep in memory");
     }
+    if (event.type === 2) describe(event.timestamp);
   });
+
+  /**
+   * How this page is recorded, written after every full snapshot so that a
+   * recording cut anywhere still says it. The player reads it to tell a
+   * masked page from a broken one.
+   */
+  function describe(at: number): void {
+    onEvent({
+      type: 5,
+      timestamp: at,
+      data: {
+        tag: OPTIONS_TAG,
+        payload: {
+          mask_all_text: o.maskAllText !== false,
+          mask_all_inputs: o.maskAllInputs !== false,
+          block_all_media: o.blockAllMedia !== false,
+          mask: !!o.mask,
+          block: !!o.block,
+          console: !!o.console,
+          network_details: !!(o.networkDetailUrls && o.networkDetailUrls.length),
+        },
+      },
+    });
+  }
 
   function start(): void {
     if (closed) return;
@@ -308,7 +339,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
         ignoreClass: "apilens-ignore",
         inlineStylesheet: true,
         inlineImages: false,
-        collectFonts: false,
+        collectFonts: true,
         recordCanvas: false,
         recordCrossOriginIframes: false,
         slimDOMOptions: "all",
