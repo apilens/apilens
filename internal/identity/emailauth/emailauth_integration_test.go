@@ -48,6 +48,18 @@ func TestEmailAuthPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("sign-up names ride with the email and come back with the code", func(t *testing.T) {
+		first, last := "Ada", "Lovelace"
+		is, err := s.Issue(ctx, addr, emailauth.IntentSignUp, emailauth.IssueOptions{FirstName: &first, LastName: &last})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := s.VerifyCode(ctx, addr, is.Code)
+		if err != nil || row.FirstName == nil || *row.FirstName != first || row.LastName == nil || *row.LastName != last {
+			t.Fatalf("verify: %+v %v", row, err)
+		}
+	})
+
 	t.Run("new email invalidates the old one", func(t *testing.T) {
 		old := issue(t)
 		fresh := issue(t)

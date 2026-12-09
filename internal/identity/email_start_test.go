@@ -225,6 +225,27 @@ func TestEmailStartSignUpSendsCode(t *testing.T) {
 	}
 }
 
+func TestEmailStartKeepsSignUpNames(t *testing.T) {
+	h := newEmailStartHarness(t)
+	if code, body := h.start(t, map[string]any{"email": "new@example.com", "intent": "signup", "first_name": " Neel ", "last_name": "Bhatt"}); code != http.StatusOK {
+		t.Fatalf("signup: %d %v", code, body)
+	}
+	if o := h.tokens.issued[0]; o.FirstName == nil || *o.FirstName != "Neel" || o.LastName == nil || *o.LastName != "Bhatt" {
+		t.Fatalf("issued names = %v %v", o.FirstName, o.LastName)
+	}
+	// Sign in never carries names, even when sent.
+	if code, body := h.start(t, map[string]any{"email": "ada@example.com", "intent": "signin", "first_name": "Eve"}); code != http.StatusOK {
+		t.Fatalf("signin: %d %v", code, body)
+	}
+	if o := h.tokens.issued[1]; o.FirstName != nil || o.LastName != nil {
+		t.Fatalf("signin kept names %v %v", o.FirstName, o.LastName)
+	}
+	// Over 100 characters after trimming is refused.
+	if code, _ := h.start(t, map[string]any{"email": "new2@example.com", "intent": "signup", "first_name": strings.Repeat("é", 101)}); code != http.StatusBadRequest {
+		t.Fatalf("long name: %d, want 400", code)
+	}
+}
+
 func TestEmailStartCooldown(t *testing.T) {
 	h := newEmailStartHarness(t)
 	req := map[string]any{"email": "ada@example.com", "intent": "signin"}
