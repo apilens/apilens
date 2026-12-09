@@ -184,3 +184,9 @@
 .sx-resend .t { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 
 .sx-row2:last-child { margin-bottom: 0; }
+
+/* ── Code boxes (code-boxes.tsx): red for a wrong code (the digits stay while it shakes, then
+   clear), and a flat tint with no edge while locked. ── */
+.sx .ob-code6.is-error span { border-color: var(--error); }
+.sx .ob-code6.is-error:focus-within span.cur { border-color: var(--error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 20%, transparent); }
+.sx .ob-code6.is-locked span { opacity: 1; border-color: transparent; box-shadow: none; background: color-mix(in srgb, var(--accent) 7%, var(--surface-1)); }

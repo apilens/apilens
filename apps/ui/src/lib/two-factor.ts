@@ -4,6 +4,8 @@
 // reaches the browser: it waits in its httpOnly cookie and the Route Handler reads it there.
 // Client-safe: no server imports.
 
+import { normaliseCode } from "./code-input";
+
 /** Wrong second factors identity tolerates per pending sign-in (`identity.PreAuthMaxAttempts`). */
 export const MAX_TWO_FACTOR_ATTEMPTS = 5;
 
@@ -52,7 +54,7 @@ const EXPIRED = new Set(["invalid_token", "2fa_session_expired"]);
 
 /** Keeps the digits of a typed or pasted authenticator code, at most six. */
 export function cleanTotp(value: string): string {
-  return value.replace(/\D/g, "").slice(0, 6);
+  return normaliseCode(value);
 }
 
 /**
