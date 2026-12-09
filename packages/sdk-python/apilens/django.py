@@ -348,14 +348,19 @@ class ApiLensDjangoMiddleware:
         # Calls to LLM providers are captured with their tokens and cost
         # (``capture_llm_calls`` on the client config, default on).
         instrument_llm_calls(self.client, app_id=self.app_id, environment=self.environment, redactor=self.redactor)
-        # APILENS_CAPTURE_LOGS ("errors" default, "off"): ERROR records the app
-        # logs (``logger.exception``) become logs on the current trace.
+        # APILENS_CAPTURE_LOGS ("errors" default, "warning", "info", "debug",
+        # "off"): records the app logs at that level and above become logs on
+        # the current trace.
         self.capture_logs = normalize_capture_logs(
             _setting(settings, "CAPTURE_LOGS", "errors", env), name="APILENS_CAPTURE_LOGS"
         )
         if self.capture_logs != "off":
             install_log_handler(
-                self.client, app_id=self.app_id, environment=self.environment, link_spans=self.capture_spans
+                self.client,
+                app_id=self.app_id,
+                environment=self.environment,
+                link_spans=self.capture_spans,
+                capture_logs=self.capture_logs,
             )
         # Graceful shutdown: Django has no lifespan hook (and request_finished
         # never fires for the last batch), so flush from ``atexit`` — gunicorn

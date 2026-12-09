@@ -654,11 +654,18 @@ class ApiLensASGIMiddleware:
         # Calls to LLM providers are captured with their tokens and cost
         # (``capture_llm_calls`` on the client config, default on).
         instrument_llm_calls(client, app_id=app_id, environment=environment, redactor=self.redactor)
-        # ERROR records the app logs (``logger.exception``) become logs on the
-        # current trace via a root-logger handler; "off" leaves logging alone.
+        # Records the app logs at the capture_logs level and above (ERROR by
+        # default) become logs on the current trace via a root-logger handler;
+        # "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
         if self.capture_logs != "off":
-            install_log_handler(client, app_id=app_id, environment=environment, link_spans=self.capture_spans)
+            install_log_handler(
+                client,
+                app_id=app_id,
+                environment=environment,
+                link_spans=self.capture_spans,
+                capture_logs=self.capture_logs,
+            )
         # Graceful shutdown: flush on the ASGI ``lifespan`` shutdown event, with
         # an ``atexit`` fallback for servers that never send one. Bounded by
         # ``shutdown_timeout`` seconds. APILENS_FLUSH_ON_SHUTDOWN=false disables.
@@ -1163,11 +1170,18 @@ class ApiLensWSGIMiddleware:
         # Calls to LLM providers are captured with their tokens and cost
         # (``capture_llm_calls`` on the client config, default on).
         instrument_llm_calls(client, app_id=app_id, environment=environment, redactor=self.redactor)
-        # ERROR records the app logs (``logger.exception``) become logs on the
-        # current trace via a root-logger handler; "off" leaves logging alone.
+        # Records the app logs at the capture_logs level and above (ERROR by
+        # default) become logs on the current trace via a root-logger handler;
+        # "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
         if self.capture_logs != "off":
-            install_log_handler(client, app_id=app_id, environment=environment, link_spans=self.capture_spans)
+            install_log_handler(
+                client,
+                app_id=app_id,
+                environment=environment,
+                link_spans=self.capture_spans,
+                capture_logs=self.capture_logs,
+            )
         # Graceful shutdown: WSGI has no lifespan, so flush from ``atexit``
         # (gunicorn/uwsgi workers exit normally on SIGTERM), bounded by
         # ``shutdown_timeout`` seconds. APILENS_FLUSH_ON_SHUTDOWN=false disables.

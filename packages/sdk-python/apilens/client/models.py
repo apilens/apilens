@@ -218,9 +218,10 @@ class SpanRecord:
 class LogRecord:
     """One log line correlated to a trace (the unit sent to /v1/logs).
 
-    APILens emits these automatically for errors — an unhandled exception or a
-    5xx response — so the failing request's trace carries its message. It is
-    not a general application-logging API.
+    APILens emits these automatically for errors (an unhandled exception or a
+    5xx response), and the logging handler sends the app's own log records
+    at the level ``capture_logs`` names. ``request_span_id`` links a log to
+    the request it was written in.
     """
 
     timestamp: datetime
@@ -239,9 +240,13 @@ class LogRecord:
     project_slug: str = ""
     app_id: str = ""
     payload: str = ""
-    attributes: dict[str, str] | None = None
+    attributes: dict[str, object] | None = None
     release: str = ""
     commit: str = ""
+    message_template: str = ""
+    origin: str = ""
+    request_span_id: str = ""
+    code: dict[str, object] | None = None
 
     def to_wire(self) -> dict[str, object]:
         return {
@@ -261,10 +266,24 @@ class LogRecord:
             "trace_id": self.trace_id or "",
             "span_id": self.span_id or "",
             "payload": self.payload or "",
-            "attributes": {str(k): str(v) for k, v in (self.attributes or {}).items()},
+            "attributes": {str(k): _wire_attribute(v) for k, v in (self.attributes or {}).items()},
             "release": self.release or "",
             "commit": self.commit or "",
+            "message_template": self.message_template or "",
+            "origin": self.origin or "",
+            "request_span_id": self.request_span_id or "",
+            **({"code": self.code} if self.code else {}),
         }
+
+
+def _wire_attribute(value: object) -> object:
+    """Numbers, booleans, mappings and lists go as JSON values (ingest keeps
+    numbers typed and flattens mappings); anything else as text."""
+    if value is None:
+        return ""
+    if isinstance(value, (bool, int, float, dict, list)):
+        return value
+    return str(value)
 
 
 @dataclass(slots=True)
