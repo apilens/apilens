@@ -802,7 +802,9 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	identity.NewTwoFactor(twoFactor, a.logger).Register(a.server.API())
+	identity.NewTwoFactor(twoFactor, a.logger).
+		WithRateLimit(limiter, ratelimit.Rate(a.cfg.Identity.RateLimits.SecondFactorPerUser)).
+		Register(a.server.API())
 	sealer, err := keys.NewSealer(kek)
 	if err != nil {
 		return nil, err

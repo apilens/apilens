@@ -22756,7 +22756,7 @@
     },
     "/api/v1/auth/2fa/backup-codes/regenerate": {
       "post": {
-        "description": "Needs a fresh code from the authenticator app. Replaces the backup codes: every old code stops working and ten new single-use codes are returned, shown this once. A security alert is emailed. Answers `invalid_totp` for a wrong code and `not_enabled` when 2FA is off.",
+        "description": "Needs a fresh code from the authenticator app. Replaces the backup codes: every old code stops working and ten new single-use codes are returned, shown this once. A security alert is emailed. Answers `invalid_totp` for a wrong code and `not_enabled` when 2FA is off. Verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
         "operationId": "regenerate-2fa-backup-codes",
         "requestBody": {
           "content": {
@@ -22807,6 +22807,28 @@
               "not_enabled"
             ]
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
+            ]
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -22834,7 +22856,7 @@
     },
     "/api/v1/auth/2fa/disable": {
       "post": {
-        "description": "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code and `not_enabled` when 2FA is off.",
+        "description": "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code and `not_enabled` when 2FA is off. Verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
         "operationId": "disable-2fa",
         "requestBody": {
           "content": {
@@ -22889,6 +22911,28 @@
             "description": "Conflict. Codes: `not_enabled`.",
             "x-apilens-codes": [
               "not_enabled"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
             ]
           },
           "500": {
@@ -23146,7 +23190,7 @@
     },
     "/api/v1/auth/2fa/verify": {
       "post": {
-        "description": "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on.",
+        "description": "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on. Verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
         "operationId": "verify-2fa",
         "requestBody": {
           "content": {
@@ -23208,6 +23252,28 @@
             "description": "Conflict. Codes: `already_enabled`.",
             "x-apilens-codes": [
               "already_enabled"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
             ]
           },
           "500": {

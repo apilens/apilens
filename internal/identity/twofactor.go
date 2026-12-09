@@ -13,6 +13,7 @@ import (
 	idkeys "github.com/apilens/apilens/internal/identity/keys"
 	"github.com/apilens/apilens/internal/identity/twofactor"
 	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/ratelimit"
 	"github.com/apilens/apilens/internal/platform/server"
 )
 
@@ -76,15 +77,46 @@ type TwoFactorRegenerateInput struct {
 	}
 }
 
+// rateLimitedDoc ends the description of each endpoint that checks a code.
+const rateLimitedDoc = "Verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After)."
+
 // TwoFactor serves the endpoints that turn TOTP on and manage it.
 type TwoFactor struct {
-	svc    TwoFactorService
-	logger *slog.Logger
+	svc     TwoFactorService
+	logger  *slog.Logger
+	limiter *ratelimit.Limiter
+	perUser ratelimit.Rate
 }
 
 // NewTwoFactor returns the 2FA endpoints over svc.
 func NewTwoFactor(svc TwoFactorService, logger *slog.Logger) *TwoFactor {
 	return &TwoFactor{svc: svc, logger: logger}
+}
+
+// WithRateLimit limits the requests that check a code (verify, disable and
+// regenerate) to perUser per user, together: a stolen session cannot guess
+// codes against the settings endpoints any faster than at sign-in. Without
+// it they are not limited.
+func (f *TwoFactor) WithRateLimit(limiter *ratelimit.Limiter, perUser ratelimit.Rate) *TwoFactor {
+	f.limiter, f.perUser = limiter, perUser
+	return f
+}
+
+// limit spends one of user's code checks; it answers rate_limited with the
+// wait once they are used up, and fails closed when the limiter is down.
+func (f *TwoFactor) limit(ctx context.Context, user uuid.UUID) error {
+	if f.limiter == nil {
+		return nil
+	}
+	res, err := f.limiter.Allow(ctx, "2fa_settings:user", user.String(), f.perUser)
+	if err != nil {
+		f.logger.ErrorContext(ctx, "2fa settings: rate limiter unavailable; refusing", "error", err)
+		return huma.Error503ServiceUnavailable("rate limiter unavailable, retry later")
+	}
+	if !res.Allowed {
+		return ErrRetryAfter(CodeRateLimited, res.RetryAfter)
+	}
+	return nil
 }
 
 // Register mounts POST /api/v1/auth/2fa/enable, /verify, /disable and
@@ -107,10 +139,10 @@ func (f *TwoFactor) Register(api huma.API) {
 		Method:      http.MethodPost,
 		Path:        TwoFactorPrefix + "/verify",
 		Summary:     "Confirm two-factor authentication",
-		Description: "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on.",
+		Description: "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on. " + rateLimitedDoc,
 		Tags:        []string{server.TagAuth},
 		Security:    security,
-	}, CodeInvalidRequest, CodeInvalidTOTP, CodeAlreadyEnabled, CodeUnauthenticated, CodeSessionExpired, CodeInternal), f.verify)
+	}, CodeInvalidRequest, CodeInvalidTOTP, CodeAlreadyEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.verify)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "get-2fa-status",
@@ -128,20 +160,20 @@ func (f *TwoFactor) Register(api huma.API) {
 		Path:          TwoFactorPrefix + "/disable",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Turn off two-factor authentication",
-		Description:   "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code and `not_enabled` when 2FA is off.",
+		Description:   "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code and `not_enabled` when 2FA is off. " + rateLimitedDoc,
 		Tags:          []string{server.TagAuth},
 		Security:      security,
-	}, CodeInvalidRequest, CodeInvalidTOTP, CodeNotEnabled, CodeUnauthenticated, CodeSessionExpired, CodeInternal), f.disable)
+	}, CodeInvalidRequest, CodeInvalidTOTP, CodeNotEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.disable)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "regenerate-2fa-backup-codes",
 		Method:      http.MethodPost,
 		Path:        TwoFactorPrefix + "/backup-codes/regenerate",
 		Summary:     "Regenerate backup codes",
-		Description: "Needs a fresh code from the authenticator app. Replaces the backup codes: every old code stops working and ten new single-use codes are returned, shown this once. A security alert is emailed. Answers `invalid_totp` for a wrong code and `not_enabled` when 2FA is off.",
+		Description: "Needs a fresh code from the authenticator app. Replaces the backup codes: every old code stops working and ten new single-use codes are returned, shown this once. A security alert is emailed. Answers `invalid_totp` for a wrong code and `not_enabled` when 2FA is off. " + rateLimitedDoc,
 		Tags:        []string{server.TagAuth},
 		Security:    security,
-	}, CodeInvalidTOTP, CodeNotEnabled, CodeUnauthenticated, CodeSessionExpired, CodeInternal), f.regenerate)
+	}, CodeInvalidTOTP, CodeNotEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.regenerate)
 }
 
 func (f *TwoFactor) enable(ctx context.Context, _ *struct{}) (*TwoFactorEnableOutput, error) {
@@ -163,6 +195,9 @@ func (f *TwoFactor) verify(ctx context.Context, in *TwoFactorVerifyInput) (*TwoF
 	p, ok := authn.FromContext(ctx)
 	if !ok || p.Kind != authn.KindUser {
 		return nil, Err(CodeUnauthenticated)
+	}
+	if err := f.limit(ctx, p.UserID); err != nil {
+		return nil, err
 	}
 	codes, err := f.svc.Verify(ctx, p.UserID, p.SessionID, in.Body.Code)
 	if err != nil {
@@ -194,6 +229,9 @@ func (f *TwoFactor) disable(ctx context.Context, in *TwoFactorDisableInput) (*st
 	if !ok || p.Kind != authn.KindUser {
 		return nil, Err(CodeUnauthenticated)
 	}
+	if err := f.limit(ctx, p.UserID); err != nil {
+		return nil, err
+	}
 	proof := twofactor.Proof{Code: in.Body.Code, BackupCode: in.Body.BackupCode}
 	if err := f.svc.Disable(ctx, p.UserID, p.SessionID, proof); err != nil {
 		return nil, f.fail(ctx, "disable 2fa", err)
@@ -205,6 +243,9 @@ func (f *TwoFactor) regenerate(ctx context.Context, in *TwoFactorRegenerateInput
 	p, ok := authn.FromContext(ctx)
 	if !ok || p.Kind != authn.KindUser {
 		return nil, Err(CodeUnauthenticated)
+	}
+	if err := f.limit(ctx, p.UserID); err != nil {
+		return nil, err
 	}
 	codes, err := f.svc.RegenerateBackupCodes(ctx, p.UserID, p.SessionID, in.Body.Code)
 	if err != nil {
