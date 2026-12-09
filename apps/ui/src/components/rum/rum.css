@@ -54,13 +54,18 @@
 .rp-stage .replayer-wrapper { position: absolute; top: 50%; left: 50%; transform-origin: center center; background: #fff; }
 .rp-stage iframe { border: 0; pointer-events: none; }
 /* The pointer's trail is drawn over the page and takes no clicks; the pointer glides between the recorded positions. */
-.rp-stage .replayer-mouse-tail { pointer-events: none; }
-.rp-stage .replayer-mouse { transition: left 0.08s linear, top 0.08s linear; }
+/* Everything the player draws over the recording is drawn dark or coloured with a light edge, the way a system pointer
+   is, so it shows on a dark page, a light one and one of the accent's own colour (`--rp-edge`). */
+.rp-stage { --rp-edge: rgba(255, 255, 255, 0.92); }
+.rp-stage .replayer-mouse-tail { pointer-events: none; filter: drop-shadow(0 0 1px var(--rp-edge)) drop-shadow(0 0 1px var(--rp-edge)); }
+.rp-stage .replayer-mouse { transition: left 0.08s linear, top 0.08s linear; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M2 1v15.5l4.2-3.7 2.7 6.2 2.7-1.2-2.7-6h5.6z' fill='%23111' stroke='%23fff' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E"); filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45)); }
+.rp-stage .replayer-mouse.touch-device { background-image: none; }
+.rp-stage .replayer-mouse.touch-device.touch-active { box-shadow: 0 0 0 1.5px var(--rp-edge), inset 0 0 0 1.5px var(--rp-edge); }
 /* The player draws the pointer at the page's corner until the recording moves it: hidden until it has a place. */
 .rp-stage .replayer-mouse:not([style*="left"]) { display: none; }
 /* A click: a ring that grows out of the pointer's tip and fades. The player's own mark is a faint dot that shrinks for 0.2 s,
    too small to see once the page is scaled down. The player restarts the animation on every click. */
-.rp-stage .replayer-mouse::after { position: absolute; top: 0; left: 0; width: 28px; height: 28px; border: 3px solid rgb(73, 80, 246); background: rgba(73, 80, 246, 0.25); opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+.rp-stage .replayer-mouse::after { position: absolute; top: 0; left: 0; width: 28px; height: 28px; border: 3px solid rgb(73, 80, 246); background: rgba(73, 80, 246, 0.25); box-shadow: 0 0 0 1.5px var(--rp-edge), inset 0 0 0 1.5px var(--rp-edge); opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
 .rp-stage .replayer-mouse.active::after { animation: rp-click 0.7s ease-out 1; }
 .rp-stage .replayer-mouse.touch-device.active::after { animation: rp-click 0.7s ease-out 1; }
 @keyframes rp-click {
@@ -79,7 +84,7 @@
 .rp-note--flat { position: static; display: block; padding: 12px 14px; text-align: left; }
 /* Over the recording: what the player is doing, the control a click landed on, and a problem that did not stop it. */
 .rp-skip { position: absolute; top: 10px; right: 10px; z-index: 2; padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-1); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); pointer-events: none; }
-.rp-hl { position: absolute; z-index: 1; box-sizing: border-box; border: 2px solid var(--accent, var(--ink)); border-radius: 3px; background: color-mix(in srgb, var(--accent, var(--ink)) 16%, transparent); pointer-events: none; }
+.rp-hl { position: absolute; z-index: 1; box-sizing: border-box; border: 2px solid var(--accent, var(--ink)); border-radius: 3px; background: color-mix(in srgb, var(--accent, var(--ink)) 16%, transparent); box-shadow: 0 0 0 1.5px var(--rp-edge), inset 0 0 0 1px var(--rp-edge); pointer-events: none; }
 .rp-trouble { position: absolute; left: 50%; bottom: 10px; z-index: 2; max-width: calc(100% - 20px); margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); font: 400 12px/18px var(--font-sans); color: var(--ink); transform: translateX(-50%); pointer-events: none; }
 .rp-privacy { margin: 0; padding: 10px 12px; border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .rp-privacy strong { font-weight: 500; color: var(--ink); }
