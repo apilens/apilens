@@ -15,7 +15,7 @@
 .lg-msg { max-width: 0; width: 55%; }
 .lg-msg__text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/20px var(--font-mono); color: var(--ink); }
 .lg-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-.lg-logger, .lg-req { font: 400 12px/20px var(--font-mono); color: var(--ink-muted); overflow-wrap: anywhere; }
+.lg-logger, .lg-req { font: 400 12px/20px var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
 
 /* Six levels, six looks: the dot and word carry the level, never colour alone. */
 .lg-level { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/20px var(--font-mono); text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; }
