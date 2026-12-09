@@ -24,13 +24,16 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
   }
   const found = findProject(context, project);
   if (!found) notFound();
-  const [logs, apps] = await Promise.all([
+  const [logs, apps, ...pins] = await Promise.all([
     read(next, (o) => identity().logs(project, { ...logsParams(q), limit: 200 }, o)),
     read(next, (o) => identity().projectApps(project, o)),
+    // Pinned logs stay on top whatever the filters; one that is gone is left out.
+    ...q.pins.map((id) => read(next, (o) => identity().getLog(project, id, o))),
   ]);
+  const pinned = pins.flatMap((p) => (p === null || p === 404 ? [] : [p.log]));
   return (
     <AppShell context={context} project={project} view="logs">
-      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
+      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
     </AppShell>
   );
 }

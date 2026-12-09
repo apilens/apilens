@@ -87,3 +87,18 @@
 .lg-d-reqwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .lg-d-reqnote { flex: none; margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .lg-sheet .exd .exd { flex: 1; min-height: 0; }
+.lg-d-pivots { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 var(--space-3); font: 400 12px/18px var(--font-sans); }
+.lg-d-pivots a, .lg-d-tracehead a { color: var(--accent-ink); }
+.lg-d-tracehead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0 0 var(--space-3); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.lg-d-tracehead strong { font-weight: 600; color: var(--ink); }
+.lg-d-err, .lg-d-err strong { color: var(--error); }
+.lg-d-trace { margin: 0; padding: 0; list-style: none; }
+.lg-d-trow { display: grid; grid-template-columns: max-content 84px minmax(0, 1fr) max-content; gap: 12px; align-items: baseline; padding: 4px 6px; border-radius: 4px; }
+.lg-d-trow:hover { background: var(--surface-2); }
+.lg-d-trow--here { background: var(--accent-soft); }
+.lg-d-tmsg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/20px var(--font-mono); color: var(--ink); text-decoration: none; }
+.lg-d-tmsg:hover, .lg-d-tmsg:focus-visible { text-decoration: underline; }
+.lg-d-tlog { font: 400 11px/20px var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
+.lg-pinned__head th { padding: 6px 12px; background: var(--surface-2); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); text-align: left; }
+.lg-pinned__head a { margin-left: 12px; font-weight: 400; color: var(--ink-muted); }
+.lg-window { display: flex; gap: 12px; align-items: baseline; }

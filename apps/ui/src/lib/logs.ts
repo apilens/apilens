@@ -37,15 +37,29 @@ export interface LogsQuery {
   cols: string[];
   /** The log open in the drawer; empty when none. */
   log: string;
+  /** A narrower window inside the range (RFC 3339): "logs around this time". Empty when unset. */
+  from: string;
+  to: string;
+  /** Logs pinned above the list, by id. */
+  pins: string[];
 }
+
+/** The most logs pinned at once. */
+export const MAX_LOG_PINS = 5;
 
 /** The most attribute columns the list shows. */
 export const MAX_LOG_COLUMNS = 8;
 
-const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "" };
+const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [] };
+
+/** An instant as the URL keeps it: RFC 3339 that parses, else empty. */
+function instant(v: string): string {
+  if (!v || v.length > 40 || Number.isNaN(Date.parse(v))) return "";
+  return new Date(Date.parse(v)).toISOString();
+}
 
 /** The parts of the state that change which logs are listed: changing one starts from the newest page. */
-const LISTING: (keyof LogsQuery)[] = ["range", "env", "q", "level", "filters"];
+const LISTING: (keyof LogsQuery)[] = ["range", "env", "q", "level", "filters", "from", "to"];
 
 const ATTR_KEY = /^[^\s]{1,64}$/;
 const LOG_ID = /^[A-Za-z0-9_-]{1,256}$/;
@@ -67,17 +81,22 @@ export function parseLogsQuery(raw: Raw): LogsQuery {
     filters: [...new Set(all(raw.filter).filter((f) => FILTER_SHAPE.test(f)))].slice(0, MAX_LOG_FILTERS),
     cols: [...new Set(all(raw.col).filter((c) => ATTR_KEY.test(c)))].slice(0, MAX_LOG_COLUMNS),
     log: LOG_ID.test(one(raw.log)) ? one(raw.log) : "",
+    from: instant(one(raw.from)),
+    to: instant(one(raw.to)),
+    pins: [...new Set(all(raw.pin).filter((p) => LOG_ID.test(p)))].slice(0, MAX_LOG_PINS),
   };
 }
 
 /** Whether `q` narrows the list beyond the range and environment. */
-export const logsSearched = (q: LogsQuery): boolean => q.q !== "" || q.level !== "" || q.filters.length > 0;
+export const logsSearched = (q: LogsQuery): boolean => q.q !== "" || q.level !== "" || q.filters.length > 0 || q.from !== "" || q.to !== "";
 
 /** `q` as `GET /logs` takes it. */
 export function logsParams(q: LogsQuery): LogsFilter & { cursor?: string; attr?: string[] } {
   return {
     ...(q.cols.length ? { attr: q.cols } : {}),
     range: q.range,
+    ...(q.from ? { from: q.from } : {}),
+    ...(q.to ? { to: q.to } : {}),
     ...(q.env ? { env: q.env } : {}),
     ...(q.q ? { q: q.q } : {}),
     ...(q.level || q.filters.length ? { filter: [...(q.level ? [`level:gte:${q.level}`] : []), ...q.filters] } : {}),
@@ -94,6 +113,9 @@ export function logsUrlParams(q: LogsQuery): [string, string][] {
   if (q.level) p.push(["level", q.level]);
   for (const f of q.filters) p.push(["filter", f]);
   for (const c of q.cols) p.push(["col", c]);
+  if (q.from) p.push(["from", q.from]);
+  if (q.to) p.push(["to", q.to]);
+  for (const id of q.pins) p.push(["pin", id]);
   if (q.cursor) p.push(["cursor", q.cursor]);
   if (q.log) p.push(["log", q.log]);
   return p;
@@ -233,4 +255,53 @@ export function attrTree(attrs: Readonly<Record<string, string>>): AttrNode[] {
     at.value = attrs[key];
   }
   return root.children;
+}
+
+/** The smallest range that still reaches back to `at`. */
+export function rangeReaching(at: string, now = Date.now()): QueryRange {
+  const age = now - Date.parse(at);
+  if (age < 55 * 60_000) return "1h";
+  if (age < 5.9 * 3_600_000) return "6h";
+  if (age < 23.9 * 3_600_000) return "24h";
+  return "7d";
+}
+
+/** How long either side of a log "around this time" reaches. */
+export const TIME_CONTEXT_MS = 60_000;
+
+/**
+ * Logs around a log's time: every log of the minute before and after it, whatever the filters,
+ * with that log still open and pinned on top.
+ */
+export function timeContextHref(project: string, q: LogsQuery, log: { id: string; timestamp: string }, now = Date.now()): string {
+  const t = Date.parse(log.timestamp);
+  return logsHref(project, q, {
+    range: rangeReaching(log.timestamp, now),
+    from: new Date(t - TIME_CONTEXT_MS).toISOString(),
+    to: new Date(Math.min(now, t + TIME_CONTEXT_MS)).toISOString(),
+    q: "",
+    level: "",
+    filters: [],
+    log: log.id,
+    pins: togglePin(q.pins.filter((p) => p !== log.id), log.id),
+  });
+}
+
+/** Every log of a log's trace, that log open and pinned on top. */
+export function traceContextHref(project: string, q: LogsQuery, log: { id: string; timestamp: string; trace_id: string }, now = Date.now()): string {
+  return logsHref(project, q, {
+    range: rangeReaching(log.timestamp, now) === "1h" ? "1h" : "7d",
+    from: "",
+    to: "",
+    q: "",
+    level: "",
+    filters: [`trace_id:eq:${log.trace_id}`],
+    log: log.id,
+    pins: togglePin(q.pins.filter((p) => p !== log.id), log.id),
+  });
+}
+
+/** The pins with `id` added (at most MAX_LOG_PINS, oldest dropped) or, when pinned, removed. */
+export function togglePin(pins: readonly string[], id: string): string[] {
+  return pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id].slice(-MAX_LOG_PINS);
 }

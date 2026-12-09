@@ -6,7 +6,8 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { windowAround } from "@/lib/explore-detail";
 import { exploreUrl } from "@/lib/explore-query";
 import type { LogDetail, LogRequest, LogRow, NamedApp } from "@/lib/identity";
-import { type AttrNode, LEVEL_LABEL, type LogsQuery, MAX_LOG_COLUMNS, attrTree, levelKey, logDetailPath, logEndpoint, logsHref, withFilter } from "@/lib/logs";
+import { type AttrNode, LEVEL_LABEL, type LogsQuery, MAX_LOG_COLUMNS, attrTree, levelKey, logDetailPath, logEndpoint, logsHref, rangeReaching, timeContextHref, togglePin, traceContextHref, withFilter } from "@/lib/logs";
+import { projectHref } from "@/lib/routes";
 import { AppNamesProvider } from "../explore/app-names";
 import { CopyAction } from "../explore/copy-action";
 import type { FilterApi } from "../explore/field-actions";
@@ -15,7 +16,8 @@ import { LogTime } from "./log-time";
 import "../explore/explore.css";
 
 type Load = { kind: "loading" } | { kind: "detail"; data: LogDetail } | { kind: "not_found" } | { kind: "error" };
-type Tab = "log" | "request";
+type Tab = "log" | "request" | "trace";
+const TAB_LABEL: Record<Tab, string> = { log: "Log", request: "Request", trace: "Trace" };
 
 /**
  * The Logs drawer (ADR 0025): one log read from `GET /logs/{id}`, in the sheet the request drawer
@@ -90,7 +92,7 @@ export function LogDrawer({ project, query: q, apps }: { project: string; query:
         </header>
         {d ? (
           <div className="lg-d-tabs" role="tablist" aria-label="Log sections">
-            {(["log", "request"] as const).map((t) => (
+            {(d.log.trace_id ? (["log", "request", "trace"] as const) : (["log", "request"] as const)).map((t) => (
               <button
                 key={t}
                 type="button"
@@ -101,13 +103,17 @@ export function LogDrawer({ project, query: q, apps }: { project: string; query:
                 className="lg-d-tab"
                 onClick={() => setTab(t)}
               >
-                {t === "log" ? "Log" : "Request"}
+                {TAB_LABEL[t]}
                 {t === "request" && d.request ? <span className="lg-d-tabsub">{d.request.status_code}</span> : null}
               </button>
             ))}
           </div>
         ) : null}
-        {d && tab === "request" ? (
+        {d && tab === "trace" ? (
+          <div className="lg-d-body" role="tabpanel" id={`${tabsId}-trace`} aria-labelledby={`${tabsId}-trace-tab`}>
+            <TraceTab project={project} query={q} log={d.log} />
+          </div>
+        ) : d && tab === "request" ? (
           <div className="lg-d-reqwrap" role="tabpanel" id={`${tabsId}-request`} aria-labelledby={`${tabsId}-request-tab`}>
             <RequestTab project={project} log={d.log} request={d.request} onBack={() => setTab("log")} />
           </div>
@@ -191,6 +197,7 @@ function RequestTab({ project, log: l, request: r, onBack }: { project: string; 
 
 function LogTab({ project, query: q, detail: d }: { project: string; query: LogsQuery; detail: LogDetail }) {
   const l = d.log;
+  const pinned = q.pins.includes(l.id);
   const endpoint = logEndpoint(l);
   const filterHref = (raw: string) => logsHref(project, q, { filters: withFilter(q.filters, raw) });
   const facts: [string, ReactNode][] = [];
@@ -206,6 +213,19 @@ function LogTab({ project, query: q, detail: d }: { project: string; query: Logs
   const tree = attrTree(attrs);
   return (
     <div className="lg-d-log">
+      <nav className="lg-d-pivots" aria-label="Show this log among others">
+        <Link href={timeContextHref(project, q, l)} scroll={false}>
+          Logs around this time
+        </Link>
+        {l.trace_id ? (
+          <Link href={traceContextHref(project, q, l)} scroll={false}>
+            Logs of this trace
+          </Link>
+        ) : null}
+        <Link href={logsHref(project, q, { pins: togglePin(q.pins, l.id) })} scroll={false}>
+          {pinned ? "Unpin" : "Pin to the top"}
+        </Link>
+      </nav>
       <pre className="lg-d-msg">{l.message || "(empty message)"}</pre>
       {l.message_template && l.message_template !== l.message ? (
         <p className="lg-d-tmpl">
@@ -291,6 +311,74 @@ function AttrLeaf({ node: n, project, query: q }: { node: AttrNode; project: str
           {shown ? "−col" : "+col"}
         </Link>
       </span>
+    </div>
+  );
+}
+
+type TraceLoad = { kind: "loading" } | { kind: "logs"; rows: LogRow[]; more: boolean } | { kind: "error" };
+
+/** The most logs of one trace the tab lists. */
+const TRACE_LOGS = 500;
+
+/**
+ * Every log of the log's trace, oldest first, with how many there are and how many are errors:
+ * what happened before and after it in the same request, and in the services it called.
+ */
+function TraceTab({ project, query: q, log: l }: { project: string; query: LogsQuery; log: LogRow }) {
+  const [load, setLoad] = useState<TraceLoad>({ kind: "loading" });
+  useEffect(() => {
+    const ctl = new AbortController();
+    const range = rangeReaching(l.timestamp) === "1h" ? "1h" : "7d";
+    const sp = new URLSearchParams({ range, filter: `trace_id:eq:${l.trace_id}`, limit: String(TRACE_LOGS) });
+    (async () => {
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(project)}/logs?${sp}`, { signal: ctl.signal, cache: "no-store" });
+        if (res.status === 401) return window.location.reload();
+        const body = (await res.json().catch(() => null)) as { ok?: boolean; logs?: LogRow[]; next_cursor?: string } | null;
+        if (body?.ok) setLoad({ kind: "logs", rows: [...(body.logs ?? [])].reverse(), more: Boolean(body.next_cursor) });
+        else setLoad({ kind: "error" });
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") setLoad({ kind: "error" });
+      }
+    })();
+    return () => ctl.abort();
+  }, [project, l.trace_id, l.timestamp]);
+  if (load.kind === "loading") return <p className="lg-d-note">Loading the trace’s logs…</p>;
+  if (load.kind === "error") return <p className="lg-d-note">The trace’s logs couldn’t be loaded just now.</p>;
+  const errors = load.rows.filter((r) => r.severity_number >= 17).length;
+  return (
+    <div>
+      <p className="lg-d-tracehead">
+        <span>
+          <strong>{load.rows.length}</strong>
+          {load.more ? "+" : ""} {load.rows.length === 1 ? "log" : "logs"}
+        </span>
+        <span className={errors ? "lg-d-err" : undefined}>
+          <strong>{errors}</strong> at error or above
+        </span>
+        <Link href={traceContextHref(project, q, l)} scroll={false}>
+          Show them in the list
+        </Link>
+        <Link href={projectHref(project, "traces", l.trace_id)}>Open the trace</Link>
+      </p>
+      <ol className="lg-d-trace">
+        {load.rows.map((r) => {
+          const level = levelKey(r.level);
+          const here = r.id === l.id;
+          return (
+            <li key={r.id} className={`lg-d-trow${here ? " lg-d-trow--here" : ""}`}>
+              <span className="lg-time">
+                <LogTime at={r.timestamp} />
+              </span>
+              <span className={`lg-level lg-level--${level}`}>{LEVEL_LABEL[r.level] ?? r.level}</span>
+              <Link className="lg-d-tmsg" href={logsHref(project, q, { log: r.id })} scroll={false} aria-current={here ? "true" : undefined} title={r.message}>
+                {r.message}
+              </Link>
+              <span className="lg-d-tlog">{r.logger_name}</span>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

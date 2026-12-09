@@ -3,10 +3,10 @@ import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSea
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
-    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "" });
+    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [] });
   });
   it("keeps known values and drops the rest", () => {
-    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [], cols: [], log: "" });
+    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [], cols: [], log: "", from: "", to: "", pins: [] });
     expect(parseLogsQuery({ range: "30d", level: "loud" })).toMatchObject({ range: DEFAULT_LOG_RANGE, level: "" });
   });
 });
@@ -92,5 +92,29 @@ describe("drawer state", () => {
         ],
       },
     ]);
+  });
+});
+
+describe("context pivots and pins", () => {
+  const now = Date.parse("2026-12-09T10:00:00Z");
+  const log = { id: "L1", timestamp: "2026-12-09T09:30:00Z", trace_id: "abc" };
+  it("opens the minute around a log, filters cleared, the log pinned", async () => {
+    const { timeContextHref } = await import("./logs");
+    const q = parseLogsQuery({ q: "x", filter: "logger:eq:a", cursor: "c" });
+    expect(timeContextHref("p", q, log, now)).toBe("/project/p/logs?from=2026-12-09T09%3A29%3A00.000Z&to=2026-12-09T09%3A31%3A00.000Z&pin=L1&log=L1");
+  });
+  it("opens a log's trace", async () => {
+    const { traceContextHref } = await import("./logs");
+    expect(traceContextHref("p", parseLogsQuery({}), log, now)).toBe("/project/p/logs?filter=trace_id%3Aeq%3Aabc&pin=L1&log=L1");
+  });
+  it("toggles pins and keeps at most five", async () => {
+    const { togglePin } = await import("./logs");
+    expect(togglePin(["a", "b"], "a")).toEqual(["b"]);
+    expect(togglePin(["a", "b", "c", "d", "e"], "f")).toEqual(["b", "c", "d", "e", "f"]);
+  });
+  it("reads the window and pins from the URL", () => {
+    const q = parseLogsQuery({ from: "2026-12-09T09:29:00Z", to: "nope", pin: ["L1", "bad id"] });
+    expect(q).toMatchObject({ from: "2026-12-09T09:29:00.000Z", to: "", pins: ["L1"] });
+    expect(logsParams(q)).toMatchObject({ from: "2026-12-09T09:29:00.000Z" });
   });
 });

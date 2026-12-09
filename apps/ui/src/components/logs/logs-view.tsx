@@ -14,8 +14,9 @@ import "./logs.css";
  * was written in. Environment and range beside the title; under them, a text search and the
  * lowest level to list. Pages go older with the cursor. State is in the URL.
  */
-export function LogsView({ project, query: q, logs, environments, apps }: { project: string; query: LogsQuery; logs: LogList | null; environments: readonly string[]; apps: readonly NamedApp[] }) {
-  const rows = logs?.logs ?? [];
+export function LogsView({ project, query: q, logs, pinned, environments, apps }: { project: string; query: LogsQuery; logs: LogList | null; pinned: readonly LogRow[]; environments: readonly string[]; apps: readonly NamedApp[] }) {
+  const pinnedIds = new Set(pinned.map((p) => p.id));
+  const rows = (logs?.logs ?? []).filter((l) => !pinnedIds.has(l.id));
   // The app column only when there is more than one app to tell apart.
   const appNames = apps.length > 1 ? new Map(apps.map((a) => [a.id.toLowerCase(), a.name])) : null;
   const searched = logsSearched(q);
@@ -30,7 +31,7 @@ export function LogsView({ project, query: q, logs, environments, apps }: { proj
           </>
         }
       />
-      <LogSearchForm project={project} query={q} />
+      <LogSearchForm key={`${q.q}|${q.level}`} project={project} query={q} />
       {q.filters.length > 0 ? <FilterPills project={project} query={q} /> : null}
       {logs === null ? (
         <div className="st-body">
@@ -52,7 +53,21 @@ export function LogsView({ project, query: q, logs, environments, apps }: { proj
       ) : (
         <div className="st-wrap">
           <table className="st-table lg-table">
-            <caption className="lg-caption">{q.cursor ? `Older logs of the last ${LOG_RANGE_LABEL[q.range]}, newest first.` : `Logs of the last ${LOG_RANGE_LABEL[q.range]}, newest first.`}</caption>
+            <caption className="lg-caption">
+              {q.from || q.to ? (
+                <span className="lg-window">
+                  <span>
+                    Logs {q.from ? <>from <LogTime at={q.from} /> </> : null}
+                    {q.to ? <>to <LogTime at={q.to} /></> : null}, newest first.
+                  </span>
+                  <Link href={logsHref(project, q, { from: "", to: "" })}>Back to the last {LOG_RANGE_LABEL[q.range]}</Link>
+                </span>
+              ) : q.cursor ? (
+                `Older logs of the last ${LOG_RANGE_LABEL[q.range]}, newest first.`
+              ) : (
+                `Logs of the last ${LOG_RANGE_LABEL[q.range]}, newest first.`
+              )}
+            </caption>
             <thead>
               <tr>
                 <th scope="col">Time</th>
@@ -68,6 +83,18 @@ export function LogsView({ project, query: q, logs, environments, apps }: { proj
                 <th scope="col">Request</th>
               </tr>
             </thead>
+            {pinned.length > 0 ? (
+              <tbody className="lg-pinned">
+                <tr className="lg-pinned__head">
+                  <th colSpan={5 + q.cols.length + (appNames ? 1 : 0)} scope="colgroup">
+                    Pinned ({pinned.length})<Link href={logsHref(project, q, { pins: [] })}>Clear pins</Link>
+                  </th>
+                </tr>
+                {pinned.map((l) => (
+                  <LogLine key={l.id} log={l} search={q.q} app={appNames ? (appNames.get(l.app_id.toLowerCase()) ?? "") : null} cols={q.cols} open={l.id === q.log} href={logsHref(project, q, { log: l.id })} />
+                ))}
+              </tbody>
+            ) : null}
             <tbody>
               {rows.map((l) => (
                 <LogLine key={l.id} log={l} search={q.q} app={appNames ? (appNames.get(l.app_id.toLowerCase()) ?? "") : null} cols={q.cols} open={l.id === q.log} href={logsHref(project, q, { log: l.id })} />
