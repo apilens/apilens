@@ -90,6 +90,11 @@ const (
 	// CodeEmailTaken: another account uses the address. Only answered to a
 	// signed-in user changing their own email, never on sign-in or sign-up.
 	CodeEmailTaken ErrCode = "email_taken"
+	// CodeAccountExists: sign up (email start with intent signup) for an
+	// address that already has an account; no code is sent and the UI offers
+	// sign in with the address kept (decision D1). It reveals that the
+	// account exists, so it sits behind the same rate limits as email start.
+	CodeAccountExists ErrCode = "account_exists"
 	// CodeAccountDeleting: the sign-in matched an account that was deleted
 	// and is waiting out its grace period. The problem carries
 	// `delete_after`; POST /api/v1/users/me/restore with a fresh email code
@@ -209,6 +214,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeNotEnabled:            {http.StatusConflict, "Not enabled", "Two-factor authentication is not enabled."},
 	CodeReauthRequired:        {http.StatusForbidden, "Recent sign-in required", "Sign in again to continue."},
 	CodeEmailTaken:            {http.StatusConflict, "Email taken", "Another account already uses this email address."},
+	CodeAccountExists:         {http.StatusConflict, "Account exists", "An account already uses this email address. Sign in instead."},
 	CodeAccountDeleting:       {http.StatusConflict, "Account scheduled for deletion", "This account was deleted and will be removed for good after delete_after. Restore it with a new email code."},
 	CodeSlugTaken:             {http.StatusConflict, "Slug taken", "This slug is not available. Pick another one."},
 	CodeRecoveryNotReady:      {http.StatusConflict, "Recovery not ready", "Account recovery is still in its waiting period. Try again after it ends."},

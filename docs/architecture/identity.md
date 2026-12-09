@@ -864,6 +864,7 @@ Rules:
 | `not_enabled` | 409 Conflict | Two-factor authentication is off. |
 | `reauth_required` | 403 Forbidden | For your security, sign in again to continue. |
 | `email_taken` | 409 Conflict | Another account already uses this email address. |
+| `account_exists` | 409 Conflict | You already have an account. Sign in instead. |
 | `account_deleting` | 409 Conflict | This account is scheduled for deletion on {delete_after}. Restore it to keep using it. |
 | `slug_taken` | 409 Conflict | That URL is taken. Try one of the suggestions. |
 | `recovery_not_ready` | 409 Conflict | Account recovery is still in its waiting period. Try again in {retry_after} seconds, or cancel it if you didn't ask for it. |
