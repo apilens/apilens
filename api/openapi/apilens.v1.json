@@ -21195,6 +21195,10 @@
             "description": "Whether the Incidents pages and the open-incident badge are released.",
             "type": "boolean"
           },
+          "logs": {
+            "description": "Whether the Logs page is released.",
+            "type": "boolean"
+          },
           "notification_channels": {
             "description": "Whether the Notification channels settings are released.",
             "type": "boolean"
@@ -21209,7 +21213,8 @@
           "errors",
           "notification_channels",
           "detectors",
-          "rum"
+          "rum",
+          "logs"
         ],
         "type": "object"
       },

@@ -75,6 +75,8 @@ type SectionsConfig struct {
 	Detectors bool `koanf:"detectors"`
 	// Rum shows Session replay of the browser app (ADR 0020).
 	Rum bool `koanf:"rum"`
+	// Logs shows the Logs page (ADR 0025).
+	Logs bool `koanf:"logs"`
 }
 
 // AccessConfig configures project access management.
@@ -580,6 +582,7 @@ func Defaults() map[string]any {
 		"sections.notification_channels": false,
 		"sections.detectors":             false,
 		"sections.rum":                   false,
+		"sections.logs":                  false,
 
 		"identity.rate_limits.trusted_proxies":                   []string{},
 		"identity.rate_limits.email_start_per_email.limit":       5,

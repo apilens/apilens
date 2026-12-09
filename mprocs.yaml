@@ -29,6 +29,7 @@ procs:
       APILENS_SECTIONS__NOTIFICATION_CHANNELS: "true"
       APILENS_SECTIONS__DETECTORS: "true"
       APILENS_SECTIONS__RUM: "true"
+      APILENS_SECTIONS__LOGS: "true"
       # Development only: lets health checks and Slack, Teams and webhook
       # channels reach receivers on localhost (channel URLs stay https-only).
       APILENS_ALERTS__HEALTH_CHECKS_ALLOW_PRIVATE: "true"
