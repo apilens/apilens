@@ -41,6 +41,16 @@ func (f *fakeTwoFactor) Disable(context.Context, uuid.UUID, uuid.UUID, twofactor
 	return nil
 }
 
+func (f *fakeTwoFactor) StartReplace(context.Context, uuid.UUID, uuid.UUID) (twofactor.Enrollment, error) {
+	f.calls++
+	return twofactor.Enrollment{Secret: "S", URI: "otpauth://totp/x"}, nil
+}
+
+func (f *fakeTwoFactor) ConfirmReplace(context.Context, uuid.UUID, uuid.UUID, string, string) error {
+	f.calls++
+	return nil
+}
+
 func (f *fakeTwoFactor) RegenerateBackupCodes(context.Context, uuid.UUID, uuid.UUID, string) ([]string, error) {
 	f.calls++
 	return []string{"abcd-efgh"}, nil
@@ -73,6 +83,7 @@ func TestTwoFactorSettingsRateLimit(t *testing.T) {
 		{"/verify", "code", "123456"},
 		{"/disable", "code", "123456"},
 		{"/backup-codes/regenerate", "code", "123456"},
+		{"/replace/verify", "code", "123456"},
 	}
 	t.Run("unlimited without a limiter", func(t *testing.T) {
 		svc := &fakeTwoFactor{}

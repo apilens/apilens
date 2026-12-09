@@ -213,6 +213,18 @@ email (`backup_codes_regenerated`). Each runs in one transaction that locks
 the confirmed `user_totp` row. A wrong code or a wrong or spent backup code
 answers `invalid_totp`; `not_enabled` when 2FA is off.
 
+**Replacing the authenticator app** (`internal/identity/twofactor/replace.go`)
+keeps 2FA on. `POST /api/v1/auth/2fa/replace` needs a sign-in less than 10
+minutes old, generates a new secret and stores it in
+`user_totp.pending_secret_enc` beside the confirmed one, returning
+`{secret, otpauth_uri, pending_id}`; sign-in keeps using the old secret.
+`POST /api/v1/auth/2fa/replace/verify` `{code, pending_id?}` checks a code
+from the new app and swaps the secret in, so the old app stops working at
+once; backup codes are kept. It audits `totp.replaced` and enqueues the
+`security_change` email (`totp_replaced`). Verify, replace verify, disable and
+regenerate share one per-user rate limit
+(`identity.rate_limits.second_factor_per_user`).
+
 **Lost device.** `POST /api/v1/auth/recovery/request` `{email}` always answers
 200 `{sent: true}`. When the address has an active account with TOTP on, it
 stores a request (`recovery_requests`, token stored as SHA-256 only), cancels

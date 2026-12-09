@@ -28,6 +28,8 @@ type TwoFactorService interface {
 	Status(ctx context.Context, user, sid uuid.UUID) (twofactor.Status, error)
 	Disable(ctx context.Context, user, sid uuid.UUID, p twofactor.Proof) error
 	RegenerateBackupCodes(ctx context.Context, user, sid uuid.UUID, code string) ([]string, error)
+	StartReplace(ctx context.Context, user, sid uuid.UUID) (twofactor.Enrollment, error)
+	ConfirmReplace(ctx context.Context, user, sid uuid.UUID, code, pendingID string) error
 }
 
 // TwoFactorEnableOutput is the response of POST /api/v1/auth/2fa/enable.
@@ -51,6 +53,15 @@ type TwoFactorVerifyInput struct {
 type TwoFactorVerifyOutput struct {
 	Body struct {
 		BackupCodes []string `json:"backup_codes" doc:"Ten single-use backup codes (xxxx-xxxx). They are shown this once and cannot be retrieved again."`
+	}
+}
+
+// TwoFactorReplaceVerifyInput is the request of POST
+// /api/v1/auth/2fa/replace/verify.
+type TwoFactorReplaceVerifyInput struct {
+	Body struct {
+		Code      string `json:"code" minLength:"6" maxLength:"6" pattern:"^[0-9]{6}$" doc:"Current 6-digit code from the new authenticator app."`
+		PendingID string `json:"pending_id,omitempty" required:"false" maxLength:"64" doc:"The pending_id of the /2fa/replace answer the code is for. When a replacement was started again since, answers pending_replaced."`
 	}
 }
 
@@ -80,7 +91,7 @@ type TwoFactorRegenerateInput struct {
 }
 
 // rateLimitedDoc ends the description of each endpoint that checks a code.
-const rateLimitedDoc = "Verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After)."
+const rateLimitedDoc = "Verify, replace verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After)."
 
 // TwoFactor serves the endpoints that turn TOTP on and manage it.
 type TwoFactor struct {
@@ -121,8 +132,9 @@ func (f *TwoFactor) limit(ctx context.Context, user uuid.UUID) error {
 	return nil
 }
 
-// Register mounts POST /api/v1/auth/2fa/enable, /verify, /disable and
-// /backup-codes/regenerate and GET /api/v1/auth/2fa/status. They declare the
+// Register mounts POST /api/v1/auth/2fa/enable, /verify, /replace,
+// /replace/verify, /disable and /backup-codes/regenerate and GET
+// /api/v1/auth/2fa/status. They declare the
 // session scheme, so authn.Middleware must be installed on api before.
 func (f *TwoFactor) Register(api huma.API) {
 	security := []map[string][]string{{authn.SchemeSession: {}}}
@@ -145,6 +157,28 @@ func (f *TwoFactor) Register(api huma.API) {
 		Tags:        []string{server.TagAuth},
 		Security:    security,
 	}, CodeInvalidRequest, CodeInvalidTOTP, CodePendingReplaced, CodeAlreadyEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.verify)
+
+	huma.Register(api, Operation(api, huma.Operation{
+		OperationID: "start-2fa-replace",
+		Method:      http.MethodPost,
+		Path:        TwoFactorPrefix + "/replace",
+		Summary:     "Start replacing the authenticator app",
+		Description: "For a new phone, without turning two-factor authentication off: generates a new TOTP secret and stores it pending beside the current one, which keeps working for sign-in until `/2fa/replace/verify`. Returns the secret, its `otpauth://` URI and `pending_id`, like `/2fa/enable`; calling it again replaces the pending secret. Needs a sign-in less than 10 minutes old (`reauth_required` otherwise); answers `not_enabled` when 2FA is off.",
+		Tags:        []string{server.TagAuth},
+		Security:    security,
+	}, CodeReauthRequired, CodeNotEnabled, CodeUnauthenticated, CodeSessionExpired, CodeInternal), f.startReplace)
+
+	huma.Register(api, Operation(api, huma.Operation{
+		OperationID:   "verify-2fa-replace",
+		Method:        http.MethodPost,
+		Path:          TwoFactorPrefix + "/replace/verify",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "Finish replacing the authenticator app",
+		Description: "Checks a code from the new app against the pending secret and swaps it in: codes from the old app stop working at once. Backup codes are kept. Audited as `totp.replaced`; a security alert is emailed. " +
+			"Answers `invalid_totp` for a wrong code, `pending_replaced` when `pending_id` names a secret a newer `/2fa/replace` has replaced, `invalid_request` when no replacement was started and `not_enabled` when 2FA is off. " + rateLimitedDoc,
+		Tags:     []string{server.TagAuth},
+		Security: security,
+	}, CodeInvalidRequest, CodeInvalidTOTP, CodePendingReplaced, CodeNotEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.confirmReplace)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "get-2fa-status",
@@ -192,6 +226,36 @@ func (f *TwoFactor) enable(ctx context.Context, _ *struct{}) (*TwoFactorEnableOu
 	out.Body.OTPAuthURI = e.URI
 	out.Body.PendingID = e.PendingID
 	return out, nil
+}
+
+func (f *TwoFactor) startReplace(ctx context.Context, _ *struct{}) (*TwoFactorEnableOutput, error) {
+	p, ok := authn.FromContext(ctx)
+	if !ok || p.Kind != authn.KindUser {
+		return nil, Err(CodeUnauthenticated)
+	}
+	e, err := f.svc.StartReplace(ctx, p.UserID, p.SessionID)
+	if err != nil {
+		return nil, f.fail(ctx, "start 2fa replace", err)
+	}
+	out := &TwoFactorEnableOutput{}
+	out.Body.Secret = e.Secret
+	out.Body.OTPAuthURI = e.URI
+	out.Body.PendingID = e.PendingID
+	return out, nil
+}
+
+func (f *TwoFactor) confirmReplace(ctx context.Context, in *TwoFactorReplaceVerifyInput) (*struct{}, error) {
+	p, ok := authn.FromContext(ctx)
+	if !ok || p.Kind != authn.KindUser {
+		return nil, Err(CodeUnauthenticated)
+	}
+	if err := f.limit(ctx, p.UserID); err != nil {
+		return nil, err
+	}
+	if err := f.svc.ConfirmReplace(ctx, p.UserID, p.SessionID, in.Body.Code, in.Body.PendingID); err != nil {
+		return nil, f.fail(ctx, "replace 2fa", err)
+	}
+	return nil, nil
 }
 
 func (f *TwoFactor) verify(ctx context.Context, in *TwoFactorVerifyInput) (*TwoFactorVerifyOutput, error) {

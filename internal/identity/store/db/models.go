@@ -787,8 +787,10 @@ type User struct {
 }
 
 type UserTotp struct {
-	UserID      uuid.UUID
-	SecretEnc   []byte
-	ConfirmedAt *time.Time
-	CreatedAt   time.Time
+	UserID           uuid.UUID
+	SecretEnc        []byte
+	ConfirmedAt      *time.Time
+	CreatedAt        time.Time
+	PendingSecretEnc []byte
+	PendingCreatedAt *time.Time
 }

@@ -301,6 +301,10 @@ type Querier interface {
 	// second callback for the same request matches no row. The code expires
 	// with the request, which is shortened to code_expires_at.
 	SaveOAuthAuthCode(ctx context.Context, arg SaveOAuthAuthCodeParams) (int64, error)
+	// Stores a new secret beside a user's confirmed one (replacing the
+	// authenticator app, step 1). Starting again replaces the pending
+	// replacement. Returns pgx.ErrNoRows when 2FA is not on.
+	SetReplacementTOTP(ctx context.Context, arg SetReplacementTOTPParams) (UserTotp, error)
 	// Fills a missing name only; a name the user already has is never replaced.
 	SetUserNameIfEmpty(ctx context.Context, arg SetUserNameIfEmptyParams) (int64, error)
 	// Run before a sign-in creates its session. has_sessions is false for the
@@ -313,6 +317,11 @@ type Querier interface {
 	// Hides the user and schedules the hard delete; the purge job removes the
 	// row once delete_after has passed.
 	SoftDeleteUser(ctx context.Context, arg SoftDeleteUserParams) (User, error)
+	// Makes the pending replacement the user's secret and clears it (replacing
+	// the authenticator app, step 2): the old app stops working. Run it on the
+	// row LockConfirmedTOTP locked. Returns pgx.ErrNoRows when no replacement
+	// is pending.
+	SwapReplacementTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, error)
 	TouchLastLogin(ctx context.Context, id uuid.UUID) error
 	// Records a successful sign-in through an organization's connection.
 	TouchOrgSSOLastLogin(ctx context.Context, orgID uuid.UUID) error

@@ -237,6 +237,7 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `passkey.renamed` | a passkey is renamed (metadata has the old and new name) |
 | `totp.enabled` | TOTP two-factor is turned on |
 | `totp.disabled` | TOTP two-factor is turned off |
+| `totp.replaced` | The authenticator app is replaced (new TOTP secret; 2FA stays on) |
 | `recovery.requested` | account recovery is requested |
 | `recovery.confirmed` | account recovery completes |
 | `recovery.cancelled` | a pending recovery is cancelled |

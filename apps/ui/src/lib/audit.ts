@@ -65,6 +65,7 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "passkey.renamed": { group: "access", sentence: did("renamed passkey") },
   "totp.enabled": { group: "access", sentence: self("turned on two-factor authentication") },
   "totp.disabled": { group: "access", sentence: self("turned off two-factor authentication") },
+  "totp.replaced": { group: "access", sentence: self("replaced their authenticator app") },
   "recovery.requested": { group: "access", sentence: self("asked to recover their account") },
   "recovery.confirmed": { group: "access", sentence: self("recovered their account") },
   "recovery.cancelled": { group: "access", sentence: self("cancelled an account recovery") },

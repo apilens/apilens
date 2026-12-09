@@ -52,6 +52,7 @@ const (
 	PasskeyRenamed       Kind = "passkey.renamed"
 	TOTPEnabled          Kind = "totp.enabled"
 	TOTPDisabled         Kind = "totp.disabled"
+	TOTPReplaced         Kind = "totp.replaced"
 	RecoveryRequested    Kind = "recovery.requested"
 	RecoveryConfirmed    Kind = "recovery.confirmed"
 	RecoveryCancelled    Kind = "recovery.cancelled"
@@ -153,7 +154,7 @@ const (
 
 var kinds = []Kind{
 	UserCreated, UserUpdated, UserDeleted, UserRestored, LoginSucceeded, LoginFailed, LoginRequested, SessionRevoked, SessionReuseDetected,
-	EmailChanged, PasskeyAdded, PasskeyRemoved, PasskeyRenamed, TOTPEnabled, TOTPDisabled,
+	EmailChanged, PasskeyAdded, PasskeyRemoved, PasskeyRenamed, TOTPEnabled, TOTPDisabled, TOTPReplaced,
 	RecoveryRequested, RecoveryConfirmed, RecoveryCancelled, OAuthLinked, OAuthUnlinked,
 	OrgCreated, OrgUpdated, OrgDeleted, MemberAdded, MemberRoleChanged, MemberRemoved, MemberJoined, InvitationSent, InvitationAccepted,
 	APIKeyCreated, APIKeyRevoked, SSOUpdated, SSODeleted, CapturePolicyUpdated,

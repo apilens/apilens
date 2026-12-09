@@ -144,16 +144,8 @@ func PendingID(user uuid.UUID, secret string) string {
 // with session sid. It answers ErrReauthRequired when that sign-in is older
 // than RecentSignIn and ErrAlreadyEnabled when 2FA is already confirmed.
 func (s *Service) Enable(ctx context.Context, user, sid uuid.UUID) (Enrollment, error) {
-	sess, err := s.q.GetSessionForUser(ctx, db.GetSessionForUserParams{ID: sid, UserID: user})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Enrollment{}, ErrReauthRequired
-	}
-	if err != nil {
-		return Enrollment{}, fmt.Errorf("twofactor: get session: %w", err)
-	}
-	now := s.now()
-	if sess.RevokedAt != nil || !now.Before(sess.ExpiresAt) || now.Sub(sess.CreatedAt) > RecentSignIn {
-		return Enrollment{}, ErrReauthRequired
+	if err := s.recentSignIn(ctx, user, sid); err != nil {
+		return Enrollment{}, err
 	}
 	u, err := s.q.GetUserByID(ctx, user)
 	if errors.Is(err, pgx.ErrNoRows) {
