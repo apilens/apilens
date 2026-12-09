@@ -410,3 +410,28 @@ export function viewHref(project: string, filter: Record<string, unknown> | null
   const q = parseLogsQuery(Object.fromEntries([...new URLSearchParams(raw).keys()].map((k) => [k, new URLSearchParams(raw).getAll(k)])));
   return logsHref(project, q);
 }
+
+/** The most logs one export holds. */
+export const LOG_EXPORT_MAX = 10_000;
+
+/** Where the page's state downloads as a file. */
+export function logsExportHref(project: string, q: LogsQuery, format: "csv" | "jsonl"): string {
+  const p = new URLSearchParams(logsUrlParams({ ...q, cursor: "", log: "", live: false, pins: [], tab: "logs" }));
+  p.set("format", format);
+  return `/api/projects/${encodeURIComponent(project)}/logs/export?${p}`;
+}
+
+/** A CSV cell: quoted when it holds a comma, quote or line break; formula starts are neutralised. */
+function csvCell(v: string | number): string {
+  let s = String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+const CSV_COLUMNS = ["timestamp", "level", "message", "message_template", "logger_name", "endpoint_method", "endpoint_path", "status_code", "consumer_id", "trace_id", "request_span_id", "environment", "app_id"] as const;
+
+export const logCsvHeader = (cols: readonly string[]): string => [...CSV_COLUMNS, ...cols.map((c) => `attr.${c}`)].map(csvCell).join(",");
+
+export function logCsvLine(r: LogRow, cols: readonly string[]): string {
+  return [...CSV_COLUMNS.map((c) => r[c] ?? ""), ...cols.map((c) => r.attributes?.[c] ?? "")].map(csvCell).join(",");
+}

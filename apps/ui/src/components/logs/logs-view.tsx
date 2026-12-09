@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { LogList, LogPatterns, LogRow, LogTimeline, NamedApp, SavedView } from "@/lib/identity";
-import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, matchPieces, newestRate, viewQuery, withoutFilter } from "@/lib/logs";
+import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, logsExportHref, matchPieces, newestRate, viewQuery, withoutFilter } from "@/lib/logs";
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments, StreamTabs } from "../stream/stream";
@@ -161,6 +161,15 @@ export function LogsView({
               ))}
             </tbody>
           </table>
+          <nav className="lg-pages lg-export" aria-label="Export">
+            <span>Export the first 10,000 logs of this view:</span>
+            <a href={logsExportHref(project, q, "csv")} download>
+              CSV
+            </a>
+            <a href={logsExportHref(project, q, "jsonl")} download>
+              JSONL
+            </a>
+          </nav>
           {q.cursor || logs.next_cursor ? (
             <nav className="lg-pages" aria-label="Pages">
               {q.cursor ? <Link href={logsHref(project, q)}>Newest</Link> : null}

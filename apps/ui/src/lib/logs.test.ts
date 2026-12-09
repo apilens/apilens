@@ -178,3 +178,17 @@ describe("saved views", () => {
     expect(viewHref("p", null)).toBe("/project/p/logs");
   });
 });
+
+describe("export", () => {
+  it("downloads the page's state, from the newest page", async () => {
+    const { logsExportHref } = await import("./logs");
+    expect(logsExportHref("p", parseLogsQuery({ level: "error", cursor: "c", log: "L" }), "csv")).toBe("/api/projects/p/logs/export?level=error&format=csv");
+  });
+  it("writes CSV that spreadsheets cannot run", async () => {
+    const { logCsvHeader, logCsvLine } = await import("./logs");
+    expect(logCsvHeader(["gateway"]).endsWith(",attr.gateway")).toBe(true);
+    const row = { timestamp: "t", level: "ERROR", message: 'a, "b"', message_template: "=cmd()", attributes: { gateway: "stripe" } } as unknown as import("./identity").LogRow;
+    expect(logCsvLine(row, ["gateway"]).startsWith('t,ERROR,"a, ""b""",\'=cmd()')).toBe(true);
+    expect(logCsvLine(row, ["gateway"]).endsWith(",stripe")).toBe(true);
+  });
+});
