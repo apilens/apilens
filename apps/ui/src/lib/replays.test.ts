@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RumReplayEvent } from "./identity";
-import { callFailed, currentMark, eventKind, eventTitle, formatClock, isSessionId, pageEvents, parseReplaysQuery, replayClient, replayHref, replayMarks, replaySegmentsPath, replaysHref } from "./replays";
+import { callFailed, clickTitle, currentAt, currentMark, eventKind, eventTitle, formatClock, isSessionId, mergeExtras, networkDetails, NO_EXTRAS, pageEvents, parseReplaysQuery, replayClient, replayExtras, replayHref, replayMarks, replaySegmentsPath, replaysHref, timelineItems } from "./replays";
 
 const event = (over: Partial<RumReplayEvent>): RumReplayEvent => ({ timestamp: "2026-12-09T10:00:00.000Z", type: "view", view_id: "v", view_name: "/orders/{id}", view_path: "/orders/42", ...over });
 
@@ -127,5 +127,83 @@ describe("session events", () => {
     expect(currentMark(marks, 0)).toBe(0);
     expect(currentMark(marks, 2000)).toBe(1);
     expect(currentMark(marks, 9000)).toBe(2);
+  });
+});
+
+describe("clicks, console and calls in the recorder stream", () => {
+  const custom = (timestamp: number, tag: string, payload: unknown) => ({ type: 5, timestamp, data: { tag, payload } });
+  const stream = [
+    { type: 4, timestamp: 1000, data: { href: "https://app.example.com/" } },
+    custom(1500, "apilens.click", { selector: "button#pay", tag: "button", id: "pay", text: "Pay now" }),
+    custom(1600, "apilens.console", { level: "warn", message: "cart is empty" }),
+    custom(1700, "apilens.console", { level: "trace", message: "odd level" }),
+    custom(2400, "apilens.network", { method: "post", url: "https://api.example.com/orders", status: 422, started_at: 2000, duration_ms: 380, request: { headers: { "content-type": "application/json" }, body: "{}", size: 2 }, response: { headers: { a: 1 }, body: "x", size: 30000, truncated: true } }),
+    custom(2500, "apilens.click", { tag: "div" }),
+    custom(2600, "apilens.network", "not an object"),
+    custom(2700, "someone.else", { selector: "a" }),
+    { type: 5, timestamp: 2800, data: null },
+  ];
+
+  it("reads each kind and leaves out what is not the SDK's", () => {
+    const x = replayExtras(stream);
+    expect(x.clicks).toEqual([{ at: 1500, selector: "button#pay", tag: "button", text: "Pay now" }]);
+    expect(x.console).toEqual([
+      { at: 1600, level: "warn", message: "cart is empty" },
+      { at: 1700, level: "log", message: "odd level" },
+    ]);
+    expect(x.network).toEqual([{ at: 2000, method: "POST", url: "https://api.example.com/orders", status: 422, durationMs: 380, request: { headers: { "content-type": "application/json" }, body: "{}", size: 2 }, response: { headers: {}, body: "x", size: 30000, truncated: true } }]);
+  });
+
+  it("adds a later page to what is loaded and keeps the same object when the page has nothing", () => {
+    const first = replayExtras(stream);
+    expect(mergeExtras(first, NO_EXTRAS)).toBe(first);
+    const both = mergeExtras(first, replayExtras([custom(9000, "apilens.click", { selector: "a.nav", tag: "a" })]));
+    expect(both.clicks.map((c) => c.at)).toEqual([1500, 9000]);
+    expect(both.console).toHaveLength(2);
+  });
+
+  it("names a click by its text, then its label, then its selector", () => {
+    expect(clickTitle({ at: 0, selector: "a.nav", tag: "a", text: "Orders", label: "Open orders" })).toBe("Orders");
+    expect(clickTitle({ at: 0, selector: "a.nav", tag: "a", label: "Open orders" })).toBe("Open orders");
+    expect(clickTitle({ at: 0, selector: "a.nav", tag: "a" })).toBe("a.nav");
+  });
+
+  it("puts clicks between the session's events in time order", () => {
+    const events: RumReplayEvent[] = [
+      { timestamp: "2026-12-08T10:00:00.000Z", type: "view", view_id: "v", view_name: "/", view_path: "/" },
+      { timestamp: "2026-12-08T10:00:04.000Z", type: "resource", view_id: "v", view_name: "/", view_path: "/", method: "GET", url_path: "/x", status_code: 200 },
+    ];
+    const start = Date.parse("2026-12-08T10:00:01.000Z");
+    const marks = replayMarks(events, "2026-12-08T10:00:01.000Z", "2026-12-08T10:00:11.000Z");
+    const items = timelineItems(marks, [{ at: start + 2000, selector: "b", tag: "button" }, { at: start + 60_000, selector: "c", tag: "button" }, { at: start - 500, selector: "a", tag: "a" }, { at: start + 3000, selector: "d", tag: "button" }], start, 10_000);
+    // The click at the same millisecond as the call it set off is listed before it.
+    expect(items.map((i) => [i.kind, i.offsetMs, i.inside])).toEqual([
+      ["click", -500, false],
+      ["view", 0, true],
+      ["click", 2000, true],
+      ["click", 3000, true],
+      ["call", 3000, true],
+      ["click", 60_000, false],
+    ]);
+    expect(items[2]).toMatchObject({ key: "c0", click: 0 });
+    expect(items[4]).toMatchObject({ key: "e1", event: 1 });
+    expect(currentAt(items, -1000)).toBe(-1);
+    expect(currentAt(items, 2500)).toBe(2);
+    expect(currentAt(items, 9000)).toBe(4);
+  });
+
+  it("gives each call of the session its recorded details once", () => {
+    const call = (timestamp: string, method: string, url_path: string): RumReplayEvent => ({ timestamp, type: "resource", view_id: "v", view_name: "/", view_path: "/", method, url_host: "api.example.com", url_path, status_code: 200 });
+    const events = [
+      call("2026-12-08T10:00:00.000Z", "POST", "/orders"),
+      call("2026-12-08T10:00:02.000Z", "POST", "/orders"),
+      call("2026-12-08T10:00:03.000Z", "GET", "/orders"),
+      call("2026-12-08T10:05:00.000Z", "POST", "/orders"),
+      { timestamp: "2026-12-08T10:00:00.000Z", type: "view", view_id: "v", view_name: "/", view_path: "/" } as RumReplayEvent,
+    ];
+    const t = Date.parse("2026-12-08T10:00:00.000Z");
+    const rec = (at: number, method: string, url: string) => ({ at, method, url, status: 200, durationMs: 1, request: { headers: {} }, response: { headers: {} } });
+    const calls = [rec(t + 2010, "POST", "https://api.example.com/orders"), rec(t + 20, "POST", "https://api.example.com/orders"), rec(t + 3000, "GET", "https://other.example.com/orders"), rec(t, "GET", "not a url")];
+    expect(networkDetails(events, calls)).toEqual([calls[1], calls[0], undefined, undefined, undefined]);
   });
 });

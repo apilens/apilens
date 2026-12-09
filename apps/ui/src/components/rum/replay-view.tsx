@@ -1,11 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import "@rrweb/replay/dist/style.css";
 import { formatBytes } from "@/lib/format";
 import type { RumReplayDetail, RumReplayEvent } from "@/lib/identity";
-import { REPLAY_TYPE_HINT, REPLAY_TYPE_LABEL, type RecorderEvent, currentMark, eventTitle, formatClock, pageEvents, replayClient, replayMarks, replaySegmentsPath, replaysHref } from "@/lib/replays";
+import {
+  NO_EXTRAS,
+  REPLAY_TYPE_HINT,
+  REPLAY_TYPE_LABEL,
+  type RecorderEvent,
+  type ReplayClick,
+  type ReplayConsoleLine,
+  type ReplayExtras,
+  type ReplayNetworkCall,
+  type ReplayNetworkPart,
+  type TimelineItem,
+  callFailed,
+  clickTitle,
+  currentAt,
+  eventTitle,
+  formatClock,
+  mergeExtras,
+  networkDetails,
+  pageEvents,
+  replayClient,
+  replayExtras,
+  replayMarks,
+  replaySegmentsPath,
+  replaysHref,
+  timelineItems,
+} from "@/lib/replays";
 import { traceHref } from "@/lib/traces";
 import { CallTime } from "../ai/when";
 import { CopyValue } from "../copy-value";
@@ -31,6 +56,13 @@ interface Player {
 
 type Load = "loading" | "ready" | "empty" | "failed";
 
+const TABS = [
+  { slug: "timeline", label: "Timeline" },
+  { slug: "console", label: "Console" },
+  { slug: "network", label: "Network" },
+] as const;
+type Tab = (typeof TABS)[number]["slug"];
+
 async function readSegments(project: string, sessionId: string, from: number): Promise<{ events: RecorderEvent[]; next: number; more: boolean }> {
   const res = await fetch(replaySegmentsPath(project, sessionId, from), { cache: "no-store", headers: { accept: "application/json" } });
   const body = (await res.json().catch(() => null)) as { ok?: boolean; segments?: { segment_id: number; events: unknown[] }[]; next?: number | null; code?: string; next_url?: string } | null;
@@ -46,8 +78,9 @@ async function readSegments(project: string, sessionId: string, from: number): P
 /**
  * `/project/<project>/replays/<session>`: one session replay (ADR 0020). The recording plays in a
  * sandboxed frame (nothing in it runs); beside it, the session's page views, API calls and errors
- * in time order. Choosing one moves the recording to it. A recording still being made is followed:
- * new segments are appended as they arrive.
+ * and clicks in time order, and what the recording carries of the console and of the calls' headers
+ * and bodies (ADR 0022). Choosing a row moves the recording to it. A recording still being made is
+ * followed: new segments are appended as they arrive.
  */
 export function ReplayView({ project, detail }: { project: string; detail: RumReplayDetail }) {
   const { replay, events } = detail;
@@ -61,6 +94,9 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [skip, setSkip] = useState(true);
   const [live, setLive] = useState(replay.live);
+  const [extras, setExtras] = useState<ReplayExtras>(NO_EXTRAS);
+  const [tab, setTab] = useState<Tab>("timeline");
+  const tabsId = useId();
 
   // Fit the recorded viewport into the stage, whatever size the page was recorded at.
   const fit = useCallback(() => {
@@ -91,6 +127,7 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
       if (!p || list.length === 0) return;
       const at = p.getMetaData().totalTime;
       for (const e of list) p.addEvent(e);
+      setExtras((x) => mergeExtras(x, replayExtras(list)));
       sync();
       // A recording that had played to its end goes on with what just arrived.
       if (ended) {
@@ -104,6 +141,7 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
       try {
         const [{ Replayer }, first] = await Promise.all([import("@rrweb/replay"), readSegments(project, replay.session_id, 0)]);
         if (gone || !stage.current) return;
+        setExtras(replayExtras(first.events));
         if (first.events.length < 2) {
           setLoad("empty");
           return;
@@ -214,7 +252,19 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
   };
 
   const marks = useMemo(() => replayMarks(events, new Date(span.start).toISOString(), new Date(span.start + span.total).toISOString()), [events, span.start, span.total]);
-  const current = currentMark(marks, time);
+  const items = useMemo(() => timelineItems(marks, extras.clicks, span.start, span.total), [marks, extras.clicks, span.start, span.total]);
+  const current = currentAt(items, time);
+  const details = useMemo(() => networkDetails(events, extras.network), [events, extras.network]);
+  const calls = useMemo(() => events.flatMap((e, i) => (e.type === "resource" && marks[i] ? [{ event: e, mark: marks[i], detail: details[i] }] : [])), [events, marks, details]);
+  const counts: Record<Tab, number> = { timeline: items.length, console: extras.console.length, network: calls.length };
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = TABS[(TABS.findIndex((x) => x.slug === tab) + step + TABS.length) % TABS.length].slug;
+    setTab(next);
+    document.getElementById(`${tabsId}-${next}`)?.focus();
+  };
   const client = replayClient(replay);
   const ready = load === "ready";
 
@@ -284,9 +334,9 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
               <input type="range" className="rp-range" min={0} max={Math.max(1, span.total)} step={100} value={Math.min(time, span.total)} disabled={!ready} onChange={(e) => seek(Number(e.target.value))} aria-label="Position in the recording" aria-valuetext={`${formatClock(time)} of ${formatClock(span.total)}`} />
               <div className="rp-marks" aria-hidden="true">
                 {span.total > 0
-                  ? marks
+                  ? items
                       .filter((m) => m.inside && m.kind !== "call")
-                      .map((m) => <i key={m.index} className={`rp-mark rp-mark--${m.kind}`} style={{ left: `${(m.offsetMs / span.total) * 100}%` }} />)
+                      .map((m) => <i key={m.key} className={`rp-mark rp-mark--${m.kind}`} style={{ left: `${(m.offsetMs / span.total) * 100}%` }} />)
                   : null}
               </div>
             </div>
@@ -317,18 +367,34 @@ export function ReplayView({ project, detail }: { project: string; detail: RumRe
               {replay.views} {replay.views === 1 ? "page view" : "page views"} · {replay.calls} {replay.calls === 1 ? "API call" : "API calls"} · {replay.errors} {replay.errors === 1 ? "error" : "errors"}
             </span>
           </h2>
-          {events.length === 0 ? (
-            <p className="rp-note rp-note--flat">The browser sent no page views, calls or errors for this session.</p>
-          ) : (
-            <ol className="rp-list">
-              {events.map((e, i) => {
-                const m = marks[i];
-                if (!m) return null;
-                return <EventRow key={`${e.timestamp}-${i}`} project={project} event={e} kind={m.kind} offsetMs={m.offsetMs} inside={m.inside && ready} on={i === current} onSeek={seek} />;
-              })}
-            </ol>
-          )}
-          {detail.events_capped ? <p className="rp-note rp-note--flat">Only the session’s first events are listed.</p> : null}
+          <div className="rp-tabs" role="tablist" aria-label="What happened in the session" onKeyDown={onTabKey}>
+            {TABS.map((x) => (
+              <button key={x.slug} type="button" role="tab" id={`${tabsId}-${x.slug}`} aria-controls={`${tabsId}-panel`} aria-selected={tab === x.slug} tabIndex={tab === x.slug ? 0 : -1} onClick={() => setTab(x.slug)}>
+                {x.label}
+                <span className="rp-tabs__n">{counts[x.slug]}</span>
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
+            {tab === "timeline" ? (
+              items.length === 0 ? (
+                <p className="rp-note rp-note--flat">The browser sent no page views, calls, errors or clicks for this session.</p>
+              ) : (
+                <ol className="rp-list">
+                  {items.map((it, i) =>
+                    it.click !== undefined ? (
+                      <ClickRow key={it.key} click={extras.clicks[it.click]} item={it} ready={ready} on={i === current} onSeek={seek} />
+                    ) : (
+                      <EventRow key={it.key} project={project} event={events[it.event ?? 0]} kind={it.kind as keyof typeof KIND_LABEL} offsetMs={it.offsetMs} inside={it.inside && ready} on={i === current} onSeek={seek} />
+                    ),
+                  )}
+                </ol>
+              )
+            ) : null}
+            {tab === "console" ? <ConsolePanel lines={extras.console} start={span.start} total={span.total} time={time} ready={ready} loading={load === "loading"} onSeek={seek} /> : null}
+            {tab === "network" ? <NetworkPanel project={project} calls={calls} recorded={extras.network.length} time={time} ready={ready} onSeek={seek} /> : null}
+          </div>
+          {detail.events_capped && tab !== "console" ? <p className="rp-note rp-note--flat">Only the session’s first events are listed.</p> : null}
         </section>
       </div>
     </div>
@@ -361,5 +427,145 @@ function EventRow({ project, event: e, kind, offsetMs, inside, on, onSeek }: { p
         </Link>
       ) : null}
     </li>
+  );
+}
+
+/** One click of the person: choosing it moves the recording to just before it. */
+function ClickRow({ click, item, ready, on, onSeek }: { click: ReplayClick; item: TimelineItem; ready: boolean; on: boolean; onSeek: (ms: number) => void }) {
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (on) row.current?.scrollIntoView({ block: "nearest" });
+  }, [on]);
+  const inside = item.inside && ready;
+  const title = clickTitle(click);
+  return (
+    <li ref={row} className={`rp-ev rp-ev--click${on ? " on" : ""}`}>
+      <button type="button" className="rp-ev__go" onClick={() => onSeek(Math.max(0, item.offsetMs - CLICK_LEAD_MS))} disabled={!inside} title={inside ? "Move the recording here" : "Not in the recording"}>
+        <span className="rp-ev__at">{item.offsetMs >= 0 ? formatClock(item.offsetMs) : "before"}</span>
+        <i className="rp-mark rp-mark--click" aria-hidden="true" />
+        <span className="rp-ev__what">
+          <span className="st-sr-text">Click: </span>
+          <span className="rp-ev__title">{title}</span>
+          <span className="rp-ev__meta">{title === click.selector ? "Click" : `Click · ${click.selector}`}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** How long before a click the recording is moved to, so the click itself is seen. */
+const CLICK_LEAD_MS = 400;
+
+/** What the page wrote to the console while it was recorded. */
+function ConsolePanel({ lines, start, total, time, ready, loading, onSeek }: { lines: ReplayConsoleLine[]; start: number; total: number; time: number; ready: boolean; loading: boolean; onSeek: (ms: number) => void }) {
+  const rows = useMemo(() => lines.map((l) => ({ line: l, offsetMs: l.at - start })), [lines, start]);
+  const current = currentAt(rows, time);
+  if (rows.length === 0) {
+    return (
+      <p className="rp-note rp-note--flat">
+        {loading ? "Loading the recording…" : "No console output in this recording. The browser SDK records it only when the app asks for it: "}
+        {loading ? null : <code>replay({"{ console: true }"})</code>}
+        {loading ? null : "."}
+      </p>
+    );
+  }
+  return (
+    <ol className="rp-list">
+      {rows.map(({ line, offsetMs }, i) => {
+        const inside = ready && offsetMs >= 0 && offsetMs <= total;
+        return (
+          <li key={`${line.at}-${i}`} className={`rp-ev rp-log rp-log--${line.level}${i === current ? " on" : ""}`}>
+            <button type="button" className="rp-ev__go" onClick={() => onSeek(offsetMs)} disabled={!inside} title={inside ? "Move the recording here" : "Not in the recording"}>
+              <span className="rp-ev__at">{offsetMs >= 0 ? formatClock(offsetMs) : "before"}</span>
+              <span className="rp-log__level">{line.level}</span>
+              <span className="rp-log__text">{line.message}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+interface CallRow {
+  event: RumReplayEvent;
+  mark: { offsetMs: number; inside: boolean };
+  detail?: ReplayNetworkCall;
+}
+
+/** The session's API calls, each with the headers and bodies the recording carries for it. */
+function NetworkPanel({ project, calls, recorded, time, ready, onSeek }: { project: string; calls: CallRow[]; recorded: number; time: number; ready: boolean; onSeek: (ms: number) => void }) {
+  const [open, setOpen] = useState(-1);
+  const current = currentAt(
+    calls.map((c) => c.mark),
+    time,
+  );
+  if (calls.length === 0) return <p className="rp-note rp-note--flat">The browser reported no API calls for this session.</p>;
+  return (
+    <>
+      <ol className="rp-list">
+        {calls.map(({ event: e, mark, detail }, i) => {
+          const inside = mark.inside && ready;
+          const failed = callFailed(e);
+          return (
+            <li key={`${e.timestamp}-${i}`} className={`rp-call${i === current ? " on" : ""}`}>
+              <div className="rp-ev">
+                <button type="button" className="rp-ev__go" onClick={() => onSeek(mark.offsetMs)} disabled={!inside} title={inside ? "Move the recording here" : "Not in the recording"}>
+                  <span className="rp-ev__at">{mark.offsetMs >= 0 ? formatClock(mark.offsetMs) : "before"}</span>
+                  <span className={`rp-call__status${failed ? " is-failed" : ""}`}>{e.status_code || "—"}</span>
+                  <span className="rp-ev__what">
+                    <span className="rp-ev__title">{eventTitle(e)}</span>
+                    <span className="rp-ev__meta">{[e.url_host, e.duration_ms !== undefined ? `${Math.round(e.duration_ms)} ms` : ""].filter(Boolean).join(" · ")}</span>
+                  </span>
+                </button>
+                {detail ? (
+                  <button type="button" className="rp-call__more" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>
+                    {open === i ? "Hide" : "Details"}
+                  </button>
+                ) : null}
+                {e.trace_id ? (
+                  <Link className="rp-ev__trace" href={traceHref(project, e.trace_id)} prefetch={false}>
+                    Trace
+                  </Link>
+                ) : null}
+              </div>
+              {detail && open === i ? (
+                <div className="rp-call__detail">
+                  <NetworkPart title="Request" part={detail.request} />
+                  <NetworkPart title="Response" part={detail.response} />
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {recorded === 0 ? (
+        <p className="rp-note rp-note--flat">
+          Headers and bodies are recorded only for the URLs the app lists: <code>replay({"{ networkDetailUrls: [\"https://api.example.com\"] }"})</code>.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** One side of a recorded call: its headers and its body as the browser sent them, secrets already left out. */
+function NetworkPart({ title, part }: { title: string; part: ReplayNetworkPart }) {
+  const headers = Object.entries(part.headers);
+  return (
+    <section className="rp-part" aria-label={title}>
+      <h3 className="rp-part__title">{title}</h3>
+      {headers.length > 0 ? (
+        <dl className="rp-part__headers">
+          {headers.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {part.body !== undefined ? <pre className="rp-part__body">{part.body}</pre> : <p className="rp-part__none">{part.size ? `Body of ${formatBytes(part.size)} not recorded.` : "No body recorded."}</p>}
+      {part.truncated ? <p className="rp-part__none">Cut at {formatBytes(part.body?.length ?? 0)} of {formatBytes(part.size ?? 0)}.</p> : null}
+    </section>
   );
 }

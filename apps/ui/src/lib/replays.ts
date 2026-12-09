@@ -145,3 +145,186 @@ export function currentMark(marks: readonly ReplayMark[], timeMs: number): numbe
   }
   return at;
 }
+
+// What the recorder's stream carries besides the DOM (ADR 0022): custom events (type 5) the SDK
+// writes for clicks, console output and the details of listed calls.
+const CUSTOM_EVENT = 5;
+export const CLICK_TAG = "apilens.click";
+export const CONSOLE_TAG = "apilens.console";
+export const NETWORK_TAG = "apilens.network";
+
+/** One click of the person: the control it landed on. Text and label only where the recording shows text. */
+export interface ReplayClick {
+  /** Epoch milliseconds. */
+  at: number;
+  selector: string;
+  tag: string;
+  label?: string;
+  text?: string;
+  role?: string;
+  testid?: string;
+}
+
+export const CONSOLE_LEVELS = ["log", "info", "warn", "error", "debug"] as const;
+export type ConsoleLevel = (typeof CONSOLE_LEVELS)[number];
+/** One line the page wrote to the console. */
+export interface ReplayConsoleLine {
+  at: number;
+  level: ConsoleLevel;
+  message: string;
+}
+
+/** One side of a recorded call. */
+export interface ReplayNetworkPart {
+  headers: Record<string, string>;
+  body?: string;
+  /** Characters of the body before it was cut. */
+  size?: number;
+  truncated?: boolean;
+}
+/** A call whose headers and bodies the app asked to record. */
+export interface ReplayNetworkCall {
+  /** Epoch milliseconds the call started at. */
+  at: number;
+  method: string;
+  /** Origin and path. */
+  url: string;
+  /** 0 when the call got no response. */
+  status: number;
+  durationMs: number;
+  request: ReplayNetworkPart;
+  response: ReplayNetworkPart;
+}
+
+export interface ReplayExtras {
+  clicks: ReplayClick[];
+  console: ReplayConsoleLine[];
+  network: ReplayNetworkCall[];
+}
+export const NO_EXTRAS: ReplayExtras = { clicks: [], console: [], network: [] };
+
+const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice(0, max) : "");
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+function networkPart(v: unknown): ReplayNetworkPart {
+  const p = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const headers: Record<string, string> = {};
+  if (p.headers && typeof p.headers === "object") {
+    for (const [k, val] of Object.entries(p.headers as Record<string, unknown>)) if (typeof val === "string") headers[k] = val;
+  }
+  const part: ReplayNetworkPart = { headers };
+  if (typeof p.body === "string") part.body = p.body;
+  if (typeof p.size === "number") part.size = p.size;
+  if (p.truncated === true) part.truncated = true;
+  return part;
+}
+
+/**
+ * The clicks, console lines and call details among recorder events, each in time order. A payload
+ * that is not what the SDK writes is left out: the stream is whatever a browser sent.
+ */
+export function replayExtras(events: readonly RecorderEvent[]): ReplayExtras {
+  const out: ReplayExtras = { clicks: [], console: [], network: [] };
+  for (const e of events) {
+    if (e.type !== CUSTOM_EVENT || !e.data || typeof e.data !== "object") continue;
+    const { tag, payload } = e.data as { tag?: unknown; payload?: unknown };
+    if (!payload || typeof payload !== "object") continue;
+    const p = payload as Record<string, unknown>;
+    if (tag === CLICK_TAG) {
+      const selector = str(p.selector, 300);
+      if (!selector) continue;
+      const click: ReplayClick = { at: e.timestamp, selector, tag: str(p.tag, 40) };
+      for (const k of ["label", "text", "role", "testid"] as const) if (str(p[k], 200)) click[k] = str(p[k], 200);
+      out.clicks.push(click);
+    } else if (tag === CONSOLE_TAG) {
+      const level = (CONSOLE_LEVELS as readonly string[]).includes(str(p.level)) ? (p.level as ConsoleLevel) : "log";
+      out.console.push({ at: e.timestamp, level, message: str(p.message) });
+    } else if (tag === NETWORK_TAG) {
+      const url = str(p.url);
+      if (!url) continue;
+      out.network.push({ at: num(p.started_at) || e.timestamp, method: str(p.method, 16).toUpperCase() || "GET", url, status: num(p.status), durationMs: num(p.duration_ms), request: networkPart(p.request), response: networkPart(p.response) });
+    }
+  }
+  return out;
+}
+
+/** `a` with `b` after it: what a newly loaded page of segments adds. */
+export function mergeExtras(a: ReplayExtras, b: ReplayExtras): ReplayExtras {
+  if (b.clicks.length + b.console.length + b.network.length === 0) return a;
+  return { clicks: [...a.clicks, ...b.clicks], console: [...a.console, ...b.console], network: [...a.network, ...b.network] };
+}
+
+/** What a click is called on the timeline: what the control says when the recording has it, its selector when not. */
+export const clickTitle = (c: ReplayClick): string => c.text || c.label || c.selector;
+
+/** One row of the timeline: a session event or a click. */
+export interface TimelineItem {
+  key: string;
+  kind: ReplayMarkKind | "click";
+  offsetMs: number;
+  inside: boolean;
+  /** Position in the session's events, for an event. */
+  event?: number;
+  /** Position in the recording's clicks, for a click. */
+  click?: number;
+}
+
+/** The session's events and the recording's clicks as one list in time order. */
+export function timelineItems(marks: readonly ReplayMark[], clicks: readonly ReplayClick[], startMs: number, totalMs: number): TimelineItem[] {
+  const items: TimelineItem[] = marks.map((m) => ({ key: `e${m.index}`, kind: m.kind, offsetMs: m.offsetMs, inside: m.inside, event: m.index }));
+  clicks.forEach((c, i) => {
+    const offsetMs = c.at - startMs;
+    items.push({ key: `c${i}`, kind: "click", offsetMs, inside: offsetMs >= 0 && offsetMs <= totalMs, click: i });
+  });
+  // At the same moment the click comes first: it is what set the call or the navigation off. The
+  // sort is stable, so events keep their own order.
+  return items.sort((a, b) => a.offsetMs - b.offsetMs || Number(b.kind === "click") - Number(a.kind === "click"));
+}
+
+/** The position in `items` (sorted by time) of the last one at or before `timeMs`; -1 before the first. */
+export function currentAt(items: readonly { offsetMs: number }[], timeMs: number): number {
+  let at = -1;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].offsetMs <= timeMs) at = i;
+    else break;
+  }
+  return at;
+}
+
+/** How far apart a session's call and a recorded call may start and still be the same call. */
+const NETWORK_MATCH_MS = 5000;
+
+/**
+ * The recorded details of each of the session's calls: `out[i]` belongs to `events[i]`. A call and
+ * its details are two reports of one fetch, joined by method, host and path and the nearest start;
+ * each recorded call is given to one event only.
+ */
+export function networkDetails(events: readonly RumReplayEvent[], calls: readonly ReplayNetworkCall[]): (ReplayNetworkCall | undefined)[] {
+  const where = calls.map((c) => {
+    try {
+      const u = new URL(c.url);
+      return { host: u.host, path: u.pathname };
+    } catch {
+      return null;
+    }
+  });
+  const taken = new Set<number>();
+  return events.map((e) => {
+    if (e.type !== "resource") return undefined;
+    const at = Date.parse(e.timestamp);
+    let best = -1;
+    let gap = NETWORK_MATCH_MS + 1;
+    calls.forEach((c, i) => {
+      const w = where[i];
+      if (taken.has(i) || !w || c.method !== (e.method || "GET").toUpperCase() || w.host !== (e.url_host ?? "") || w.path !== (e.url_path || "/")) return;
+      const d = Math.abs(c.at - at);
+      if (d < gap) {
+        gap = d;
+        best = i;
+      }
+    });
+    if (best < 0) return undefined;
+    taken.add(best);
+    return calls[best];
+  });
+}
