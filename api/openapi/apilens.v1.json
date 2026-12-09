@@ -19106,6 +19106,11 @@
             "description": "RS256 access token (JWT); send it as a bearer token.",
             "type": "string"
           },
+          "backup_codes_remaining": {
+            "description": "Only on POST /api/v1/auth/2fa/exchange with a backup code: how many unused backup codes are left after spending it.",
+            "format": "int64",
+            "type": "integer"
+          },
           "expires_in": {
             "description": "Seconds until the access token expires.",
             "format": "int64",
@@ -22998,7 +23003,7 @@
     },
     "/api/v1/auth/2fa/exchange": {
       "post": {
-        "description": "Public. Completes an email, social or SSO sign-in that answered `{status: \"2fa_required\", pre_auth_token}`. Send the `pre_auth_token` with exactly one of `code` (from the authenticator app) or `backup_code` (`invalid_request` otherwise); a backup code is spent. Answers the session bundle with `totp` or `backup_code` appended to the first factor's `amr`, the session lifetime (`remember`) and `next` of the first step. A wrong code answers `invalid_code`; a right authenticator code that already signed in once (same 30-second step) answers `code_used`. A token allows 5 attempts and the fifth wrong one answers `too_many_attempts` and deletes it, so the sign-in starts over. An unknown, expired (5 minutes) or used token answers `invalid_token`. The pre-auth token is not a JWT and no other endpoint accepts it.",
+        "description": "Public. Completes an email, social or SSO sign-in that answered `{status: \"2fa_required\", pre_auth_token}`. Send the `pre_auth_token` with exactly one of `code` (from the authenticator app) or `backup_code` (`invalid_request` otherwise); a backup code is spent. Answers the session bundle with `totp` or `backup_code` appended to the first factor's `amr`, the session lifetime (`remember`) and `next` of the first step. A wrong code answers `invalid_code`; a right authenticator code that already signed in once (same 30-second step) answers `code_used`. A backup code that was already spent answers `backup_code_used`; with a backup code, the answer carries `backup_codes_remaining`. A token allows 5 attempts and the fifth wrong one answers `too_many_attempts` and deletes it, so the sign-in starts over. An unknown, expired (5 minutes) or used token answers `invalid_token`. The pre-auth token is not a JWT and no other endpoint accepts it.",
         "operationId": "exchange-2fa",
         "requestBody": {
           "content": {
@@ -23029,8 +23034,9 @@
                 }
               }
             },
-            "description": "Bad Request. Codes: `code_used`, `invalid_code`, `invalid_request`.",
+            "description": "Bad Request. Codes: `backup_code_used`, `code_used`, `invalid_code`, `invalid_request`.",
             "x-apilens-codes": [
+              "backup_code_used",
               "code_used",
               "invalid_code",
               "invalid_request"

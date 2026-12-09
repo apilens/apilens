@@ -25,6 +25,10 @@ import (
 // as a wrong code.
 var ErrCodeUsed = fmt.Errorf("%w: code already used", ErrInvalidCode)
 
+// ErrBackupCodeUsed means the backup code is one of the user's but was
+// already spent. It wraps ErrInvalidCode, like ErrCodeUsed.
+var ErrBackupCodeUsed = fmt.Errorf("%w: backup code already used", ErrInvalidCode)
+
 // SignIn checks the second factor of user's sign-in: exactly one of a code
 // from the authenticator app and an unused backup code, which it marks used.
 // It returns the user and the factor's `amr` value ("totp" or
@@ -35,7 +39,8 @@ var ErrCodeUsed = fmt.Errorf("%w: code already used", ErrInvalidCode)
 //
 // An authenticator code signs in once: its time step is recorded, and a
 // code of that step or an earlier one answers ErrCodeUsed (which is also an
-// ErrInvalidCode).
+// ErrInvalidCode). A backup code that was already spent answers
+// ErrBackupCodeUsed (also an ErrInvalidCode).
 func (s *Service) SignIn(ctx context.Context, user uuid.UUID, p Proof) (db.User, string, error) {
 	if (p.Code == "") == (p.BackupCode == "") {
 		return db.User{}, "", ErrProofRequired
@@ -65,14 +70,32 @@ func (s *Service) SignIn(ctx context.Context, user uuid.UUID, p Proof) (db.User,
 		return u, p.method(), nil
 	}
 	// Of two concurrent uses of one backup code only one succeeds.
-	_, err = s.q.UseBackupCode(ctx, db.UseBackupCodeParams{UserID: user, CodeHash: HashBackupCode(user, p.BackupCode)})
+	hash := HashBackupCode(user, p.BackupCode)
+	_, err = s.q.UseBackupCode(ctx, db.UseBackupCodeParams{UserID: user, CodeHash: hash})
 	if errors.Is(err, pgx.ErrNoRows) {
+		spent, err := s.q.BackupCodeSpent(ctx, db.BackupCodeSpentParams{UserID: user, CodeHash: hash})
+		if err != nil {
+			return db.User{}, "", fmt.Errorf("twofactor: check backup code: %w", err)
+		}
+		if spent {
+			return db.User{}, "", ErrBackupCodeUsed
+		}
 		return db.User{}, "", ErrInvalidCode
 	}
 	if err != nil {
 		return db.User{}, "", fmt.Errorf("twofactor: use backup code: %w", err)
 	}
 	return u, p.method(), nil
+}
+
+// BackupCodesLeft returns how many unused backup codes user has, for the
+// reminder after a sign-in that spent one.
+func (s *Service) BackupCodesLeft(ctx context.Context, user uuid.UUID) (int, error) {
+	n, err := s.q.CountUnusedBackupCodesForUser(ctx, user)
+	if err != nil {
+		return 0, fmt.Errorf("twofactor: count backup codes: %w", err)
+	}
+	return int(n), nil
 }
 
 // codeStep validates an authenticator code against row's secret like

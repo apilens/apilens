@@ -56,6 +56,11 @@ type fakeSecondFactor struct {
 	user  db.User
 	err   error
 	calls []twofactor.Proof
+	left  int
+}
+
+func (f *fakeSecondFactor) BackupCodesLeft(context.Context, uuid.UUID) (int, error) {
+	return f.left, nil
 }
 
 func (f *fakeSecondFactor) SignIn(_ context.Context, id uuid.UUID, p twofactor.Proof) (db.User, string, error) {

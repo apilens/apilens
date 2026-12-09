@@ -25,6 +25,9 @@ type Querier interface {
 	// The database's current time: an export ends there, on the clock that
 	// stamps created_at, so a skewed app clock cannot cut or extend it.
 	AuditClock(ctx context.Context) (time.Time, error)
+	// Whether a user's backup code with this hash exists and was already used,
+	// so a spent code can be told from a wrong one.
+	BackupCodeSpent(ctx context.Context, arg BackupCodeSpentParams) (bool, error)
 	// Cancels every pending request of a user, e.g. before a new request or
 	// once 2FA has been turned off another way.
 	CancelPendingRecoveryRequestsForUser(ctx context.Context, arg CancelPendingRecoveryRequestsForUserParams) (int64, error)

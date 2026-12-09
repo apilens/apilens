@@ -24,6 +24,8 @@ import (
 // *twofactor.Service satisfies it.
 type TwoFactorSignIn interface {
 	SignIn(ctx context.Context, user uuid.UUID, p twofactor.Proof) (db.User, string, error)
+	// BackupCodesLeft counts the user's unused backup codes.
+	BackupCodesLeft(ctx context.Context, user uuid.UUID) (int, error)
 }
 
 // TwoFactorExchangeDeps are the collaborators of POST
@@ -74,10 +76,10 @@ func (x *TwoFactorExchange) Register(api huma.API) {
 		Description: "Public. Completes an email, social or SSO sign-in that answered `{status: \"2fa_required\", pre_auth_token}`. " +
 			"Send the `pre_auth_token` with exactly one of `code` (from the authenticator app) or `backup_code` (`invalid_request` otherwise); a backup code is spent. " +
 			"Answers the session bundle with `totp` or `backup_code` appended to the first factor's `amr`, the session lifetime (`remember`) and `next` of the first step. " +
-			"A wrong code answers `invalid_code`; a right authenticator code that already signed in once (same 30-second step) answers `code_used`. A token allows 5 attempts and the fifth wrong one answers `too_many_attempts` and deletes it, so the sign-in starts over. " +
+			"A wrong code answers `invalid_code`; a right authenticator code that already signed in once (same 30-second step) answers `code_used`. A backup code that was already spent answers `backup_code_used`; with a backup code, the answer carries `backup_codes_remaining`. A token allows 5 attempts and the fifth wrong one answers `too_many_attempts` and deletes it, so the sign-in starts over. " +
 			"An unknown, expired (5 minutes) or used token answers `invalid_token`. The pre-auth token is not a JWT and no other endpoint accepts it.",
 		Tags: []string{server.TagAuth},
-	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeInvalidToken, CodeTooManyAttempts, CodeInternal), x.exchange)
+	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeBackupCodeUsed, CodeInvalidToken, CodeTooManyAttempts, CodeInternal), x.exchange)
 }
 
 func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeInput) (*SignInOutput, error) {
@@ -101,8 +103,11 @@ func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeI
 	case err == nil:
 	case errors.Is(err, twofactor.ErrInvalidCode), errors.Is(err, twofactor.ErrNotEnabled):
 		code := CodeInvalidCode
-		if errors.Is(err, twofactor.ErrCodeUsed) {
+		switch {
+		case errors.Is(err, twofactor.ErrCodeUsed):
 			code = CodeCodeUsed
+		case errors.Is(err, twofactor.ErrBackupCodeUsed):
+			code = CodeBackupCodeUsed
 		}
 		if pre.Attempts >= PreAuthMaxAttempts {
 			code = CodeTooManyAttempts
@@ -163,7 +168,17 @@ func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeI
 	}); err != nil {
 		x.logger.ErrorContext(ctx, "2fa exchange: audit", "error", err, "user_id", user.ID)
 	}
-	return &SignInOutput{Body: NewSignInSession(t, pre.Next, x.now())}, nil
+	body := NewSignInSession(t, pre.Next, x.now())
+	if factor == token.AMRBackupCode {
+		// The count drives a reminder only: a failure must not fail the
+		// sign-in.
+		if n, err := x.deps.TwoFactor.BackupCodesLeft(ctx, user.ID); err != nil {
+			x.logger.ErrorContext(ctx, "2fa exchange: count backup codes", "error", err, "user_id", user.ID)
+		} else {
+			body.BackupCodesRemaining = &n
+		}
+	}
+	return &SignInOutput{Body: body}, nil
 }
 
 // firstFactor names the first factor of amr in audit metadata.

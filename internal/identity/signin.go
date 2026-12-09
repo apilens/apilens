@@ -33,6 +33,8 @@ type SignInResponse struct {
 	// Not omitempty: the UI reads a missing field as "remember", so an
 	// unticked box has to arrive as an explicit false.
 	Remember bool `json:"remember" doc:"The remember choice of an OAuth or SSO sign-in, echoed in its handoff so the UI sets a matching cookie."`
+	// A pointer so that 0 (the last code was just spent) is sent.
+	BackupCodesRemaining *int `json:"backup_codes_remaining,omitempty" doc:"Only on POST /api/v1/auth/2fa/exchange with a backup code: how many unused backup codes are left after spending it."`
 }
 
 // NewSignInSession renders a session bundle, with expires_in counted from
