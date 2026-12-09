@@ -380,6 +380,8 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
         .consumer(consumer)
         .traceId(trace.traceId())
         .spanId(trace.spanId())
+        .requestSpanId(trace.spanId())
+        .origin("auto.http")
         .projectSlug(client.config().projectSlug())
         .appId(client.config().appId())
         .payload(payload)

@@ -6,10 +6,15 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** One error log sent to the API Lens /logs ingest endpoint. */
+/**
+ * One log sent to the API Lens /logs ingest endpoint: a failed request's error log, a logged
+ * exception, or an application log the appenders ship at the {@code capture-logs} level.
+ */
 public final class LogRecord {
   /** Payload cap (D4): 64 KiB, head and tail kept so the root cause survives. */
   public static final int MAX_PAYLOAD_CHARS = 64 * 1024;
+  /** Cap on a text attribute value. */
+  public static final int MAX_ATTRIBUTE_CHARS = 512;
 
   private final Instant timestamp;
   private final String environment;
@@ -27,9 +32,13 @@ public final class LogRecord {
   private final String projectSlug;
   private final String appId;
   private final String payload;
-  private final Map<String, String> attributes;
+  private final Map<String, Object> attributes;
   private final String release;
   private final String commit;
+  private final String messageTemplate;
+  private final String origin;
+  private final String requestSpanId;
+  private final Map<String, Object> code;
 
   private LogRecord(Builder builder) {
     this.timestamp = builder.timestamp == null ? Instant.now() : builder.timestamp;
@@ -51,6 +60,10 @@ public final class LogRecord {
     this.attributes = Map.copyOf(builder.attributes);
     this.release = Strings.clean(builder.release);
     this.commit = Strings.clean(builder.commit);
+    this.messageTemplate = Strings.truncate(builder.messageTemplate, 4000);
+    this.origin = Strings.clean(builder.origin);
+    this.requestSpanId = Strings.clean(builder.requestSpanId);
+    this.code = builder.code;
   }
 
   public static Builder builder() {
@@ -86,6 +99,12 @@ public final class LogRecord {
     out.put("attributes", attributes);
     out.put("release", Strings.firstNonBlank(release, config.release()));
     out.put("commit", Strings.firstNonBlank(commit, config.commit()));
+    out.put("message_template", messageTemplate);
+    out.put("origin", origin);
+    out.put("request_span_id", requestSpanId);
+    if (code != null) {
+      out.put("code", code);
+    }
     return out;
   }
 
@@ -106,9 +125,13 @@ public final class LogRecord {
     private String projectSlug = "";
     private String appId = "";
     private String payload = "";
-    private Map<String, String> attributes = new LinkedHashMap<>();
+    private Map<String, Object> attributes = new LinkedHashMap<>();
     private String release = "";
     private String commit = "";
+    private String messageTemplate = "";
+    private String origin = "";
+    private String requestSpanId = "";
+    private Map<String, Object> code;
 
     private Builder() {}
 
@@ -208,8 +231,22 @@ public final class LogRecord {
       return this;
     }
 
-    public Builder attributes(Map<String, String> attributes) {
-      this.attributes = attributes == null ? new LinkedHashMap<>() : new LinkedHashMap<>(attributes);
+    /**
+     * An attribute of any type: numbers and booleans are sent as JSON numbers and booleans, so the
+     * dashboard can compare them; anything else as its text.
+     */
+    public Builder attribute(String key, Object value) {
+      if (!Strings.isBlank(key)) {
+        this.attributes.put(key, wireValue(value));
+      }
+      return this;
+    }
+
+    public Builder attributes(Map<String, ?> attributes) {
+      this.attributes = new LinkedHashMap<>();
+      if (attributes != null) {
+        attributes.forEach(this::attribute);
+      }
       return this;
     }
 
@@ -223,8 +260,65 @@ public final class LogRecord {
       return this;
     }
 
+    /** The message before its arguments were filled in ({@code "charge {} failed"}). */
+    public Builder messageTemplate(String messageTemplate) {
+      this.messageTemplate = messageTemplate;
+      return this;
+    }
+
+    /** What produced the log: {@code auto.log.logback}, {@code auto.http}, ... */
+    public Builder origin(String origin) {
+      this.origin = origin;
+      return this;
+    }
+
+    /**
+     * The span id of the request row this log was written in; the dashboard shows that request
+     * (and its payload) next to the log.
+     */
+    public Builder requestSpanId(String requestSpanId) {
+      this.requestSpanId = requestSpanId;
+      return this;
+    }
+
+    /** Where the log was written: source file, line and {@code Class.method}. */
+    public Builder code(String file, int line, String function) {
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("file", Strings.clean(file));
+      out.put("line", Math.max(line, 0));
+      out.put("function", Strings.clean(function));
+      this.code = out;
+      return this;
+    }
+
     public LogRecord build() {
       return new LogRecord(this);
     }
+  }
+
+  /** Numbers and booleans as they are, anything else as its (bounded) text. */
+  static Object wireValue(Object value) {
+    if (value instanceof Boolean) {
+      return value;
+    }
+    if (value instanceof Double d && (d.isNaN() || d.isInfinite())) {
+      return d.toString();
+    }
+    if (value instanceof Float f && (f.isNaN() || f.isInfinite())) {
+      return f.toString();
+    }
+    if (value instanceof Number) {
+      return value;
+    }
+    if (value == null) {
+      return "";
+    }
+    String text;
+    try {
+      text = String.valueOf(value);
+    } catch (RuntimeException e) {
+      text = "<unprintable>";
+    }
+    return Strings.truncate(text, MAX_ATTRIBUTE_CHARS);
   }
 }

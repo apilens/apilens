@@ -977,10 +977,12 @@ public class ApiLensClient implements AutoCloseable {
     }
   }
 
-  static int attributesLength(Map<String, String> attributes) {
+  static int attributesLength(Map<String, ?> attributes) {
     int total = 0;
-    for (Map.Entry<String, String> entry : attributes.entrySet()) {
-      total += Strings.clean(entry.getKey()).length() + Strings.clean(entry.getValue()).length();
+    for (Map.Entry<String, ?> entry : attributes.entrySet()) {
+      Object value = entry.getValue();
+      total += Strings.clean(entry.getKey()).length()
+          + (value instanceof String text ? text.length() : String.valueOf(value).length());
     }
     return total;
   }
