@@ -42,6 +42,33 @@ func (q *Queries) AcceptInvitation(ctx context.Context, id uuid.UUID) (Invitatio
 	return i, err
 }
 
+const closeMemberInvitations = `-- name: CloseMemberInvitations :execrows
+UPDATE invitations i SET accepted_at = now()
+FROM memberships m
+JOIN users u ON u.id = m.user_id
+WHERE m.user_id = $1 AND i.org_id = m.org_id
+  AND ($2::uuid IS NULL OR m.org_id = $2::uuid)
+  AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+  AND i.email = u.email
+  AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+`
+
+type CloseMemberInvitationsParams struct {
+	UserID uuid.UUID
+	OrgID  *uuid.UUID
+}
+
+// Marks accepted the pending invitations to @user_id's verified address
+// from organizations they already belong to (they joined some other way),
+// optionally only @org_id's, so the links say "You're already in".
+func (q *Queries) CloseMemberInvitations(ctx context.Context, arg CloseMemberInvitationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, closeMemberInvitations, arg.UserID, arg.OrgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createInvitation = `-- name: CreateInvitation :one
 
 INSERT INTO invitations (id, org_id, email, role, token_hash, invited_by, expires_at)

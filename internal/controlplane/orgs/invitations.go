@@ -331,7 +331,9 @@ type MyInvitation struct {
 }
 
 // Mine lists the pending, unexpired invitations to user's verified email,
-// newest first. A user without a verified email has none.
+// newest first. A user without a verified email has none. Invitations from
+// organizations user already belongs to are closed (marked accepted) rather
+// than listed: there is nothing left to join.
 func (s *InvitationService) Mine(ctx context.Context, user uuid.UUID) ([]MyInvitation, error) {
 	q := db.New(s.pool)
 	u, err := q.GetUserEmail(ctx, user)
@@ -344,6 +346,9 @@ func (s *InvitationService) Mine(ctx context.Context, user uuid.UUID) ([]MyInvit
 	out := []MyInvitation{}
 	if u.EmailVerifiedAt == nil {
 		return out, nil
+	}
+	if _, err := q.CloseMemberInvitations(ctx, db.CloseMemberInvitationsParams{UserID: user}); err != nil {
+		return nil, fmt.Errorf("orgs: close member invitations: %w", err)
 	}
 	rows, err := q.ListPendingInvitationsForEmail(ctx, u.Email)
 	if err != nil {

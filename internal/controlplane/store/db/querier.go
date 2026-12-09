@@ -27,6 +27,10 @@ type Querier interface {
 	// The relay's batch: the oldest unprocessed rows, locked until its
 	// transaction ends.
 	ClaimPendingOutbox(ctx context.Context, batchSize int32) ([]ClaimPendingOutboxRow, error)
+	// Marks accepted the pending invitations to @user_id's verified address
+	// from organizations they already belong to (they joined some other way),
+	// optionally only @org_id's, so the links say "You're already in".
+	CloseMemberInvitations(ctx context.Context, arg CloseMemberInvitationsParams) (int64, error)
 	CompleteRequestExport(ctx context.Context, arg CompleteRequestExportParams) (int64, error)
 	CountActiveApps(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// The project's keys that still work: not revoked and not expired

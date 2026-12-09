@@ -131,3 +131,16 @@ SELECT i.id, i.org_id, i.email, i.role, i.invited_by, i.created_at, i.expires_at
 FROM invitations i
 JOIN organizations o ON o.id = i.org_id
 WHERE i.id = @id AND o.deleted_at IS NULL;
+
+-- name: CloseMemberInvitations :execrows
+-- Marks accepted the pending invitations to @user_id's verified address
+-- from organizations they already belong to (they joined some other way),
+-- optionally only @org_id's, so the links say "You're already in".
+UPDATE invitations i SET accepted_at = now()
+FROM memberships m
+JOIN users u ON u.id = m.user_id
+WHERE m.user_id = @user_id AND i.org_id = m.org_id
+  AND (sqlc.narg(org_id)::uuid IS NULL OR m.org_id = sqlc.narg(org_id)::uuid)
+  AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+  AND i.email = u.email
+  AND i.accepted_at IS NULL AND i.revoked_at IS NULL;
