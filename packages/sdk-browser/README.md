@@ -241,6 +241,13 @@ With script tags (the global is `ApiLensReplay`):
 | `mask` | none | CSS selector of elements whose text is masked when `maskAllText` is off. |
 | `block` | none | CSS selector of more elements to record as empty boxes. |
 | `flushIntervalMs` | `5000` | How often a segment of the recording is sent. At least 100. |
+| `clicks` | `true` | Each click is recorded with the element it landed on: tag, id, classes, `role`, `data-testid`. Its text and label are added only where the recording shows text. |
+| `console` | `false` | `true` records `log`, `info`, `warn`, `error` and `debug`; a list picks levels. One line per call, cut at 1000 characters, at most 100 lines in 5 seconds. |
+| `networkDetailUrls` | none | Calls to these URLs are recorded with headers and bodies. Matched like `traceTargets`; the page's own origin is not included unless you list it. |
+| `networkBodies` | `true` | Text bodies of those calls (JSON, text, XML, form). Off: headers only. |
+| `networkRequestHeaders` | none | More request headers to record besides `content-type`, `content-length` and `accept`. |
+| `networkResponseHeaders` | none | The same for response headers. |
+| `redactBodyFields` | none | More body field names (strings or RegExps) whose values are replaced by `[redacted]`. |
 
 Classes on your own elements work whatever the options say:
 `apilens-block` records the element as an empty box, `apilens-mask` masks its
@@ -257,8 +264,20 @@ What to know before you turn it on:
   after you have marked what is sensitive with `apilens-mask` or `mask`.
 - The page URL in the recording has no query string and no fragment. Link
   targets and other attributes inside the DOM are recorded as they are.
-- Canvas content, cross-origin frames, request and response bodies and
-  headers are never recorded. No option turns them on.
+- Canvas content and cross-origin frames are never recorded. No option
+  turns them on.
+- Console output and the headers and bodies of calls are recorded only when
+  you turn them on (`console`, `networkDetailUrls`), and show up in the
+  Console and Network tabs next to the recording. Console output is your
+  app's own text and is not masked: leave it off if the app logs personal
+  data. For a listed call, the query string is never recorded, a header
+  whose name looks like a credential (`authorization`, `cookie`,
+  `set-cookie`, or anything containing `token`, `secret`, `password`, `key`,
+  `auth`, `session` or `csrf`) is never recorded even when listed, and in
+  JSON and form bodies the value of every field whose name looks like a
+  secret (`password`, `secret`, `token`, `authorization`, `api_key`, `card`,
+  `cvv`, `ssn`, `credential`) is replaced by `[redacted]` before the body is
+  cut at 10 KB. Binary and streamed bodies are not read.
 - The recording is sent to `POST ${endpoint}/v1/rum/replay` every five
   seconds, when it reaches 512 KB, and when the page is hidden, compressed
   with gzip where the browser has `CompressionStream`. The last seconds

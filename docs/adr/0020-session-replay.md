@@ -45,8 +45,8 @@ init({ key: "apl_pub_…", replay: replay({ sessionSampleRate: 0, onErrorSampleR
 - `blockAllMedia`: `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed` and `iframe` are recorded as a grey box of the same size.
 - Classes on the page override per element: `apilens-block` (box), `apilens-mask` (mask text) and `apilens-ignore` (do not record input events). There is no unmask class in this phase: an app that wants readable text turns `maskAllText` off and masks what is sensitive.
 - The page URL in the recording is cut to origin and path, like every other RUM URL. Attributes inside the DOM, link targets among them, are recorded as they are.
-- Canvas content, cross-origin iframes, request and response bodies and headers are never recorded. No option turns them on.
-- The server never sees unmasked content, so there is nothing to scrub server-side and nothing to leak from storage.
+- Canvas content and cross-origin iframes are never recorded. No option turns them on. Request and response bodies and headers, and console output, are not recorded unless the app turns them on (ADR 0022).
+- Masking happens in the browser: what an app leaves masked never reaches the server.
 
 *Ingest.* `POST /v1/rum/replay?key=apl_pub_…` on the ingest role, next to `POST /v1/rum`, with the same browser key, origin check, quota and User-Agent reduction. The body is sent as `text/plain`, so the browser sends no preflight. It is one JSON header line, a newline, then the payload:
 

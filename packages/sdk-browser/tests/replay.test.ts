@@ -322,3 +322,237 @@ describe("session replay delivery", () => {
     expect(await ofType("resource")).toEqual([]);
   });
 });
+
+/** The custom events with `tag` among everything sent, as their payloads. */
+const tagged = (sent: Sent[], tag: string): Record<string, unknown>[] =>
+  sent
+    .flatMap((s) => s.events)
+    .filter((e) => e.type === 5 && e.data?.tag === tag)
+    .map((e) => e.data!.payload as Record<string, unknown>);
+
+function page(html: string): void {
+  document.body.innerHTML = html;
+}
+
+describe("clicks in a recording", () => {
+  it("names the control that was clicked, without its text while text is masked", async () => {
+    page('<button id="pay" class="btn primary" data-testid="checkout-pay"><span>Pay now</span></button>');
+    const { flushed } = record({ sessionSampleRate: 1 });
+    document.querySelector("span")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const clicks = tagged(await flushed(1), "apilens.click");
+    expect(clicks).toEqual([
+      { selector: 'button[data-testid="checkout-pay"]', tag: "button", id: "pay", classes: ["btn", "primary"], testid: "checkout-pay" },
+    ]);
+  });
+
+  it("adds the text and the label where the recording shows text", async () => {
+    page(
+      '<a class="nav" aria-label="Open  orders" href="/orders">Orders</a>' +
+        '<div class="apilens-mask"><button id="secret">4111 1111</button></div>' +
+        '<input id="email" value="someone@example.com">',
+    );
+    const { flushed } = record({ sessionSampleRate: 1, maskAllText: false });
+    for (const el of ["a", "#secret", "#email"]) document.querySelector(el)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const clicks = tagged(await flushed(1), "apilens.click");
+    expect(clicks).toEqual([
+      { selector: "a.nav", tag: "a", classes: ["nav"], label: "Open orders", text: "Orders" },
+      { selector: "button#secret", tag: "button", id: "secret" },
+      { selector: "input#email", tag: "input", id: "email" },
+    ]);
+  });
+
+  it("can be turned off, and stops with the recording", async () => {
+    page("<button>Go</button>");
+    const off = record({ sessionSampleRate: 1, clicks: false });
+    document.querySelector("button")!.click();
+    expect(tagged(await off.flushed(1), "apilens.click")).toEqual([]);
+    off.rum.shutdown();
+    await wait(30);
+    sessionStorage.clear();
+
+    const on = record({ sessionSampleRate: 1 });
+    on.rum.shutdown();
+    document.querySelector("button")!.click();
+    await vi.waitFor(() => expect(on.segments).toHaveBeenCalledTimes(1));
+    expect(tagged(await on.sent(), "apilens.click")).toEqual([]);
+  });
+});
+
+describe("console output in a recording", () => {
+  it("is not recorded unless asked for", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { flushed } = record({ sessionSampleRate: 1 });
+    console.warn("careful");
+    expect(tagged(await flushed(1), "apilens.console")).toEqual([]);
+  });
+
+  it("records the levels asked for as one line each and still prints them", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { flushed } = record({ sessionSampleRate: 1, console: ["warn", "error"] }, { debug: true });
+    console.warn("cart", { items: 2 }, new TypeError("bad total"));
+    console.log("not this level");
+    console.warn("[apilens]", "the SDK's own output");
+    console.warn("x".repeat(3000));
+    const lines = tagged(await flushed(1), "apilens.console");
+    expect(lines.slice(0, 1)).toEqual([{ level: "warn", message: 'cart {"items":2} TypeError: bad total' }]);
+    expect(lines).toHaveLength(2);
+    expect(String(lines[1].message)).toHaveLength(1000);
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops what goes past 100 messages in 5 seconds and puts console back on shutdown", async () => {
+    const original = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { flushed, rum } = record({ sessionSampleRate: 1, console: true });
+    const patched = console.info;
+    expect(patched).not.toBe(original);
+    for (let i = 0; i < 150; i++) console.info("line", i);
+    expect(tagged(await flushed(1), "apilens.console")).toHaveLength(100);
+    rum.shutdown();
+    expect(console.info).toBe(original);
+  });
+});
+
+describe("network details in a recording", () => {
+  const json = (body: unknown, headers: Record<string, string> = {}): Response =>
+    new Response(JSON.stringify(body), { status: 422, headers: { "Content-Type": "application/json", ...headers } });
+
+  it("records nothing for a call to a URL that is not listed", async () => {
+    const { flushed } = record({ sessionSampleRate: 1, networkDetailUrls: ["https://api.example.com/v1"] });
+    await fetch("https://api.example.com/v2/orders");
+    await fetch("/orders");
+    expect(tagged(await flushed(1), "apilens.network")).toEqual([]);
+  });
+
+  it("records a listed fetch call with its headers and bodies, secrets left out", async () => {
+    const { app, flushed, ofType } = record({
+      sessionSampleRate: 1,
+      networkDetailUrls: ["https://api.example.com"],
+      networkRequestHeaders: ["X-Request-Id", "Authorization", "X-Api-Key"],
+      networkResponseHeaders: ["x-ratelimit-remaining", "set-cookie"],
+      redactBodyFields: ["email", /^dob$/],
+    });
+    app.mockResolvedValueOnce(json({ error: "invalid", fields: [{ name: "total" }], session_token: "st_1" }, { "X-RateLimit-Remaining": "7" }));
+    const res = await fetch("https://api.example.com/orders/42?coupon=SECRET", {
+      method: "post",
+      headers: { "Content-Type": "application/json", "X-Request-Id": "r-1", Authorization: "Bearer abc", "X-Api-Key": "k" },
+      body: JSON.stringify({ total: -1, email: "a@b.co", dob: "2000-01-01", card: { number: "4111" }, user: { password: "hunter2", name: "Ann" } }),
+    });
+    // The page reads the response as if nothing else had.
+    expect(await res.json()).toMatchObject({ error: "invalid" });
+    await wait(10);
+    const [call, ...rest] = tagged(await flushed(1), "apilens.network");
+    expect(rest).toEqual([]);
+    expect(call).toEqual({
+      method: "POST",
+      url: "https://api.example.com/orders/42",
+      status: 422,
+      started_at: expect.any(Number),
+      duration_ms: expect.any(Number),
+      request: {
+        headers: { "content-type": "application/json", "x-request-id": "r-1" },
+        body: '{"total":-1,"email":"[redacted]","dob":"[redacted]","card":"[redacted]","user":{"password":"[redacted]","name":"Ann"}}',
+        size: 118,
+      },
+      response: {
+        headers: { "content-type": "application/json", "x-ratelimit-remaining": "7" },
+        body: '{"error":"invalid","fields":[{"name":"total"}],"session_token":"[redacted]"}',
+        size: 76,
+      },
+    });
+    // The call is still the one resource event it always was.
+    expect(await ofType("resource")).toHaveLength(1);
+  });
+
+  it("cuts a long body, skips formats that are not text, and survives a call that fails", async () => {
+    const { app, flushed } = record({ sessionSampleRate: 1, networkDetailUrls: [/api\.example\.com/] });
+    app.mockResolvedValueOnce(new Response("y".repeat(30_000), { headers: { "Content-Type": "text/plain" } }));
+    await fetch("https://api.example.com/big", { method: "POST", body: new URLSearchParams({ q: "x", password: "p" }) });
+    app.mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "image/png" } }));
+    await fetch("https://api.example.com/logo");
+    app.mockResolvedValueOnce(new Response("data: 1\n\n", { headers: { "Content-Type": "text/event-stream" } }));
+    await fetch("https://api.example.com/stream");
+    app.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await fetch("https://api.example.com/down").catch(() => {});
+    await wait(10);
+    // A call is written when its response has been read, so not always in the order it was made.
+    const order = ["big", "logo", "stream", "down"];
+    const calls = (
+      tagged(await flushed(1), "apilens.network") as unknown as Array<{
+        url: string;
+        status: number;
+        request: { body?: string };
+        response: { body?: string; size?: number; truncated?: boolean };
+      }>
+    ).sort((a, b) => order.indexOf(a.url.split("/").pop()!) - order.indexOf(b.url.split("/").pop()!));
+    expect(calls.map((c) => [c.url.split("/").pop(), c.status])).toEqual([
+      ["big", 200],
+      ["logo", 200],
+      ["stream", 200],
+      ["down", 0],
+    ]);
+    expect(calls[0].request.body).toBe("q=x&password=%5Bredacted%5D");
+    expect(calls[0].response).toMatchObject({ size: 30_000, truncated: true });
+    expect(calls[0].response.body).toHaveLength(10_240);
+    expect(calls[1].response.body).toBeUndefined();
+    expect(calls[2].response.body).toBeUndefined();
+    expect(calls[3].response).toEqual({ headers: {} });
+  });
+
+  it("records headers only when bodies are turned off", async () => {
+    const { app, flushed } = record({ sessionSampleRate: 1, networkDetailUrls: ["https://api.example.com"], networkBodies: false });
+    app.mockResolvedValueOnce(json({ ok: true }));
+    await fetch("https://api.example.com/orders", { method: "POST", body: '{"a":1}' });
+    await wait(10);
+    const [call] = tagged(await flushed(1), "apilens.network");
+    expect(call).toMatchObject({ request: { headers: {} }, response: { headers: { "content-type": "application/json" } } });
+    expect(call.request).not.toHaveProperty("body");
+    expect(call.response).not.toHaveProperty("body");
+  });
+
+  it("records a listed XMLHttpRequest call and puts the prototype back", async () => {
+    class FakeXhr extends EventTarget {
+      status = 0;
+      responseType = "";
+      responseText = "";
+      response: unknown = null;
+      open(_method: string, _url: string): void {}
+      setRequestHeader(_name: string, _value: string): void {}
+      send(_body?: unknown): void {}
+      getAllResponseHeaders(): string {
+        return "Content-Type: application/json\r\nSet-Cookie: sid=1\r\n";
+      }
+    }
+    const original = { open: FakeXhr.prototype.open, send: FakeXhr.prototype.send, set: FakeXhr.prototype.setRequestHeader };
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    const { flushed, rum } = record({ sessionSampleRate: 1, networkDetailUrls: ["https://api.example.com"] });
+    const x = new XMLHttpRequest() as unknown as FakeXhr;
+    x.open("PUT", "https://api.example.com/profile?x=1");
+    x.setRequestHeader("Content-Type", "application/json");
+    x.setRequestHeader("Cookie", "sid=1");
+    x.send('{"name":"Ann","api_key":"k"}');
+    x.status = 200;
+    x.responseText = '{"saved":true}';
+    x.dispatchEvent(new Event("loadend"));
+    const [call] = tagged(await flushed(1), "apilens.network");
+    expect(call).toMatchObject({
+      method: "PUT",
+      url: "https://api.example.com/profile",
+      status: 200,
+      request: { headers: { "content-type": "application/json" }, body: '{"name":"Ann","api_key":"[redacted]"}' },
+      response: { headers: { "content-type": "application/json" }, body: '{"saved":true}' },
+    });
+    rum.shutdown();
+    expect(FakeXhr.prototype.open).toBe(original.open);
+    expect(FakeXhr.prototype.send).toBe(original.send);
+    expect(FakeXhr.prototype.setRequestHeader).toBe(original.set);
+  });
+
+  it("leaves fetch as it found it on shutdown", () => {
+    const { rum, pageFetch } = record({ sessionSampleRate: 1, networkDetailUrls: ["https://api.example.com"] });
+    expect(window.fetch).not.toBe(pageFetch);
+    rum.shutdown();
+    expect(window.fetch).toBe(pageFetch);
+  });
+});

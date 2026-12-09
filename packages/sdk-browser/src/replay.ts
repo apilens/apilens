@@ -1,6 +1,9 @@
 import { record } from "@rrweb/record";
 
+import { capture, type CaptureOptions } from "./replay-capture";
 import type { ReplayHandle, ReplayHost, ReplayIntegration } from "./types";
+
+export type { CaptureOptions, ClickPayload, ConsoleLevel, NetworkPart, NetworkPayload } from "./replay-capture";
 
 /**
  * Session replay: an opt-in recording of what the page showed, sent to
@@ -30,7 +33,7 @@ const MEDIA = "img,video,audio,picture,svg,canvas,object,embed,iframe";
 export interface RecorderEvent {
   type: number;
   timestamp: number;
-  data?: { href?: string; source?: number };
+  data?: { href?: string; source?: number; tag?: string; payload?: unknown };
 }
 
 /** The part of the recorder's options this module sets. */
@@ -58,7 +61,7 @@ export type Recorder = ((options: RecorderOptions) => (() => void) | undefined) 
   takeFullSnapshot?(isCheckout?: boolean): void;
 };
 
-export interface ReplayOptions {
+export interface ReplayOptions extends CaptureOptions {
   /** 0..1, default 0: the share of sessions recorded from their start. */
   sessionSampleRate?: number;
   /**
@@ -171,6 +174,8 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
 
   let state: State | undefined;
   let stopRecorder: (() => void) | undefined;
+  /** Removes the click, console and network capture of the running recording. */
+  let stopCapture: (() => void) | undefined;
   /** The recorder is running. It emits its first snapshot before it returns. */
   let recording = false;
   /** Buffer mode, before an error: the events since the full snapshot before last. */
@@ -227,6 +232,10 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     const stop = stopRecorder;
     stopRecorder = undefined;
     recording = false;
+    // The capture's patches sit on top of everyone else's: they come off first.
+    const uncapture = stopCapture;
+    stopCapture = undefined;
+    if (uncapture) guard(uncapture)();
     if (stop) guard(stop)();
     if (timer) clearInterval(timer);
     timer = undefined;
@@ -316,6 +325,14 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
       halt();
       return;
     }
+    // Text may be named in a click only where the recording shows it too.
+    const hidden = [".apilens-mask", ".apilens-block", o.mask, o.block].filter(Boolean).join(",");
+    stopCapture = capture(o, {
+      readable: (el) => o.maskAllText === false && !el.closest(hidden),
+      // A custom event (type 5) in the recorder's stream, at the moment it is known.
+      emit: (tag, payload) => onEvent({ type: 5, timestamp: Date.now(), data: { tag, payload } }),
+      debug,
+    });
     timer = setInterval(flush, Math.max(100, o.flushIntervalMs || 5000));
   }
 

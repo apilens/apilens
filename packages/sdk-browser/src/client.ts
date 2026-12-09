@@ -604,9 +604,10 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
   function stop(): void {
     if (stopped) return;
     stopped = true;
-    for (const undo of teardown.splice(0)) guard(undo)();
+    // The recorder patched last, on top of the patches below: it goes first.
     if (recording) guard(recording.stop)();
     recording = undefined;
+    for (const undo of teardown.splice(0)) guard(undo)();
   }
 
   const nav = performance.getEntriesByType && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming);
