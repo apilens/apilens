@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   type PasskeyResult,
   conditionalMediationAvailable,
-  passkeyError,
   passkeysSupported,
   signInWithPasskey,
 } from "@/lib/auth/passkeys";
@@ -28,6 +27,7 @@ import { clearPending, forgetSignIn, markPending, rememberSignIn } from "@/lib/l
 import { sameAddress, ssoOrgName, ssoRequiredMatch } from "@/lib/sso";
 import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
+import { afterPasskey, pickStatus } from "@/lib/passkey-sign-in";
 import { signInLayout } from "@/lib/sign-in-layout";
 import { checkNames } from "@/lib/sign-up-names";
 import { BusyButton, QuietAction } from "./auth-primitives";
@@ -135,6 +135,8 @@ export function SignIn({
   const [autofillReady, setAutofillReady] = useState(false);
   // Set once a passkey attempt the user made did not sign them in: Continue then sends a code.
   const [passkeyFailed, setPasskeyFailed] = useState(false);
+  // What a chooser row is waiting on, for its second line (C2, C3).
+  const [pending, setPending] = useState<"passkey" | "code" | null>(null);
   const emailInput = useRef<HTMLInputElement | null>(null);
   const continueButton = useRef<HTMLButtonElement | null>(null);
   // Focus moves after the re-render that shows (and re-enables) its target.
@@ -181,11 +183,12 @@ export function SignIn({
       if (ctl.signal.aborted) return;
       if (res.ok) return signedIn(res);
       // Only a passkey the user picked from the autofill (unknown, or it failed) says anything and
-      // is offered again. Any other failure (most likely the options call: offline, rate limited)
-      // is no news to someone who has not done anything yet, Continue works without it, and
-      // re-arming at once would just repeat it; the next failed Continue offers autofill again.
-      if (res.code === "passkey_unknown" || res.code === "passkey_failed") {
-        setError(passkeyError(res.code));
+      // is offered again (C4, C5). Any other failure (most likely the options call: offline, rate
+      // limited) is no news to someone who has not done anything yet, Continue works without it,
+      // and re-arming at once would just repeat it; the next failed Continue offers autofill again.
+      const step = afterPasskey(res.code, "autofill");
+      if (step.kind === "stay" && step.rearm) {
+        setError(step.message);
         setPasskeyFailed(true);
         setAutofillRound((n) => n + 1);
       }
@@ -221,6 +224,7 @@ export function SignIn({
       return; // keep the loading state until /verify replaces this page
     }
     setBusy(false);
+    setPending(null);
     if (res.kind === "error" && res.code === "sso_required") {
       const required = ssoRequiredMatch(res.startUrl);
       if (required) {
@@ -270,27 +274,25 @@ export function SignIn({
     }
     // 2. The passkey this device last signed in with.
     if (passkeyFirst) {
+      setPending("passkey");
       const res = await signInWithPasskey({ mediation: "optional", email: address, next });
       if (res.ok) return signedIn(res, address);
-      if (res.code === "passkey_unknown") {
-        // Gone from the account: forget the shortcut (no sign-in happened, so keep its "last used")
-        // and send a code straight away.
-        rememberAccount(address, undefined, remembered?.at);
-        setPasskeyFailed(true);
-        return sendCode(address);
-      }
-      // Offline or throttled is not the passkey's fault: say so and keep the passkey route.
-      if (res.code === "network_error" || res.code === "rate_limited") {
+      const step = afterPasskey(res.code, "prompt");
+      // Offline or throttled is not the passkey's fault (C6): say so and keep the passkey route.
+      if (step.kind === "stay") {
         setBusy(false);
-        setError(passkeyError(res.code));
+        setPending(null);
+        setError(step.message);
         focusContinue.current = true;
         return;
       }
-      // Cancelled or refused: the next easiest way in is the emailed code, so go straight to it.
+      // Gone from the account: forget the shortcut (no sign-in happened, so keep its "last used").
+      if (step.forget) rememberAccount(address, undefined, remembered?.at);
+      // Cancelled or refused (C3): the next easiest way in is the emailed code, so go straight to it.
       setPasskeyFailed(true);
-      return sendCode(address);
     }
     // 3. The email code.
+    setPending("code");
     await sendCode(address);
   };
 
@@ -337,7 +339,7 @@ export function SignIn({
             </span>
             <span className="t">
               <b>{remembered.email}</b>
-              <small>Last used {relativeDay(remembered.at)}</small>
+              <small>{pickStatus(pending, relativeDay(remembered.at))}</small>
             </span>
           </button>
           <button type="button" className="sx-pick" onClick={notYou} disabled={busy}>
