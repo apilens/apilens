@@ -126,6 +126,14 @@ describe("GET /api/auth/email/verify-link", () => {
     }
   });
 
+  it("keeps an unchecked \"Keep me signed in\" from /verify: a 24-hour session", async () => {
+    replies["POST /api/v1/auth/email/verify-link"] = () => ({ status: 200, body: BUNDLE });
+    const { setCookies } = await open({ token: LINK }, { apilens_remember: "0" });
+    expect(seen[0].body).toEqual({ token: LINK, remember: false });
+    const opened = await session.open(cookieValue(setCookies, session.SESSION_COOKIE_NAME));
+    expect(opened).toMatchObject({ remember: false });
+  });
+
   it("success: falls back to the next stored with the email, and refuses an off-origin next", async () => {
     replies["POST /api/v1/auth/email/verify-link"] = () => ({ status: 200, body: BUNDLE });
     const { location } = await open({ token: LINK, next: "//evil.example" });

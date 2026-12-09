@@ -14,6 +14,7 @@ import { MAX_CODE_ATTEMPTS, VERIFY_LEAD, countdown, verifyEmailCode, verifyNext 
 import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
+import { SHORT_SESSION_HINT, rememberCookie, rememberFromCookies } from "@/lib/remember-choice";
 import { useRetryAfter } from "@/lib/retry-after";
 import { type VerifyProblem, type VerifyWaysScreen, clearsOnTyping, verifyView, verifyWays, verifyWaysCopy } from "@/lib/verify-view";
 import { leaveFlow } from "@/lib/leave-flow";
@@ -42,6 +43,8 @@ export function Verify() {
   const [wrong, setWrong] = useState(0);
   const [problem, setProblem] = useState<VerifyProblem | null>(null);
   const [sent, setSent] = useState(false);
+  // "Keep me signed in on this device for 30 days" (D2): unchecked, the session lasts 24 hours.
+  const [remember, setRemember] = useState(true);
   // Identity's count of wrong guesses the current code still tolerates (null until it says).
   const [attempts, setAttempts] = useState<number | null>(null);
   // This tab asked for a newer code: a used code is then most likely the older one (V7).
@@ -58,6 +61,8 @@ export function Verify() {
   const [passkeys, setPasskeys] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   useEffect(() => setPasskeys(passkeysSupported()), []);
+  // The box as it was left in this browser (a reload, or back from another step).
+  useEffect(() => setRemember(rememberFromCookies(document.cookie)), []);
 
   // No address to check a code against: start over.
   useEffect(() => {
@@ -84,7 +89,7 @@ export function Verify() {
     const res = await verifyEmailCode({
       email,
       code: value,
-      remember: true,
+      remember,
       next: verifyNext(asked),
     });
     if (res.kind === "signed_in" || res.kind === "2fa_required") {
@@ -186,6 +191,12 @@ export function Verify() {
   const enter = (next: string) => {
     setCode(next);
     if (next && problem && clearsOnTyping(problem)) setProblem(null);
+  };
+
+  const keep = (checked: boolean) => {
+    setRemember(checked);
+    // The magic link opens in another tab: it reads the choice from this cookie.
+    document.cookie = rememberCookie(checked, window.location.protocol === "https:");
   };
 
   const changeHref = asked ? `/sign-in?${new URLSearchParams({ next: asked })}` : "/sign-in";
@@ -294,6 +305,13 @@ export function Verify() {
           </p>
         ) : null}
       </div>
+      <label className="ob-keep">
+        <input type="checkbox" checked={remember} onChange={(e) => keep(e.target.checked)} aria-describedby={remember ? undefined : "verify-keep"} />
+        <span>
+          Keep me signed in on this device for 30 days
+          {remember ? null : <small id="verify-keep">{SHORT_SESSION_HINT}</small>}
+        </span>
+      </label>
     </ObShell>
   );
 }

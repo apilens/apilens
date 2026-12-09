@@ -26,6 +26,7 @@ import {
   isApiError,
   isTwoFactorRequired,
 } from "./identity";
+import { REMEMBER_COOKIE, rememberFromCookie } from "./remember-choice";
 import { safeNext } from "./safe-next";
 import { SESSION_COOKIE_NAME, type SessionPayload, open } from "./session";
 import { redirectTo } from "@/lib/redirect";
@@ -36,8 +37,6 @@ export const LINK_ROUTE = "/api/auth/email/verify-link";
 export const VERIFY_PATH = "/verify";
 /** Longest token accepted (matches `POST /api/auth/email/verify-link`). */
 export const MAX_TOKEN_LENGTH = 2048;
-/** Every sign-in takes the long session (#322): a 30-day session and cookie. */
-export const LINK_REMEMBER = true;
 
 /** Why a link could not sign in, carried as `?link=` on `/verify`. */
 export type LinkProblem = "expired" | "error";
@@ -187,9 +186,11 @@ export async function exchangeLink(req: NextRequest, deps: ExchangeDeps = {}): P
 
   const client = deps.client ?? identity();
   const context: CallOptions = contextFromHeaders(req.headers);
+  // "Keep me signed in" as left on /verify in this browser (#322); checked unless it said no.
+  const remember = rememberFromCookie(req.cookies.get(REMEMBER_COOKIE)?.value);
   let result;
   try {
-    result = await client.emailVerifyLink({ token, remember: LINK_REMEMBER }, context);
+    result = await client.emailVerifyLink({ token, remember }, context);
   } catch (err) {
     if (isApiError(err) && DEAD_LINK.has(err.code)) return redirect(req, problemUrl("expired", { email, next }));
     if (!isApiError(err)) console.error("magic link exchange failed", err);
@@ -202,11 +203,11 @@ export async function exchangeLink(req: NextRequest, deps: ExchangeDeps = {}): P
   if (isTwoFactorRequired(result)) {
     const target = next ?? safeNext(result.next);
     res = redirect(req, twoFactorPath(target));
-    setPreAuthCookie(res, { token: result.pre_auth_token, remember: LINK_REMEMBER, next: target });
+    setPreAuthCookie(res, { token: result.pre_auth_token, remember, next: target });
   } else {
     res = redirect(req, next ?? safeNext(result.next));
     try {
-      await setSessionCookie(res, result, LINK_REMEMBER);
+      await setSessionCookie(res, result, remember);
     } catch (err) {
       console.error("magic link exchange: malformed session bundle", err);
       return redirect(req, problemUrl("error", { email, next }));
