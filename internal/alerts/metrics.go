@@ -133,6 +133,16 @@ const (
 	MetricDBTimePerRequest Metric = "db_time_per_request"
 )
 
+// The log metrics (ADR 0025) count the application logs of the rule's app
+// and environment at or above a level (logs.go). They are counts: 0 over a
+// window without such logs.
+const (
+	// MetricLogErrors is the number of logs at error or above.
+	MetricLogErrors Metric = "log_errors"
+	// MetricLogWarnings is the number of logs at warning or above.
+	MetricLogWarnings Metric = "log_warnings"
+)
+
 // RequestMetrics lists the metrics over requests, in catalogue order.
 var RequestMetrics = []Metric{
 	MetricTraffic, MetricErrors, MetricErrorRate,
@@ -154,8 +164,11 @@ var AIMetrics = []Metric{MetricAISpendUSD, MetricAICallsPerRequest, MetricAIErro
 // summaries, in catalogue order.
 var DependencyMetrics = []Metric{MetricDependencyP95, MetricDependencyErrorRate, MetricDBTimePerRequest}
 
+// LogMetrics lists the metrics over application logs, in catalogue order.
+var LogMetrics = []Metric{MetricLogErrors, MetricLogWarnings}
+
 // Metrics lists every metric, in catalogue order.
-var Metrics = slices.Concat(RequestMetrics, ResourceMetrics, AIMetrics, DependencyMetrics)
+var Metrics = slices.Concat(RequestMetrics, ResourceMetrics, AIMetrics, DependencyMetrics, LogMetrics)
 
 // Valid reports whether m is a metric alert_rules accepts.
 func (m Metric) Valid() bool {
@@ -176,6 +189,9 @@ func (m Metric) IsAI() bool { return slices.Contains(AIMetrics, m) }
 // IsDependency reports whether m reads the requests' dependency summaries.
 func (m Metric) IsDependency() bool { return slices.Contains(DependencyMetrics, m) }
 
+// IsLog reports whether m counts application logs.
+func (m Metric) IsLog() bool { return slices.Contains(LogMetrics, m) }
+
 // IsGauge reports whether m is a resource gauge, aggregated over instances
 // by the rule's Aggregation. The resource counts are totals.
 func (m Metric) IsGauge() bool {
@@ -193,7 +209,7 @@ func (m Metric) IsPercent() bool {
 func (m Metric) countLike() bool {
 	switch m {
 	case MetricTraffic, MetricErrors, MetricServerErrors, MetricClientErrors, MetricUniqueConsumers,
-		MetricAISpendUSD, MetricAICallsPerRequest:
+		MetricAISpendUSD, MetricAICallsPerRequest, MetricLogErrors, MetricLogWarnings:
 		return true
 	}
 	return false
