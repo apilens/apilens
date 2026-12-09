@@ -692,7 +692,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 
 		// Invitation emails are enqueued here and sent by the role that
 		// runs the email worker (identity).
-		Invitations: orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs),
+		Invitations: orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject),
 
 		SSO:    orgs.NewSSOConnections(a.pool, audit.New(a.pool), sealer),
 		Issuer: a.cfg.Identity.Issuer,
@@ -782,7 +782,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	identity.NewSSOLookup(a.cfg.Identity, identitydb.New(a.pool), limiter, a.logger).Register(a.server.API())
 	// Invitation links live under /api/v1/auth, so the identity role serves
 	// them; accepting writes the membership through the outbox.
-	controlplaneapi.NewInvitationLinks(orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs), limiter,
+	controlplaneapi.NewInvitationLinks(orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject), limiter,
 		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).Register(a.server.API())
 	identity.NewEmailVerify(a.cfg.Identity, identity.EmailVerifyDeps{
 		Codes:    emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode}),

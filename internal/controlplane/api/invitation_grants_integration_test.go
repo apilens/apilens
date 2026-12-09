@@ -26,7 +26,9 @@ import (
 // setupInvitationGrants is the access fixture (org acme, project shop,
 // SpiceDB fed by the relay) with the invitation and invitation link
 // endpoints; invitation emails land in river_job and are never sent.
-func setupInvitationGrants(t *testing.T) *accessFixture {
+// maxMembers, when given, caps the direct members of a project accepting
+// adds to.
+func setupInvitationGrants(t *testing.T, maxMembers ...int) *accessFixture {
 	t.Helper()
 	f := setupAccess(t)
 	logger := testutil.Logger(t)
@@ -38,6 +40,9 @@ func setupInvitationGrants(t *testing.T) *accessFixture {
 	}
 	guard := authz.NewGuard(f.authz, authz.NewPGResolver(f.pool), authz.GuardOptions{}, logger)
 	svc := orgs.NewInvitations(f.pool, audit.New(f.pool), jc)
+	if len(maxMembers) > 0 {
+		svc.WithMaxProjectMembers(maxMembers[0])
+	}
 	NewInvitations(svc, logger).WithAuthorizer(guard).Register(f.api)
 	NewInvitationLinks(svc, nil, ratelimit.Rate{}, logger).Register(f.api)
 	return f
@@ -221,5 +226,36 @@ func TestInvitationProjectGrantRevoked(t *testing.T) {
 	}
 	if list := decode[[]Invitation](t, f.api.Get(ProjectsPath+"/shop/invitations", as(f.users["owner"]))); len(list) != 0 {
 		t.Fatalf("revoked invitation still listed: %+v", list)
+	}
+}
+
+func TestInvitationProjectGrantOverMemberLimit(t *testing.T) {
+	// One direct member at most: the member below fills the project.
+	f := setupInvitationGrants(t, 1)
+	f.setDefault(t, "none")
+	f.grant(t, "member", "viewer")
+	f.users["invitee"] = f.user(t, "acc-full@example.com")
+
+	if resp := f.inviteWithGrants("owner", "acc-full@example.com", "shop", "editor"); resp.Code != http.StatusOK {
+		t.Fatalf("invite: %d %s", resp.Code, resp.Body)
+	}
+	mails := f.invitationEmails(t)
+	token, _ := mails[len(mails)-1].Data["token"].(string)
+
+	resp := f.api.Post(invitationLinkPath(token)+acceptSuffix, as(f.users["invitee"]), map[string]any{})
+	if resp.Code != http.StatusOK {
+		t.Fatalf("accept: %d %s", resp.Code, resp.Body)
+	}
+	got := decode[AcceptedInvitation](t, resp)
+	// Joined the org, skipped the full project and said why.
+	if !got.Joined || len(got.Projects) != 0 || len(got.Skipped) != 1 || got.Skipped[0].Name != "Shop" ||
+		got.Skipped[0].Reason != "member_limit" || got.Skipped[0].Limit != 1 || got.Skipped[0].Role != "editor" {
+		t.Fatalf("accepted = %s", resp.Body)
+	}
+	if n := f.count(t, `SELECT count(*) FROM project_members WHERE project_id = $1 AND user_id = $2`, f.project, f.users["invitee"]); n != 0 {
+		t.Fatalf("project_members rows = %d, want 0", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM memberships WHERE user_id = $1`, f.users["invitee"]); n != 1 {
+		t.Fatalf("memberships = %d, want 1", n)
 	}
 }

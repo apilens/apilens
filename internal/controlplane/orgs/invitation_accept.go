@@ -502,6 +502,18 @@ func (s *InvitationService) applyProjectGrants(ctx context.Context, tx pgx.Tx, q
 		if existed && slices.Index(ProjectRoles, prev.Role) >= slices.Index(ProjectRoles, p.Role) {
 			continue
 		}
+		if !existed && s.maxProjectMembers > 0 {
+			// The same cap granting from the Access page enforces; raising
+			// an existing role adds nobody.
+			n, err := q.CountProjectMembers(ctx, p.ID)
+			if err != nil {
+				return nil, nil, fmt.Errorf("orgs: count project members: %w", err)
+			}
+			if n >= int64(s.maxProjectMembers) {
+				skipped = append(skipped, SkippedProject{InvitationProject: p, Reason: SkipMemberLimit, Limit: s.maxProjectMembers})
+				continue
+			}
+		}
 		if _, err := q.UpsertProjectMember(ctx, db.UpsertProjectMemberParams{ProjectID: p.ID, UserID: user, Role: p.Role, AddedBy: inviter}); err != nil {
 			return nil, nil, fmt.Errorf("orgs: grant project role: %w", err)
 		}

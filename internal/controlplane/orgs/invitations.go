@@ -139,11 +139,23 @@ type InvitationService struct {
 	audit Auditor
 	jobs  Enqueuer
 	now   func() time.Time
+	// maxProjectMembers caps the direct grants of a project accepting
+	// adds to (access.max_direct_members_per_project); 0: no cap.
+	maxProjectMembers int
 }
 
 // NewInvitations returns an InvitationService over pool.
 func NewInvitations(pool *pgxpool.Pool, auditor Auditor, jobs Enqueuer) *InvitationService {
 	return &InvitationService{pool: pool, audit: auditor, jobs: jobs, now: time.Now}
+}
+
+// WithMaxProjectMembers caps the people added directly to one project
+// (access.max_direct_members_per_project): accepting an invitation skips a
+// project role on a project already at the cap, and the invitee still
+// joins the organization. 0 disables the cap.
+func (s *InvitationService) WithMaxProjectMembers(n int) *InvitationService {
+	s.maxProjectMembers = max(0, n)
+	return s
 }
 
 // NormalizeInviteEmail trims addr and reports whether it is a bare email
