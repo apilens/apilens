@@ -6048,7 +6048,8 @@
               "errors",
               "performance",
               "consumers",
-              "apps"
+              "apps",
+              "logs"
             ],
             "type": "string"
           }
@@ -21237,7 +21238,8 @@
               "errors",
               "performance",
               "consumers",
-              "apps"
+              "apps",
+              "logs"
             ],
             "type": "string"
           },
@@ -43046,7 +43048,8 @@
                 "errors",
                 "performance",
                 "consumers",
-                "apps"
+                "apps",
+                "logs"
               ],
               "type": "string"
             }
