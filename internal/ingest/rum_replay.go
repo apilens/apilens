@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/replaystore"
 )
 
 // Session replay (ADR 0020): POST /v1/rum/replay takes one segment of a
@@ -44,6 +46,19 @@ const (
 	maxReplaySegments = 4000
 	maxReplayEvents   = 1_000_000
 )
+
+// ReplayPayloads keeps the recorder events of a segment outside its row
+// (ADR 0021); replaystore.Store satisfies it.
+type ReplayPayloads interface {
+	Put(ctx context.Context, key string, events []byte) error
+}
+
+// WithReplayStore sends the payload of every replay segment to store and
+// keeps only its key in the row; nil keeps payloads in ClickHouse.
+func (e *Edge) WithReplayStore(store ReplayPayloads) *Edge {
+	e.replays = store
+	return e
+}
 
 // RumReplayHeader is the first line of the body of POST /v1/rum/replay.
 type RumReplayHeader struct {
@@ -235,6 +250,19 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 		BrowserVersion:  version,
 		OSName:          osName,
 		DeviceType:      device,
+	}
+	if e.replays != nil {
+		// The object first: a row must never name an object that is not
+		// there. An object whose row is then lost is removed by retention.
+		row.PayloadKey = replaystore.SegmentKey(row.ProjectID, row.FirstTimestamp, row.SessionID, row.SegmentID)
+		row.Payload = ""
+		if err := e.replays.Put(r.Context(), row.PayloadKey, payload); err != nil {
+			e.logger.ErrorContext(r.Context(), "replay object store put failed", "error", err)
+			e.records.WithLabelValues(signal, "failed").Inc()
+			t.reject(appID, ReasonStorageUnavailable, 1)
+			e.fail(w, signal, errUnavailable("Could not store the recording, retry later"))
+			return
+		}
 	}
 	if err := e.sink.SubmitRumReplaySegments(r.Context(), []pipeline.RumReplaySegmentRow{row}); err != nil {
 		e.records.WithLabelValues(signal, "failed").Inc()

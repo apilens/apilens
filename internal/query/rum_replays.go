@@ -3,11 +3,16 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
+
+	"github.com/apilens/apilens/internal/replaystore"
 )
 
 // Session replay reads (ADR 0020). A replay is the recording of one RUM
@@ -460,29 +465,85 @@ func (s *Service) rumReplaySegments(ctx context.Context, in *rumReplaySegmentsIn
 	}
 
 	rows, err := s.ch.Query(qctx,
-		`SELECT segment_id, payload FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id = ? AND segment_id IN (?) `+
+		`SELECT segment_id, payload, payload_key FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id = ? AND segment_id IN (?) `+
 			`ORDER BY segment_id`, p.ProjectID, session, ids)
 	if err != nil {
 		return nil, internalError("rum replay payloads", err)
 	}
 	defer func() { _ = rows.Close() }()
+	type stored struct {
+		id      uint32
+		payload []byte
+		key     string
+	}
+	var page []stored
 	for rows.Next() {
 		var (
-			id      uint32
-			payload string
+			id           uint32
+			payload, key string
 		)
-		if err := rows.Scan(&id, &payload); err != nil {
+		if err := rows.Scan(&id, &payload, &key); err != nil {
 			return nil, internalError("rum replay payloads scan", err)
 		}
-		// The edge stores only JSON arrays; a row that is not one would break
-		// the whole answer, so it is left out and the player sees the hole.
-		if !json.Valid([]byte(payload)) {
-			continue
-		}
-		b.Segments = append(b.Segments, rumReplaySegmentEvents{SegmentID: id, Events: json.RawMessage(payload)})
+		page = append(page, stored{id: id, payload: []byte(payload), key: key})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, internalError("rum replay payloads rows", err)
 	}
+
+	// Payloads kept in the object store (ADR 0021) are fetched a few at a
+	// time. The row says where its payload is, not the configuration, so a
+	// recording made before a change of backend is read the same way.
+	g, gctx := errgroup.WithContext(qctx)
+	g.SetLimit(rumReplayFetchParallel)
+	for i := range page {
+		seg := &page[i]
+		if seg.key == "" {
+			continue
+		}
+		if s.replays == nil {
+			return nil, huma.Error503ServiceUnavailable("this recording is kept in an object store that is not configured (replay.storage.s3)")
+		}
+		g.Go(func() error {
+			payload, err := s.replays.Get(gctx, seg.key)
+			if errors.Is(err, replaystore.ErrNotFound) {
+				// The object is gone (a bucket rule, say): a hole.
+				seg.payload = nil
+				return nil
+			}
+			seg.payload = payload
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		slog.ErrorContext(ctx, "replay object store read failed", "error", err)
+		return nil, huma.Error503ServiceUnavailable("the recording could not be read from storage, retry later")
+	}
+	for _, seg := range page {
+		// The edge stores only JSON arrays; a payload that is not one would
+		// break the whole answer, so it is left out and the player sees the
+		// hole.
+		if !json.Valid(seg.payload) {
+			continue
+		}
+		b.Segments = append(b.Segments, rumReplaySegmentEvents{SegmentID: seg.id, Events: json.RawMessage(seg.payload)})
+	}
 	return out, nil
+}
+
+// rumReplayFetchParallel is how many payloads of a page are read from the
+// object store at a time.
+const rumReplayFetchParallel = 8
+
+// ReplayPayloads reads the recorder events of a segment kept outside its row
+// (ADR 0021); replaystore.Store satisfies it.
+type ReplayPayloads interface {
+	Get(ctx context.Context, key string) ([]byte, error)
+}
+
+// WithReplayStore lets the segments endpoint read payloads kept in an object
+// store; nil leaves it able to read only the ones in ClickHouse.
+func (s *Service) WithReplayStore(store ReplayPayloads) *Service {
+	s.replays = store
+	return s
 }

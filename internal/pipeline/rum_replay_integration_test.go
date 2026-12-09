@@ -44,6 +44,10 @@ func TestRumReplaySegmentsRoundTrip(t *testing.T) {
 		{ProjectID: project, AppID: app, Environment: "production", SessionID: session, SegmentID: 1,
 			FirstTimestamp: at.Add(5 * time.Second), LastTimestamp: at.Add(10 * time.Second), EventCount: 2,
 			SizeBytes: 9, ReplayType: "buffer", Payload: `[{"a":1}]`},
+		// Its events are in the object store (ADR 0021): the row keeps the key.
+		{ProjectID: project, AppID: app, Environment: "production", SessionID: session, SegmentID: 2,
+			FirstTimestamp: at.Add(10 * time.Second), LastTimestamp: at.Add(15 * time.Second), EventCount: 3,
+			SizeBytes: 4096, ReplayType: "buffer", PayloadKey: "p/2026-10-22/s/000002.json.zst"},
 	}
 	insert := pipeline.ClickHouseInserters(conn).RumReplaySegments
 	if err := insert(ctx, rows); err != nil {
@@ -55,7 +59,7 @@ func TestRumReplaySegmentsRoundTrip(t *testing.T) {
 		t.Helper()
 		clear(got)
 		res, err := conn.Query(ctx, `SELECT project_id, app_id, environment, session_id, segment_id, first_timestamp,
-			last_timestamp, event_count, size_bytes, has_full_snapshot, replay_type, payload, release, sdk_name, origin,
+			last_timestamp, event_count, size_bytes, has_full_snapshot, replay_type, payload, payload_key, release, sdk_name, origin,
 			browser_name, browser_version, os_name, device_type
 			FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id = ? ORDER BY segment_id`, project, session)
 		if err != nil {
@@ -68,7 +72,7 @@ func TestRumReplaySegmentsRoundTrip(t *testing.T) {
 				full uint8
 			)
 			if err := res.Scan(&r.ProjectID, &r.AppID, &r.Environment, &r.SessionID, &r.SegmentID, &r.FirstTimestamp,
-				&r.LastTimestamp, &r.EventCount, &r.SizeBytes, &full, &r.ReplayType, &r.Payload, &r.Release, &r.SDKName,
+				&r.LastTimestamp, &r.EventCount, &r.SizeBytes, &full, &r.ReplayType, &r.Payload, &r.PayloadKey, &r.Release, &r.SDKName,
 				&r.Origin, &r.BrowserName, &r.BrowserVersion, &r.OSName, &r.DeviceType); err != nil {
 				t.Fatal(err)
 			}
@@ -99,7 +103,7 @@ func TestRumReplaySegmentsRoundTrip(t *testing.T) {
 		t.Fatalf("second insert: %v", err)
 	}
 	read()
-	if len(got) != 2 || got[1].Payload != again.Payload {
-		t.Fatalf("after a resend: %d segments, segment 1 payload %q; want 2 and %q", len(got), got[1].Payload, again.Payload)
+	if len(got) != 3 || got[1].Payload != again.Payload {
+		t.Fatalf("after a resend: %d segments, segment 1 payload %q; want 3 and %q", len(got), got[1].Payload, again.Payload)
 	}
 }

@@ -13,6 +13,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/replaystore"
 )
 
 // TestRumReplays drives the three session replay reads (ADR 0020) over:
@@ -23,7 +25,8 @@ import (
 //	old     one segment 3 hours ago, outside a 1 hour window
 //	theirs  another project's recording
 func TestRumReplays(t *testing.T) {
-	ctx, conn, mine, theirs, get := endpointRequestsEnv(t)
+	store := replaystore.NewMemory()
+	ctx, conn, mine, theirs, get := endpointRequestsEnv(t, func(s *query.Service) { s.WithReplayStore(store) })
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	whole, holed, old, other := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	segment := func(session uuid.UUID, id uint32, start time.Time, payload string) pipeline.RumReplaySegmentRow {
@@ -292,5 +295,68 @@ func TestRumReplays(t *testing.T) {
 	}
 	if len(heavy.Segments) != 1 || len(heavy.Segments[0].Events) != len(pad) || heavy.Next == nil || *heavy.Next != 1 {
 		t.Errorf("heavy = %d segments next %v", len(heavy.Segments), heavy.Next)
+	}
+
+	// Payloads in the object store (ADR 0021): the row names the object. One
+	// recording can hold both kinds (the backend changed while it ran), and
+	// an object that is gone is a hole, not an error.
+	mixed := uuid.New()
+	object := func(id uint32, payload string, put bool) pipeline.RumReplaySegmentRow {
+		row := segment(mixed, id, t0.Add(time.Duration(id)*time.Second), payload)
+		row.PayloadKey, row.Payload = replaystore.SegmentKey(row.ProjectID, row.FirstTimestamp, row.SessionID, row.SegmentID), ""
+		if put {
+			if err := store.Put(ctx, row.PayloadKey, []byte(payload)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return row
+	}
+	if err := insert(ctx, []pipeline.RumReplaySegmentRow{
+		segment(mixed, 0, t0, `[{"type":4},{"type":2}]`),
+		object(1, `[{"type":3,"n":1}]`, true),
+		object(2, `[{"type":3,"n":2}]`, false),
+		object(3, `[{"type":3,"n":3}]`, true),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var stored page
+	if code := get(mine.ReadKey, "/api/v1/rum/replays/"+mixed.String()+"/segments", &stored); code != http.StatusOK {
+		t.Fatalf("stored = %d", code)
+	}
+	if body(stored) != `0:[{"type":4},{"type":2}] 1:[{"type":3,"n":1}] 3:[{"type":3,"n":3}] ` || stored.Next != nil {
+		t.Errorf("stored = %s next %v", body(stored), stored.Next)
+	}
+	// The detail reads the metadata only: all four segments, with their sizes.
+	var meta struct {
+		Segments []struct {
+			SegmentID uint32 `json:"segment_id"`
+		} `json:"segments"`
+	}
+	if code := get(mine.ReadKey, "/api/v1/rum/replays/"+mixed.String(), &meta); code != http.StatusOK || len(meta.Segments) != 4 {
+		t.Errorf("detail of the stored recording = %d, %d segments", code, len(meta.Segments))
+	}
+}
+
+// Without a store, a recording whose payloads are in one cannot be played,
+// and says so; the ones in ClickHouse still can.
+func TestRumReplaysWithoutStore(t *testing.T) {
+	ctx, conn, mine, _, get := endpointRequestsEnv(t)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	inline, kept := uuid.New(), uuid.New()
+	row := func(session uuid.UUID) pipeline.RumReplaySegmentRow {
+		return pipeline.RumReplaySegmentRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", SessionID: session,
+			FirstTimestamp: now.Add(-time.Minute), LastTimestamp: now.Add(-55 * time.Second), EventCount: 2, SizeBytes: 23,
+			HasFullSnapshot: true, ReplayType: "session", Payload: `[{"type":4},{"type":2}]`}
+	}
+	object := row(kept)
+	object.PayloadKey, object.Payload = replaystore.SegmentKey(object.ProjectID, object.FirstTimestamp, object.SessionID, 0), ""
+	if err := pipeline.ClickHouseInserters(conn).RumReplaySegments(ctx, []pipeline.RumReplaySegmentRow{row(inline), object}); err != nil {
+		t.Fatal(err)
+	}
+	if code := get(mine.ReadKey, "/api/v1/rum/replays/"+inline.String()+"/segments", nil); code != http.StatusOK {
+		t.Errorf("inline = %d", code)
+	}
+	if code := get(mine.ReadKey, "/api/v1/rum/replays/"+kept.String()+"/segments", nil); code != http.StatusServiceUnavailable {
+		t.Errorf("kept in a store that is not configured = %d, want 503", code)
 	}
 }

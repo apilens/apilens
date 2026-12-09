@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/replaystore"
 )
 
 const replayEvents = `[{"type":4,"data":{"href":"https://app.example.com/orders/42","width":1280,"height":720},"timestamp":1792670340000},` +
@@ -238,6 +240,35 @@ func TestRumReplayStorageFailureIsRetryable(t *testing.T) {
 	rec := postReplay(t, h, rumTestKey, replayBody(replayHeader(t, nil), gzipBytes(t, []byte(replayEvents))), nil)
 	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
 		t.Fatalf("status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+	}
+}
+
+// With an object store the events go there and the row keeps only the key
+// (ADR 0021).
+func TestRumReplayObjectStore(t *testing.T) {
+	sink, store := &fakeSink{}, replaystore.NewMemory()
+	e, h := newRumEdge(t, rumVerifier{}, sink)
+	e.WithReplayStore(store)
+	rec := postReplay(t, h, rumTestKey, replayBody(replayHeader(t, nil), gzipBytes(t, []byte(replayEvents))), nil)
+	if rec.Code != http.StatusOK || len(sink.replays) != 1 {
+		t.Fatalf("status %d, %d segments: %s", rec.Code, len(sink.replays), rec.Body.String())
+	}
+	row := sink.replays[0]
+	wantKey := testProject.String() + "/2026-10-22/" + rumSession + "/000003.json.zst"
+	if row.Payload != "" || row.PayloadKey != wantKey || row.SizeBytes != uint64(len(replayEvents)) {
+		t.Errorf("row payload %q, key %q (want %q), size %d", row.Payload, row.PayloadKey, wantKey, row.SizeBytes)
+	}
+	got, err := store.Get(t.Context(), row.PayloadKey)
+	if err != nil || string(got) != replayEvents {
+		t.Errorf("object = %q, %v", got, err)
+	}
+
+	// The store is down: nothing is written to ClickHouse, and the SDK is
+	// told to send the segment again.
+	store.PutErr = errors.New("connection refused")
+	rec = postReplay(t, h, rumTestKey, replayBody(replayHeader(t, map[string]any{"segment_id": 4}), gzipBytes(t, []byte(replayEvents))), nil)
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" || len(sink.replays) != 1 {
+		t.Errorf("store down: status %d, Retry-After %q, %d segments", rec.Code, rec.Header().Get("Retry-After"), len(sink.replays))
 	}
 }
 

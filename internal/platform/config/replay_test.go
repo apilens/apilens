@@ -41,8 +41,17 @@ func TestReplayStorage(t *testing.T) {
 			t.Errorf("%s: err = %v, want one naming %q", tt.name, err, tt.want)
 		}
 	}
-	// The S3 settings are not checked while the backend is ClickHouse.
+	// With the ClickHouse backend the S3 settings count only once they name
+	// a bucket: it is then still read from.
 	if _, err := Load("", []string{kekEnv, "APILENS_REPLAY__STORAGE__S3__ACCESS_KEY_ID=k"}, nil); err != nil {
-		t.Errorf("s3 settings with the clickhouse backend: %v", err)
+		t.Errorf("a stray s3 setting with the clickhouse backend: %v", err)
+	}
+	back := append([]string{kekEnv, "APILENS_REPLAY__STORAGE__BACKEND=clickhouse"}, s3[2:]...)
+	cfg, err = Load("", back, nil)
+	if err != nil || cfg.Replay.Storage.ObjectStore() || !cfg.Replay.Storage.S3.Configured() {
+		t.Errorf("clickhouse backend with a bucket kept: %+v, %v", cfg.Replay.Storage, err)
+	}
+	if _, err := Load("", append(back, "APILENS_REPLAY__STORAGE__S3__ACCESS_KEY_ID=k"), nil); err == nil {
+		t.Error("a bucket kept for reading with a key and no secret was accepted")
 	}
 }

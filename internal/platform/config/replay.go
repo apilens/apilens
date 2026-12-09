@@ -49,20 +49,29 @@ type ReplayS3Config struct {
 	PathStyle bool `koanf:"path_style"`
 }
 
-// ObjectStore reports whether replay payloads go to an object store.
+// ObjectStore reports whether new replay payloads go to the object store.
 func (r ReplayStorageConfig) ObjectStore() bool { return r.Backend == ReplayBackendS3 }
+
+// Configured reports whether a bucket is named. An install that went back
+// to the clickhouse backend keeps its bucket settings so that the
+// recordings already in the bucket stay playable, are purged with their
+// project and are deleted when they are past retention.
+func (s ReplayS3Config) Configured() bool { return s.Endpoint != "" && s.Bucket != "" }
 
 func (c *Config) validateReplay() []error {
 	var errs []error
 	st := c.Replay.Storage
+	s3 := st.S3
 	switch st.Backend {
 	case ReplayBackendClickHouse:
-		return nil
+		// A bucket that is only read from is checked like one written to.
+		if !s3.Configured() {
+			return nil
+		}
 	case ReplayBackendS3:
 	default:
 		return []error{fmt.Errorf("replay.storage.backend %q: want clickhouse|s3", st.Backend)}
 	}
-	s3 := st.S3
 	if s3.Endpoint == "" {
 		errs = append(errs, errors.New("replay.storage.s3.endpoint is required when replay.storage.backend is s3 (set APILENS_REPLAY__STORAGE__S3__ENDPOINT)"))
 	}

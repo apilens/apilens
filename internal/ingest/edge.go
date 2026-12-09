@@ -58,11 +58,12 @@ type Edge struct {
 	verifier Verifier
 	apps     AppResolver
 	sink     pipeline.Sink
-	privacy  PolicySource  // nil: built-in defaults only
-	metadata MetadataStore // nil: /v1/metadata answers 503
-	quota    Quota         // nil: no per-project quotas
-	capture  CaptureSource // nil: default payload cap for every app
-	stats    StatsStore    // nil: no per-app health counters
+	privacy  PolicySource   // nil: built-in defaults only
+	metadata MetadataStore  // nil: /v1/metadata answers 503
+	quota    Quota          // nil: no per-project quotas
+	capture  CaptureSource  // nil: default payload cap for every app
+	stats    StatsStore     // nil: no per-app health counters
+	replays  ReplayPayloads // nil: replay payloads go in their ClickHouse row
 	cfg      config.IngestConfig
 	logger   *slog.Logger
 	now      func() time.Time
