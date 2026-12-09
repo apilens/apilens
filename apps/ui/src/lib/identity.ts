@@ -2317,7 +2317,9 @@ export type AlertMetric =
   | "ai_ttft_p95"
   | "dependency_p95"
   | "dependency_error_rate"
-  | "db_time_per_request";
+  | "db_time_per_request"
+  | "log_errors"
+  | "log_warnings";
 /** How the value compares to the threshold for the rule to breach. */
 export type AlertCondition = "gt" | "gte" | "lt" | "lte";
 /** Where a rule stands after its latest evaluation. */

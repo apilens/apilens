@@ -52,9 +52,12 @@ export function RuleEditor({
   channels,
   groups,
   incidents,
+  startMetric = null,
 }: {
   project: string;
   rule: AlertRule | null;
+  /** The metric a new rule starts from, when a link named one. */
+  startMetric?: AlertMetric | null;
   apps: NamedApp[];
   environments: string[];
   channels: NotificationChannel[] | null;
@@ -71,7 +74,8 @@ export function RuleEditor({
   const [touched, setTouched] = useState({ name: editing, threshold: false });
   const [draft, setDraft] = useState<RuleDraft>(() => {
     if (rule) return ruleDraftOf(rule);
-    const d = newRuleDraft(apps.length === 1 ? apps[0].id : "", environments.includes("production") ? "production" : (environments[0] ?? ""));
+    const fresh = newRuleDraft(apps.length === 1 ? apps[0].id : "", environments.includes("production") ? "production" : (environments[0] ?? ""));
+    const d = startMetric ? withMetric(fresh, startMetric, false) : fresh;
     return { ...d, name: draftSummary(d) };
   });
   const [errors, setErrors] = useState<RuleErrors>({});
@@ -202,7 +206,7 @@ export function RuleEditor({
         <section className="os-card" aria-labelledby={`${id}-scope-h`}>
           <div className="os-card__head">
             <h2 id={`${id}-scope-h`}>What to watch</h2>
-            <p>One app in one environment. Request and AI metrics can be narrowed to a consumer, a consumer group or an endpoint.</p>
+            <p>One app in one environment. Request, AI and log metrics can be narrowed to a consumer, a consumer group or an endpoint.</p>
           </div>
           <div className="os-card__body">
             {field("name", "Name", text("name", { placeholder: "Checkout error rate" }))}

@@ -9,12 +9,13 @@ export const PREVIEW_RANGE: QueryRange = "24h";
 /** How long the editor waits after the app or environment changes before it loads the preview. */
 export const PREVIEW_DEBOUNCE_MS = 400;
 
-/** Where the preview reads `metric` from: the traffic series, a resources series, instance events or the AI overview. */
+/** Where the preview reads `metric` from: the traffic series, a resources series, instance events, the AI overview or the logs timeline. */
 export type PreviewSource =
   | { kind: "traffic" }
   | { kind: "resource"; metric: ResourceMetric }
   | { kind: "events"; events: InstanceEventKind[] }
-  | { kind: "ai" };
+  | { kind: "ai" }
+  | { kind: "logs"; level: "error" | "warning" };
 
 const RESOURCE_SERIES: Partial<Record<AlertMetric, ResourceMetric>> = {
   cpu_pct_of_limit: "cpu_pct",
@@ -27,6 +28,8 @@ const EVENT_SERIES: Partial<Record<AlertMetric, InstanceEventKind[]>> = {
   oom_kills: ["oom_kill"],
 };
 const AI_SERIES = new Set<AlertMetric>(["ai_spend_usd", "ai_error_rate", "ai_ttft_p95"]);
+/** The log metrics (ADR 0025) read the logs timeline at or above their level. */
+const LOG_SERIES: Partial<Record<AlertMetric, "error" | "warning">> = { log_errors: "error", log_warnings: "warning" };
 
 /** The series the preview reads `metric` from; null for p50, p75, Apdex, unique consumers, GC pause and AI calls per request, which have none. */
 export function previewSource(metric: AlertMetric): PreviewSource | null {
@@ -35,13 +38,15 @@ export function previewSource(metric: AlertMetric): PreviewSource | null {
   if (resource) return { kind: "resource", metric: resource };
   const events = EVENT_SERIES[metric];
   if (events) return { kind: "events", events };
+  const level = LOG_SERIES[metric];
+  if (level) return { kind: "logs", level };
   return AI_SERIES.has(metric) ? { kind: "ai" } : null;
 }
 
 /** Whether the preview can chart `metric`. */
 export const hasPreview = (metric: AlertMetric): boolean => previewSource(metric) !== null;
 
-const COUNTS = new Set<AlertMetric>(["traffic", "errors", "server_errors", "client_errors", "restarts", "oom_kills", "ai_spend_usd"]);
+const COUNTS = new Set<AlertMetric>(["traffic", "errors", "server_errors", "client_errors", "restarts", "oom_kills", "ai_spend_usd", "log_errors", "log_warnings"]);
 
 /** Whether a count metric is scaled from the bucket to the rule's window. */
 export const isScaledCount = (metric: AlertMetric): boolean => COUNTS.has(metric);

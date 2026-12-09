@@ -388,3 +388,14 @@ describe("copy", () => {
     expect(testError(503, "unavailable")).toBe("We couldn’t reach APILens. Check your connection and try again.");
   });
 });
+
+describe("log metrics", () => {
+  it("are grouped as Logs, start a new rule from a link, and default to any error log", async () => {
+    const { metricGroup, startMetric, newRuleHref, METRICS } = await import("./alerts");
+    expect(metricGroup("log_errors")).toBe("Logs");
+    expect(startMetric("log_errors")).toBe("log_errors");
+    expect(startMetric(["nope"])).toBeNull();
+    expect(newRuleHref("shop", "log_errors")).toBe("/project/shop/incidents/rules/new?metric=log_errors");
+    expect(METRICS.find((m) => m.value === "log_errors")).toMatchObject({ defaultCondition: "gt", defaultThreshold: 0, unit: "count" });
+  });
+});

@@ -26,6 +26,7 @@ export function LogsView({
   timeline,
   total,
   fields,
+  alertHref,
   patterns,
   environments,
   apps,
@@ -38,6 +39,8 @@ export function LogsView({
   /** Logs of the window before the search and conditions; null when nothing narrows it. */
   total: number | null;
   fields: SidebarField[];
+  /** Where a new alert rule on error logs starts; null when alert rules are not released. */
+  alertHref: string | null;
   /** The Patterns tab's groups; undefined on the Logs tab, null when they could not be read. */
   patterns?: LogPatterns | null;
   environments: readonly string[];
@@ -74,7 +77,7 @@ export function LogsView({
       <div className="lg-layout">
         <LogFieldsPanel project={project} query={q} fields={fields} />
         <div className="lg-main">
-      {timeline && !q.cursor ? <LogHistogram project={project} query={q} timeline={timeline} total={total} /> : null}
+      {timeline && !q.cursor ? <LogHistogram project={project} query={q} timeline={timeline} total={total} alertHref={alertHref} /> : null}
       {q.tab === "patterns" ? (
         patterns ? (
           <LogPatternsTable project={project} query={q} patterns={patterns} />

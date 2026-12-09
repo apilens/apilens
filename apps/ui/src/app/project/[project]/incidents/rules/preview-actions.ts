@@ -38,6 +38,10 @@ export async function loadRulePreview(project: unknown, app: unknown, env: unkno
           const found = await s.call((o) => identity().instanceEvents(project, appId, { range: PREVIEW_RANGE, environment }, o));
           return { ok: true, kind: "values", bucket_seconds: 3600, points: eventBuckets(found.events ?? [], source.events, found.from, found.to, 3600) };
         }
+        case "logs": {
+          const t = await s.call((o) => identity().logTimeline(project, { range: PREVIEW_RANGE, app: appId, env: environment, filter: [`level:gte:${source.level}`] }, o));
+          return { ok: true, kind: "values", bucket_seconds: t.bucket_seconds, points: (t.buckets ?? []).map((b) => ({ ts: b.ts, value: b.total })) };
+        }
         case "ai": {
           const end = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
           const hours = Array.from({ length: 24 }, (_, k) => end - (24 - k) * HOUR_MS);

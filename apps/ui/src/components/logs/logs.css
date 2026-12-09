@@ -160,3 +160,5 @@
 .lg-share__bar { display: block; height: 100%; background: var(--accent); opacity: .6; }
 .lg-patterns .st-num { white-space: nowrap; }
 .lg-fv__text.lg-level { justify-self: start; max-width: 100%; }
+.lg-hist__count { display: flex; gap: 16px; align-items: baseline; }
+.lg-hist__alert { margin-left: auto; color: var(--accent-ink); }

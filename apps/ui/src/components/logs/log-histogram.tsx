@@ -9,7 +9,7 @@ import { LogTime } from "./log-time";
  * starts), above the list. A bar zooms the list to its bucket. Under it, how many logs matched out
  * of how many the range holds, so a narrow search is never mistaken for a quiet app.
  */
-export function LogHistogram({ project, query: q, timeline, total }: { project: string; query: LogsQuery; timeline: LogTimeline; total: number | null }) {
+export function LogHistogram({ project, query: q, timeline, total, alertHref }: { project: string; query: LogsQuery; timeline: LogTimeline; total: number | null; alertHref: string | null }) {
   const bars = histogramBars(timeline);
   const matched = bars.reduce((n, b) => n + b.total, 0);
   const peak = Math.max(1, ...bars.map((b) => b.total));
@@ -27,6 +27,11 @@ export function LogHistogram({ project, query: q, timeline, total }: { project: 
             <strong>{formatCount(matched)}</strong> {matched === 1 ? "log" : "logs"}
           </>
         )}
+        {alertHref ? (
+          <Link className="lg-hist__alert" href={alertHref}>
+            Alert on error logs
+          </Link>
+        ) : null}
       </figcaption>
       <div className="lg-hist__plot" role="list" aria-label="Logs per time bucket">
         {bars.map((b) => (
