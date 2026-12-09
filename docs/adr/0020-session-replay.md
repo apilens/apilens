@@ -80,8 +80,8 @@ There is no object store. A recorded minute is 50 to 300 KiB of JSON before comp
 - An app that does not opt in is unaffected: same bundle, same requests, same storage.
 - Masking by default means the first recording a team sees is rows of asterisks. That is the intended first impression. Readable text is a decision the team makes per app and can reverse.
 - Recording costs main-thread time on the recorded page: one DOM serialisation per snapshot and a mutation observer. Buffer mode pays that cost for sessions that are then thrown away. Both rates default to 0.
-- Payloads in ClickHouse make the table heavy per row. The read paths never select the payload unless they play it, and inserts are batched by bytes. An install recording a large share of a busy site will want object storage; that is the migration the narrow payload read keeps cheap.
+- Payloads in ClickHouse make the table heavy per row. The read paths never select the payload unless they play it, and inserts are batched by bytes. An install recording a large share of a busy site will want object storage: ADR 0021 adds it as an optional backend.
 - A recording shows what the masking let through. Operators who turn masking off take on the review of what their pages render.
 - The recorder's event format is stored as is. A recorder upgrade must stay readable by the player in the console; the SDK and console pin the same major version of `rrweb`.
 
-**Out of scope.** Canvas and WebGL, cross-origin iframes, console and network body capture, heatmaps and click analytics, mobile, search inside recordings, server-side scrubbing, sharing a recording outside the project, an object store backend, a billing meter.
+**Out of scope.** Canvas and WebGL, cross-origin iframes, console and network body capture, heatmaps and click analytics, mobile, search inside recordings, server-side scrubbing, sharing a recording outside the project, a billing meter. An object store backend was out of scope here and is ADR 0021.
