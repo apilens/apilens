@@ -1,13 +1,14 @@
 import Link from "next/link";
-import type { LogList, LogRow, LogTimeline, NamedApp } from "@/lib/identity";
+import type { LogList, LogPatterns, LogRow, LogTimeline, NamedApp } from "@/lib/identity";
 import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, matchPieces, newestRate, withoutFilter } from "@/lib/logs";
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
-import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
+import { StreamChoice, StreamHead, StreamSegments, StreamTabs } from "../stream/stream";
 import { LiveToggle } from "./live-toggle";
 import { LogDrawer } from "./log-drawer";
 import { LogFieldsPanel, type SidebarField } from "./log-fields";
 import { LogHistogram } from "./log-histogram";
+import { LogPatternsTable } from "./log-patterns";
 import { LogTime } from "./log-time";
 import "./logs.css";
 
@@ -25,6 +26,7 @@ export function LogsView({
   timeline,
   total,
   fields,
+  patterns,
   environments,
   apps,
 }: {
@@ -36,6 +38,8 @@ export function LogsView({
   /** Logs of the window before the search and conditions; null when nothing narrows it. */
   total: number | null;
   fields: SidebarField[];
+  /** The Patterns tab's groups; undefined on the Logs tab, null when they could not be read. */
+  patterns?: LogPatterns | null;
   environments: readonly string[];
   apps: readonly NamedApp[];
 }) {
@@ -48,6 +52,15 @@ export function LogsView({
     <div className="page st">
       <StreamHead
         title="Logs"
+        tabs={
+          <StreamTabs
+            label="Views"
+            tabs={[
+              { key: "logs", text: "Logs", href: logsHref(project, q, { tab: "logs" }), current: q.tab === "logs" },
+              { key: "patterns", text: "Patterns", href: logsHref(project, q, { tab: "patterns", live: false }), current: q.tab === "patterns" },
+            ]}
+          />
+        }
         actions={
           <>
             <LiveToggle on={q.live} onHref={logsHref(project, q, { live: true })} offHref={logsHref(project, q, { live: false })} blocked={liveBlocked(q)} rate={newestRate(timeline)} />
@@ -62,7 +75,15 @@ export function LogsView({
         <LogFieldsPanel project={project} query={q} fields={fields} />
         <div className="lg-main">
       {timeline && !q.cursor ? <LogHistogram project={project} query={q} timeline={timeline} total={total} /> : null}
-      {logs === null ? (
+      {q.tab === "patterns" ? (
+        patterns ? (
+          <LogPatternsTable project={project} query={q} patterns={patterns} />
+        ) : (
+          <div className="st-body">
+            <ErrorState text="The patterns couldn’t be loaded just now." href={logsHref(project, q)} />
+          </div>
+        )
+      ) : logs === null ? (
         <div className="st-body">
           <ErrorState text="The logs couldn’t be loaded just now." href={logsHref(project, q)} />
         </div>

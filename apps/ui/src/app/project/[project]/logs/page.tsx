@@ -38,8 +38,9 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
       return { field, label, facets: f === null || f === 404 ? null : f };
     }),
   );
+  const patternsP = q.tab === "patterns" ? read(next, (o) => identity().logPatterns(project, { ...window, limit: 50 }, o)) : Promise.resolve(undefined);
   const [logs, apps, timeline, all, ...pins] = await Promise.all([
-    read(next, (o) => identity().logs(project, { ...logsParams(q), limit: 200 }, o)),
+    q.tab === "patterns" ? Promise.resolve(null) : read(next, (o) => identity().logs(project, { ...logsParams(q), limit: 200 }, o)),
     read(next, (o) => identity().projectApps(project, o)),
     read(next, (o) => identity().logTimeline(project, window, o)),
     // What the matches are out of: the same window, nothing else narrowing it.
@@ -48,11 +49,11 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
     ...q.pins.map((id) => read(next, (o) => identity().getLog(project, id, o))),
   ]);
   const pinned = pins.flatMap((p) => (p === null || p === 404 || !("log" in p) ? [] : [p.log]));
-  const fields = await facetsP;
+  const [fields, patterns] = await Promise.all([facetsP, patternsP]);
   const count = (t: typeof all) => (t === null || t === 404 ? null : (t.buckets ?? []).reduce((n, b) => n + b.total, 0));
   return (
     <AppShell context={context} project={project} view="logs">
-      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} timeline={timeline === null || timeline === 404 ? null : timeline} total={count(all)} fields={fields} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
+      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} timeline={timeline === null || timeline === 404 ? null : timeline} total={count(all)} fields={fields} patterns={patterns === undefined ? undefined : patterns === null || patterns === 404 ? null : patterns} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
     </AppShell>
   );
 }

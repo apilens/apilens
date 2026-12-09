@@ -151,3 +151,12 @@
 .lg-live-note { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: 280px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); box-shadow: 0 4px 12px rgb(0 0 0 / .08); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 @keyframes lg-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .lg-live--on::before { animation: none; } }
+
+/* Patterns: logs grouped by what wrote them. */
+.lg-sample { margin-top: 2px; text-decoration: none; }
+.lg-sample .lg-level { margin-right: 6px; font-size: 11px; }
+.lg-sample:hover, .lg-sample:focus-visible { color: var(--ink); text-decoration: underline; }
+.lg-share { display: inline-block; vertical-align: middle; width: 64px; height: 6px; margin-right: 8px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.lg-share__bar { display: block; height: 100%; background: var(--accent); opacity: .6; }
+.lg-patterns .st-num { white-space: nowrap; }
+.lg-fv__text.lg-level { justify-self: start; max-width: 100%; }

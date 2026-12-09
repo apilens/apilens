@@ -3,10 +3,10 @@ import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSea
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
-    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false });
+    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false, tab: "logs" });
   });
   it("keeps known values and drops the rest", () => {
-    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false });
+    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false, tab: "logs" });
     expect(parseLogsQuery({ range: "30d", level: "loud" })).toMatchObject({ range: DEFAULT_LOG_RANGE, level: "" });
   });
 });
@@ -156,5 +156,14 @@ describe("live", () => {
     const b = (total: number) => ({ ts: "", total, trace: 0, debug: 0, info: 0, warning: 0, error: 0, critical: 0 });
     expect(newestRate({ from: "", to: "", bucket_seconds: 60, buckets: [b(60), b(600), b(1)] })).toBe(10);
     expect(newestRate(null)).toBe(0);
+  });
+});
+
+describe("patterns", () => {
+  it("keeps the tab in the URL and opens a pattern as a filtered list", async () => {
+    const { patternHref } = await import("./logs");
+    const q = parseLogsQuery({ tab: "patterns", level: "warning" });
+    expect(logsHref("p", q)).toBe("/project/p/logs?level=warning&tab=patterns");
+    expect(patternHref("p", q, "order <n> created")).toBe("/project/p/logs?level=warning&filter=pattern%3Aeq%3Aorder+%3Cn%3E+created");
   });
 });

@@ -1980,6 +1980,27 @@ export interface LogFields {
   fields: { field: string; type: "string" | "number"; seen: number; last_seen: string }[] | null;
 }
 
+/** One pattern of `GET /logs/patterns`. */
+export interface LogPattern {
+  pattern: string;
+  /** True when the pattern is the template the SDK sent. */
+  templated: boolean;
+  count: number;
+  warnings: number;
+  errors: number;
+  first_seen: string;
+  last_seen: string;
+  sample_id: string;
+  sample_message: string;
+  sample_level: LogLevel;
+}
+
+/** `GET /logs/patterns`: the filtered logs grouped by what wrote them. */
+export interface LogPatterns {
+  patterns: LogPattern[] | null;
+  total: number;
+}
+
 /** What every logs read takes: the range, a narrower window, an app, a text search and conditions. */
 export interface LogsFilter {
   range?: QueryRange;
@@ -4839,6 +4860,9 @@ export function createClient(config: ClientConfig) {
     /** `GET /logs/fields` (ADR 0025): the attribute keys of the project's logs, most seen first. */
     logFields: (projectSlug: string, q: { app?: string; search?: string; limit?: number }, o: Authed) =>
       request<LogFields>("GET", "/logs/fields", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/patterns` (ADR 0025): the filtered logs grouped by template or normalised message. */
+    logPatterns: (projectSlug: string, q: LogsFilter & { limit?: number }, o: Authed) =>
+      request<LogPatterns>("GET", "/logs/patterns", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /logs/{id}` (ADR 0025): one log, every attribute, and the request it was written in. */
     getLog: (projectSlug: string, id: string, o: Authed) =>
       request<LogDetail>("GET", `/logs/${encodeURIComponent(id)}`, { ...o, query: { project: projectSlug } }),

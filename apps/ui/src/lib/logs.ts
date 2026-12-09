@@ -44,6 +44,8 @@ export interface LogsQuery {
   pins: string[];
   /** Live: the list reads the newest logs again every few seconds. */
   live: boolean;
+  /** Which view: the logs themselves, or their patterns. */
+  tab: "logs" | "patterns";
 }
 
 /** The most logs pinned at once. */
@@ -52,7 +54,7 @@ export const MAX_LOG_PINS = 5;
 /** The most attribute columns the list shows. */
 export const MAX_LOG_COLUMNS = 8;
 
-const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false };
+const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false, tab: "logs" };
 
 /** An instant as the URL keeps it: RFC 3339 that parses, else empty. */
 function instant(v: string): string {
@@ -87,6 +89,7 @@ export function parseLogsQuery(raw: Raw): LogsQuery {
     to: instant(one(raw.to)),
     pins: [...new Set(all(raw.pin).filter((p) => LOG_ID.test(p)))].slice(0, MAX_LOG_PINS),
     live: one(raw.live) === "1",
+    tab: one(raw.tab) === "patterns" ? "patterns" : "logs",
   };
 }
 
@@ -120,6 +123,7 @@ export function logsUrlParams(q: LogsQuery): [string, string][] {
   if (q.to) p.push(["to", q.to]);
   for (const id of q.pins) p.push(["pin", id]);
   if (q.live) p.push(["live", "1"]);
+  if (q.tab !== "logs") p.push(["tab", q.tab]);
   if (q.cursor) p.push(["cursor", q.cursor]);
   if (q.log) p.push(["log", q.log]);
   return p;
@@ -371,6 +375,7 @@ export const LIVE_MAX_RATE = 100;
 
 /** Why Live cannot run on `q`; empty when it can. */
 export function liveBlocked(q: LogsQuery): string {
+  if (q.tab === "patterns") return "Live follows the list of logs: open the Logs tab to turn it on.";
   if (q.cursor) return "Live shows the newest logs: go back to the newest page to turn it on.";
   if (q.from || q.to) return "Live needs a range that ends now: go back to the whole range to turn it on.";
   return "";
@@ -381,4 +386,9 @@ export function newestRate(t: LogTimeline | null): number {
   const b = t?.buckets ?? [];
   const full = b.length > 1 ? b[b.length - 2] : b[0];
   return full && t ? full.total / Math.max(1, t.bucket_seconds) : 0;
+}
+
+/** The logs of one pattern: the condition the Patterns tab opens a pattern with. */
+export function patternHref(project: string, q: LogsQuery, pattern: string): string {
+  return logsHref(project, q, { tab: "logs", filters: withFilter(q.filters, `pattern:eq:${pattern}`) });
 }

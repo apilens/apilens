@@ -49,8 +49,8 @@ export function LogHistogram({ project, query: q, timeline, total }: { project: 
       </div>
       {first && last ? (
         <div className="lg-hist__axis">
-          <LogTime at={first.from} />
-          <LogTime at={last.to} />
+          <LogTime at={first.from} minutes />
+          <LogTime at={last.to} minutes />
         </div>
       ) : null}
     </figure>
