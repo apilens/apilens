@@ -25,3 +25,4 @@ decision, and what would make us revisit it. New ADRs are proposed in a PR
 | [0022](0022-replay-clicks-console-network.md) | Session replay: clicks, opt-in console output and opt-in per-URL network details as custom events inside the recording, read by the player with no new storage | Accepted |
 | [0023](0023-replay-server-side-scrubbing.md) | Session replay: the ingest role replaces card numbers, tokens and operator-defined patterns in a segment's strings with asterisks before it is stored | Accepted |
 | [0024](0024-replay-search.md) | Session replay: clicks and console lines copied out of each segment at ingest into array columns on its row, so the list can find a recording by what was clicked or printed and open it at that moment | Accepted |
+| [0025](0025-application-logs.md) | Application logs: every level in `api_logs`, stamped with the API request they ran in, read next to that request's headers and bodies from `api_requests` | Proposed |
