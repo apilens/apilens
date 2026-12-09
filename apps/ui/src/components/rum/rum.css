@@ -28,6 +28,22 @@
 .rp-stage iframe { border: 0; pointer-events: none; }
 /* The player draws the pointer at the page's corner until the recording moves it: hidden until it has a place. */
 .rp-stage .replayer-mouse:not([style*="left"]) { display: none; }
+/* A click: a ring that grows out of the pointer's tip and fades. The player's own mark is a faint dot that shrinks for 0.2 s,
+   too small to see once the page is scaled down. The player restarts the animation on every click. */
+.rp-stage .replayer-mouse::after { position: absolute; top: 0; left: 0; width: 28px; height: 28px; border: 3px solid rgb(73, 80, 246); background: rgba(73, 80, 246, 0.25); opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+.rp-stage .replayer-mouse.active::after { animation: rp-click 0.7s ease-out 1; }
+.rp-stage .replayer-mouse.touch-device.active::after { animation: rp-click 0.7s ease-out 1; }
+@keyframes rp-click {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.3); }
+  60% { opacity: 0.8; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes rp-click {
+    0%, 70% { opacity: 1; transform: translate(-50%, -50%) scale(1.4); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.4); }
+  }
+}
 .rp-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .rp-note--flat { position: static; display: block; padding: 12px 14px; text-align: left; }
 .rp-bar { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
