@@ -92,3 +92,17 @@ func TestNewRejectsBadKEK(t *testing.T) {
 		t.Fatal("want an error for a short KEK")
 	}
 }
+
+func TestPendingID(t *testing.T) {
+	user, other := uuid.New(), uuid.New()
+	id := PendingID(user, "JBSWY3DPEHPK3PXP")
+	if len(id) != 16 || id != PendingID(user, "JBSWY3DPEHPK3PXP") {
+		t.Fatalf("PendingID = %q, want a stable 16-hex fingerprint", id)
+	}
+	if id == PendingID(user, "KRSXG5CTMVRXEZLU") || id == PendingID(other, "JBSWY3DPEHPK3PXP") {
+		t.Fatal("PendingID must differ per secret and per user")
+	}
+	if bytes.Contains([]byte(id), []byte("JBSW")) {
+		t.Fatal("PendingID must not contain the secret")
+	}
+}

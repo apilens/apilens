@@ -79,6 +79,10 @@ var (
 	// ErrNotPending means Verify was called with no pending secret: enable
 	// was never started.
 	ErrNotPending = errors.New("twofactor: no pending secret")
+	// ErrPendingReplaced means the pending secret the caller enrolled was
+	// replaced by a newer Enable (setup was started again in another tab):
+	// the QR code they scanned no longer works.
+	ErrPendingReplaced = errors.New("twofactor: pending secret replaced")
 	// ErrInvalidCode means the code does not match the pending secret.
 	ErrInvalidCode = errors.New("twofactor: invalid code")
 	// ErrUserNotFound means the user does not exist or is deleted.
@@ -123,6 +127,17 @@ type Enrollment struct {
 	Secret string
 	// URI is the otpauth:// key URI, for rendering as a QR code.
 	URI string
+	// PendingID names this secret without revealing it (PendingID): sent
+	// back with Verify, it tells a code for a replaced secret apart from a
+	// wrong one.
+	PendingID string
+}
+
+// PendingID is a short fingerprint of user's base32 secret: equal for the
+// same secret, and it gives nothing away about it.
+func PendingID(user uuid.UUID, secret string) string {
+	sum := sha256.Sum256([]byte("pending_totp:" + user.String() + ":" + secret))
+	return hex.EncodeToString(sum[:8])
 }
 
 // Enable generates and stores a pending TOTP secret for user, signed in
@@ -168,14 +183,15 @@ func (s *Service) Enable(ctx context.Context, user, sid uuid.UUID) (Enrollment, 
 	if err != nil {
 		return Enrollment{}, fmt.Errorf("twofactor: store secret: %w", err)
 	}
-	return Enrollment{Secret: key.Secret(), URI: key.URL()}, nil
+	return Enrollment{Secret: key.Secret(), URI: key.URL(), PendingID: PendingID(user, key.Secret())}, nil
 }
 
 // Verify confirms user's pending secret with code from the authenticator
 // app, signed in with session sid (for the alert email's device). On success
 // it returns BackupCodeCount backup codes, which are never retrievable
-// again.
-func (s *Service) Verify(ctx context.Context, user, sid uuid.UUID, code string) ([]string, error) {
+// again. pendingID, when not empty, is the Enrollment.PendingID the caller
+// scanned: a different pending secret answers ErrPendingReplaced.
+func (s *Service) Verify(ctx context.Context, user, sid uuid.UUID, code, pendingID string) ([]string, error) {
 	row, err := s.q.GetTOTPForUser(ctx, user)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotPending
@@ -189,6 +205,9 @@ func (s *Service) Verify(ctx context.Context, user, sid uuid.UUID, code string) 
 	secret, err := s.OpenSecret(user, row.SecretEnc)
 	if err != nil {
 		return nil, err
+	}
+	if pendingID != "" && pendingID != PendingID(user, secret) {
+		return nil, ErrPendingReplaced
 	}
 	now := s.now()
 	ok, err := totp.ValidateCustom(strings.TrimSpace(code), secret, now, totpOpts)

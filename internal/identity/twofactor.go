@@ -24,7 +24,7 @@ const TwoFactorPrefix = AuthPrefix + "/2fa"
 // it.
 type TwoFactorService interface {
 	Enable(ctx context.Context, user, sid uuid.UUID) (twofactor.Enrollment, error)
-	Verify(ctx context.Context, user, sid uuid.UUID, code string) ([]string, error)
+	Verify(ctx context.Context, user, sid uuid.UUID, code, pendingID string) ([]string, error)
 	Status(ctx context.Context, user, sid uuid.UUID) (twofactor.Status, error)
 	Disable(ctx context.Context, user, sid uuid.UUID, p twofactor.Proof) error
 	RegenerateBackupCodes(ctx context.Context, user, sid uuid.UUID, code string) ([]string, error)
@@ -35,13 +35,15 @@ type TwoFactorEnableOutput struct {
 	Body struct {
 		Secret     string `json:"secret" doc:"Base32 TOTP secret, for typing into an authenticator app."`
 		OTPAuthURI string `json:"otpauth_uri" doc:"otpauth:// key URI (issuer APILens, account the user's email), for rendering as a QR code."`
+		PendingID  string `json:"pending_id" doc:"Names this pending secret. Send it back with /2fa/verify so a setup started again elsewhere answers pending_replaced instead of invalid_totp."`
 	}
 }
 
 // TwoFactorVerifyInput is the request of POST /api/v1/auth/2fa/verify.
 type TwoFactorVerifyInput struct {
 	Body struct {
-		Code string `json:"code" minLength:"6" maxLength:"6" pattern:"^[0-9]{6}$" doc:"Current 6-digit code from the authenticator app."`
+		Code      string `json:"code" minLength:"6" maxLength:"6" pattern:"^[0-9]{6}$" doc:"Current 6-digit code from the authenticator app."`
+		PendingID string `json:"pending_id,omitempty" required:"false" maxLength:"64" doc:"The pending_id of the /2fa/enable answer the code is for. When setup was started again since (another tab), answers pending_replaced."`
 	}
 }
 
@@ -129,7 +131,7 @@ func (f *TwoFactor) Register(api huma.API) {
 		Method:      http.MethodPost,
 		Path:        TwoFactorPrefix + "/enable",
 		Summary:     "Start enabling two-factor authentication",
-		Description: "Generates a TOTP secret (issuer `APILens`, account the user's email) and stores it encrypted and unconfirmed; returns the secret and its `otpauth://` URI for a QR code. Calling it again before `/2fa/verify` replaces the pending secret. Needs a sign-in less than 10 minutes old (`reauth_required` otherwise); answers `already_enabled` when 2FA is on.",
+		Description: "Generates a TOTP secret (issuer `APILens`, account the user's email) and stores it encrypted and unconfirmed; returns the secret and its `otpauth://` URI for a QR code. Calling it again before `/2fa/verify` replaces the pending secret; `pending_id` names this one. Needs a sign-in less than 10 minutes old (`reauth_required` otherwise); answers `already_enabled` when 2FA is on.",
 		Tags:        []string{server.TagAuth},
 		Security:    security,
 	}, CodeReauthRequired, CodeAlreadyEnabled, CodeUnauthenticated, CodeSessionExpired, CodeInternal), f.enable)
@@ -139,10 +141,10 @@ func (f *TwoFactor) Register(api huma.API) {
 		Method:      http.MethodPost,
 		Path:        TwoFactorPrefix + "/verify",
 		Summary:     "Confirm two-factor authentication",
-		Description: "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on. " + rateLimitedDoc,
+		Description: "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `pending_replaced` when `pending_id` names a secret that setup started again elsewhere has replaced, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on. " + rateLimitedDoc,
 		Tags:        []string{server.TagAuth},
 		Security:    security,
-	}, CodeInvalidRequest, CodeInvalidTOTP, CodeAlreadyEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.verify)
+	}, CodeInvalidRequest, CodeInvalidTOTP, CodePendingReplaced, CodeAlreadyEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.verify)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "get-2fa-status",
@@ -188,6 +190,7 @@ func (f *TwoFactor) enable(ctx context.Context, _ *struct{}) (*TwoFactorEnableOu
 	out := &TwoFactorEnableOutput{}
 	out.Body.Secret = e.Secret
 	out.Body.OTPAuthURI = e.URI
+	out.Body.PendingID = e.PendingID
 	return out, nil
 }
 
@@ -199,7 +202,7 @@ func (f *TwoFactor) verify(ctx context.Context, in *TwoFactorVerifyInput) (*TwoF
 	if err := f.limit(ctx, p.UserID); err != nil {
 		return nil, err
 	}
-	codes, err := f.svc.Verify(ctx, p.UserID, p.SessionID, in.Body.Code)
+	codes, err := f.svc.Verify(ctx, p.UserID, p.SessionID, in.Body.Code, in.Body.PendingID)
 	if err != nil {
 		return nil, f.fail(ctx, "verify 2fa", err)
 	}
@@ -266,6 +269,8 @@ func (f *TwoFactor) fail(ctx context.Context, op string, err error) error {
 		return Err(CodeAlreadyEnabled)
 	case errors.Is(err, twofactor.ErrInvalidCode):
 		return Err(CodeInvalidTOTP)
+	case errors.Is(err, twofactor.ErrPendingReplaced):
+		return Err(CodePendingReplaced)
 	case errors.Is(err, twofactor.ErrNotPending), errors.Is(err, twofactor.ErrProofRequired):
 		return Err(CodeInvalidRequest)
 	case errors.Is(err, twofactor.ErrNotEnabled):

@@ -20912,6 +20912,10 @@
             "description": "otpauth:// key URI (issuer APILens, account the user's email), for rendering as a QR code.",
             "type": "string"
           },
+          "pending_id": {
+            "description": "Names this pending secret. Send it back with /2fa/verify so a setup started again elsewhere answers pending_replaced instead of invalid_totp.",
+            "type": "string"
+          },
           "secret": {
             "description": "Base32 TOTP secret, for typing into an authenticator app.",
             "type": "string"
@@ -20919,7 +20923,8 @@
         },
         "required": [
           "secret",
-          "otpauth_uri"
+          "otpauth_uri",
+          "pending_id"
         ],
         "type": "object"
       },
@@ -21038,6 +21043,11 @@
             "maxLength": 6,
             "minLength": 6,
             "pattern": "^[0-9]{6}$",
+            "type": "string"
+          },
+          "pending_id": {
+            "description": "The pending_id of the /2fa/enable answer the code is for. When setup was started again since (another tab), answers pending_replaced.",
+            "maxLength": 64,
             "type": "string"
           }
         },
@@ -22962,7 +22972,7 @@
     },
     "/api/v1/auth/2fa/enable": {
       "post": {
-        "description": "Generates a TOTP secret (issuer `APILens`, account the user's email) and stores it encrypted and unconfirmed; returns the secret and its `otpauth://` URI for a QR code. Calling it again before `/2fa/verify` replaces the pending secret. Needs a sign-in less than 10 minutes old (`reauth_required` otherwise); answers `already_enabled` when 2FA is on.",
+        "description": "Generates a TOTP secret (issuer `APILens`, account the user's email) and stores it encrypted and unconfirmed; returns the secret and its `otpauth://` URI for a QR code. Calling it again before `/2fa/verify` replaces the pending secret; `pending_id` names this one. Needs a sign-in less than 10 minutes old (`reauth_required` otherwise); answers `already_enabled` when 2FA is on.",
         "operationId": "enable-2fa",
         "responses": {
           "200": {
@@ -23190,7 +23200,7 @@
     },
     "/api/v1/auth/2fa/verify": {
       "post": {
-        "description": "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on. Verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
+        "description": "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `pending_replaced` when `pending_id` names a secret that setup started again elsewhere has replaced, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on. Verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
         "operationId": "verify-2fa",
         "requestBody": {
           "content": {
@@ -23249,9 +23259,10 @@
                 }
               }
             },
-            "description": "Conflict. Codes: `already_enabled`.",
+            "description": "Conflict. Codes: `already_enabled`, `pending_replaced`.",
             "x-apilens-codes": [
-              "already_enabled"
+              "already_enabled",
+              "pending_replaced"
             ]
           },
           "429": {

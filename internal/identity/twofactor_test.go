@@ -26,7 +26,7 @@ func (f *fakeTwoFactor) Enable(context.Context, uuid.UUID, uuid.UUID) (twofactor
 	return twofactor.Enrollment{Secret: "S", URI: "otpauth://totp/x"}, nil
 }
 
-func (f *fakeTwoFactor) Verify(context.Context, uuid.UUID, uuid.UUID, string) ([]string, error) {
+func (f *fakeTwoFactor) Verify(context.Context, uuid.UUID, uuid.UUID, string, string) ([]string, error) {
 	f.calls++
 	return []string{"abcd-efgh"}, nil
 }

@@ -188,8 +188,11 @@ is two session-authenticated calls. `POST /api/v1/auth/2fa/enable` needs a
 sign-in less than 10 minutes old (`reauth_required` otherwise), generates a
 secret (issuer `APILens`, account the user's email), stores it unconfirmed
 (AES-256-GCM under the KEK, bound to the user id) and returns
-`{secret, otpauth_uri}`; calling it again before confirming replaces the
-pending secret. `POST /api/v1/auth/2fa/verify` `{code}` checks the code with
+`{secret, otpauth_uri, pending_id}`; calling it again before confirming
+replaces the pending secret. `POST /api/v1/auth/2fa/verify`
+`{code, pending_id?}` answers `pending_replaced` when `pending_id` (a short
+fingerprint of the secret) no longer names the pending one, because setup
+was started again in another tab; otherwise it checks the code with
 one period of skew, confirms the secret and returns `{backup_codes}`: 10
 `xxxx-xxxx` codes, stored only as SHA-256 hashes salted with the user id. It
 audits `totp.enabled` and enqueues the `security_change` email in the same
@@ -861,6 +864,7 @@ Rules:
 | `invitation_not_pending` | 409 Conflict | This invitation was already accepted, revoked or has expired. |
 | `owner_transfer_required` | 409 Conflict | You're the only owner of an organization. Transfer ownership or delete it before deleting your account. |
 | `already_enabled` | 409 Conflict | Two-factor authentication is already on. |
+| `pending_replaced` | 409 Conflict | Setup was started again in another tab, so this QR code no longer works. |
 | `not_enabled` | 409 Conflict | Two-factor authentication is off. |
 | `reauth_required` | 403 Forbidden | For your security, sign in again to continue. |
 | `email_taken` | 409 Conflict | Another account already uses this email address. |
