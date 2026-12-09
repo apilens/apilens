@@ -24,11 +24,15 @@ export interface SignInLayout {
   quiet: "email_code" | "create_account";
 }
 
+/**
+ * The column for the current state. Once the lookup finds SSO for the typed domain the column
+ * switches to the SSO layout (76:86): the note under the field, "Continue with SSO", and no
+ * Google or passkey badge, since the organization's identity provider is the way in. Optional SSO
+ * keeps "Email me a code instead"; enforced SSO (B1 `115:4522`) offers only account creation.
+ */
 export function signInLayout({ google, passkeyAutofill, sso }: SignInLayoutInput): SignInLayout {
-  return {
-    primary: sso ? "Continue with SSO" : "Continue",
-    passkeyBadge: passkeyAutofill,
-    google,
-    quiet: sso && !sso.enforced ? "email_code" : "create_account",
-  };
+  if (sso) {
+    return { primary: "Continue with SSO", passkeyBadge: false, google: false, quiet: sso.enforced ? "create_account" : "email_code" };
+  }
+  return { primary: "Continue", passkeyBadge: passkeyAutofill, google, quiet: "create_account" };
 }

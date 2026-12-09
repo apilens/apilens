@@ -15,8 +15,21 @@ describe("signInLayout", () => {
     expect(signInLayout({ google: true, passkeyAutofill: false, sso: null }).passkeyBadge).toBe(false);
   });
 
-  it("goes to SSO when the domain has it, offering the code when SSO is optional", () => {
-    expect(signInLayout({ google: true, passkeyAutofill: false, sso: { enforced: false } })).toMatchObject({ primary: "Continue with SSO", quiet: "email_code" });
-    expect(signInLayout({ google: true, passkeyAutofill: false, sso: { enforced: true } })).toMatchObject({ primary: "Continue with SSO", quiet: "create_account" });
+  it("switches to the SSO layout when the domain has SSO (76:86): no Google, no badge, the code as the quiet action", () => {
+    expect(signInLayout({ google: true, passkeyAutofill: true, sso: { enforced: false } })).toEqual({
+      primary: "Continue with SSO",
+      passkeyBadge: false,
+      google: false,
+      quiet: "email_code",
+    });
+  });
+
+  it("offers no code when the domain enforces SSO (B1)", () => {
+    expect(signInLayout({ google: true, passkeyAutofill: true, sso: { enforced: true } })).toEqual({
+      primary: "Continue with SSO",
+      passkeyBadge: false,
+      google: false,
+      quiet: "create_account",
+    });
   });
 });
