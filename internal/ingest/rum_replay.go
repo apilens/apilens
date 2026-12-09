@@ -18,6 +18,7 @@ import (
 
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/replayscrub"
 	"github.com/apilens/apilens/internal/replaystore"
 )
 
@@ -32,8 +33,10 @@ import (
 //
 // The header line is always plain JSON, so a segment is validated before its
 // payload is inflated, and the inflater stops at maxReplayPayloadBytes. The
-// recorder events are stored as sent: their format belongs to the recorder
-// and the player, and the page masked them before they left the browser.
+// recorder events are not parsed: their format belongs to the recorder and
+// the player, and the page masked them before they left the browser. The
+// one change made to them is the scrubber's (ADR 0023): secrets with a fixed
+// shape inside their strings become asterisks before the segment is stored.
 
 const (
 	signalRumReplay = "rum_replay"
@@ -51,6 +54,20 @@ const (
 // (ADR 0021); replaystore.Store satisfies it.
 type ReplayPayloads interface {
 	Put(ctx context.Context, key string, events []byte) error
+}
+
+// ReplayScrubber replaces secrets inside the string literals of a segment's
+// recorder events, in place and without changing their length (ADR 0023);
+// *replayscrub.Scrubber satisfies it.
+type ReplayScrubber interface {
+	Scrub(events []byte) replayscrub.Hits
+}
+
+// WithReplayScrubber scrubs the events of every replay segment before they
+// are stored; nil stores them as sent.
+func (e *Edge) WithReplayScrubber(s ReplayScrubber) *Edge {
+	e.scrubber = s
+	return e
 }
 
 // WithReplayStore sends the payload of every replay segment to store and
@@ -229,6 +246,15 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// After admission, so that a segment that is turned away costs no scan,
+	// and before the row and the object are built, so that neither store
+	// ever holds what was replaced.
+	if e.scrubber != nil {
+		for rule, n := range e.scrubber.Scrub(payload) {
+			e.replayScrubbed.WithLabelValues(rule).Add(float64(n))
+		}
+	}
+
 	browser, version, osName, device := reduceUserAgent(r.UserAgent())
 	row := pipeline.RumReplaySegmentRow{
 		ProjectID:       p.ProjectID,
@@ -297,8 +323,9 @@ func addRumReplayOperation(oapi *huma.OpenAPI, errBody *huma.Schema) {
 			"seconds of one session's recording. The body is one JSON header line, a newline and the recorder events, " +
 			"sent as `text/plain` so that the browser makes no CORS preflight. The request is limited to 2 MiB and the " +
 			"events to 8 MiB uncompressed. Segments of a session are numbered from 0 with no gaps; a segment sent again " +
-			"replaces itself. The events are stored as sent: text, inputs and media are masked in the browser before " +
-			"they leave it. The key, the `Origin` check, the reduced `User-Agent` and the quota are those of `POST /v1/rum`.",
+			"replaces itself. Text, inputs and media are masked in the browser before they leave it; the events are stored " +
+			"as sent except that card numbers, tokens and the patterns the install configured are replaced with asterisks " +
+			"inside their strings (ADR 0023). The key, the `Origin` check, the reduced `User-Agent` and the quota are those of `POST /v1/rum`.",
 		Tags:     []string{server.TagIngest},
 		Security: []map[string][]string{{SchemeBrowserKey: {}}},
 		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{

@@ -55,7 +55,7 @@ type Config struct {
 	Project      ProjectConfig      `koanf:"project"`
 	// Sections releases console sections that are still being built.
 	Sections SectionsConfig `koanf:"sections"`
-	// Replay configures session replay (ADR 0020, 0021).
+	// Replay configures session replay (ADR 0020, 0021, 0023).
 	Replay ReplayConfig `koanf:"replay"`
 }
 
@@ -564,6 +564,8 @@ func Defaults() map[string]any {
 		"replay.storage.s3.secret_access_key": "",
 		"replay.storage.s3.insecure":          false,
 		"replay.storage.s3.path_style":        false,
+		"replay.scrub.enabled":                true,
+		"replay.scrub.patterns":               "",
 
 		"alerts.health_checks_allow_private": false,
 

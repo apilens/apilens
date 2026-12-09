@@ -5,6 +5,42 @@ import (
 	"testing"
 )
 
+func TestReplayScrub(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc := cfg.Replay.Scrub; !sc.Enabled || len(sc.PatternList()) != 0 {
+		t.Fatalf("default replay.scrub = %+v, want enabled with no patterns", sc)
+	}
+
+	// A comma inside a pattern survives the environment.
+	cfg, err = Load("", []string{kekEnv, `APILENS_REPLAY__SCRUB__PATTERNS=cust_[0-9]{8,12}  tok-\w+`}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Replay.Scrub.PatternList(); len(got) != 2 || got[0] != "cust_[0-9]{8,12}" || got[1] != `tok-\w+` {
+		t.Fatalf("patterns = %q", got)
+	}
+
+	for _, tt := range []struct {
+		name string
+		env  []string
+		want string
+	}{
+		{"does not compile", []string{"APILENS_REPLAY__SCRUB__PATTERNS=cust_[0-9"}, "replay.scrub.patterns"},
+		{"matches the empty string", []string{"APILENS_REPLAY__SCRUB__PATTERNS=[0-9]*"}, "matches the empty string"},
+		{"patterns while off", []string{"APILENS_REPLAY__SCRUB__ENABLED=false", "APILENS_REPLAY__SCRUB__PATTERNS=tok-[a-z]+"}, "would not be applied"},
+	} {
+		if _, err := Load("", append([]string{kekEnv}, tt.env...), nil); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: err = %v, want it to mention %q", tt.name, err, tt.want)
+		}
+	}
+	if cfg, err := Load("", []string{kekEnv, "APILENS_REPLAY__SCRUB__ENABLED=false"}, nil); err != nil || cfg.Replay.Scrub.Enabled {
+		t.Errorf("scrub off: %v, %+v", err, cfg.Replay.Scrub)
+	}
+}
+
 func TestReplayStorage(t *testing.T) {
 	cfg, err := Load("", []string{kekEnv}, nil)
 	if err != nil {

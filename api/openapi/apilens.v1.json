@@ -47966,7 +47966,7 @@
     },
     "/api/v1/rum/replays/{session_id}/segments": {
       "get": {
-        "description": "The recorder events of one recording, segment by segment from the number asked for, as the browser sent them. A page holds at most 4 MiB of events and always at least one segment; next is where the following page starts. What was recorded was masked in the browser: the server stores and returns it unchanged. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The recorder events of one recording, segment by segment from the number asked for, as they were stored. A page holds at most 4 MiB of events and always at least one segment; next is where the following page starts. What was recorded was masked in the browser; the server replaced secrets with a fixed shape (card numbers, tokens) with asterisks when it stored the segment and returns it as stored. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-rum-replay-segments",
         "parameters": [
           {
@@ -51462,7 +51462,7 @@
     },
     "/v1/rum/replay": {
       "post": {
-        "description": "Sent by the browser SDK's replay entry, only by apps that turn session replay on (ADR 0020): a few seconds of one session's recording. The body is one JSON header line, a newline and the recorder events, sent as `text/plain` so that the browser makes no CORS preflight. The request is limited to 2 MiB and the events to 8 MiB uncompressed. Segments of a session are numbered from 0 with no gaps; a segment sent again replaces itself. The events are stored as sent: text, inputs and media are masked in the browser before they leave it. The key, the `Origin` check, the reduced `User-Agent` and the quota are those of `POST /v1/rum`.",
+        "description": "Sent by the browser SDK's replay entry, only by apps that turn session replay on (ADR 0020): a few seconds of one session's recording. The body is one JSON header line, a newline and the recorder events, sent as `text/plain` so that the browser makes no CORS preflight. The request is limited to 2 MiB and the events to 8 MiB uncompressed. Segments of a session are numbered from 0 with no gaps; a segment sent again replaces itself. Text, inputs and media are masked in the browser before they leave it; the events are stored as sent except that card numbers, tokens and the patterns the install configured are replaced with asterisks inside their strings (ADR 0023). The key, the `Origin` check, the reduced `User-Agent` and the quota are those of `POST /v1/rum`.",
         "operationId": "ingest-rum-replay",
         "requestBody": {
           "content": {

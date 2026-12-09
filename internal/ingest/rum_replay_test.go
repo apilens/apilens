@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/replayscrub"
 	"github.com/apilens/apilens/internal/replaystore"
 )
 
@@ -269,6 +271,51 @@ func TestRumReplayObjectStore(t *testing.T) {
 	rec = postReplay(t, h, rumTestKey, replayBody(replayHeader(t, map[string]any{"segment_id": 4}), gzipBytes(t, []byte(replayEvents))), nil)
 	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" || len(sink.replays) != 1 {
 		t.Errorf("store down: status %d, Retry-After %q, %d segments", rec.Code, rec.Header().Get("Retry-After"), len(sink.replays))
+	}
+}
+
+// Secrets inside the strings of a segment are replaced before it is stored,
+// in the row and in the object store alike (ADR 0023). Without a scrubber the
+// segment is stored as sent.
+func TestRumReplayScrubsSecrets(t *testing.T) {
+	card := "4111 1111 " + "1111 1111"
+	token := "eyJ" + "hbGciOiJIUzI1NiJ9" + "." + "eyJ" + "zdWIiOiIxMjM0NTY3ODkwIn0" + "." + "dozjgNryP4J3jVmNHl0w5N"
+	events := `[{"type":3,"data":{"source":5,"text":"` + card + `","id":7},"timestamp":1792670340000},` +
+		`{"type":5,"data":{"tag":"apilens.console","payload":{"level":"log","message":"session ` + token + ` cust_00012345"}},"timestamp":1792670340020}]`
+	want := `[{"type":3,"data":{"source":5,"text":"` + strings.Repeat("*", len(card)) + `","id":7},"timestamp":1792670340000},` +
+		`{"type":5,"data":{"tag":"apilens.console","payload":{"level":"log","message":"session ` + strings.Repeat("*", len(token)) + ` *************"}},"timestamp":1792670340020}]`
+	scrubber, err := replayscrub.New([]string{`cust_[0-9]{8}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := replayBody(replayHeader(t, nil), gzipBytes(t, []byte(events)))
+
+	sink := &fakeSink{}
+	e, h := newRumEdge(t, rumVerifier{}, sink)
+	if rec := postReplay(t, h, rumTestKey, body, nil); rec.Code != http.StatusOK || sink.replays[0].Payload != events {
+		t.Fatalf("no scrubber: status %d, payload %s", rec.Code, sink.replays[0].Payload)
+	}
+
+	e.WithReplayScrubber(scrubber)
+	if rec := postReplay(t, h, rumTestKey, body, nil); rec.Code != http.StatusOK || len(sink.replays) != 2 {
+		t.Fatalf("status %d, %d segments: %s", rec.Code, len(sink.replays), rec.Body.String())
+	}
+	if row := sink.replays[1]; row.Payload != want || row.SizeBytes != uint64(len(events)) {
+		t.Errorf("row payload %s\nwant %s (size %d)", row.Payload, want, row.SizeBytes)
+	}
+	for rule, n := range map[string]float64{replayscrub.RuleCard: 1, replayscrub.RuleJWT: 1, replayscrub.RuleCustom: 1, replayscrub.RuleBearer: 0, replayscrub.RuleAWSKey: 0} {
+		if got := testutil.ToFloat64(e.replayScrubbed.WithLabelValues(rule)); got != n {
+			t.Errorf("scrubbed{rule=%s} = %v, want %v", rule, got, n)
+		}
+	}
+
+	store := replaystore.NewMemory()
+	e.WithReplayStore(store)
+	if rec := postReplay(t, h, rumTestKey, body, nil); rec.Code != http.StatusOK || len(sink.replays) != 3 {
+		t.Fatalf("object store: status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got, err := store.Get(t.Context(), sink.replays[2].PayloadKey); err != nil || string(got) != want {
+		t.Errorf("object = %s, %v", got, err)
 	}
 }
 

@@ -164,6 +164,12 @@ config:
   # secret keys `replay-s3-access-key-id` and `replay-s3-secret-access-key`;
   # leave both out to use the pod's own identity (IRSA, workload identity).
   APILENS_REPLAY__STORAGE__BACKEND: clickhouse
+  # The ingest role replaces card numbers, JWTs, bearer tokens and AWS access
+  # key ids with asterisks in every replay segment before storing it
+  # (ADR 0023). Add your own token formats in
+  # APILENS_REPLAY__SCRUB__PATTERNS: RE2 regular expressions separated by
+  # white space.
+  APILENS_REPLAY__SCRUB__ENABLED: true
 
 # Connection settings for externally operated datastores.
 externalPostgres:

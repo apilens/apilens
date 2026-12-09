@@ -260,9 +260,10 @@ func registerRumReplays(api huma.API, s *Service) {
 		Method:      http.MethodGet,
 		Path:        "/api/v1/rum/replays/{session_id}/segments",
 		Summary:     "Recorder events of a session replay",
-		Description: "The recorder events of one recording, segment by segment from the number asked for, as the browser sent " +
-			"them. A page holds at most 4 MiB of events and always at least one segment; next is where the following page " +
-			"starts. What was recorded was masked in the browser: the server stores and returns it unchanged." + readAccess,
+		Description: "The recorder events of one recording, segment by segment from the number asked for, as they were " +
+			"stored. A page holds at most 4 MiB of events and always at least one segment; next is where the following page " +
+			"starts. What was recorded was masked in the browser; the server replaced secrets with a fixed shape (card numbers, " +
+			"tokens) with asterisks when it stored the segment and returns it as stored." + readAccess,
 		Tags:     []string{"Dashboard"},
 		Security: security,
 	}, s.rumReplaySegments)

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/apilens/apilens/internal/replayscrub"
 )
 
 // Where the payloads of session replay segments are kept (ADR 0021).
@@ -17,7 +19,24 @@ const (
 // ReplayConfig configures session replay (ADR 0020).
 type ReplayConfig struct {
 	Storage ReplayStorageConfig `koanf:"storage"`
+	Scrub   ReplayScrubConfig   `koanf:"scrub"`
 }
+
+// ReplayScrubConfig configures the pass the ingest role makes over the
+// strings of a replay segment before it stores it (ADR 0023).
+type ReplayScrubConfig struct {
+	// Enabled replaces card numbers, JWTs, bearer tokens and AWS access key
+	// ids with asterisks. On by default.
+	Enabled bool `koanf:"enabled"`
+	// Patterns adds RE2 regular expressions, separated by white space; a
+	// pattern that needs a space writes \s or \x20. One string and not a
+	// list, because a pattern may hold a comma ({13,19}) and lists from the
+	// environment are split at commas.
+	Patterns string `koanf:"patterns"`
+}
+
+// PatternList is Patterns split into its patterns.
+func (s ReplayScrubConfig) PatternList() []string { return strings.Fields(s.Patterns) }
 
 // ReplayStorageConfig says where the recorder events of a replay segment are
 // kept. The segment's metadata row is in ClickHouse either way.
@@ -59,6 +78,18 @@ func (r ReplayStorageConfig) ObjectStore() bool { return r.Backend == ReplayBack
 func (s ReplayS3Config) Configured() bool { return s.Endpoint != "" && s.Bucket != "" }
 
 func (c *Config) validateReplay() []error {
+	errs := c.validateReplayStorage()
+	if sc := c.Replay.Scrub; sc.Patterns != "" {
+		if !sc.Enabled {
+			errs = append(errs, errors.New("replay.scrub.patterns is set but replay.scrub.enabled is false: the patterns would not be applied"))
+		} else if _, err := replayscrub.CompilePatterns(sc.PatternList()); err != nil {
+			errs = append(errs, fmt.Errorf("replay.scrub.patterns: %w", err))
+		}
+	}
+	return errs
+}
+
+func (c *Config) validateReplayStorage() []error {
 	var errs []error
 	st := c.Replay.Storage
 	s3 := st.S3

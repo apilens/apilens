@@ -73,6 +73,7 @@ import (
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
 	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/replayscrub"
 	"github.com/apilens/apilens/internal/replaystore"
 )
 
@@ -557,6 +558,13 @@ func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
 		heartbeats = ingest.NewValkeyHeartbeats(a.valkey)
 	}
 	edge.WithHeartbeat(a.queries, heartbeats)
+	if sc := a.cfg.Replay.Scrub; sc.Enabled {
+		scrubber, err := replayscrub.New(sc.PatternList())
+		if err != nil {
+			return nil, fmt.Errorf("replay.scrub.patterns: %w", err)
+		}
+		edge.WithReplayScrubber(scrubber)
+	}
 	// New replay payloads go to the object store only while it is the
 	// chosen backend; a bucket kept for reading is not written to.
 	if a.cfg.Replay.Storage.ObjectStore() {

@@ -125,6 +125,11 @@ x-apilens-env: &apilens-env
   APILENS_RETENTION__LLM_CONTENT: ${APILENS_RETENTION__LLM_CONTENT:-14}
   APILENS_RETENTION__RUM_EVENTS: ${APILENS_RETENTION__RUM_EVENTS:-30}
   APILENS_RETENTION__RUM_REPLAYS: ${APILENS_RETENTION__RUM_REPLAYS:-30}
+  # Secrets with a fixed shape (card numbers, tokens) are replaced with
+  # asterisks in replay segments before they are stored (ADR 0023); PATTERNS
+  # adds RE2 regular expressions, separated by white space.
+  APILENS_REPLAY__SCRUB__ENABLED: ${APILENS_REPLAY__SCRUB__ENABLED:-true}
+  APILENS_REPLAY__SCRUB__PATTERNS: ${APILENS_REPLAY__SCRUB__PATTERNS:-}
   # Where session replay payloads are kept (ADR 0021): clickhouse, or s3 for a
   # bucket on any S3-compatible store.
   APILENS_REPLAY__STORAGE__BACKEND: ${APILENS_REPLAY__STORAGE__BACKEND:-clickhouse}
