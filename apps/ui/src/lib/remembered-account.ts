@@ -1,14 +1,18 @@
-// The account last signed in on this device (#314), shown first on the sign-in page. It lives
-// in `localStorage` as `{email, at, method?}`: written after a successful sign-in, cleared by
-// "Not you?". `method` is how that sign-in happened, so the next one can go straight to it.
-// Storage can be blocked (private windows, disabled site data) or hold junk, so every access is
-// wrapped and anything unexpected reads as "nothing remembered": the page then shows the email
-// field.
+// The accounts signed in on this device (#314, D5), shown as the chooser on the sign-in page. Up
+// to three live in `localStorage` as a list of `{email, at, method?}`, newest first: written after
+// a successful sign-in, each removable with "Remove from this device". `method` is how that
+// account last signed in, so the next sign-in can go straight to it. An older build's single
+// object reads as a list of one. Storage can be blocked (private windows, disabled site data) or
+// hold junk, so every access is wrapped and anything unexpected reads as "nothing remembered":
+// the page then shows the email field.
 //
 // Client-safe: no server imports.
 
-/** `localStorage` key holding the remembered account. */
+/** `localStorage` key holding the remembered accounts. */
 export const REMEMBERED_ACCOUNT_KEY = "apilens.remembered-account";
+
+/** Most accounts one device remembers (D5). */
+export const MAX_REMEMBERED_ACCOUNTS = 3;
 
 /** How the remembered account last signed in on this device. */
 export type RememberedMethod = "passkey" | "email";
@@ -34,26 +38,52 @@ function storage(): StorageLike | null {
   }
 }
 
-/** The remembered account, or `null` when there is none, storage is blocked or the value is bad. */
-export function readRememberedAccount(store: StorageLike | null = storage()): RememberedAccount | null {
+/** One stored entry, or null when it is not a usable account. */
+function parseAccount(v: unknown): RememberedAccount | null {
+  if (typeof v !== "object" || v === null) return null;
+  const { email, at, method } = v as Record<string, unknown>;
+  if (typeof email !== "string" || !email.includes("@") || email.length > 320) return null;
+  if (typeof at !== "number" || !Number.isFinite(at)) return null;
+  // An unknown method (a newer build's, or junk) only loses the shortcut, not the account.
+  return typeof method === "string" && METHODS.includes(method) ? { email, at, method: method as RememberedMethod } : { email, at };
+}
+
+const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The remembered accounts, newest first and at most three; empty when there are none, storage is
+ * blocked or the value is bad. A bad entry drops only itself.
+ */
+export function readRememberedAccounts(store: StorageLike | null = storage()): RememberedAccount[] {
   try {
     const raw = store?.getItem(REMEMBERED_ACCOUNT_KEY);
-    if (!raw) return null;
+    if (!raw) return [];
     const v: unknown = JSON.parse(raw);
-    if (typeof v !== "object" || v === null) return null;
-    const { email, at, method } = v as Record<string, unknown>;
-    if (typeof email !== "string" || !email.includes("@") || email.length > 320) return null;
-    if (typeof at !== "number" || !Number.isFinite(at)) return null;
-    // An unknown method (a newer build's, or junk) only loses the shortcut, not the account.
-    return typeof method === "string" && METHODS.includes(method) ? { email, at, method: method as RememberedMethod } : { email, at };
+    const list = (Array.isArray(v) ? v : [v]).map(parseAccount).filter((a): a is RememberedAccount => a !== null);
+    const unique = list.filter((a, i) => list.findIndex((b) => sameEmail(a.email, b.email)) === i);
+    return unique.sort((a, b) => b.at - a.at).slice(0, MAX_REMEMBERED_ACCOUNTS);
   } catch {
-    return null;
+    return [];
+  }
+}
+
+/** The account last signed in on this device, or `null`. */
+export function readRememberedAccount(store: StorageLike | null = storage()): RememberedAccount | null {
+  return readRememberedAccounts(store)[0] ?? null;
+}
+
+function write(list: RememberedAccount[], store: StorageLike | null) {
+  try {
+    if (list.length === 0) store?.removeItem(REMEMBERED_ACCOUNT_KEY);
+    else store?.setItem(REMEMBERED_ACCOUNT_KEY, JSON.stringify(list));
+  } catch {
+    // Blocked or full storage: the next sign-in just starts from the email field.
   }
 }
 
 /**
- * Remembers `email` as the account last used on this device, signed in with `method`. Silently
- * does nothing if blocked.
+ * Remembers `email` as signed in now with `method`: it moves to the front, and the oldest falls
+ * off past three. Silently does nothing if blocked.
  */
 export function rememberAccount(
   email: string,
@@ -64,20 +94,30 @@ export function rememberAccount(
   const value = email.trim();
   if (!value) return;
   const account: RememberedAccount = method ? { email: value, at: now, method } : { email: value, at: now };
-  try {
-    store?.setItem(REMEMBERED_ACCOUNT_KEY, JSON.stringify(account));
-  } catch {
-    // Blocked or full storage: the next sign-in just starts from the email field.
-  }
+  const others = readRememberedAccounts(store).filter((a) => !sameEmail(a.email, value));
+  write([account, ...others].sort((a, b) => b.at - a.at).slice(0, MAX_REMEMBERED_ACCOUNTS), store);
 }
 
-/** Forgets the remembered account ("Not you?"). */
-export function forgetAccount(store: StorageLike | null = storage()): void {
-  try {
-    store?.removeItem(REMEMBERED_ACCOUNT_KEY);
-  } catch {
-    // Nothing to do: a blocked store holds nothing to forget.
-  }
+/**
+ * Forgets `email` on this device ("Remove from this device"; the account itself is untouched),
+ * or every remembered account without one.
+ */
+export function forgetAccount(email?: string, store: StorageLike | null = storage()): void {
+  if (email === undefined) return write([], store);
+  write(
+    readRememberedAccounts(store).filter((a) => !sameEmail(a.email, email)),
+    store,
+  );
+}
+
+/** After an email change: the remembered entry for `from` now reads `to`, keeping its place. */
+export function renameRememberedAccount(from: string, to: string, store: StorageLike | null = storage()): void {
+  const list = readRememberedAccounts(store);
+  if (!list.some((a) => sameEmail(a.email, from))) return;
+  write(
+    list.filter((a) => !sameEmail(a.email, to)).map((a) => (sameEmail(a.email, from) ? { ...a, email: to.trim() } : a)),
+    store,
+  );
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

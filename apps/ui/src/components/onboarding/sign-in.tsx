@@ -15,15 +15,13 @@ import { entryEmailError, entryTypo, isEntryEmail } from "@/lib/entry-email";
 import { googleStartHref } from "@/lib/google-sign-in";
 import {
   type RememberedAccount,
-  emailInitials,
   fitsMaskedEmail,
-  forgetAccount,
-  readRememberedAccount,
+  readRememberedAccounts,
   relativeDay,
   rememberAccount,
 } from "@/lib/remembered-account";
 import { SIGN_IN_NOTICES, type SignInNotice } from "@/lib/sign-in-notice";
-import { clearPending, forgetSignIn, markPending, rememberSignIn } from "@/lib/last-signin";
+import { clearPending, markPending, rememberSignIn } from "@/lib/last-signin";
 import { sameAddress, ssoOrgName, ssoRequiredMatch } from "@/lib/sso";
 import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
@@ -88,7 +86,11 @@ export function SignIn({
 }) {
   const router = useRouter();
   // Read after mount: the server render (and a blocked store) shows the email field.
-  const [remembered, setRemembered] = useState<RememberedAccount | null>(null);
+  const [accounts, setAccounts] = useState<RememberedAccount[]>([]);
+  // "Use another account": the email field instead of the chooser.
+  const [useField, setUseField] = useState(false);
+  // The chooser row picked last, for its status line.
+  const [picked, setPicked] = useState<string | null>(null);
   // False until the device has been read: the autofill request waits, so a remembered account
   // never starts (and at once cancels) one.
   const [deviceRead, setDeviceRead] = useState(false);
@@ -97,11 +99,11 @@ export function SignIn({
     // Landing here means any earlier sign-in ended (finished, failed or abandoned).
     clearPending();
     // Creating an account always shows the form, never the remembered-account chooser.
-    let account = mode === "signup" ? null : readRememberedAccount();
+    let list = mode === "signup" ? [] : readRememberedAccounts();
     // From an invitation, never offer an account the invitation isn't for.
-    if (account && invited && !fitsMaskedEmail(account.email, invited.emailMasked)) account = null;
-    setRemembered(account);
-    if (!account) setEmail((typed) => typed || readDraft());
+    if (invited) list = list.filter((a) => fitsMaskedEmail(a.email, invited.emailMasked));
+    setAccounts(list);
+    if (list.length === 0) setEmail((typed) => typed || readDraft());
     setDeviceRead(true);
   }, []);
   const [touched, setTouched] = useState(false);
@@ -116,14 +118,16 @@ export function SignIn({
   // A5: seconds left of a 429; Continue stays disabled until it reaches zero.
   const [waitLeft, startWait] = useRetryAfter(0);
   const [dismissedTypo, setDismissedTypo] = useState<string | null>(null);
-  const emailErr = remembered ? null : entryEmailError(email, touched);
+  // The chooser (76:134, E1) while the device remembers an account and nobody asked for the field.
+  const chooser = accounts.length > 0 && !useField;
+  const emailErr = chooser ? null : entryEmailError(email, touched);
   const bad = emailErr !== null;
   const signup = mode === "signup";
   const names = checkNames({ first: firstName, last: lastName });
   const firstErr = signup && namesChecked ? names.first : null;
   const lastErr = signup && namesChecked ? names.last : null;
-  // The address every method acts on: the remembered account, else the typed one once it is valid.
-  const address = remembered ? remembered.email : valid(email) ? email.trim() : null;
+  // The typed address once it is valid (a chooser row passes its own to submit).
+  const address = !chooser && valid(email) ? email.trim() : null;
   const sso = useSSOLookup(address, next);
   const enforced = sso.match?.enforced === true;
   // B2: the address identity refused with sso_required. Its notice stays up while that address
@@ -150,9 +154,7 @@ export function SignIn({
     autofill.current = null;
   };
 
-  // Continue's passkey step: only for the account this device last signed in to with one.
-  const passkeyFirst = passkeys && !passkeyFailed && remembered?.method === "passkey";
-  const typo = remembered ? null : entryTypo(email, dismissedTypo);
+  const typo = chooser ? null : entryTypo(email, dismissedTypo);
   const showTypo = typo !== null;
 
   const limited = waitLeft > 0;
@@ -173,7 +175,7 @@ export function SignIn({
       return;
     }
     // Sign up offers no passkey: a passkey belongs to an account that already exists.
-    if (!deviceRead || remembered || mode === "signup") return;
+    if (!deviceRead || chooser || mode === "signup") return;
     const ctl = new AbortController();
     autofill.current = ctl;
     void (async () => {
@@ -195,16 +197,16 @@ export function SignIn({
     })();
     return () => ctl.abort();
     // signedIn only closes over the router, so it is not a dependency.
-  }, [deviceRead, remembered, next, autofillRound]);
+  }, [deviceRead, chooser, next, autofillRound]);
 
-  // "Not you?" puts the cursor back in the (now empty) field; a passkey that did not sign in
+  // "Use another account" puts the cursor in the (empty) field; a passkey that did not sign in
   // puts it on Continue, which now sends the code.
   useEffect(() => {
-    if (!remembered && focusEmail.current) {
+    if (!chooser && focusEmail.current) {
       focusEmail.current = false;
       emailInput.current?.focus();
     }
-  }, [remembered]);
+  }, [chooser]);
   useEffect(() => {
     if (!busy && focusContinue.current) {
       focusContinue.current = false;
@@ -243,10 +245,17 @@ export function SignIn({
     setAutofillRound((n) => n + 1);
   };
 
-  /** Next: SSO when the domain has it, else this device's passkey, else an emailed code. */
-  const submit = async (e?: React.FormEvent, opts?: { code?: boolean }) => {
+  /**
+   * Next: SSO when the domain has it, else this device's passkey, else an emailed code. `account`
+   * is the chooser row picked; without it, the typed address.
+   */
+  const submit = async (e?: React.FormEvent, opts?: { code?: boolean; account?: RememberedAccount }) => {
     e?.preventDefault();
     if (busy || limited) return;
+    const remembered = opts?.account ?? null;
+    const address = remembered ? remembered.email : !chooser && valid(email) ? email.trim() : null;
+    // Continue's passkey step: only for an account this device last signed in to with one.
+    const passkeyFirst = passkeys && !passkeyFailed && remembered?.method === "passkey";
     if (signup) {
       setNamesChecked(true);
       if (!names.ok) {
@@ -296,16 +305,20 @@ export function SignIn({
     await sendCode(address);
   };
 
-  const notYou = () => {
+  /** "Use another account": the empty field; the remembered accounts stay on this device. */
+  const useAnother = () => {
     stopAutofill();
-    forgetAccount();
-    forgetSignIn();
     focusEmail.current = true;
-    setRemembered(null);
+    setUseField(true);
     setEmail("");
     setTouched(false);
     setError(null);
     setPasskeyFailed(false);
+  };
+
+  const pick = (account: RememberedAccount) => {
+    setPicked(account.email);
+    void submit(undefined, { account });
   };
 
   const errorText = limited ? rateLimitMessage(waitLeft) : error;
@@ -313,7 +326,9 @@ export function SignIn({
   // Arriving from "Accept invitation": the address has to be the one the invitation names.
   const joining = next?.startsWith("/invite/") === true;
   const ssoName = sso.match ? ssoOrgName(sso.match) : "";
-  const ssoNotice = ssoRefused !== null && address !== null && sameAddress(ssoRefused, address);
+  // The address on screen: the picked chooser row, else the typed one.
+  const shown = chooser ? picked : address;
+  const ssoNotice = ssoRefused !== null && shown !== null && sameAddress(ssoRefused, shown);
   const layout = signInLayout({ mode, google: Boolean(googleStart), passkeyAutofill: autofillReady, sso: sso.match });
 
   const notices = ssoNotice ? (
@@ -327,27 +342,39 @@ export function SignIn({
     </p>
   ) : null;
 
-  // A remembered account: Google's chooser. The account is the button; nothing else to pick.
-  if (remembered) {
+  // Remembered accounts: Google's chooser (76:134, E1). Each account is a button, newest first;
+  // a notice sits above the list (E3) and a problem or the 429 countdown under it (C6, E4).
+  if (chooser) {
     return (
       <ObShell busy={busy} title="Good to see you" lead="Continue as the account below, or use another.">
         {notices}
         <div className="sx-choose">
-          <button type="button" className="sx-pick" onClick={() => submit()} disabled={busy || limited} aria-busy={busy || undefined} data-testid="remembered-account">
-            <span className="cp-av cp-av--sm" aria-hidden="true">
-              {emailInitials(remembered.email)}
-            </span>
-            <span className="t">
-              <b>{remembered.email}</b>
-              <small>{pickStatus(pending, relativeDay(remembered.at))}</small>
-            </span>
-          </button>
-          <button type="button" className="sx-pick" onClick={notYou} disabled={busy}>
-            <span className="sx-pick-ic" aria-hidden="true">
-              <ObIcon name="user" />
+          {accounts.map((account) => {
+            const mine = picked !== null && sameAddress(picked, account.email);
+            return (
+              <button key={account.email} type="button" className="sx-pick" onClick={() => pick(account)} disabled={busy || limited} aria-busy={(busy && mine) || undefined} data-testid="remembered-account">
+                <span className="sx-pick-av" aria-hidden="true">
+                  <ObIcon name="user" />
+                </span>
+                <span className="t">
+                  <b>{account.email}</b>
+                  <small>{pickStatus(mine ? pending : null, relativeDay(account.at))}</small>
+                </span>
+                <span className="sx-pick-go" aria-hidden="true">
+                  <ObIcon name="chev" />
+                </span>
+              </button>
+            );
+          })}
+          <button type="button" className="sx-pick" onClick={useAnother} disabled={busy}>
+            <span className="sx-pick-av" aria-hidden="true">
+              <ObIcon name="userPlus" />
             </span>
             <span className="t">
               <b>Use another account</b>
+            </span>
+            <span className="sx-pick-go" aria-hidden="true">
+              <ObIcon name="chev" />
             </span>
           </button>
         </div>

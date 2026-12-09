@@ -223,3 +223,10 @@
 /* The Passkey badge inside the sign-in email field (C1): shown when autofill can offer one. */
 .sx-pk { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--accent) 10%, transparent); font: 500 12px/1 var(--font-sans); color: var(--accent-ink); }
 .sx-pk .ob-ic { width: 12px; height: 12px; }
+
+/* The account chooser (76:134, E1): a tinted avatar, the account, a chevron. */
+.sx-pick-av { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-ink); }
+.sx-pick-av .ob-ic { width: 14px; height: 14px; }
+.sx-pick-go { display: grid; place-items: center; flex: none; color: var(--ink-muted); }
+.sx-pick-go .ob-ic { width: 14px; height: 14px; }
+.sx-choose + .ob-err, .sx-choose + .sx-quiet { margin-top: var(--sx-gap-next); }
