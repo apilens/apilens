@@ -202,6 +202,57 @@ type ResourceRow struct {
 	Pools        string // JSON array, "" when not sent
 }
 
+// RumEventRow is one browser event (table rum_events, ADR 0019): a page
+// view, a web vital, a fetch/XHR call or an uncaught error. Type says which
+// of the type-specific fields are set.
+type RumEventRow struct {
+	ProjectID   uuid.UUID
+	AppID       uuid.UUID
+	Environment string
+	Timestamp   time.Time
+	Type        string // view, vital, resource, error
+	EventID     string
+	SessionID   uuid.UUID
+	ViewID      uuid.UUID
+	ViewName    string // route template
+	ViewPath    string
+
+	NavigationType string // view, vital
+	ReferrerHost   string // view
+
+	VitalName  string // LCP, INP, CLS, FCP, TTFB
+	VitalValue float64
+
+	// resource
+	Method     string
+	URLHost    string
+	URLPath    string
+	StatusCode uint16 // 0: the call got no response
+	DurationMs float64
+	TraceID    string
+	SpanID     string
+
+	// error
+	ErrorType string
+	Message   string
+	Stack     string
+	Handled   bool
+
+	Attributes map[string]string
+	Release    string
+	SDKName    string
+	Origin     string // the page's origin, as the key allows it
+
+	// The User-Agent, reduced at the edge.
+	BrowserName    string
+	BrowserVersion string // major version
+	OSName         string
+	DeviceType     string // desktop, mobile, tablet, bot or ""
+
+	// SamplingWeight is 1 / the session's sample rate.
+	SamplingWeight float64
+}
+
 // DeployRow is one deploy/release event (table api_deploys). AppID is the
 // zero UUID for project-wide deploys.
 type DeployRow struct {
@@ -319,4 +370,53 @@ type LlmContentBlob struct {
 	Hash    string
 	Message string
 	At      time.Time
+}
+
+// RumReplaySegmentRow is one segment of a session replay (table
+// rum_replay_segments, ADR 0020): a few seconds of one browser session's
+// recording. Payload is the recorder's events, a JSON array, as the SDK sent
+// them; when they are kept in an object store instead (ADR 0021) Payload is
+// empty and PayloadKey names the object.
+type RumReplaySegmentRow struct {
+	ProjectID       uuid.UUID
+	AppID           uuid.UUID
+	Environment     string
+	SessionID       uuid.UUID // the RUM session the recording belongs to
+	SegmentID       uint32    // 0, 1, 2, ... per session
+	FirstTimestamp  time.Time
+	LastTimestamp   time.Time
+	EventCount      uint32
+	SizeBytes       uint64 // of the recorder events, uncompressed
+	HasFullSnapshot bool
+	ReplayType      string // session, buffer
+	Payload         string
+	PayloadKey      string // replaystore key; empty when Payload holds the events
+	Release         string
+	SDKName         string
+	Origin          string
+
+	// The User-Agent, reduced at the edge.
+	BrowserName    string
+	BrowserVersion string
+	OSName         string
+	DeviceType     string
+
+	// What the edge copied out of the events so that the list can search
+	// recordings without reading a payload (ADR 0024).
+	Clicks  []RumReplayClick
+	Console []RumReplayConsoleLine
+}
+
+// RumReplayClick is one click of a replay segment.
+type RumReplayClick struct {
+	At     time.Time
+	Target string // the element, as a selector
+	Text   string // what it said; empty when text is masked
+}
+
+// RumReplayConsoleLine is one console line of a replay segment.
+type RumReplayConsoleLine struct {
+	At      time.Time
+	Level   string // log, info, warn, error, debug
+	Message string
 }

@@ -617,6 +617,8 @@ export interface Sections {
   errors: boolean;
   notification_channels: boolean;
   detectors: boolean;
+  /** Session replay of the browser app (ADR 0020). */
+  rum?: boolean;
 }
 
 /** `GET /users/me/context` (#286): everything the app shell needs in one call. */
@@ -827,8 +829,11 @@ export interface CreateProjectRequest {
   environments?: string[];
 }
 
-/** `apps:create` is set by the server on an ingest key that may create apps (`can_create_apps`). */
-export type ApiKeyScope = "ingest" | "read" | "apps:create";
+/**
+ * `apps:create` is set by the server on an ingest key that may create apps (`can_create_apps`).
+ * `rum` is a browser key (ADR 0019): it carries no other scope.
+ */
+export type ApiKeyScope = "ingest" | "read" | "apps:create" | "rum";
 
 /** An app a key has sent data for (`KeyApp`); `apps_seen` lists the most recent first. */
 export interface KeyApp {
@@ -859,6 +864,8 @@ export interface ApiKey {
   created_by?: KeyCreator;
   /** The environments the key may send data for; null for every environment. */
   environments: string[] | null;
+  /** The origins a browser key (scope `rum`) accepts events from; null for every other key. */
+  allowed_origins: string[] | null;
   /** The client IP of the last ingest request; null if never used or not recorded. */
   last_used_ip: string | null;
   /** The SDK name and version of the last ingest request (`apilenss/0.5.0`); null if none. */
@@ -1596,6 +1603,107 @@ export interface SpanStats {
   spans: SpanStatRow[];
   /** More span names match than were listed. */
   more: boolean;
+}
+
+/** One session replay (ADR 0020): the recording of one RUM session, summed over its segments. */
+export interface RumReplay {
+  /** The RUM session; also the recording's id. */
+  session_id: string;
+  app_id: string;
+  environment: string;
+  /** `session`: recorded from the start. `buffer`: kept because an error happened. */
+  replay_type: "session" | "buffer";
+  started_at: string;
+  ended_at: string;
+  duration_ms: number;
+  segments: number;
+  recorder_events: number;
+  size_bytes: number;
+  /** Segment 0 is stored and none after it is missing. */
+  playable: boolean;
+  /** The last segment arrived in the last 30 seconds. */
+  live: boolean;
+  release?: string;
+  browser_name?: string;
+  browser_version?: string;
+  os_name?: string;
+  device_type?: string;
+  views: number;
+  calls: number;
+  /** Calls with no response or a 4xx or 5xx status. */
+  failed_calls: number;
+  errors: number;
+  first_view?: string;
+  first_path?: string;
+  /** Only when the list was searched: the first click or console line of the recording that matched. */
+  match?: RumReplayMatch;
+}
+
+/** Where in a recording a search matched (ADR 0024). */
+export interface RumReplayMatch {
+  kind: "click" | "console";
+  at: string;
+  /** `at` minus the recording's `started_at`, in milliseconds. */
+  offset_ms: number;
+  /** For a click: the element, as a selector. */
+  target?: string;
+  /** For a console line: its level. */
+  level?: string;
+  /** For a click: what the element said, when text is not masked. For a console line: the message. */
+  text?: string;
+}
+
+/** `GET /rum/replays`: the recordings in a window, the latest started first. */
+export interface RumReplays {
+  range: string;
+  from: string;
+  to: string;
+  replays: RumReplay[];
+  more: boolean;
+}
+
+/** One stored segment of a recording, without its recorder events. */
+export interface RumReplaySegment {
+  segment_id: number;
+  started_at: string;
+  ended_at: string;
+  events: number;
+  size_bytes: number;
+  has_full_snapshot: boolean;
+}
+
+/** One event of the recording's session, for the timeline next to the player. */
+export interface RumReplayEvent {
+  timestamp: string;
+  type: "view" | "resource" | "error";
+  view_id: string;
+  view_name: string;
+  view_path: string;
+  method?: string;
+  url_host?: string;
+  url_path?: string;
+  /** Absent when the call got no response. */
+  status_code?: number;
+  duration_ms?: number;
+  trace_id?: string;
+  error_type?: string;
+  message?: string;
+  handled?: boolean;
+}
+
+/** `GET /rum/replays/{session_id}`. */
+export interface RumReplayDetail {
+  replay: RumReplay;
+  segments: RumReplaySegment[];
+  events: RumReplayEvent[];
+  events_capped: boolean;
+}
+
+/** `GET /rum/replays/{session_id}/segments`: recorder events in the recorder's own format, for the player. */
+export interface RumReplaySegmentsPage {
+  segments: { segment_id: number; events: unknown[] }[];
+  /** Segment to ask for next; absent when no stored segment follows. */
+  next?: number;
 }
 
 /** The scope the dependency reads share. */
@@ -3475,6 +3583,8 @@ export type RetentionSignalKey =
   | "llm_calls_pending"
   | "llm_calls_dead"
   | "llm_content"
+  | "rum_events"
+  | "rum_replays"
   | "instance_rollups_1m"
   | "deploys"
   | "bodies";
@@ -4603,6 +4713,21 @@ export function createClient(config: ClientConfig) {
       request<DependencyLatency>("GET", "/dependencies/latency", { ...o, query: { project: projectSlug, ...q } }),
     spanStats: (projectSlug: string, q: DependencyScopeQuery & { kind?: string; q?: string; sort?: SpanStatsSort; limit?: number }, o: Authed) =>
       request<SpanStats>("GET", "/traces/span-stats", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /rum/replays`: the session replays in a window, the latest started first. */
+    rumReplays: (
+      projectSlug: string,
+      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; limit?: number; click?: string; console?: string; console_level?: string },
+      o: Authed,
+    ) => request<RumReplays>("GET", "/rum/replays", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /rum/replays/{session_id}`: one recording, its segment index and its session's events. */
+    rumReplay: (projectSlug: string, sessionId: string, o: Authed) =>
+      request<RumReplayDetail>("GET", `/rum/replays/${encodeURIComponent(sessionId)}`, { ...o, query: { project: projectSlug } }),
+    /** `GET /rum/replays/{session_id}/segments`: recorder events from segment `from` on. */
+    rumReplaySegments: (projectSlug: string, sessionId: string, q: { from?: number; limit?: number }, o: Authed) =>
+      request<RumReplaySegmentsPage>("GET", `/rum/replays/${encodeURIComponent(sessionId)}/segments`, {
+        ...o,
+        query: { project: projectSlug, ...q },
+      }),
     aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
     aiToolsAgents: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>

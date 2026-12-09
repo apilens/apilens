@@ -79,6 +79,11 @@
         "APILENS_RETENTION__LLM_ROLLUPS_1M": { "type": "integer", "minimum": 1, "maximum": 400, "description": "retention.llm_rollups_1m: days per-minute AI rollups are kept." },
         "APILENS_RETENTION__LLM_ROLLUPS_1H": { "type": "integer", "minimum": 30, "maximum": 3650, "description": "retention.llm_rollups_1h: days hourly AI rollups are kept." },
         "APILENS_RETENTION__LLM_CONSUMER_ROLLUPS_1H": { "type": "integer", "minimum": 30, "maximum": 3650, "description": "retention.llm_consumer_rollups_1h: days hourly AI rollups per consumer are kept." },
+        "APILENS_RETENTION__RUM_EVENTS": { "type": "integer", "minimum": 1, "maximum": 3650, "description": "retention.rum_events: days browser events (page views, web vitals, fetch calls, errors) are kept." },
+        "APILENS_REPLAY__STORAGE__BACKEND": { "type": "string", "enum": ["clickhouse", "s3"], "description": "replay.storage.backend: where session replay payloads are kept. s3 needs APILENS_REPLAY__STORAGE__S3__ENDPOINT and __BUCKET." },
+        "APILENS_REPLAY__SCRUB__ENABLED": { "type": "boolean", "description": "replay.scrub.enabled: replace card numbers, JWTs, bearer tokens and AWS access key ids with asterisks in replay segments before they are stored." },
+        "APILENS_REPLAY__SCRUB__PATTERNS": { "type": "string", "description": "replay.scrub.patterns: more RE2 regular expressions to replace, separated by white space; at most 20 of 500 characters." },
+        "APILENS_RETENTION__RUM_REPLAYS": { "type": "integer", "minimum": 1, "maximum": 3650, "description": "retention.rum_replays: days session replay recordings are kept." },
         "APILENS_RETENTION__LLM_CONTENT": { "type": "integer", "minimum": 1, "maximum": 3650, "description": "retention.llm_content: days the prompts and replies of LLM calls are kept (stored only when an SDK captures them and the project allows it)." },
         "APILENS_RETENTION__BODIES": { "type": "integer", "minimum": 0, "maximum": 3650, "description": "retention.bodies: days bodies, headers and their searchable fields are kept; 0 keeps them as long as the request." }
       },
@@ -116,6 +121,8 @@
         "sessionSecret": { "type": "string" },
         "identityKeyEncryptionKey": { "type": "string" },
         "smtpPassword": { "type": "string" },
+        "replayS3AccessKeyId": { "type": "string" },
+        "replayS3SecretAccessKey": { "type": "string" },
         "spicedbPresharedKey": { "type": "string" },
         "spicedbDatastoreUri": { "type": "string" }
       }

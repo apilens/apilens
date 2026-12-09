@@ -230,6 +230,18 @@ Chart-managed keys first; entries in .Values.config override them. */}}
       name: {{ .secretName }}
       key: smtp-password
       optional: true
+- name: APILENS_REPLAY__STORAGE__S3__ACCESS_KEY_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ .secretName }}
+      key: replay-s3-access-key-id
+      optional: true
+- name: APILENS_REPLAY__STORAGE__S3__SECRET_ACCESS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .secretName }}
+      key: replay-s3-secret-access-key
+      optional: true
 - name: APILENS_AUTHZ__PRESHARED_KEY
   valueFrom:
     secretKeyRef:

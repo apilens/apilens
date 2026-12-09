@@ -31,12 +31,12 @@ func (q *Queries) CountActiveProjectAPIKeys(ctx context.Context, projectID uuid.
 
 const createAPIKey = `-- name: CreateAPIKey :one
 WITH k AS (
-    INSERT INTO api_keys (id, project_id, name, prefix, key_hash, scopes, expires_at, app_ids, created_by, rate_limit_per_minute, environments, rotated_from)
+    INSERT INTO api_keys (id, project_id, name, prefix, key_hash, scopes, expires_at, app_ids, created_by, rate_limit_per_minute, environments, rotated_from, allowed_origins)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid[], $9::uuid,
-            $10::integer, $11::text[], $12::uuid)
-    RETURNING id, project_id, name, prefix, scopes, created_at, expires_at, app_ids, created_by, rate_limit_per_minute, environments, rotated_from
+            $10::integer, $11::text[], $12::uuid, $13::text[])
+    RETURNING id, project_id, name, prefix, scopes, created_at, expires_at, app_ids, created_by, rate_limit_per_minute, environments, rotated_from, allowed_origins
 )
-SELECT k.id, k.project_id, k.name, k.prefix, k.scopes, k.created_at, k.expires_at, k.app_ids, k.rate_limit_per_minute, k.environments, k.rotated_from,
+SELECT k.id, k.project_id, k.name, k.prefix, k.scopes, k.created_at, k.expires_at, k.app_ids, k.rate_limit_per_minute, k.environments, k.rotated_from, k.allowed_origins,
        u.id AS creator_id, u.name AS creator_name, u.email AS creator_email
 FROM k
 LEFT JOIN users u ON u.id = k.created_by AND u.deleted_at IS NULL
@@ -55,6 +55,7 @@ type CreateAPIKeyParams struct {
 	RateLimitPerMinute *int32
 	Environments       []string
 	RotatedFrom        *uuid.UUID
+	AllowedOrigins     []string
 }
 
 type CreateAPIKeyRow struct {
@@ -69,6 +70,7 @@ type CreateAPIKeyRow struct {
 	RateLimitPerMinute *int32
 	Environments       []string
 	RotatedFrom        *uuid.UUID
+	AllowedOrigins     []string
 	CreatorID          *uuid.UUID
 	CreatorName        *string
 	CreatorEmail       *string
@@ -89,6 +91,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Cre
 		arg.RateLimitPerMinute,
 		arg.Environments,
 		arg.RotatedFrom,
+		arg.AllowedOrigins,
 	)
 	var i CreateAPIKeyRow
 	err := row.Scan(
@@ -103,6 +106,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Cre
 		&i.RateLimitPerMinute,
 		&i.Environments,
 		&i.RotatedFrom,
+		&i.AllowedOrigins,
 		&i.CreatorID,
 		&i.CreatorName,
 		&i.CreatorEmail,
@@ -111,7 +115,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Cre
 }
 
 const getActiveAPIKeyByHash = `-- name: GetActiveAPIKeyByHash :one
-SELECT k.id, k.project_id, k.scopes, k.expires_at, k.app_ids, k.rate_limit_per_minute, k.environments, p.slug AS project_slug, p.org_id,
+SELECT k.id, k.project_id, k.scopes, k.expires_at, k.app_ids, k.rate_limit_per_minute, k.environments, k.allowed_origins, p.slug AS project_slug, p.org_id,
        (p.paused_at IS NOT NULL)::bool AS project_paused,
        (p.deleted_at IS NOT NULL)::bool AS project_deleted,
        (p.store_llm_content AND o.store_llm_content)::bool AS store_llm_content
@@ -131,6 +135,7 @@ type GetActiveAPIKeyByHashRow struct {
 	AppIds             []uuid.UUID
 	RateLimitPerMinute *int32
 	Environments       []string
+	AllowedOrigins     []string
 	ProjectSlug        string
 	OrgID              uuid.UUID
 	ProjectPaused      bool
@@ -155,6 +160,7 @@ func (q *Queries) GetActiveAPIKeyByHash(ctx context.Context, keyHash string) (Ge
 		&i.AppIds,
 		&i.RateLimitPerMinute,
 		&i.Environments,
+		&i.AllowedOrigins,
 		&i.ProjectSlug,
 		&i.OrgID,
 		&i.ProjectPaused,
@@ -166,7 +172,7 @@ func (q *Queries) GetActiveAPIKeyByHash(ctx context.Context, keyHash string) (Ge
 
 const listProjectAPIKeys = `-- name: ListProjectAPIKeys :many
 SELECT k.id, k.name, k.prefix, k.scopes, k.app_ids, k.environments, k.created_at, k.expires_at, k.revoked_at, k.last_used_at,
-       k.last_used_sdk, k.last_used_ip, k.rate_limit_per_minute, k.rotated_from, k.rotated_to,
+       k.last_used_sdk, k.last_used_ip, k.rate_limit_per_minute, k.rotated_from, k.rotated_to, k.allowed_origins,
        u.id AS creator_id, u.name AS creator_name, u.email AS creator_email
 FROM api_keys k
 LEFT JOIN users u ON u.id = k.created_by AND u.deleted_at IS NULL
@@ -190,6 +196,7 @@ type ListProjectAPIKeysRow struct {
 	RateLimitPerMinute *int32
 	RotatedFrom        *uuid.UUID
 	RotatedTo          *uuid.UUID
+	AllowedOrigins     []string
 	CreatorID          *uuid.UUID
 	CreatorName        *string
 	CreatorEmail       *string
@@ -222,6 +229,7 @@ func (q *Queries) ListProjectAPIKeys(ctx context.Context, projectID uuid.UUID) (
 			&i.RateLimitPerMinute,
 			&i.RotatedFrom,
 			&i.RotatedTo,
+			&i.AllowedOrigins,
 			&i.CreatorID,
 			&i.CreatorName,
 			&i.CreatorEmail,
@@ -284,7 +292,7 @@ func (q *Queries) ListProjectKeyApps(ctx context.Context, projectID uuid.UUID) (
 
 const lockProjectAPIKey = `-- name: LockProjectAPIKey :one
 SELECT k.id, k.name, k.prefix, k.scopes, k.app_ids, k.environments, k.key_hash, k.revoked_at, k.created_at, k.expires_at, k.last_used_at,
-       k.last_used_sdk, k.last_used_ip, k.rate_limit_per_minute, k.rotated_from, k.rotated_to,
+       k.last_used_sdk, k.last_used_ip, k.rate_limit_per_minute, k.rotated_from, k.rotated_to, k.allowed_origins,
        u.id AS creator_id, u.name AS creator_name, u.email AS creator_email
 FROM api_keys k
 LEFT JOIN users u ON u.id = k.created_by AND u.deleted_at IS NULL
@@ -314,6 +322,7 @@ type LockProjectAPIKeyRow struct {
 	RateLimitPerMinute *int32
 	RotatedFrom        *uuid.UUID
 	RotatedTo          *uuid.UUID
+	AllowedOrigins     []string
 	CreatorID          *uuid.UUID
 	CreatorName        *string
 	CreatorEmail       *string
@@ -341,6 +350,7 @@ func (q *Queries) LockProjectAPIKey(ctx context.Context, arg LockProjectAPIKeyPa
 		&i.RateLimitPerMinute,
 		&i.RotatedFrom,
 		&i.RotatedTo,
+		&i.AllowedOrigins,
 		&i.CreatorID,
 		&i.CreatorName,
 		&i.CreatorEmail,
@@ -423,8 +433,9 @@ func (q *Queries) TouchAPIKey(ctx context.Context, arg TouchAPIKeyParams) error 
 const updateAPIKeyAccess = `-- name: UpdateAPIKeyAccess :exec
 UPDATE api_keys SET scopes = $1, app_ids = $2::uuid[],
     rate_limit_per_minute = $3::integer,
-    environments = $4::text[]
-WHERE id = $5
+    environments = $4::text[],
+    allowed_origins = $5::text[]
+WHERE id = $6
 `
 
 type UpdateAPIKeyAccessParams struct {
@@ -432,17 +443,20 @@ type UpdateAPIKeyAccessParams struct {
 	AppIds             []uuid.UUID
 	RateLimitPerMinute *int32
 	Environments       []string
+	AllowedOrigins     []string
 	ID                 uuid.UUID
 }
 
 // Replaces a key's scopes, app scope (NULL = every app), per-key ingest
-// rate limit (NULL = none) and environments (NULL = every environment).
+// rate limit (NULL = none), environments (NULL = every environment) and,
+// for a browser key, allowed origins (NULL for every other key).
 func (q *Queries) UpdateAPIKeyAccess(ctx context.Context, arg UpdateAPIKeyAccessParams) error {
 	_, err := q.db.Exec(ctx, updateAPIKeyAccess,
 		arg.Scopes,
 		arg.AppIds,
 		arg.RateLimitPerMinute,
 		arg.Environments,
+		arg.AllowedOrigins,
 		arg.ID,
 	)
 	return err

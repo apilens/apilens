@@ -28,6 +28,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
+	"github.com/apilens/apilens/internal/controlplane/purge"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/oidcprovider"
 	identitydb "github.com/apilens/apilens/internal/identity/store/db"
@@ -569,7 +570,15 @@ func runProjectPurge(ctx context.Context, args []string, stdout, stderr io.Write
 	if err != nil {
 		return err
 	}
-	if err := newPurger(pool, conn, vk, store, cfg, logger).Purge(ctx, id); err != nil {
+	replays, err := openReplayStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	var objects purge.ReplayObjects
+	if replays != nil {
+		objects = replays
+	}
+	if err := newPurger(pool, conn, vk, store, objects, cfg, logger).Purge(ctx, id); err != nil {
 		return err
 	}
 	return json.NewEncoder(stdout).Encode(map[string]any{"project_id": id, "purged": true})

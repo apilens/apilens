@@ -55,6 +55,7 @@ jobs:
       ai: ${{ github.event_name == 'merge_group' || steps.filter.outputs.ai == 'true' }}
       sdk-python: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-python == 'true' }}
       sdk-ts: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-ts == 'true' }}
+      sdk-browser: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-browser == 'true' }}
       sdk-java: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-java == 'true' }}
       helm: ${{ github.event_name == 'merge_group' || steps.filter.outputs.helm == 'true' }}
       compose: ${{ github.event_name == 'merge_group' || steps.filter.outputs.compose == 'true' }}
@@ -105,6 +106,11 @@ jobs:
               - .github/workflows/ci.yml
             sdk-ts:
               - 'packages/sdk-typescript/**'
+              - package.json
+              - 'pnpm-*.yaml'
+              - .github/workflows/ci.yml
+            sdk-browser:
+              - 'packages/sdk-browser/**'
               - package.json
               - 'pnpm-*.yaml'
               - .github/workflows/ci.yml
@@ -382,6 +388,31 @@ jobs:
       - name: Build
         run: pnpm --filter apilens-js-sdk build
 
+  sdk-browser:
+    name: Browser SDK
+    needs: changes
+    if: needs.changes.outputs.sdk-browser == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter apilens-browser-sdk check
+      - name: Test
+        run: pnpm --filter apilens-browser-sdk test
+      - name: Build
+        run: pnpm --filter apilens-browser-sdk build
+
   sdk-java:
     name: Java SDK
     needs: changes
@@ -608,6 +639,7 @@ jobs:
       - ai
       - sdk-python
       - sdk-ts
+      - sdk-browser
       - sdk-java
       - helm
       - e2e

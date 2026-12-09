@@ -123,7 +123,7 @@ export function AppShell({
               <div className={`shell-side${menu ? " has-menu" : ""}${account ? " no-rail" : ""}`}>
                 {account ? null : (
                   <div className="shell-rail">
-                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} openIncidents={openIncidents} data={{ ai }} mode={mode} onMode={setMode} drawer={drawer} />
+                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} openIncidents={openIncidents} data={{ ai, rum: released(context, "rum") }} mode={mode} onMode={setMode} drawer={drawer} />
                   </div>
                 )}
                 {menu ? <div className="shell-menu">{menu}</div> : null}

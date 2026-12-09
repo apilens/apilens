@@ -58,6 +58,8 @@ describe("RETENTION_LIMITS", () => {
       llm_rollups_1h: { default: 400, min: 30, max: 3650 },
       llm_consumer_rollups_1h: { default: 400, min: 30, max: 3650 },
       llm_content: { default: 14, min: 1, max: 3650 },
+      rum_events: { default: 30, min: 1, max: 3650 },
+      rum_replays: { default: 30, min: 1, max: 3650 },
       // The config's 0 ("as long as requests") resolves to the Requests default.
       bodies: { default: 90, min: 1, max: 3650 },
     });

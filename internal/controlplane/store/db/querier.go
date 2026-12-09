@@ -843,7 +843,8 @@ type Querier interface {
 	// Apps merged into a deleted app stay archived but no longer point at it.
 	UnmergeAppsFrom(ctx context.Context, appID *uuid.UUID) error
 	// Replaces a key's scopes, app scope (NULL = every app), per-key ingest
-	// rate limit (NULL = none) and environments (NULL = every environment).
+	// rate limit (NULL = none), environments (NULL = every environment) and,
+	// for a browser key, allowed origins (NULL for every other key).
 	UpdateAPIKeyAccess(ctx context.Context, arg UpdateAPIKeyAccessParams) error
 	// Replaces every editable field of a rule. The app and project never change.
 	UpdateAlertRule(ctx context.Context, arg UpdateAlertRuleParams) (AlertRule, error)

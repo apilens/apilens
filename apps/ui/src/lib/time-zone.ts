@@ -39,7 +39,17 @@ export function zoned(locale: string, options: Omit<Intl.DateTimeFormatOptions, 
   const key = `${locale}|${tz}|${JSON.stringify(options)}`;
   let f = formats.get(key);
   if (!f) {
-    f = new Intl.DateTimeFormat(locale, { ...options, timeZone: isTimeZone(tz) ? tz : DEFAULT_TIME_ZONE });
+    const intl = new Intl.DateTimeFormat(locale, { ...options, timeZone: isTimeZone(tz) ? tz : DEFAULT_TIME_ZONE });
+    // Newer locale data joins a date and a time with " at " where older data writes ", ". The server
+    // and the browser can differ in that, and the text would then differ on hydration: one joiner.
+    const format = (at?: number | Date) =>
+      intl
+        .formatToParts(at)
+        .map((p) => (p.type === "literal" && p.value === " at " ? ", " : p.value))
+        .join("")
+        // As `format` itself writes the space before AM and PM.
+        .replace(/\u202f/g, " ");
+    f = Object.defineProperty(intl, "format", { value: format });
     formats.set(key, f);
   }
   return f;
