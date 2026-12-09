@@ -1,9 +1,10 @@
 import Link from "next/link";
 import type { LogList, LogRow, LogTimeline, NamedApp } from "@/lib/identity";
-import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, logEndpoint, logsHref, logsSearched, logsUrlParams, matchPieces, withoutFilter } from "@/lib/logs";
+import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, matchPieces, newestRate, withoutFilter } from "@/lib/logs";
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
+import { LiveToggle } from "./live-toggle";
 import { LogDrawer } from "./log-drawer";
 import { LogFieldsPanel, type SidebarField } from "./log-fields";
 import { LogHistogram } from "./log-histogram";
@@ -49,6 +50,7 @@ export function LogsView({
         title="Logs"
         actions={
           <>
+            <LiveToggle on={q.live} onHref={logsHref(project, q, { live: true })} offHref={logsHref(project, q, { live: false })} blocked={liveBlocked(q)} rate={newestRate(timeline)} />
             {environments.length > 0 ? <StreamChoice label="Environment" options={[{ key: "", text: "All", href: logsHref(project, q, { env: "" }), current: q.env === "" }, ...environments.map((e) => ({ key: e, text: e, href: logsHref(project, q, { env: e }), current: q.env === e }))]} /> : null}
             <StreamSegments label="Range" options={LOG_RANGES.map((r) => ({ key: r, text: r, href: logsHref(project, q, { range: r }), current: q.range === r }))} />
           </>

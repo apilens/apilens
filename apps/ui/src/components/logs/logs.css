@@ -140,3 +140,14 @@
   .lg-field + .lg-field { margin-top: 0; }
   .lg-field { min-width: 180px; }
 }
+
+/* Live: follow the newest logs. */
+.lg-live-wrap { position: relative; display: inline-flex; align-items: center; }
+.lg-live { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface-1); font: 500 13px/1 var(--font-sans); color: var(--ink); text-decoration: none; }
+.lg-live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-muted); opacity: .5; }
+.lg-live--on { border-color: var(--ok); color: var(--ok); }
+.lg-live--on::before { background: var(--ok); opacity: 1; animation: lg-pulse 1.6s ease-in-out infinite; }
+.lg-live--off { opacity: .5; cursor: not-allowed; }
+.lg-live-note { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: 280px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); box-shadow: 0 4px 12px rgb(0 0 0 / .08); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+@keyframes lg-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .lg-live--on::before { animation: none; } }

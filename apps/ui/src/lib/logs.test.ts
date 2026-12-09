@@ -3,10 +3,10 @@ import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSea
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
-    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [] });
+    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false });
   });
   it("keeps known values and drops the rest", () => {
-    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [], cols: [], log: "", from: "", to: "", pins: [] });
+    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [], cols: [], log: "", from: "", to: "", pins: [], live: false });
     expect(parseLogsQuery({ range: "30d", level: "loud" })).toMatchObject({ range: DEFAULT_LOG_RANGE, level: "" });
   });
 });
@@ -140,5 +140,21 @@ describe("histogram", () => {
   it("counts the matches out of the window without the search and conditions", async () => {
     const { unfiltered } = await import("./logs");
     expect(unfiltered(parseLogsQuery({ q: "x", level: "error", filter: "a:eq:b", range: "6h" }))).toMatchObject({ q: "", level: "", filters: [], range: "6h" });
+  });
+});
+
+describe("live", () => {
+  it("is blocked on an older page or a fixed window, and kept in the URL", async () => {
+    const { liveBlocked } = await import("./logs");
+    expect(liveBlocked(parseLogsQuery({}))).toBe("");
+    expect(liveBlocked(parseLogsQuery({ cursor: "c" }))).not.toBe("");
+    expect(liveBlocked(parseLogsQuery({ from: "2026-12-09T09:00:00Z" }))).not.toBe("");
+    expect(logsHref("p", parseLogsQuery({ live: "1" }))).toBe("/project/p/logs?live=1");
+  });
+  it("reads the rate of the newest full bucket", async () => {
+    const { newestRate } = await import("./logs");
+    const b = (total: number) => ({ ts: "", total, trace: 0, debug: 0, info: 0, warning: 0, error: 0, critical: 0 });
+    expect(newestRate({ from: "", to: "", bucket_seconds: 60, buckets: [b(60), b(600), b(1)] })).toBe(10);
+    expect(newestRate(null)).toBe(0);
   });
 });
