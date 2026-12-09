@@ -35,7 +35,7 @@ init({ key: "apl_pub_…", replay: replay({ sessionSampleRate: 0, onErrorSampleR
 
 - `sessionSampleRate` (default 0) is the share of sessions recorded from their start. `onErrorSampleRate` (default 0) is the share of the remaining sessions that keep a rolling buffer and are stored only if an error happens. The decision is made once per session and kept in `sessionStorage`, so a multi-page session keeps its mode and its segment counter. Replay follows the RUM session sample: a session that is not sampled for RUM is not recorded.
 - The buffer holds the events since the full snapshot before last; a new full snapshot is taken every 60 seconds, so the buffer is between one and two minutes long and always starts with a snapshot.
-- A segment is flushed every 5 seconds, when it reaches 512 KiB uncompressed, and when the page becomes hidden. Segments are numbered from 0 with no gaps. One request is in flight at a time. A segment that fails is retried once; after a second failure, or an answer of 401, 403, 413, 422 or 429, the recorder stops for the rest of the session. A recording with a hole cannot be played, so the recorder never skips a segment.
+- A segment is flushed every 5 seconds, when it reaches 512 KiB uncompressed, and when the page becomes hidden. Segments are numbered from 0 with no gaps. One request is in flight at a time. A segment that fails is retried once under the same number; after a second failure, or an answer of 401, 403, 413, 422 or 429, the recorder stops for the rest of the session. The segment counter moves only when the endpoint has stored a segment, so a segment lost while the page was closing is replaced by the next page's first one and never leaves a hole. A recording with a hole cannot be played, so the recorder never skips a segment.
 - A recording stops after 60 minutes, and starts again under the new id when the RUM session rotates.
 
 *Privacy defaults.* All on unless the app turns them off:
@@ -44,7 +44,7 @@ init({ key: "apl_pub_…", replay: replay({ sessionSampleRate: 0, onErrorSampleR
 - `maskAllInputs`: every input value is masked. Password inputs are masked whatever the option says.
 - `blockAllMedia`: `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed` and `iframe` are recorded as a grey box of the same size.
 - Classes on the page override per element: `apilens-block` (box), `apilens-mask` (mask text) and `apilens-ignore` (do not record input events). There is no unmask class in this phase: an app that wants readable text turns `maskAllText` off and masks what is sensitive.
-- URLs in the recording are cut to origin and path, like every other RUM URL. Query strings and fragments are dropped.
+- The page URL in the recording is cut to origin and path, like every other RUM URL. Attributes inside the DOM, link targets among them, are recorded as they are.
 - Canvas content, cross-origin iframes, request and response bodies and headers are never recorded. No option turns them on.
 - The server never sees unmasked content, so there is nothing to scrub server-side and nothing to leak from storage.
 

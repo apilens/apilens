@@ -62,17 +62,22 @@ export function stubBeacon(result: boolean) {
 
 export const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-const isIngest = (input: RequestInfo | URL): boolean => String(input instanceof Request ? input.url : input).includes("/v1/rum");
+const urlOf = (input: RequestInfo | URL): string => String(input instanceof Request ? input.url : input);
+const isIngest = (input: RequestInfo | URL): boolean => urlOf(input).includes("/v1/rum");
+const isReplay = (input: RequestInfo | URL): boolean => urlOf(input).includes("/v1/rum/replay");
 
 /**
  * Installs a fake `window.fetch` (so the SDK treats it as the page's own
  * fetch), then starts the SDK. `app` answers the page's calls, `ingest` the
- * SDK's own sends.
+ * SDK's own sends and `segments` the recorder's.
  */
 export function start(options: Partial<RumOptions> = {}) {
   const app = vi.fn(async (..._args: FetchArgs) => new Response("ok", { status: 200 }));
   const ingest = vi.fn(async (..._args: FetchArgs) => new Response('{"accepted":1,"invalid":0}', { status: 200 }));
-  const pageFetch = vi.fn((...args: FetchArgs) => (isIngest(args[0]) ? ingest(...args) : app(...args)));
+  const segments = vi.fn(async (..._args: FetchArgs) => new Response('{"accepted":1}', { status: 200 }));
+  const pageFetch = vi.fn((...args: FetchArgs) =>
+    isReplay(args[0]) ? segments(...args) : isIngest(args[0]) ? ingest(...args) : app(...args),
+  );
   vi.stubGlobal("fetch", pageFetch);
 
   const rum = init({
@@ -95,7 +100,7 @@ export function start(options: Partial<RumOptions> = {}) {
   const ofType = async <T extends RumEvent["type"]>(type: T) =>
     (await events()).filter((event): event is Extract<RumEvent, { type: T }> => event.type === type);
 
-  return { rum, app, ingest, pageFetch, batches, events, ofType };
+  return { rum, app, ingest, segments, pageFetch, batches, events, ofType };
 }
 
 export async function beaconBatches(beacon: ReturnType<typeof stubBeacon>): Promise<Batch[]> {

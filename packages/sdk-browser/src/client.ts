@@ -1,7 +1,7 @@
 import { onCLS, onFCP, onINP, onLCP, onTTFB } from "web-vitals";
 
 import { createSessions, type Session } from "./session";
-import type { CaptureErrorOptions, NavigationType, RumClient, RumEvent, RumOptions } from "./types";
+import type { CaptureErrorOptions, NavigationType, ReplayHandle, RumClient, RumEvent, RumOptions } from "./types";
 import { byteLength, cut, hex, patch, safeString, uuid } from "./util";
 import { defaultViewName } from "./view-name";
 
@@ -99,7 +99,8 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
 
   const base = o.endpoint.replace(/\/+$/, "");
   const endpoint = new URL(/\/v1\/rum$/.test(base) ? base : base + "/v1/rum", location.href);
-  const sendUrl = endpoint.href + (endpoint.search ? "&" : "?") + "key=" + encodeURIComponent(o.key);
+  const keyed = (url: URL): string => url.href + (url.search ? "&" : "?") + "key=" + encodeURIComponent(o.key);
+  const sendUrl = keyed(endpoint);
   const rate = Math.min(1, Math.max(0, typeof o.sessionSampleRate === "number" ? o.sessionSampleRate : 1));
   const maxBatch = Math.min(200, Math.max(1, o.maxBatchEvents || 50));
   const targets = o.traceTargets || [];
@@ -129,6 +130,8 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
   let firstView = true;
   const attributes: Record<string, string> = {};
   const teardown: Array<() => void> = [];
+  /** The recorder, when the app passed `replay`. */
+  let recording: ReplayHandle | undefined;
 
   let queue: Entry[] = [];
   let queuedBytes = 0;
@@ -373,8 +376,12 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
   function newView(type: NavigationType | undefined, name?: string, keepName?: boolean): void {
     const path = location.pathname;
     const kept = keepName && view && view.path === path ? view.name : undefined;
-    view = { id: uuid(), name: name || kept || viewName(), path, session: touch(), errors: 0, seen: {} };
+    const session = touch();
+    const rotated = view && view.session !== session;
+    view = { id: uuid(), name: name || kept || viewName(), path, session, errors: 0, seen: {} };
     if (type) sendView(type);
+    // A recording belongs to one session: the recorder starts over under the new id.
+    if (rotated && recording) recording.onSession();
   }
 
   /** The view an event that is happening now belongs to; nothing when it must not be recorded. */
@@ -432,6 +439,8 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
       { error_type: cut(type, 256), message: cut(message, 1024), stack: stack && cut(stack, 8192), handled },
       extra,
     );
+    // A recording that was only kept in memory is sent from here on.
+    if (recording) recording.onError();
   }
 
   // ---- resources -----------------------------------------------------------
@@ -448,7 +457,8 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
   function begin(method: string, rawUrl: string): Call | undefined {
     if (stopped) return;
     const url = new URL(rawUrl, location.href);
-    if (!/^https?:$/.test(url.protocol) || (url.origin === endpoint.origin && url.pathname === endpoint.pathname)) return;
+    // The SDK's own sends (events and replay segments) are not calls of the page.
+    if (!/^https?:$/.test(url.protocol) || (url.origin === endpoint.origin && url.pathname.indexOf(endpoint.pathname) === 0)) return;
     const v = activeView();
     if (!v) return;
     return { view: v, url, method: method.toUpperCase(), startedAt: Date.now(), t0: clock(), target: isTarget(url) };
@@ -595,6 +605,8 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
     if (stopped) return;
     stopped = true;
     for (const undo of teardown.splice(0)) guard(undo)();
+    if (recording) guard(recording.stop)();
+    recording = undefined;
   }
 
   const nav = performance.getEntriesByType && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming);
@@ -654,6 +666,23 @@ export function createClient(o: RumOptions, onStop: () => void): RumClient {
       onCLS(report, opts);
       onFCP(report, opts);
       onTTFB(report, opts);
+    })();
+  }
+
+  if (o.replay && typeof o.replay.setup === "function") {
+    guard(() => {
+      const url = new URL(endpoint.href);
+      url.pathname += "/replay";
+      recording = o.replay!.setup({
+        url: keyed(url),
+        sdk: envelope.sdk,
+        environment: envelope.environment,
+        release: envelope.release,
+        session: () => view.session,
+        touch: guard(() => void activeView()),
+        fetch: nativeFetch,
+        debug,
+      });
     })();
   }
 
