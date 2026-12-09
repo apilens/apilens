@@ -82,7 +82,7 @@ export function LogsView({ project, query: q, logs, environments, apps }: { proj
           ) : null}
         </div>
       )}
-      {q.log ? <LogDrawer key={q.log} project={project} query={q} /> : null}
+      {q.log ? <LogDrawer key={q.log} project={project} query={q} apps={apps} /> : null}
     </div>
   );
 }

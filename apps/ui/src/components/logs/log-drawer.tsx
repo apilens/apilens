@@ -3,26 +3,36 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import type { LogDetail } from "@/lib/identity";
+import { windowAround } from "@/lib/explore-detail";
+import { exploreUrl } from "@/lib/explore-query";
+import type { LogDetail, LogRequest, LogRow, NamedApp } from "@/lib/identity";
 import { type AttrNode, LEVEL_LABEL, type LogsQuery, MAX_LOG_COLUMNS, attrTree, levelKey, logDetailPath, logEndpoint, logsHref, withFilter } from "@/lib/logs";
+import { AppNamesProvider } from "../explore/app-names";
 import { CopyAction } from "../explore/copy-action";
+import type { FilterApi } from "../explore/field-actions";
+import { RequestPanel } from "../explore/request-panel";
 import { LogTime } from "./log-time";
 import "../explore/explore.css";
 
 type Load = { kind: "loading" } | { kind: "detail"; data: LogDetail } | { kind: "not_found" } | { kind: "error" };
+type Tab = "log" | "request";
 
 /**
  * The Logs drawer (ADR 0025): one log read from `GET /logs/{id}`, in the sheet the request drawer
  * uses. The header names the level and time, with Copy link, Copy as JSON and Close (Esc). The
  * Log tab holds the full message, the template it was written from, where it came from, and its
- * attributes as a tree; each value can become a filter, an exclusion or a column of the list.
+ * attributes as a tree; each value can become a filter, an exclusion or a column of the list. The
+ * Request tab is the request the log was written in, as the request drawer shows it: its headers,
+ * bodies, timeline and raw record, under the request's own capture policy and retention.
  */
-export function LogDrawer({ project, query: q }: { project: string; query: LogsQuery }) {
+export function LogDrawer({ project, query: q, apps }: { project: string; query: LogsQuery; apps: readonly NamedApp[] }) {
   const router = useRouter();
   const id = q.log;
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [tab, setTab] = useState<Tab>("log");
   const titleId = useId();
+  const tabsId = useId();
   const closeHref = logsHref(project, q, { log: "" });
 
   useEffect(() => {
@@ -44,15 +54,17 @@ export function LogDrawer({ project, query: q }: { project: string; query: LogsQ
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) router.push(closeHref, { scroll: false });
+      // The request panel closes back to the Log tab; Esc there is its own.
+      if (e.key === "Escape" && !e.defaultPrevented && tab === "log") router.push(closeHref, { scroll: false });
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [router, closeHref]);
+  }, [router, closeHref, tab]);
 
   const d = load.kind === "detail" ? load.data : null;
   const level = d ? levelKey(d.log.level) : "info";
   return (
+    <AppNamesProvider apps={apps}>
     <div className="exd-sheet lg-sheet" role="dialog" aria-modal="false" aria-labelledby={titleId}>
       <section className="exd">
         <header className="exd-head">
@@ -76,7 +88,31 @@ export function LogDrawer({ project, query: q }: { project: string; query: LogsQ
             </Link>
           </div>
         </header>
-        <div className="lg-d-body">
+        {d ? (
+          <div className="lg-d-tabs" role="tablist" aria-label="Log sections">
+            {(["log", "request"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                id={`${tabsId}-${t}-tab`}
+                aria-selected={tab === t}
+                aria-controls={`${tabsId}-${t}`}
+                className="lg-d-tab"
+                onClick={() => setTab(t)}
+              >
+                {t === "log" ? "Log" : "Request"}
+                {t === "request" && d.request ? <span className="lg-d-tabsub">{d.request.status_code}</span> : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {d && tab === "request" ? (
+          <div className="lg-d-reqwrap" role="tabpanel" id={`${tabsId}-request`} aria-labelledby={`${tabsId}-request-tab`}>
+            <RequestTab project={project} log={d.log} request={d.request} onBack={() => setTab("log")} />
+          </div>
+        ) : (
+        <div className="lg-d-body" role={d ? "tabpanel" : undefined} id={d ? `${tabsId}-log` : undefined} aria-labelledby={d ? `${tabsId}-log-tab` : undefined}>
           {load.kind === "loading" ? <p className="lg-d-note">Loading the log…</p> : null}
           {load.kind === "not_found" ? <p className="lg-d-note">This log is not stored any more, or belongs to another project.</p> : null}
           {load.kind === "error" ? (
@@ -89,8 +125,67 @@ export function LogDrawer({ project, query: q }: { project: string; query: LogsQ
           ) : null}
           {d ? <LogTab project={project} query={q} detail={d} /> : null}
         </div>
+        )}
       </section>
     </div>
+    </AppNamesProvider>
+  );
+}
+
+/**
+ * The request a log was written in. Its headers and bodies are the request's, read by the request
+ * panel from `GET /requests/{id}`: never copied onto the log, so what the app's capture policy left
+ * out, or the bodies retention removed, is missing here too, and the note says which.
+ */
+function RequestTab({ project, log: l, request: r, onBack }: { project: string; log: LogRow; request: LogRequest | null; onBack: () => void }) {
+  if (!r) {
+    return (
+      <div className="lg-d-body">
+        <p className="lg-d-note">
+          {l.request_span_id
+            ? "The request this log was written in is not stored: it is past the requests retention, or its path is excluded from capture."
+            : l.trace_id
+              ? "No request of this log’s trace is stored in this project."
+              : "This log was written outside a request (a background job, a worker or startup), so there is no request to show."}
+        </p>
+      </div>
+    );
+  }
+  // The panel's filters belong to the request log: they open Explore with them.
+  const api: FilterApi = {
+    conds: [],
+    setConds: (conds) => window.location.assign(exploreUrl(project, { range: "24h", conds })),
+    setWindow: (from, to) => window.location.assign(exploreUrl(project, { range: "24h", from, to, conds: [] })),
+  };
+  const note =
+    r.capture === "sampled_out"
+      ? "The SDK sampled this request out: it sent the request without headers or bodies."
+      : r.capture === "not_stored"
+        ? "No headers or bodies are stored for this request: the app’s capture policy leaves them out, or they are past the bodies retention."
+        : r.link === "trace"
+          ? "Found by the log’s trace: the SDK that wrote the log did not say which request it was in."
+          : "";
+  return (
+    <>
+      {note ? <p className="lg-d-reqnote">{note}</p> : null}
+      <RequestPanel
+        key={r.id}
+        project={project}
+        id={r.id}
+        row={null}
+        inList
+        link={exploreUrl(project, { range: "24h", conds: [], id: r.id })}
+        api={api}
+        onClose={onBack}
+        onMove={() => {}}
+        canPrev={false}
+        canNext={false}
+        onShowInList={(at) => {
+          const w = windowAround(at, 5);
+          window.location.assign(exploreUrl(project, { range: "24h", conds: [], id: r.id, ...(w ?? {}) }));
+        }}
+      />
+    </>
   );
 }
 
