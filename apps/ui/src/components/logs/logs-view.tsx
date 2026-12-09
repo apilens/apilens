@@ -4,6 +4,7 @@ import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, t
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
+import { LogDrawer } from "./log-drawer";
 import { LogTime } from "./log-time";
 import "./logs.css";
 
@@ -58,13 +59,18 @@ export function LogsView({ project, query: q, logs, environments, apps }: { proj
                 <th scope="col">Level</th>
                 {appNames ? <th scope="col">App</th> : null}
                 <th scope="col">Message</th>
+                {q.cols.map((c) => (
+                  <th key={c} scope="col">
+                    {c}
+                  </th>
+                ))}
                 <th scope="col">Logger</th>
                 <th scope="col">Request</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((l) => (
-                <LogLine key={l.id} log={l} search={q.q} app={appNames ? (appNames.get(l.app_id.toLowerCase()) ?? "") : null} />
+                <LogLine key={l.id} log={l} search={q.q} app={appNames ? (appNames.get(l.app_id.toLowerCase()) ?? "") : null} cols={q.cols} open={l.id === q.log} href={logsHref(project, q, { log: l.id })} />
               ))}
             </tbody>
           </table>
@@ -76,6 +82,7 @@ export function LogsView({ project, query: q, logs, environments, apps }: { proj
           ) : null}
         </div>
       )}
+      {q.log ? <LogDrawer key={q.log} project={project} query={q} /> : null}
     </div>
   );
 }
@@ -159,12 +166,12 @@ function Marked({ text, term }: { text: string; term: string }) {
   );
 }
 
-function LogLine({ log: l, search, app }: { log: LogRow; search: string; app: string | null }) {
+function LogLine({ log: l, search, app, cols, open, href }: { log: LogRow; search: string; app: string | null; cols: readonly string[]; open: boolean; href: string }) {
   const level = levelKey(l.level);
   const endpoint = logEndpoint(l);
   const template = l.message_template && l.message_template !== l.message ? l.message_template : "";
   return (
-    <tr className={`lg-row--${level}`}>
+    <tr className={`lg-row--${level}${open ? " lg-row--open" : ""}`}>
       <td className="lg-time">
         <LogTime at={l.timestamp} />
       </td>
@@ -173,15 +180,22 @@ function LogLine({ log: l, search, app }: { log: LogRow; search: string; app: st
       </td>
       {app === null ? null : <td className="lg-logger">{app || <span className="st-quiet">–</span>}</td>}
       <th scope="row" className="lg-msg">
-        <span className="lg-msg__text" title={l.message}>
-          {l.message ? <Marked text={l.message} term={search} /> : <span className="st-quiet">(empty message)</span>}
-        </span>
+        <Link className="lg-open" href={href} scroll={false} aria-current={open ? "true" : undefined}>
+          <span className="lg-msg__text" title={l.message}>
+            {l.message ? <Marked text={l.message} term={search} /> : <span className="st-quiet">(empty message)</span>}
+          </span>
+        </Link>
         {template ? (
           <span className="lg-sub" title={template}>
             {template}
           </span>
         ) : null}
       </th>
+      {cols.map((c) => (
+        <td key={c} className="lg-attr" title={l.attributes?.[c]}>
+          {l.attributes?.[c] ?? <span className="st-quiet">–</span>}
+        </td>
+      ))}
       <td className="lg-logger">{l.logger_name || <span className="st-quiet">–</span>}</td>
       <td className="lg-req">{endpoint || <span className="st-quiet">–</span>}</td>
     </tr>

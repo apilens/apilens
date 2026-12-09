@@ -33,9 +33,22 @@ export interface LogsQuery {
   cursor: string;
   /** `field:op:value` conditions as `GET /logs` takes them (logger:eq:orders, attr.tenant:neq:acme). */
   filters: string[];
+  /** Attribute keys shown as extra columns. */
+  cols: string[];
+  /** The log open in the drawer; empty when none. */
+  log: string;
 }
 
-const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [] };
+/** The most attribute columns the list shows. */
+export const MAX_LOG_COLUMNS = 8;
+
+const NO_QUERY: LogsQuery = { range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "" };
+
+/** The parts of the state that change which logs are listed: changing one starts from the newest page. */
+const LISTING: (keyof LogsQuery)[] = ["range", "env", "q", "level", "filters"];
+
+const ATTR_KEY = /^[^\s]{1,64}$/;
+const LOG_ID = /^[A-Za-z0-9_-]{1,256}$/;
 
 const all = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
@@ -52,6 +65,8 @@ export function parseLogsQuery(raw: Raw): LogsQuery {
     level: (LOG_LEVELS as readonly string[]).includes(level) ? (level as LogLevelKey) : "",
     cursor: one(raw.cursor).slice(0, 256),
     filters: [...new Set(all(raw.filter).filter((f) => FILTER_SHAPE.test(f)))].slice(0, MAX_LOG_FILTERS),
+    cols: [...new Set(all(raw.col).filter((c) => ATTR_KEY.test(c)))].slice(0, MAX_LOG_COLUMNS),
+    log: LOG_ID.test(one(raw.log)) ? one(raw.log) : "",
   };
 }
 
@@ -59,8 +74,9 @@ export function parseLogsQuery(raw: Raw): LogsQuery {
 export const logsSearched = (q: LogsQuery): boolean => q.q !== "" || q.level !== "" || q.filters.length > 0;
 
 /** `q` as `GET /logs` takes it. */
-export function logsParams(q: LogsQuery): LogsFilter & { cursor?: string } {
+export function logsParams(q: LogsQuery): LogsFilter & { cursor?: string; attr?: string[] } {
   return {
+    ...(q.cols.length ? { attr: q.cols } : {}),
     range: q.range,
     ...(q.env ? { env: q.env } : {}),
     ...(q.q ? { q: q.q } : {}),
@@ -77,7 +93,9 @@ export function logsUrlParams(q: LogsQuery): [string, string][] {
   if (q.q) p.push(["q", q.q]);
   if (q.level) p.push(["level", q.level]);
   for (const f of q.filters) p.push(["filter", f]);
+  for (const c of q.cols) p.push(["col", c]);
   if (q.cursor) p.push(["cursor", q.cursor]);
+  if (q.log) p.push(["log", q.log]);
   return p;
 }
 
@@ -87,7 +105,7 @@ export function logsUrlParams(q: LogsQuery): [string, string][] {
  */
 export function logsHref(project: string, q: Partial<LogsQuery> = {}, change: Partial<LogsQuery> = {}): string {
   const next = { ...NO_QUERY, ...q, ...change };
-  if (!("cursor" in change)) next.cursor = "";
+  if (!("cursor" in change) && LISTING.some((k) => k in change)) next.cursor = "";
   const s = new URLSearchParams(logsUrlParams(next)).toString();
   return `${projectHref(project, "logs")}${s ? `?${s}` : ""}`;
 }
@@ -181,4 +199,38 @@ export function matchPieces(text: string, term: string): { text: string; match: 
   }
   if (at < text.length) out.push({ text: text.slice(at), match: false });
   return out.length ? out : [{ text, match: false }];
+}
+
+/** Where the Logs drawer reads one log (the route handler in front of `GET /logs/{id}`). */
+export const logDetailPath = (project: string, id: string): string => `/api/projects/${encodeURIComponent(project)}/logs/${encodeURIComponent(id)}`;
+
+/** One branch of the attribute tree: a dotted key's segment, its value when it is a leaf, and what nests under it. */
+export interface AttrNode {
+  name: string;
+  /** The full key, for filters; set on leaves. */
+  key?: string;
+  value?: string;
+  children: AttrNode[];
+}
+
+/**
+ * Attributes as a tree: `message.parameter.0` nests under `message` › `parameter`. Siblings are in
+ * key order. A key that is both a leaf and a branch (`a` and `a.b`) keeps its value on the branch.
+ */
+export function attrTree(attrs: Readonly<Record<string, string>>): AttrNode[] {
+  const root: AttrNode = { name: "", children: [] };
+  for (const key of Object.keys(attrs).sort()) {
+    let at = root;
+    for (const part of key.split(".")) {
+      let next = at.children.find((c) => c.name === part);
+      if (!next) {
+        next = { name: part, children: [] };
+        at.children.push(next);
+      }
+      at = next;
+    }
+    at.key = key;
+    at.value = attrs[key];
+  }
+  return root.children;
 }

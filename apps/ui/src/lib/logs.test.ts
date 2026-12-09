@@ -3,10 +3,10 @@ import { DEFAULT_LOG_RANGE, levelKey, logEndpoint, logsHref, logsParams, logsSea
 
 describe("parseLogsQuery", () => {
   it("defaults to the last hour, every level", () => {
-    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [] });
+    expect(parseLogsQuery({})).toEqual({ range: DEFAULT_LOG_RANGE, env: "", q: "", level: "", cursor: "", filters: [], cols: [], log: "" });
   });
   it("keeps known values and drops the rest", () => {
-    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [] });
+    expect(parseLogsQuery({ range: "24h", env: "prod", q: "  charge  ", level: "WARNING", cursor: "abc" })).toEqual({ range: "24h", env: "prod", q: "charge", level: "warning", cursor: "abc", filters: [], cols: [], log: "" });
     expect(parseLogsQuery({ range: "30d", level: "loud" })).toMatchObject({ range: DEFAULT_LOG_RANGE, level: "" });
   });
 });
@@ -69,5 +69,28 @@ describe("conditions", () => {
       { text: "charge", match: true },
     ]);
     expect(matchPieces("abc", "")).toEqual([{ text: "abc", match: false }]);
+  });
+});
+
+describe("drawer state", () => {
+  it("keeps the page when a log opens, and starts again when the listing changes", () => {
+    const q = parseLogsQuery({ cursor: "c1", col: ["gateway", "bad key"], log: "abc_-1" });
+    expect(q.cols).toEqual(["gateway"]);
+    expect(logsHref("p", q, { log: "zz" })).toBe("/project/p/logs?col=gateway&cursor=c1&log=zz");
+    expect(logsHref("p", q, { q: "x" })).toBe("/project/p/logs?q=x&col=gateway&log=abc_-1");
+    expect(logsParams(q).attr).toEqual(["gateway"]);
+  });
+  it("nests dotted attribute keys", async () => {
+    const { attrTree } = await import("./logs");
+    expect(attrTree({ "message.parameter.0": "42", gateway: "stripe", "message.template": "t" })).toEqual([
+      { name: "gateway", key: "gateway", value: "stripe", children: [] },
+      {
+        name: "message",
+        children: [
+          { name: "parameter", children: [{ name: "0", key: "message.parameter.0", value: "42", children: [] }] },
+          { name: "template", key: "message.template", value: "t", children: [] },
+        ],
+      },
+    ]);
   });
 });

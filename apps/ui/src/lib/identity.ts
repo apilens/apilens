@@ -1920,6 +1920,34 @@ export interface LogList {
   next_cursor: string;
 }
 
+/** The request a log was written in, as `GET /logs/{id}` summarises it. */
+export interface LogRequest {
+  /** Opaque request id for `GET /requests/{id}`. */
+  id: string;
+  timestamp: string;
+  method: string;
+  path: string;
+  status_code: number;
+  response_time_ms: number;
+  consumer_id: string;
+  consumer_name: string;
+  /** span: found by the request span id the SDK stamped; trace: by the log's trace. */
+  link: "span" | "trace";
+  /** What the request detail holds: headers or bodies, a base record only, or neither. */
+  capture: "captured" | "sampled_out" | "not_stored";
+}
+
+/** `GET /logs/{id}`: one log with every attribute and the request it was written in. */
+export interface LogDetail {
+  log: LogRow;
+  attributes: Record<string, string> | null;
+  numbers: Record<string, number> | null;
+  payload: string;
+  release: string;
+  code: { file: string; line: number; function: string } | null;
+  request: LogRequest | null;
+}
+
 /** What every logs read takes: the range, a narrower window, an app, a text search and conditions. */
 export interface LogsFilter {
   range?: QueryRange;
@@ -4770,6 +4798,9 @@ export function createClient(config: ClientConfig) {
     /** `GET /logs` (ADR 0025): the application logs of a window, newest first. */
     logs: (projectSlug: string, q: LogsFilter & { attr?: readonly string[]; cursor?: string; limit?: number }, o: Authed) =>
       request<LogList>("GET", "/logs", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/{id}` (ADR 0025): one log, every attribute, and the request it was written in. */
+    getLog: (projectSlug: string, id: string, o: Authed) =>
+      request<LogDetail>("GET", `/logs/${encodeURIComponent(id)}`, { ...o, query: { project: projectSlug } }),
     /** `GET /rum/replays`: the session replays in a window, the latest started first. */
     rumReplays: (
       projectSlug: string,
