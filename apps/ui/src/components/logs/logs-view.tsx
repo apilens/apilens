@@ -1,6 +1,6 @@
 import Link from "next/link";
-import type { LogList, LogPatterns, LogRow, LogTimeline, NamedApp } from "@/lib/identity";
-import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, matchPieces, newestRate, withoutFilter } from "@/lib/logs";
+import type { LogList, LogPatterns, LogRow, LogTimeline, NamedApp, SavedView } from "@/lib/identity";
+import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, liveBlocked, logEndpoint, logsHref, logsSearched, logsUrlParams, matchPieces, newestRate, viewQuery, withoutFilter } from "@/lib/logs";
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments, StreamTabs } from "../stream/stream";
@@ -10,6 +10,7 @@ import { LogFieldsPanel, type SidebarField } from "./log-fields";
 import { LogHistogram } from "./log-histogram";
 import { LogPatternsTable } from "./log-patterns";
 import { LogTime } from "./log-time";
+import { ViewsMenu } from "./views-menu";
 import "./logs.css";
 
 /**
@@ -27,6 +28,8 @@ export function LogsView({
   total,
   fields,
   alertHref,
+  views,
+  userId,
   patterns,
   environments,
   apps,
@@ -39,6 +42,9 @@ export function LogsView({
   /** Logs of the window before the search and conditions; null when nothing narrows it. */
   total: number | null;
   fields: SidebarField[];
+  /** The saved views of the page; null when they could not be read. */
+  views: readonly SavedView[] | null;
+  userId: string;
   /** Where a new alert rule on error logs starts; null when alert rules are not released. */
   alertHref: string | null;
   /** The Patterns tab's groups; undefined on the Logs tab, null when they could not be read. */
@@ -66,6 +72,7 @@ export function LogsView({
         }
         actions={
           <>
+            <ViewsMenu project={project} views={views} query={viewQuery(q)} userId={userId} />
             <LiveToggle on={q.live} onHref={logsHref(project, q, { live: true })} offHref={logsHref(project, q, { live: false })} blocked={liveBlocked(q)} rate={newestRate(timeline)} />
             {environments.length > 0 ? <StreamChoice label="Environment" options={[{ key: "", text: "All", href: logsHref(project, q, { env: "" }), current: q.env === "" }, ...environments.map((e) => ({ key: e, text: e, href: logsHref(project, q, { env: e }), current: q.env === e }))]} /> : null}
             <StreamSegments label="Range" options={LOG_RANGES.map((r) => ({ key: r, text: r, href: logsHref(project, q, { range: r }), current: q.range === r }))} />

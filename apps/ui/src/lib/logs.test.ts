@@ -167,3 +167,14 @@ describe("patterns", () => {
     expect(patternHref("p", q, "order <n> created")).toBe("/project/p/logs?level=warning&filter=pattern%3Aeq%3Aorder+%3Cn%3E+created");
   });
 });
+
+describe("saved views", () => {
+  it("keep the page's state without the moment (page, open log, live, pins) and open it again", async () => {
+    const { viewQuery, viewHref } = await import("./logs");
+    const q = parseLogsQuery({ range: "6h", level: "error", filter: "logger:eq:billing", col: "gateway", cursor: "c", log: "L1", live: "1", pin: "L2", tab: "patterns" });
+    const kept = viewQuery(q);
+    expect(kept).toBe("range=6h&level=error&filter=logger%3Aeq%3Abilling&col=gateway&tab=patterns");
+    expect(viewHref("p", { query: kept })).toBe(`/project/p/logs?${kept}`);
+    expect(viewHref("p", null)).toBe("/project/p/logs");
+  });
+});

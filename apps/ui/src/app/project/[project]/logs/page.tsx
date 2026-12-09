@@ -50,11 +50,11 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
     ...q.pins.map((id) => read(next, (o) => identity().getLog(project, id, o))),
   ]);
   const pinned = pins.flatMap((p) => (p === null || p === 404 || !("log" in p) ? [] : [p.log]));
-  const [fields, patterns] = await Promise.all([facetsP, patternsP]);
+  const [fields, patterns, views] = await Promise.all([facetsP, patternsP, read(next, (o) => identity().listSavedViews(project, "logs", o))]);
   const count = (t: typeof all) => (t === null || t === 404 ? null : (t.buckets ?? []).reduce((n, b) => n + b.total, 0));
   return (
     <AppShell context={context} project={project} view="logs">
-      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} timeline={timeline === null || timeline === 404 ? null : timeline} total={count(all)} fields={fields} alertHref={released(context, "incidents") ? newRuleHref(project, "log_errors") : null} patterns={patterns === undefined ? undefined : patterns === null || patterns === 404 ? null : patterns} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
+      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} timeline={timeline === null || timeline === 404 ? null : timeline} total={count(all)} fields={fields} views={views === null || views === 404 ? null : (views.views ?? [])} userId={context.user.id} alertHref={released(context, "incidents") ? newRuleHref(project, "log_errors") : null} patterns={patterns === undefined ? undefined : patterns === null || patterns === 404 ? null : patterns} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
     </AppShell>
   );
 }

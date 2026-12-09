@@ -1980,6 +1980,22 @@ export interface LogFields {
   fields: { field: string; type: "string" | "number"; seen: number; last_seen: string }[] | null;
 }
 
+/** The dashboard surfaces a saved view belongs to. */
+export type SavedViewSurface = "explore" | "endpoints" | "errors" | "performance" | "consumers" | "apps" | "logs";
+
+/** A saved view (`/projects/{project}/views`): a named filter state of one surface, private or shared. */
+export interface SavedView {
+  id: string;
+  name: string;
+  surface: SavedViewSurface;
+  /** The surface's filter state as the UI saved it; the server stores it as is. */
+  filter: Record<string, unknown> | null;
+  shared: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 /** One pattern of `GET /logs/patterns`. */
 export interface LogPattern {
   pattern: string;
@@ -4690,6 +4706,12 @@ export function createClient(config: ClientConfig) {
       request<AlertRule>("POST", `/projects/${seg(projectSlug)}/alerts/rules`, { ...o, body }),
     updateAlertRule: (projectSlug: string, id: string, body: AlertRuleBody, o: Authed) =>
       request<AlertRule>("PUT", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, { ...o, body }),
+    /** `GET /projects/{project}/views`: the shared views and the caller's own of one surface. */
+    listSavedViews: (projectSlug: string, surface: SavedViewSurface, o: Authed) =>
+      request<{ views: SavedView[] | null }>("GET", `/projects/${seg(projectSlug)}/views`, { ...o, query: { surface } }),
+    createSavedView: (projectSlug: string, body: { name: string; surface: SavedViewSurface; filter: Record<string, unknown>; shared: boolean }, o: Authed) =>
+      request<SavedView>("POST", `/projects/${seg(projectSlug)}/views`, { ...o, body }),
+    deleteSavedView: (projectSlug: string, id: string, o: Authed) => request<void>("DELETE", `/projects/${seg(projectSlug)}/views/${seg(id)}`, o),
     deleteAlertRule: (projectSlug: string, id: string, o: Authed) =>
       request<void>("DELETE", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, o),
     listDetectors: (projectSlug: string, o: Authed) =>

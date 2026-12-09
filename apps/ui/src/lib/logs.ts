@@ -392,3 +392,21 @@ export function newestRate(t: LogTimeline | null): number {
 export function patternHref(project: string, q: LogsQuery, pattern: string): string {
   return logsHref(project, q, { tab: "logs", filters: withFilter(q.filters, `pattern:eq:${pattern}`) });
 }
+
+/** The longest name of a saved view. */
+export const VIEW_NAME_MAX = 128;
+
+/**
+ * What a saved view keeps of the page: its URL state without the page, the open log and Live,
+ * which belong to a moment, not to the view.
+ */
+export function viewQuery(q: LogsQuery): string {
+  return new URLSearchParams(logsUrlParams({ ...q, cursor: "", log: "", live: false, pins: [] })).toString();
+}
+
+/** The Logs page of a saved view's kept state; the page itself when the state is not one. */
+export function viewHref(project: string, filter: Record<string, unknown> | null): string {
+  const raw = typeof filter?.query === "string" ? filter.query : "";
+  const q = parseLogsQuery(Object.fromEntries([...new URLSearchParams(raw).keys()].map((k) => [k, new URLSearchParams(raw).getAll(k)])));
+  return logsHref(project, q);
+}
