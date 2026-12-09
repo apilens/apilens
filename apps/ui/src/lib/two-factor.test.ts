@@ -4,7 +4,9 @@ import {
   cleanTotp,
   exchangeTwoFactor,
   isBackupCode,
+  lastAttemptMessage,
   startOverPath,
+  twoFactorHint,
   twoFactorErrorMessage,
   wrongTwoFactorMessage,
 } from "./two-factor";
@@ -112,5 +114,29 @@ describe("copy", () => {
     expect(twoFactorErrorMessage("validation_failed", false)).toMatch(/6-digit/);
     expect(twoFactorErrorMessage("invalid_request", true)).toMatch(/backup code/);
     expect(twoFactorErrorMessage("internal_error", false)).toBe("Something went wrong checking your code. Try again.");
+  });
+});
+
+describe("twoFactorHint", () => {
+  it("shows nothing before any trouble", () => {
+    expect(twoFactorHint({ backup: false, left: 5, streak: 0 })).toBeNull();
+    expect(twoFactorHint({ backup: false, left: 4, streak: 1 })).toBeNull();
+  });
+
+  it("suspects the clock after two wrong authenticator codes in a row", () => {
+    expect(twoFactorHint({ backup: false, left: 3, streak: 2 })).toBe("clock");
+    expect(twoFactorHint({ backup: false, left: 2, streak: 3 })).toBe("clock");
+    // Backup codes do not depend on the phone's clock.
+    expect(twoFactorHint({ backup: true, left: 3, streak: 2 })).toBeNull();
+  });
+
+  it("warns before the last attempt, ahead of the clock hint", () => {
+    expect(twoFactorHint({ backup: false, left: 1, streak: 4 })).toBe("last_attempt");
+    expect(twoFactorHint({ backup: true, left: 1, streak: 0 })).toBe("last_attempt");
+  });
+
+  it("only suggests backup codes on the authenticator form", () => {
+    expect(lastAttemptMessage(false)).toMatch(/Not sure\?$/);
+    expect(lastAttemptMessage(true)).toBe("One more wrong code and you’ll need to sign in again.");
   });
 });

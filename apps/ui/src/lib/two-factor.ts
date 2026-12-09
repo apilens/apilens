@@ -109,6 +109,34 @@ export function wrongTwoFactorMessage(backup: boolean, attemptsLeft: number): st
   return `${wrong} ${attemptsLeft} ${attemptsLeft === 1 ? "attempt" : "attempts"} left.`;
 }
 
+/** Wrong authenticator codes in a row after which the step suspects the phone's clock (T5). */
+export const CLOCK_HINT_AFTER = 2;
+
+/** A notice under the code: the last attempt is coming (T4), or the phone's clock may be off (T5). */
+export type TwoFactorHint = "last_attempt" | "clock";
+
+/**
+ * Which notice the step shows after a refusal, if any. `left` is what identity still allows,
+ * `streak` the wrong authenticator codes in a row. The last-attempt warning wins: it is the one
+ * that changes what to do next.
+ */
+export function twoFactorHint({ backup, left, streak }: { backup: boolean; left: number; streak: number }): TwoFactorHint | null {
+  if (left === 1) return "last_attempt";
+  if (!backup && streak >= CLOCK_HINT_AFTER) return "clock";
+  return null;
+}
+
+/** Copy of the T4 warning; the authenticator form adds a "use a backup code" action after it. */
+export function lastAttemptMessage(backup: boolean): string {
+  return backup
+    ? "One more wrong code and you’ll need to sign in again."
+    : "One more wrong code and you’ll need to sign in again. Not sure?";
+}
+
+/** Copy of the T5 hint. */
+export const CLOCK_HINT_MESSAGE =
+  "Codes keep failing? Your phone’s clock may be off. Turn on automatic date and time, then enter the newest code.";
+
 /** Inline copy when the code could not be checked for lack of a connection. */
 export const TWO_FACTOR_NETWORK_MESSAGE = "We couldn’t reach APILens. Check your connection and try again.";
 

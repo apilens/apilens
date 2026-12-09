@@ -6,17 +6,21 @@ import { clearPending, settlePending } from "@/lib/last-signin";
 import { RECOVERY_PATH } from "@/lib/recovery-client";
 import { leaveFlow } from "@/lib/leave-flow";
 import {
+  CLOCK_HINT_MESSAGE,
   MAX_TWO_FACTOR_ATTEMPTS,
   TWO_FACTOR_NETWORK_MESSAGE,
+  type TwoFactorHint,
   type TwoFactorProof,
   cleanBackupCode,
   exchangeTwoFactor,
   isBackupCode,
+  lastAttemptMessage,
   startOverPath,
   twoFactorErrorMessage,
+  twoFactorHint,
   wrongTwoFactorMessage,
 } from "@/lib/two-factor";
-import { BusyButton, QuietAction } from "./auth-primitives";
+import { BusyButton, Notice, QuietAction } from "./auth-primitives";
 import { CodeBoxes } from "./code-boxes";
 import { ObShell, ObWay, ObWays } from "./ob";
 
@@ -31,6 +35,9 @@ type Problem = { kind: "invalid_code"; left: number } | { kind: "network" } | { 
  * `/api/auth/2fa/exchange`, which reads the token from that cookie. Identity allows five wrong
  * answers per pending sign-in; the fifth, or a pending sign-in that has expired, goes back to
  * sign-in with a notice. "Lost your device?" starts account recovery.
+ *
+ * Before the last attempt a warning points at backup codes (T4); two wrong authenticator codes in
+ * a row suggest the phone's clock is off (T5).
  */
 export function TwoFactor({ next: asked }: { next?: string | null }) {
   const router = useRouter();
@@ -40,7 +47,14 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   const [code, setCode] = useState("");
   const [backup, setBackup] = useState("");
   const [sending, setSending] = useState(false);
+  /** Wrong answers so far: drives the boxes' shake. */
   const [wrong, setWrong] = useState(0);
+  /** What identity still allows for this pending sign-in. */
+  const [left, setLeft] = useState(MAX_TWO_FACTOR_ATTEMPTS);
+  /** Wrong authenticator codes in a row (a backup code or any other answer breaks the run). */
+  const [streak, setStreak] = useState(0);
+  /** The notice the person closed; it stays closed until a different one is due. */
+  const [dismissed, setDismissed] = useState<TwoFactorHint | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [ways, setWays] = useState(false);
 
@@ -72,13 +86,16 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     }
     setSending(false);
     if (res.kind === "invalid_code") {
-      const n = wrong + 1;
-      setWrong(n);
-      setProblem({ kind: "invalid_code", left: MAX_TWO_FACTOR_ATTEMPTS - n });
+      const n = left - 1;
+      setWrong((w) => w + 1);
+      setLeft(n);
+      setStreak("code" in body ? streak + 1 : 0);
+      setProblem({ kind: "invalid_code", left: n });
       // A backup code is selected for retyping; the authenticator boxes shake, then clear and refocus.
       if ("backup_code" in body) backupInput.current?.select();
       return;
     }
+    setStreak(0);
     setProblem(res);
   };
 
@@ -109,6 +126,8 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
         return null;
     }
   })();
+  const hint = twoFactorHint({ backup: usingBackup, left, streak });
+  const shownHint = hint !== dismissed ? hint : null;
   const clearable = problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error";
 
   if (ways) {
@@ -216,6 +235,27 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           </p>
         ) : null}
       </div>
+      {shownHint ? (
+        <div className="tf-hint">
+          <Notice key={shownHint} tone={shownHint === "last_attempt" ? "warn" : "info"} onDismiss={() => setDismissed(shownHint)} code={shownHint}>
+            {shownHint === "clock" ? (
+              CLOCK_HINT_MESSAGE
+            ) : (
+              <>
+                {lastAttemptMessage(usingBackup)}
+                {usingBackup ? null : (
+                  <>
+                    {" "}
+                    <button type="button" className="cp-link" onClick={toggle}>
+                      Use a backup code instead.
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </Notice>
+        </div>
+      ) : null}
     </ObShell>
   );
 }
