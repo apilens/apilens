@@ -8,6 +8,12 @@ export interface EmailStartInput {
   intent: EmailIntent;
   /** Same-origin path to land on after verifying; the Route Handler re-checks it. */
   next?: string;
+  /**
+   * Asked from `/verify` for another code. Inside identity's 30-second resend cooldown a resend
+   * answers `cooldown`; a first send (from the entry page) goes on to `/verify` instead, since the
+   * code sent moments ago still works.
+   */
+  resend?: boolean;
 }
 
 export type EmailStartResult =
@@ -15,6 +21,8 @@ export type EmailStartResult =
   | { kind: "sent"; next: string; retryAfter: number | null }
   /** Too many attempts: wait `retryAfter` seconds. */
   | { kind: "rate_limited"; retryAfter: number }
+  /** Resend only: a code went out moments ago and no new one was sent; ask again in `retryAfter` seconds. */
+  | { kind: "cooldown"; retryAfter: number }
   /** No answer: the browser is offline, or identity is unreachable behind the Route Handler. */
   | { kind: "network" }
   /**
@@ -80,6 +88,11 @@ export async function startEmail(input: EmailStartInput, fetcher: typeof fetch =
     const target = typeof body.next === "string" && body.next.startsWith("/verify") ? body.next : verifyPath(input);
     return { kind: "sent", next: withRetryAfter(target, retryAfter), retryAfter };
   }
+  if (body.code === "resend_cooldown") {
+    const wait = retryAfter ?? DEFAULT_RETRY_AFTER;
+    if (input.resend) return { kind: "cooldown", retryAfter: wait };
+    return { kind: "sent", next: withRetryAfter(verifyPath(input), wait), retryAfter: wait };
+  }
   if (res.status === 429 || body.code === "rate_limited") {
     return { kind: "rate_limited", retryAfter: retryAfter ?? DEFAULT_RETRY_AFTER };
   }
@@ -98,6 +111,22 @@ export const NETWORK_MESSAGE = "We couldn’t reach APILens. Check your connecti
 export function rateLimitMessage(secondsLeft: number): string {
   const n = Math.max(1, Math.ceil(secondsLeft));
   return `Too many attempts. Try again in ${n} ${n === 1 ? "second" : "seconds"}.`;
+}
+
+/** `m:ss` for a wait. */
+function clock(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Verify's line when a resend hit the per-address limit (V9, 115:2798). */
+export function resendLimitMessage(secondsLeft: number): string {
+  return `Too many codes requested. You can ask for a new one in ${clock(secondsLeft)}.`;
+}
+
+/** Verify's line when a resend came inside the cooldown after the last email. */
+export function resendCooldownMessage(secondsLeft: number): string {
+  return `We just sent a code. You can ask for a new one in ${clock(secondsLeft)}.`;
 }
 
 /** Inline copy for a refusal `code` (sentence case, no exclamation marks). */

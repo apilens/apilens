@@ -4,6 +4,8 @@ import {
   NETWORK_MESSAGE,
   errorMessage,
   rateLimitMessage,
+  resendCooldownMessage,
+  resendLimitMessage,
   startEmail,
   withRetryAfter,
 } from "./email-start";
@@ -49,6 +51,16 @@ describe("startEmail", () => {
       startUrl: start,
     });
     expect(errorMessage("sso_required")).toMatch(/single sign-on/);
+  });
+
+  it("answers a resend inside the cooldown honestly, and lets a first send go on to verify", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json(429, { ok: false, code: "resend_cooldown", retry_after: 18 }));
+    expect(await startEmail({ email: "a@b.io", intent: "signup", resend: true }, fetcher)).toEqual({ kind: "cooldown", retryAfter: 18 });
+    expect(await startEmail({ email: "a@b.io", intent: "signup", next: "/orgs" }, fetcher)).toEqual({
+      kind: "sent",
+      next: "/verify?flow=signup&email=a%40b.io&next=%2Forgs&retry_after=18",
+      retryAfter: 18,
+    });
   });
 
   it("maps 429 to rate_limited using retry_after from the body", async () => {
@@ -104,5 +116,12 @@ describe("copy", () => {
       expect(text[0]).toBe(text[0].toUpperCase());
       expect(text.endsWith(".")).toBe(true);
     }
+  });
+});
+
+describe("resend copy", () => {
+  it("counts the wait down in m:ss", () => {
+    expect(resendLimitMessage(860)).toBe("Too many codes requested. You can ask for a new one in 14:20.");
+    expect(resendCooldownMessage(18)).toBe("We just sent a code. You can ask for a new one in 0:18.");
   });
 });

@@ -50,6 +50,7 @@ export function LinkProblem({ problem, email: initial, next }: { problem: "expir
     setSending(false);
     switch (res.kind) {
       case "rate_limited":
+      case "cooldown":
         setError(rateLimitMessage(res.retryAfter));
         break;
       case "network":

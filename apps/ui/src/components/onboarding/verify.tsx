@@ -2,7 +2,14 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { DEFAULT_RETRY_AFTER, NETWORK_MESSAGE, errorMessage, startEmail } from "@/lib/email-start";
+import {
+  DEFAULT_RETRY_AFTER,
+  NETWORK_MESSAGE,
+  errorMessage,
+  resendCooldownMessage,
+  resendLimitMessage,
+  startEmail,
+} from "@/lib/email-start";
 import { MAX_CODE_ATTEMPTS, VERIFY_LEAD, countdown, verifyEmailCode, verifyNext } from "@/lib/email-verify";
 import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
@@ -122,7 +129,7 @@ export function Verify() {
     if (resending || left > 0) return;
     setResending(true);
     setSent(false);
-    const res = await startEmail({ email, intent, next: asked });
+    const res = await startEmail({ email, intent, next: asked, resend: true });
     setResending(false);
     switch (res.kind) {
       case "sent":
@@ -136,8 +143,14 @@ export function Verify() {
         input.current?.focus();
         break;
       case "rate_limited":
+        // V9: no code was sent; the resend row counts down with it.
         setLeft(res.retryAfter);
-        setProblem({ kind: "resend", message: `Too many codes requested. You can ask for a new one in ${countdown(res.retryAfter)}.` });
+        setProblem({ kind: "resend", message: resendLimitMessage(res.retryAfter) });
+        break;
+      case "cooldown":
+        // A code went out moments ago (another tab, or a reload that lost the countdown).
+        setLeft(res.retryAfter);
+        setProblem({ kind: "resend", message: resendCooldownMessage(res.retryAfter) });
         break;
       case "network":
         setProblem({ kind: "resend", message: NETWORK_MESSAGE });
