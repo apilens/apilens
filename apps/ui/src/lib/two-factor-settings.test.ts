@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authenticatorLine, backupCodesBadge, backupCodesLeft, backupCodesNotice, backupCodesText, enabledSince, groupSecret, isTotp, twoFactorSettingsError } from "./two-factor-settings";
+import { authenticatorLine, backupCodesPrintHtml, setupCodeError, backupCodesBadge, backupCodesLeft, backupCodesNotice, backupCodesText, enabledSince, groupSecret, isTotp, twoFactorSettingsError } from "./two-factor-settings";
 
 describe("isTotp", () => {
   it("accepts exactly six digits", () => {
@@ -93,5 +93,22 @@ describe("authenticatorLine", () => {
     expect(authenticatorLine(false, null, "UTC")).toMatch(/^Each sign-in asks for a 6-digit code/);
     expect(authenticatorLine(true, "2026-12-09T10:00:00Z", "UTC", "en-GB")).toBe("On since 9 Dec 2026. Signing in asks for a code from your app.");
     expect(authenticatorLine(true, null, "UTC")).toBe("Signing in asks for a code from your app.");
+  });
+});
+
+describe("backupCodesPrintHtml", () => {
+  it("prints the codes and escapes the account", () => {
+    const html = backupCodesPrintHtml(["abcd-2345"], "a<b>@example.com", new Date("2026-11-04T12:00:00Z"));
+    expect(html).toContain("abcd-2345");
+    expect(html).toContain("a&#60;b&#62;@example.com");
+    expect(html).not.toContain("<b>");
+  });
+});
+
+describe("setupCodeError", () => {
+  it("says wrong code first, then suspects an expired code and the phone's clock", () => {
+    expect(setupCodeError("invalid_totp", 1)).toEqual({ text: "Wrong code. Enter the current code from your authenticator app.", clock: false });
+    expect(setupCodeError("invalid_totp", 2)).toEqual({ text: "That code has run out. Codes change every 30 seconds; enter the one showing now.", clock: true });
+    expect(setupCodeError("rate_limited", 5).clock).toBe(false);
   });
 });

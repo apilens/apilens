@@ -449,6 +449,8 @@ export interface TwoFactorEnrollment {
   secret: string;
   /** `otpauth://totp/...` key URI, for a QR code. */
   otpauth_uri: string;
+  /** Names this pending secret; sent back with verify so a setup restarted elsewhere answers `pending_replaced`. */
+  pending_id?: string;
 }
 
 /** `GET /auth/2fa/status`. */
@@ -4138,7 +4140,7 @@ export function createClient(config: ClientConfig) {
     // identity: two-factor settings (#342) ------------------------------------------------
     twoFactorStatus: (o: Authed) => request<TwoFactorStatus>("GET", "/auth/2fa/status", o),
     twoFactorEnable: (o: Authed) => request<TwoFactorEnrollment>("POST", "/auth/2fa/enable", o),
-    twoFactorVerify: (body: { code: string }, o: Authed) =>
+    twoFactorVerify: (body: { code: string; pending_id?: string }, o: Authed) =>
       request<BackupCodes>("POST", "/auth/2fa/verify", { ...o, body }),
     twoFactorDisable: (body: TwoFactorDisableRequest, o: Authed) =>
       request<void>("POST", "/auth/2fa/disable", { ...o, body }),

@@ -81,6 +81,29 @@ export function backupCodesText(codes: readonly string[], email: string | null, 
   return lines.join("\n");
 }
 
+const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The page the Print button prints: the same words as the `.txt`, in a monospaced block. */
+export function backupCodesPrintHtml(codes: readonly string[], email: string | null, at: Date = new Date()): string {
+  return [
+    "<!doctype html><html><head><meta charset=\"utf-8\"><title>APILens backup codes</title>",
+    "<style>body{margin:48px;font:14px/1.6 ui-monospace,Menlo,monospace;color:#000}pre{margin:0;white-space:pre-wrap}</style>",
+    `</head><body><pre>${escapeHtml(backupCodesText(codes, email, at))}</pre></body></html>`,
+  ].join("");
+}
+
+/**
+ * What the setup code step says after a wrong code. The first miss is "Wrong code"; from the
+ * second on, the likelier cause is a code that ran out or a phone clock that is off, so it says
+ * that and offers the clock hint.
+ */
+export function setupCodeError(code: string, misses: number): { text: string; clock: boolean } {
+  if (code === "invalid_totp" && misses >= 2) {
+    return { text: "That code has run out. Codes change every 30 seconds; enter the one showing now.", clock: true };
+  }
+  return { text: twoFactorSettingsError(code), clock: false };
+}
+
 /** The sentence a dialog shows for an identity error code (sentence case, no exclamation marks). */
 export function twoFactorSettingsError(code: string, backup = false): string {
   switch (code) {
@@ -92,7 +115,9 @@ export function twoFactorSettingsError(code: string, backup = false): string {
     case "reauth_required":
       return "Confirm it’s you to set up two-factor authentication. Try again.";
     case "already_enabled":
-      return "Two-factor authentication is already on.";
+      return "Two-factor authentication is already on. It was finished in another tab or on another device.";
+    case "pending_replaced":
+      return "Setup was started again in another tab, so this QR code no longer works. Close this one and finish in the other tab.";
     case "not_enabled":
       return "Two-factor authentication is already off.";
     case "rate_limited":

@@ -68,8 +68,8 @@ beforeEach(() => {
 
 describe("startTwoFactor", () => {
   it("answers the secret and its otpauth URI", async () => {
-    twoFactorEnable.mockResolvedValue({ secret: "JBSWY3DP", otpauth_uri: "otpauth://totp/x" });
-    expect(await startTwoFactor()).toEqual({ ok: true, secret: "JBSWY3DP", otpauthUri: "otpauth://totp/x" });
+    twoFactorEnable.mockResolvedValue({ secret: "JBSWY3DP", otpauth_uri: "otpauth://totp/x", pending_id: "0a1b2c3d4e5f6071" });
+    expect(await startTwoFactor()).toEqual({ ok: true, secret: "JBSWY3DP", otpauthUri: "otpauth://totp/x", pendingId: "0a1b2c3d4e5f6071" });
   });
 
   it("says when a fresh sign-in is needed", async () => {
@@ -84,6 +84,22 @@ describe("startTwoFactor", () => {
 });
 
 describe("confirmTwoFactor", () => {
+  it("names the pending secret it was shown, and says when setup restarted elsewhere", async () => {
+    twoFactorVerify.mockResolvedValue({ backup_codes: codes });
+    twoFactorStatus.mockResolvedValue(on);
+    await confirmTwoFactor("123456", "0a1b2c3d4e5f6071");
+    expect(twoFactorVerify).toHaveBeenCalledWith({ code: "123456", pending_id: "0a1b2c3d4e5f6071" }, expect.anything());
+    await confirmTwoFactor("123456", "not hex!");
+    expect(twoFactorVerify).toHaveBeenLastCalledWith({ code: "123456" }, expect.anything());
+    twoFactorVerify.mockRejectedValue(new ApiError({ status: 409, code: "pending_replaced" }));
+    expect(await confirmTwoFactor("123456", "0a1b2c3d4e5f6071")).toMatchObject({ ok: false, code: "pending_replaced", error: expect.stringMatching(/another tab/) });
+  });
+
+  it("passes on how long to wait when rate limited", async () => {
+    twoFactorVerify.mockRejectedValue(new ApiError({ status: 429, code: "rate_limited", retryAfter: 42 }));
+    expect(await confirmTwoFactor("123456")).toMatchObject({ ok: false, code: "rate_limited", retryAfter: 42 });
+  });
+
   it("answers the backup codes and the new status", async () => {
     twoFactorVerify.mockResolvedValue({ backup_codes: codes });
     twoFactorStatus.mockResolvedValue(on);

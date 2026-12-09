@@ -44,26 +44,37 @@
 
 .tf-steps { display: grid; gap: var(--space-6); margin: 0; padding: 0 0 0 20px; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
 .tf-steps b { color: var(--ink); font-weight: 600; }
-.tf-enroll { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-3); }
-.tf-qr { flex: none; width: 168px; height: 168px; border-radius: var(--radius-md); border: 1px solid var(--border); }
-.tf-secret { display: grid; justify-items: start; gap: 6px; min-width: 0; }
+.tf-enroll { display: flex; align-items: flex-start; gap: var(--space-4); }
+.tf-qr { flex: none; width: 152px; height: 152px; border-radius: var(--radius-md); border: 1px solid var(--border); }
+.tf-secret { display: grid; flex: 1; justify-items: start; gap: var(--space-2); min-width: 0; }
 .tf-secret .ob-l { margin: 0; }
-.tf-secret code { padding: 6px 8px; border-radius: var(--radius-sm); background: var(--surface-2); font: 500 13px/20px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; user-select: all; }
-.tf-secret .ah-btn { margin-left: -12px; }
+.tf-secret code { justify-self: stretch; padding: var(--space-2) 10px; border-radius: var(--radius-sm); background: var(--surface-2); font: 500 13px/20px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.tf-secret .ob-err { margin: 0; }
 
 .tf-dialog .ob-code6 { margin-top: var(--space-3); }
 .tf-dialog .ob-code6 span { width: 52px; height: 60px; border-radius: 10px; font-size: 26px; }
-.tf-dialog .ob-code6.bad span { border-color: var(--error); }
+.tf-dialog .ob-code6.bad span, .tf-dialog .ob-code6.is-error span { border-color: var(--error); }
+.tf-stack .ob-code6 { margin-top: 0; }
+.tf-stack .ob-code6 span { width: 44px; height: 48px; font-size: 20px; }
+
+/* Body of a step: lead, then each block 16px apart (the error line hugs its field). */
+.tf-stack { display: grid; gap: var(--space-4); }
+.tf-stack > * { margin: 0; }
+.tf-stack > div[aria-live]:empty { display: none; }
+.tf-stack > div[aria-live] { margin-top: calc(var(--space-2) - var(--space-4)); }
+.tf-stack .ob-notice { margin: 0; }
+.tf-acct { margin: var(--space-1) 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .tf-dialog .ob-f { margin-top: var(--space-4); }
 .tf-dialog .ob-in { height: 40px; font-size: 14px; }
 .tf-switch { margin-top: var(--space-4); padding: 0; border: 0; background: none; font: 500 13px/18px var(--font-sans); cursor: pointer; }
 
 .tf-once { display: flex; gap: 8px; align-items: flex-start; margin: var(--space-3) 0 0; font: 500 13px/20px var(--font-sans); color: var(--warn); }
 .tf-once > .ob-ic { margin-top: 2px; }
-.tf-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px var(--space-6); margin: var(--space-4) 0 0; padding: var(--space-4) var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); list-style: none; font: 500 15px/24px var(--font-mono); color: var(--ink); letter-spacing: .04em; }
-.tf-codes li { text-align: center; }
-.tf-codes__act { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
-.tf-saved { margin-top: var(--space-4); font-size: 13px; }
+.tf-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 6px var(--space-6); margin: 0; padding: var(--space-4) var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); list-style: none; font: 500 14px/22px var(--font-mono); color: var(--ink); letter-spacing: .02em; }
+.tf-codes li { display: flex; gap: var(--space-3); }
+.tf-codes__n { min-width: 2.5ch; text-align: right; color: var(--ink-muted); font-weight: 400; }
+.tf-codes__act { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.tf-saved { font-size: 13px; }
 
 @media (max-width: 860px) {
   .tf-row { flex-wrap: wrap; }
@@ -75,5 +86,6 @@
   .tf-dialog .ob-code6 { gap: 6px; }
   .tf-dialog .ob-code6 span { width: calc((100% - 30px) / 6); height: 52px; }
   .tf-dialog .ob-code6 .gap { display: none; }
-  .tf-codes { padding: var(--space-3); gap: 6px var(--space-3); font-size: 14px; }
+  .tf-codes { padding: var(--space-3); gap: 6px var(--space-3); font-size: 13px; }
+  .tf-stack .ob-code6 span { width: calc((100% - 40px) / 6); }
 }

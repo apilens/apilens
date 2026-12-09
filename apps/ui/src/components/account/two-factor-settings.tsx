@@ -1,22 +1,15 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { encode } from "uqr";
-import { type EnrollResult, confirmTwoFactor, disableTwoFactor, regenerateBackupCodes, startTwoFactor } from "@/app/settings/two-factor-actions";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState, useTransition } from "react";
+import { type EnrollResult, disableTwoFactor, regenerateBackupCodes, startTwoFactor } from "@/app/settings/two-factor-actions";
 import type { TwoFactorStatus } from "@/lib/identity";
-import { type Cancelled, REAUTH_CANCELLED } from "@/lib/reauth";
+import { REAUTH_CANCELLED } from "@/lib/reauth";
 import { cleanBackupCode, cleanTotp, isBackupCode } from "@/lib/two-factor";
-import {
-  BACKUP_CODES_FILE,
-  type RowTone,
-  authenticatorLine,
-  backupCodesBadge,
-  backupCodesNotice,
-  backupCodesText,
-  groupSecret,
-} from "@/lib/two-factor-settings";
+import { type RowTone, authenticatorLine, backupCodesBadge, backupCodesNotice } from "@/lib/two-factor-settings";
 import { Notice } from "../onboarding/auth-primitives";
 import { useReauth } from "../reauth-dialog";
+import { AuthenticatorSetup } from "./authenticator-setup";
+import { BackupCodesStep, Dialog, ErrorLine } from "./two-factor-dialog";
 import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import "../org-settings/org-settings.css";
@@ -109,7 +102,7 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
       </div>
 
       {flow === "enable" && enrollment ? (
-        <EnableDialog
+        <AuthenticatorSetup
           initial={enrollment}
           restart={begin}
           email={email}
@@ -180,52 +173,6 @@ function Row({
 }
 
 // ---------------------------------------------------------------------------------------------
-// Dialog frame
-
-/**
- * A native modal `<dialog>`: focus moves into it and stays there, Escape and the close button
- * call `onClose` unless `locked` (the backup codes must be acknowledged first).
- */
-function Dialog({ title, children, onClose, locked = false }: { title: string; children: ReactNode; onClose: () => void; locked?: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const latest = useRef({ locked, onClose });
-  useEffect(() => {
-    latest.current = { locked, onClose };
-  });
-
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (!d.open) d.showModal();
-    const cancel = (e: Event) => {
-      e.preventDefault();
-      if (!latest.current.locked) latest.current.onClose();
-    };
-    d.addEventListener("cancel", cancel);
-    return () => {
-      d.removeEventListener("cancel", cancel);
-      if (d.open) d.close();
-    };
-  }, []);
-
-  return (
-    <dialog ref={ref} className="tf-dialog" aria-labelledby="tf-dialog-title">
-      <div className="tf-dialog__head">
-        <h2 id="tf-dialog-title">{title}</h2>
-        {locked ? null : (
-          <button type="button" className="tf-x" onClick={onClose} aria-label="Close">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4 4l8 8M12 4l-8 8" />
-            </svg>
-          </button>
-        )}
-      </div>
-      {children}
-    </dialog>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
 // Pieces
 
 /** The six-cell code entry of the sign-in step, submitting itself once six digits are in. */
@@ -276,267 +223,6 @@ function CodeField({
         aria-describedby={describedBy}
       />
     </div>
-  );
-}
-
-function ErrorLine({ id, text }: { id: string; text: string | null }) {
-  return (
-    <div aria-live="polite">
-      {text ? (
-        <p id={id} className="ob-err" role="alert">
-          {text}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-/** The `otpauth://` URI as a QR code, drawn as one SVG path (dark on white in both themes). */
-function QrCode({ uri }: { uri: string }) {
-  const { size, d } = useMemo(() => {
-    const qr = encode(uri, { ecc: "M", border: 2 });
-    let path = "";
-    qr.data.forEach((row, y) =>
-      row.forEach((dark, x) => {
-        if (dark) path += `M${x} ${y}h1v1h-1z`;
-      }),
-    );
-    return { size: qr.size, d: path };
-  }, [uri]);
-  return (
-    <svg className="tf-qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code for your authenticator app" shapeRendering="crispEdges">
-      <rect width={size} height={size} fill="#fff" />
-      <path d={d} fill="#000" />
-    </svg>
-  );
-}
-
-/** Copies `text`; says so for a moment. */
-function useCopy(): [string | null, (key: string, text: string) => Promise<void>] {
-  const [copied, setCopied] = useState<string | null>(null);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(null), 1600);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const copy = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(key);
-    } catch {
-      setCopied(`${key}:failed`);
-    }
-  };
-  return [copied, copy];
-}
-
-/**
- * The backup codes, shown once: copy, download as `.txt`, and an "I saved them" checkbox that
- * unlocks Done. Until then the dialog cannot be dismissed.
- */
-function BackupCodesStep({ codes, email, lead, onDone }: { codes: string[]; email: string | null; lead: string; onDone: () => void }) {
-  const [saved, setSaved] = useState(false);
-  const [copied, copy] = useCopy();
-  const done = useRef<HTMLButtonElement>(null);
-
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([backupCodesText(codes, email)], { type: "text/plain;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = BACKUP_CODES_FILE;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
-
-  return (
-    <>
-      <div className="tf-dialog__body">
-        <p className="tf-lead">{lead}</p>
-        <p className="tf-once">
-          <ObIcon name="eye" />
-          <span>You won’t see these codes again. Each one works once.</span>
-        </p>
-        <ol className="tf-codes" aria-label="Backup codes">
-          {codes.map((c) => (
-            <li key={c}>{c}</li>
-          ))}
-        </ol>
-        <div className="tf-codes__act">
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => copy("codes", codes.join("\n"))}>
-            {copied === "codes" ? "Copied" : "Copy codes"}
-          </button>
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={download}>
-            Download .txt
-          </button>
-        </div>
-        {copied === "codes:failed" ? <p className="ob-err">Couldn’t copy. Download the codes or write them down instead.</p> : null}
-        <label className="ob-keep tf-saved">
-          <input
-            type="checkbox"
-            checked={saved}
-            onChange={(e) => {
-              setSaved(e.target.checked);
-              if (e.target.checked) requestAnimationFrame(() => done.current?.focus());
-            }}
-          />
-          <span>I saved my backup codes somewhere safe</span>
-        </label>
-      </div>
-      <div className="tf-dialog__foot">
-        <button ref={done} type="button" className="ah-btn ah-btn--primary ah-btn--sm" disabled={!saved} onClick={onDone}>
-          Done
-        </button>
-      </div>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
-// Turn on
-
-type Enrollment = { secret: string; otpauthUri: string };
-
-function EnableDialog({
-  initial,
-  restart,
-  email,
-  onClose,
-  onDone,
-}: {
-  /** The answer of starting setup, already past the re-auth gate. */
-  initial: EnrollResult;
-  /** Starts setup again (Try again), through the re-auth gate. */
-  restart: () => Promise<EnrollResult | Cancelled>;
-  email: string | null;
-  onClose: () => void;
-  onDone: (s: TwoFactorStatus) => void;
-}) {
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(initial.ok ? { secret: initial.secret, otpauthUri: initial.otpauthUri } : null);
-  const [startError, setStartError] = useState<{ code: string; text: string } | null>(initial.ok ? null : { code: initial.code, text: initial.error });
-  const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ codes: string[]; status: TwoFactorStatus } | null>(null);
-  const [pending, start] = useTransition();
-  const [copied, copy] = useCopy();
-  const [retrying, setRetrying] = useState(false);
-
-  const retry = async () => {
-    if (retrying) return;
-    setRetrying(true);
-    const res = await restart();
-    setRetrying(false);
-    if (!res.ok && res.code === REAUTH_CANCELLED) return;
-    if (res.ok) {
-      setStartError(null);
-      setEnrollment({ secret: res.secret, otpauthUri: res.otpauthUri });
-    } else setStartError({ code: res.code, text: res.error });
-  };
-
-  const verify = (value: string) => {
-    if (pending || value.length !== 6) return;
-    start(async () => {
-      const res = await confirmTwoFactor(value);
-      if (res.ok) {
-        setResult({ codes: res.backupCodes, status: res.status });
-        return;
-      }
-      setError(res.error);
-      setCode("");
-    });
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    verify(code);
-  };
-
-  if (result) {
-    return (
-      <Dialog title="Save your backup codes" onClose={onClose} locked>
-        <BackupCodesStep
-          codes={result.codes}
-          email={email}
-          lead="Two-factor authentication is on. If you lose your device, sign in with one of these codes instead."
-          onDone={() => onDone(result.status)}
-        />
-      </Dialog>
-    );
-  }
-
-  return (
-    <Dialog title="Set up authenticator app" onClose={onClose}>
-      {startError ? (
-        <>
-          <div className="tf-dialog__body">
-            <Notice tone="error" key={startError.text}>
-              {startError.text}
-            </Notice>
-          </div>
-          <div className="tf-dialog__foot">
-            <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="button" className={`ah-btn ah-btn--primary ah-btn--sm${retrying ? " is-loading" : ""}`} onClick={retry} disabled={retrying}>
-              Try again
-            </button>
-          </div>
-        </>
-      ) : !enrollment ? (
-        <div className="tf-dialog__body tf-loading" aria-busy="true">
-          <span className="tf-spin" aria-hidden="true" />
-          Preparing your QR code…
-        </div>
-      ) : (
-        <form onSubmit={submit} noValidate>
-          <div className="tf-dialog__body">
-            <ol className="tf-steps">
-              <li>
-                <b>Scan this QR code</b> with your authenticator app.
-                <div className="tf-enroll">
-                  <QrCode uri={enrollment.otpauthUri} />
-                  <div className="tf-secret">
-                    <span className="ob-l" id="tf-secret-l">
-                      Can’t scan it? Enter this key
-                    </span>
-                    <code aria-labelledby="tf-secret-l" data-testid="tf-secret">
-                      {groupSecret(enrollment.secret)}
-                    </code>
-                    <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => copy("secret", enrollment.secret)}>
-                      {copied === "secret" ? "Copied" : copied === "secret:failed" ? "Couldn’t copy" : "Copy key"}
-                    </button>
-                  </div>
-                </div>
-              </li>
-              <li>
-                <b>Enter the 6-digit code</b> the app shows.
-                <CodeField
-                  value={code}
-                  onChange={(v) => {
-                    setCode(v);
-                    setError(null);
-                  }}
-                  onComplete={verify}
-                  invalid={error !== null}
-                  disabled={pending}
-                  describedBy={error ? "tf-enable-err" : undefined}
-                />
-                <ErrorLine id="tf-enable-err" text={error} />
-              </li>
-            </ol>
-          </div>
-          <div className="tf-dialog__foot">
-            <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={code.length !== 6 || pending}>
-              Turn on
-            </button>
-          </div>
-        </form>
-      )}
-    </Dialog>
   );
 }
 
