@@ -192,3 +192,10 @@ describe("export", () => {
     expect(logCsvLine(row, ["gateway"]).endsWith(",stripe")).toBe(true);
   });
 });
+
+describe("open in Logs", () => {
+  it("lists a trace's logs over the last 7 days", async () => {
+    const { traceLogsHref } = await import("./logs");
+    expect(traceLogsHref("p", "abc")).toBe("/project/p/logs?range=7d&filter=trace_id%3Aeq%3Aabc");
+  });
+});

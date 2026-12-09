@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { pricingDegradedNote } from "@/lib/ai-view";
@@ -8,6 +9,7 @@ import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText,
 import { AGENT_GROUP_NOTE, TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
+import { traceLogsHref } from "@/lib/logs";
 import { isTraceId, traceHref } from "@/lib/traces";
 import type { LlmCall, LlmCallsSummary, RequestDetail, RequestDetailRead, RequestRow, TraceLog, TraceSpan } from "@/lib/identity";
 import { ESTIMATED_NOTE, callModel, chipLabel, chipText, costText, summaryText, tokenRows } from "@/lib/llm-calls";
@@ -203,6 +205,13 @@ export function RequestPanel({
               text={() => `${window.location.origin}${link}`}
             />
           </Tip>
+          {r?.trace_id ? (
+            <Tip label="Every log of this request's trace, on the Logs page">
+              <Link className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" href={traceLogsHref(project, r.trace_id)} prefetch={false}>
+                Logs
+              </Link>
+            </Tip>
+          ) : null}
           <Tip label="Copy as a cURL command; redacted values stay [redacted]">
             <CopyAction
               className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act"

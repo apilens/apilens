@@ -435,3 +435,8 @@ export const logCsvHeader = (cols: readonly string[]): string => [...CSV_COLUMNS
 export function logCsvLine(r: LogRow, cols: readonly string[]): string {
   return [...CSV_COLUMNS.map((c) => r[c] ?? ""), ...cols.map((c) => r.attributes?.[c] ?? "")].map(csvCell).join(",");
 }
+
+/** Every log of a trace on the Logs page, from another page (a trace, a request, an Issue). */
+export function traceLogsHref(project: string, traceId: string): string {
+  return logsHref(project, {}, { range: "7d", filters: [`trace_id:eq:${traceId}`] });
+}

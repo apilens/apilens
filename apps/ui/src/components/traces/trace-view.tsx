@@ -5,6 +5,7 @@ import { exploreUrl } from "@/lib/explore-query";
 import { statusText } from "@/lib/http-status";
 import type { TraceRead } from "@/lib/identity";
 import { callsText, detectorLabel, findingsBySpan, issueHref } from "@/lib/issues";
+import { traceLogsHref } from "@/lib/logs";
 import { attributionText, leadRequest, serviceFills, serviceSummary, shareText, tracesHref } from "@/lib/traces";
 import { formatLatency } from "@/lib/traffic";
 import { CallTime } from "../ai/when";
@@ -53,6 +54,14 @@ export function TraceView({ project, trace, focusSpanId = "" }: { project: strin
           <dt>Trace ID</dt>
           <dd>
             <CopyValue value={trace.trace_id} label="trace id" />
+          </dd>
+        </div>
+        <div>
+          <dt>Logs</dt>
+          <dd>
+            <Link href={traceLogsHref(project, trace.trace_id)} prefetch={false}>
+              Open the trace’s logs
+            </Link>
           </dd>
         </div>
         {what ? (
