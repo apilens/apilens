@@ -118,3 +118,27 @@ describe("context pivots and pins", () => {
     expect(logsParams(q)).toMatchObject({ from: "2026-12-09T09:29:00.000Z" });
   });
 });
+
+describe("histogram", () => {
+  it("gives each bucket the window a click zooms to, the last one cut at the window's end", async () => {
+    const { histogramBars } = await import("./logs");
+    const bars = histogramBars({
+      from: "2026-12-09T09:00:00Z",
+      to: "2026-12-09T09:01:30Z",
+      bucket_seconds: 60,
+      buckets: [
+        { ts: "2026-12-09T09:00:00Z", total: 3, trace: 0, debug: 1, info: 1, warning: 0, error: 1, critical: 0 },
+        { ts: "2026-12-09T09:01:00Z", total: 0, trace: 0, debug: 0, info: 0, warning: 0, error: 0, critical: 0 },
+      ],
+    });
+    expect(bars.map((b) => [b.from, b.to, b.total])).toEqual([
+      ["2026-12-09T09:00:00.000Z", "2026-12-09T09:01:00.000Z", 3],
+      ["2026-12-09T09:01:00.000Z", "2026-12-09T09:01:30.000Z", 0],
+    ]);
+    expect(bars[0].counts.error).toBe(1);
+  });
+  it("counts the matches out of the window without the search and conditions", async () => {
+    const { unfiltered } = await import("./logs");
+    expect(unfiltered(parseLogsQuery({ q: "x", level: "error", filter: "a:eq:b", range: "6h" }))).toMatchObject({ q: "", level: "", filters: [], range: "6h" });
+  });
+});

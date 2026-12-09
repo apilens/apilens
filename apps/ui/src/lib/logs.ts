@@ -1,6 +1,6 @@
 // Logs (ADR 0025): the application logs of a window, newest first. Pure helpers (URL state, the
 // API parameters, level labels), unit-tested in logs.test.ts.
-import type { LogLevel, LogRow, LogsFilter, QueryRange } from "./identity";
+import type { LogLevel, LogRow, LogTimeline, LogsFilter, QueryRange } from "./identity";
 import { projectHref } from "./routes";
 
 type Raw = Record<string, string | string[] | undefined>;
@@ -304,4 +304,35 @@ export function traceContextHref(project: string, q: LogsQuery, log: { id: strin
 /** The pins with `id` added (at most MAX_LOG_PINS, oldest dropped) or, when pinned, removed. */
 export function togglePin(pins: readonly string[], id: string): string[] {
   return pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id].slice(-MAX_LOG_PINS);
+}
+
+/** The levels of a histogram bar, bottom up: the loudest first, where the eye starts. */
+export const HISTOGRAM_LEVELS = ["critical", "error", "warning", "info", "debug", "trace"] as const;
+export type HistogramLevel = (typeof HISTOGRAM_LEVELS)[number];
+
+/** One histogram bar: its window and its logs per level. */
+export interface HistogramBar {
+  from: string;
+  to: string;
+  total: number;
+  counts: Record<HistogramLevel, number>;
+}
+
+/** The timeline's buckets as bars, each with the window a click zooms to. */
+export function histogramBars(t: LogTimeline): HistogramBar[] {
+  const end = Date.parse(t.to);
+  return (t.buckets ?? []).map((b) => {
+    const start = Date.parse(b.ts);
+    return {
+      from: new Date(start).toISOString(),
+      to: new Date(Math.min(end, start + t.bucket_seconds * 1000)).toISOString(),
+      total: b.total,
+      counts: { critical: b.critical, error: b.error, warning: b.warning, info: b.info, debug: b.debug, trace: b.trace },
+    };
+  });
+}
+
+/** The read of `q` without what narrows it inside the window: the count the matches are out of. */
+export function unfiltered(q: LogsQuery): LogsQuery {
+  return { ...q, q: "", level: "", filters: [] };
 }

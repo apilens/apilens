@@ -1,10 +1,11 @@
 import Link from "next/link";
-import type { LogList, LogRow, NamedApp } from "@/lib/identity";
+import type { LogList, LogRow, LogTimeline, NamedApp } from "@/lib/identity";
 import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, filterWords, levelKey, logEndpoint, logsHref, logsSearched, logsUrlParams, matchPieces, withoutFilter } from "@/lib/logs";
 import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
 import { LogDrawer } from "./log-drawer";
+import { LogHistogram } from "./log-histogram";
 import { LogTime } from "./log-time";
 import "./logs.css";
 
@@ -14,7 +15,26 @@ import "./logs.css";
  * was written in. Environment and range beside the title; under them, a text search and the
  * lowest level to list. Pages go older with the cursor. State is in the URL.
  */
-export function LogsView({ project, query: q, logs, pinned, environments, apps }: { project: string; query: LogsQuery; logs: LogList | null; pinned: readonly LogRow[]; environments: readonly string[]; apps: readonly NamedApp[] }) {
+export function LogsView({
+  project,
+  query: q,
+  logs,
+  pinned,
+  timeline,
+  total,
+  environments,
+  apps,
+}: {
+  project: string;
+  query: LogsQuery;
+  logs: LogList | null;
+  pinned: readonly LogRow[];
+  timeline: LogTimeline | null;
+  /** Logs of the window before the search and conditions; null when nothing narrows it. */
+  total: number | null;
+  environments: readonly string[];
+  apps: readonly NamedApp[];
+}) {
   const pinnedIds = new Set(pinned.map((p) => p.id));
   const rows = (logs?.logs ?? []).filter((l) => !pinnedIds.has(l.id));
   // The app column only when there is more than one app to tell apart.
@@ -33,6 +53,7 @@ export function LogsView({ project, query: q, logs, pinned, environments, apps }
       />
       <LogSearchForm key={`${q.q}|${q.level}`} project={project} query={q} />
       {q.filters.length > 0 ? <FilterPills project={project} query={q} /> : null}
+      {timeline && !q.cursor ? <LogHistogram project={project} query={q} timeline={timeline} total={total} /> : null}
       {logs === null ? (
         <div className="st-body">
           <ErrorState text="The logs couldn’t be loaded just now." href={logsHref(project, q)} />

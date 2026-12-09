@@ -1948,6 +1948,26 @@ export interface LogDetail {
   request: LogRequest | null;
 }
 
+/** One bucket of `GET /logs/timeline`: logs per level. */
+export interface LogTimelineBucket {
+  ts: string;
+  total: number;
+  trace: number;
+  debug: number;
+  info: number;
+  warning: number;
+  error: number;
+  critical: number;
+}
+
+/** `GET /logs/timeline`: the filtered logs counted per bucket and level. */
+export interface LogTimeline {
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: LogTimelineBucket[] | null;
+}
+
 /** What every logs read takes: the range, a narrower window, an app, a text search and conditions. */
 export interface LogsFilter {
   range?: QueryRange;
@@ -4798,6 +4818,9 @@ export function createClient(config: ClientConfig) {
     /** `GET /logs` (ADR 0025): the application logs of a window, newest first. */
     logs: (projectSlug: string, q: LogsFilter & { attr?: readonly string[]; cursor?: string; limit?: number }, o: Authed) =>
       request<LogList>("GET", "/logs", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/timeline` (ADR 0025): the filtered logs per bucket and level. */
+    logTimeline: (projectSlug: string, q: LogsFilter, o: Authed) =>
+      request<LogTimeline>("GET", "/logs/timeline", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /logs/{id}` (ADR 0025): one log, every attribute, and the request it was written in. */
     getLog: (projectSlug: string, id: string, o: Authed) =>
       request<LogDetail>("GET", `/logs/${encodeURIComponent(id)}`, { ...o, query: { project: projectSlug } }),

@@ -5,7 +5,7 @@ import { ComingSoonPage } from "@/components/coming-soon/coming-soon";
 import { LogsView } from "@/components/logs/logs-view";
 import { getContext } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
-import { logsHref, logsParams, parseLogsQuery } from "@/lib/logs";
+import { logsHref, logsParams, parseLogsQuery, unfiltered } from "@/lib/logs";
 import type { SearchParams } from "@/lib/pagination";
 import { findProject, released } from "@/lib/scope";
 import { read } from "@/lib/server-read";
@@ -24,16 +24,24 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
   }
   const found = findProject(context, project);
   if (!found) notFound();
-  const [logs, apps, ...pins] = await Promise.all([
+  const { cursor: _c, attr: _a, ...window } = logsParams(q);
+  const { cursor: _uc, attr: _ua, ...whole } = logsParams(unfiltered(q));
+  // Only a search, a level or a condition narrows the window; the range and the zoom do not.
+  const narrowed = q.q !== "" || q.level !== "" || q.filters.length > 0;
+  const [logs, apps, timeline, all, ...pins] = await Promise.all([
     read(next, (o) => identity().logs(project, { ...logsParams(q), limit: 200 }, o)),
     read(next, (o) => identity().projectApps(project, o)),
+    read(next, (o) => identity().logTimeline(project, window, o)),
+    // What the matches are out of: the same window, nothing else narrowing it.
+    narrowed ? read(next, (o) => identity().logTimeline(project, whole, o)) : Promise.resolve(null),
     // Pinned logs stay on top whatever the filters; one that is gone is left out.
     ...q.pins.map((id) => read(next, (o) => identity().getLog(project, id, o))),
   ]);
-  const pinned = pins.flatMap((p) => (p === null || p === 404 ? [] : [p.log]));
+  const pinned = pins.flatMap((p) => (p === null || p === 404 || !("log" in p) ? [] : [p.log]));
+  const count = (t: typeof all) => (t === null || t === 404 ? null : (t.buckets ?? []).reduce((n, b) => n + b.total, 0));
   return (
     <AppShell context={context} project={project} view="logs">
-      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
+      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} timeline={timeline === null || timeline === 404 ? null : timeline} total={count(all)} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
     </AppShell>
   );
 }
