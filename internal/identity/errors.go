@@ -72,6 +72,9 @@ const (
 	// CodeInviteEmailMismatch: the signed-in user's email differs from the
 	// address the invitation was sent to.
 	CodeInviteEmailMismatch ErrCode = "invite_email_mismatch"
+	// CodeInviteEmailUnverified: the signed-in user's email is the invited
+	// address but is not verified yet; verify it, then accept.
+	CodeInviteEmailUnverified ErrCode = "invite_email_unverified"
 	// CodeInviteMalformed: the invitation link's token is cut short or
 	// otherwise not one APILens could have issued (lookup and accept).
 	CodeInviteMalformed ErrCode = "invite_malformed"
@@ -219,6 +222,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeOAuthEmailUnverified:  {http.StatusForbidden, "Email not verified", "The provider did not confirm a verified email address."},
 	CodeInviteExpired:         {http.StatusGone, "Invitation expired", "The invitation has expired or was revoked."},
 	CodeInviteEmailMismatch:   {http.StatusForbidden, "Invitation email mismatch", "The invitation was sent to a different email address."},
+	CodeInviteEmailUnverified: {http.StatusForbidden, "Email not verified", "Verify your email address to accept this invitation."},
 	CodeInviteMalformed:       {http.StatusBadRequest, "Invitation link incomplete", "The invitation link is incomplete. Open it again from the email."},
 	CodeInviteAccepted:        {http.StatusGone, "Invitation accepted", "The invitation was already accepted."},
 	CodeInviteRevoked:         {http.StatusGone, "Invitation withdrawn", "The invitation was withdrawn."},

@@ -183,18 +183,89 @@
             "readOnly": true,
             "type": "string"
           },
+          "already_member": {
+            "description": "The user belonged to the organization before accepting, so they kept their role (org.role) instead of invited_role.",
+            "type": "boolean"
+          },
+          "invited_role": {
+            "description": "The role the invitation would have given.",
+            "enum": [
+              "admin",
+              "member",
+              "viewer"
+            ],
+            "type": "string"
+          },
           "joined": {
             "description": "Whether this call made the user a member; false when the invitation was already accepted or the user already belonged to the organization.",
             "type": "boolean"
           },
+          "member_since": {
+            "description": "When the user joined the organization.",
+            "format": "date-time",
+            "type": "string"
+          },
           "org": {
             "$ref": "#/components/schemas/Org",
             "description": "The organization, with the user's role in it."
+          },
+          "projects": {
+            "description": "The project roles this call granted.",
+            "items": {
+              "$ref": "#/components/schemas/AcceptedInvitationGrant"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "skipped_projects": {
+            "description": "The project roles the invitation carried that could not be granted; the user still joined the organization.",
+            "items": {
+              "$ref": "#/components/schemas/SkippedInvitationGrant"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "org",
-          "joined"
+          "joined",
+          "already_member",
+          "invited_role",
+          "member_since",
+          "projects",
+          "skipped_projects"
+        ],
+        "type": "object"
+      },
+      "AcceptedInvitationGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The project's name.",
+            "type": "string"
+          },
+          "role": {
+            "description": "The project role.",
+            "enum": [
+              "admin",
+              "editor",
+              "viewer"
+            ],
+            "type": "string"
+          },
+          "slug": {
+            "description": "The project's slug.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "slug",
+          "role"
         ],
         "type": "object"
       },
@@ -19262,6 +19333,47 @@
         ],
         "type": "object"
       },
+      "SkippedInvitationGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "The project's member limit (member_limit only).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The project's name.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why: member_limit when the project already has as many people added directly as it may have.",
+            "enum": [
+              "member_limit"
+            ],
+            "type": "string"
+          },
+          "role": {
+            "description": "The project role.",
+            "enum": [
+              "admin",
+              "editor",
+              "viewer"
+            ],
+            "type": "string"
+          },
+          "slug": {
+            "description": "The project's slug.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "name",
+          "slug",
+          "role"
+        ],
+        "type": "object"
+      },
       "SlowestRequestsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -24016,7 +24128,7 @@
     },
     "/api/v1/auth/invitations/{token}/accept": {
       "post": {
-        "description": "Makes the signed-in user a member of the invitation's organization with its role, gives them the project roles the invitation carries (emitting `project_member.upserted`; a higher direct role they already have is kept) and marks the invitation accepted, in one transaction. The user's verified email must be the invited address (403 `invite_email_mismatch`). A user who already belongs to the organization keeps their role. Accepting an invitation that the user already accepted answers the organization again (`joined` false). An unknown token answers `invalid_token`; an expired or revoked invitation answers `invite_expired`. Audited as `invitation.accepted`.",
+        "description": "Makes the signed-in user a member of the invitation's organization with its role, gives them the project roles the invitation carries (emitting `project_member.upserted`; a higher direct role they already have is kept) and marks the invitation accepted, in one transaction. The user's email must be the invited address (403 `invite_email_mismatch`) and verified (403 `invite_email_unverified`). A user who already belongs to the organization keeps their role (`already_member`). A project already at its member limit is skipped (`skipped_projects`); the user still joins the organization. Accepting an invitation that the user already accepted answers the organization again (`joined` false). A malformed link answers `invite_malformed` and an unknown token `invalid_token`; an invitation that can no longer be used answers `invite_accepted`, `invite_revoked`, `invite_replaced`, `org_deleted` or `invite_expired` as the lookup does. Audited as `invitation.accepted`.",
         "operationId": "accept-invitation",
         "parameters": [
           {
@@ -24051,9 +24163,10 @@
                 }
               }
             },
-            "description": "Bad Request. Codes: `invalid_request`.",
+            "description": "Bad Request. Codes: `invalid_request`, `invite_malformed`.",
             "x-apilens-codes": [
-              "invalid_request"
+              "invalid_request",
+              "invite_malformed"
             ]
           },
           "401": {
@@ -24079,9 +24192,10 @@
                 }
               }
             },
-            "description": "Forbidden. Codes: `invite_email_mismatch`.",
+            "description": "Forbidden. Codes: `invite_email_mismatch`, `invite_email_unverified`.",
             "x-apilens-codes": [
-              "invite_email_mismatch"
+              "invite_email_mismatch",
+              "invite_email_unverified"
             ]
           },
           "410": {
@@ -24092,9 +24206,13 @@
                 }
               }
             },
-            "description": "Gone. Codes: `invite_expired`.",
+            "description": "Gone. Codes: `invite_accepted`, `invite_expired`, `invite_replaced`, `invite_revoked`, `org_deleted`.",
             "x-apilens-codes": [
-              "invite_expired"
+              "invite_accepted",
+              "invite_expired",
+              "invite_replaced",
+              "invite_revoked",
+              "org_deleted"
             ]
           },
           "500": {

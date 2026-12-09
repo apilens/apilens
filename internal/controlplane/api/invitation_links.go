@@ -73,8 +73,46 @@ type InvitationPreviewOutput struct {
 // AcceptedInvitation is the response body of POST
 // /api/v1/auth/invitations/{token}/accept.
 type AcceptedInvitation struct {
-	Org    Org  `json:"org" doc:"The organization, with the user's role in it."`
-	Joined bool `json:"joined" doc:"Whether this call made the user a member; false when the invitation was already accepted or the user already belonged to the organization."`
+	Org           Org                       `json:"org" doc:"The organization, with the user's role in it."`
+	Joined        bool                      `json:"joined" doc:"Whether this call made the user a member; false when the invitation was already accepted or the user already belonged to the organization."`
+	AlreadyMember bool                      `json:"already_member" doc:"The user belonged to the organization before accepting, so they kept their role (org.role) instead of invited_role."`
+	InvitedRole   string                    `json:"invited_role" enum:"admin,member,viewer" doc:"The role the invitation would have given."`
+	MemberSince   time.Time                 `json:"member_since" doc:"When the user joined the organization."`
+	Projects      []AcceptedInvitationGrant `json:"projects" doc:"The project roles this call granted."`
+	Skipped       []SkippedInvitationGrant  `json:"skipped_projects" doc:"The project roles the invitation carried that could not be granted; the user still joined the organization."`
+}
+
+// AcceptedInvitationGrant is a project role accepting an invitation granted.
+type AcceptedInvitationGrant struct {
+	Name string `json:"name" doc:"The project's name."`
+	Slug string `json:"slug" doc:"The project's slug."`
+	Role string `json:"role" enum:"admin,editor,viewer" doc:"The project role."`
+}
+
+// SkippedInvitationGrant is a project role accepting an invitation could not
+// grant.
+type SkippedInvitationGrant struct {
+	AcceptedInvitationGrant
+	Reason string `json:"reason" enum:"member_limit" doc:"Why: member_limit when the project already has as many people added directly as it may have."`
+	Limit  int    `json:"limit,omitempty" doc:"The project's member limit (member_limit only)."`
+}
+
+// acceptedInvitation converts the outcome of an accept.
+func acceptedInvitation(a orgs.AcceptedInvitation) AcceptedInvitation {
+	out := AcceptedInvitation{
+		Org: toOrg(a.Org), Joined: a.Joined, AlreadyMember: a.AlreadyMember, InvitedRole: a.InvitedRole,
+		MemberSince: a.MemberSince.UTC(), Projects: []AcceptedInvitationGrant{}, Skipped: []SkippedInvitationGrant{},
+	}
+	for _, p := range a.Projects {
+		out.Projects = append(out.Projects, AcceptedInvitationGrant{Name: p.Name, Slug: p.Slug, Role: p.Role})
+	}
+	for _, p := range a.Skipped {
+		out.Skipped = append(out.Skipped, SkippedInvitationGrant{
+			AcceptedInvitationGrant: AcceptedInvitationGrant{Name: p.Name, Slug: p.Slug, Role: p.Role},
+			Reason:                  p.Reason, Limit: p.Limit,
+		})
+	}
+	return out
 }
 
 // AcceptInvitationOutput is the response of POST
@@ -123,13 +161,15 @@ func (h *InvitationLinks) Register(api huma.API) {
 		Path:        AcceptInvitationPath,
 		Summary:     "Accept an invitation",
 		Description: "Makes the signed-in user a member of the invitation's organization with its role, gives them the project roles the invitation carries (emitting `project_member.upserted`; a higher direct role they already have is kept) and marks the invitation accepted, in one transaction. " +
-			"The user's verified email must be the invited address (403 `invite_email_mismatch`). A user who already belongs to the organization keeps their role. " +
+			"The user's email must be the invited address (403 `invite_email_mismatch`) and verified (403 `invite_email_unverified`). A user who already belongs to the organization keeps their role (`already_member`). " +
+			"A project already at its member limit is skipped (`skipped_projects`); the user still joins the organization. " +
 			"Accepting an invitation that the user already accepted answers the organization again (`joined` false). " +
-			"An unknown token answers `invalid_token`; an expired or revoked invitation answers `invite_expired`. Audited as `invitation.accepted`.",
+			"A malformed link answers `invite_malformed` and an unknown token `invalid_token`; an invitation that can no longer be used answers `invite_accepted`, `invite_revoked`, `invite_replaced`, `org_deleted` or `invite_expired` as the lookup does. Audited as `invitation.accepted`.",
 		Tags:     []string{server.TagAuth},
 		Security: []map[string][]string{{authn.SchemeSession: {}}},
-	}, identity.CodeInvalidRequest, identity.CodeUnauthenticated, identity.CodeInvalidToken, identity.CodeSessionExpired,
-		identity.CodeInviteEmailMismatch, identity.CodeInviteExpired, identity.CodeInternal), h.accept)
+	}, identity.CodeInvalidRequest, identity.CodeUnauthenticated, identity.CodeInviteMalformed, identity.CodeInvalidToken, identity.CodeSessionExpired,
+		identity.CodeInviteEmailMismatch, identity.CodeInviteEmailUnverified, identity.CodeInviteAccepted, identity.CodeInviteRevoked,
+		identity.CodeInviteReplaced, identity.CodeOrgDeleted, identity.CodeInviteExpired, identity.CodeInternal), h.accept)
 }
 
 // goneCodes maps orgs.InvitationGoneError reasons to their problem codes.
@@ -171,6 +211,8 @@ func (h *InvitationLinks) problem(ctx context.Context, op string, err error) err
 		return identity.Err(identity.CodeInviteExpired)
 	case errors.Is(err, orgs.ErrInviteEmailMismatch):
 		return identity.Err(identity.CodeInviteEmailMismatch)
+	case errors.Is(err, orgs.ErrInviteEmailUnverified):
+		return identity.Err(identity.CodeInviteEmailUnverified)
 	case errors.Is(err, orgs.ErrUserGone):
 		return identity.Err(identity.CodeSessionExpired)
 	default:
@@ -211,5 +253,5 @@ func (h *InvitationLinks) accept(ctx context.Context, in *InvitationTokenInput) 
 	if err != nil {
 		return nil, h.problem(ctx, "accept invitation", err)
 	}
-	return &AcceptInvitationOutput{Body: AcceptedInvitation{Org: toOrg(a.Org), Joined: a.Joined}}, nil
+	return &AcceptInvitationOutput{Body: acceptedInvitation(a)}, nil
 }

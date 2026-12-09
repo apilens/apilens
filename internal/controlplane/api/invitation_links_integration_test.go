@@ -226,7 +226,8 @@ func TestAcceptInvitation(t *testing.T) {
 	accept := invitationLinkPath(token) + acceptSuffix
 
 	f.problemCode(t, accept, uuid.Nil, true, http.StatusUnauthorized, "unauthenticated")
-	f.problemCode(t, invitationLinkPath("nope")+acceptSuffix, invitee, true, http.StatusUnauthorized, "invalid_token")
+	f.problemCode(t, invitationLinkPath(unknownToken)+acceptSuffix, invitee, true, http.StatusUnauthorized, "invalid_token")
+	f.problemCode(t, invitationLinkPath("nope")+acceptSuffix, invitee, true, http.StatusBadRequest, "invite_malformed")
 	// Someone else cannot use the link.
 	f.problemCode(t, accept, other, true, http.StatusForbidden, "invite_email_mismatch")
 	if f.role(t, "acme", other) != "" {
@@ -242,7 +243,7 @@ func TestAcceptInvitation(t *testing.T) {
 		t.Fatalf("accept: %d %s", resp.Code, resp.Body)
 	}
 	got := decode[AcceptedInvitation](t, resp)
-	if !got.Joined || got.Org.ID != org.ID || got.Org.Slug != "acme" || got.Org.Name != "Acme" || got.Org.Role != "viewer" {
+	if !got.Joined || got.AlreadyMember || got.Org.ID != org.ID || got.Org.Slug != "acme" || got.Org.Name != "Acme" || got.Org.Role != "viewer" {
 		t.Fatalf("accepted = %+v", got)
 	}
 	if r := f.role(t, "acme", invitee); r != "viewer" {
@@ -270,7 +271,7 @@ func TestAcceptInvitation(t *testing.T) {
 	if resp.Code != http.StatusOK {
 		t.Fatalf("accept again: %d %s", resp.Code, resp.Body)
 	}
-	if again := decode[AcceptedInvitation](t, resp); again.Joined || again.Org.ID != org.ID || again.Org.Role != "viewer" {
+	if again := decode[AcceptedInvitation](t, resp); again.Joined || again.AlreadyMember || again.Org.ID != org.ID || again.Org.Role != "viewer" {
 		t.Fatalf("accepted again = %+v", again)
 	}
 	if n := f.count(t, `SELECT count(*) FROM outbox WHERE topic = 'membership.upserted' AND payload->>'user_id' = $1`, invitee.String()); n != 1 {
@@ -285,7 +286,7 @@ func TestAcceptInvitation(t *testing.T) {
 
 	// Once the member is removed, the used link does not let them back in.
 	f.exec(t, `DELETE FROM memberships WHERE user_id = $1`, invitee)
-	f.problemCode(t, accept, invitee, true, http.StatusGone, "invite_expired")
+	f.problemCode(t, accept, invitee, true, http.StatusGone, "invite_accepted")
 }
 
 func TestAcceptInvitationStates(t *testing.T) {
@@ -302,15 +303,15 @@ func TestAcceptInvitationStates(t *testing.T) {
 	revokedUser := f.user(t, "as-revoked@example.com")
 	revoked := f.inviteToken(t, owner, "acme", "as-revoked@example.com", "member")
 	f.exec(t, `UPDATE invitations SET revoked_at = now() WHERE email = 'as-revoked@example.com'`)
-	f.problemCode(t, invitationLinkPath(revoked)+acceptSuffix, revokedUser, true, http.StatusGone, "invite_expired")
+	f.problemCode(t, invitationLinkPath(revoked)+acceptSuffix, revokedUser, true, http.StatusGone, "invite_revoked")
 
-	// An unverified email does not match.
+	// An unverified email is told apart from another address.
 	unverified, err := identitydb.New(f.pool).CreateUser(f.ctx, identitydb.CreateUserParams{ID: uuid.New(), Email: "as-unverified@example.com", Name: "Una"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	pending := f.inviteToken(t, owner, "acme", "as-unverified@example.com", "member")
-	f.problemCode(t, invitationLinkPath(pending)+acceptSuffix, unverified.ID, true, http.StatusForbidden, "invite_email_mismatch")
+	f.problemCode(t, invitationLinkPath(pending)+acceptSuffix, unverified.ID, true, http.StatusForbidden, "invite_email_unverified")
 
 	// A user who joined meanwhile keeps their role; the invitation is used.
 	member := f.user(t, "as-member@example.com")
@@ -320,7 +321,7 @@ func TestAcceptInvitationStates(t *testing.T) {
 	if resp.Code != http.StatusOK {
 		t.Fatalf("accept as member: %d %s", resp.Code, resp.Body)
 	}
-	if got := decode[AcceptedInvitation](t, resp); got.Joined || got.Org.Role != "viewer" {
+	if got := decode[AcceptedInvitation](t, resp); got.Joined || !got.AlreadyMember || got.Org.Role != "viewer" || got.InvitedRole != "admin" || got.MemberSince.IsZero() {
 		t.Fatalf("accepted as member = %+v", got)
 	}
 	if f.role(t, "acme", member) != "viewer" {

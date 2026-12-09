@@ -393,11 +393,17 @@ resend rotated the link, kept in `invitation_replaced_tokens`, or the address
 was invited again), `org_deleted` or `invite_expired`. It is rate-limited per IP
 (`identity.rate_limits.invitation_lookup_per_ip`, 60 / 15 min). Accepting
 (`POST /api/v1/auth/invitations/{token}/accept`) needs a session whose
-verified email equals the invited one (`invite_email_mismatch` otherwise),
+email equals the invited one (`invite_email_mismatch` otherwise) and is
+verified (`invite_email_unverified`: verify it, then accept again),
 marks the invitation accepted, creates the membership through the outbox and
 audits `invitation.accepted`, in one transaction; a user who already belongs
-to the org keeps their role. It is idempotent: accepting a used invitation
-again answers the org with `joined: false` while the user is still a member.
+to the org keeps their role (`already_member: true`, with `invited_role`
+and `member_since`). The answer lists the project roles granted
+(`projects`) and the ones skipped (`skipped_projects`, e.g. `member_limit`
+when the project already has `access.max_direct_members_per_project` people
+added directly: the user still joins the org). It is idempotent: accepting a
+used invitation again answers the org with `joined: false` while the user is
+still a member; once they left it answers `invite_accepted`.
 Both live under `/api/v1/auth`, so the identity role serves them.
 
 An invitation can also carry project roles (D4 in #753):
@@ -864,6 +870,7 @@ Rules:
 | `oauth_identity_gone` | 410 Gone | This account was already disconnected. Refresh the page. |
 | `invite_expired` | 410 Gone | This invitation has expired. Ask for a new one. |
 | `invite_email_mismatch` | 403 Forbidden | This invitation was sent to a different email address. Sign in with that address. |
+| `invite_email_unverified` | 403 Forbidden | Confirm your address: verify it with a code, then join. |
 | `invite_malformed` | 400 Bad Request | This link is incomplete. Open the invitation email again and click the button, or copy the whole link. |
 | `invite_accepted` | 410 Gone | This invitation was already used (`invitation.accepted_by_you`: you joined with it). |
 | `invite_revoked` | 410 Gone | This invitation was withdrawn. Ask an admin for a new one. |

@@ -93,6 +93,27 @@ func TestAcceptInvitationResponse(t *testing.T) {
 	if svc.user != user || svc.token != "tok-123" || !got.Joined || got.Org.ID != org.ID.String() || got.Org.Role != "viewer" || got.Org.Slug != "acme" {
 		t.Fatalf("accept = %s", resp.Body)
 	}
+	if got.Projects == nil || got.Skipped == nil {
+		t.Fatalf("accept lists must be arrays: %s", resp.Body)
+	}
+}
+
+func TestAcceptInvitationAlreadyMemberAndSkipped(t *testing.T) {
+	since := time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
+	org := orgs.Org{ID: uuid.New(), Slug: "acme", Name: "Acme", Role: "admin", CreatedAt: since}
+	svc := &fakeInvitationLinks{accepted: orgs.AcceptedInvitation{
+		Org: org, AlreadyMember: true, InvitedRole: "member", MemberSince: since,
+		Skipped: []orgs.SkippedProject{{InvitationProject: orgs.InvitationProject{Name: "payments-api", Slug: "payments-api", Role: "editor"}, Reason: orgs.SkipMemberLimit, Limit: 50}},
+	}}
+	resp := newInvitationLinksAPI(t, svc, uuid.New()).Post("/api/v1/auth/invitations/tok/accept", map[string]any{})
+	var got AcceptedInvitation
+	if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Code != http.StatusOK || !got.AlreadyMember || got.InvitedRole != "member" || got.Org.Role != "admin" || !got.MemberSince.Equal(since) ||
+		len(got.Skipped) != 1 || got.Skipped[0].Name != "payments-api" || got.Skipped[0].Reason != "member_limit" || got.Skipped[0].Limit != 50 {
+		t.Fatalf("accept = %d %s", resp.Code, resp.Body)
+	}
 }
 
 func TestAcceptInvitationRequiresUser(t *testing.T) {
@@ -118,6 +139,7 @@ func TestInvitationLinkErrors(t *testing.T) {
 		{&orgs.InvitationGoneError{Reason: orgs.GoneExpired}, http.StatusGone, "invite_expired"},
 		{orgs.ErrInvitationExpired, http.StatusGone, "invite_expired"},
 		{orgs.ErrInviteEmailMismatch, http.StatusForbidden, "invite_email_mismatch"},
+		{orgs.ErrInviteEmailUnverified, http.StatusForbidden, "invite_email_unverified"},
 		{orgs.ErrUserGone, http.StatusUnauthorized, "session_expired"},
 		{errors.New("boom"), http.StatusInternalServerError, "internal_error"},
 	} {
