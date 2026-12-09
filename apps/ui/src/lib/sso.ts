@@ -99,6 +99,18 @@ export function ssoLabel(orgName: string | null): string {
   return orgName ? `Continue with ${orgName} SSO` : "Continue with SSO";
 }
 
+/**
+ * The /sign-in-sso page's line under the field (76:242): B4 for an empty or malformed address
+ * before anything is asked, else B5 when the domain has no SSO and B6 when the lookup failed
+ * (offline included). Null for a match: the page redirects (B7).
+ */
+export function ssoPageProblem(result: SSOLookupResult | "empty"): string | null {
+  if (result === "empty") return SSO_NEEDS_EMAIL;
+  if (result.kind === "none") return SSO_NOT_SET_UP;
+  if (result.kind === "error") return SSO_LOOKUP_FAILED;
+  return null;
+}
+
 /** Inline copy for the generic SSO button. */
 export const SSO_NEEDS_EMAIL = "Enter your work email to continue with SSO.";
 export const SSO_NOT_SET_UP = "Single sign-on isn’t set up for that email’s domain. Use another way to sign in.";

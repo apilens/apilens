@@ -6,7 +6,18 @@ import type { AddressInfo } from "node:net";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signInLayout } from "./sign-in-layout";
-import { lookupSSO, sameAddress, ssoLabel, ssoOrgName, ssoRequiredMatch, ssoStartHref } from "./sso";
+import {
+  SSO_LOOKUP_FAILED,
+  SSO_NEEDS_EMAIL,
+  SSO_NOT_SET_UP,
+  lookupSSO,
+  sameAddress,
+  ssoLabel,
+  ssoOrgName,
+  ssoPageProblem,
+  ssoRequiredMatch,
+  ssoStartHref,
+} from "./sso";
 
 const PUBLIC_URL = "http://ui.apilens.test";
 const START = "https://id.apilens.test/api/v1/auth/sso/acme/start";
@@ -65,6 +76,24 @@ describe("SSO states on sign in", () => {
   it("keeps the refusal notice only while the refused address is typed", () => {
     expect(sameAddress(" Neel@Acme.dev ", "neel@acme.dev")).toBe(true);
     expect(sameAddress("neel@acme.dev", "neel@globex.io")).toBe(false);
+  });
+});
+
+describe("ssoPageProblem (the /sign-in-sso states)", () => {
+  it("B4: asks for the address first", () => {
+    expect(ssoPageProblem("empty")).toBe(SSO_NEEDS_EMAIL);
+    expect(SSO_NEEDS_EMAIL).toBe("Enter your work email to continue with SSO.");
+  });
+  it("B5: says the domain has no SSO", () => {
+    expect(ssoPageProblem({ kind: "none" })).toBe(SSO_NOT_SET_UP);
+    expect(SSO_NOT_SET_UP).toBe("Single sign-on isn’t set up for that email’s domain. Use another way to sign in.");
+  });
+  it("B6: says the lookup failed", () => {
+    expect(ssoPageProblem({ kind: "error" })).toBe(SSO_LOOKUP_FAILED);
+    expect(SSO_LOOKUP_FAILED).toBe("We couldn’t check single sign-on right now. Try again in a moment.");
+  });
+  it("B7: nothing to say for a match, which redirects", () => {
+    expect(ssoPageProblem({ kind: "match", match: { orgName: "Acme", enforced: true, startUrl: "https://id.example.com/s" } })).toBeNull();
   });
 });
 
