@@ -1,6 +1,7 @@
 // Session replay (ADR 0020): the list of recordings and the player. Pure helpers (URL state,
 // labels, formats, the timeline's marks), unit-tested in replays.test.ts.
 import type { QueryRange, RumReplay, RumReplayEvent, RumReplayMatch } from "./identity";
+import { DEFAULT_PER, PAGE_SIZES } from "./pagination";
 import { projectHref } from "./routes";
 import { DEFAULT_RUM_RANGE, RUM_RANGES, type RumQuery } from "./rum";
 
@@ -15,17 +16,28 @@ export type ReplayConsoleLevel = (typeof REPLAY_CONSOLE_LEVELS)[number];
 export const REPLAY_SEARCH_MAX = 100;
 export const REPLAY_SEARCH_MIN = 2;
 
+/** The orders of the list as `GET /rum/replays` takes them: the latest started, the longest, the most errors. */
+export const REPLAY_SORTS = ["started", "duration", "errors"] as const;
+export type ReplaySort = (typeof REPLAY_SORTS)[number];
+export const DEFAULT_REPLAY_SORT: ReplaySort = "started";
+
+/** What comes first under each order, for the caption and the column titles. */
+export const REPLAY_SORT_FIRST: Record<ReplaySort, string> = { started: "the latest first", duration: "the longest first", errors: "the most errors first" };
+
 /**
- * The list's URL state: a range, an environment, and the search inside the recordings (ADR 0024):
- * what was clicked, what the console printed, and at which level.
+ * The list's URL state: a range, an environment, the search inside the recordings (ADR 0024):
+ * what was clicked, what the console printed, and at which level; the order, and the page size.
+ * The page itself (`?page=`) is not part of it: any link built from this state starts at page 1.
  */
 export interface ReplaysQuery extends RumQuery {
   click: string;
   console: string;
   level: ReplayConsoleLevel | "";
+  sort: ReplaySort;
+  per: number;
 }
 
-const NO_QUERY: ReplaysQuery = { range: DEFAULT_RUM_RANGE, env: "", click: "", console: "", level: "" };
+const NO_QUERY: ReplaysQuery = { range: DEFAULT_RUM_RANGE, env: "", click: "", console: "", level: "", sort: DEFAULT_REPLAY_SORT, per: DEFAULT_PER };
 
 /** A search term as the API takes it: trimmed, cut to the limit; one too short to search is dropped. */
 function term(v: string): string {
@@ -36,12 +48,16 @@ function term(v: string): string {
 export function parseReplaysQuery(raw: Raw): ReplaysQuery {
   const range = one(raw.range);
   const level = one(raw.level);
+  const sort = one(raw.sort);
+  const per = Number(one(raw.per));
   return {
     range: (RUM_RANGES as readonly string[]).includes(range) ? (range as QueryRange) : DEFAULT_RUM_RANGE,
     env: one(raw.env).slice(0, 64),
     click: term(one(raw.click)),
     console: term(one(raw.console)),
     level: (REPLAY_CONSOLE_LEVELS as readonly string[]).includes(level) ? (level as ReplayConsoleLevel) : "",
+    sort: (REPLAY_SORTS as readonly string[]).includes(sort) ? (sort as ReplaySort) : DEFAULT_REPLAY_SORT,
+    per: PAGE_SIZES.includes(per) ? per : DEFAULT_PER,
   };
 }
 
@@ -61,6 +77,8 @@ export function replaysParams(q: ReplaysQuery): [string, string][] {
   if (q.click) p.push(["click", q.click]);
   if (q.console) p.push(["console", q.console]);
   if (q.level) p.push(["level", q.level]);
+  if (q.sort !== DEFAULT_REPLAY_SORT) p.push(["sort", q.sort]);
+  if (q.per !== DEFAULT_PER) p.push(["per", String(q.per)]);
   return p;
 }
 
@@ -164,6 +182,7 @@ const MOUSE_INTERACTION = 2;
 const SCROLL = 3;
 const INPUT = 5;
 const TOUCH_MOVE = 6;
+const CANVAS_MUTATION = 9;
 
 /** A pointer-move frame that carries no position: the player throws on one when it seeks. */
 function emptyMove(e: RecorderEvent): boolean {
@@ -192,6 +211,95 @@ export function pageEvents(segments: readonly { segment_id: number; events: unkn
 
 /** Whether the player can draw `events`: it needs the page's size (a meta event) and its first full snapshot. */
 export const hasFirstSnapshot = (events: readonly RecorderEvent[]): boolean => events.some((e) => e.type === META_EVENT) && events.some((e) => e.type === FULL_SNAPSHOT_EVENT);
+
+/** A picture the recorder took of a `<canvas>` (ADR 0020, `recordCanvas`): which canvas, when, and the picture. */
+export interface CanvasFrame {
+  /** The recorder's id of the canvas element. */
+  id: number;
+  /** When it was taken, in epoch milliseconds. */
+  at: number;
+  /** The picture, as a `data:` URL of an image. */
+  url: string;
+}
+
+const CANVAS_PICTURE_TYPE = /^image\/(webp|png|jpeg)$/;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * The picture in a recorder's canvas frame (an incremental snapshot of source 9 that draws one
+ * image over the whole canvas), or null. Only a plain image is taken, and only as base64, so
+ * nothing a recording says can become anything but a picture. Drawing commands recorded one by one
+ * are not replayed: that would need script to run in the player's frame.
+ */
+export function canvasFrame(e: RecorderEvent): CanvasFrame | null {
+  if (e.type !== INCREMENTAL_EVENT || !e.data || typeof e.data !== "object") return null;
+  const d = e.data as { source?: unknown; id?: unknown; commands?: unknown };
+  if (d.source !== CANVAS_MUTATION || typeof d.id !== "number" || !Array.isArray(d.commands)) return null;
+  for (const c of d.commands as { property?: unknown; args?: unknown }[]) {
+    if (!c || c.property !== "drawImage" || !Array.isArray(c.args)) continue;
+    const bitmap = c.args[0] as { rr_type?: unknown; args?: unknown } | null;
+    if (!bitmap || bitmap.rr_type !== "ImageBitmap" || !Array.isArray(bitmap.args)) continue;
+    const blob = bitmap.args[0] as { rr_type?: unknown; type?: unknown; data?: unknown } | null;
+    if (!blob || blob.rr_type !== "Blob" || typeof blob.type !== "string" || !CANVAS_PICTURE_TYPE.test(blob.type) || !Array.isArray(blob.data)) continue;
+    const buffer = blob.data[0] as { rr_type?: unknown; base64?: unknown } | null;
+    if (!buffer || buffer.rr_type !== "ArrayBuffer" || typeof buffer.base64 !== "string" || !BASE64.test(buffer.base64)) continue;
+    return { id: d.id, at: e.timestamp, url: `data:${blob.type};base64,${buffer.base64}` };
+  }
+  return null;
+}
+
+/** The canvas pictures of a recording, by canvas, each list in the order they were taken. */
+export type CanvasFrames = Map<number, CanvasFrame[]>;
+
+const CANVAS_DATA_URL = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * The pictures of the canvases a snapshot (2) or a DOM change (3, source 0) brought with it: what
+ * each canvas showed when it entered the recording (`rr_dataURL` on the element).
+ */
+export function snapshotCanvasFrames(e: RecorderEvent): CanvasFrame[] {
+  if (!e.data || typeof e.data !== "object") return [];
+  const d = e.data as { source?: unknown; node?: unknown; adds?: unknown };
+  const roots: unknown[] = e.type === FULL_SNAPSHOT_EVENT ? [d.node] : e.type === INCREMENTAL_EVENT && d.source === MUTATION && Array.isArray(d.adds) ? d.adds.map((a) => (a as { node?: unknown } | null)?.node) : [];
+  const out: CanvasFrame[] = [];
+  const stack = roots;
+  while (stack.length > 0) {
+    const n = stack.pop() as { id?: unknown; tagName?: unknown; attributes?: Record<string, unknown>; childNodes?: unknown } | null | undefined;
+    if (!n || typeof n !== "object") continue;
+    const url = n.attributes?.rr_dataURL;
+    if (typeof n.id === "number" && String(n.tagName).toLowerCase() === "canvas" && typeof url === "string" && CANVAS_DATA_URL.test(url)) out.push({ id: n.id, at: e.timestamp, url });
+    if (Array.isArray(n.childNodes)) for (const c of n.childNodes) stack.push(c);
+  }
+  return out;
+}
+
+/** Adds the canvas pictures among `events` to `frames`, keeping each canvas's list in time order. */
+export function addCanvasFrames(frames: CanvasFrames, events: readonly RecorderEvent[]): CanvasFrames {
+  for (const e of events) {
+    const one = canvasFrame(e);
+    for (const f of one ? [one] : snapshotCanvasFrames(e)) {
+      const list = frames.get(f.id) ?? [];
+      if (list.length > 0 && list[list.length - 1].at > f.at) {
+        list.push(f);
+        list.sort((a, b) => a.at - b.at);
+      } else list.push(f);
+      frames.set(f.id, list);
+    }
+  }
+  return frames;
+}
+
+/** The picture a canvas shows at `at` (epoch milliseconds): the last one taken by then, or null before the first. */
+export function canvasFrameAt(list: readonly CanvasFrame[], at: number): CanvasFrame | null {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid].at <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 ? list[lo - 1] : null;
+}
 
 /** A length of time as a player shows it: `0:07`, `12:05`, `1:02:03`. */
 export function formatClock(ms: number): string {
@@ -553,6 +661,73 @@ export function trackTime(x: number, width: number, totalMs: number, inset = 0):
   return Math.round(Math.min(Math.max(0, (x - inset) / run), 1) * totalMs);
 }
 
+/** Where on a scrubber `width` wide the moment `timeMs` is, from its left: what `trackTime` reads back. */
+export function xAtTime(timeMs: number, width: number, totalMs: number, inset = 0): number {
+  const run = width - 2 * inset;
+  if (!(run > 0) || !(totalMs > 0)) return inset;
+  return inset + Math.min(Math.max(0, timeMs / totalMs), 1) * run;
+}
+
+/** How far the scrubber can be enlarged. At 1 it is as wide as its place in the bar. */
+export const REPLAY_ZOOMS = [1, 2, 4, 8, 16] as const;
+export type ReplayZoom = (typeof REPLAY_ZOOMS)[number];
+
+/** The zoom one step in (`by` 1) or out (-1) of `zoom`: the same one at either end. */
+export function zoomStep(zoom: ReplayZoom, by: 1 | -1): ReplayZoom {
+  const at = REPLAY_ZOOMS.indexOf(zoom);
+  return REPLAY_ZOOMS[Math.min(Math.max(0, (at < 0 ? 0 : at) + by), REPLAY_ZOOMS.length - 1)];
+}
+
+/**
+ * The scrubber enlarged: `view` pixels of it show, it is `zoom` times that wide in all, and the
+ * reader scrolls it sideways. The whole of it is one `trackTime` scrubber `view * zoom` wide, so a
+ * moment and a pixel are told apart the same way at every zoom.
+ */
+export interface ZoomedTrack {
+  totalMs: number;
+  view: number;
+  zoom: number;
+  /** How far the thumb stops short of each end. */
+  inset: number;
+}
+
+/** The part of the recording a scrubber scrolled `scroll` from its left shows. */
+export function zoomWindow(t: ZoomedTrack, scroll: number): { fromMs: number; toMs: number } {
+  const width = t.view * t.zoom;
+  return { fromMs: trackTime(scroll, width, t.totalMs, t.inset), toMs: trackTime(scroll + t.view, width, t.totalMs, t.inset) };
+}
+
+/** Whether the moment `timeMs` shows on a scrubber scrolled `scroll` from its left. */
+export function inZoomWindow(t: ZoomedTrack, scroll: number, timeMs: number): boolean {
+  const x = xAtTime(timeMs, t.view * t.zoom, t.totalMs, t.inset);
+  return x >= scroll && x <= scroll + t.view;
+}
+
+/** How far to scroll the scrubber so that the moment `anchorMs` is `anchorX` pixels from the left of what shows; never past either end. */
+export function zoomScroll(t: ZoomedTrack, anchorMs: number, anchorX: number): number {
+  const width = t.view * t.zoom;
+  return Math.min(Math.max(0, xAtTime(anchorMs, width, t.totalMs, t.inset) - anchorX), Math.max(0, width - t.view));
+}
+
+/** What a zoom made with the buttons holds still: the playhead where it shows, or the middle when it is out of sight. */
+export function zoomAnchor(t: ZoomedTrack, scroll: number, timeMs: number): { ms: number; x: number } {
+  return { ms: timeMs, x: inZoomWindow(t, scroll, timeMs) ? xAtTime(timeMs, t.view * t.zoom, t.totalMs, t.inset) - scroll : t.view / 2 };
+}
+
+/** Where a playhead that left the view is put back: this far into it, so what comes next shows. */
+const FOLLOW_LEAD = 0.1;
+
+/**
+ * Where the scrubber scrolls to as the playhead goes from `prevMs` to `timeMs`. It follows a
+ * playhead that leaves the view, and one the reader moved (`moved`: a seek). A playhead that was
+ * already out of sight is left there: the reader scrolled away from it.
+ */
+export function followScroll(t: ZoomedTrack, scroll: number, timeMs: number, prevMs: number, moved = false): number {
+  if (inZoomWindow(t, scroll, timeMs)) return scroll;
+  if (!moved && !inZoomWindow(t, scroll, prevMs)) return scroll;
+  return zoomScroll(t, timeMs, t.view * FOLLOW_LEAD);
+}
+
 /** How far from a click the playhead may be for the player to still show the page the click landed on. */
 export const HIGHLIGHT_WINDOW_MS = 2000;
 export const nearClick = (timeMs: number, clickMs: number): boolean => Math.abs(timeMs - clickMs) <= HIGHLIGHT_WINDOW_MS;
@@ -574,10 +749,11 @@ export const clampOpening = (atMs: number, totalMs: number): number => Math.min(
 
 /**
  * Style for what the recording left out, so that a blocked picture reads as "not recorded" and not
- * as a broken page. A canvas is never recorded; media only where the app kept the default.
- * The player runs no script, and a canvas without script is its fallback content with no size,
- * so the page would close up around it: it is given the size its attributes say, or the default
- * 300 by 150 where the browser cannot read them from CSS.
+ * as a broken page. A canvas is recorded only where the app asked for it; media only where the app
+ * kept the default. Without canvas frames the player runs no script, and a canvas without script is
+ * its fallback content with no size, so the page would close up around it: it is given the size its
+ * attributes say, or the default 300 by 150 where the browser cannot read them from CSS. A recorded
+ * picture of the canvas (`canvasFrame`) is painted over the placeholder by the page.
  */
 export function placeholderRules(privacy: ReplayPrivacy | undefined): string[] {
   const hatch = "background: repeating-linear-gradient(135deg, rgba(120, 130, 150, 0.16) 0 6px, rgba(120, 130, 150, 0.28) 6px 12px) !important; border-radius: 4px;";
@@ -586,10 +762,10 @@ export function placeholderRules(privacy: ReplayPrivacy | undefined): string[] {
   return rules;
 }
 
-/** One row of the timeline: a session event, a click, or a pause of the recorder. */
+/** One row of the timeline: a session event, a click, a pause of the recorder, or the recording's end. */
 export interface TimelineItem {
   key: string;
-  kind: ReplayMarkKind | "click" | "pause";
+  kind: ReplayMarkKind | "click" | "pause" | "end";
   offsetMs: number;
   inside: boolean;
   /** Position in the session's events, for an event. */
@@ -603,8 +779,26 @@ export interface TimelineItem {
 /** The tab a mark on the scrubber opens: the one that lists it. */
 export const markTab = (kind: TimelineItem["kind"]): ReplayTab => (kind === "click" ? "clicks" : kind === "call" || kind === "failed" ? "network" : "timeline");
 
-/** The session's events and the recording's clicks and pauses as one list in time order. */
-export function timelineItems(marks: readonly ReplayMark[], clicks: readonly ReplayClick[], startMs: number, totalMs: number, pauses: readonly ReplayPause[] = []): TimelineItem[] {
+/** What the timeline's last row says, and what it does not: the recorder stopping is not the person leaving. */
+export const END_LABEL = "Recording ended";
+export const END_HINT = "The last thing the recorder sent. The person may have stayed on the page longer.";
+
+/**
+ * Where a recording that ended at `endedAt` stops, in milliseconds from `startMs` (epoch): never
+ * outside the `totalMs` the player has, and its end when `endedAt` is not a time.
+ */
+export function recordingEndMs(endedAt: string, startMs: number, totalMs: number): number {
+  const total = Math.max(0, totalMs);
+  const at = Date.parse(endedAt) - startMs;
+  return Number.isFinite(at) ? Math.min(Math.max(0, at), total) : total;
+}
+
+/**
+ * The session's events and the recording's clicks and pauses as one list in time order. With `endMs`
+ * (a recording that has ended, see `recordingEndMs`) the list has one more row at that moment:
+ * where the recording stops.
+ */
+export function timelineItems(marks: readonly ReplayMark[], clicks: readonly ReplayClick[], startMs: number, totalMs: number, pauses: readonly ReplayPause[] = [], endMs?: number): TimelineItem[] {
   const items: TimelineItem[] = marks.map((m) => ({ key: `e${m.index}`, kind: m.kind, offsetMs: m.offsetMs, inside: m.inside, event: m.index }));
   clicks.forEach((c, i) => {
     const offsetMs = c.at - startMs;
@@ -614,9 +808,10 @@ export function timelineItems(marks: readonly ReplayMark[], clicks: readonly Rep
     const offsetMs = p.at - startMs;
     items.push({ key: `p${i}`, kind: "pause", offsetMs, inside: offsetMs >= 0 && offsetMs <= totalMs, pause: i });
   });
-  // At the same moment the click comes first: it is what set the call or the navigation off. The
-  // sort is stable, so events keep their own order.
-  return items.sort((a, b) => a.offsetMs - b.offsetMs || Number(b.kind === "click") - Number(a.kind === "click"));
+  if (endMs !== undefined) items.push({ key: "end", kind: "end", offsetMs: endMs, inside: true });
+  // At the same moment the click comes first: it is what set the call or the navigation off, and
+  // the end comes last. The sort is stable, so events keep their own order.
+  return items.sort((a, b) => a.offsetMs - b.offsetMs || Number(a.kind === "end") - Number(b.kind === "end") || Number(b.kind === "click") - Number(a.kind === "click"));
 }
 
 /** The position in `items` (sorted by time) of the last one at or before `timeMs`; -1 before the first. */
@@ -665,4 +860,138 @@ export function networkDetails(events: readonly RumReplayEvent[], calls: readonl
     taken.add(best);
     return calls[best];
   });
+}
+
+/** The longest text `formatHtml` gives back, and the most of one stylesheet or script it shows. */
+export const FORMAT_HTML_MAX = 500_000;
+const FORMAT_RAW_MAX = 4000;
+const FORMAT_INLINE_MAX = 120;
+const FORMAT_DATA_URL_MAX = 256;
+const FORMAT_DEPTH_MAX = 60;
+export const FORMAT_HTML_CUT = "<!-- Cut here: the page is longer than 500,000 characters. -->";
+
+const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+/** Elements whose content is kept as written: its spaces and line breaks mean something. */
+const RAW_TAGS = new Set(["pre", "script", "style", "textarea"]);
+const START_TAG = /<([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/y;
+const END_TAG = /<\/([a-zA-Z][^\s>]*)[^>]*>/y;
+const ATTRIBUTE = /([^\s=/"'>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g;
+/** What the player wrote on the page for itself: not part of the recorded page. */
+const playerAttribute = (name: string): boolean => name.startsWith("rr_") || name.startsWith("data-rr") || name.startsWith("rrweb-");
+const PLAYER_CLASS = "rrweb-paused";
+
+/** A start tag without the player's own attributes, and with a long `data:` URL cut short. */
+function startTag(name: string, attributes: string): string {
+  let tag = `<${name}`;
+  for (const m of attributes.matchAll(ATTRIBUTE)) {
+    const key = m[1].toLowerCase();
+    if (playerAttribute(key)) continue;
+    let value = m[2];
+    const quote = value?.[0] === '"' || value?.[0] === "'" ? value[0] : "";
+    const inner = value === undefined ? "" : quote ? value.slice(1, -1) : value;
+    if (key === "class" && inner.split(/\s+/).includes(PLAYER_CLASS)) {
+      const rest = inner.split(/\s+/).filter((c) => c && c !== PLAYER_CLASS);
+      if (rest.length === 0) continue;
+      value = `${quote}${rest.join(" ")}${quote}`;
+    } else if (quote && inner.length > FORMAT_DATA_URL_MAX && inner.startsWith("data:")) {
+      value = `${quote}${inner.slice(0, 64)}... (${inner.length.toLocaleString("en-US")} characters)${quote}`;
+    }
+    tag += value === undefined ? ` ${m[1]}` : ` ${m[1]}=${value}`;
+  }
+  return `${tag}>`;
+}
+
+/**
+ * The HTML of a replayed page (`outerHTML` of its root) made readable: one element a line, indented
+ * by nesting, without what the player wrote on the page for itself (its `rr_`, `data-rr` and
+ * `rrweb-` attributes, its paused class, the empty stylesheet it puts before the head). What is
+ * inside `<pre>`, `<script>`, `<style>` and `<textarea>` is kept as written; a stylesheet or script
+ * longer than 4,000 characters is cut with a note, and so is the whole past 500,000. Text is not
+ * changed beyond its spacing: what the recording masked stays masked. The result is text to show,
+ * never markup to parse.
+ */
+export function formatHtml(html: string): string {
+  const lines: string[] = [];
+  let size = 0;
+  let depth = 0;
+  let cut = false;
+  const put = (text: string) => {
+    const line = "  ".repeat(Math.min(depth, FORMAT_DEPTH_MAX)) + text;
+    if (size + line.length + 1 > FORMAT_HTML_MAX - FORMAT_HTML_CUT.length) cut = true;
+    else {
+      lines.push(line);
+      size += line.length + 1;
+    }
+  };
+  const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
+  let i = 0;
+  while (i < html.length && !cut) {
+    if (html[i] !== "<") {
+      const end = html.indexOf("<", i);
+      const text = tidy(html.slice(i, end < 0 ? html.length : end));
+      if (text) put(text);
+      i = end < 0 ? html.length : end;
+      continue;
+    }
+    if (html.startsWith("<!--", i)) {
+      const end = html.indexOf("-->", i + 4);
+      const stop = end < 0 ? html.length : end + 3;
+      put(html.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    END_TAG.lastIndex = i;
+    const closing = END_TAG.exec(html);
+    if (closing) {
+      depth = Math.max(0, depth - 1);
+      put(`</${closing[1]}>`);
+      i = END_TAG.lastIndex;
+      continue;
+    }
+    START_TAG.lastIndex = i;
+    const opening = START_TAG.exec(html);
+    if (!opening) {
+      // A doctype, or a "<" that opens nothing: kept as it is, up to the next tag.
+      const end = html.startsWith("<!", i) ? html.indexOf(">", i) + 1 || html.length : html.indexOf("<", i + 1);
+      const stop = end < 0 ? html.length : end;
+      const text = tidy(html.slice(i, stop));
+      if (text) put(text);
+      i = stop;
+      continue;
+    }
+    const name = opening[1];
+    const low = name.toLowerCase();
+    const tag = startTag(name, opening[2]);
+    i = START_TAG.lastIndex;
+    if (VOID_TAGS.has(low)) {
+      put(tag);
+      continue;
+    }
+    if (RAW_TAGS.has(low)) {
+      const close = new RegExp(`</${low}\\s*>`, "gi");
+      close.lastIndex = i;
+      const found = close.exec(html);
+      let body = html.slice(i, found ? found.index : html.length);
+      i = found ? close.lastIndex : html.length;
+      // The stylesheet the player adds for its own rules: empty, and outside the head.
+      if (low === "style" && body === "" && depth === 1 && opening[2].trim() === "") continue;
+      if ((low === "style" || low === "script") && body.length > FORMAT_RAW_MAX) body = `${body.slice(0, FORMAT_RAW_MAX)}\n/* ${(body.length - FORMAT_RAW_MAX).toLocaleString("en-US")} more characters not shown */\n`;
+      put(`${tag}${body}</${name}>`);
+      continue;
+    }
+    // An element that holds only a little text, or nothing, stays on one line.
+    const next = html.indexOf("<", i);
+    if (next >= 0 && html.slice(next, next + name.length + 3).toLowerCase() === `</${low}>`) {
+      const text = tidy(html.slice(i, next));
+      if (tag.length + text.length <= FORMAT_INLINE_MAX) {
+        put(`${tag}${text}</${name}>`);
+        i = next + name.length + 3;
+        continue;
+      }
+    }
+    put(tag);
+    depth += 1;
+  }
+  if (cut) lines.push(FORMAT_HTML_CUT);
+  return lines.join("\n");
 }
