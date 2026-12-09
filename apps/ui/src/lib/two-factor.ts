@@ -5,6 +5,7 @@
 // Client-safe: no server imports.
 
 import { normaliseCode } from "./code-input";
+import { LOW_BACKUP_CODES } from "./two-factor-settings";
 
 /** Wrong second factors identity tolerates per pending sign-in (`identity.PreAuthMaxAttempts`). */
 export const MAX_TWO_FACTOR_ATTEMPTS = 5;
@@ -38,8 +39,8 @@ export function signInAgainPath(next?: string | null): string {
 export type TwoFactorProof = { code: string } | { backup_code: string };
 
 export type TwoFactorResult =
-  /** Signed in: the session cookie is set, go to `next`. */
-  | { kind: "signed_in"; next: string }
+  /** Signed in: the session cookie is set, go to `next`. After a backup code, how many are left. */
+  | { kind: "signed_in"; next: string; backupCodesLeft?: number }
   /** Wrong code or backup code. */
   | { kind: "invalid_code" }
   /** A right authenticator code that already signed in once (T6): wait for the next one. */
@@ -104,7 +105,13 @@ export async function exchangeTwoFactor(proof: TwoFactorProof, fetcher: typeof f
     // A proxy error page or empty body: fall through on the status alone.
   }
 
-  if (res.ok && body.ok === true) return { kind: "signed_in", next: localPath(body.next) ?? "/" };
+  if (res.ok && body.ok === true) {
+    const next = localPath(body.next) ?? "/";
+    const left = body.backup_codes_remaining;
+    return typeof left === "number" && Number.isInteger(left) && left >= 0
+      ? { kind: "signed_in", next, backupCodesLeft: left }
+      : { kind: "signed_in", next };
+  }
 
   const code = typeof body.code === "string" && body.code !== "" ? body.code : `http_${res.status}`;
   if (code === "invalid_code" || code === "code_used" || code === "backup_code_used" || code === "too_many_attempts") {
@@ -193,6 +200,16 @@ export function spentBackupCodeMessage(attemptsLeft: number): string {
   const spent = "That code was already used. Each code works once.";
   if (attemptsLeft <= 0) return spent;
   return `${spent} ${attemptsLeft} ${attemptsLeft === 1 ? "attempt" : "attempts"} left.`;
+}
+
+/**
+ * The reminder shown once, between a backup-code sign-in and landing: `low` with
+ * `LOW_BACKUP_CODES` or fewer left (W5), `none` after the last one (W6), else nothing.
+ */
+export function backupCodesReminder(left: number | undefined): "low" | "none" | null {
+  if (left === undefined) return null;
+  if (left <= 0) return "none";
+  return left <= LOW_BACKUP_CODES ? "low" : null;
 }
 
 /** Where "Use a passkey" on the two-factor step sends the assertion (it also ends the pending sign-in). */

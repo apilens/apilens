@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PASSKEY_CANCELLED, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { clearPending, settlePending } from "@/lib/last-signin";
+import { SECURITY_SETTINGS_PATH } from "@/lib/passkey-settings";
+import { backupCodesLeft } from "@/lib/two-factor-settings";
 import { RECOVERY_PATH } from "@/lib/recovery-client";
 import { leaveFlow } from "@/lib/leave-flow";
 import {
@@ -13,6 +15,7 @@ import {
   TWO_FACTOR_PASSKEY_PATH,
   type TwoFactorHint,
   type TwoFactorProof,
+  backupCodesReminder,
   checkTwoFactor,
   cleanBackupCode,
   exchangeTwoFactor,
@@ -29,7 +32,7 @@ import {
 } from "@/lib/two-factor";
 import { BusyButton, Notice, QuietAction } from "./auth-primitives";
 import { CodeBoxes } from "./code-boxes";
-import { ObShell, ObWay, ObWays } from "./ob";
+import { ObIcon, ObShell, ObWay, ObWays } from "./ob";
 
 type Mode = "totp" | "backup";
 
@@ -45,6 +48,9 @@ const REFUSED = new Set<Problem["kind"]>(["invalid_code", "code_used", "backup_c
 
 /** "Use a passkey" (P1–P3): the browser's prompt is up, or it ended without signing in (by code). */
 type PasskeyState = { kind: "waiting" } | { kind: "failed"; code: string };
+
+/** Signed in with a backup code and running low (W5) or out (W6): said once, before landing. */
+type Reminder = { kind: "low" | "none"; left: number; next: string };
 
 /**
  * The two-factor step (#320): a sign-in (email code, magic link, Google/GitHub, SSO) answered
@@ -79,6 +85,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [ways, setWays] = useState(false);
   const [passkey, setPasskey] = useState<PasskeyState | null>(null);
+  const [reminder, setReminder] = useState<Reminder | null>(null);
   // Read after mount: the server render cannot know, and the list must not jump after hydration.
   const [canPasskey, setCanPasskey] = useState(false);
   useEffect(() => setCanPasskey(passkeysSupported()), []);
@@ -121,11 +128,18 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     setProblem(null);
     const res = await exchangeTwoFactor(body);
     switch (res.kind) {
-      case "signed_in":
+      case "signed_in": {
         // A soft navigation does not reload the root layout's recorder, so settle here.
         settlePending();
+        const due = backupCodesReminder(res.backupCodesLeft);
+        if (due) {
+          setSending(false);
+          setReminder({ kind: due, left: res.backupCodesLeft ?? 0, next: res.next });
+          return;
+        }
         leaveFlow(res.next);
         return; // keep the loading state until the next page replaces this one
+      }
       case "too_many_attempts":
         clearPending();
         router.replace(startOverPath("2fa_locked", asked));
@@ -198,6 +212,38 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   const hint = twoFactorHint({ backup: usingBackup, left, streak });
   const shownHint = hint !== dismissed ? hint : null;
   const clearable = problem !== null;
+
+  if (reminder) {
+    // Signed in already: both ways out leave the flow.
+    const none = reminder.kind === "none";
+    return (
+      <ObShell
+        title={none ? "That was your last backup code" : backupCodesLeft(reminder.left)}
+        lead={
+          none
+            ? "Make a new set now. Without one, losing your phone means waiting 24 hours to get back in."
+            : "You just used one. Make a new set now so you can always get in if your phone is not with you."
+        }
+        actions={
+          <>
+            <BusyButton onClick={() => leaveFlow(SECURITY_SETTINGS_PATH)}>
+              <ObIcon name="key" />
+              Make new backup codes
+            </BusyButton>
+            <QuietAction onClick={() => leaveFlow(reminder.next)}>{none ? "Remind me next time" : "Not now"}</QuietAction>
+          </>
+        }
+      >
+        {none ? (
+          <div className="tf-hint">
+            <Notice tone="warn" dismissible>
+              New codes replace any you saved before.
+            </Notice>
+          </div>
+        ) : null}
+      </ObShell>
+    );
+  }
 
   if (phase === "expired") {
     return (

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  backupCodesReminder,
   checkTwoFactor,
   cleanBackupCode,
   cleanTotp,
@@ -201,5 +202,25 @@ describe("signInAgainPath", () => {
     expect(signInAgainPath("/")).toBe("/sign-in");
     expect(signInAgainPath("//evil.example")).toBe("/sign-in");
     expect(signInAgainPath(null)).toBe("/sign-in");
+  });
+});
+
+describe("backup codes reminder (W5, W6)", () => {
+  it("reads the count left after a backup-code sign-in", async () => {
+    const fetcher = async () => json(200, { ok: true, next: "/acme", backup_codes_remaining: 2 });
+    expect(await exchangeTwoFactor({ backup_code: "abcd-efgh" }, fetcher)).toEqual({ kind: "signed_in", next: "/acme", backupCodesLeft: 2 });
+    const plain = async () => json(200, { ok: true, next: "/acme" });
+    expect(await exchangeTwoFactor({ code: "123456" }, plain)).toEqual({ kind: "signed_in", next: "/acme" });
+    const odd = async () => json(200, { ok: true, next: "/acme", backup_codes_remaining: "2" });
+    expect(await exchangeTwoFactor({ backup_code: "abcd-efgh" }, odd)).toEqual({ kind: "signed_in", next: "/acme" });
+  });
+
+  it("reminds with three or fewer left, and says so when none are", () => {
+    expect(backupCodesReminder(undefined)).toBeNull();
+    expect(backupCodesReminder(9)).toBeNull();
+    expect(backupCodesReminder(4)).toBeNull();
+    expect(backupCodesReminder(3)).toBe("low");
+    expect(backupCodesReminder(1)).toBe("low");
+    expect(backupCodesReminder(0)).toBe("none");
   });
 });

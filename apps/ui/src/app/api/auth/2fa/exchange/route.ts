@@ -1,6 +1,7 @@
 // POST /api/auth/2fa/exchange {code} | {backup_code}: completes a sign-in that answered
 // `2fa_required`. The pre-auth token comes from its httpOnly cookie, never from the browser's
-// JSON. Sets the session cookie and answers `{ok: true, next}`.
+// JSON. Sets the session cookie and answers `{ok: true, next}`, plus `backup_codes_remaining`
+// after a backup code (the page reminds people who are running low).
 import type { NextRequest } from "next/server";
 import {
   ROUTE_ERROR_CODES,
@@ -30,7 +31,8 @@ export async function POST(req: NextRequest) {
         ? { pre_auth_token: pre.token, code }
         : { pre_auth_token: pre.token, backup_code: backupCode as string };
     const bundle = await identity().twoFactorExchange(exchange, callContext(req));
-    const res = await signedIn(bundle, pre.remember, pre.next);
+    const extra = bundle.backup_codes_remaining === undefined ? {} : { backup_codes_remaining: bundle.backup_codes_remaining };
+    const res = await signedIn(bundle, pre.remember, pre.next, extra);
     // A completed second factor is the real sign-in: the recorder pairs this with the pending method.
     hintCookie(res, bundle.user.email);
     return res;
