@@ -7,6 +7,8 @@
 export interface SignInLayoutInput {
   /** Identity's Google start URL is configured (D6 `115:11635` hides "or" and Google without it). */
   google: boolean;
+  /** The browser offers passkeys in the email field's autofill (conditional mediation). */
+  passkeyAutofill: boolean;
   /** The SSO lookup's answer for the typed address, or null while unknown or when there is none. */
   sso: { enforced: boolean } | null;
 }
@@ -14,15 +16,18 @@ export interface SignInLayoutInput {
 export interface SignInLayout {
   /** The primary button's label. */
   primary: "Continue" | "Continue with SSO";
+  /** The "Passkey" badge inside the email field: only where autofill can offer one (C7 `115:6310`). */
+  passkeyBadge: boolean;
   /** "or" and "Continue with Google" under the primary button. */
   google: boolean;
   /** The quiet action under everything: "Email me a code instead" or "New to APILens? Create an account". */
   quiet: "email_code" | "create_account";
 }
 
-export function signInLayout({ google, sso }: SignInLayoutInput): SignInLayout {
+export function signInLayout({ google, passkeyAutofill, sso }: SignInLayoutInput): SignInLayout {
   return {
     primary: sso ? "Continue with SSO" : "Continue",
+    passkeyBadge: passkeyAutofill,
     google,
     quiet: sso && !sso.enforced ? "email_code" : "create_account",
   };

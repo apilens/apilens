@@ -32,6 +32,7 @@ const P = {
   link: <path d="m6.5 9.5 3-3M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1" />,
   out: <path d="M9 2.5h4.5V7M13.5 2.5l-6 6M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />,
   redo: <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" />,
+  key: <><circle cx="5.5" cy="10.5" r="3" /><path d="m7.6 8.4 5.9-5.9M11 5l1.75 1.75M9.5 6.5l1.25 1.25" /></>,
 } as const;
 export type ObIconName = keyof typeof P;
 

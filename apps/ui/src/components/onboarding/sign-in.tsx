@@ -118,6 +118,8 @@ export function SignIn({
   const [ssoNotice, setSsoNotice] = useState(false);
   // Passkeys: assumed until the browser proves it has no WebAuthn (most do, so no layout shift).
   const [passkeys, setPasskeys] = useState(true);
+  // The browser offers passkeys in the field's autofill: the field then carries the Passkey badge.
+  const [autofillReady, setAutofillReady] = useState(false);
   // Set once a passkey attempt the user made did not sign them in: Continue then sends a code.
   const [passkeyFailed, setPasskeyFailed] = useState(false);
   const emailInput = useRef<HTMLInputElement | null>(null);
@@ -171,6 +173,7 @@ export function SignIn({
     autofill.current = ctl;
     void (async () => {
       if (!(await conditionalMediationAvailable()) || ctl.signal.aborted) return;
+      setAutofillReady(true);
       const res = await signInWithPasskey({ mediation: "conditional", signal: ctl.signal, next });
       if (ctl.signal.aborted) return;
       if (res.ok) return signedIn(res);
@@ -297,7 +300,7 @@ export function SignIn({
   // Arriving from "Accept invitation": the address has to be the one the invitation names.
   const joining = next?.startsWith("/invite/") === true;
   const ssoName = sso.match?.orgName || "Your organization";
-  const layout = signInLayout({ google: Boolean(googleStart), sso: sso.match });
+  const layout = signInLayout({ google: Boolean(googleStart), passkeyAutofill: autofillReady, sso: sso.match });
 
   const notices = ssoNotice ? (
     <SignInNoticeBanner key="sso_required" notice={{ code: "sso_required", ...SIGN_IN_NOTICES.sso_required }} />
@@ -400,6 +403,13 @@ export function SignIn({
           </label>
           <div className={`ob-in${bad ? " bad" : ""}`}>
             <input ref={emailInput} id="si-email" name="email" type="email" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} autoFocus placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
+            {layout.passkeyBadge ? (
+              // Says the field's autofill offers passkeys; the browser lists them as you focus it.
+              <span className="sx-pk" title="Your passkeys appear as you type">
+                <ObIcon name="key" />
+                Passkey
+              </span>
+            ) : null}
           </div>
           {bad ? (
             <p id="si-err" className="ob-err">
