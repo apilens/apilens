@@ -178,3 +178,4 @@
 .lg-views__check { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-muted); }
 .lg-views__err { margin: 0; font-size: 12px; color: var(--error); }
 .lg-export { color: var(--ink-muted); border-top: 1px solid var(--border); }
+.lg-wait { display: inline-flex; margin-top: 12px; font-size: 13px; color: var(--ink-muted); }

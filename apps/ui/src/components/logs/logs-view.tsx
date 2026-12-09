@@ -11,6 +11,7 @@ import { LogHistogram } from "./log-histogram";
 import { LogPatternsTable } from "./log-patterns";
 import { LogTime } from "./log-time";
 import { ViewsMenu } from "./views-menu";
+import { WaitForLogs } from "./wait-for-logs";
 import "./logs.css";
 
 /**
@@ -84,7 +85,7 @@ export function LogsView({
       <div className="lg-layout">
         <LogFieldsPanel project={project} query={q} fields={fields} />
         <div className="lg-main">
-      {timeline && !q.cursor ? <LogHistogram project={project} query={q} timeline={timeline} total={total} alertHref={alertHref} /> : null}
+      {timeline && !q.cursor && (timeline.buckets ?? []).some((b) => b.total > 0) ? <LogHistogram project={project} query={q} timeline={timeline} total={total} alertHref={alertHref} /> : null}
       {q.tab === "patterns" ? (
         patterns ? (
           <LogPatternsTable project={project} query={q} patterns={patterns} />
@@ -109,6 +110,8 @@ export function LogsView({
       ) : rows.length === 0 ? (
         <p className="st-empty">
           No logs in the last {LOG_RANGE_LABEL[q.range]}. The SDK sends error logs by default; set <code>capture_logs=&quot;info&quot;</code> (or <code>APILENS_CAPTURE_LOGS=info</code>) to send the app’s info and warning logs too. OpenTelemetry logs sent to <code>/otlp/v1/logs</code> are listed here as well.
+          <br />
+          <WaitForLogs />
         </p>
       ) : (
         <div className="st-wrap">
