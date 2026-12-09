@@ -8,6 +8,7 @@ import {
   startOverPath,
   twoFactorHint,
   twoFactorErrorMessage,
+  usedTwoFactorMessage,
   wrongTwoFactorMessage,
 } from "./two-factor";
 
@@ -43,6 +44,11 @@ describe("exchangeTwoFactor", () => {
     expect(await exchangeTwoFactor({ code: "000000" }, wrong)).toEqual({ kind: "invalid_code" });
     const locked = vi.fn<typeof fetch>(async () => json(429, { ok: false, code: "too_many_attempts" }));
     expect(await exchangeTwoFactor({ code: "000000" }, locked)).toEqual({ kind: "too_many_attempts" });
+  });
+
+  it("tells a reused authenticator code from a wrong one", async () => {
+    const used = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "code_used" }));
+    expect(await exchangeTwoFactor({ code: "123456" }, used)).toEqual({ kind: "code_used" });
   });
 
   it("treats a missing, expired or used pending sign-in as expired", async () => {
@@ -108,6 +114,12 @@ describe("copy", () => {
     expect(wrongTwoFactorMessage(false, 1)).toBe("Wrong code. 1 attempt left.");
     expect(wrongTwoFactorMessage(true, 2)).toBe("That backup code didn’t work. 2 attempts left.");
     expect(wrongTwoFactorMessage(false, 0)).toBe("Wrong code.");
+  });
+
+  it("explains a reused authenticator code (T6)", () => {
+    expect(usedTwoFactorMessage(3)).toBe("That code was just used. Wait for the next one in your app. 3 attempts left.");
+    expect(usedTwoFactorMessage(1)).toMatch(/1 attempt left\.$/);
+    expect(usedTwoFactorMessage(0)).toBe("That code was just used. Wait for the next one in your app.");
   });
 
   it("explains validation per mode and falls back to a generic line", () => {

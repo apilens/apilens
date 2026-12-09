@@ -34,8 +34,10 @@ export type TwoFactorProof = { code: string } | { backup_code: string };
 export type TwoFactorResult =
   /** Signed in: the session cookie is set, go to `next`. */
   | { kind: "signed_in"; next: string }
-  /** Wrong code or backup code (or a backup code already spent). */
+  /** Wrong code or backup code. */
   | { kind: "invalid_code" }
+  /** A right authenticator code that already signed in once (T6): wait for the next one. */
+  | { kind: "code_used" }
   /** The fifth wrong one: identity dropped the pending sign-in, start over. */
   | { kind: "too_many_attempts" }
   /** The pending sign-in is gone (expired after 5 minutes, used, or never set in this browser). */
@@ -96,7 +98,7 @@ export async function exchangeTwoFactor(proof: TwoFactorProof, fetcher: typeof f
   if (res.ok && body.ok === true) return { kind: "signed_in", next: localPath(body.next) ?? "/" };
 
   const code = typeof body.code === "string" && body.code !== "" ? body.code : `http_${res.status}`;
-  if (code === "invalid_code" || code === "too_many_attempts") return { kind: code };
+  if (code === "invalid_code" || code === "code_used" || code === "too_many_attempts") return { kind: code };
   if (EXPIRED.has(code)) return { kind: "expired" };
   if (UNREACHABLE.has(code)) return { kind: "network" };
   return { kind: "error", code };
@@ -136,6 +138,13 @@ export function lastAttemptMessage(backup: boolean): string {
 /** Copy of the T5 hint. */
 export const CLOCK_HINT_MESSAGE =
   "Codes keep failing? Your phone’s clock may be off. Turn on automatic date and time, then enter the newest code.";
+
+/** Inline copy for an authenticator code that already signed in (T6), counting what is left. */
+export function usedTwoFactorMessage(attemptsLeft: number): string {
+  const used = "That code was just used. Wait for the next one in your app.";
+  if (attemptsLeft <= 0) return used;
+  return `${used} ${attemptsLeft} ${attemptsLeft === 1 ? "attempt" : "attempts"} left.`;
+}
 
 /** Inline copy when the code could not be checked for lack of a connection. */
 export const TWO_FACTOR_NETWORK_MESSAGE = "We couldn’t reach APILens. Check your connection and try again.";

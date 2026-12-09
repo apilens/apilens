@@ -18,6 +18,7 @@ import {
   startOverPath,
   twoFactorErrorMessage,
   twoFactorHint,
+  usedTwoFactorMessage,
   wrongTwoFactorMessage,
 } from "@/lib/two-factor";
 import { BusyButton, Notice, QuietAction } from "./auth-primitives";
@@ -26,7 +27,14 @@ import { ObShell, ObWay, ObWays } from "./ob";
 
 type Mode = "totp" | "backup";
 
-type Problem = { kind: "invalid_code"; left: number } | { kind: "network" } | { kind: "error"; code: string };
+type Problem =
+  | { kind: "invalid_code"; left: number }
+  | { kind: "code_used"; left: number }
+  | { kind: "network" }
+  | { kind: "error"; code: string };
+
+/** Refusals that spent an attempt: the answer shakes and is not sent again as it is. */
+const REFUSED = new Set<Problem["kind"]>(["invalid_code", "code_used"]);
 
 /**
  * The two-factor step (#320): a sign-in (email code, magic link, Google/GitHub, SSO) answered
@@ -60,7 +68,8 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
 
   const usingBackup = mode === "backup";
   // A wrong code stays in the boxes while they shake; it is not ready to send again.
-  const ready = !sending && problem?.kind !== "invalid_code" && (usingBackup ? isBackupCode(backup) : code.length === 6);
+  const refused = problem ? REFUSED.has(problem.kind) : false;
+  const ready = !sending && !refused && (usingBackup ? isBackupCode(backup) : code.length === 6);
 
   const submit = async (proof?: TwoFactorProof) => {
     const body: TwoFactorProof | null =
@@ -85,12 +94,13 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
         return;
     }
     setSending(false);
-    if (res.kind === "invalid_code") {
+    if (res.kind === "invalid_code" || res.kind === "code_used") {
       const n = left - 1;
       setWrong((w) => w + 1);
       setLeft(n);
-      setStreak("code" in body ? streak + 1 : 0);
-      setProblem({ kind: "invalid_code", left: n });
+      // A reused code is right, so it says nothing about the phone's clock.
+      setStreak(res.kind === "invalid_code" && "code" in body ? streak + 1 : 0);
+      setProblem({ kind: res.kind, left: n });
       // A backup code is selected for retyping; the authenticator boxes shake, then clear and refocus.
       if ("backup_code" in body) backupInput.current?.select();
       return;
@@ -102,7 +112,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   /** New digits in the boxes. Typing clears an error about the last code; the boxes clearing themselves after a wrong code does not. */
   const enterTotp = (next: string) => {
     setCode(next);
-    if (next && (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error")) setProblem(null);
+    if (next && problem) setProblem(null);
   };
 
   const toggle = () => {
@@ -118,6 +128,8 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     switch (problem?.kind) {
       case "invalid_code":
         return wrongTwoFactorMessage(usingBackup, problem.left);
+      case "code_used":
+        return usedTwoFactorMessage(problem.left);
       case "network":
         return TWO_FACTOR_NETWORK_MESSAGE;
       case "error":
@@ -128,7 +140,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   })();
   const hint = twoFactorHint({ backup: usingBackup, left, streak });
   const shownHint = hint !== dismissed ? hint : null;
-  const clearable = problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error";
+  const clearable = problem !== null;
 
   if (ways) {
     return (
@@ -186,7 +198,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           <label className="ob-l" htmlFor="tf-backup">
             Backup code
           </label>
-          <div className={`ob-in${problem?.kind === "invalid_code" ? " bad" : ""}`}>
+          <div className={`ob-in${refused ? " bad" : ""}`}>
             <input
               ref={backupInput}
               id="tf-backup"
@@ -203,7 +215,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
               spellCheck={false}
               autoFocus
               maxLength={9}
-              aria-invalid={problem?.kind === "invalid_code" || undefined}
+              aria-invalid={refused || undefined}
               aria-describedby={problemText ? "tf-problem" : undefined}
             />
           </div>
@@ -215,7 +227,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
           onChange={enterTotp}
           onComplete={(value) => void submit({ code: value })}
           wrong={wrong}
-          invalid={problem?.kind === "invalid_code"}
+          invalid={refused}
           busy={sending}
           describedBy={problemText ? "tf-problem" : undefined}
         />
