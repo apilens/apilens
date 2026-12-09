@@ -73,6 +73,8 @@ import (
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
 	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/replayscrub"
+	"github.com/apilens/apilens/internal/replaystore"
 )
 
 // Module names. Visible ones are role targets (-target=...).
@@ -145,6 +147,35 @@ type App struct {
 	denylist *authn.Denylist
 	// limiter is shared by api and identity; built once by rateLimiter.
 	limiter *ratelimit.Limiter
+	// replays is the object store of session replay payloads (ADR 0021),
+	// built once by replayStore; nil when no bucket is configured.
+	replays     *replaystore.S3
+	replaysErr  error
+	replaysOnce sync.Once
+}
+
+// replayStore returns the object store of session replay payloads, or nil
+// when replay.storage.s3 names no bucket. The first call checks that the
+// bucket can be reached, so a wrong endpoint or key stops the start and not
+// the first recording.
+func (a *App) replayStore(ctx context.Context) (*replaystore.S3, error) {
+	a.replaysOnce.Do(func() { a.replays, a.replaysErr = openReplayStore(ctx, a.cfg) })
+	return a.replays, a.replaysErr
+}
+
+func openReplayStore(ctx context.Context, cfg *config.Config) (*replaystore.S3, error) {
+	s3 := cfg.Replay.Storage.S3
+	if !s3.Configured() {
+		return nil, nil
+	}
+	store, err := replaystore.NewS3(s3)
+	if err != nil {
+		return nil, err
+	}
+	if err := store.Check(ctx); err != nil {
+		return nil, fmt.Errorf("replay.storage.s3: %w", err)
+	}
+	return store, nil
 }
 
 // New registers all modules.
@@ -438,12 +469,23 @@ func (a *App) initExports(context.Context) (modules.Service, error) {
 
 // initPurge registers the hourly job that purges deleted projects once their
 // grace period has passed (#796).
-func (a *App) initPurge(context.Context) (modules.Service, error) {
+func (a *App) initPurge(ctx context.Context) (modules.Service, error) {
 	store, err := query.NewLocalExportStore(a.cfg.Exports.Dir)
 	if err != nil {
 		return nil, err
 	}
-	purger := newPurger(a.pool, a.chConn, a.valkey, store, a.cfg, a.logger)
+	replays, err := a.replayStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var objects purge.ReplayObjects
+	if replays != nil {
+		objects = replays
+		// ClickHouse drops old segment rows by TTL; this drops their objects.
+		jobs.Register(a.workers, replaystore.NewSweepWorker(replays, a.cfg.Retention.RumReplays, a.logger))
+		a.workers.Periodic(replaystore.SweepInterval, replaystore.SweepArgs{})
+	}
+	purger := newPurger(a.pool, a.chConn, a.valkey, store, objects, a.cfg, a.logger)
 	jobs.Register(a.workers, purge.NewWorker(purger, a.logger))
 	jobs.Register(a.workers, purge.NewContentWorker(a.chConn).WithSwitches(db.New(a.pool)))
 	a.workers.Periodic(purge.Interval, purge.Args{})
@@ -493,13 +535,13 @@ func (a *App) initLlmReconcile(context.Context) (modules.Service, error) {
 
 // newPurger builds the project purger over the given stores (valkey may be
 // nil).
-func newPurger(pool *pgxpool.Pool, conn driver.Conn, vk valkey.Client, files purge.FileRemover, cfg *config.Config, logger *slog.Logger) *purge.Purger {
+func newPurger(pool *pgxpool.Pool, conn driver.Conn, vk valkey.Client, files purge.FileRemover, replays purge.ReplayObjects, cfg *config.Config, logger *slog.Logger) *purge.Purger {
 	return purge.New(pool, conn, purge.Options{
-		Valkey: vk, Files: files, Audit: audit.New(pool), OrgGrace: cfg.Project.DeletionGrace,
+		Valkey: vk, Files: files, Replays: replays, Audit: audit.New(pool), OrgGrace: cfg.Project.DeletionGrace,
 	}, logger)
 }
 
-func (a *App) initEdge(context.Context) (modules.Service, error) {
+func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
 	edge := ingest.New(a.verifier, a.apps, a.sink, a.cfg.Ingest, a.logger, a.registry).WithPrivacy(a.privacy).WithMetadata(a.queries).WithLlmContentPolicy(llmContentPolicy{a.queries}).
 		WithCapture(capture.NewResolver(a.queries, a.cfg.Ingest.AppCacheTTL))
 	// Config validation guarantees Valkey when a project quota is set.
@@ -516,6 +558,22 @@ func (a *App) initEdge(context.Context) (modules.Service, error) {
 		heartbeats = ingest.NewValkeyHeartbeats(a.valkey)
 	}
 	edge.WithHeartbeat(a.queries, heartbeats)
+	if sc := a.cfg.Replay.Scrub; sc.Enabled {
+		scrubber, err := replayscrub.New(sc.PatternList())
+		if err != nil {
+			return nil, fmt.Errorf("replay.scrub.patterns: %w", err)
+		}
+		edge.WithReplayScrubber(scrubber)
+	}
+	// New replay payloads go to the object store only while it is the
+	// chosen backend; a bucket kept for reading is not written to.
+	if a.cfg.Replay.Storage.ObjectStore() {
+		replays, err := a.replayStore(ctx)
+		if err != nil {
+			return nil, err
+		}
+		edge.WithReplayStore(replays)
+	}
 	edge.WithKeyApps(a.queries)
 	// Environments come from the SDK as well: unknown names are registered
 	// (bounded per project) and last seen moves forward, off the request
@@ -533,7 +591,7 @@ func (a *App) initEdge(context.Context) (modules.Service, error) {
 	return nil, nil
 }
 
-func (a *App) initQuery(context.Context) (modules.Service, error) {
+func (a *App) initQuery(ctx context.Context) (modules.Service, error) {
 	api := a.server.API()
 	a.useSessionAuth()
 	// Session callers name the project with ?project= (or in the path) and
@@ -542,6 +600,11 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 	guard := a.guard()
 	api.UseMiddleware(query.AuthMiddleware(api, a.verifier, guard))
 	svc := query.NewService(a.chConn, a.queries).WithQuota(a.cfg.Ingest.Quota)
+	if replays, err := a.replayStore(ctx); err != nil {
+		return nil, err
+	} else if replays != nil {
+		svc.WithReplayStore(replays)
+	}
 	if a.valkey != nil {
 		stats := ingest.NewValkeyStats(a.valkey)
 		svc.WithIngestStats(stats).WithIngestHealth(stats)

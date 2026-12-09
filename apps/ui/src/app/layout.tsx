@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
-import { ThemeProvider } from "next-themes";
 import { Agentation } from "agentation";
 import { SignInRecorder } from "@/components/sign-in-recorder";
+import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
 const sans = Geist({ subsets: ["latin"], variable: "--f-sans", display: "swap" });
@@ -19,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning className={`${sans.variable} ${mono.variable} ${display.variable}`}>
       <body>
-        <ThemeProvider attribute="data-theme" themes={["dark", "light"]} defaultTheme="system" enableSystem disableTransitionOnChange>
+        <ThemeProvider>
           {children}
           <SignInRecorder />
         </ThemeProvider>

@@ -88,8 +88,42 @@ export interface RumOptions {
   flushIntervalMs?: number;
   /** Default 50, at most 200. */
   maxBatchEvents?: number;
+  /**
+   * Session replay, from `apilens-browser-sdk/replay`: `replay: replay({ onErrorSampleRate: 1 })`.
+   * Off unless given; the recorder is not part of this bundle.
+   */
+  replay?: ReplayIntegration;
   /** Log what the SDK does and why the endpoint refused something. */
   debug?: boolean;
+}
+
+/** What the client gives the recorder. The contract between the SDK's two entry points. */
+export interface ReplayHost {
+  /** Where segments are posted: `${endpoint}/v1/rum/replay?key=...`. */
+  url: string;
+  sdk: string;
+  environment?: string;
+  release?: string;
+  /** The session events are recorded under right now. Does not count as activity. */
+  session(): { id: string; sampled: boolean };
+  /** The person did something: keeps the session from going idle, and rotates it when it already has. */
+  touch(): void;
+  /** The `fetch` that was there before the SDK patched it. */
+  fetch?: typeof fetch;
+  debug(...args: unknown[]): void;
+}
+
+/** What the recorder gives the client back. */
+export interface ReplayHandle {
+  /** An error event was recorded. */
+  onError(): void;
+  /** The session was replaced by a new one. */
+  onSession(): void;
+  stop(): void;
+}
+
+export interface ReplayIntegration {
+  setup(host: ReplayHost): ReplayHandle;
 }
 
 export interface CaptureErrorOptions {

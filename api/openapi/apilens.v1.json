@@ -19834,6 +19834,478 @@
         ],
         "type": "object"
       },
+      "RumReplay": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "description": "App the browser key belongs to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "browser_name": {
+            "description": "Browser family, from the User-Agent.",
+            "type": "string"
+          },
+          "browser_version": {
+            "description": "Browser major version.",
+            "type": "string"
+          },
+          "calls": {
+            "description": "fetch and XMLHttpRequest calls of the session.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "device_type": {
+            "description": "desktop, mobile, tablet or bot.",
+            "type": "string"
+          },
+          "duration_ms": {
+            "description": "ended_at minus started_at, in milliseconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ended_at": {
+            "description": "Time of the last recorded event so far.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Environment the browser reported.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "Errors of the session.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed_calls": {
+            "description": "Calls that got no response or a 4xx or 5xx status.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_path": {
+            "description": "Path of the first page view.",
+            "type": "string"
+          },
+          "first_view": {
+            "description": "Route template of the first page view.",
+            "type": "string"
+          },
+          "live": {
+            "description": "Whether the last segment arrived in the last 30 seconds: the session is probably still open.",
+            "type": "boolean"
+          },
+          "match": {
+            "$ref": "#/components/schemas/RumReplayMatch",
+            "description": "Only when the list was searched: the earliest click or console line of the recording that matched, in the window."
+          },
+          "os_name": {
+            "description": "Operating system family.",
+            "type": "string"
+          },
+          "playable": {
+            "description": "Whether the recording can be played: segment 0 is stored and no segment after it is missing.",
+            "type": "boolean"
+          },
+          "recorder_events": {
+            "description": "Recorder events over the segments: snapshots, DOM changes, pointer moves, scrolls and inputs.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "release": {
+            "description": "Release of the browser app, when the SDK was given one.",
+            "type": "string"
+          },
+          "replay_type": {
+            "description": "session: recorded from the start of the session. buffer: kept only because an error happened; it starts one to two minutes before the error.",
+            "enum": [
+              "session",
+              "buffer"
+            ],
+            "type": "string"
+          },
+          "segments": {
+            "description": "Segments stored.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "session_id": {
+            "description": "The RUM session the recording belongs to; also the recording's id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "size_bytes": {
+            "description": "Size of the recording as JSON, before the storage codec.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "started_at": {
+            "description": "Time of the first recorded event.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "views": {
+            "description": "Page views of the session.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id",
+          "app_id",
+          "environment",
+          "replay_type",
+          "started_at",
+          "ended_at",
+          "duration_ms",
+          "segments",
+          "recorder_events",
+          "size_bytes",
+          "playable",
+          "live",
+          "views",
+          "calls",
+          "failed_calls",
+          "errors"
+        ],
+        "type": "object"
+      },
+      "RumReplayAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RumReplayAccepted.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "accepted": {
+            "description": "Segments stored: 1.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "type": "object"
+      },
+      "RumReplayEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "description": "How long a call took, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
+          "error_type": {
+            "description": "Class of an error.",
+            "type": "string"
+          },
+          "handled": {
+            "description": "Whether the app caught the error and reported it itself.",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "Message of an error.",
+            "type": "string"
+          },
+          "method": {
+            "description": "HTTP method of a call.",
+            "type": "string"
+          },
+          "status_code": {
+            "description": "Status a call got; absent when it got no response.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timestamp": {
+            "description": "When the browser saw the event.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "Trace of the API request a call caused, when the SDK propagated one.",
+            "type": "string"
+          },
+          "type": {
+            "description": "view: a page view. resource: a fetch or XMLHttpRequest call. error: an error.",
+            "enum": [
+              "view",
+              "resource",
+              "error"
+            ],
+            "type": "string"
+          },
+          "url_host": {
+            "description": "Host a call went to.",
+            "type": "string"
+          },
+          "url_path": {
+            "description": "Path a call went to.",
+            "type": "string"
+          },
+          "view_id": {
+            "description": "Page view the event belongs to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "view_name": {
+            "description": "Route template of that page view.",
+            "type": "string"
+          },
+          "view_path": {
+            "description": "Path of that page view.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "type",
+          "view_id",
+          "view_name",
+          "view_path"
+        ],
+        "type": "object"
+      },
+      "RumReplayMatch": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When the click or the line happened.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "description": "click: a click matched. console: a console line matched.",
+            "enum": [
+              "click",
+              "console"
+            ],
+            "type": "string"
+          },
+          "level": {
+            "description": "For a console line: its level.",
+            "type": "string"
+          },
+          "offset_ms": {
+            "description": "at minus the recording's started_at, in milliseconds: where to open the player.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "target": {
+            "description": "For a click: the element, as a selector.",
+            "type": "string"
+          },
+          "text": {
+            "description": "For a click: what the element said, when text is not masked. For a console line: the message.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at",
+          "offset_ms"
+        ],
+        "type": "object"
+      },
+      "RumReplayOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RumReplayOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "events": {
+            "description": "The session's page views, calls and errors in time order: what to show next to the recording.",
+            "items": {
+              "$ref": "#/components/schemas/RumReplayEvent"
+            },
+            "type": "array"
+          },
+          "events_capped": {
+            "description": "Whether the session has more events than the 2000 listed.",
+            "type": "boolean"
+          },
+          "replay": {
+            "$ref": "#/components/schemas/RumReplay",
+            "description": "The recording."
+          },
+          "segments": {
+            "description": "The stored segments, in order.",
+            "items": {
+              "$ref": "#/components/schemas/RumReplaySegment"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "replay",
+          "segments",
+          "events",
+          "events_capped"
+        ],
+        "type": "object"
+      },
+      "RumReplaySegment": {
+        "additionalProperties": false,
+        "properties": {
+          "ended_at": {
+            "description": "Time of its last recorder event.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "events": {
+            "description": "Recorder events in the segment.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "has_full_snapshot": {
+            "description": "Whether the segment holds a full snapshot of the DOM: a point playback can start from.",
+            "type": "boolean"
+          },
+          "segment_id": {
+            "description": "Number of the segment in its recording, from 0.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "size_bytes": {
+            "description": "Size of the segment as JSON.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "started_at": {
+            "description": "Time of the segment's first recorder event.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "segment_id",
+          "started_at",
+          "ended_at",
+          "events",
+          "size_bytes",
+          "has_full_snapshot"
+        ],
+        "type": "object"
+      },
+      "RumReplaySegmentEvents": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "description": "The recorder events of the segment, as the browser sent them: a JSON array in the recorder's own format, for the player."
+          },
+          "segment_id": {
+            "description": "Number of the segment.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "segment_id",
+          "events"
+        ],
+        "type": "object"
+      },
+      "RumReplaySegmentsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RumReplaySegmentsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "next": {
+            "description": "Segment number to ask for next; absent when no stored segment follows. A live recording gets more: ask again with the last segment number plus one.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "segments": {
+            "description": "Segments from the one asked for on, in order.",
+            "items": {
+              "$ref": "#/components/schemas/RumReplaySegmentEvents"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "segments"
+        ],
+        "type": "object"
+      },
+      "RumReplaysOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RumReplaysOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the window (inclusive).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "more": {
+            "description": "Whether more recordings match than the limit lists; narrow the window to reach them.",
+            "type": "boolean"
+          },
+          "range": {
+            "description": "Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window).",
+            "type": "string"
+          },
+          "replays": {
+            "description": "The recordings with a segment in the window, the latest started first. Each one is summed over all of its segments, also those outside the window.",
+            "items": {
+              "$ref": "#/components/schemas/RumReplay"
+            },
+            "type": "array"
+          },
+          "to": {
+            "description": "End of the window (exclusive).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "range",
+          "from",
+          "to",
+          "replays",
+          "more"
+        ],
+        "type": "object"
+      },
       "RuntimeResources": {
         "additionalProperties": false,
         "properties": {
@@ -20209,13 +20681,18 @@
           "notification_channels": {
             "description": "Whether the Notification channels settings are released.",
             "type": "boolean"
+          },
+          "rum": {
+            "description": "Whether Session replay of the browser app is released.",
+            "type": "boolean"
           }
         },
         "required": [
           "incidents",
           "errors",
           "notification_channels",
-          "detectors"
+          "detectors",
+          "rum"
         ],
         "type": "object"
       },
@@ -47334,6 +47811,337 @@
         ]
       }
     },
+    "/api/v1/rum/replays": {
+      "get": {
+        "description": "The recorded sessions of the browser app (ADR 0020), the latest started first: how long each recording is, whether it was recorded from the start or kept because of an error, whether it is still being recorded, and the session's page views, calls and errors. A recording is made only by a browser app that turned session replay on in the browser SDK. `click`, `console` and `console_level` search inside the recordings (ADR 0024): they keep the recordings in which something matching was clicked or printed, and each one then carries `match`, the first place it matched. Recordings stored before search existed do not match. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-rum-replays",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time range ending now.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "Time range ending now.",
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment name; empty means all.",
+            "explode": false,
+            "in": "query",
+            "name": "env",
+            "schema": {
+              "description": "Environment name; empty means all.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of a custom window (RFC 3339), with to; it replaces range. At most 7 days long.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of a custom window (RFC 3339), with from.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of a custom window (RFC 3339), with from.",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only recordings of this app; empty means every app of the project. An app of another project matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "Only recordings of this app; empty means every app of the project. An app of another project matches nothing.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only recordings with a click in the window whose element (a selector such as button#pay) or text contains this, ignoring case. At least 2 characters. Text is searchable only where the app does not mask it.",
+            "explode": false,
+            "in": "query",
+            "name": "click",
+            "schema": {
+              "description": "Only recordings with a click in the window whose element (a selector such as button#pay) or text contains this, ignoring case. At least 2 characters. Text is searchable only where the app does not mask it.",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only recordings with a console line in the window whose message contains this, ignoring case. At least 2 characters. Console output is recorded only by apps that turned it on.",
+            "explode": false,
+            "in": "query",
+            "name": "console",
+            "schema": {
+              "description": "Only recordings with a console line in the window whose message contains this, ignoring case. At least 2 characters. Console output is recorded only by apps that turned it on.",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only console lines of this level. Alone it finds the recordings that printed anything at that level.",
+            "explode": false,
+            "in": "query",
+            "name": "console_level",
+            "schema": {
+              "description": "Only console lines of this level. Alone it finds the recordings that printed anything at that level.",
+              "enum": [
+                "log",
+                "info",
+                "warn",
+                "error",
+                "debug"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most recordings to list.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Most recordings to list.",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RumReplaysOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Session replays of the browser app",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/rum/replays/{session_id}": {
+      "get": {
+        "description": "One recording (ADR 0020): its summary, the index of its stored segments, and the session's page views, calls and errors in time order, to show next to the player. The recorder events themselves come from the segments operation. Answers 404 when the session has no recording in this project. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "get-rum-replay",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The RUM session of the recording.",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "description": "The RUM session of the recording.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RumReplayOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "One session replay with its session's events",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/rum/replays/{session_id}/segments": {
+      "get": {
+        "description": "The recorder events of one recording, segment by segment from the number asked for, as they were stored. A page holds at most 4 MiB of events and always at least one segment; next is where the following page starts. What was recorded was masked in the browser; the server replaced secrets with a fixed shape (card numbers, tokens) with asterisks when it stored the segment and returns it as stored. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "operationId": "list-rum-replay-segments",
+        "parameters": [
+          {
+            "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Project slug. Required with a user session (the caller needs project.view); optional with a read key, where it must name the key's own project.",
+              "examples": [
+                "shop"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The RUM session of the recording.",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "description": "The RUM session of the recording.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "First segment number to return.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "default": 0,
+              "description": "First segment number to return.",
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Most segments to return; a page also ends at 4 MiB of recorder events.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "description": "Most segments to return; a page also ends at 4 MiB of recorder events.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RumReplaySegmentsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "readKey": []
+          }
+        ],
+        "summary": "Recorder events of a session replay",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
     "/api/v1/traces": {
       "get": {
         "description": "The traces that started in the window one by one (ADR 0012), latest or slowest first, narrowed by app, endpoint, consumer, outcome, duration, a span or dependency call they contain, or having an LLM call. A trace is described by the spans stored for it, which are sampled. Pages with next_cursor (or offset, for the first 10,000). Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -50731,6 +51539,134 @@
           }
         ],
         "summary": "Send browser events",
+        "tags": [
+          "Ingest"
+        ]
+      }
+    },
+    "/v1/rum/replay": {
+      "post": {
+        "description": "Sent by the browser SDK's replay entry, only by apps that turn session replay on (ADR 0020): a few seconds of one session's recording. The body is one JSON header line, a newline and the recorder events, sent as `text/plain` so that the browser makes no CORS preflight. The request is limited to 2 MiB and the events to 8 MiB uncompressed. Segments of a session are numbered from 0 with no gaps; a segment sent again replaces itself. Text, inputs and media are masked in the browser before they leave it; the events are stored as sent except that card numbers, tokens and the patterns the install configured are replaced with asterisks inside their strings (ADR 0023). The key, the `Origin` check, the reduced `User-Agent` and the quota are those of `POST /v1/rum`.",
+        "operationId": "ingest-rum-replay",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "description": "One JSON header line (schema RumReplayHeader), a newline, then the recorder events: a JSON array, gzip-compressed or plain as the header's `encoding` says.",
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "description": "One JSON header line (schema RumReplayHeader), a newline, then the recorder events: a JSON array, gzip-compressed or plain as the header's `encoding` says.",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RumReplayAccepted"
+                }
+              }
+            },
+            "description": "Stored"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "No header line, a header that is not JSON, or a payload that is not what `encoding` says"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Missing or invalid key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Not a browser key (permission_denied), the origin is not on its list (origin_not_allowed), ingest is paused (project_paused) or the key is pinned to other environments (environment_not_allowed)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Request over 2 MiB, or events over 8 MiB uncompressed"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Content-Type is not text/plain or application/octet-stream, or Content-Encoding is set"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "A header field is invalid, or the payload is not a JSON array"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Project quota or key rate limit exceeded; retry after Retry-After"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Temporarily unavailable; retry after Retry-After"
+          }
+        },
+        "security": [
+          {
+            "browserKey": []
+          }
+        ],
+        "summary": "Send one segment of a session replay",
         "tags": [
           "Ingest"
         ]

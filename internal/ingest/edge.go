@@ -30,6 +30,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/catalog"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/config"
+	"github.com/apilens/apilens/internal/replayscrub"
 )
 
 // Scope required on API keys used for ingestion.
@@ -58,11 +59,13 @@ type Edge struct {
 	verifier Verifier
 	apps     AppResolver
 	sink     pipeline.Sink
-	privacy  PolicySource  // nil: built-in defaults only
-	metadata MetadataStore // nil: /v1/metadata answers 503
-	quota    Quota         // nil: no per-project quotas
-	capture  CaptureSource // nil: default payload cap for every app
-	stats    StatsStore    // nil: no per-app health counters
+	privacy  PolicySource   // nil: built-in defaults only
+	metadata MetadataStore  // nil: /v1/metadata answers 503
+	quota    Quota          // nil: no per-project quotas
+	capture  CaptureSource  // nil: default payload cap for every app
+	stats    StatsStore     // nil: no per-app health counters
+	replays  ReplayPayloads // nil: replay payloads go in their ClickHouse row
+	scrubber ReplayScrubber // nil: replay payloads are stored as sent
 	cfg      config.IngestConfig
 	logger   *slog.Logger
 	now      func() time.Time
@@ -85,6 +88,8 @@ type Edge struct {
 	rejected  *prometheus.CounterVec
 	truncated *prometheus.CounterVec
 	masked    *prometheus.CounterVec
+	// replayScrubbed counts what the replay scrubber replaced, by rule.
+	replayScrubbed *prometheus.CounterVec
 	// appRejected counts records refused because of their app, by reason.
 	appRejected *prometheus.CounterVec
 	appsCreated prometheus.Counter
@@ -120,6 +125,9 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		masked: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_masked_total", Help: "Records in which the server-side privacy policy masked at least one value, by signal.",
 		}, []string{"signal"}),
+		replayScrubbed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "apilens_ingest_replay_scrubbed_total", Help: "Secrets the ingest role replaced with asterisks in session replay segments before storing them, by rule.",
+		}, []string{"rule"}),
 		appRejected: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_app_rejected_records_total", Help: "Records refused because of the app they name (key may not create it, app scope, app limits, deleted app) or an environment the key is not pinned to, by reason.",
 		}, []string{"reason"}),
@@ -147,11 +155,14 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 	for _, s := range []string{"requests", "logs"} {
 		e.masked.WithLabelValues(s)
 	}
+	for _, r := range replayscrub.Rules {
+		e.replayScrubbed.WithLabelValues(r)
+	}
 	for _, r := range []string{"stored", "not_allowed", "invalid", "failed", "dropped", "dropped_telemetry"} {
 		e.llmContent.WithLabelValues(r)
 	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.appRejected, e.appsCreated, e.llmDuplicates, e.llmContent, e.llmOtelDropped)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.replayScrubbed, e.appRejected, e.appsCreated, e.llmDuplicates, e.llmContent, e.llmOtelDropped)
 	}
 	return e
 }
@@ -176,6 +187,8 @@ func (e *Edge) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/heartbeat", e.handleHeartbeat)
 	mux.HandleFunc("POST /v1/rum", e.handleRum)
 	mux.HandleFunc("OPTIONS /v1/rum", e.handleRumPreflight)
+	mux.HandleFunc("POST /v1/rum/replay", e.handleRumReplay)
+	mux.HandleFunc("OPTIONS /v1/rum/replay", e.handleRumPreflight)
 	mux.HandleFunc("POST /otlp/v1/traces", e.handleOTLPTraces)
 	mux.HandleFunc("POST /otlp/v1/logs", e.handleOTLPLogs)
 }

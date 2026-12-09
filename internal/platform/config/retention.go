@@ -26,6 +26,9 @@ type RetentionConfig struct {
 	LlmContent int `koanf:"llm_content"`
 	// RumEvents is how long browser events are kept (rum_events, ADR 0019).
 	RumEvents int `koanf:"rum_events"`
+	// RumReplays is how long session replay recordings are kept
+	// (rum_replay_segments, ADR 0020).
+	RumReplays int `koanf:"rum_replays"`
 	// Bodies is how long api_requests keeps request and response bodies,
 	// headers and the fields searched in them (column TTLs); the request row
 	// itself stays for Requests. 0, the default, keeps them as long as the
@@ -57,6 +60,7 @@ var RetentionBounds = []RetentionBound{
 	{Key: "llm_consumer_rollups_1h", Default: 400, Min: 30, Max: 3650},
 	{Key: "llm_content", Default: 14, Min: 1, Max: 3650},
 	{Key: "rum_events", Default: 30, Min: 1, Max: 3650},
+	{Key: "rum_replays", Default: 30, Min: 1, Max: 3650},
 	// 0 means "as long as requests" (Days resolves it), so upgrading never shortens a period.
 	{Key: "bodies", Default: 0, Min: 1, Max: 3650},
 }
@@ -91,6 +95,8 @@ func (r RetentionConfig) Days(key string) int {
 		return r.LlmContent
 	case "rum_events":
 		return r.RumEvents
+	case "rum_replays":
+		return r.RumReplays
 	case "bodies":
 		if r.Bodies == 0 {
 			return r.Requests

@@ -371,3 +371,52 @@ type LlmContentBlob struct {
 	Message string
 	At      time.Time
 }
+
+// RumReplaySegmentRow is one segment of a session replay (table
+// rum_replay_segments, ADR 0020): a few seconds of one browser session's
+// recording. Payload is the recorder's events, a JSON array, as the SDK sent
+// them; when they are kept in an object store instead (ADR 0021) Payload is
+// empty and PayloadKey names the object.
+type RumReplaySegmentRow struct {
+	ProjectID       uuid.UUID
+	AppID           uuid.UUID
+	Environment     string
+	SessionID       uuid.UUID // the RUM session the recording belongs to
+	SegmentID       uint32    // 0, 1, 2, ... per session
+	FirstTimestamp  time.Time
+	LastTimestamp   time.Time
+	EventCount      uint32
+	SizeBytes       uint64 // of the recorder events, uncompressed
+	HasFullSnapshot bool
+	ReplayType      string // session, buffer
+	Payload         string
+	PayloadKey      string // replaystore key; empty when Payload holds the events
+	Release         string
+	SDKName         string
+	Origin          string
+
+	// The User-Agent, reduced at the edge.
+	BrowserName    string
+	BrowserVersion string
+	OSName         string
+	DeviceType     string
+
+	// What the edge copied out of the events so that the list can search
+	// recordings without reading a payload (ADR 0024).
+	Clicks  []RumReplayClick
+	Console []RumReplayConsoleLine
+}
+
+// RumReplayClick is one click of a replay segment.
+type RumReplayClick struct {
+	At     time.Time
+	Target string // the element, as a selector
+	Text   string // what it said; empty when text is masked
+}
+
+// RumReplayConsoleLine is one console line of a replay segment.
+type RumReplayConsoleLine struct {
+	At      time.Time
+	Level   string // log, info, warn, error, debug
+	Message string
+}

@@ -44,4 +44,6 @@ var ClickHouseTables = []string{
 	"api_perf_issue_events", // findings of the performance detectors
 	// real user monitoring (ADR 0019)
 	"rum_events", // browser events
+	// session replay (ADR 0020)
+	"rum_replay_segments", // recordings of browser sessions
 }

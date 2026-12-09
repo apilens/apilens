@@ -1,7 +1,7 @@
 {
   "name": "apilens-browser-sdk",
-  "version": "0.1.0",
-  "description": "API Lens browser SDK: page views, web vitals, fetch/XHR calls and errors, linked to backend traces",
+  "version": "0.2.0",
+  "description": "API Lens browser SDK: page views, web vitals, fetch/XHR calls and errors, linked to backend traces, with opt-in session replay",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -27,13 +27,23 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./replay": {
+      "import": {
+        "types": "./dist/replay.d.ts",
+        "default": "./dist/replay.js"
+      },
+      "require": {
+        "types": "./dist/replay.d.cts",
+        "default": "./dist/replay.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "tsup",
+    "build": "rm -rf dist && tsup",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "size": "for f in dist/index.js dist/index.global.js; do printf '%s gzip bytes: ' \"$f\"; gzip -c \"$f\" | wc -c; done"
+    "size": "for f in dist/index.js dist/index.global.js dist/replay.js dist/replay.global.js; do printf '%s gzip bytes: ' \"$f\"; gzip -c \"$f\" | wc -c; done"
   },
   "keywords": [
     "apilens",
@@ -41,10 +51,12 @@
     "monitoring",
     "rum",
     "real-user-monitoring",
+    "session-replay",
     "sdk",
     "web-vitals"
   ],
   "dependencies": {
+    "@rrweb/record": "2.3.1",
     "web-vitals": "^5.3.0"
   },
   "devDependencies": {

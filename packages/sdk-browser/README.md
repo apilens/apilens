@@ -5,6 +5,8 @@ vitals, the `fetch` and `XMLHttpRequest` calls a page makes, and JavaScript
 errors, and links each call to the backend trace it started.
 
 - About 7 KB gzipped, including `web-vitals`. No other dependency.
+- Session replay is a separate entry (`apilens-browser-sdk/replay`, about
+  29 KB gzipped). It is off unless you import it and turn it on.
 - Works in any browser that supports ES2019. Does nothing when imported on a
   server.
 - Does not set cookies and does not record anything a user typed or saw.
@@ -31,7 +33,7 @@ const rum = init({
 With a script tag (the global is `ApiLensRum`):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/apilens-browser-sdk@0.1.0/dist/index.global.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/apilens-browser-sdk@0.2.0/dist/index.global.js"></script>
 <script>
   ApiLensRum.init({ key: "apl_pub_...", endpoint: "https://ingest.example.com" });
 </script>
@@ -64,6 +66,7 @@ safe to call from code that also runs during server rendering.
 | `trackErrors` | `true` | Record uncaught errors and unhandled promise rejections. `captureError()` works either way. |
 | `flushIntervalMs` | `5000` | How often queued events are sent. At least 100. |
 | `maxBatchEvents` | `50` | Send as soon as this many events are queued. At most 200. |
+| `replay` | none | Session replay: `replay({...})` from `apilens-browser-sdk/replay`. See [Session replay](#session-replay). |
 | `debug` | `false` | Log to `console.debug` what the SDK does and why the endpoint refused a batch. |
 
 ## Client
@@ -128,7 +131,8 @@ sent per view.
   the browser.
 - Request and response bodies, and headers.
 - Cookies, `localStorage`, form values, clicks, key presses, the DOM, screen
-  recordings.
+  recordings. Session replay, when you turn it on, records the DOM and what
+  the pointer did, masked as described under [Session replay](#session-replay).
 - IP-based identity, user ids or email addresses. Nothing is attached unless
   you add it with `setAttributes()`.
 - The opaque `Script error.` that browsers report for cross-origin scripts,
@@ -194,6 +198,103 @@ not be sent are counted by reason (`queue_full`, `send_failed`, `rejected`,
 `event_too_large`, `error_limit`) and the counts are sent with the next
 batch.
 
+## Session replay
+
+Session replay records what the page showed and what the person did on it, so
+that a failed call or an error can be watched instead of guessed at. It
+records the DOM and its changes, not video. It is opt-in twice: the recorder
+lives in its own entry that you have to import, and both sample rates default
+to 0.
+
+```ts
+import { init } from "apilens-browser-sdk";
+import { replay } from "apilens-browser-sdk/replay";
+
+init({
+  key: "apl_pub_...",
+  endpoint: "https://ingest.example.com",
+  replay: replay({ sessionSampleRate: 0, onErrorSampleRate: 1 }),
+});
+```
+
+With script tags (the global is `ApiLensReplay`):
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/apilens-browser-sdk@0.2.0/dist/index.global.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/apilens-browser-sdk@0.2.0/dist/replay.global.js"></script>
+<script>
+  ApiLensRum.init({
+    key: "apl_pub_...",
+    endpoint: "https://ingest.example.com",
+    replay: ApiLensReplay.replay({ onErrorSampleRate: 1 }),
+  });
+</script>
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `sessionSampleRate` | `0` | Share of sessions recorded from their start, from 0 to 1. |
+| `onErrorSampleRate` | `0` | Share of the other sessions that keep the last one to two minutes in memory and send nothing. When an error is recorded, what led to it is sent and the recording continues. |
+| `maskAllText` | `true` | Every text on the page is recorded as asterisks of the same length. |
+| `maskAllInputs` | `true` | Every input value is recorded as asterisks. Password inputs are masked whatever this says. |
+| `blockAllMedia` | `true` | `img`, `video`, `audio`, `picture`, `svg`, `canvas`, `object`, `embed` and `iframe` are recorded as empty boxes of the same size. |
+| `mask` | none | CSS selector of elements whose text is masked when `maskAllText` is off. |
+| `block` | none | CSS selector of more elements to record as empty boxes. |
+| `flushIntervalMs` | `5000` | How often a segment of the recording is sent. At least 100. |
+| `compressionWorker` | `true` | Compress segments in a worker, off the main thread. Falls back to the main thread where a worker cannot start. |
+| `clicks` | `true` | Each click is recorded with the element it landed on: tag, id, classes, `role`, `data-testid`. Its text and label are added only where the recording shows text. |
+| `console` | `false` | `true` records `log`, `info`, `warn`, `error` and `debug`; a list picks levels. One line per call, cut at 1000 characters, at most 100 lines in 5 seconds. |
+| `networkDetailUrls` | none | Calls to these URLs are recorded with headers and bodies. Matched like `traceTargets`; the page's own origin is not included unless you list it. |
+| `networkBodies` | `true` | Text bodies of those calls (JSON, text, XML, form). Off: headers only. |
+| `networkRequestHeaders` | none | More request headers to record besides `content-type`, `content-length` and `accept`. |
+| `networkResponseHeaders` | none | The same for response headers. |
+| `redactBodyFields` | none | More body field names (strings or RegExps) whose values are replaced by `[redacted]`. |
+
+Classes on your own elements work whatever the options say:
+`apilens-block` records the element as an empty box, `apilens-mask` masks its
+text, and `apilens-ignore` on an input records no typing in it.
+
+What to know before you turn it on:
+
+- The decision is made once per session and kept in `sessionStorage`
+  (`apilens_rum_replay`), so a session that spans several pages is one
+  recording. A session that is not sampled for RUM (`sessionSampleRate` of
+  `init`) is never recorded.
+- Masking happens in the browser. Unmasked text never leaves the page, so the
+  first recording you watch is rows of asterisks. Turn `maskAllText` off only
+  after you have marked what is sensitive with `apilens-mask` or `mask`.
+- The page URL in the recording has no query string and no fragment. Link
+  targets and other attributes inside the DOM are recorded as they are.
+- Canvas content and cross-origin frames are never recorded. No option
+  turns them on.
+- Console output and the headers and bodies of calls are recorded only when
+  you turn them on (`console`, `networkDetailUrls`), and show up in the
+  Console and Network tabs next to the recording. Console output is your
+  app's own text and is not masked: leave it off if the app logs personal
+  data. For a listed call, the query string is never recorded, a header
+  whose name looks like a credential (`authorization`, `cookie`,
+  `set-cookie`, or anything containing `token`, `secret`, `password`, `key`,
+  `auth`, `session` or `csrf`) is never recorded even when listed, and in
+  JSON and form bodies the value of every field whose name looks like a
+  secret (`password`, `secret`, `token`, `authorization`, `api_key`, `card`,
+  `cvv`, `ssn`, `credential`) is replaced by `[redacted]` before the body is
+  cut at 10 KB. Binary and streamed bodies are not read.
+- The recording is sent to `POST ${endpoint}/v1/rum/replay` every five
+  seconds, when it reaches 512 KB, and when the page is hidden, compressed
+  with gzip where the browser has `CompressionStream`. The last seconds
+  before a tab is closed can be lost.
+- Compression runs in a worker, so it takes no time from the page's main
+  thread. The worker is part of the bundle and starts from a `blob:` URL
+  with the first segment. Where it cannot start or does not answer,
+  segments are compressed on the main thread instead, and none is lost.
+  `compressionWorker: false` never starts one.
+- A recording stops after 60 minutes, when the endpoint refuses it (401, 403,
+  413, 422, 429), or when a segment fails twice. A recording with a hole
+  cannot be played, so the recorder stops instead of skipping a segment.
+- Recording costs time on the main thread: one pass over the DOM for every
+  snapshot (at the start and once a minute) and a mutation observer.
+  `onErrorSampleRate` pays that cost for sessions that are then thrown away.
+
 ## Content Security Policy
 
 If the page sets a Content Security Policy, allow the ingest origin in
@@ -204,8 +305,18 @@ Content-Security-Policy: connect-src 'self' https://ingest.example.com
 ```
 
 If you load the script build from a CDN, also allow that origin in
-`script-src`. The SDK does not use `eval`, inline scripts, workers or
-images.
+`script-src`. The SDK does not use `eval`, inline scripts or images.
+
+Session replay compresses in a worker started from a `blob:` URL. A policy
+with `worker-src`, or without it a `script-src` or `default-src`, that does
+not list `blob:` blocks the worker: the browser reports one violation and
+the recorder compresses on the main thread from then on. Either allow it:
+
+```
+Content-Security-Policy: worker-src 'self' blob:
+```
+
+or pass `replay({ compressionWorker: false })` and no worker is started.
 
 ## Sending through your own origin
 
@@ -226,7 +337,9 @@ location /apilens/v1/rum {
 
 The proxy must pass the `Origin` header through unchanged, because the
 endpoint checks it against the origins allowed for the key. Forward only
-`POST /v1/rum`.
+`POST /v1/rum` and, for session replay, `POST /v1/rum/replay`. A replay
+request can be 2 MB: raise the proxy's body limit for that path
+(`client_max_body_size 2m;` in nginx).
 
 ## Development
 
@@ -234,7 +347,7 @@ endpoint checks it against the origins allowed for the key. Forward only
 pnpm --filter apilens-browser-sdk check   # typecheck
 pnpm --filter apilens-browser-sdk test    # unit tests (vitest, happy-dom)
 pnpm --filter apilens-browser-sdk build   # ESM, CJS and the script build in dist/
-pnpm --filter apilens-browser-sdk size    # gzip size of the ESM and script builds
+pnpm --filter apilens-browser-sdk size    # gzip size of the ESM and script builds, with and without replay
 ```
 
 ## License
