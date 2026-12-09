@@ -1968,6 +1968,18 @@ export interface LogTimeline {
   buckets: LogTimelineBucket[] | null;
 }
 
+/** `GET /logs/facets`: logs per value of one field under the other conditions. */
+export interface LogFacets {
+  field: string;
+  values: { value: string; label: string; count: number }[] | null;
+  has_more: boolean;
+}
+
+/** `GET /logs/fields`: the attribute keys seen in the project's logs. */
+export interface LogFields {
+  fields: { field: string; type: "string" | "number"; seen: number; last_seen: string }[] | null;
+}
+
 /** What every logs read takes: the range, a narrower window, an app, a text search and conditions. */
 export interface LogsFilter {
   range?: QueryRange;
@@ -4821,6 +4833,12 @@ export function createClient(config: ClientConfig) {
     /** `GET /logs/timeline` (ADR 0025): the filtered logs per bucket and level. */
     logTimeline: (projectSlug: string, q: LogsFilter, o: Authed) =>
       request<LogTimeline>("GET", "/logs/timeline", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/facets` (ADR 0025): the filtered logs per value of `field`, its own conditions left out. */
+    logFacets: (projectSlug: string, q: LogsFilter & { field: string; limit?: number; search?: string }, o: Authed) =>
+      request<LogFacets>("GET", "/logs/facets", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/fields` (ADR 0025): the attribute keys of the project's logs, most seen first. */
+    logFields: (projectSlug: string, q: { app?: string; search?: string; limit?: number }, o: Authed) =>
+      request<LogFields>("GET", "/logs/fields", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /logs/{id}` (ADR 0025): one log, every attribute, and the request it was written in. */
     getLog: (projectSlug: string, id: string, o: Authed) =>
       request<LogDetail>("GET", `/logs/${encodeURIComponent(id)}`, { ...o, query: { project: projectSlug } }),

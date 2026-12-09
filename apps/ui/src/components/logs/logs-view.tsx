@@ -5,6 +5,7 @@ import { projectHref } from "@/lib/routes";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
 import { LogDrawer } from "./log-drawer";
+import { LogFieldsPanel, type SidebarField } from "./log-fields";
 import { LogHistogram } from "./log-histogram";
 import { LogTime } from "./log-time";
 import "./logs.css";
@@ -22,6 +23,7 @@ export function LogsView({
   pinned,
   timeline,
   total,
+  fields,
   environments,
   apps,
 }: {
@@ -32,6 +34,7 @@ export function LogsView({
   timeline: LogTimeline | null;
   /** Logs of the window before the search and conditions; null when nothing narrows it. */
   total: number | null;
+  fields: SidebarField[];
   environments: readonly string[];
   apps: readonly NamedApp[];
 }) {
@@ -53,6 +56,9 @@ export function LogsView({
       />
       <LogSearchForm key={`${q.q}|${q.level}`} project={project} query={q} />
       {q.filters.length > 0 ? <FilterPills project={project} query={q} /> : null}
+      <div className="lg-layout">
+        <LogFieldsPanel project={project} query={q} fields={fields} />
+        <div className="lg-main">
       {timeline && !q.cursor ? <LogHistogram project={project} query={q} timeline={timeline} total={total} /> : null}
       {logs === null ? (
         <div className="st-body">
@@ -130,6 +136,8 @@ export function LogsView({
           ) : null}
         </div>
       )}
+        </div>
+      </div>
       {q.log ? <LogDrawer key={q.log} project={project} query={q} apps={apps} /> : null}
     </div>
   );

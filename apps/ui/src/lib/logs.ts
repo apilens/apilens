@@ -336,3 +336,24 @@ export function histogramBars(t: LogTimeline): HistogramBar[] {
 export function unfiltered(q: LogsQuery): LogsQuery {
   return { ...q, q: "", level: "", filters: [] };
 }
+
+/** The fields the sidebar always counts, in its order, with their names. */
+export const SIDEBAR_FIELDS = [
+  { field: "level", label: "Level" },
+  { field: "logger", label: "Logger" },
+  { field: "endpoint", label: "Request" },
+  { field: "status", label: "Status" },
+  { field: "consumer", label: "Consumer" },
+] as const;
+
+/** How many attribute keys the sidebar adds after them, the most seen first. */
+export const SIDEBAR_ATTRS = 5;
+
+/** Values a sidebar field lists. */
+export const SIDEBAR_VALUES = 6;
+
+/** The condition a sidebar value ticks: show only logs with it (values of one field are alternatives). */
+export function facetCondition(field: string, value: string): string {
+  // Level values are stored upper-case and taken in any case.
+  return `${field}:eq:${field === "level" ? value.toLowerCase() : value}`;
+}

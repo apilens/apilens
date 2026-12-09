@@ -5,7 +5,8 @@ import { ComingSoonPage } from "@/components/coming-soon/coming-soon";
 import { LogsView } from "@/components/logs/logs-view";
 import { getContext } from "@/lib/auth/server";
 import { identity } from "@/lib/identity";
-import { logsHref, logsParams, parseLogsQuery, unfiltered } from "@/lib/logs";
+import type { SidebarField } from "@/components/logs/log-fields";
+import { SIDEBAR_ATTRS, SIDEBAR_FIELDS, SIDEBAR_VALUES, logsHref, logsParams, parseLogsQuery, unfiltered } from "@/lib/logs";
 import type { SearchParams } from "@/lib/pagination";
 import { findProject, released } from "@/lib/scope";
 import { read } from "@/lib/server-read";
@@ -28,6 +29,15 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
   const { cursor: _uc, attr: _ua, ...whole } = logsParams(unfiltered(q));
   // Only a search, a level or a condition narrows the window; the range and the zoom do not.
   const narrowed = q.q !== "" || q.level !== "" || q.filters.length > 0;
+  const fieldList = await read(next, (o) => identity().logFields(project, { limit: SIDEBAR_ATTRS }, o));
+  const attrKeys = fieldList === null || fieldList === 404 ? [] : (fieldList.fields ?? []).map((f) => f.field);
+  const sidebar = [...SIDEBAR_FIELDS, ...attrKeys.map((f) => ({ field: f, label: f.slice("attr.".length) }))];
+  const facetsP = Promise.all(
+    sidebar.map(async ({ field, label }): Promise<SidebarField> => {
+      const f = await read(next, (o) => identity().logFacets(project, { ...window, field, limit: SIDEBAR_VALUES }, o));
+      return { field, label, facets: f === null || f === 404 ? null : f };
+    }),
+  );
   const [logs, apps, timeline, all, ...pins] = await Promise.all([
     read(next, (o) => identity().logs(project, { ...logsParams(q), limit: 200 }, o)),
     read(next, (o) => identity().projectApps(project, o)),
@@ -38,10 +48,11 @@ export default async function LogsPage({ params, searchParams }: { params: Promi
     ...q.pins.map((id) => read(next, (o) => identity().getLog(project, id, o))),
   ]);
   const pinned = pins.flatMap((p) => (p === null || p === 404 || !("log" in p) ? [] : [p.log]));
+  const fields = await facetsP;
   const count = (t: typeof all) => (t === null || t === 404 ? null : (t.buckets ?? []).reduce((n, b) => n + b.total, 0));
   return (
     <AppShell context={context} project={project} view="logs">
-      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} timeline={timeline === null || timeline === 404 ? null : timeline} total={count(all)} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
+      <LogsView project={project} query={q} logs={logs === 404 ? null : logs} pinned={pinned} timeline={timeline === null || timeline === 404 ? null : timeline} total={count(all)} fields={fields} environments={found.project.environments ?? []} apps={apps === null || apps === 404 ? [] : (apps.apps ?? [])} />
     </AppShell>
   );
 }
