@@ -1,0 +1,296 @@
+//go:build integration
+
+package query_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/apilens/apilens/internal/pipeline"
+)
+
+// TestRumReplays drives the three session replay reads (ADR 0020) over:
+//
+//	whole   3 segments (0 sent twice), a session recording with 2 page
+//	        views, 3 calls (one 500, one without a response) and 1 error
+//	holed   segments 0 and 2 of a buffer recording in staging: not playable
+//	old     one segment 3 hours ago, outside a 1 hour window
+//	theirs  another project's recording
+func TestRumReplays(t *testing.T) {
+	ctx, conn, mine, theirs, get := endpointRequestsEnv(t)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	whole, holed, old, other := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	segment := func(session uuid.UUID, id uint32, start time.Time, payload string) pipeline.RumReplaySegmentRow {
+		return pipeline.RumReplaySegmentRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", SessionID: session,
+			SegmentID: id, FirstTimestamp: start, LastTimestamp: start.Add(5 * time.Second), EventCount: 2, SizeBytes: uint64(len(payload)),
+			HasFullSnapshot: id == 0, ReplayType: "session", Payload: payload, Release: "web@1.4.2", SDKName: "apilens-browser-sdk/0.2.0",
+			Origin: "https://app.example.com", BrowserName: "Chrome", BrowserVersion: "131", OSName: "macOS", DeviceType: "desktop"}
+	}
+	t0 := now.Add(-10 * time.Minute)
+	insert := pipeline.ClickHouseInserters(conn).RumReplaySegments
+	// The first copy of segment 0: replaced by the one sent again below.
+	if err := insert(ctx, []pipeline.RumReplaySegmentRow{segment(whole, 0, t0, `[{"type":4},{"type":0}]`)}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	h0, h2 := segment(holed, 0, t0.Add(time.Minute), `[{"type":4},{"type":2}]`), segment(holed, 2, t0.Add(2*time.Minute), `[{"type":3}]`)
+	h0.Environment, h0.ReplayType, h2.Environment, h2.ReplayType = "staging", "buffer", "staging", "buffer"
+	foreign := segment(other, 0, t0, `[{"type":4},{"type":2,"secret":true}]`)
+	foreign.ProjectID, foreign.AppID = theirs.ProjectID, theirs.AppID
+	rows := []pipeline.RumReplaySegmentRow{
+		segment(whole, 0, t0, `[{"type":4},{"type":2}]`),
+		segment(whole, 1, t0.Add(5*time.Second), `[{"type":3,"n":1}]`),
+		segment(whole, 2, t0.Add(10*time.Second), `[{"type":3,"n":2}]`),
+		h0, h2,
+		segment(old, 0, now.Add(-3*time.Hour), `[{"type":4},{"type":2}]`),
+		foreign,
+	}
+	if err := insert(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+
+	n := 0
+	event := func(typ string, at time.Time, view uuid.UUID) pipeline.RumEventRow {
+		n++
+		return pipeline.RumEventRow{ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at, Type: typ,
+			EventID: fmt.Sprintf("e%d", n), SessionID: whole, ViewID: view, ViewName: "/orders/{id}", ViewPath: "/orders/42", SamplingWeight: 1}
+	}
+	call := func(at time.Time, view uuid.UUID, status uint16, trace string) pipeline.RumEventRow {
+		e := event("resource", at, view)
+		e.Method, e.URLHost, e.URLPath, e.StatusCode, e.DurationMs, e.TraceID = "POST", "api.example.com", "/v1/charge", status, 120.456, trace
+		return e
+	}
+	v1, v2 := uuid.New(), uuid.New()
+	// The session began two minutes before its recording did.
+	first := event("view", t0.Add(-2*time.Minute), v1)
+	first.ViewName, first.ViewPath = "/", "/"
+	failure := event("error", t0.Add(4*time.Second), v2)
+	failure.ErrorType, failure.Message, failure.Handled = "TypeError", "x is undefined", true
+	vital := event("vital", t0.Add(time.Second), v2)
+	vital.VitalName, vital.VitalValue = "LCP", 1200
+	stranger := event("view", t0, uuid.New())
+	stranger.ProjectID, stranger.AppID = theirs.ProjectID, theirs.AppID
+	events := []pipeline.RumEventRow{first, event("view", t0, v2), call(t0.Add(time.Second), v2, 200, "0af7651916cd43dd8448eb211c80319c"),
+		call(t0.Add(2*time.Second), v2, 500, ""), call(t0.Add(3*time.Second), v2, 0, ""), failure, vital, stranger}
+	if err := pipeline.ClickHouseInserters(conn).RumEvents(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+
+	type replay struct {
+		SessionID      string    `json:"session_id"`
+		AppID          string    `json:"app_id"`
+		Environment    string    `json:"environment"`
+		ReplayType     string    `json:"replay_type"`
+		StartedAt      time.Time `json:"started_at"`
+		EndedAt        time.Time `json:"ended_at"`
+		DurationMs     int64     `json:"duration_ms"`
+		Segments       uint64    `json:"segments"`
+		RecorderEvents uint64    `json:"recorder_events"`
+		SizeBytes      uint64    `json:"size_bytes"`
+		Playable       bool      `json:"playable"`
+		Live           bool      `json:"live"`
+		Release        string    `json:"release"`
+		BrowserName    string    `json:"browser_name"`
+		DeviceType     string    `json:"device_type"`
+		Views          uint64    `json:"views"`
+		Calls          uint64    `json:"calls"`
+		FailedCalls    uint64    `json:"failed_calls"`
+		Errors         uint64    `json:"errors"`
+		FirstView      string    `json:"first_view"`
+		FirstPath      string    `json:"first_path"`
+	}
+	type list struct {
+		Replays []replay `json:"replays"`
+		More    bool     `json:"more"`
+	}
+	read := func(key, query string) list {
+		t.Helper()
+		var l list
+		if code := get(key, "/api/v1/rum/replays?range=1h"+query, &l); code != http.StatusOK {
+			t.Fatalf("%s = %d", query, code)
+		}
+		return l
+	}
+	ids := func(l list) string {
+		names := map[string]string{whole.String(): "whole", holed.String(): "holed", old.String(): "old", other.String(): "theirs"}
+		s := []string{}
+		for _, r := range l.Replays {
+			s = append(s, names[r.SessionID])
+		}
+		return strings.Join(s, ",")
+	}
+
+	all := read(mine.ReadKey, "")
+	// The latest started first; the recording of three hours ago is outside the window.
+	if got := ids(all); got != "holed,whole" || all.More {
+		t.Fatalf("all = %s more %v", got, all.More)
+	}
+	w := all.Replays[1]
+	// Segment 0 was sent twice and counts once: 3 segments, 6 recorder events.
+	if w.Segments != 3 || w.RecorderEvents != 6 || !w.Playable || !w.Live || w.ReplayType != "session" || w.Environment != "production" {
+		t.Errorf("whole = %+v", w)
+	}
+	if !w.StartedAt.Equal(t0) || !w.EndedAt.Equal(t0.Add(15*time.Second)) || w.DurationMs != 15000 {
+		t.Errorf("whole span = %s .. %s (%d ms)", w.StartedAt, w.EndedAt, w.DurationMs)
+	}
+	if want := uint64(len(`[{"type":4},{"type":2}]`) + 2*len(`[{"type":3,"n":1}]`)); w.SizeBytes != want {
+		t.Errorf("whole size = %d, want %d", w.SizeBytes, want)
+	}
+	if w.Views != 2 || w.Calls != 3 || w.FailedCalls != 2 || w.Errors != 1 || w.FirstView != "/" || w.FirstPath != "/" {
+		t.Errorf("whole session = %+v", w)
+	}
+	if w.AppID != mine.AppID.String() || w.Release != "web@1.4.2" || w.BrowserName != "Chrome" || w.DeviceType != "desktop" {
+		t.Errorf("whole meta = %+v", w)
+	}
+	h := all.Replays[0]
+	// Segment 1 is missing: the recording is listed but cannot be played.
+	if h.Segments != 2 || h.Playable || h.ReplayType != "buffer" || h.Environment != "staging" || h.Views != 0 || h.FirstView != "" {
+		t.Errorf("holed = %+v", h)
+	}
+
+	if got := ids(read(mine.ReadKey, "&env=staging")); got != "holed" {
+		t.Errorf("staging = %s", got)
+	}
+	if got := ids(read(mine.ReadKey, "&app="+mine.AppID.String())); got != "holed,whole" {
+		t.Errorf("my app = %s", got)
+	}
+	if got := read(mine.ReadKey, "&app="+theirs.AppID.String()); len(got.Replays) != 0 {
+		t.Errorf("their app = %+v", got)
+	}
+	if got := read(mine.ReadKey, "&limit=1"); ids(got) != "holed" || !got.More {
+		t.Errorf("limit 1 = %s more %v", ids(got), got.More)
+	}
+	var day list
+	if code := get(mine.ReadKey, "/api/v1/rum/replays?range=24h", &day); code != http.StatusOK || ids(day) != "holed,whole,old" {
+		t.Errorf("24h = %d %s", code, ids(day))
+	}
+	if got := ids(read(theirs.ReadKey, "")); got != "theirs" {
+		t.Errorf("theirs = %s", got)
+	}
+	for path, want := range map[string]int{
+		"/api/v1/rum/replays?range=nope":          http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays?range=1h&app=x":      http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays/nope":                http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays/nope/segments":       http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays/" + uuid.NewString(): http.StatusNotFound,
+		// Another project's recording is not found, not forbidden.
+		"/api/v1/rum/replays/" + other.String():               http.StatusNotFound,
+		"/api/v1/rum/replays/" + other.String() + "/segments": http.StatusNotFound,
+	} {
+		if code := get(mine.ReadKey, path, nil); code != want {
+			t.Errorf("%s = %d, want %d", path, code, want)
+		}
+	}
+	if code := get("", "/api/v1/rum/replays?range=1h", nil); code != http.StatusUnauthorized {
+		t.Errorf("no key = %d", code)
+	}
+
+	type sessionEvent struct {
+		Timestamp  time.Time `json:"timestamp"`
+		Type       string    `json:"type"`
+		ViewID     string    `json:"view_id"`
+		ViewName   string    `json:"view_name"`
+		Method     string    `json:"method"`
+		URLHost    string    `json:"url_host"`
+		URLPath    string    `json:"url_path"`
+		StatusCode uint16    `json:"status_code"`
+		DurationMs float64   `json:"duration_ms"`
+		TraceID    string    `json:"trace_id"`
+		ErrorType  string    `json:"error_type"`
+		Message    string    `json:"message"`
+		Handled    bool      `json:"handled"`
+	}
+	var detail struct {
+		Replay   replay `json:"replay"`
+		Segments []struct {
+			SegmentID       uint32    `json:"segment_id"`
+			StartedAt       time.Time `json:"started_at"`
+			Events          uint32    `json:"events"`
+			HasFullSnapshot bool      `json:"has_full_snapshot"`
+		} `json:"segments"`
+		Events       []sessionEvent `json:"events"`
+		EventsCapped bool           `json:"events_capped"`
+	}
+	if code := get(mine.ReadKey, "/api/v1/rum/replays/"+whole.String(), &detail); code != http.StatusOK {
+		t.Fatalf("detail = %d", code)
+	}
+	if detail.Replay.SessionID != whole.String() || detail.Replay.Segments != 3 || detail.Replay.Calls != 3 || !detail.Replay.Playable {
+		t.Errorf("detail replay = %+v", detail.Replay)
+	}
+	if len(detail.Segments) != 3 || detail.Segments[0].SegmentID != 0 || !detail.Segments[0].HasFullSnapshot ||
+		detail.Segments[2].SegmentID != 2 || detail.Segments[2].HasFullSnapshot || !detail.Segments[1].StartedAt.Equal(t0.Add(5*time.Second)) {
+		t.Errorf("detail segments = %+v", detail.Segments)
+	}
+	// In time order, without the vital and without the other project's view.
+	kinds := ""
+	for _, e := range detail.Events {
+		kinds += e.Type + " "
+	}
+	if kinds != "view view resource resource resource error " || detail.EventsCapped {
+		t.Fatalf("detail events = %q capped %v", kinds, detail.EventsCapped)
+	}
+	if e := detail.Events[2]; e.Method != http.MethodPost || e.URLHost != "api.example.com" || e.URLPath != "/v1/charge" || e.StatusCode != http.StatusOK ||
+		e.DurationMs != 120.46 || e.TraceID != "0af7651916cd43dd8448eb211c80319c" || e.ViewID != v2.String() || e.ViewName != "/orders/{id}" {
+		t.Errorf("call = %+v", e)
+	}
+	if e := detail.Events[5]; e.ErrorType != "TypeError" || e.Message != "x is undefined" || !e.Handled || !e.Timestamp.Equal(t0.Add(4*time.Second)) {
+		t.Errorf("error = %+v", e)
+	}
+
+	type page struct {
+		Segments []struct {
+			SegmentID uint32          `json:"segment_id"`
+			Events    json.RawMessage `json:"events"`
+		} `json:"segments"`
+		Next *uint32 `json:"next"`
+	}
+	segments := func(key, query string) page {
+		t.Helper()
+		var p page
+		if code := get(key, "/api/v1/rum/replays/"+whole.String()+"/segments"+query, &p); code != http.StatusOK {
+			t.Fatalf("segments %s = %d", query, code)
+		}
+		return p
+	}
+	body := func(p page) string {
+		s := ""
+		for _, seg := range p.Segments {
+			s += fmt.Sprintf("%d:%s ", seg.SegmentID, seg.Events)
+		}
+		return s
+	}
+	// Segment 0 is the copy sent last.
+	if p := segments(mine.ReadKey, ""); body(p) != `0:[{"type":4},{"type":2}] 1:[{"type":3,"n":1}] 2:[{"type":3,"n":2}] ` || p.Next != nil {
+		t.Errorf("segments = %s next %v", body(p), p.Next)
+	}
+	if p := segments(mine.ReadKey, "?limit=2"); body(p) != `0:[{"type":4},{"type":2}] 1:[{"type":3,"n":1}] ` || p.Next == nil || *p.Next != 2 {
+		t.Errorf("first two = %s next %v", body(p), p.Next)
+	}
+	if p := segments(mine.ReadKey, "?from=2"); body(p) != `2:[{"type":3,"n":2}] ` || p.Next != nil {
+		t.Errorf("from 2 = %s next %v", body(p), p.Next)
+	}
+	// Past the end of a recording that may still grow: an empty page, not an error.
+	if p := segments(mine.ReadKey, "?from=3"); len(p.Segments) != 0 || p.Next != nil {
+		t.Errorf("from 3 = %+v", p)
+	}
+
+	// A page ends before it passes 4 MiB, and always holds one segment.
+	big := uuid.New()
+	pad := `[{"type":3,"pad":"` + strings.Repeat("x", 3<<20) + `"}]`
+	if err := insert(ctx, []pipeline.RumReplaySegmentRow{segment(big, 0, t0, pad), segment(big, 1, t0.Add(time.Second), pad)}); err != nil {
+		t.Fatal(err)
+	}
+	var heavy page
+	if code := get(mine.ReadKey, "/api/v1/rum/replays/"+big.String()+"/segments", &heavy); code != http.StatusOK {
+		t.Fatalf("heavy = %d", code)
+	}
+	if len(heavy.Segments) != 1 || len(heavy.Segments[0].Events) != len(pad) || heavy.Next == nil || *heavy.Next != 1 {
+		t.Errorf("heavy = %d segments next %v", len(heavy.Segments), heavy.Next)
+	}
+}

@@ -28,6 +28,9 @@ var documentedOperations = []string{
 	"list-traces", "get-trace-histogram", "search-trace-spans", "list-dependencies", "list-dependency-spans",
 	"get-dependency-latency", "get-trace-span-stats",
 	"get-rum-vitals",
+	"list-rum-replays",
+	"get-rum-replay",
+	"list-rum-replay-segments",
 }
 
 // TestOpenAPIDocumentsQueryOperations checks every documented operation has

@@ -1,0 +1,488 @@
+package query
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+)
+
+// Session replay reads (ADR 0020). A replay is the recording of one RUM
+// session, stored as numbered segments in rum_replay_segments. The list and
+// the detail read the segments' metadata columns only; the recorder events
+// (the payload column) are read by the segments endpoint alone, a few
+// segments at a time.
+//
+// The table is a ReplacingMergeTree: a segment sent twice is two rows until
+// the parts merge, so every read is FINAL.
+
+const (
+	// rumReplaysMax bounds the recordings listed.
+	rumReplaysMax = 100
+	// rumReplayEventsMax bounds the session events returned with one recording.
+	rumReplayEventsMax = 2000
+	// rumReplayLiveWindow is how recently a recording's last segment must have
+	// arrived for it to count as live: the recorder sends one every 5 seconds.
+	rumReplayLiveWindow = 30 * time.Second
+	// rumReplayPageBytes is the inflated size one page of segments stays under.
+	// One segment is returned whatever it weighs.
+	rumReplayPageBytes = 4 << 20
+	// rumReplayPageSegments bounds the segments in one page.
+	rumReplayPageSegments = 200
+)
+
+// rumReplay is one recording, summed over its segments.
+type rumReplay struct {
+	SessionID      string    `json:"session_id" format:"uuid" doc:"The RUM session the recording belongs to; also the recording's id."`
+	AppID          string    `json:"app_id" format:"uuid" doc:"App the browser key belongs to."`
+	Environment    string    `json:"environment" doc:"Environment the browser reported."`
+	ReplayType     string    `json:"replay_type" enum:"session,buffer" doc:"session: recorded from the start of the session. buffer: kept only because an error happened; it starts one to two minutes before the error."`
+	StartedAt      time.Time `json:"started_at" doc:"Time of the first recorded event."`
+	EndedAt        time.Time `json:"ended_at" doc:"Time of the last recorded event so far."`
+	DurationMs     int64     `json:"duration_ms" doc:"ended_at minus started_at, in milliseconds."`
+	Segments       uint64    `json:"segments" doc:"Segments stored."`
+	RecorderEvents uint64    `json:"recorder_events" doc:"Recorder events over the segments: snapshots, DOM changes, pointer moves, scrolls and inputs."`
+	SizeBytes      uint64    `json:"size_bytes" doc:"Size of the recording as JSON, before the storage codec."`
+	Playable       bool      `json:"playable" doc:"Whether the recording can be played: segment 0 is stored and no segment after it is missing."`
+	Live           bool      `json:"live" doc:"Whether the last segment arrived in the last 30 seconds: the session is probably still open."`
+	Release        string    `json:"release,omitempty" doc:"Release of the browser app, when the SDK was given one."`
+	BrowserName    string    `json:"browser_name,omitempty" doc:"Browser family, from the User-Agent."`
+	BrowserVersion string    `json:"browser_version,omitempty" doc:"Browser major version."`
+	OSName         string    `json:"os_name,omitempty" doc:"Operating system family."`
+	DeviceType     string    `json:"device_type,omitempty" doc:"desktop, mobile, tablet or bot."`
+	Views          uint64    `json:"views" doc:"Page views of the session."`
+	Calls          uint64    `json:"calls" doc:"fetch and XMLHttpRequest calls of the session."`
+	FailedCalls    uint64    `json:"failed_calls" doc:"Calls that got no response or a 4xx or 5xx status."`
+	Errors         uint64    `json:"errors" doc:"Errors of the session."`
+	FirstView      string    `json:"first_view,omitempty" doc:"Route template of the first page view."`
+	FirstPath      string    `json:"first_path,omitempty" doc:"Path of the first page view."`
+}
+
+// rumReplayColumns aggregates the segments of each session into a rumReplay,
+// in the order scanRumReplay reads.
+const rumReplayColumns = `session_id, any(app_id), any(environment), any(replay_type), min(first_timestamp) AS started, ` +
+	`max(last_timestamp) AS ended, max(received_at) AS received, count() AS segments, sum(event_count), sum(size_bytes), ` +
+	`min(segment_id) AS lowest, max(segment_id) AS highest, any(release), any(browser_name), any(browser_version), ` +
+	`any(os_name), any(device_type)`
+
+type rumReplayScanner interface{ Scan(dest ...any) error }
+
+func scanRumReplay(rows rumReplayScanner, now time.Time) (rumReplay, error) {
+	var (
+		r                rumReplay
+		session, app     uuid.UUID
+		received         time.Time
+		events           uint64
+		lowest, highest  uint32
+		started, stopped time.Time
+	)
+	err := rows.Scan(&session, &app, &r.Environment, &r.ReplayType, &started, &stopped, &received, &r.Segments, &events,
+		&r.SizeBytes, &lowest, &highest, &r.Release, &r.BrowserName, &r.BrowserVersion, &r.OSName, &r.DeviceType)
+	if err != nil {
+		return r, err
+	}
+	r.SessionID, r.AppID = session.String(), app.String()
+	r.StartedAt, r.EndedAt = started.UTC(), stopped.UTC()
+	r.DurationMs = max(stopped.Sub(started).Milliseconds(), 0)
+	r.RecorderEvents = events
+	r.Playable = lowest == 0 && r.Segments == uint64(highest)+1
+	r.Live = now.Sub(received) < rumReplayLiveWindow
+	return r, nil
+}
+
+// rumReplaySessionCounts fills the session's event counts and first view from
+// rum_events. between bounds the scan to the days the recordings cover.
+func (s *Service) rumReplaySessionCounts(ctx context.Context, project uuid.UUID, replays []rumReplay) error {
+	if len(replays) == 0 {
+		return nil
+	}
+	at := map[string]*rumReplay{}
+	ids := make([]uuid.UUID, 0, len(replays))
+	from, to := replays[0].StartedAt, replays[0].EndedAt
+	for i := range replays {
+		r := &replays[i]
+		at[r.SessionID] = r
+		ids = append(ids, uuid.MustParse(r.SessionID))
+		if r.StartedAt.Before(from) {
+			from = r.StartedAt
+		}
+		if r.EndedAt.After(to) {
+			to = r.EndedAt
+		}
+	}
+	// A buffer recording starts minutes into its session, and a session's
+	// events can come hours before its first recorded one: the session's
+	// longest life (4 hours) on each side covers both.
+	rows, err := s.ch.Query(ctx,
+		`SELECT session_id, countIf(type = 'view'), countIf(type = 'resource'), `+
+			`countIf(type = 'resource' AND (status_code = 0 OR status_code >= 400)), countIf(type = 'error'), `+
+			`argMinIf(view_name, timestamp, type = 'view'), argMinIf(view_path, timestamp, type = 'view') `+
+			`FROM rum_events WHERE project_id = ? AND session_id IN (?) AND timestamp >= ? AND timestamp < ? GROUP BY session_id`,
+		project, ids, from.Add(-4*time.Hour), to.Add(4*time.Hour))
+	if err != nil {
+		return internalError("rum replay session counts", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			session                      uuid.UUID
+			views, calls, failed, errors uint64
+			name, path                   string
+		)
+		if err := rows.Scan(&session, &views, &calls, &failed, &errors, &name, &path); err != nil {
+			return internalError("rum replay session counts scan", err)
+		}
+		if r := at[session.String()]; r != nil {
+			r.Views, r.Calls, r.FailedCalls, r.Errors, r.FirstView, r.FirstPath = views, calls, failed, errors, name, path
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return internalError("rum replay session counts rows", err)
+	}
+	return nil
+}
+
+type rumReplaysInput struct {
+	RangeInput
+	WindowInput
+	App   string `query:"app" format:"uuid" doc:"Only recordings of this app; empty means every app of the project. An app of another project matches nothing."`
+	Limit int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Most recordings to list."`
+}
+
+type rumReplaysOutput struct {
+	Body struct {
+		Range   string      `json:"range" doc:"Time range of the response: 1h, 6h, 24h or 7d (the smallest that covers a custom window)."`
+		From    time.Time   `json:"from" doc:"Start of the window (inclusive)."`
+		To      time.Time   `json:"to" doc:"End of the window (exclusive)."`
+		Replays []rumReplay `json:"replays" nullable:"false" doc:"The recordings with a segment in the window, the latest started first. Each one is summed over all of its segments, also those outside the window."`
+		More    bool        `json:"more" doc:"Whether more recordings match than the limit lists; narrow the window to reach them."`
+	}
+}
+
+// RumReplayPath names one recording. It is exported so Huma reads its fields
+// where it is embedded.
+type RumReplayPath struct {
+	ProjectInput
+	SessionID string `path:"session_id" format:"uuid" doc:"The RUM session of the recording."`
+}
+
+// rumReplaySegment is one stored segment, without its recorder events.
+type rumReplaySegment struct {
+	SegmentID       uint32    `json:"segment_id" doc:"Number of the segment in its recording, from 0."`
+	StartedAt       time.Time `json:"started_at" doc:"Time of the segment's first recorder event."`
+	EndedAt         time.Time `json:"ended_at" doc:"Time of its last recorder event."`
+	Events          uint32    `json:"events" doc:"Recorder events in the segment."`
+	SizeBytes       uint64    `json:"size_bytes" doc:"Size of the segment as JSON."`
+	HasFullSnapshot bool      `json:"has_full_snapshot" doc:"Whether the segment holds a full snapshot of the DOM: a point playback can start from."`
+}
+
+// rumReplayEvent is one event of the recording's session, for the timeline
+// next to the player.
+type rumReplayEvent struct {
+	Timestamp  time.Time `json:"timestamp" doc:"When the browser saw the event."`
+	Type       string    `json:"type" enum:"view,resource,error" doc:"view: a page view. resource: a fetch or XMLHttpRequest call. error: an error."`
+	ViewID     string    `json:"view_id" format:"uuid" doc:"Page view the event belongs to."`
+	ViewName   string    `json:"view_name" doc:"Route template of that page view."`
+	ViewPath   string    `json:"view_path" doc:"Path of that page view."`
+	Method     string    `json:"method,omitempty" doc:"HTTP method of a call."`
+	URLHost    string    `json:"url_host,omitempty" doc:"Host a call went to."`
+	URLPath    string    `json:"url_path,omitempty" doc:"Path a call went to."`
+	StatusCode uint16    `json:"status_code,omitempty" doc:"Status a call got; absent when it got no response."`
+	DurationMs float64   `json:"duration_ms,omitempty" doc:"How long a call took, in milliseconds."`
+	TraceID    string    `json:"trace_id,omitempty" doc:"Trace of the API request a call caused, when the SDK propagated one."`
+	ErrorType  string    `json:"error_type,omitempty" doc:"Class of an error."`
+	Message    string    `json:"message,omitempty" doc:"Message of an error."`
+	Handled    bool      `json:"handled,omitempty" doc:"Whether the app caught the error and reported it itself."`
+}
+
+type rumReplayOutput struct {
+	Body struct {
+		Replay       rumReplay          `json:"replay" doc:"The recording."`
+		Segments     []rumReplaySegment `json:"segments" nullable:"false" doc:"The stored segments, in order."`
+		Events       []rumReplayEvent   `json:"events" nullable:"false" doc:"The session's page views, calls and errors in time order: what to show next to the recording."`
+		EventsCapped bool               `json:"events_capped" doc:"Whether the session has more events than the 2000 listed."`
+	}
+}
+
+type rumReplaySegmentsInput struct {
+	RumReplayPath
+	From  uint32 `query:"from" minimum:"0" default:"0" doc:"First segment number to return."`
+	Limit int    `query:"limit" minimum:"1" maximum:"200" default:"200" doc:"Most segments to return; a page also ends at 4 MiB of recorder events."`
+}
+
+// rumReplaySegmentEvents is one segment with what the recorder sent in it.
+type rumReplaySegmentEvents struct {
+	SegmentID uint32          `json:"segment_id" doc:"Number of the segment."`
+	Events    json.RawMessage `json:"events" doc:"The recorder events of the segment, as the browser sent them: a JSON array in the recorder's own format, for the player."`
+}
+
+type rumReplaySegmentsOutput struct {
+	Body struct {
+		Segments []rumReplaySegmentEvents `json:"segments" nullable:"false" doc:"Segments from the one asked for on, in order."`
+		Next     *uint32                  `json:"next,omitempty" doc:"Segment number to ask for next; absent when no stored segment follows. A live recording gets more: ask again with the last segment number plus one."`
+	}
+}
+
+func registerRumReplays(api huma.API, s *Service) {
+	huma.Register(api, huma.Operation{
+		OperationID: "list-rum-replays",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/rum/replays",
+		Summary:     "Session replays of the browser app",
+		Description: "The recorded sessions of the browser app (ADR 0020), the latest started first: how long each recording is, " +
+			"whether it was recorded from the start or kept because of an error, whether it is still being recorded, and the " +
+			"session's page views, calls and errors. A recording is made only by a browser app that turned session replay on in " +
+			"the browser SDK." + readAccess,
+		Tags:     []string{"Dashboard"},
+		Security: security,
+	}, s.rumReplays)
+	huma.Register(api, huma.Operation{
+		OperationID: "get-rum-replay",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/rum/replays/{session_id}",
+		Summary:     "One session replay with its session's events",
+		Description: "One recording (ADR 0020): its summary, the index of its stored segments, and the session's page views, " +
+			"calls and errors in time order, to show next to the player. The recorder events themselves come from the segments " +
+			"operation. Answers 404 when the session has no recording in this project." + readAccess,
+		Tags:     []string{"Dashboard"},
+		Security: security,
+	}, s.rumReplay)
+	huma.Register(api, huma.Operation{
+		OperationID: "list-rum-replay-segments",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/rum/replays/{session_id}/segments",
+		Summary:     "Recorder events of a session replay",
+		Description: "The recorder events of one recording, segment by segment from the number asked for, as the browser sent " +
+			"them. A page holds at most 4 MiB of events and always at least one segment; next is where the following page " +
+			"starts. What was recorded was masked in the browser: the server stores and returns it unchanged." + readAccess,
+		Tags:     []string{"Dashboard"},
+		Security: security,
+	}, s.rumReplaySegments)
+}
+
+func (s *Service) rumReplays(ctx context.Context, in *rumReplaysInput) (*rumReplaysOutput, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	w, err := resolveTrafficWindow(in.Range, in.From, in.To, s.now())
+	if err != nil {
+		return nil, err
+	}
+	where, args := tenantFilter(p.ProjectID, in.Env)
+	if where, args, err = withApp(where, args, in.App); err != nil {
+		return nil, err
+	}
+	where += " AND first_timestamp >= ? AND first_timestamp < ?"
+	args = append(args, w.from, w.to)
+	limit := in.Limit
+	if limit < 1 || limit > rumReplaysMax {
+		limit = 50
+	}
+
+	out := &rumReplaysOutput{}
+	b := &out.Body
+	b.Range, b.From, b.To, b.Replays = w.name, w.from, w.to, []rumReplay{}
+	qctx, cancel := queryCtx(ctx)
+	defer cancel()
+
+	// The inner query picks the sessions with a segment in the window; the
+	// outer one sums each over all of its segments, so a recording that began
+	// before the window keeps its real start and length.
+	rows, err := s.ch.Query(qctx,
+		`SELECT `+rumReplayColumns+` FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id IN (`+
+			`SELECT session_id FROM rum_replay_segments WHERE `+where+`) GROUP BY session_id ORDER BY started DESC, session_id LIMIT ?`,
+		append(append([]any{p.ProjectID}, args...), limit+1)...)
+	if err != nil {
+		return nil, internalError("rum replays", err)
+	}
+	defer func() { _ = rows.Close() }()
+	now := s.now()
+	for rows.Next() {
+		r, err := scanRumReplay(rows, now)
+		if err != nil {
+			return nil, internalError("rum replays scan", err)
+		}
+		b.Replays = append(b.Replays, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, internalError("rum replays rows", err)
+	}
+	if len(b.Replays) > limit {
+		b.Replays, b.More = b.Replays[:limit], true
+	}
+	if err := s.rumReplaySessionCounts(qctx, p.ProjectID, b.Replays); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Service) rumReplay(ctx context.Context, in *RumReplayPath) (*rumReplayOutput, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	session, err := uuid.Parse(in.SessionID)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity("session_id must be a UUID")
+	}
+	out := &rumReplayOutput{}
+	b := &out.Body
+	b.Segments, b.Events = []rumReplaySegment{}, []rumReplayEvent{}
+	qctx, cancel := queryCtx(ctx)
+	defer cancel()
+
+	segments, err := s.ch.Query(qctx,
+		`SELECT segment_id, first_timestamp, last_timestamp, event_count, size_bytes, has_full_snapshot `+
+			`FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id = ? ORDER BY segment_id`, p.ProjectID, session)
+	if err != nil {
+		return nil, internalError("rum replay segments", err)
+	}
+	defer func() { _ = segments.Close() }()
+	for segments.Next() {
+		var (
+			seg  rumReplaySegment
+			full uint8
+		)
+		if err := segments.Scan(&seg.SegmentID, &seg.StartedAt, &seg.EndedAt, &seg.Events, &seg.SizeBytes, &full); err != nil {
+			return nil, internalError("rum replay segments scan", err)
+		}
+		seg.StartedAt, seg.EndedAt, seg.HasFullSnapshot = seg.StartedAt.UTC(), seg.EndedAt.UTC(), full == 1
+		b.Segments = append(b.Segments, seg)
+	}
+	if err := segments.Err(); err != nil {
+		return nil, internalError("rum replay segments rows", err)
+	}
+	if len(b.Segments) == 0 {
+		return nil, huma.Error404NotFound("session replay not found")
+	}
+
+	summary := s.ch.QueryRow(qctx,
+		`SELECT `+rumReplayColumns+` FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id = ? GROUP BY session_id`,
+		p.ProjectID, session)
+	if b.Replay, err = scanRumReplay(summary, s.now()); err != nil {
+		return nil, internalError("rum replay", err)
+	}
+	one := []rumReplay{b.Replay}
+	if err := s.rumReplaySessionCounts(qctx, p.ProjectID, one); err != nil {
+		return nil, err
+	}
+	b.Replay = one[0]
+
+	events, err := s.ch.Query(qctx,
+		`SELECT timestamp, type, view_id, view_name, view_path, method, url_host, url_path, status_code, duration_ms, trace_id, `+
+			`error_type, message, handled FROM rum_events WHERE project_id = ? AND session_id = ? AND type IN ('view', 'resource', 'error') `+
+			`AND timestamp >= ? AND timestamp < ? ORDER BY timestamp, event_id LIMIT ?`,
+		p.ProjectID, session, b.Replay.StartedAt.Add(-4*time.Hour), b.Replay.EndedAt.Add(4*time.Hour), rumReplayEventsMax+1)
+	if err != nil {
+		return nil, internalError("rum replay events", err)
+	}
+	defer func() { _ = events.Close() }()
+	for events.Next() {
+		var (
+			e       rumReplayEvent
+			view    uuid.UUID
+			handled uint8
+		)
+		if err := events.Scan(&e.Timestamp, &e.Type, &view, &e.ViewName, &e.ViewPath, &e.Method, &e.URLHost, &e.URLPath,
+			&e.StatusCode, &e.DurationMs, &e.TraceID, &e.ErrorType, &e.Message, &handled); err != nil {
+			return nil, internalError("rum replay events scan", err)
+		}
+		e.Timestamp, e.ViewID, e.Handled, e.DurationMs = e.Timestamp.UTC(), view.String(), handled == 1, round2(e.DurationMs)
+		b.Events = append(b.Events, e)
+	}
+	if err := events.Err(); err != nil {
+		return nil, internalError("rum replay events rows", err)
+	}
+	if len(b.Events) > rumReplayEventsMax {
+		b.Events, b.EventsCapped = b.Events[:rumReplayEventsMax], true
+	}
+	return out, nil
+}
+
+func (s *Service) rumReplaySegments(ctx context.Context, in *rumReplaySegmentsInput) (*rumReplaySegmentsOutput, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	session, err := uuid.Parse(in.SessionID)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity("session_id must be a UUID")
+	}
+	limit := in.Limit
+	if limit < 1 || limit > rumReplayPageSegments {
+		limit = rumReplayPageSegments
+	}
+	out := &rumReplaySegmentsOutput{}
+	b := &out.Body
+	b.Segments = []rumReplaySegmentEvents{}
+	qctx, cancel := queryCtx(ctx)
+	defer cancel()
+
+	// The sizes first, without the payloads: they say where the page ends.
+	sizes, err := s.ch.Query(qctx,
+		`SELECT segment_id, size_bytes FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id = ? AND segment_id >= ? `+
+			`ORDER BY segment_id LIMIT ?`, p.ProjectID, session, in.From, limit+1)
+	if err != nil {
+		return nil, internalError("rum replay segment sizes", err)
+	}
+	defer func() { _ = sizes.Close() }()
+	var (
+		ids   []uint32
+		total uint64
+	)
+	for sizes.Next() {
+		var (
+			id   uint32
+			size uint64
+		)
+		if err := sizes.Scan(&id, &size); err != nil {
+			return nil, internalError("rum replay segment sizes scan", err)
+		}
+		if len(ids) == limit || (len(ids) > 0 && total+size > rumReplayPageBytes) {
+			b.Next = &id
+			break
+		}
+		ids, total = append(ids, id), total+size
+	}
+	if err := sizes.Err(); err != nil {
+		return nil, internalError("rum replay segment sizes rows", err)
+	}
+	if len(ids) == 0 {
+		if in.From > 0 {
+			// Past the end of a recording that may still grow: an empty page.
+			return out, nil
+		}
+		return nil, huma.Error404NotFound("session replay not found")
+	}
+
+	rows, err := s.ch.Query(qctx,
+		`SELECT segment_id, payload FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id = ? AND segment_id IN (?) `+
+			`ORDER BY segment_id`, p.ProjectID, session, ids)
+	if err != nil {
+		return nil, internalError("rum replay payloads", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			id      uint32
+			payload string
+		)
+		if err := rows.Scan(&id, &payload); err != nil {
+			return nil, internalError("rum replay payloads scan", err)
+		}
+		// The edge stores only JSON arrays; a row that is not one would break
+		// the whole answer, so it is left out and the player sees the hole.
+		if !json.Valid([]byte(payload)) {
+			continue
+		}
+		b.Segments = append(b.Segments, rumReplaySegmentEvents{SegmentID: id, Events: json.RawMessage(payload)})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, internalError("rum replay payloads rows", err)
+	}
+	return out, nil
+}

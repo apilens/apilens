@@ -1640,6 +1640,91 @@ export interface RumVitals {
   more: boolean;
 }
 
+/** One session replay (ADR 0020): the recording of one RUM session, summed over its segments. */
+export interface RumReplay {
+  /** The RUM session; also the recording's id. */
+  session_id: string;
+  app_id: string;
+  environment: string;
+  /** `session`: recorded from the start. `buffer`: kept because an error happened. */
+  replay_type: "session" | "buffer";
+  started_at: string;
+  ended_at: string;
+  duration_ms: number;
+  segments: number;
+  recorder_events: number;
+  size_bytes: number;
+  /** Segment 0 is stored and none after it is missing. */
+  playable: boolean;
+  /** The last segment arrived in the last 30 seconds. */
+  live: boolean;
+  release?: string;
+  browser_name?: string;
+  browser_version?: string;
+  os_name?: string;
+  device_type?: string;
+  views: number;
+  calls: number;
+  /** Calls with no response or a 4xx or 5xx status. */
+  failed_calls: number;
+  errors: number;
+  first_view?: string;
+  first_path?: string;
+}
+
+/** `GET /rum/replays`: the recordings in a window, the latest started first. */
+export interface RumReplays {
+  range: string;
+  from: string;
+  to: string;
+  replays: RumReplay[];
+  more: boolean;
+}
+
+/** One stored segment of a recording, without its recorder events. */
+export interface RumReplaySegment {
+  segment_id: number;
+  started_at: string;
+  ended_at: string;
+  events: number;
+  size_bytes: number;
+  has_full_snapshot: boolean;
+}
+
+/** One event of the recording's session, for the timeline next to the player. */
+export interface RumReplayEvent {
+  timestamp: string;
+  type: "view" | "resource" | "error";
+  view_id: string;
+  view_name: string;
+  view_path: string;
+  method?: string;
+  url_host?: string;
+  url_path?: string;
+  /** Absent when the call got no response. */
+  status_code?: number;
+  duration_ms?: number;
+  trace_id?: string;
+  error_type?: string;
+  message?: string;
+  handled?: boolean;
+}
+
+/** `GET /rum/replays/{session_id}`. */
+export interface RumReplayDetail {
+  replay: RumReplay;
+  segments: RumReplaySegment[];
+  events: RumReplayEvent[];
+  events_capped: boolean;
+}
+
+/** `GET /rum/replays/{session_id}/segments`: recorder events in the recorder's own format, for the player. */
+export interface RumReplaySegmentsPage {
+  segments: { segment_id: number; events: unknown[] }[];
+  /** Segment to ask for next; absent when no stored segment follows. */
+  next?: number;
+}
+
 /** The scope the dependency reads share. */
 export interface DependencyScopeQuery {
   range?: QueryRange;
@@ -4650,6 +4735,21 @@ export function createClient(config: ClientConfig) {
     /** `GET /rum/vitals`: the browser app's web vitals per view, most page views first. */
     rumVitals: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; limit?: number }, o: Authed) =>
       request<RumVitals>("GET", "/rum/vitals", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /rum/replays`: the session replays in a window, the latest started first. */
+    rumReplays: (
+      projectSlug: string,
+      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; limit?: number },
+      o: Authed,
+    ) => request<RumReplays>("GET", "/rum/replays", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /rum/replays/{session_id}`: one recording, its segment index and its session's events. */
+    rumReplay: (projectSlug: string, sessionId: string, o: Authed) =>
+      request<RumReplayDetail>("GET", `/rum/replays/${encodeURIComponent(sessionId)}`, { ...o, query: { project: projectSlug } }),
+    /** `GET /rum/replays/{session_id}/segments`: recorder events from segment `from` on. */
+    rumReplaySegments: (projectSlug: string, sessionId: string, q: { from?: number; limit?: number }, o: Authed) =>
+      request<RumReplaySegmentsPage>("GET", `/rum/replays/${encodeURIComponent(sessionId)}/segments`, {
+        ...o,
+        query: { project: projectSlug, ...q },
+      }),
     aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
     aiToolsAgents: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
