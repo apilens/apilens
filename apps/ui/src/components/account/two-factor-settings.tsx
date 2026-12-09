@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, type ReactNode, useEffect, useRef, useState, useTransition } from "react";
-import { type EnrollResult, disableTwoFactor, regenerateBackupCodes, startTwoFactor } from "@/app/settings/two-factor-actions";
+import { type EnrollResult, disableTwoFactor, loadTwoFactorStatus, regenerateBackupCodes, startTwoFactor } from "@/app/settings/two-factor-actions";
 import type { TwoFactorStatus } from "@/lib/identity";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
 import { cleanBackupCode, cleanTotp, isBackupCode } from "@/lib/two-factor";
@@ -31,6 +31,8 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
   const [notice, setNotice] = useState<string | null>(null);
   const [enrollment, setEnrollment] = useState<EnrollResult | null>(null);
   const [starting, setStarting] = useState(false);
+  // Set when a setup on this page was left unfinished: starting again makes a new key.
+  const [startedBefore, setStartedBefore] = useState(false);
   const { withReauth, dialog } = useReauth();
   const codes = backupCodesBadge(status.backup_codes_remaining);
   const low = status.enabled ? backupCodesNotice(status.backup_codes_remaining) : null;
@@ -47,6 +49,14 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
     if (!res.ok && res.code === REAUTH_CANCELLED) return;
     setEnrollment(res);
     setFlow("enable");
+  };
+
+  // Setup was finished in another tab or on another device: show what identity says now.
+  const alreadyOn = async () => {
+    setFlow(null);
+    const res = await loadTwoFactorStatus();
+    if (res.ok) setStatus(res.status);
+    setNotice("Two-factor authentication is on.");
   };
 
   const done = (next: TwoFactorStatus, message: string) => {
@@ -105,8 +115,13 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
         <AuthenticatorSetup
           initial={enrollment}
           restart={begin}
+          restarted={startedBefore}
           email={email}
-          onClose={() => setFlow(null)}
+          onAlreadyOn={alreadyOn}
+          onClose={() => {
+            setFlow(null);
+            if (enrollment.ok) setStartedBefore(true);
+          }}
           onDone={(s) => done(s, "Two-factor authentication is on.")}
         />
       ) : null}

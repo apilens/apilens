@@ -4,7 +4,8 @@ import { type FormEvent, useRef, useState } from "react";
 import { type EnrollResult, confirmTwoFactor } from "@/app/settings/two-factor-actions";
 import type { TwoFactorStatus } from "@/lib/identity";
 import { type Cancelled, REAUTH_CANCELLED } from "@/lib/reauth";
-import { groupSecret, twoFactorSettingsError } from "@/lib/two-factor-settings";
+import { useRetryAfter } from "@/lib/retry-after";
+import { groupSecret, setupCodeError, twoFactorSettingsError } from "@/lib/two-factor-settings";
 import { CodeBoxes } from "../onboarding/code-boxes";
 import { Notice, QuietAction } from "../onboarding/auth-primitives";
 import { BackupCodesStep, Dialog, ErrorLine, QrCode, useCopy } from "./two-factor-dialog";
@@ -15,26 +16,33 @@ type Step = "scan" | "code" | "codes";
 const enrollmentOf = (r: EnrollResult): Enrollment | null => (r.ok ? { secret: r.secret, otpauthUri: r.otpauthUri, pendingId: r.pendingId } : null);
 
 /**
- * Set up authenticator app (Figma 115:17415–20525), three steps in one dialog: Scan the QR code
+ * Set up authenticator app (Figma 115:17415–24232), three steps in one dialog: Scan the QR code
  * (or type the key), Enter the code the app shows, then Save your backup codes (shown once; Done
  * waits for "I saved them"). `initial` is the answer of starting setup, already past the re-auth
- * gate; `restart` starts it again for Try again.
+ * gate; `restart` starts it again for Try again. `restarted` says an earlier setup on this page
+ * was left unfinished, so the key is new (115:22530). When setup turns out to be finished
+ * elsewhere already, `onAlreadyOn` closes and refreshes the card (115:23216).
  */
 export function AuthenticatorSetup({
   initial,
   restart,
+  restarted = false,
   email,
   onClose,
   onDone,
+  onAlreadyOn,
 }: {
   initial: EnrollResult;
   restart: () => Promise<EnrollResult | Cancelled>;
+  restarted?: boolean;
   email: string | null;
   onClose: () => void;
   onDone: (s: TwoFactorStatus) => void;
+  onAlreadyOn: () => void;
 }) {
   const [enrollment, setEnrollment] = useState<Enrollment | null>(enrollmentOf(initial));
-  const [startError, setStartError] = useState<string | null>(initial.ok ? null : initial.error);
+  const [startError, setStartError] = useState<{ code: string; text: string } | null>(initial.ok ? null : { code: initial.code, text: initial.error });
+  const [fresh, setFresh] = useState(restarted);
   const [preparing, setPreparing] = useState(false);
   const [step, setStep] = useState<Step>("scan");
   const [result, setResult] = useState<{ codes: string[]; status: TwoFactorStatus } | null>(null);
@@ -45,8 +53,10 @@ export function AuthenticatorSetup({
     const res = await restart();
     setPreparing(false);
     if (!res.ok && res.code === REAUTH_CANCELLED) return;
+    // A failed start may still have replaced an earlier pending key.
+    setFresh(fresh || enrollment !== null || startError !== null);
     setEnrollment(enrollmentOf(res));
-    setStartError(res.ok ? null : res.error);
+    setStartError(res.ok ? null : { code: res.code, text: res.error });
     setStep("scan");
   };
 
@@ -79,12 +89,27 @@ export function AuthenticatorSetup({
     );
   }
 
+  if (!enrollment && startError?.code === "already_enabled") {
+    return (
+      <Dialog title="Set up authenticator app" onClose={onAlreadyOn}>
+        <div className="tf-dialog__body">
+          <Notice tone="info">{startError.text}</Notice>
+        </div>
+        <div className="tf-dialog__foot">
+          <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={onAlreadyOn} autoFocus>
+            Close
+          </button>
+        </div>
+      </Dialog>
+    );
+  }
+
   if (!enrollment) {
     return (
       <Dialog title="Set up authenticator app" onClose={onClose}>
         <div className="tf-dialog__body">
-          <Notice tone="error" key={startError}>
-            {startError}
+          <Notice tone="error" key={startError?.text}>
+            {startError?.text}
           </Notice>
         </div>
         <div className="tf-dialog__foot">
@@ -102,7 +127,13 @@ export function AuthenticatorSetup({
   if (step === "scan") {
     return (
       <Dialog title="Scan the QR code" onClose={onClose}>
-        <ScanStep enrollment={enrollment} email={email} />
+        <ScanStep enrollment={enrollment} email={email}>
+          {fresh ? (
+            <Notice tone="info" dismissible>
+              This is a new key. If you added APILens to your app last time, delete that entry.
+            </Notice>
+          ) : null}
+        </ScanStep>
         <div className="tf-dialog__foot">
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Cancel
@@ -123,6 +154,7 @@ export function AuthenticatorSetup({
         onClose={onClose}
         check={(code) => confirmTwoFactor(code, enrollment.pendingId)}
         onConfirmed={(r) => setResult(r)}
+        onAlreadyOn={onAlreadyOn}
       />
     </Dialog>
   );
@@ -165,9 +197,16 @@ export function ScanStep({ enrollment, email, children }: { enrollment: { secret
 
 type Checked = { ok: true; backupCodes?: string[]; status: TwoFactorStatus } | { ok: false; code: string; error: string; retryAfter?: number };
 
+/** Answers the code step shows under the boxes; anything else is a notice. */
+const FIELD_ERRORS = new Set(["invalid_totp", "invalid_request", "validation_failed", "rate_limited"]);
+
 /**
  * Step 2: six boxes for the code the app shows, submitting themselves on the sixth digit, with a
- * way back to the QR code.
+ * way back to the QR code. A wrong code says so under the boxes; from the second miss on it
+ * suspects an expired code and the phone's clock (115:19059). Too many attempts disable the
+ * button until the wait is over (115:23534). Setup restarted in another tab (115:22871) or
+ * finished elsewhere ends the step with Close only; a server error is a notice and the button
+ * stays (115:23881).
  */
 export function CodeStep({
   submitLabel,
@@ -175,31 +214,60 @@ export function CodeStep({
   onClose,
   check,
   onConfirmed,
+  onAlreadyOn,
 }: {
   submitLabel: string;
   onBack: () => void;
   onClose: () => void;
   check: (code: string) => Promise<Checked>;
   onConfirmed: (r: { codes: string[]; status: TwoFactorStatus }) => void;
+  onAlreadyOn?: () => void;
 }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: "info" | "warn" | "error"; text: string; final: boolean; already?: boolean } | null>(null);
+  const [clock, setClock] = useState(false);
+  const [misses, setMisses] = useState(0);
   const [wrong, setWrong] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [wait, startWait] = useRetryAfter(0);
   const input = useRef<HTMLInputElement>(null);
+  const final = notice?.final === true;
 
   const send = async (value: string) => {
-    if (busy || value.length !== 6) return;
+    if (busy || final || wait > 0 || value.length !== 6) return;
     setBusy(true);
     setError(null);
+    if (!notice?.final) setNotice(null);
     const res = await check(value);
     setBusy(false);
     if (res.ok) {
       onConfirmed({ codes: res.backupCodes ?? [], status: res.status });
       return;
     }
+    switch (res.code) {
+      case "pending_replaced":
+        setNotice({ tone: "warn", text: twoFactorSettingsError(res.code), final: true });
+        return;
+      case "already_enabled":
+        setNotice({ tone: "info", text: twoFactorSettingsError(res.code), final: true, already: true });
+        return;
+    }
+    if (!FIELD_ERRORS.has(res.code)) {
+      setNotice({ tone: "error", text: twoFactorSettingsError(res.code), final: false });
+      return;
+    }
+    if (res.code === "rate_limited") startWait(res.retryAfter ?? 60);
+    if (res.code === "invalid_totp") {
+      const n = misses + 1;
+      const e = setupCodeError(res.code, n);
+      setMisses(n);
+      setClock(e.clock);
+      setError(e.text);
+      setWrong((w) => w + 1);
+      return;
+    }
     setError(twoFactorSettingsError(res.code));
-    if (res.code === "invalid_totp") setWrong((n) => n + 1);
   };
 
   const submit = (e: FormEvent) => {
@@ -219,22 +287,45 @@ export function CodeStep({
           }}
           onComplete={(v) => void send(v)}
           wrong={wrong}
-          invalid={error !== null}
+          invalid={error !== null || final}
+          locked={final}
           busy={busy}
           typeAnywhere={false}
           inputRef={input}
           describedBy={error ? "tf-code-err" : undefined}
         />
         <ErrorLine id="tf-code-err" text={error} />
-        <QuietAction onClick={onBack}>Back to the QR code</QuietAction>
+        {clock && !notice ? (
+          <Notice tone="info" onDismiss={() => setClock(false)}>
+            Still not working? Your phone’s clock may be off. Turn on automatic date and time, then try a new code.
+          </Notice>
+        ) : null}
+        {notice ? (
+          <Notice tone={notice.tone} key={notice.text} onDismiss={notice.final ? undefined : () => setNotice(null)}>
+            {notice.text}
+          </Notice>
+        ) : null}
+        {final || notice ? null : <QuietAction onClick={onBack}>Back to the QR code</QuietAction>}
       </div>
       <div className="tf-dialog__foot">
-        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
-          Cancel
-        </button>
-        <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${busy ? " is-loading" : ""}`} disabled={code.length !== 6 || busy}>
-          {submitLabel}
-        </button>
+        {final ? (
+          <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={notice?.already && onAlreadyOn ? onAlreadyOn : onClose} autoFocus>
+            Close
+          </button>
+        ) : (
+          <>
+            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className={`ah-btn ah-btn--primary ah-btn--sm${busy ? " is-loading" : ""}`}
+              disabled={code.length !== 6 || busy || wait > 0}
+            >
+              {submitLabel}
+            </button>
+          </>
+        )}
       </div>
     </form>
   );
