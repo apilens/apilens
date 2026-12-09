@@ -14,6 +14,8 @@ export interface ViewData {
   ai: boolean;
   /** The install released the browser app's pages (sections.rum): offers Session replay. */
   rum: boolean;
+  /** The install released the Logs page (sections.logs). */
+  logs?: boolean;
 }
 
 /**
@@ -25,6 +27,7 @@ export function viewOffered(slug: string, data: ViewData, current: string): bool
   if (slug === current) return true;
   if (slug === "ai") return data.ai;
   if (slug === "replays") return data.rum;
+  if (slug === "logs") return data.logs === true;
   return true;
 }
 

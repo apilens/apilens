@@ -5,7 +5,7 @@ import { navGroups, viewLabel, viewOffered } from "./nav-sections";
 describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
-      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Traces", "Consumers", "Session replay", "AI"]],
+      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Traces", "Logs", "Consumers", "Session replay", "AI"]],
       ["Catalog", ["Apps", "Deploys"]],
       ["Configure", ["Access"]],
     ]);
@@ -46,5 +46,9 @@ describe("viewOffered", () => {
     expect(viewOffered("replays", { ai: false, rum: false }, "traffic")).toBe(false);
     expect(viewOffered("replays", { ai: false, rum: true }, "traffic")).toBe(true);
     expect(viewOffered("replays", { ai: false, rum: false }, "replays")).toBe(true);
+    // Logs (ADR 0025) waits for sections.logs too.
+    expect(viewOffered("logs", { ai: false, rum: false }, "traffic")).toBe(false);
+    expect(viewOffered("logs", { ai: false, rum: false, logs: true }, "traffic")).toBe(true);
+    expect(viewOffered("logs", { ai: false, rum: false }, "logs")).toBe(true);
   });
 });

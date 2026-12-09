@@ -1,0 +1,142 @@
+import Link from "next/link";
+import type { LogList, LogRow } from "@/lib/identity";
+import { LEVEL_LABEL, LOG_LEVELS, LOG_RANGES, LOG_RANGE_LABEL, LOG_SEARCH_MAX, type LogsQuery, levelKey, logEndpoint, logsHref, logsSearched, logsUrlParams } from "@/lib/logs";
+import { projectHref } from "@/lib/routes";
+import { ErrorState } from "../states";
+import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
+import { LogTime } from "./log-time";
+import "./logs.css";
+
+/**
+ * `/project/<project>/logs` (ADR 0025): the application logs, newest first. A row is one log: when,
+ * its level, its message (and the template it was written from), the logger, and the request it
+ * was written in. Environment and range beside the title; under them, a text search and the
+ * lowest level to list. Pages go older with the cursor. State is in the URL.
+ */
+export function LogsView({ project, query: q, logs, environments }: { project: string; query: LogsQuery; logs: LogList | null; environments: readonly string[] }) {
+  const rows = logs?.logs ?? [];
+  const searched = logsSearched(q);
+  return (
+    <div className="page st">
+      <StreamHead
+        title="Logs"
+        actions={
+          <>
+            {environments.length > 0 ? <StreamChoice label="Environment" options={[{ key: "", text: "All", href: logsHref(project, q, { env: "" }), current: q.env === "" }, ...environments.map((e) => ({ key: e, text: e, href: logsHref(project, q, { env: e }), current: q.env === e }))]} /> : null}
+            <StreamSegments label="Range" options={LOG_RANGES.map((r) => ({ key: r, text: r, href: logsHref(project, q, { range: r }), current: q.range === r }))} />
+          </>
+        }
+      />
+      <LogSearchForm project={project} query={q} />
+      {logs === null ? (
+        <div className="st-body">
+          <ErrorState text="The logs couldn’t be loaded just now." href={logsHref(project, q)} />
+        </div>
+      ) : rows.length === 0 && searched ? (
+        <p className="st-empty">
+          No log in the last {LOG_RANGE_LABEL[q.range]} matches. The search looks in the message, the template and attribute values.{" "}
+          <Link href={logsHref(project, q, { q: "", level: "" })}>Clear the search</Link>
+        </p>
+      ) : rows.length === 0 && q.cursor ? (
+        <p className="st-empty">
+          No older logs in the last {LOG_RANGE_LABEL[q.range]}. <Link href={logsHref(project, q)}>Back to the newest</Link>
+        </p>
+      ) : rows.length === 0 ? (
+        <p className="st-empty">
+          No logs in the last {LOG_RANGE_LABEL[q.range]}. The SDK sends error logs by default; set <code>capture_logs=&quot;info&quot;</code> (or <code>APILENS_CAPTURE_LOGS=info</code>) to send the app’s info and warning logs too. OpenTelemetry logs sent to <code>/otlp/v1/logs</code> are listed here as well.
+        </p>
+      ) : (
+        <div className="st-wrap">
+          <table className="st-table lg-table">
+            <caption className="lg-caption">{q.cursor ? `Older logs of the last ${LOG_RANGE_LABEL[q.range]}, newest first.` : `Logs of the last ${LOG_RANGE_LABEL[q.range]}, newest first.`}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">Level</th>
+                <th scope="col">Message</th>
+                <th scope="col">Logger</th>
+                <th scope="col">Request</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((l) => (
+                <LogLine key={l.id} log={l} />
+              ))}
+            </tbody>
+          </table>
+          {q.cursor || logs.next_cursor ? (
+            <nav className="lg-pages" aria-label="Pages">
+              {q.cursor ? <Link href={logsHref(project, q)}>Newest</Link> : null}
+              {logs.next_cursor ? <Link href={logsHref(project, q, { cursor: logs.next_cursor })}>Older logs</Link> : null}
+            </nav>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Finds logs by text and level: a plain GET form, so the search is the URL's `q` and `level`. */
+function LogSearchForm({ project, query: q }: { project: string; query: LogsQuery }) {
+  const kept = logsUrlParams({ ...q, q: "", level: "", cursor: "" });
+  return (
+    <form className="lg-find" action={projectHref(project, "logs")} method="get" role="search" aria-label="Search logs">
+      {kept.map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
+      <label className="lg-find__f">
+        <span>Search</span>
+        <span className="ob-in lg-find__in">
+          <input type="search" name="q" defaultValue={q.q} maxLength={LOG_SEARCH_MAX} autoComplete="off" spellCheck={false} placeholder="Text in a message or attribute" />
+        </span>
+      </label>
+      <label className="lg-find__f lg-find__f--level">
+        <span>Level</span>
+        <select name="level" className="lg-find__select" defaultValue={q.level}>
+          <option value="">All</option>
+          {LOG_LEVELS.map((l) => (
+            <option key={l} value={l}>
+              {l} and above
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="submit" className="ah-btn ah-btn--secondary ah-btn--sm">
+        Search
+      </button>
+      {logsSearched(q) ? (
+        <Link className="lg-find__clear" href={logsHref(project, q, { q: "", level: "" })}>
+          Clear
+        </Link>
+      ) : null}
+    </form>
+  );
+}
+
+function LogLine({ log: l }: { log: LogRow }) {
+  const level = levelKey(l.level);
+  const endpoint = logEndpoint(l);
+  const template = l.message_template && l.message_template !== l.message ? l.message_template : "";
+  return (
+    <tr className={`lg-row--${level}`}>
+      <td className="lg-time">
+        <LogTime at={l.timestamp} />
+      </td>
+      <td>
+        <span className={`lg-level lg-level--${level}`}>{LEVEL_LABEL[l.level] ?? l.level.toLowerCase()}</span>
+      </td>
+      <th scope="row" className="lg-msg">
+        <span className="lg-msg__text" title={l.message}>
+          {l.message || <span className="st-quiet">(empty message)</span>}
+        </span>
+        {template ? (
+          <span className="lg-sub" title={template}>
+            {template}
+          </span>
+        ) : null}
+      </th>
+      <td className="lg-logger">{l.logger_name || <span className="st-quiet">–</span>}</td>
+      <td className="lg-req">{endpoint || <span className="st-quiet">–</span>}</td>
+    </tr>
+  );
+}

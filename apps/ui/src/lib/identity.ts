@@ -619,6 +619,8 @@ export interface Sections {
   detectors: boolean;
   /** Session replay of the browser app (ADR 0020). */
   rum?: boolean;
+  /** The Logs page (ADR 0025). */
+  logs?: boolean;
 }
 
 /** `GET /users/me/context` (#286): everything the app shell needs in one call. */
@@ -1876,6 +1878,58 @@ export interface RequestWindow {
 
 /** Explore's conditions (#1052): repeatable `field:op:value` values of the `filter` parameter. */
 export interface RequestConditions {
+  filter?: readonly string[];
+}
+
+/** A stored log level (ADR 0025), lowest first. */
+export type LogLevel = "TRACE" | "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+
+/** `GET /logs` row: one application log. */
+export interface LogRow {
+  /** Opaque id for `GET /logs/{id}`. */
+  id: string;
+  timestamp: string;
+  app_id: string;
+  environment: string;
+  level: LogLevel;
+  /** OTel severity, 1-24. */
+  severity_number: number;
+  message: string;
+  /** The message before its parameters were filled in; empty when the SDK sent none. */
+  message_template: string;
+  logger_name: string;
+  origin: string;
+  /** The request the log was written in; empty outside a request. */
+  endpoint_method: string;
+  endpoint_path: string;
+  status_code: number;
+  consumer_id: string;
+  consumer_name: string;
+  trace_id: string;
+  span_id: string;
+  /** The span id of the request the log was written in; empty outside a request or from older SDKs. */
+  request_span_id: string;
+  /** Only the keys asked for with `attr`. */
+  attributes?: Record<string, string>;
+}
+
+/** `GET /logs`: a page of logs, newest first. */
+export interface LogList {
+  logs: LogRow[] | null;
+  /** Pass as `cursor` for the next (older) page; empty on the last page. */
+  next_cursor: string;
+}
+
+/** What every logs read takes: the range, a narrower window, an app, a text search and conditions. */
+export interface LogsFilter {
+  range?: QueryRange;
+  env?: string;
+  from?: string;
+  to?: string;
+  app?: string;
+  /** Case-insensitive text in the message, the template or an attribute value. */
+  q?: string;
+  /** `field:op:value` conditions (level:gte:warning, logger:eq:orders, attr.tenant:eq:acme, ...). */
   filter?: readonly string[];
 }
 
@@ -4713,6 +4767,9 @@ export function createClient(config: ClientConfig) {
       request<DependencyLatency>("GET", "/dependencies/latency", { ...o, query: { project: projectSlug, ...q } }),
     spanStats: (projectSlug: string, q: DependencyScopeQuery & { kind?: string; q?: string; sort?: SpanStatsSort; limit?: number }, o: Authed) =>
       request<SpanStats>("GET", "/traces/span-stats", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs` (ADR 0025): the application logs of a window, newest first. */
+    logs: (projectSlug: string, q: LogsFilter & { attr?: readonly string[]; cursor?: string; limit?: number }, o: Authed) =>
+      request<LogList>("GET", "/logs", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /rum/replays`: the session replays in a window, the latest started first. */
     rumReplays: (
       projectSlug: string,

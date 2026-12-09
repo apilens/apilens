@@ -1,0 +1,42 @@
+/* Logs (ADR 0025): the application logs, newest first. */
+.lg-find { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--page-gutter); border-bottom: 1px solid var(--border); }
+.lg-find__f { display: flex; flex-direction: column; gap: 4px; flex: 0 1 420px; min-width: 0; font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
+.lg-find__f--level { flex: 0 0 auto; }
+.lg-find .ob-in.lg-find__in { height: 32px; padding: 0 var(--space-3); font: 400 13px/1 var(--font-sans); color: var(--ink); }
+.lg-find__select { height: 32px; padding: 0 28px 0 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface-1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23888' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 10px center; color: var(--ink); font: 400 13px/1 var(--font-sans); appearance: none; cursor: pointer; }
+.lg-find__select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.lg-find .ah-btn { height: 32px; }
+.lg-find__clear { align-self: center; margin-top: 20px; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.lg-find__clear:hover { color: var(--ink); }
+
+.lg-caption { caption-side: top; padding: var(--space-3) var(--page-gutter); text-align: left; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.lg-table td, .lg-table tbody th { padding-top: 8px; padding-bottom: 8px; vertical-align: top; }
+.lg-time { white-space: nowrap; font: 400 12px/20px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.lg-msg { max-width: 0; width: 55%; }
+.lg-msg__text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/20px var(--font-mono); color: var(--ink); }
+.lg-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.lg-logger, .lg-req { font: 400 12px/20px var(--font-mono); color: var(--ink-muted); overflow-wrap: anywhere; }
+
+/* Six levels, six looks: the dot and word carry the level, never colour alone. */
+.lg-level { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/20px var(--font-mono); text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; }
+.lg-level::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.lg-level--trace { color: var(--chart-muted, var(--ink-muted)); }
+.lg-level--trace::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.lg-level--debug { color: var(--ink-muted); }
+.lg-level--info { color: var(--info, var(--accent-ink)); }
+.lg-level--warning { color: var(--warn); }
+.lg-level--error { color: var(--error); }
+.lg-level--critical { padding: 0 6px; border-radius: 4px; background: var(--error-fill, var(--error)); color: var(--on-accent, #fff); }
+.lg-level--critical::before { background: currentColor; }
+.lg-table tr.lg-row--error, .lg-table tr.lg-row--critical { background: var(--error-soft); }
+.lg-table tr.lg-row--warning { background: var(--warn-soft); }
+
+.lg-pages { display: flex; gap: var(--space-4); padding: var(--space-3) var(--page-gutter); font: 400 13px/20px var(--font-sans); }
+.lg-pages a { color: var(--ink-muted); }
+.lg-pages a:hover { color: var(--ink); }
+
+@media (max-width: 860px) {
+  .lg-caption, .lg-pages, .lg-find { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .lg-find__f { flex-basis: 100%; }
+  .lg-find__f--level { flex-basis: auto; }
+}
