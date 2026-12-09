@@ -22,6 +22,7 @@ type BuiltinName =
   | "os"
   | "path"
   | "perf_hooks"
+  | "stream"
   | "worker_threads"
   | "zlib";
 

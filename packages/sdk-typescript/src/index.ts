@@ -122,6 +122,8 @@ export {
   MAX_SPANS_PER_REQUEST,
   stripUrl,
 } from "./spans.js";
+export type { ApiLensLogger, LogAttributes, LogLevel, LogStream } from "./logs.js";
+export { CAPTURE_LOGS_MODES, createLogger, logger, logStream, normalizeCaptureLogs } from "./logs.js";
 export {
   currentSpanId,
   currentTraceId,
@@ -146,6 +148,7 @@ export type {
   ApiLensSignal,
   ApiLensSpanRecord,
   CaptureExceptionOptions,
+  CaptureLogs,
   CaptureProfile,
   Logger,
   RequestLoggingConfig,

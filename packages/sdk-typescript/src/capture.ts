@@ -171,6 +171,8 @@ export function buildClient(config: ApiLensExpressConfig = {}): ApiLensClient {
     flushOnShutdown: config.flushOnShutdown,
     shutdownTimeoutMs: config.shutdownTimeoutMs,
     captureUnhandled: config.captureUnhandled,
+    captureLogs: config.captureLogs,
+    captureConsole: config.captureConsole,
     retryBackoffBaseMs: config.retryBackoffBaseMs,
     retryBackoffMaxMs: config.retryBackoffMaxMs,
     enabled: config.enabled,

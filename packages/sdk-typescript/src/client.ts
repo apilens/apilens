@@ -9,7 +9,8 @@ import {
 } from "./utils.js";
 import { detectCommit, detectRelease } from "./release.js";
 import { resolveConfig } from "./env.js";
-import { exceptionContent, truncateHeadTail } from "./exception.js";
+import { exceptionContent, markReported, truncateHeadTail } from "./exception.js";
+import { installConsoleCapture, normalizeCaptureLogs, quietLogger, registerLogClient } from "./logs.js";
 import { SpanRecorder } from "./spans.js";
 import { currentTraceContext, runWithoutTrace } from "./trace.js";
 import { gzipText, processEnv, processObject, randomUUID, runtimeName } from "./runtime.js";
@@ -31,6 +32,7 @@ import type {
   ApiLensRecordInput,
   ApiLensSignal,
   ApiLensSpanRecord,
+  CaptureLogs,
   Logger,
 } from "./types.js";
 
@@ -154,6 +156,10 @@ type RequiredConfig = {
   flushOnShutdown: boolean;
   shutdownTimeoutMs: number;
   captureUnhandled: boolean;
+  /** The lowest level of app logs shipped (`"off"` ships none). */
+  captureLogs: CaptureLogs;
+  /** Whether `console.*` calls are shipped as app logs. */
+  captureConsole: boolean;
   retryBackoffBaseMs: number;
   retryBackoffMaxMs: number;
   enabled: boolean;
@@ -877,6 +883,8 @@ class ApiLensClient {
       flushOnShutdown: config.flushOnShutdown !== false && envFlagEnabled(ENV_FLUSH_ON_SHUTDOWN),
       shutdownTimeoutMs: Math.max(toNonNegativeInt(config.shutdownTimeoutMs, SHUTDOWN_TIMEOUT_MS), 0),
       captureUnhandled: config.captureUnhandled !== false,
+      captureLogs: normalizeCaptureLogs(config.captureLogs),
+      captureConsole: config.captureConsole === true,
       retryBackoffBaseMs: Math.max(
         toNonNegativeInt(config.retryBackoffBaseMs, 250),
         1,
@@ -888,7 +896,8 @@ class ApiLensClient {
       enabled: config.enabled !== false,
       userAgent: String(config.userAgent || `apilens-js-sdk/${SDK_VERSION}`),
       fetchImpl: resolveFetch(config.fetchImpl),
-      logger: config.logger || console,
+      // Marked as the SDK's own, so app log capture never ships it.
+      logger: quietLogger(config.logger || console),
       onStats: typeof config.onStats === "function" ? config.onStats : undefined,
     };
 
@@ -919,6 +928,9 @@ class ApiLensClient {
     });
 
     ApiLensClient.instance = this;
+    if (this.config.captureConsole && this.config.captureLogs !== "off") {
+      installConsoleCapture();
+    }
 
     if (this.config.enabled) {
       this.start();
@@ -1220,6 +1232,7 @@ class ApiLensClient {
       return;
     }
     const content = exceptionContent(error);
+    markReported(error);
     const recorder = new SpanRecorder(this, this.config.appId, this.config.environment, this.config.appId);
     recorder.errorLog(currentTraceContext(), {
       level: options.level === "WARN" ? "WARN" : "ERROR",
@@ -1230,6 +1243,7 @@ class ApiLensClient {
         ...content.attributes,
         "exception.mechanism": options.mechanism || "captureException",
       },
+      origin: options.mechanism ? "auto.process" : "manual.capture_exception",
       method: "",
       path: "",
       statusCode: 0,
@@ -2114,6 +2128,9 @@ class ApiLensClient {
     );
   }
 }
+
+// App logs (`logger`, `logStream`, `console`) go to the live client.
+registerLogClient(() => ApiLensClient.current());
 
 export {
   ApiLensClient,

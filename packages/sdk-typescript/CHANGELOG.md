@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Application logs (ADR 0025). `captureLogs` (`APILENS_CAPTURE_LOGS`) sets
+  the lowest level of app logs shipped to `/v1/logs`: `"errors"` (the
+  default), `"warning"`, `"info"` or `"debug"`; `"off"` ships none. Three
+  ways in, all at that level:
+  - `logger.info("order {id} paid", { id: 42 })` (and `trace`, `debug`,
+    `warn`, `error`, `fatal`, `createLogger(name)`, `logger.child(name)`).
+    `{name}` placeholders are filled from the attributes and the message
+    before filling is sent as `message_template`. An `Error` attribute makes
+    it an `apilens.exception` log with the full exception.
+  - `logStream()`, a writable for pino, bunyan and winston JSON lines; the
+    record's own fields become attributes and a serialised `err` becomes the
+    exception.
+  - `console.*` with the new `captureConsole: true` (default false). A
+    format string is kept as the template and its arguments as
+    `message.parameter.<n>`; the calls still print.
+  Inside a request each log carries the request's trace and its
+  `request_span_id` (the span id of the request row), so the dashboard shows
+  the request and its payload next to the log; that needs `captureSpans`.
+  Numbers and booleans in attributes stay typed. An error already sent by
+  the middleware or `captureException` is not sent again, and the SDK's own
+  diagnostics are never shipped.
+- Every log now carries `origin` (`auto.http` for a failed request's error
+  log, `manual.capture_exception`, `auto.process` for uncaught errors,
+  `auto.log.*` and `manual.logger` for app logs) and `request_span_id`.
+
 - Removed: LLM / AI-call capture. `instrumentLlmCalls`, `job`, `setAgent`,
   `setConversation`, `MAX_LLM_CALLS_PER_REQUEST`, `ApiLensGenAiSpanProcessor`,
   `genAiCallRecord` and the `ApiLensLlm*` types are gone, as are the

@@ -452,8 +452,15 @@ except PaymentError:
     logger.exception("charge failed")   # full stack on this request's trace
 ```
 
-Turn it off with `capture_logs="off"` (Django: `APILENS_CAPTURE_LOGS = "off"`,
-env: `APILENS_CAPTURE_LOGS=off`).
+`capture_logs` sets the lowest level shipped: `"errors"` (the default),
+`"warning"`, `"info"` or `"debug"`; `"off"` turns it off (Django:
+`APILENS_CAPTURE_LOGS = "info"`, env: `APILENS_CAPTURE_LOGS=info`). A record
+must still pass its own logger's level. Inside a request each log carries the
+request's span id (`request_span_id`), so the Logs page shows the request and
+its payload next to the log. A record logged with arguments
+(`logger.info("order %s paid", 42)`) keeps its format string as the message
+template and the arguments as `message.parameter.<n>`; `extra=` fields become
+attributes, numbers stay numbers.
 
 ### Database spans
 
@@ -627,7 +634,7 @@ Accepted by `ApiLensASGIMiddleware` / `ApiLensWSGIMiddleware`, and by the
 | `capture_content_types` | `DEFAULT_CAPTURE_CONTENT_TYPES` | Media-type globs whose bodies are captured (default `application/json`, `application/*+json`, `text/*`, `application/x-www-form-urlencoded`); replaces the defaults. Other bodies are never buffered and are stored as `[<content-type>, N bytes omitted]`. |
 | `capture_spans` | `True` | Emit trace spans for this app. |
 | `capture_db_spans` | `True` | Database statements become `db` spans (needs `capture_spans`). |
-| `capture_logs` | `"errors"` | Ship `ERROR` log records (with `logger.exception` stacks) to the trace; `"off"` disables. |
+| `capture_logs` | `"errors"` | Lowest level of log records shipped (with `logger.exception` stacks): `"errors"`, `"warning"`, `"info"`, `"debug"`; `"off"` disables. |
 | `service_name` | `app_id` | Service name shown on spans. |
 | `get_consumer` | `None` | Optional resolver callback (see [consumer attribution](#consumer-attribution)). |
 | `mask_request_body` / `mask_response_body` | `None` | `(info, body: bytes) -> bytes \| None` callbacks on the captured (truncated) raw body; see [body mask callbacks](#security--privacy). |
@@ -829,7 +836,7 @@ parsed values as a dict.
 | `APILENS_ANONYMIZE_IP` | `anonymize_ip` | bool; `true` wins over code | `false` |
 | `APILENS_CAPTURE_SPANS` | `capture_spans` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_DB_SPANS` | `capture_db_spans` | bool | `true` |
-| `APILENS_CAPTURE_LOGS` | `capture_logs` | `errors` or `off` | `errors` |
+| `APILENS_CAPTURE_LOGS` | `capture_logs` | `errors`, `warning`, `info`, `debug` or `off` | `errors` |
 | `APILENS_BATCH_SIZE` | `batch_size` | int | `200` |
 | `APILENS_FLUSH_INTERVAL` | `flush_interval` | float (seconds) | `3.0` |
 | `APILENS_MODE` | `mode` | `thread` or `inline` | `thread` |
@@ -870,7 +877,7 @@ the setting wins when both are set.
 | `APILENS_REDACT_QUERY_PARAMS` / `APILENS_REDACT_HEADERS` / `APILENS_REDACT_BODY_FIELDS` | `[]` | Redaction regexes (list, or comma-separated in the env var). |
 | `APILENS_CAPTURE_IP` / `APILENS_ANONYMIZE_IP` | `True` / `False` | Client IP privacy. |
 | `APILENS_CAPTURE_SPANS` | `True` | Emit trace spans. |
-| `APILENS_CAPTURE_LOGS` | `"errors"` | Ship `ERROR` log records to the trace; `"off"` disables. |
+| `APILENS_CAPTURE_LOGS` | `"errors"` | Lowest level of log records shipped (`"errors"`, `"warning"`, `"info"`, `"debug"`); `"off"` disables. |
 | `APILENS_SERVICE_NAME` | `APILENS_APP_ID` | Service name on spans. |
 | `APILENS_GET_CONSUMER` | `None` | Consumer resolver (callable or dotted path). |
 | `APILENS_MASK_REQUEST_BODY` / `APILENS_MASK_RESPONSE_BODY` | `None` | Body mask callbacks (callable or dotted path). An unimportable path raises at startup. |

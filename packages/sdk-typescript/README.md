@@ -427,8 +427,7 @@ of `cause` links). V8 keeps only 10 frames per stack, so the middleware raises
 app already set higher is left alone.
 
 Nothing to call — a clean request has no trace messages; a failing one does.
-Exception logs are the only thing written to `/v1/logs`; it is not a general
-logging API.
+For the app's own logs, see [app logs](#app-logs).
 
 ### Errors outside a request and errors you catch
 
@@ -459,6 +458,43 @@ try {
 
 It sends the same full exception as above and is a no-op before the client
 is created or while capture is off.
+
+### App logs
+
+What your app logs is shipped to the Logs page at the level `captureLogs`
+names: `"errors"` (the default), `"warning"`, `"info"` or `"debug"`; `"off"`
+ships none (env: `APILENS_CAPTURE_LOGS=info`). Inside a request each log
+carries the request's trace and span id (`request_span_id`), so the Logs page
+shows the request and its payload next to the log. That needs `captureSpans`;
+without it, or outside a request, logs are still shipped, without the link.
+
+Three ways in, all filtered by the same level:
+
+```js
+import { logger, logStream } from "apilens-js-sdk";
+
+// 1. The SDK's logger. {name} is filled from the attributes and the message
+//    before filling is kept as the template, so the Logs page groups it.
+logger.info("order {orderId} paid", { orderId: 42, amount: 19.5 });
+logger.error("charge failed", { error: err, gateway: "stripe" }); // full exception
+logger.child("billing").warn("retrying charge");
+
+// 2. pino (or bunyan) next to stdout: the record's own fields become attributes.
+const log = pino(pino.multistream([{ stream: process.stdout }, { stream: logStream() }]));
+// winston: new winston.transports.Stream({ stream: logStream(), format: winston.format.json() })
+
+// 3. console, opt in with captureConsole (default false): console.error/warn/info/log/debug
+//    are shipped too, and still print.
+useApiLens(app, { apiKey, appId: "orders-api", captureLogs: "info", captureConsole: true });
+```
+
+A `console` format string (`console.info("order %s paid", id)`) is kept as the
+template and its arguments as `message.parameter.<n>`. A log that carries an
+`Error` becomes an `apilens.exception` log with the full exception, unless the
+middleware or `captureException` already sent that error. Numbers and booleans
+stay typed, so `amount > 10` works on the Logs page. pino transports that run
+in a worker thread lose the request's trace; write to `logStream()` from the
+main thread. The SDK's own diagnostics are never shipped.
 
 ### Dependency summary
 
@@ -639,7 +675,7 @@ options.
 | `captureContentTypes` | `DEFAULT_CAPTURE_CONTENT_TYPES` | Media-type globs whose bodies are captured (default `application/json`, `application/*+json`, `text/*`, `application/x-www-form-urlencoded`); replaces the defaults. Other bodies are never buffered and are stored as `[<content-type>, N bytes omitted]`. |
 | `captureSpans` | `true` | Emit trace ids, spans and the error log for this app. |
 | `captureDbSpans` | `true` | `pg`, `mysql2` and Prisma statements become `db` spans (needs `captureSpans`). |
-| `captureLogs` | — | **Not in the JS SDK**: there is no logging-library handler; use `captureException(err)` to ship an error the app caught. |
+| `captureLogs` | `"errors"` | Lowest level of app logs shipped (`logger`, `logStream()`, and `console` with `captureConsole`): `"errors"`, `"warning"`, `"info"`, `"debug"`; `"off"` ships none (see [app logs](#app-logs)). |
 | `serviceName` | `appId` | Service name shown on spans. |
 | `getConsumer` | `undefined` | Optional resolver `(req, res) => consumer` (see [consumer attribution](#consumer-attribution)). |
 | `maskRequestBody` / `maskResponseBody` | `undefined` | `(info, body: Buffer) => Buffer \| string \| null` callbacks on the captured (truncated) raw body; see [body mask callbacks](#body-mask-callbacks). |
@@ -841,7 +877,7 @@ the parsed values and `resolveConfig(config)` the effective config.
 | `APILENS_ANONYMIZE_IP` | — | not read by the JS SDK | — |
 | `APILENS_CAPTURE_SPANS` | `captureSpans` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_DB_SPANS` | — | not read by the JS SDK; set `captureDbSpans` in code | — |
-| `APILENS_CAPTURE_LOGS` | — | not read by the JS SDK | — |
+| `APILENS_CAPTURE_LOGS` | `captureLogs` | `errors`, `warning`, `info`, `debug` or `off` | `errors` |
 | `APILENS_BATCH_SIZE` | `batchSize` | int | `200` |
 | `APILENS_FLUSH_INTERVAL` | `flushIntervalMs` | number, **seconds** | `3` (3000 ms) |
 | `APILENS_MODE` | — | not read by the JS SDK; set `flushMode` in code | — |

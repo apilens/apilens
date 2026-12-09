@@ -12,8 +12,8 @@
  * When a request fails (the handler threw, or a 5xx response) the
  * middleware also emits one log correlated to the trace, with the stack when
  * there was an error: ERROR for a 5xx, WARN for a thrown error the app
- * answered below 500. That is the only thing sent to `/v1/logs`; it is not a
- * general logging API. A failed request is never sampled out.
+ * answered below 500. App logs (`logger`, `logStream`, `console`) go to
+ * `/v1/logs` through `logs.ts`. A failed request is never sampled out.
  *
  * `captureSpans: false` (or `APILENS_CAPTURE_SPANS=false`, which wins over
  * code) turns off trace ids, spans and propagation, never the error log (it
@@ -38,7 +38,7 @@ import {
 } from "./trace.js";
 import { MAX_DB_STATEMENT_CHARS } from "./db.js";
 import { DepSummary, type DependencyCall } from "./deps.js";
-import { exceptionContent, MAX_EXCEPTION_PAYLOAD_CHARS, truncateHeadTail } from "./exception.js";
+import { exceptionContent, markReported, MAX_EXCEPTION_PAYLOAD_CHARS, truncateHeadTail } from "./exception.js";
 import type { ApiLensDependency, ApiLensLogRecord, ApiLensSpanRecord } from "./types.js";
 
 export const ENV_CAPTURE_SPANS = "APILENS_CAPTURE_SPANS";
@@ -204,6 +204,8 @@ export class SpanRecorder {
       loggerName: string;
       /** `exception.type`, `exception.message`, `exception.chain_depth` for a thrown error. */
       attributes?: Record<string, string>;
+      /** What produced it (default `auto.http`, the failed request). */
+      origin?: string;
       method: string;
       path: string;
       statusCode: number;
@@ -232,6 +234,9 @@ export class SpanRecorder {
       ...(log.attributes ? { attributes: cleanAttributes(log.attributes) } : {}),
       release: "",
       commit: "",
+      origin: log.origin || "auto.http",
+      // The request row's span id: the dashboard shows the request next to the log.
+      request_span_id: ctx?.spanId || "",
     };
     this.client.captureLog(record);
   }
@@ -607,6 +612,7 @@ export function errorLogContent(
   path: string,
 ): { message: string; payload: string; loggerName: string; attributes?: Record<string, string> } {
   if (error !== undefined && error !== null) {
+    markReported(error);
     return { ...exceptionContent(error), loggerName: "apilens.exception" };
   }
   return { message: `HTTP ${statusCode} on ${method} ${path}`, payload: "", loggerName: "apilens.http" };
