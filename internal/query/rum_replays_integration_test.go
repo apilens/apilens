@@ -46,14 +46,18 @@ func TestRumReplays(t *testing.T) {
 	h0.Environment, h0.ReplayType, h2.Environment, h2.ReplayType = "staging", "buffer", "staging", "buffer"
 	foreign := segment(other, 0, t0, `[{"type":4},{"type":2,"secret":true}]`)
 	foreign.ProjectID, foreign.AppID = theirs.ProjectID, theirs.AppID
-	rows := []pipeline.RumReplaySegmentRow{
-		segment(whole, 0, t0, `[{"type":4},{"type":2}]`),
-		segment(whole, 1, t0.Add(5*time.Second), `[{"type":3,"n":1}]`),
-		segment(whole, 2, t0.Add(10*time.Second), `[{"type":3,"n":2}]`),
-		h0, h2,
-		segment(old, 0, now.Add(-3*time.Hour), `[{"type":4},{"type":2}]`),
-		foreign,
-	}
+	// What the edge copied out of the events for search (ADR 0024).
+	w1, w2 := segment(whole, 1, t0.Add(5*time.Second), `[{"type":3,"n":1}]`), segment(whole, 2, t0.Add(10*time.Second), `[{"type":3,"n":2}]`)
+	w1.Clicks = []pipeline.RumReplayClick{{At: t0.Add(6 * time.Second), Target: "a.nav", Text: "Orders"},
+		{At: t0.Add(7 * time.Second), Target: "button#pay.btn.primary", Text: "Pay now"}}
+	w2.Clicks = []pipeline.RumReplayClick{{At: t0.Add(11 * time.Second), Target: "button#pay.btn.primary", Text: "Pay now"}}
+	w2.Console = []pipeline.RumReplayConsoleLine{{At: t0.Add(12 * time.Second), Level: "log", Message: "retrying charge"},
+		{At: t0.Add(13 * time.Second), Level: "error", Message: "Payment declined: card_expired"}}
+	h0.Console = []pipeline.RumReplayConsoleLine{{At: t0.Add(61 * time.Second), Level: "warn", Message: "payment form is slow"}}
+	aged := segment(old, 0, now.Add(-3*time.Hour), `[{"type":4},{"type":2}]`)
+	aged.Clicks = []pipeline.RumReplayClick{{At: now.Add(-3 * time.Hour), Target: "button#pay", Text: "Pay now"}}
+	foreign.Clicks = []pipeline.RumReplayClick{{At: t0, Target: "button#pay", Text: "Pay now"}}
+	rows := []pipeline.RumReplaySegmentRow{segment(whole, 0, t0, `[{"type":4},{"type":2}]`), w1, w2, h0, h2, aged, foreign}
 	if err := insert(ctx, rows); err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +111,14 @@ func TestRumReplays(t *testing.T) {
 		Errors         uint64    `json:"errors"`
 		FirstView      string    `json:"first_view"`
 		FirstPath      string    `json:"first_path"`
+		Match          *struct {
+			Kind     string    `json:"kind"`
+			At       time.Time `json:"at"`
+			OffsetMs int64     `json:"offset_ms"`
+			Target   string    `json:"target"`
+			Level    string    `json:"level"`
+			Text     string    `json:"text"`
+		} `json:"match"`
 	}
 	type list struct {
 		Replays []replay `json:"replays"`
@@ -169,6 +181,62 @@ func TestRumReplays(t *testing.T) {
 	if got := read(mine.ReadKey, "&limit=1"); ids(got) != "holed" || !got.More {
 		t.Errorf("limit 1 = %s more %v", ids(got), got.More)
 	}
+	// Search inside the recordings (ADR 0024). Nothing matched means no match field.
+	if all.Replays[0].Match != nil || all.Replays[1].Match != nil {
+		t.Errorf("a list that was not searched carries matches")
+	}
+	// By the element or by its text, whatever the case; the first click that matched.
+	for _, q := range []string{"&click=%23pay", "&click=PAY+NOW", "&click=button%23pay.btn"} {
+		got := read(mine.ReadKey, q)
+		if ids(got) != "whole" || got.Replays[0].Match == nil {
+			t.Fatalf("%s = %s", q, ids(got))
+		}
+		if m := got.Replays[0].Match; m.Kind != "click" || !m.At.Equal(t0.Add(7*time.Second)) || m.OffsetMs != 7000 ||
+			m.Target != "button#pay.btn.primary" || m.Text != "Pay now" || m.Level != "" {
+			t.Errorf("%s match = %+v", q, m)
+		}
+		// The summary is still the whole recording, not the matching segment.
+		if got.Replays[0].Segments != 3 || got.Replays[0].Views != 2 {
+			t.Errorf("%s summary = %+v", q, got.Replays[0])
+		}
+	}
+	if got := read(mine.ReadKey, "&console=payment"); ids(got) != "holed,whole" || got.Replays[0].Match.Level != "warn" ||
+		got.Replays[0].Match.Kind != "console" || got.Replays[0].Match.Text != "payment form is slow" || got.Replays[0].Match.OffsetMs != 1000 ||
+		got.Replays[1].Match.Text != "Payment declined: card_expired" || got.Replays[1].Match.OffsetMs != 13000 {
+		t.Errorf("console=payment = %s %+v", ids(got), got.Replays)
+	}
+	if got := read(mine.ReadKey, "&console=payment&console_level=error"); ids(got) != "whole" || got.Replays[0].Match.Level != "error" {
+		t.Errorf("console error = %s", ids(got))
+	}
+	// A level alone: every recording that printed at it.
+	if got := read(mine.ReadKey, "&console_level=warn"); ids(got) != "holed" || got.Replays[0].Match.Text != "payment form is slow" {
+		t.Errorf("level warn = %s", ids(got))
+	}
+	// Both: the click and the line may be in different segments, and the match is the earlier of the two.
+	if got := read(mine.ReadKey, "&click=orders&console=declined"); ids(got) != "whole" || got.Replays[0].Match.Kind != "click" ||
+		got.Replays[0].Match.Text != "Orders" || got.Replays[0].Match.OffsetMs != 6000 {
+		t.Errorf("click and console = %s %+v", ids(got), got.Replays)
+	}
+	for _, q := range []string{"&click=orders&console=slow", "&click=checkout", "&console=declined&console_level=warn", "&click=pay&env=staging",
+		// A LIKE wildcard is text, not a pattern.
+		"&click=p%25y", "&console=pay_ent"} {
+		if got := read(mine.ReadKey, q); len(got.Replays) != 0 {
+			t.Errorf("%s = %s", q, ids(got))
+		}
+	}
+	// The window bounds the search: the click of three hours ago is found in a day, and their project finds its own.
+	var dayPay list
+	if code := get(mine.ReadKey, "/api/v1/rum/replays?range=24h&click=button%23pay", &dayPay); code != http.StatusOK || ids(dayPay) != "whole,old" {
+		t.Errorf("24h click = %d %s", code, ids(dayPay))
+	}
+	if got := read(theirs.ReadKey, "&click=pay"); ids(got) != "theirs" || got.Replays[0].Match == nil {
+		t.Errorf("their click = %s", ids(got))
+	}
+	// Blank filters are no filters.
+	if got := read(mine.ReadKey, "&click=+&console="); ids(got) != "holed,whole" || got.Replays[0].Match != nil {
+		t.Errorf("blank search = %s", ids(got))
+	}
+
 	var day list
 	if code := get(mine.ReadKey, "/api/v1/rum/replays?range=24h", &day); code != http.StatusOK || ids(day) != "holed,whole,old" {
 		t.Errorf("24h = %d %s", code, ids(day))
@@ -177,11 +245,15 @@ func TestRumReplays(t *testing.T) {
 		t.Errorf("theirs = %s", got)
 	}
 	for path, want := range map[string]int{
-		"/api/v1/rum/replays?range=nope":          http.StatusUnprocessableEntity,
-		"/api/v1/rum/replays?range=1h&app=x":      http.StatusUnprocessableEntity,
-		"/api/v1/rum/replays/nope":                http.StatusUnprocessableEntity,
-		"/api/v1/rum/replays/nope/segments":       http.StatusUnprocessableEntity,
-		"/api/v1/rum/replays/" + uuid.NewString(): http.StatusNotFound,
+		"/api/v1/rum/replays?range=nope":                                 http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays?range=1h&app=x":                             http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays?range=1h&click=p":                           http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays?range=1h&console=%C3%A9":                    http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays?range=1h&console_level=fatal":               http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays?range=1h&click=" + strings.Repeat("a", 101): http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays/nope":                                       http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays/nope/segments":                              http.StatusUnprocessableEntity,
+		"/api/v1/rum/replays/" + uuid.NewString():                        http.StatusNotFound,
 		// Another project's recording is not found, not forbidden.
 		"/api/v1/rum/replays/" + other.String():               http.StatusNotFound,
 		"/api/v1/rum/replays/" + other.String() + "/segments": http.StatusNotFound,

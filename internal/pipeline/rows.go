@@ -400,4 +400,23 @@ type RumReplaySegmentRow struct {
 	BrowserVersion string
 	OSName         string
 	DeviceType     string
+
+	// What the edge copied out of the events so that the list can search
+	// recordings without reading a payload (ADR 0024).
+	Clicks  []RumReplayClick
+	Console []RumReplayConsoleLine
+}
+
+// RumReplayClick is one click of a replay segment.
+type RumReplayClick struct {
+	At     time.Time
+	Target string // the element, as a selector
+	Text   string // what it said; empty when text is masked
+}
+
+// RumReplayConsoleLine is one console line of a replay segment.
+type RumReplayConsoleLine struct {
+	At      time.Time
+	Level   string // log, info, warn, error, debug
+	Message string
 }

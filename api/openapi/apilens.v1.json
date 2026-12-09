@@ -19898,6 +19898,10 @@
             "description": "Whether the last segment arrived in the last 30 seconds: the session is probably still open.",
             "type": "boolean"
           },
+          "match": {
+            "$ref": "#/components/schemas/RumReplayMatch",
+            "description": "Only when the list was searched: the earliest click or console line of the recording that matched, in the window."
+          },
           "os_name": {
             "description": "Operating system family.",
             "type": "string"
@@ -20072,6 +20076,47 @@
           "view_id",
           "view_name",
           "view_path"
+        ],
+        "type": "object"
+      },
+      "RumReplayMatch": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When the click or the line happened.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "description": "click: a click matched. console: a console line matched.",
+            "enum": [
+              "click",
+              "console"
+            ],
+            "type": "string"
+          },
+          "level": {
+            "description": "For a console line: its level.",
+            "type": "string"
+          },
+          "offset_ms": {
+            "description": "at minus the recording's started_at, in milliseconds: where to open the player.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "target": {
+            "description": "For a click: the element, as a selector.",
+            "type": "string"
+          },
+          "text": {
+            "description": "For a click: what the element said, when text is not masked. For a console line: the message.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at",
+          "offset_ms"
         ],
         "type": "object"
       },
@@ -47768,7 +47813,7 @@
     },
     "/api/v1/rum/replays": {
       "get": {
-        "description": "The recorded sessions of the browser app (ADR 0020), the latest started first: how long each recording is, whether it was recorded from the start or kept because of an error, whether it is still being recorded, and the session's page views, calls and errors. A recording is made only by a browser app that turned session replay on in the browser SDK. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The recorded sessions of the browser app (ADR 0020), the latest started first: how long each recording is, whether it was recorded from the start or kept because of an error, whether it is still being recorded, and the session's page views, calls and errors. A recording is made only by a browser app that turned session replay on in the browser SDK. `click`, `console` and `console_level` search inside the recordings (ADR 0024): they keep the recordings in which something matching was clicked or printed, and each one then carries `match`, the first place it matched. Recordings stored before search existed do not match. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-rum-replays",
         "parameters": [
           {
@@ -47843,6 +47888,45 @@
             "schema": {
               "description": "Only recordings of this app; empty means every app of the project. An app of another project matches nothing.",
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only recordings with a click in the window whose element (a selector such as button#pay) or text contains this, ignoring case. At least 2 characters. Text is searchable only where the app does not mask it.",
+            "explode": false,
+            "in": "query",
+            "name": "click",
+            "schema": {
+              "description": "Only recordings with a click in the window whose element (a selector such as button#pay) or text contains this, ignoring case. At least 2 characters. Text is searchable only where the app does not mask it.",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only recordings with a console line in the window whose message contains this, ignoring case. At least 2 characters. Console output is recorded only by apps that turned it on.",
+            "explode": false,
+            "in": "query",
+            "name": "console",
+            "schema": {
+              "description": "Only recordings with a console line in the window whose message contains this, ignoring case. At least 2 characters. Console output is recorded only by apps that turned it on.",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only console lines of this level. Alone it finds the recordings that printed anything at that level.",
+            "explode": false,
+            "in": "query",
+            "name": "console_level",
+            "schema": {
+              "description": "Only console lines of this level. Alone it finds the recordings that printed anything at that level.",
+              "enum": [
+                "log",
+                "info",
+                "warn",
+                "error",
+                "debug"
+              ],
               "type": "string"
             }
           },

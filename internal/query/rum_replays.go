@@ -6,7 +6,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -64,6 +66,118 @@ type rumReplay struct {
 	Errors         uint64    `json:"errors" doc:"Errors of the session."`
 	FirstView      string    `json:"first_view,omitempty" doc:"Route template of the first page view."`
 	FirstPath      string    `json:"first_path,omitempty" doc:"Path of the first page view."`
+
+	Match *rumReplayMatch `json:"match,omitempty" doc:"Only when the list was searched: the earliest click or console line of the recording that matched, in the window."`
+}
+
+// rumReplayMatch is where in a recording a search matched (ADR 0024).
+type rumReplayMatch struct {
+	Kind     string    `json:"kind" enum:"click,console" doc:"click: a click matched. console: a console line matched."`
+	At       time.Time `json:"at" doc:"When the click or the line happened."`
+	OffsetMs int64     `json:"offset_ms" doc:"at minus the recording's started_at, in milliseconds: where to open the player."`
+	Target   string    `json:"target,omitempty" doc:"For a click: the element, as a selector."`
+	Level    string    `json:"level,omitempty" doc:"For a console line: its level."`
+	Text     string    `json:"text,omitempty" doc:"For a click: what the element said, when text is not masked. For a console line: the message."`
+}
+
+// Search filters over the clicks and console lines the ingest role copied
+// out of each segment (ADR 0024). Both are conditions on one segment row.
+const (
+	rumReplayClickCond   = `arrayExists((a, b) -> positionCaseInsensitiveUTF8(a, ?) > 0 OR positionCaseInsensitiveUTF8(b, ?) > 0, click_target, click_text)`
+	rumReplayConsoleCond = `arrayExists((l, m) -> (? = '' OR l = ?) AND positionCaseInsensitiveUTF8(m, ?) > 0, console_level, console_message)`
+)
+
+// rumReplaySearch is the search part of a list request.
+type rumReplaySearch struct {
+	click, console, level string
+}
+
+func (q rumReplaySearch) active() bool       { return q.click != "" || q.hasConsole() }
+func (q rumReplaySearch) hasConsole() bool   { return q.console != "" || q.level != "" }
+func (q rumReplaySearch) clickArgs() []any   { return []any{q.click, q.click} }
+func (q rumReplaySearch) consoleArgs() []any { return []any{q.level, q.level, q.console} }
+
+// having is the condition on a session's segments in the window: with both
+// filters the click and the line may be in different segments.
+func (q rumReplaySearch) having() (string, []any) {
+	var (
+		parts []string
+		args  []any
+	)
+	if q.click != "" {
+		parts = append(parts, "countIf("+rumReplayClickCond+") > 0")
+		args = append(args, q.clickArgs()...)
+	}
+	if q.hasConsole() {
+		parts = append(parts, "countIf("+rumReplayConsoleCond+") > 0")
+		args = append(args, q.consoleArgs()...)
+	}
+	return strings.Join(parts, " AND "), args
+}
+
+// rumReplaySearchTerm trims one search filter and refuses one too short to
+// mean anything.
+func rumReplaySearchTerm(name, v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if n := utf8.RuneCountInString(v); v != "" && n < 2 {
+		return "", huma.Error422UnprocessableEntity(name + " must be at least 2 characters")
+	}
+	return v, nil
+}
+
+// rumReplayMatches sets Match on each recording: its earliest matching click
+// or console line in the window.
+func (s *Service) rumReplayMatches(ctx context.Context, project uuid.UUID, q rumReplaySearch, from, to time.Time, replays []rumReplay) error {
+	if !q.active() || len(replays) == 0 {
+		return nil
+	}
+	at := map[string]*rumReplay{}
+	ids := make([]uuid.UUID, 0, len(replays))
+	for i := range replays {
+		at[replays[i].SessionID] = &replays[i]
+		ids = append(ids, uuid.MustParse(replays[i].SessionID))
+	}
+	const scope = ` WHERE project_id = ? AND session_id IN (?) AND first_timestamp >= ? AND first_timestamp < ? AND `
+	var (
+		parts []string
+		args  []any
+	)
+	if q.click != "" {
+		parts = append(parts, `SELECT session_id, 'click' AS kind, c.1 AS at, c.2 AS target, '' AS level, c.3 AS text `+
+			`FROM rum_replay_segments FINAL ARRAY JOIN arrayZip(click_at, click_target, click_text) AS c`+scope+
+			`(positionCaseInsensitiveUTF8(c.2, ?) > 0 OR positionCaseInsensitiveUTF8(c.3, ?) > 0)`)
+		args = append(append(args, project, ids, from, to), q.clickArgs()...)
+	}
+	if q.hasConsole() {
+		parts = append(parts, `SELECT session_id, 'console' AS kind, c.1 AS at, '' AS target, toString(c.2) AS level, c.3 AS text `+
+			`FROM rum_replay_segments FINAL ARRAY JOIN arrayZip(console_at, console_level, console_message) AS c`+scope+
+			`(? = '' OR c.2 = ?) AND positionCaseInsensitiveUTF8(c.3, ?) > 0`)
+		args = append(append(args, project, ids, from, to), q.consoleArgs()...)
+	}
+	rows, err := s.ch.Query(ctx, `SELECT session_id, kind, at, target, level, text FROM (`+strings.Join(parts, ` UNION ALL `)+
+		`) ORDER BY at, kind LIMIT 1 BY session_id`, args...)
+	if err != nil {
+		return internalError("rum replay matches", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			session uuid.UUID
+			m       rumReplayMatch
+		)
+		if err := rows.Scan(&session, &m.Kind, &m.At, &m.Target, &m.Level, &m.Text); err != nil {
+			return internalError("rum replay matches scan", err)
+		}
+		if r := at[session.String()]; r != nil {
+			m.At = m.At.UTC()
+			m.OffsetMs = max(m.At.Sub(r.StartedAt).Milliseconds(), 0)
+			r.Match = &m
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return internalError("rum replay matches rows", err)
+	}
+	return nil
 }
 
 // rumReplayColumns aggregates the segments of each session into a rumReplay,
@@ -153,8 +267,11 @@ func (s *Service) rumReplaySessionCounts(ctx context.Context, project uuid.UUID,
 type rumReplaysInput struct {
 	RangeInput
 	WindowInput
-	App   string `query:"app" format:"uuid" doc:"Only recordings of this app; empty means every app of the project. An app of another project matches nothing."`
-	Limit int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Most recordings to list."`
+	App          string `query:"app" format:"uuid" doc:"Only recordings of this app; empty means every app of the project. An app of another project matches nothing."`
+	Click        string `query:"click" maxLength:"100" doc:"Only recordings with a click in the window whose element (a selector such as button#pay) or text contains this, ignoring case. At least 2 characters. Text is searchable only where the app does not mask it."`
+	Console      string `query:"console" maxLength:"100" doc:"Only recordings with a console line in the window whose message contains this, ignoring case. At least 2 characters. Console output is recorded only by apps that turned it on."`
+	ConsoleLevel string `query:"console_level" enum:"log,info,warn,error,debug" doc:"Only console lines of this level. Alone it finds the recordings that printed anything at that level."`
+	Limit        int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Most recordings to list."`
 }
 
 type rumReplaysOutput struct {
@@ -240,7 +357,9 @@ func registerRumReplays(api huma.API, s *Service) {
 		Description: "The recorded sessions of the browser app (ADR 0020), the latest started first: how long each recording is, " +
 			"whether it was recorded from the start or kept because of an error, whether it is still being recorded, and the " +
 			"session's page views, calls and errors. A recording is made only by a browser app that turned session replay on in " +
-			"the browser SDK." + readAccess,
+			"the browser SDK. `click`, `console` and `console_level` search inside the recordings (ADR 0024): they keep the " +
+			"recordings in which something matching was clicked or printed, and each one then carries `match`, the first place " +
+			"it matched. Recordings stored before search existed do not match." + readAccess,
 		Tags:     []string{"Dashboard"},
 		Security: security,
 	}, s.rumReplays)
@@ -288,6 +407,18 @@ func (s *Service) rumReplays(ctx context.Context, in *rumReplaysInput) (*rumRepl
 	if limit < 1 || limit > rumReplaysMax {
 		limit = 50
 	}
+	search := rumReplaySearch{level: in.ConsoleLevel}
+	if search.click, err = rumReplaySearchTerm("click", in.Click); err != nil {
+		return nil, err
+	}
+	if search.console, err = rumReplaySearchTerm("console", in.Console); err != nil {
+		return nil, err
+	}
+	if search.active() {
+		having, hargs := search.having()
+		where += " GROUP BY session_id HAVING " + having
+		args = append(args, hargs...)
+	}
 
 	out := &rumReplaysOutput{}
 	b := &out.Body
@@ -295,7 +426,8 @@ func (s *Service) rumReplays(ctx context.Context, in *rumReplaysInput) (*rumRepl
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
 
-	// The inner query picks the sessions with a segment in the window; the
+	// The inner query picks the sessions with a segment in the window (and,
+	// when searching, with a matching click or console line in it); the
 	// outer one sums each over all of its segments, so a recording that began
 	// before the window keeps its real start and length.
 	rows, err := s.ch.Query(qctx,
@@ -321,6 +453,9 @@ func (s *Service) rumReplays(ctx context.Context, in *rumReplaysInput) (*rumRepl
 		b.Replays, b.More = b.Replays[:limit], true
 	}
 	if err := s.rumReplaySessionCounts(qctx, p.ProjectID, b.Replays); err != nil {
+		return nil, err
+	}
+	if err := s.rumReplayMatches(qctx, p.ProjectID, search, w.from, w.to, b.Replays); err != nil {
 		return nil, err
 	}
 	return out, nil

@@ -150,7 +150,16 @@ func replayOpts(o BatcherOptions) BatcherOptions {
 }
 
 // RumReplaySegmentBytes is what a replay segment weighs in a batch.
-func RumReplaySegmentBytes(r RumReplaySegmentRow) int { return len(r.Payload) + 256 }
+func RumReplaySegmentBytes(r RumReplaySegmentRow) int {
+	n := len(r.Payload) + 256
+	for _, c := range r.Clicks {
+		n += len(c.Target) + len(c.Text) + 16
+	}
+	for _, l := range r.Console {
+		n += len(l.Message) + 16
+	}
+	return n
+}
 
 // SubmitLlmContent implements Sink.
 func (s *DirectSink) SubmitLlmContent(ctx context.Context, rows []LlmContentRow) error {

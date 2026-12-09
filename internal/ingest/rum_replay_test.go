@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -116,7 +117,7 @@ func TestRumReplayStoresSegment(t *testing.T) {
 	}
 	got := sink.replays[0]
 	got.FirstTimestamp, got.LastTimestamp = got.FirstTimestamp.UTC(), got.LastTimestamp.UTC()
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("row = %+v\nwant  %+v", got, want)
 	}
 }
@@ -316,6 +317,32 @@ func TestRumReplayScrubsSecrets(t *testing.T) {
 	}
 	if got, err := store.Get(t.Context(), sink.replays[2].PayloadKey); err != nil || string(got) != want {
 		t.Errorf("object = %s, %v", got, err)
+	}
+}
+
+// The clicks and console lines of a segment are copied into its row for
+// search, after the scrubber ran (ADR 0024).
+func TestRumReplayIndexesClicksAndConsole(t *testing.T) {
+	card := "4111 1111 " + "1111 1111"
+	events := `[{"type":2,"data":{"node":{"type":0,"childNodes":[],"id":1}},"timestamp":1792670340010},` +
+		`{"type":5,"data":{"tag":"apilens.click","payload":{"selector":"button#pay","text":"Pay now"}},"timestamp":1792670341000},` +
+		`{"type":5,"data":{"tag":"apilens.console","payload":{"level":"error","message":"declined ` + card + `"}},"timestamp":1792670342000}]`
+	scrubber, err := replayscrub.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &fakeSink{}
+	e, h := newRumEdge(t, rumVerifier{}, sink)
+	e.WithReplayScrubber(scrubber).WithReplayStore(replaystore.NewMemory())
+	if rec := postReplay(t, h, rumTestKey, replayBody(replayHeader(t, nil), gzipBytes(t, []byte(events))), nil); rec.Code != http.StatusOK || len(sink.replays) != 1 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	row := sink.replays[0]
+	wantClicks := []pipeline.RumReplayClick{{At: time.UnixMilli(1792670341000).UTC(), Target: "button#pay", Text: "Pay now"}}
+	wantLines := []pipeline.RumReplayConsoleLine{{At: time.UnixMilli(1792670342000).UTC(), Level: "error", Message: "declined " + strings.Repeat("*", len(card))}}
+	// The events went to the object store; the search columns stay in the row.
+	if row.Payload != "" || !reflect.DeepEqual(row.Clicks, wantClicks) || !reflect.DeepEqual(row.Console, wantLines) {
+		t.Errorf("clicks %+v, console %+v, payload %q", row.Clicks, row.Console, row.Payload)
 	}
 }
 

@@ -4,6 +4,7 @@ package pipeline_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,11 @@ func TestRumReplaySegmentsRoundTrip(t *testing.T) {
 			FirstTimestamp: at, LastTimestamp: at.Add(5 * time.Second), EventCount: 1, SizeBytes: uint64(len(big)),
 			HasFullSnapshot: true, ReplayType: "buffer", Payload: big, Release: "web@1.4.2",
 			SDKName: "apilens-browser-sdk/0.2.0", Origin: "https://app.example.com", BrowserName: "Chrome",
-			BrowserVersion: "131", OSName: "macOS", DeviceType: "desktop"},
+			BrowserVersion: "131", OSName: "macOS", DeviceType: "desktop",
+			// What the edge copied out for search (ADR 0024).
+			Clicks: []pipeline.RumReplayClick{{At: at.Add(time.Second), Target: "button#pay.btn", Text: "Pay now"},
+				{At: at.Add(2 * time.Second), Target: "a.nav"}},
+			Console: []pipeline.RumReplayConsoleLine{{At: at.Add(3 * time.Second), Level: "error", Message: "payment declined"}}},
 		{ProjectID: project, AppID: app, Environment: "production", SessionID: session, SegmentID: 1,
 			FirstTimestamp: at.Add(5 * time.Second), LastTimestamp: at.Add(10 * time.Second), EventCount: 2,
 			SizeBytes: 9, ReplayType: "buffer", Payload: `[{"a":1}]`},
@@ -60,7 +65,8 @@ func TestRumReplaySegmentsRoundTrip(t *testing.T) {
 		clear(got)
 		res, err := conn.Query(ctx, `SELECT project_id, app_id, environment, session_id, segment_id, first_timestamp,
 			last_timestamp, event_count, size_bytes, has_full_snapshot, replay_type, payload, payload_key, release, sdk_name, origin,
-			browser_name, browser_version, os_name, device_type
+			browser_name, browser_version, os_name, device_type, click_at, click_target, click_text, console_at,
+			console_level, console_message
 			FROM rum_replay_segments FINAL WHERE project_id = ? AND session_id = ? ORDER BY segment_id`, project, session)
 		if err != nil {
 			t.Fatal(err)
@@ -68,13 +74,23 @@ func TestRumReplaySegmentsRoundTrip(t *testing.T) {
 		defer func() { _ = res.Close() }()
 		for res.Next() {
 			var (
-				r    pipeline.RumReplaySegmentRow
-				full uint8
+				r                      pipeline.RumReplaySegmentRow
+				full                   uint8
+				clickAt, lineAt        []time.Time
+				clickTarget, clickText []string
+				lineLevel, lineMessage []string
 			)
 			if err := res.Scan(&r.ProjectID, &r.AppID, &r.Environment, &r.SessionID, &r.SegmentID, &r.FirstTimestamp,
 				&r.LastTimestamp, &r.EventCount, &r.SizeBytes, &full, &r.ReplayType, &r.Payload, &r.PayloadKey, &r.Release, &r.SDKName,
-				&r.Origin, &r.BrowserName, &r.BrowserVersion, &r.OSName, &r.DeviceType); err != nil {
+				&r.Origin, &r.BrowserName, &r.BrowserVersion, &r.OSName, &r.DeviceType, &clickAt, &clickTarget, &clickText,
+				&lineAt, &lineLevel, &lineMessage); err != nil {
 				t.Fatal(err)
+			}
+			for i := range clickAt {
+				r.Clicks = append(r.Clicks, pipeline.RumReplayClick{At: clickAt[i].UTC(), Target: clickTarget[i], Text: clickText[i]})
+			}
+			for i := range lineAt {
+				r.Console = append(r.Console, pipeline.RumReplayConsoleLine{At: lineAt[i].UTC(), Level: lineLevel[i], Message: lineMessage[i]})
 			}
 			r.HasFullSnapshot = full == 1
 			r.FirstTimestamp, r.LastTimestamp = r.FirstTimestamp.UTC(), r.LastTimestamp.UTC()
@@ -89,7 +105,7 @@ func TestRumReplaySegmentsRoundTrip(t *testing.T) {
 		t.Fatalf("read %d segments, want %d", len(got), len(rows))
 	}
 	for _, want := range rows {
-		if g := got[want.SegmentID]; g != want {
+		if g := got[want.SegmentID]; !reflect.DeepEqual(g, want) {
 			g.Payload, want.Payload = "", ""
 			t.Errorf("segment %d = %+v, want %+v (payloads compared, not shown)", want.SegmentID, g, want)
 		}

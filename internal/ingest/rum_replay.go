@@ -255,6 +255,9 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// After the scrubber, so the search columns never hold what it replaced.
+	clicks, console := replayIndex(payload)
+
 	browser, version, osName, device := reduceUserAgent(r.UserAgent())
 	row := pipeline.RumReplaySegmentRow{
 		ProjectID:       p.ProjectID,
@@ -269,6 +272,8 @@ func (e *Edge) handleRumReplay(w http.ResponseWriter, r *http.Request) {
 		HasFullSnapshot: head.FullSnapshot,
 		ReplayType:      head.ReplayType,
 		Payload:         string(payload),
+		Clicks:          clicks,
+		Console:         console,
 		Release:         release(head.Release),
 		SDKName:         truncate(strings.TrimSpace(head.SDK), maxRumSDKChars),
 		Origin:          truncate(strings.ToLower(strings.TrimSpace(r.Header.Get("Origin"))), maxShortFieldChars),
