@@ -34,6 +34,8 @@
 .rp-stage { position: relative; aspect-ratio: 16 / 10; max-height: 70vh; width: 100%; overflow: hidden; background: var(--surface-2, var(--surface-1)); }
 .rp-stage .replayer-wrapper { position: absolute; top: 50%; left: 50%; transform-origin: center center; background: #fff; }
 .rp-stage iframe { border: 0; pointer-events: none; }
+/* The player draws the pointer at the page's corner until the recording moves it: hidden until it has a place. */
+.rp-stage .replayer-mouse:not([style*="left"]) { display: none; }
 .rp-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .rp-note--flat { position: static; display: block; padding: 12px 14px; text-align: left; }
 .rp-bar { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
