@@ -128,7 +128,7 @@ func environment(s string) string {
 }
 
 var logLevels = map[string]string{
-	"TRACE": "DEBUG", "DEBUG": "DEBUG", "INFO": "INFO", "NOTICE": "INFO",
+	"TRACE": "TRACE", "DEBUG": "DEBUG", "INFO": "INFO", "NOTICE": "INFO",
 	"WARN": "WARNING", "WARNING": "WARNING", "ERROR": "ERROR",
 	"CRITICAL": "CRITICAL", "FATAL": "CRITICAL",
 }
