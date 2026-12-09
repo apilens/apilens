@@ -10,6 +10,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -76,6 +77,10 @@ type EmailStartBody struct {
 	Intent   string `json:"intent" enum:"signin,signup" doc:"signin for an existing account, signup to create one. Either way an existing account is signed in."`
 	Next     string `json:"next,omitempty" maxLength:"512" doc:"Relative path (starting with a single /) to open after sign-in."`
 	Remember bool   `json:"remember,omitempty" doc:"Accepted for symmetry with the UI form; the session lifetime is chosen when the code is verified."`
+	// The names are only kept for intent=signup and only applied if the code
+	// creates the account; an existing account's name is never changed.
+	FirstName string `json:"first_name,omitempty" maxLength:"200" doc:"Sign up only: the first name, trimmed, at most 100 characters. Set on the user when the code creates the account."`
+	LastName  string `json:"last_name,omitempty" maxLength:"200" doc:"Sign up only: the last name, trimmed, at most 100 characters. Set on the user when the code creates the account."`
 }
 
 // EmailStartInput is the request of POST /api/v1/auth/email/start.
@@ -153,6 +158,10 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 		}
 		next = &n
 	}
+	first, last, ok := signUpNames(intent, in.Body.FirstName, in.Body.LastName)
+	if !ok {
+		return nil, Err(CodeInvalidRequest)
+	}
 
 	startURL, required, err := e.deps.SSO.Required(ctx, addr)
 	if err != nil {
@@ -201,7 +210,7 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 	}
 
 	req := audit.RequestFrom(ctx)
-	opts := emailauth.IssueOptions{UserID: userID, NextPath: next, UserAgent: req.UserAgent}
+	opts := emailauth.IssueOptions{UserID: userID, NextPath: next, UserAgent: req.UserAgent, FirstName: first, LastName: last}
 	if req.IP.IsValid() {
 		ip := req.IP
 		opts.IP = &ip
@@ -228,6 +237,31 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 	}
 	e.record(ctx, userID, addr, intent, true)
 	return startOutput(EmailResendCooldown), nil
+}
+
+// maxSignUpNameLen is the longest first or last name kept, in characters.
+const maxSignUpNameLen = 100
+
+// signUpNames returns the trimmed names to keep with a sign-up email (nil when
+// blank), and false when one is over maxSignUpNameLen characters. Other
+// intents keep none: sign in never asks for a name.
+func signUpNames(intent emailauth.Intent, first, last string) (*string, *string, bool) {
+	if intent != emailauth.IntentSignUp {
+		return nil, nil, true
+	}
+	keep := func(s string) (*string, bool) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return nil, true
+		}
+		if utf8.RuneCountInString(s) > maxSignUpNameLen {
+			return nil, false
+		}
+		return &s, true
+	}
+	f, okF := keep(first)
+	l, okL := keep(last)
+	return f, l, okF && okL
 }
 
 // record audits login.requested. A failure is logged, not returned: the

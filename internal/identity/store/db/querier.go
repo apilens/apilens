@@ -69,7 +69,8 @@ type Querier interface {
 	// identity reads or writes auth_email_tokens (ADR 0005); link_token_hash and
 	// code_hash are hashes, never the secrets. next_path must be a relative path
 	// (the table check rejects anything else). Call InvalidateEmailTokensForEmail
-	// first so only the newest email works.
+	// first so only the newest email works. first_name/last_name are the names a
+	// sign-up typed, applied only if the code creates the account.
 	CreateEmailToken(ctx context.Context, arg CreateEmailTokenParams) (AuthEmailToken, error)
 	// The first sign-in of a verified address (users.FindOrCreateByVerifiedEmail):
 	// the user starts verified, signed in, and with the default preferences and

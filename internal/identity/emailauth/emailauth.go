@@ -181,6 +181,11 @@ type IssueOptions struct {
 	// IP and UserAgent describe the requester, for the audit trail.
 	IP        *netip.Addr
 	UserAgent string
+	// FirstName and LastName are the names a sign-up typed, applied to the
+	// user only if this email's code creates the account. Each is trimmed and
+	// at most 100 characters (the table checks it).
+	FirstName *string
+	LastName  *string
 }
 
 // Issued is a freshly issued email: the two secrets to send, and the row.
@@ -218,6 +223,8 @@ func (s *Service) Issue(ctx context.Context, email string, intent Intent, opts I
 		Ip:            opts.IP,
 		UserAgent:     opts.UserAgent,
 		ExpiresAt:     s.now().Add(TTL),
+		FirstName:     opts.FirstName,
+		LastName:      opts.LastName,
 	}
 	var row db.AuthEmailToken
 	err = s.store.InTx(ctx, func(q Queries) error {

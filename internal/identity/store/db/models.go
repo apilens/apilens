@@ -231,6 +231,8 @@ type AuthEmailToken struct {
 	CreatedAt     time.Time
 	ExpiresAt     time.Time
 	ConsumedAt    *time.Time
+	FirstName     *string
+	LastName      *string
 }
 
 type BackupCode struct {

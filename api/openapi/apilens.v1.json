@@ -6934,12 +6934,22 @@
             "minLength": 3,
             "type": "string"
           },
+          "first_name": {
+            "description": "Sign up only: the first name, trimmed, at most 100 characters. Set on the user when the code creates the account.",
+            "maxLength": 200,
+            "type": "string"
+          },
           "intent": {
             "description": "signin for an existing account, signup to create one. Either way an existing account is signed in.",
             "enum": [
               "signin",
               "signup"
             ],
+            "type": "string"
+          },
+          "last_name": {
+            "description": "Sign up only: the last name, trimmed, at most 100 characters. Set on the user when the code creates the account.",
+            "maxLength": 200,
             "type": "string"
           },
           "next": {

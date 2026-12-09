@@ -47,6 +47,7 @@ type fakeSignInUsers struct {
 	byEmail  map[string]db.User
 	totp     map[uuid.UUID]bool
 	touched  []uuid.UUID
+	named    map[uuid.UUID]string
 	findErr  error
 	totpErr  error
 	touchErr error
@@ -69,6 +70,16 @@ func (f *fakeSignInUsers) FindOrCreateVerified(_ context.Context, addr string) (
 
 func (f *fakeSignInUsers) TOTPConfirmed(_ context.Context, id uuid.UUID) (bool, error) {
 	return f.totp[id], f.totpErr
+}
+
+func (f *fakeSignInUsers) SetNameIfEmpty(_ context.Context, id uuid.UUID, name string) error {
+	if f.named == nil {
+		f.named = map[uuid.UUID]string{}
+	}
+	if _, ok := f.named[id]; !ok && name != "" {
+		f.named[id] = name
+	}
+	return nil
 }
 
 func (f *fakeSignInUsers) TouchLastLogin(_ context.Context, id uuid.UUID) error {

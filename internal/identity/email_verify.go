@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/identity/emailauth"
@@ -37,10 +38,18 @@ type SessionCreator interface {
 	Create(ctx context.Context, user db.User, remember bool, meta session.Meta) (session.Tokens, error)
 }
 
+// EmailVerifyUsers is SignInUsers plus naming a new user from the sign-up
+// form; *PGSignInUsers satisfies it.
+type EmailVerifyUsers interface {
+	SignInUsers
+	// SetNameIfEmpty gives the user a name unless they already have one.
+	SetNameIfEmpty(ctx context.Context, user uuid.UUID, name string) error
+}
+
 // EmailVerifyDeps are the collaborators of the email-verify endpoint.
 type EmailVerifyDeps struct {
 	Codes    EmailCodes
-	Users    SignInUsers
+	Users    EmailVerifyUsers
 	Sessions SessionCreator
 	PreAuth  PreAuthStore
 	Audit    AuditRecorder
@@ -175,6 +184,18 @@ func (e *EmailVerify) signIn(ctx context.Context, addr string, row db.AuthEmailT
 	if created && next == "" {
 		next = users.OnboardingPath
 	}
+	// The names typed on sign up name only the account this code created; an
+	// account that already existed keeps its own. The sign-in goes on without
+	// them on failure: onboarding's name step asks again.
+	if created {
+		if name := signUpName(row); name != "" {
+			if err := e.deps.Users.SetNameIfEmpty(ctx, user.ID, name); err != nil {
+				e.logger.ErrorContext(ctx, op+": set sign-up name", "error", err, "user_id", user.ID)
+			} else {
+				user.Name = name
+			}
+		}
+	}
 	amr := []string{token.AMREmail}
 
 	twoFactor, err := e.deps.Users.TOTPConfirmed(ctx, user.ID)
@@ -210,6 +231,22 @@ func (e *EmailVerify) signIn(ctx context.Context, addr string, row db.AuthEmailT
 		e.logger.ErrorContext(ctx, op+": audit", "error", err, "user_id", user.ID)
 	}
 	return &SignInOutput{Body: NewSignInSession(t, next, e.now())}, nil
+}
+
+// signUpName is the display name from the names a sign-up email carries:
+// "First Last", or the first name alone when the two do not fit users.name's
+// 100 characters. Empty when the email carries none.
+func signUpName(row db.AuthEmailToken) string {
+	var parts []string
+	for _, p := range []*string{row.FirstName, row.LastName} {
+		if p != nil && strings.TrimSpace(*p) != "" {
+			parts = append(parts, strings.TrimSpace(*p))
+		}
+	}
+	if name := users.CleanName(strings.Join(parts, " ")); name != "" || len(parts) == 0 {
+		return name
+	}
+	return users.CleanName(parts[0])
 }
 
 // fail audits login.failed and returns the problem for code. The user is not

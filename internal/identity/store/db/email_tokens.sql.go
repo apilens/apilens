@@ -17,7 +17,7 @@ const consumeEmailToken = `-- name: ConsumeEmailToken :one
 UPDATE auth_email_tokens
 SET consumed_at = now()
 WHERE id = $1 AND consumed_at IS NULL AND expires_at > now()
-RETURNING id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at
+RETURNING id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at, first_name, last_name
 `
 
 // Marks a live row used (by its link or its code). Returns pgx.ErrNoRows when
@@ -40,14 +40,16 @@ func (q *Queries) ConsumeEmailToken(ctx context.Context, id uuid.UUID) (AuthEmai
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConsumedAt,
+		&i.FirstName,
+		&i.LastName,
 	)
 	return i, err
 }
 
 const createEmailToken = `-- name: CreateEmailToken :one
-INSERT INTO auth_email_tokens (id, email, intent, user_id, link_token_hash, code_hash, next_path, ip, user_agent, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at
+INSERT INTO auth_email_tokens (id, email, intent, user_id, link_token_hash, code_hash, next_path, ip, user_agent, expires_at, first_name, last_name)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+RETURNING id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at, first_name, last_name
 `
 
 type CreateEmailTokenParams struct {
@@ -61,13 +63,16 @@ type CreateEmailTokenParams struct {
 	Ip            *netip.Addr
 	UserAgent     string
 	ExpiresAt     time.Time
+	FirstName     *string
+	LastName      *string
 }
 
 // Stores the row behind one sign-in email (magic link + 6-digit code). Only
 // identity reads or writes auth_email_tokens (ADR 0005); link_token_hash and
 // code_hash are hashes, never the secrets. next_path must be a relative path
 // (the table check rejects anything else). Call InvalidateEmailTokensForEmail
-// first so only the newest email works.
+// first so only the newest email works. first_name/last_name are the names a
+// sign-up typed, applied only if the code creates the account.
 func (q *Queries) CreateEmailToken(ctx context.Context, arg CreateEmailTokenParams) (AuthEmailToken, error) {
 	row := q.db.QueryRow(ctx, createEmailToken,
 		arg.ID,
@@ -80,6 +85,8 @@ func (q *Queries) CreateEmailToken(ctx context.Context, arg CreateEmailTokenPara
 		arg.Ip,
 		arg.UserAgent,
 		arg.ExpiresAt,
+		arg.FirstName,
+		arg.LastName,
 	)
 	var i AuthEmailToken
 	err := row.Scan(
@@ -96,12 +103,14 @@ func (q *Queries) CreateEmailToken(ctx context.Context, arg CreateEmailTokenPara
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConsumedAt,
+		&i.FirstName,
+		&i.LastName,
 	)
 	return i, err
 }
 
 const getEmailTokenByLinkHash = `-- name: GetEmailTokenByLinkHash :one
-SELECT id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at FROM auth_email_tokens
+SELECT id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at, first_name, last_name FROM auth_email_tokens
 WHERE link_token_hash = $1
 `
 
@@ -124,12 +133,14 @@ func (q *Queries) GetEmailTokenByLinkHash(ctx context.Context, linkTokenHash str
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConsumedAt,
+		&i.FirstName,
+		&i.LastName,
 	)
 	return i, err
 }
 
 const getLatestEmailTokenForEmail = `-- name: GetLatestEmailTokenForEmail :one
-SELECT id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at FROM auth_email_tokens
+SELECT id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at, first_name, last_name FROM auth_email_tokens
 WHERE email = $1 AND consumed_at IS NULL AND expires_at > now()
 ORDER BY created_at DESC, id DESC
 LIMIT 1
@@ -154,12 +165,14 @@ func (q *Queries) GetLatestEmailTokenForEmail(ctx context.Context, email string)
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConsumedAt,
+		&i.FirstName,
+		&i.LastName,
 	)
 	return i, err
 }
 
 const getLatestUnconsumedEmailTokenForEmail = `-- name: GetLatestUnconsumedEmailTokenForEmail :one
-SELECT id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at FROM auth_email_tokens
+SELECT id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at, first_name, last_name FROM auth_email_tokens
 WHERE email = $1 AND consumed_at IS NULL
 ORDER BY created_at DESC, id DESC
 LIMIT 1
@@ -186,12 +199,14 @@ func (q *Queries) GetLatestUnconsumedEmailTokenForEmail(ctx context.Context, ema
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConsumedAt,
+		&i.FirstName,
+		&i.LastName,
 	)
 	return i, err
 }
 
 const getLatestUnconsumedEmailTokenForUser = `-- name: GetLatestUnconsumedEmailTokenForUser :one
-SELECT id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at FROM auth_email_tokens
+SELECT id, email, intent, user_id, link_token_hash, code_hash, attempts, next_path, ip, user_agent, created_at, expires_at, consumed_at, first_name, last_name FROM auth_email_tokens
 WHERE user_id = $1 AND intent = $2 AND consumed_at IS NULL
 ORDER BY created_at DESC, id DESC
 LIMIT 1
@@ -222,6 +237,8 @@ func (q *Queries) GetLatestUnconsumedEmailTokenForUser(ctx context.Context, arg 
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConsumedAt,
+		&i.FirstName,
+		&i.LastName,
 	)
 	return i, err
 }
