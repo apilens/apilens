@@ -17746,7 +17746,7 @@
             "type": "string"
           },
           "more": {
-            "description": "Whether more recordings match than the limit lists; narrow the window to reach them.",
+            "description": "Whether recordings follow this page: ask again with offset moved by the number listed.",
             "type": "boolean"
           },
           "range": {
@@ -17754,7 +17754,7 @@
             "type": "string"
           },
           "replays": {
-            "description": "The recordings with a segment in the window, the latest started first. Each one is summed over all of its segments, also those outside the window.",
+            "description": "One page of the recordings with a segment in the window, in the order sort names. Each one is summed over all of its segments, also those outside the window.",
             "items": {
               "$ref": "#/components/schemas/RumReplay"
             },
@@ -17764,6 +17764,12 @@
             "description": "End of the window (exclusive).",
             "format": "date-time",
             "type": "string"
+          },
+          "total": {
+            "description": "Recordings with a segment in the window that match, over every page.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -17771,6 +17777,7 @@
           "from",
           "to",
           "replays",
+          "total",
           "more"
         ],
         "type": "object"
@@ -43293,7 +43300,7 @@
     },
     "/api/v1/rum/replays": {
       "get": {
-        "description": "The recorded sessions of the browser app (ADR 0020), the latest started first: how long each recording is, whether it was recorded from the start or kept because of an error, whether it is still being recorded, and the session's page views, calls and errors. A recording is made only by a browser app that turned session replay on in the browser SDK. `click`, `console` and `console_level` search inside the recordings (ADR 0024): they keep the recordings in which something matching was clicked or printed, and each one then carries `match`, the first place it matched. Recordings stored before search existed do not match. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "The recorded sessions of the browser app (ADR 0020), the latest started first unless `sort` says otherwise, a page at a time (`limit`, `offset`, with `total` over every page): how long each recording is, whether it was recorded from the start or kept because of an error, whether it is still being recorded, and the session's page views, calls and errors. A recording is made only by a browser app that turned session replay on in the browser SDK. `click`, `console` and `console_level` search inside the recordings (ADR 0024): they keep the recordings in which something matching was clicked or printed, and each one then carries `match`, the first place it matched. Recordings stored before search existed do not match. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-rum-replays",
         "parameters": [
           {
@@ -43411,6 +43418,22 @@
             }
           },
           {
+            "description": "Order of the recordings: started (the latest started first), duration (the longest first) or errors (the most errors in the session first). Ties are broken by the latest started.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "started",
+              "description": "Order of the recordings: started (the latest started first), duration (the longest first) or errors (the most errors in the session first). Ties are broken by the latest started.",
+              "enum": [
+                "started",
+                "duration",
+                "errors"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Most recordings to list.",
             "explode": false,
             "in": "query",
@@ -43421,6 +43444,20 @@
               "format": "int64",
               "maximum": 100,
               "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Recordings to skip, in the same order, for paging. Past the end answers no recordings and the real total.",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "description": "Recordings to skip, in the same order, for paging. Past the end answers no recordings and the real total.",
+              "format": "int64",
+              "maximum": 10000,
+              "minimum": 0,
               "type": "integer"
             }
           }

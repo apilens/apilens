@@ -122,6 +122,7 @@ func TestRumReplays(t *testing.T) {
 	}
 	type list struct {
 		Replays []replay `json:"replays"`
+		Total   uint64   `json:"total"`
 		More    bool     `json:"more"`
 	}
 	read := func(key, query string) list {
@@ -143,8 +144,8 @@ func TestRumReplays(t *testing.T) {
 
 	all := read(mine.ReadKey, "")
 	// The latest started first; the recording of three hours ago is outside the window.
-	if got := ids(all); got != "holed,whole" || all.More {
-		t.Fatalf("all = %s more %v", got, all.More)
+	if got := ids(all); got != "holed,whole" || all.More || all.Total != 2 {
+		t.Fatalf("all = %s more %v total %d", got, all.More, all.Total)
 	}
 	w := all.Replays[1]
 	// Segment 0 was sent twice and counts once: 3 segments, 6 recorder events.
@@ -178,8 +179,34 @@ func TestRumReplays(t *testing.T) {
 	if got := read(mine.ReadKey, "&app="+theirs.AppID.String()); len(got.Replays) != 0 {
 		t.Errorf("their app = %+v", got)
 	}
-	if got := read(mine.ReadKey, "&limit=1"); ids(got) != "holed" || !got.More {
-		t.Errorf("limit 1 = %s more %v", ids(got), got.More)
+	if got := read(mine.ReadKey, "&limit=1"); ids(got) != "holed" || !got.More || got.Total != 2 {
+		t.Errorf("limit 1 = %s more %v total %d", ids(got), got.More, got.Total)
+	}
+	// The second page, and one past the end: no recordings, the same total.
+	if got := read(mine.ReadKey, "&limit=1&offset=1"); ids(got) != "whole" || got.More || got.Total != 2 {
+		t.Errorf("page 2 = %s more %v total %d", ids(got), got.More, got.Total)
+	}
+	if got := read(mine.ReadKey, "&limit=1&offset=2"); len(got.Replays) != 0 || got.More || got.Total != 2 {
+		t.Errorf("past the end = %s more %v total %d", ids(got), got.More, got.Total)
+	}
+	// The session with an error first; the summary is still filled in.
+	if got := read(mine.ReadKey, "&sort=errors"); ids(got) != "whole,holed" || got.Replays[0].Errors != 1 || got.Replays[0].Segments != 3 {
+		t.Errorf("by errors = %s %+v", ids(got), got.Replays)
+	}
+	if got := read(mine.ReadKey, "&sort=errors&limit=1"); ids(got) != "whole" || !got.More {
+		t.Errorf("by errors, limit 1 = %s more %v", ids(got), got.More)
+	}
+	// holed spans 65 seconds, whole 15.
+	if got := read(mine.ReadKey, "&sort=duration"); ids(got) != "holed,whole" || got.Replays[0].DurationMs != 65000 {
+		t.Errorf("by duration = %s", ids(got))
+	}
+	// A search keeps the order and the total of what matched.
+	if got := read(mine.ReadKey, "&sort=errors&click=pay"); ids(got) != "whole" || got.Total != 1 {
+		t.Errorf("by errors, searched = %s total %d", ids(got), got.Total)
+	}
+	var bad struct{}
+	if code := get(mine.ReadKey, "/api/v1/rum/replays?sort=size", &bad); code != http.StatusUnprocessableEntity {
+		t.Errorf("unknown sort = %d", code)
 	}
 	// Search inside the recordings (ADR 0024). Nothing matched means no match field.
 	if all.Replays[0].Match != nil || all.Replays[1].Match != nil {
