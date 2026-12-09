@@ -130,6 +130,27 @@ Limits and windows for project access, API keys, project deletion, the audit log
 A value out of range stops APILens at start-up with a message naming the key. Retention is per install: every project shares it. `migrate` applies the `retention.*` periods to the ClickHouse table TTLs. Shortening one deletes the older data, so `migrate` refuses until you run it once with `-confirm-retention-change` (`docker compose run --rm migrate migrate -confirm-retention-change`).
 Logs and spans default to 90 days since ClickHouse migration 00005; an install that sets `APILENS_RETENTION__LOGS` or `__SPANS` to the old 30 days explicitly must confirm that once.
 
+### Session replay storage
+
+Session replay recordings are kept in ClickHouse by default, which needs nothing more than the install already has. A site that records a large share of its sessions can keep the recorded events in a bucket instead: ClickHouse then holds one small row per segment, and the events are compressed objects in the bucket. Any store that speaks the S3 API works (AWS S3, Google Cloud Storage with HMAC keys, Cloudflare R2, MinIO).
+
+| Variable | Config key | Default | Meaning |
+|---|---|---|---|
+| `APILENS_REPLAY__STORAGE__BACKEND` | `replay.storage.backend` | `clickhouse` | `clickhouse` or `s3`: where new recordings go |
+| `APILENS_REPLAY__STORAGE__S3__ENDPOINT` | `replay.storage.s3.endpoint` | | Host of the store, without a scheme: `s3.eu-west-1.amazonaws.com`, `storage.googleapis.com`, `minio:9000` |
+| `APILENS_REPLAY__STORAGE__S3__REGION` | `replay.storage.s3.region` | | Region of the bucket, where the store has regions |
+| `APILENS_REPLAY__STORAGE__S3__BUCKET` | `replay.storage.s3.bucket` | | The bucket. It must exist; APILens does not create it |
+| `APILENS_REPLAY__STORAGE__S3__PREFIX` | `replay.storage.s3.prefix` | `replays` | Folder inside the bucket, so the bucket can be shared |
+| `APILENS_REPLAY__STORAGE__S3__ACCESS_KEY_ID` / `__SECRET_ACCESS_KEY` | `replay.storage.s3.access_key_id` / `secret_access_key` | | A static access key. Leave both empty to use the credentials of the environment (the `AWS_*` variables, an instance or pod role) |
+| `APILENS_REPLAY__STORAGE__S3__PATH_STYLE` | `replay.storage.s3.path_style` | `false` | Address the bucket in the path, not the host name. MinIO usually needs it |
+| `APILENS_REPLAY__STORAGE__S3__INSECURE` | `replay.storage.s3.insecure` | `false` | Plain HTTP, for a store on the same private network only |
+
+The key needs to read, write, list and delete objects under the prefix. APILens checks the bucket at start-up and stops with a message when it cannot reach it. Give every role the same settings: the ingest role writes the objects, the query role reads them, and the jobs role deletes them.
+
+- **Retention.** A daily job deletes objects older than `retention.rum_replays`, one day after ClickHouse drops their rows. Purging a project deletes its objects with the rest of its data. A lifecycle rule on the bucket is not needed; if you add one, keep it longer than the retention period.
+- **Changing the backend.** Recordings stay where they were written and are not moved. After a change from `s3` back to `clickhouse`, keep the `S3__*` settings until the recordings in the bucket have expired, so they stay playable and are still deleted on time.
+- **Privacy.** Objects hold what the browser SDK recorded after masking. Keep the bucket private; the console reads recordings through the API, never from the bucket.
+
 ### Token signing keys
 
 The identity role signs session tokens (RS256, 2048-bit RSA). On first start it creates a signing key if none is active. Private keys are stored in Postgres, encrypted under `APILENS_IDENTITY__KEY_ENCRYPTION_KEY`.

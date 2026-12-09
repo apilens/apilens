@@ -157,6 +157,13 @@ config:
   # Session replay recordings (stored only when an app turns session replay on
   # in the browser SDK): 1 to 3650 days.
   APILENS_RETENTION__RUM_REPLAYS: 30
+  # Where session replay payloads are kept (ADR 0021): clickhouse, or s3 for a
+  # bucket on any S3-compatible store. For s3 also set
+  # APILENS_REPLAY__STORAGE__S3__ENDPOINT, __REGION, __BUCKET and, when wanted,
+  # __PREFIX, __PATH_STYLE and __INSECURE here. The access key comes from the
+  # secret keys `replay-s3-access-key-id` and `replay-s3-secret-access-key`;
+  # leave both out to use the pod's own identity (IRSA, workload identity).
+  APILENS_REPLAY__STORAGE__BACKEND: clickhouse
 
 # Connection settings for externally operated datastores.
 externalPostgres:
@@ -265,6 +272,8 @@ secrets:
   # valkey-password (optional), session-secret (required when web is enabled),
   # identity-key-encryption-key (required when the all or identity role runs),
   # smtp-password (optional),
+  # replay-s3-access-key-id and replay-s3-secret-access-key (optional: session
+  # replay in a bucket with a static access key),
   # spicedb-preshared-key (required when authz is enabled),
   # spicedb-datastore-uri (required when spicedb.enabled).
   existingSecret: ""
@@ -280,6 +289,10 @@ secrets:
   identityKeyEncryptionKey: ""
   # SMTP password (email.provider=smtp).
   smtpPassword: ""
+  # Access key of the session replay bucket (APILENS_REPLAY__STORAGE__BACKEND
+  # s3); both empty uses the pod's own identity.
+  replayS3AccessKeyId: ""
+  replayS3SecretAccessKey: ""
   # SpiceDB preshared key (openssl rand -hex 32).
   spicedbPresharedKey: ""
   # Postgres URI of SpiceDB's own database (spicedb.enabled only).

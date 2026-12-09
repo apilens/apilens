@@ -31,6 +31,7 @@ var deployKeys = []string{
 	"APILENS_RETENTION__LLM_CONTENT",
 	"APILENS_RETENTION__RUM_EVENTS",
 	"APILENS_RETENTION__RUM_REPLAYS",
+	"APILENS_REPLAY__STORAGE__BACKEND",
 }
 
 // TestDeployDefaultsMatchBinary loads the config with the values compose.yaml
