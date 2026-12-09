@@ -121,6 +121,7 @@ func RegisterOpenAPI(api huma.API) {
 	})
 	addHeartbeatOperation(oapi, errBody)
 	addRumOperation(oapi, errBody)
+	addRumReplayOperation(oapi, errBody)
 }
 
 func (e *Edge) handleMetadata(w http.ResponseWriter, r *http.Request) {

@@ -19834,6 +19834,29 @@
         ],
         "type": "object"
       },
+      "RumReplayAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RumReplayAccepted.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "accepted": {
+            "description": "Segments stored: 1.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "type": "object"
+      },
       "RumViewRow": {
         "additionalProperties": false,
         "properties": {
@@ -50999,6 +51022,134 @@
           }
         ],
         "summary": "Send browser events",
+        "tags": [
+          "Ingest"
+        ]
+      }
+    },
+    "/v1/rum/replay": {
+      "post": {
+        "description": "Sent by the browser SDK's replay entry, only by apps that turn session replay on (ADR 0020): a few seconds of one session's recording. The body is one JSON header line, a newline and the recorder events, sent as `text/plain` so that the browser makes no CORS preflight. The request is limited to 2 MiB and the events to 8 MiB uncompressed. Segments of a session are numbered from 0 with no gaps; a segment sent again replaces itself. The events are stored as sent: text, inputs and media are masked in the browser before they leave it. The key, the `Origin` check, the reduced `User-Agent` and the quota are those of `POST /v1/rum`.",
+        "operationId": "ingest-rum-replay",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "description": "One JSON header line (schema RumReplayHeader), a newline, then the recorder events: a JSON array, gzip-compressed or plain as the header's `encoding` says.",
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "description": "One JSON header line (schema RumReplayHeader), a newline, then the recorder events: a JSON array, gzip-compressed or plain as the header's `encoding` says.",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RumReplayAccepted"
+                }
+              }
+            },
+            "description": "Stored"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "No header line, a header that is not JSON, or a payload that is not what `encoding` says"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Missing or invalid key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Not a browser key (permission_denied), the origin is not on its list (origin_not_allowed), ingest is paused (project_paused) or the key is pinned to other environments (environment_not_allowed)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Request over 2 MiB, or events over 8 MiB uncompressed"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Content-Type is not text/plain or application/octet-stream, or Content-Encoding is set"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "A header field is invalid, or the payload is not a JSON array"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Project quota or key rate limit exceeded; retry after Retry-After"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Temporarily unavailable; retry after Retry-After"
+          }
+        },
+        "security": [
+          {
+            "browserKey": []
+          }
+        ],
+        "summary": "Send one segment of a session replay",
         "tags": [
           "Ingest"
         ]
