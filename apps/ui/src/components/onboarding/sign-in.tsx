@@ -10,7 +10,8 @@ import {
   signInWithPasskey,
 } from "@/lib/auth/passkeys";
 import { LINKS, extLink } from "@/lib/links";
-import { NETWORK_MESSAGE, errorMessage, rateLimitMessage, startEmail } from "@/lib/email-start";
+import { rateLimitMessage, startEmail, startProblem } from "@/lib/email-start";
+import { useRetryAfter } from "@/lib/retry-after";
 import { entryEmailError, entryTypo, isEntryEmail } from "@/lib/entry-email";
 import { googleStartHref } from "@/lib/google-sign-in";
 import {
@@ -112,8 +113,8 @@ export function SignIn({
   // Read by the autofill request, which starts before the box can change.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  // A5: seconds left of a 429; Continue stays disabled until it reaches zero.
+  const [waitLeft, startWait] = useRetryAfter(0);
   const [dismissedTypo, setDismissedTypo] = useState<string | null>(null);
   const emailErr = remembered ? null : entryEmailError(email, touched);
   const bad = emailErr !== null;
@@ -150,18 +151,7 @@ export function SignIn({
   const typo = remembered ? null : entryTypo(email, dismissedTypo);
   const showTypo = typo !== null;
 
-  const waitLeft = limitedUntil ? Math.ceil((limitedUntil - now) / 1000) : 0;
-  const limited = limitedUntil !== null && waitLeft > 0;
-  useEffect(() => {
-    if (limitedUntil === null) return;
-    if (waitLeft <= 0) {
-      setLimitedUntil(null);
-      setError(null);
-      return;
-    }
-    const t = setTimeout(() => setNow(Date.now()), 1000);
-    return () => clearTimeout(t);
-  }, [limitedUntil, waitLeft]);
+  const limited = waitLeft > 0;
 
   const signedIn = (res: Extract<PasskeyResult, { ok: true }>, fallbackEmail?: string) => {
     const who = res.email ?? fallbackEmail;
@@ -237,13 +227,12 @@ export function SignIn({
         return;
       }
     }
-    if (res.kind === "rate_limited") {
-      const at = Date.now();
-      setNow(at);
-      setLimitedUntil(at + res.retryAfter * 1000);
-      setError(rateLimitMessage(res.retryAfter));
+    const problem = startProblem(res);
+    if ("wait" in problem) {
+      setError(null);
+      startWait(problem.wait);
     } else {
-      setError(res.kind === "network" ? NETWORK_MESSAGE : res.kind === "error" ? errorMessage(res.code) : null);
+      setError(problem.text);
     }
     setAutofillRound((n) => n + 1);
   };

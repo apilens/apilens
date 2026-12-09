@@ -5,6 +5,7 @@ import {
   errorMessage,
   rateLimitMessage,
   startEmail,
+  startProblem,
   withRetryAfter,
 } from "./email-start";
 
@@ -110,5 +111,17 @@ describe("copy", () => {
       expect(text[0]).toBe(text[0].toUpperCase());
       expect(text.endsWith(".")).toBe(true);
     }
+  });
+});
+
+describe("startProblem", () => {
+  it("counts down a rate limit (A5)", () => {
+    expect(startProblem({ kind: "rate_limited", retryAfter: 42 })).toEqual({ wait: 42 });
+    expect(rateLimitMessage(42)).toBe("Too many attempts. Try again in 42 seconds.");
+  });
+
+  it("says offline (A6) and server error (A7) in one line", () => {
+    expect(startProblem({ kind: "network" })).toEqual({ text: "We couldn’t reach APILens. Check your connection and try again." });
+    expect(startProblem({ kind: "error", code: "http_500" })).toEqual({ text: "Something went wrong sending your code. Try again." });
   });
 });

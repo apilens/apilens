@@ -121,3 +121,14 @@ export function errorMessage(code: string): string {
       return "Something went wrong sending your code. Try again.";
   }
 }
+
+/**
+ * What the entry form shows when the code was not sent: a countdown for a rate limit (A5: the
+ * button stays disabled until it ends), else one line under the field, offline (A6) or any other
+ * refusal (A7). The typed address always stays in the field.
+ */
+export function startProblem(res: Exclude<EmailStartResult, { kind: "sent" }>): { wait: number } | { text: string } {
+  if (res.kind === "rate_limited") return { wait: res.retryAfter };
+  if (res.kind === "network") return { text: NETWORK_MESSAGE };
+  return { text: errorMessage(res.code) };
+}
