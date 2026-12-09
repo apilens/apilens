@@ -140,7 +140,7 @@
 .sx .sx-actions .ah-btn--primary:hover:not(:disabled), .sx .sx-body .ah-btn--primary.au-btn-full:hover {
   background: color-mix(in srgb, var(--accent) 88%, var(--ink)); border-color: transparent;
 }
-.sx .sx-actions .ah-btn--primary:disabled:not(.is-loading), .sx .sx-actions .ah-btn--primary.is-disabled:not(.is-loading) {
+.sx .sx-actions .ah-btn--primary:disabled:not(.is-loading):not(.is-busy), .sx .sx-actions .ah-btn--primary.is-disabled:not(.is-loading):not(.is-busy) {
   opacity: 1; color: color-mix(in srgb, var(--on-accent) 70%, transparent); box-shadow: none;
   background: color-mix(in srgb, var(--accent) 38%, var(--sx-bg)); border-color: transparent;
 }
@@ -190,3 +190,18 @@
 .sx .ob-code6.is-error span { border-color: var(--error); }
 .sx .ob-code6.is-error:focus-within span.cur { border-color: var(--error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 20%, transparent); }
 .sx .ob-code6.is-locked span { opacity: 1; border-color: transparent; box-shadow: none; background: color-mix(in srgb, var(--accent) 7%, var(--surface-1)); }
+
+/* ── Busy primary button (auth-primitives.tsx BusyButton): the label stays, a ring turns beside it,
+   and the fill holds while the click is handled. ── */
+.sx .ah-btn--primary.is-busy { gap: 8px; cursor: progress; }
+.sx-spin { flex: none; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: obSpin 0.8s linear infinite; }
+
+/* ── Quiet action (QuietAction): a muted lead and the action in accent on one baseline. ── */
+.sx-quiet { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.sx-quiet .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); color: var(--accent-ink); cursor: pointer; }
+.sx-quiet .cp-link:disabled { cursor: default; opacity: 0.55; }
+.sx-quiet .t { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sx-spin { animation: none; border-right-color: currentColor; opacity: 0.6; }
+}
