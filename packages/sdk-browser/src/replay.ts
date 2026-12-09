@@ -1,6 +1,7 @@
 import { record } from "@rrweb/record";
 
 import { capture, type CaptureOptions } from "./replay-capture";
+import { maskAttributes, stars, type AttributeRules, type Maskable } from "./replay-mask";
 import { createCompressor } from "./replay-compress";
 import type { ReplayHandle, ReplayHost, ReplayIntegration } from "./types";
 
@@ -31,15 +32,51 @@ const CHECKOUT_MS = 60 * 1000;
 /** A request the browser may finish after the page is gone must be this small. */
 const KEEPALIVE_MAX_BYTES = 60 * 1024;
 
-const MEDIA = "img,video,audio,picture,svg,canvas,object,embed,iframe";
+/** A segment that got no answer, or a 5xx, is sent again after these waits; then the recording ends. */
+const RETRY_AFTER_MS = [5000, 10_000, 30_000];
+/** Nobody has done anything for this long: the recorder stops until they do. */
+export const IDLE_PAUSE_MS = 5 * 60 * 1000;
+/** One DOM change touching more nodes than this is not kept, and the recorder stops until the next activity. */
+export const MUTATION_MAX = 10_000;
+/** A page that keeps changing like that is not recorded further. */
+const MUTATION_PAUSES_MAX = 3;
+
+const MEDIA = [
+  "img",
+  "video",
+  "audio",
+  "picture",
+  "svg",
+  "canvas",
+  "object",
+  "embed",
+  "iframe",
+  "map",
+  'link[rel~="icon"]',
+  'link[rel="apple-touch-icon"]',
+];
+/** Never recorded: a base URL would send the replay's links elsewhere, and an inline frame is a document of its own. */
+const ALWAYS_BLOCKED = "base,iframe[srcdoc]:not([src])";
+const ACTIVITY = ["pointerdown", "keydown", "scroll", "touchstart"];
 /** The custom event that says how the page was recorded: what was masked and blocked. */
 export const OPTIONS_TAG = "apilens.options";
+/** The custom event that says the recorder stopped for a while, and why. */
+export const PAUSE_TAG = "apilens.pause";
 
 /** One recorder event. Only these fields are read; the rest belongs to the recorder and the player. */
 export interface RecorderEvent {
   type: number;
   timestamp: number;
-  data?: { href?: string; source?: number; tag?: string; payload?: unknown };
+  data?: {
+    href?: string;
+    source?: number;
+    tag?: string;
+    payload?: unknown;
+    adds?: unknown[];
+    removes?: unknown[];
+    texts?: unknown[];
+    attributes?: unknown[];
+  };
 }
 
 /** The part of the recorder's options this module sets. */
@@ -50,21 +87,28 @@ export interface RecorderOptions {
   maskInputOptions: { password: true };
   maskTextSelector?: string;
   maskTextClass: string;
+  maskTextFn(text: string, element: Element | null): string;
+  maskInputFn(text: string, element: Element | null): string;
   blockClass: string;
   blockSelector?: string;
   ignoreClass: string;
+  ignoreSelector: string;
+  ignoreCSSAttributes: Set<string>;
   inlineStylesheet: boolean;
   inlineImages: false;
   collectFonts: true;
   recordCanvas: false;
   recordCrossOriginIframes: false;
   slimDOMOptions: "all";
-  sampling: { mousemove: number; scroll: number; input: "last" };
-  errorHandler(error: unknown): void;
+  sampling: { mousemove: number | false; scroll: number; input: "last" };
+  /** True: the error is dealt with, and is not thrown into the page. */
+  errorHandler(error: unknown): boolean;
 }
 
 export type Recorder = ((options: RecorderOptions) => (() => void) | undefined) & {
   takeFullSnapshot?(isCheckout?: boolean): void;
+  /** The recorder's ids for the page's nodes. */
+  mirror?: { getId(node: Node): number; getNode(id: number): Node | null };
 };
 
 export interface ReplayOptions extends CaptureOptions {
@@ -85,6 +129,10 @@ export interface ReplayOptions extends CaptureOptions {
   block?: string;
   /** More elements whose text is masked, as a CSS selector. `.apilens-mask` always is. */
   mask?: string;
+  /** Elements whose text, labels and input values stay readable while the rest is masked, as a CSS selector. Passwords never are. */
+  unmask?: string;
+  /** Media elements that are recorded while the rest is blocked, as a CSS selector. */
+  unblock?: string;
   /** Default 5000. */
   flushIntervalMs?: number;
   /**
@@ -96,6 +144,8 @@ export interface ReplayOptions extends CaptureOptions {
   compressionWorker?: boolean;
   /** @internal The recorder, replaced in tests. */
   recorder?: Recorder;
+  /** @internal The waits before a failed segment is sent again. */
+  retryAfterMs?: number[];
 }
 
 type ReplayType = "session" | "buffer";
@@ -133,8 +183,13 @@ interface Chunk {
 interface Segment {
   id: number;
   items: Item[];
-  retried?: boolean;
+  /** How often it has failed. */
+  failed?: number;
+  /** Not sent again before this. */
+  notBefore?: number;
 }
+
+const IOS = typeof navigator !== "undefined" && /iP(hone|ad|od)/.test(navigator.userAgent || "");
 
 const rate = (v: unknown): number => (typeof v === "number" && v > 0 ? Math.min(1, v) : 0);
 
@@ -183,10 +238,34 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
   /** Live: the events of the segments to come. */
   let pending = chunk();
   let inFlight = false;
-  /** A segment that failed once and waits for the next tick. */
+  /** A segment that failed and waits to be sent again. */
   let again: Segment | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let closed = false;
+  /** The page is hidden or going away: everything that waits is sent, one segment after the other. */
+  let draining = false;
+  /** The recorder is stopped until the person does something. */
+  let paused = false;
+  let lastActive = 0;
+  let mutationPauses = 0;
+  const retryAfter = o.retryAfterMs || RETRY_AFTER_MS;
+  const rules: AttributeRules = {
+    text: o.maskAllText !== false,
+    media: o.blockAllMedia !== false,
+    unmask: o.unmask,
+    element: (id) => {
+      const node = recorder.mirror && recorder.mirror.getNode(id);
+      return node && node.nodeType === 1 ? (node as Element) : undefined;
+    },
+  };
+  /** Whether the element's text was asked to stay readable. */
+  const unmasked = (el: Element | null): boolean => {
+    try {
+      return !!(o.unmask && el && el.closest(o.unmask));
+    } catch {
+      return false;
+    }
+  };
   const compressor = createCompressor(o.compressionWorker !== false, debug);
 
   const guard =
@@ -228,7 +307,8 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     return { id, type, live: type === "session", next: 0, startedAt: 0, done: false };
   }
 
-  function halt(): void {
+  /** Stops the recorder and the capture. What was recorded stays. */
+  function quiet(): void {
     const stop = stopRecorder;
     stopRecorder = undefined;
     recording = false;
@@ -237,6 +317,12 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     stopCapture = undefined;
     if (uncapture) guard(uncapture)();
     if (stop) guard(stop)();
+  }
+
+  function halt(): void {
+    quiet();
+    if (paused) for (const type of ACTIVITY) window.removeEventListener(type, onActivity, true);
+    paused = false;
     if (timer) clearInterval(timer);
     timer = undefined;
     previous = chunk();
@@ -264,10 +350,18 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
         event.data.href = "";
       }
     }
+    if (event.type === 3 && event.data && event.data.source === 0) {
+      const { adds, removes, texts, attributes } = event.data;
+      const count = (adds || []).length + (removes || []).length + (texts || []).length + (attributes || []).length;
+      // Without this change the rest would not replay: the recorder starts over with the next activity.
+      if (count > MUTATION_MAX) return pause("mutations", count);
+    }
+    if (event.type === 2 || event.type === 3) maskAttributes(event as Maskable, rules);
     const json = JSON.stringify(event);
     if (json.length > EVENTS_MAX_BYTES) return end("a single recorder event is too large to send");
     if (state.live) {
       add(pending, json, event);
+      if (pending.items[pending.items.length - 1].active) lastActive = event.timestamp;
       if (pending.bytes > MEMORY_MAX_BYTES) return end("segments are not getting through");
       if (event.type === 2) describe(event.timestamp);
       if (pending.bytes >= SEGMENT_FLUSH_BYTES) flush();
@@ -279,6 +373,7 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
       current = chunk();
     }
     add(current, json, event);
+    if (current.items[current.items.length - 1].active) lastActive = event.timestamp;
     if (previous.bytes + current.bytes > MEMORY_MAX_BYTES) {
       if (previous.items.length) previous = chunk();
       else return end("the page is too large to keep in memory");
@@ -303,6 +398,8 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
           block_all_media: o.blockAllMedia !== false,
           mask: !!o.mask,
           block: !!o.block,
+          unmask: !!o.unmask,
+          unblock: !!o.unblock,
           console: !!o.console,
           network_details: !!(o.networkDetailUrls && o.networkDetailUrls.length),
         },
@@ -310,11 +407,43 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     });
   }
 
+  /**
+   * The recorder stops until the person does something, and then starts over
+   * with a new snapshot: after five minutes without activity, and after a DOM
+   * change too large to keep.
+   */
+  function pause(reason: "idle" | "mutations", count?: number): void {
+    if (!state || state.done || !recording) return;
+    if (reason === "mutations" && ++mutationPauses > MUTATION_PAUSES_MAX) return end("the page keeps changing too much at once");
+    debug("replay paused:", reason);
+    onEvent({ type: 5, timestamp: Date.now(), data: { tag: PAUSE_TAG, payload: count ? { reason, count } : { reason } } });
+    quiet();
+    paused = true;
+    for (const type of ACTIVITY) window.addEventListener(type, onActivity, { capture: true, passive: true });
+    flush();
+  }
+
+  const onActivity = guard((): void => {
+    if (!paused) return;
+    paused = false;
+    for (const type of ACTIVITY) window.removeEventListener(type, onActivity, true);
+    if (closed || !state || state.done) return;
+    // The session may have ended while nothing happened: its successor decides for itself.
+    if (host.session().id !== state.id) return start();
+    run();
+  });
+
+  const tick = guard((): void => {
+    if (recording && lastActive && Date.now() - lastActive > IDLE_PAUSE_MS) pause("idle");
+    flush();
+  });
+
   function start(): void {
     if (closed) return;
     halt();
     pending = chunk();
     again = undefined;
+    mutationPauses = 0;
     const session = host.session();
     if (!session.sampled) {
       state = undefined;
@@ -323,9 +452,17 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     state = load(session.id);
     save();
     if (state.type === "off" || state.done) return;
-    const selector = (base: string | false, extra?: string): string | undefined =>
-      [base, extra].filter(Boolean).join(",") || undefined;
+    run();
+  }
+
+  /** Starts the recorder for the session `state` describes. It begins with a full snapshot. */
+  function run(): void {
+    const unblock = o.unblock ? ":not(" + o.unblock + ")" : "";
+    const blocked = [ALWAYS_BLOCKED, o.blockAllMedia !== false && MEDIA.map((m) => m + unblock).join(","), o.block]
+      .filter(Boolean)
+      .join(",");
     recording = true;
+    lastActive = Date.now();
     stopRecorder =
       recorder({
         emit: onEvent,
@@ -334,17 +471,26 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
         maskInputOptions: { password: true },
         maskTextSelector: o.maskAllText !== false ? "*" : o.mask || undefined,
         maskTextClass: "apilens-mask",
+        maskTextFn: (text, el) => (unmasked(el) ? text : stars(text)),
+        maskInputFn: (text, el) =>
+          unmasked(el) && (el as HTMLInputElement).type !== "password" ? text : "*".repeat(text.length),
         blockClass: "apilens-block",
-        blockSelector: selector(o.blockAllMedia !== false && MEDIA, o.block),
+        blockSelector: blocked,
         ignoreClass: "apilens-ignore",
+        ignoreSelector: 'input[type="file"]',
+        ignoreCSSAttributes: new Set(o.blockAllMedia !== false ? ["background-image"] : []),
         inlineStylesheet: true,
         inlineImages: false,
         collectFonts: true,
         recordCanvas: false,
         recordCrossOriginIframes: false,
         slimDOMOptions: "all",
-        sampling: { mousemove: 50, scroll: 150, input: "last" },
-        errorHandler: debug,
+        // Safari on iOS fires moves faster than it can afford to have them recorded.
+        sampling: { mousemove: IOS ? false : 50, scroll: 150, input: "last" },
+        errorHandler: (err) => {
+          debug(err);
+          return true;
+        },
       }) || undefined;
     if (!stopRecorder) {
       debug("the recorder did not start");
@@ -354,12 +500,16 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
     // Text may be named in a click only where the recording shows it too.
     const hidden = [".apilens-mask", ".apilens-block", o.mask, o.block].filter(Boolean).join(",");
     stopCapture = capture(o, {
-      readable: (el) => o.maskAllText === false && !el.closest(hidden),
+      readable: (el) => !el.closest(hidden) && (o.maskAllText === false || unmasked(el)),
+      nodeId: (el) => {
+        const id = recorder.mirror ? recorder.mirror.getId(el) : -1;
+        return id > 0 ? id : undefined;
+      },
       // A custom event (type 5) in the recorder's stream, at the moment it is known.
       emit: (tag, payload) => onEvent({ type: 5, timestamp: Date.now(), data: { tag, payload } }),
       debug,
     });
-    timer = setInterval(flush, Math.max(100, o.flushIntervalMs || 5000));
+    if (!timer) timer = setInterval(tick, Math.max(100, o.flushIntervalMs || 5000));
   }
 
   /** The next segment: events in order, up to the size cap. */
@@ -441,12 +591,14 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
           if (state !== owner) return;
           if (owner.next >= MAX_SEGMENTS) return end("the recording reached its segment limit");
           if (Date.now() - owner.startedAt > REPLAY_MAX_MS) return end("the recording reached 60 minutes");
-          if (pending.bytes >= SEGMENT_FLUSH_BYTES) flush();
+          if (pending.bytes >= SEGMENT_FLUSH_BYTES || draining) flush();
           return;
         }
-        if ((!status || status >= 500) && !segment.retried) {
-          // Once more on the next tick. A recording with a hole cannot be played, so nothing is skipped.
-          segment.retried = true;
+        const failed = segment.failed || 0;
+        if ((!status || status >= 500) && failed < retryAfter.length) {
+          // The same segment again, later. A recording with a hole cannot be played, so nothing is skipped.
+          segment.notBefore = Date.now() + retryAfter[failed];
+          segment.failed = failed + 1;
           again = segment;
           return;
         }
@@ -460,15 +612,24 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
 
   const flush = guard((): void => {
     if (closed || inFlight || !state || !state.live || state.done) return;
+    if (again && (again.notBefore || 0) > Date.now()) return;
     const segment = again || cut();
     again = undefined;
     if (segment) send(segment);
   });
 
   const onHidden = guard((): void => {
-    if (document.visibilityState === "hidden") flush();
+    draining = document.visibilityState === "hidden";
+    if (draining) flush();
+  });
+  /** The page is going away, or the window lost focus on the way there: send what there is. */
+  const onLeave = guard((event: Event): void => {
+    if (event.type === "pagehide") draining = true;
+    flush();
   });
   document.addEventListener("visibilitychange", onHidden);
+  window.addEventListener("pagehide", onLeave);
+  window.addEventListener("blur", onLeave);
 
   guard(start)();
 
@@ -491,6 +652,8 @@ function createRecorder(o: ReplayOptions, host: ReplayHost): ReplayHandle {
       // A segment the worker still has is finished on the main thread.
       compressor.close();
       document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", onLeave);
+      window.removeEventListener("blur", onLeave);
     }),
   };
 }
