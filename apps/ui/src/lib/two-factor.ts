@@ -83,8 +83,14 @@ export function isBackupCode(value: string): boolean {
   return /^[a-z0-9]{4}-[a-z0-9]{4}$/.test(value);
 }
 
-/** Spends the proof on the pending sign-in. Never throws: transport failures come back as `{kind: "network"}`. */
-export async function exchangeTwoFactor(proof: TwoFactorProof, fetcher: typeof fetch = fetch): Promise<TwoFactorResult> {
+/**
+ * Spends the proof on the pending sign-in; `trust_browser` also asks to skip the step on this
+ * browser for 30 days (T12). Never throws: transport failures come back as `{kind: "network"}`.
+ */
+export async function exchangeTwoFactor(
+  proof: TwoFactorProof & { trust_browser?: boolean },
+  fetcher: typeof fetch = fetch,
+): Promise<TwoFactorResult> {
   let res: Response;
   try {
     res = await fetcher(ENDPOINT, {
@@ -124,8 +130,13 @@ export async function exchangeTwoFactor(proof: TwoFactorProof, fetcher: typeof f
 
 /** Where the pending sign-in stands when the page loads. */
 export type TwoFactorStatus =
-  /** It can still finish: what identity still allows, and seconds until it times out. */
-  | { kind: "active"; attemptsLeft: number; expiresIn: number }
+  /**
+   * It can still finish: what identity still allows, seconds until it times out, and whether
+   * "trust this browser" may be offered.
+   */
+  | { kind: "active"; attemptsLeft: number; expiresIn: number; trustAllowed: boolean }
+  /** This browser is trusted (T12): the session cookie is set, go to `next`. */
+  | { kind: "signed_in"; next: string }
   /** It timed out, was used or ran out of attempts (T11). */
   | { kind: "expired" }
   /** No answer (offline, identity down): show the form; the exchange will tell. */
@@ -144,10 +155,16 @@ export async function checkTwoFactor(fetcher: typeof fetch = fetch): Promise<Two
     if (!res.ok || !body || typeof body !== "object") return { kind: "unknown" };
     const b = body as Record<string, unknown>;
     if (b.status === "expired") return { kind: "expired" };
+    if (b.status === "signed_in") return { kind: "signed_in", next: localPath(b.next) ?? "/" };
     if (b.status !== "active") return { kind: "unknown" };
     const attemptsLeft = typeof b.attempts_left === "number" && b.attempts_left > 0 ? b.attempts_left : MAX_TWO_FACTOR_ATTEMPTS;
     const expiresIn = typeof b.expires_in === "number" && b.expires_in > 0 ? b.expires_in : 0;
-    return { kind: "active", attemptsLeft: Math.min(attemptsLeft, MAX_TWO_FACTOR_ATTEMPTS), expiresIn };
+    return {
+      kind: "active",
+      attemptsLeft: Math.min(attemptsLeft, MAX_TWO_FACTOR_ATTEMPTS),
+      expiresIn,
+      trustAllowed: b.trust_allowed === true,
+    };
   } catch {
     return { kind: "unknown" };
   }

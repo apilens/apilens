@@ -34,6 +34,12 @@ export const PRE_AUTH_COOKIE_PATH = "/api/auth/2fa";
 /** Seconds a pending 2FA sign-in stays usable in this browser. */
 export const PRE_AUTH_MAX_AGE = 5 * 60;
 
+/**
+ * httpOnly cookie holding a trusted-browser token (T12): this browser skips the second factor
+ * until it expires. Scoped like the pre-auth cookie: only the 2FA routes read it.
+ */
+export const TRUSTED_BROWSER_COOKIE_NAME = "apilens_trusted";
+
 /** `code` of a first-factor success that still needs a second factor. */
 export const TWO_FACTOR_REQUIRED = "2fa_required";
 
@@ -262,6 +268,31 @@ export function clearPreAuthCookie(res: NextResponse): void {
     path: PRE_AUTH_COOKIE_PATH,
     maxAge: 0,
   });
+}
+
+/**
+ * Sets the trusted-browser cookie until `expiresAt` (identity's 30 days), whatever the session's
+ * `remember`: trusting the browser is its own choice.
+ */
+export function setTrustedBrowserCookie(res: NextResponse, token: string, expiresAt: string, now = Date.now()): void {
+  const maxAge = Math.floor((Date.parse(expiresAt) - now) / 1000);
+  if (!Number.isFinite(maxAge) || maxAge <= 0) return;
+  res.cookies.set(TRUSTED_BROWSER_COOKIE_NAME, token, {
+    ...sessionCookieOptions(true),
+    path: PRE_AUTH_COOKIE_PATH,
+    maxAge,
+  });
+}
+
+/** Expires the trusted-browser cookie on `res` (identity no longer honours it). */
+export function clearTrustedBrowserCookie(res: NextResponse): void {
+  res.cookies.set(TRUSTED_BROWSER_COOKIE_NAME, "", { ...sessionCookieOptions(false), path: PRE_AUTH_COOKIE_PATH, maxAge: 0 });
+}
+
+/** The trusted-browser token of this request, or null. */
+export function readTrustedBrowser(req: NextRequest): string | null {
+  const raw = req.cookies.get(TRUSTED_BROWSER_COOKIE_NAME)?.value;
+  return raw && raw.length <= 128 ? raw : null;
 }
 
 /** Reads the pending 2FA sign-in from the request, or null when missing or malformed. */

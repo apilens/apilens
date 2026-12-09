@@ -51,6 +51,12 @@ describe("exchangeTwoFactor", () => {
     expect(await exchangeTwoFactor({ code: "000000" }, locked)).toEqual({ kind: "too_many_attempts" });
   });
 
+  it("asks to trust the browser only when told to", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json(200, { ok: true, next: "/" }));
+    await exchangeTwoFactor({ code: "123456", trust_browser: true }, fetcher);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ code: "123456", trust_browser: true });
+  });
+
   it("tells a reused authenticator code from a wrong one", async () => {
     const used = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "code_used" }));
     expect(await exchangeTwoFactor({ code: "123456" }, used)).toEqual({ kind: "code_used" });
@@ -176,7 +182,7 @@ describe("twoFactorHint", () => {
 describe("checkTwoFactor", () => {
   it("asks the status Route Handler and reads an active sign-in", async () => {
     const fetcher = vi.fn<typeof fetch>(async () => json(200, { ok: true, next: "/acme", status: "active", attempts_left: 3, expires_in: 120 }));
-    expect(await checkTwoFactor(fetcher)).toEqual({ kind: "active", attemptsLeft: 3, expiresIn: 120 });
+    expect(await checkTwoFactor(fetcher)).toEqual({ kind: "active", attemptsLeft: 3, expiresIn: 120, trustAllowed: false });
     expect(fetcher.mock.calls[0][0]).toBe("/api/auth/2fa/status");
   });
 
@@ -192,7 +198,14 @@ describe("checkTwoFactor", () => {
 
   it("caps what it trusts from the answer", async () => {
     const odd = await checkTwoFactor(async () => json(200, { ok: true, status: "active", attempts_left: 99 }));
-    expect(odd).toEqual({ kind: "active", attemptsLeft: 5, expiresIn: 0 });
+    expect(odd).toEqual({ kind: "active", attemptsLeft: 5, expiresIn: 0, trustAllowed: false });
+  });
+
+  it("offers trust only when the answer says so, and lands a trusted browser (T12)", async () => {
+    const offered = await checkTwoFactor(async () => json(200, { ok: true, status: "active", attempts_left: 5, expires_in: 60, trust_allowed: true }));
+    expect(offered).toMatchObject({ kind: "active", trustAllowed: true });
+    expect(await checkTwoFactor(async () => json(200, { ok: true, status: "signed_in", next: "/acme" }))).toEqual({ kind: "signed_in", next: "/acme" });
+    expect(await checkTwoFactor(async () => json(200, { ok: true, status: "signed_in", next: "//evil.example" }))).toEqual({ kind: "signed_in", next: "/" });
   });
 });
 

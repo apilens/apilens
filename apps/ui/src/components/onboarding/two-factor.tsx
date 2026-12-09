@@ -91,6 +91,9 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   useEffect(() => setCanPasskey(passkeysSupported()), []);
   /** Whether the pending sign-in can still finish: being checked, yes, or timed out. */
   const [phase, setPhase] = useState<"checking" | "active" | "expired">("checking");
+  /** "Trust this browser for 30 days" (T12): offered only when policy allows it. */
+  const [trustAllowed, setTrustAllowed] = useState(false);
+  const [trust, setTrust] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -102,9 +105,16 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
         setPhase("expired");
         return;
       }
+      if (status.kind === "signed_in") {
+        // A trusted browser: no second step this time. Stay busy until the next page loads.
+        settlePending();
+        leaveFlow(status.next);
+        return;
+      }
       setPhase("active");
       if (status.kind === "active") {
         setLeft(status.attemptsLeft);
+        setTrustAllowed(status.trustAllowed);
         // The form goes dead when the pending sign-in does.
         if (status.expiresIn > 0) timer = setTimeout(() => setPhase("expired"), status.expiresIn * 1000);
       }
@@ -126,7 +136,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     if (!body || sending) return;
     setSending(true);
     setProblem(null);
-    const res = await exchangeTwoFactor(body);
+    const res = await exchangeTwoFactor(trustAllowed && trust ? { ...body, trust_browser: true } : body);
     switch (res.kind) {
       case "signed_in": {
         // A soft navigation does not reload the root layout's recorder, so settle here.
@@ -415,6 +425,17 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
               </>
             )}
           </Notice>
+        </div>
+      ) : null}
+      {trustAllowed ? (
+        <div className="tf-trust">
+          <label className="tf-trust-l">
+            <input type="checkbox" checked={trust} onChange={(e) => setTrust(e.target.checked)} aria-describedby="tf-trust-h" />
+            Trust this browser for 30 days
+          </label>
+          <p id="tf-trust-h" className="sx-help">
+            Don’t tick this on a shared or public computer.
+          </p>
         </div>
       ) : null}
     </ObShell>

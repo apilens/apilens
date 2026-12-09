@@ -222,3 +222,8 @@
 /* Two-factor step: a notice under the code's error line (T4 last attempt, T5 clock hint). */
 .sx .tf-hint { margin-top: var(--sx-gap-next); }
 .sx .tf-hint .ob-notice { margin: 0; }
+
+/* Two-factor step: "Trust this browser for 30 days" (T12), 16 under the code, its helper 8 under it. */
+.sx .tf-trust { margin-top: var(--sx-gap-next); }
+.tf-trust-l { display: inline-flex; align-items: center; gap: 8px; font: 400 14px/20px var(--font-sans); color: var(--ink); cursor: pointer; }
+.tf-trust-l input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }

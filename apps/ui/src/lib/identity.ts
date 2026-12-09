@@ -439,14 +439,22 @@ export function isTwoFactorRequired(result: SignInResult): result is TwoFactorRe
   return (result as TwoFactorRequired).status === "2fa_required";
 }
 
-export type TwoFactorExchangeRequest =
+export type TwoFactorExchangeRequest = (
   | { pre_auth_token: string; code: string }
-  | { pre_auth_token: string; backup_code: string };
+  | { pre_auth_token: string; backup_code: string }
+) & {
+  /** Skip the second factor on this browser for 30 days (T12). */
+  trust_browser?: boolean;
+};
 
 /** `POST /auth/2fa/exchange`: the session bundle, plus what is left after spending a backup code. */
 export interface TwoFactorExchangeResult extends SessionBundle {
   /** Only after a backup code: unused backup codes left (0 after the last one). */
   backup_codes_remaining?: number;
+  /** Only with `trust_browser`: lets this browser skip the second factor (`POST /auth/2fa/trusted`). */
+  trusted_browser_token?: string;
+  /** When `trusted_browser_token` stops working (RFC 3339). */
+  trusted_browser_expires_at?: string;
 }
 
 /** `POST /auth/2fa/pending`: whether a pending second-factor sign-in can still finish. */
@@ -456,6 +464,8 @@ export interface TwoFactorPending {
   expires_in?: number;
   /** Only when active: second factors identity still accepts. */
   attempts_left?: number;
+  /** Only when active: whether "trust this browser" may be offered (policy can require 2FA every time). */
+  trust_allowed?: boolean;
 }
 
 /** `POST /auth/2fa/enable`: a pending TOTP secret, confirmed by `POST /auth/2fa/verify`. */
@@ -4126,6 +4136,8 @@ export function createClient(config: ClientConfig) {
       request<TwoFactorExchangeResult>("POST", "/auth/2fa/exchange", { ...o, body }),
     twoFactorPending: (body: { pre_auth_token: string }, o?: CallOptions) =>
       request<TwoFactorPending>("POST", "/auth/2fa/pending", { ...o, body }),
+    twoFactorTrusted: (body: { pre_auth_token: string; trusted_browser_token: string }, o?: CallOptions) =>
+      request<SessionBundle>("POST", "/auth/2fa/trusted", { ...o, body }),
     passkeyLoginOptions: (body: { email?: string } = {}, o?: CallOptions) =>
       request<PasskeyLoginOptions>("POST", "/auth/passkeys/login/options", { ...o, body }),
     passkeyLoginVerify: (body: PasskeyLoginVerifyRequest, o?: CallOptions) =>
