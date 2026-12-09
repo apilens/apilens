@@ -11301,6 +11301,92 @@
         ],
         "type": "object"
       },
+      "InvitationGone": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted_by_you": {
+            "description": "The signed-in user accepted it and is still a member (invite_accepted only).",
+            "type": "boolean"
+          },
+          "at": {
+            "description": "When the invitation was accepted, revoked or replaced, the organization deleted, or the link expired.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "email_masked": {
+            "description": "The invited address with most of its local part hidden.",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When the newer invitation's link expires (invite_replaced only).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "inviter_name": {
+            "description": "Who sent the invitation (their name, or email when they have none); empty once their account is gone.",
+            "type": "string"
+          },
+          "org_name": {
+            "description": "The organization's name.",
+            "type": "string"
+          },
+          "org_slug": {
+            "description": "The organization's slug.",
+            "type": "string"
+          },
+          "projects": {
+            "description": "The project roles the invitation carried, by project name (accepted_by_you only).",
+            "items": {
+              "$ref": "#/components/schemas/InvitationGoneProject"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "role": {
+            "description": "The signed-in user's role in the organization now (accepted_by_you only).",
+            "enum": [
+              "owner",
+              "admin",
+              "member",
+              "viewer"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_name",
+          "org_slug",
+          "inviter_name",
+          "email_masked",
+          "at"
+        ],
+        "type": "object"
+      },
+      "InvitationGoneProject": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The project's name.",
+            "type": "string"
+          },
+          "role": {
+            "description": "The project role.",
+            "enum": [
+              "admin",
+              "editor",
+              "viewer"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role"
+        ],
+        "type": "object"
+      },
       "InvitationOrg": {
         "additionalProperties": false,
         "properties": {
@@ -15008,6 +15094,10 @@
             ],
             "format": "uri",
             "type": "string"
+          },
+          "invitation": {
+            "$ref": "#/components/schemas/InvitationGone",
+            "description": "What happened to the invitation (invite_accepted, invite_revoked, invite_replaced, org_deleted and invite_expired only)."
           },
           "retry_after": {
             "description": "Seconds to wait before retrying.",
@@ -23805,7 +23895,7 @@
     },
     "/api/v1/auth/invitations/{token}": {
       "get": {
-        "description": "Public. The `/invite/{token}` page calls it before asking the invitee to sign in: it shows the organization, the inviter, the invited address (masked), the role, the names of the projects the invitation gives a role on and the expiry. An unknown token answers `invalid_token`; an expired, revoked or accepted invitation answers `invite_expired`. Rate-limited per client IP (429 `rate_limited` with Retry-After).",
+        "description": "Public. The `/invite/{token}` page calls it before asking the invitee to sign in: it shows the organization, the inviter, the invited address (masked), the role, the names of the projects the invitation gives a role on and the expiry. A link that cannot be one APILens issued (cut short, too long) answers `invite_malformed`; an unknown token `invalid_token`. An invitation that can no longer be used answers why, with `invitation` saying what happened: `invite_accepted` (`accepted_by_you` when the session's user accepted it and is still a member, with their role now), `invite_revoked`, `invite_replaced` (a resend or a new invitation replaced the link), `org_deleted` or `invite_expired`. The session is optional and only used to recognise who accepted. Rate-limited per client IP (429 `rate_limited` with Retry-After).",
         "operationId": "get-invitation",
         "parameters": [
           {
@@ -23815,7 +23905,7 @@
             "required": true,
             "schema": {
               "description": "The token of the invitation link (/invite/{token}).",
-              "maxLength": 128,
+              "maxLength": 1024,
               "minLength": 1,
               "type": "string"
             }
@@ -23840,9 +23930,10 @@
                 }
               }
             },
-            "description": "Bad Request. Codes: `invalid_request`.",
+            "description": "Bad Request. Codes: `invalid_request`, `invite_malformed`.",
             "x-apilens-codes": [
-              "invalid_request"
+              "invalid_request",
+              "invite_malformed"
             ]
           },
           "401": {
@@ -23866,9 +23957,13 @@
                 }
               }
             },
-            "description": "Gone. Codes: `invite_expired`.",
+            "description": "Gone. Codes: `invite_accepted`, `invite_expired`, `invite_replaced`, `invite_revoked`, `org_deleted`.",
             "x-apilens-codes": [
-              "invite_expired"
+              "invite_accepted",
+              "invite_expired",
+              "invite_replaced",
+              "invite_revoked",
+              "org_deleted"
             ]
           },
           "429": {
@@ -23907,6 +24002,12 @@
             ]
           }
         },
+        "security": [
+          {
+            "session": []
+          },
+          {}
+        ],
         "summary": "Look up an invitation by its link",
         "tags": [
           "Auth"
@@ -23925,7 +24026,7 @@
             "required": true,
             "schema": {
               "description": "The token of the invitation link (/invite/{token}).",
-              "maxLength": 128,
+              "maxLength": 1024,
               "minLength": 1,
               "type": "string"
             }

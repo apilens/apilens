@@ -27,13 +27,18 @@ const (
 // InvitationLinkService looks up and accepts invitations by their emailed
 // token; *orgs.InvitationService satisfies it.
 type InvitationLinkService interface {
-	Lookup(ctx context.Context, token string) (orgs.InvitationPreview, error)
+	Lookup(ctx context.Context, token string, viewer uuid.UUID) (orgs.InvitationPreview, error)
 	Accept(ctx context.Context, user uuid.UUID, token string) (orgs.AcceptedInvitation, error)
 }
 
+// maxInvitationLinkLen bounds the token path parameter. It is well above
+// orgs.MaxInvitationTokenLen so a mangled link still reaches the service and
+// answers invite_malformed rather than a schema error.
+const maxInvitationLinkLen = 1024
+
 // InvitationTokenInput names an invitation by its emailed token.
 type InvitationTokenInput struct {
-	Token string `path:"token" minLength:"1" maxLength:"128" doc:"The token of the invitation link (/invite/{token})."`
+	Token string `path:"token" minLength:"1" maxLength:"1024" doc:"The token of the invitation link (/invite/{token})."`
 }
 
 // InvitationOrg is the organization an invitation is to.
@@ -103,10 +108,14 @@ func (h *InvitationLinks) Register(api huma.API) {
 		Path:        InvitationLinkPath,
 		Summary:     "Look up an invitation by its link",
 		Description: "Public. The `/invite/{token}` page calls it before asking the invitee to sign in: it shows the organization, the inviter, the invited address (masked), the role, the names of the projects the invitation gives a role on and the expiry. " +
-			"An unknown token answers `invalid_token`; an expired, revoked or accepted invitation answers `invite_expired`. Rate-limited per client IP (429 `rate_limited` with Retry-After).",
+			"A link that cannot be one APILens issued (cut short, too long) answers `invite_malformed`; an unknown token `invalid_token`. " +
+			"An invitation that can no longer be used answers why, with `invitation` saying what happened: `invite_accepted` (`accepted_by_you` when the session's user accepted it and is still a member, with their role now), `invite_revoked`, `invite_replaced` (a resend or a new invitation replaced the link), `org_deleted` or `invite_expired`. " +
+			"The session is optional and only used to recognise who accepted. Rate-limited per client IP (429 `rate_limited` with Retry-After).",
 		Tags:        []string{server.TagAuth},
+		Security:    []map[string][]string{{authn.SchemeSession: {}}, {}},
 		Middlewares: huma.Middlewares{h.limiter.Limit(api, "invitation_lookup", h.perIP, ratelimit.Key{})},
-	}, identity.CodeInvalidRequest, identity.CodeInvalidToken, identity.CodeInviteExpired, identity.CodeRateLimited, identity.CodeInternal), h.lookup)
+	}, identity.CodeInvalidRequest, identity.CodeInviteMalformed, identity.CodeInvalidToken, identity.CodeInviteAccepted, identity.CodeInviteRevoked,
+		identity.CodeInviteReplaced, identity.CodeOrgDeleted, identity.CodeInviteExpired, identity.CodeRateLimited, identity.CodeInternal), h.lookup)
 
 	huma.Register(api, identity.Operation(api, huma.Operation{
 		OperationID: "accept-invitation",
@@ -123,9 +132,39 @@ func (h *InvitationLinks) Register(api huma.API) {
 		identity.CodeInviteEmailMismatch, identity.CodeInviteExpired, identity.CodeInternal), h.accept)
 }
 
+// goneCodes maps orgs.InvitationGoneError reasons to their problem codes.
+var goneCodes = map[string]identity.ErrCode{
+	orgs.GoneAccepted:   identity.CodeInviteAccepted,
+	orgs.GoneRevoked:    identity.CodeInviteRevoked,
+	orgs.GoneReplaced:   identity.CodeInviteReplaced,
+	orgs.GoneOrgDeleted: identity.CodeOrgDeleted,
+	orgs.GoneExpired:    identity.CodeInviteExpired,
+}
+
+// goneProblem builds the problem saying what happened to an invitation.
+func goneProblem(g *orgs.InvitationGoneError) error {
+	code, ok := goneCodes[g.Reason]
+	if !ok {
+		code = identity.CodeInviteExpired
+	}
+	gone := identity.InvitationGone{
+		OrgName: g.OrgName, OrgSlug: g.OrgSlug, InviterName: g.InviterName, EmailMasked: g.EmailMasked,
+		At: g.At, AcceptedByYou: g.AcceptedByYou, Role: g.Role, ExpiresAt: g.ExpiresAt,
+	}
+	for _, p := range g.Projects {
+		gone.Projects = append(gone.Projects, identity.InvitationGoneProject{Name: p.Name, Role: p.Role})
+	}
+	return identity.ErrInvitationGone(code, gone)
+}
+
 // problem maps an error of a lookup or accept to a problem.
 func (h *InvitationLinks) problem(ctx context.Context, op string, err error) error {
+	var gone *orgs.InvitationGoneError
 	switch {
+	case errors.As(err, &gone):
+		return goneProblem(gone)
+	case errors.Is(err, orgs.ErrInvitationMalformed):
+		return identity.Err(identity.CodeInviteMalformed)
 	case errors.Is(err, orgs.ErrInvitationTokenInvalid):
 		return identity.Err(identity.CodeInvalidToken)
 	case errors.Is(err, orgs.ErrInvitationExpired):
@@ -141,7 +180,11 @@ func (h *InvitationLinks) problem(ctx context.Context, op string, err error) err
 }
 
 func (h *InvitationLinks) lookup(ctx context.Context, in *InvitationTokenInput) (*InvitationPreviewOutput, error) {
-	p, err := h.svc.Lookup(ctx, in.Token)
+	viewer := uuid.Nil
+	if pr, ok := authn.FromContext(ctx); ok && pr.Kind == authn.KindUser {
+		viewer = pr.UserID
+	}
+	p, err := h.svc.Lookup(ctx, in.Token, viewer)
 	if err != nil {
 		return nil, h.problem(ctx, "look up invitation", err)
 	}

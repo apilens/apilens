@@ -460,6 +460,11 @@ func (s *InvitationService) Resend(ctx context.Context, user uuid.UUID, slug str
 	if err != nil {
 		return Invitation{}, err
 	}
+	// Keep the link being replaced so it can say a newer one was sent. If
+	// the resend below matches nothing, the transaction is rolled back.
+	if err := q.SaveReplacedInvitationToken(ctx, db.SaveReplacedInvitationTokenParams{ID: id, OrgID: org.ID}); err != nil {
+		return Invitation{}, fmt.Errorf("orgs: keep replaced invitation token: %w", err)
+	}
 	now := s.now()
 	sentBefore := now.Add(-ResendCooldown)
 	row, err := q.ResendInvitation(ctx, db.ResendInvitationParams{

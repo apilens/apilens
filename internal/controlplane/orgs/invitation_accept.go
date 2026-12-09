@@ -20,21 +20,74 @@ import (
 // are 43 characters.
 const MaxInvitationTokenLen = 128
 
+// invitationTokenLen is the length of every issued token: invitationTokenBytes
+// in unpadded base64url.
+const invitationTokenLen = 43
+
 // Errors returned by Lookup, Accept and AcceptMine.
 var (
 	// ErrInvitationTokenInvalid: no invitation has the token (it was never
-	// issued, was rotated by a resend, or its organization is gone).
+	// issued).
 	ErrInvitationTokenInvalid = errors.New("orgs: invalid invitation token")
-	// ErrInvitationExpired: the invitation exists but has expired, was
-	// revoked, or was accepted by an account that is no longer a member.
+	// ErrInvitationMalformed: the token cannot be one APILens issued (cut
+	// short, too long or with other characters), so the link was damaged on
+	// the way.
+	ErrInvitationMalformed = errors.New("orgs: malformed invitation token")
+	// ErrInvitationExpired: the invitation exists but has expired. Lookup
+	// and Accept return it wrapped in an *InvitationGoneError.
 	ErrInvitationExpired = errors.New("orgs: invitation expired")
-	// ErrInviteEmailMismatch: the accepting user's verified email is not the
-	// invited address (or their email is not verified).
+	// ErrInviteEmailMismatch: the accepting user's email is not the invited
+	// address.
 	ErrInviteEmailMismatch = errors.New("orgs: invitation email mismatch")
 	// ErrInvitationNotPending: the user's own invitation was already
 	// accepted, was revoked or has expired (AcceptMine).
 	ErrInvitationNotPending = errors.New("orgs: invitation not pending")
 )
+
+// Why an invitation link no longer works (InvitationGoneError.Reason).
+const (
+	// GoneAccepted: the invitation was accepted.
+	GoneAccepted = "accepted"
+	// GoneRevoked: an owner or admin withdrew it.
+	GoneRevoked = "revoked"
+	// GoneReplaced: a resend rotated the link, or the address was invited
+	// again.
+	GoneReplaced = "replaced"
+	// GoneOrgDeleted: the organization was deleted.
+	GoneOrgDeleted = "org_deleted"
+	// GoneExpired: the link expired.
+	GoneExpired = "expired"
+)
+
+// InvitationGoneError is returned by Lookup and Accept for an invitation
+// that exists but can no longer be used, saying why and showing what the
+// pending invitation showed. errors.Is(err, ErrInvitationExpired) holds for
+// GoneExpired.
+type InvitationGoneError struct {
+	Reason      string
+	OrgName     string
+	OrgSlug     string
+	InviterName string
+	EmailMasked string
+	// At is when it was accepted, revoked or replaced, the organization
+	// deleted, or the link expired.
+	At time.Time
+	// AcceptedByYou: the viewer accepted it and is still a member
+	// (GoneAccepted only); Role is then their role now and Projects the
+	// project roles the invitation carried.
+	AcceptedByYou bool
+	Role          string
+	Projects      []InvitationProject
+	// ExpiresAt is when the newer invitation expires (GoneReplaced only).
+	ExpiresAt *time.Time
+}
+
+func (e *InvitationGoneError) Error() string { return "orgs: invitation " + e.Reason }
+
+// Is makes an expired invitation match ErrInvitationExpired.
+func (e *InvitationGoneError) Is(target error) bool {
+	return target == ErrInvitationExpired && e.Reason == GoneExpired
+}
 
 // InvitationPreview is what the public invitation page shows before the
 // invitee signs in.
@@ -71,37 +124,70 @@ func MaskEmail(addr string) string {
 	return string(first) + "***" + addr[at:]
 }
 
+// WellFormedInvitationToken reports whether token could be one APILens
+// issued: 43 characters of unpadded base64url.
+func WellFormedInvitationToken(token string) bool {
+	if len(token) != invitationTokenLen {
+		return false
+	}
+	for _, c := range token {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// invitationState is the part of an invitation row that says whether it can
+// be used and what the page shows about it.
+type invitationState struct {
+	ID           uuid.UUID
+	OrgID        uuid.UUID
+	Email        string
+	InvitedBy    *uuid.UUID
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	AcceptedAt   *time.Time
+	RevokedAt    *time.Time
+	OrgSlug      string
+	OrgName      string
+	OrgDeletedAt *time.Time
+}
+
+func stateOf(r db.GetInvitationByTokenHashRow) invitationState {
+	return invitationState{
+		ID: r.ID, OrgID: r.OrgID, Email: r.Email, InvitedBy: r.InvitedBy, CreatedAt: r.CreatedAt,
+		ExpiresAt: r.ExpiresAt, AcceptedAt: r.AcceptedAt, RevokedAt: r.RevokedAt,
+		OrgSlug: r.OrgSlug, OrgName: r.OrgName, OrgDeletedAt: r.OrgDeletedAt,
+	}
+}
+
 // Lookup returns the preview of the pending invitation with the raw token.
-// An unknown token is ErrInvitationTokenInvalid; an expired, revoked or
-// accepted invitation is ErrInvitationExpired.
-func (s *InvitationService) Lookup(ctx context.Context, token string) (InvitationPreview, error) {
-	if token == "" || len(token) > MaxInvitationTokenLen {
-		return InvitationPreview{}, ErrInvitationTokenInvalid
+// viewer is the signed-in user, or uuid.Nil. A token that cannot have been
+// issued is ErrInvitationMalformed and an unknown one
+// ErrInvitationTokenInvalid. An invitation that can no longer be used is an
+// *InvitationGoneError saying why: accepted (AcceptedByYou when viewer
+// accepted it and is still a member), revoked, replaced by a newer one,
+// organization deleted, or expired.
+func (s *InvitationService) Lookup(ctx context.Context, token string, viewer uuid.UUID) (InvitationPreview, error) {
+	if !WellFormedInvitationToken(token) {
+		return InvitationPreview{}, ErrInvitationMalformed
 	}
 	q := db.New(s.pool)
-	inv, err := q.GetInvitationByTokenHash(ctx, HashInvitationToken(token))
+	hash := HashInvitationToken(token)
+	inv, err := q.GetInvitationByTokenHash(ctx, hash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return InvitationPreview{}, ErrInvitationTokenInvalid
+		return InvitationPreview{}, s.replacedOrUnknown(ctx, q, hash, viewer)
 	}
 	if err != nil {
 		return InvitationPreview{}, fmt.Errorf("orgs: get invitation: %w", err)
 	}
-	if inv.AcceptedAt != nil || inv.RevokedAt != nil || !inv.ExpiresAt.After(s.now()) {
-		return InvitationPreview{}, ErrInvitationExpired
+	if err := s.gone(ctx, q, stateOf(inv), viewer); err != nil {
+		return InvitationPreview{}, err
 	}
-	var inviter string
-	if inv.InvitedBy != nil {
-		u, err := q.GetInviter(ctx, *inv.InvitedBy)
-		switch {
-		case err == nil:
-			inviter = u.Name
-			if strings.TrimSpace(inviter) == "" {
-				// The invitation email names the inviter the same way.
-				inviter = u.Email
-			}
-		case !errors.Is(err, pgx.ErrNoRows):
-			return InvitationPreview{}, fmt.Errorf("orgs: get inviter: %w", err)
-		}
+	inviter, err := inviterName(ctx, q, inv.InvitedBy)
+	if err != nil {
+		return InvitationPreview{}, err
 	}
 	projects, err := invitationProjects(ctx, q, inv.ID)
 	if err != nil {
@@ -115,6 +201,136 @@ func (s *InvitationService) Lookup(ctx context.Context, token string) (Invitatio
 		Role:        inv.Role,
 		ExpiresAt:   inv.ExpiresAt,
 		Projects:    projects[inv.ID],
+	}, nil
+}
+
+// inviterName names an invitation's inviter as its email does: their name,
+// else their email; "" once their account is gone.
+func inviterName(ctx context.Context, q *db.Queries, id *uuid.UUID) (string, error) {
+	if id == nil {
+		return "", nil
+	}
+	u, err := q.GetInviter(ctx, *id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("orgs: get inviter: %w", err)
+	}
+	if strings.TrimSpace(u.Name) == "" {
+		return u.Email, nil
+	}
+	return u.Name, nil
+}
+
+// replacedOrUnknown explains a token no invitation currently has: one a
+// resend replaced answers what became of its invitation (GoneReplaced while
+// that is still pending); any other is ErrInvitationTokenInvalid.
+func (s *InvitationService) replacedOrUnknown(ctx context.Context, q *db.Queries, hash string, viewer uuid.UUID) error {
+	r, err := q.GetInvitationByReplacedToken(ctx, hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvitationTokenInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("orgs: get replaced invitation: %w", err)
+	}
+	st := invitationState{
+		ID: r.ID, OrgID: r.OrgID, Email: r.Email, InvitedBy: r.InvitedBy, CreatedAt: r.CreatedAt,
+		ExpiresAt: r.ExpiresAt, AcceptedAt: r.AcceptedAt, RevokedAt: r.RevokedAt,
+		OrgSlug: r.OrgSlug, OrgName: r.OrgName, OrgDeletedAt: r.OrgDeletedAt,
+	}
+	if err := s.gone(ctx, q, st, viewer); err != nil {
+		var g *InvitationGoneError
+		if errors.As(err, &g) && g.Reason == GoneExpired {
+			// The newer link expired too: the old one is still best
+			// explained as replaced.
+			return s.goneError(ctx, q, st, GoneReplaced, r.ReplacedAt, &r.ExpiresAt)
+		}
+		return err
+	}
+	return s.goneError(ctx, q, st, GoneReplaced, r.ReplacedAt, &r.ExpiresAt)
+}
+
+// gone returns the *InvitationGoneError of an invitation that can no longer
+// be used, or nil while it is pending and unexpired.
+func (s *InvitationService) gone(ctx context.Context, q *db.Queries, inv invitationState, viewer uuid.UUID) error {
+	switch {
+	case inv.OrgDeletedAt != nil:
+		return s.goneError(ctx, q, inv, GoneOrgDeleted, *inv.OrgDeletedAt, nil)
+	case inv.AcceptedAt != nil:
+		g, err := s.goneErr(ctx, q, inv, GoneAccepted, *inv.AcceptedAt, nil)
+		if err != nil {
+			return err
+		}
+		if err := s.acceptedBy(ctx, q, inv, viewer, g); err != nil {
+			return err
+		}
+		return g
+	case inv.RevokedAt != nil:
+		newer, err := q.GetNewerInvitation(ctx, db.GetNewerInvitationParams{OrgID: inv.OrgID, Email: inv.Email, CreatedAt: inv.CreatedAt})
+		switch {
+		case err == nil:
+			return s.goneError(ctx, q, inv, GoneReplaced, newer.CreatedAt, &newer.ExpiresAt)
+		case !errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("orgs: get newer invitation: %w", err)
+		}
+		return s.goneError(ctx, q, inv, GoneRevoked, *inv.RevokedAt, nil)
+	case !inv.ExpiresAt.After(s.now()):
+		return s.goneError(ctx, q, inv, GoneExpired, inv.ExpiresAt, nil)
+	}
+	return nil
+}
+
+// acceptedBy marks g AcceptedByYou, with viewer's role now and the project
+// roles the invitation carried, when viewer's verified email is the invited
+// address and they are still a member.
+func (s *InvitationService) acceptedBy(ctx context.Context, q *db.Queries, inv invitationState, viewer uuid.UUID, g *InvitationGoneError) error {
+	if viewer == uuid.Nil {
+		return nil
+	}
+	u, err := q.GetUserEmail(ctx, viewer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("orgs: get user: %w", err)
+	}
+	if u.EmailVerifiedAt == nil || !strings.EqualFold(u.Email, inv.Email) {
+		return nil
+	}
+	m, err := q.GetMembership(ctx, db.GetMembershipParams{OrgID: inv.OrgID, UserID: viewer})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("orgs: get membership: %w", err)
+	}
+	projects, err := invitationProjects(ctx, q, inv.ID)
+	if err != nil {
+		return err
+	}
+	g.AcceptedByYou, g.Role, g.Projects = true, m.Role, projects[inv.ID]
+	return nil
+}
+
+// goneError is goneErr as an error.
+func (s *InvitationService) goneError(ctx context.Context, q *db.Queries, inv invitationState, reason string, at time.Time, expires *time.Time) error {
+	g, err := s.goneErr(ctx, q, inv, reason, at, expires)
+	if err != nil {
+		return err
+	}
+	return g
+}
+
+// goneErr builds the *InvitationGoneError of inv.
+func (s *InvitationService) goneErr(ctx context.Context, q *db.Queries, inv invitationState, reason string, at time.Time, expires *time.Time) (*InvitationGoneError, error) {
+	inviter, err := inviterName(ctx, q, inv.InvitedBy)
+	if err != nil {
+		return nil, err
+	}
+	return &InvitationGoneError{
+		Reason: reason, OrgName: inv.OrgName, OrgSlug: inv.OrgSlug, InviterName: inviter,
+		EmailMasked: MaskEmail(inv.Email), At: at, ExpiresAt: expires,
 	}, nil
 }
 

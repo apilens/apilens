@@ -26,11 +26,12 @@ type fakeInvitationLinks struct {
 	preview  orgs.InvitationPreview
 	accepted orgs.AcceptedInvitation
 	user     uuid.UUID
+	viewer   uuid.UUID
 	token    string
 }
 
-func (f *fakeInvitationLinks) Lookup(_ context.Context, token string) (orgs.InvitationPreview, error) {
-	f.token = token
+func (f *fakeInvitationLinks) Lookup(_ context.Context, token string, viewer uuid.UUID) (orgs.InvitationPreview, error) {
+	f.token, f.viewer = token, viewer
 	return f.preview, f.err
 }
 
@@ -109,6 +110,12 @@ func TestInvitationLinkErrors(t *testing.T) {
 		code   string
 	}{
 		{orgs.ErrInvitationTokenInvalid, http.StatusUnauthorized, "invalid_token"},
+		{orgs.ErrInvitationMalformed, http.StatusBadRequest, "invite_malformed"},
+		{&orgs.InvitationGoneError{Reason: orgs.GoneAccepted}, http.StatusGone, "invite_accepted"},
+		{&orgs.InvitationGoneError{Reason: orgs.GoneRevoked}, http.StatusGone, "invite_revoked"},
+		{&orgs.InvitationGoneError{Reason: orgs.GoneReplaced}, http.StatusGone, "invite_replaced"},
+		{&orgs.InvitationGoneError{Reason: orgs.GoneOrgDeleted}, http.StatusGone, "org_deleted"},
+		{&orgs.InvitationGoneError{Reason: orgs.GoneExpired}, http.StatusGone, "invite_expired"},
 		{orgs.ErrInvitationExpired, http.StatusGone, "invite_expired"},
 		{orgs.ErrInviteEmailMismatch, http.StatusForbidden, "invite_email_mismatch"},
 		{orgs.ErrUserGone, http.StatusUnauthorized, "session_expired"},
@@ -131,9 +138,50 @@ func TestInvitationLinkErrors(t *testing.T) {
 }
 
 func TestInvitationLinkTokenTooLong(t *testing.T) {
-	svc := &fakeInvitationLinks{}
+	// A long token reaches the service, which calls it malformed.
+	svc := &fakeInvitationLinks{err: orgs.ErrInvitationMalformed}
 	resp := newInvitationLinksAPI(t, svc, uuid.Nil).Get("/api/v1/auth/invitations/" + strings.Repeat("a", orgs.MaxInvitationTokenLen+1))
-	if resp.Code != http.StatusUnprocessableEntity || svc.token != "" {
+	if resp.Code != http.StatusBadRequest || svc.token == "" {
 		t.Fatalf("long token: %d %s", resp.Code, resp.Body)
+	}
+	// One beyond any link is refused before it.
+	svc = &fakeInvitationLinks{}
+	resp = newInvitationLinksAPI(t, svc, uuid.Nil).Get("/api/v1/auth/invitations/" + strings.Repeat("a", maxInvitationLinkLen+1))
+	if resp.Code != http.StatusUnprocessableEntity || svc.token != "" {
+		t.Fatalf("huge token: %d %s", resp.Code, resp.Body)
+	}
+}
+
+func TestInvitationLookupGone(t *testing.T) {
+	user := uuid.New()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	svc := &fakeInvitationLinks{err: &orgs.InvitationGoneError{
+		Reason: orgs.GoneAccepted, OrgName: "Acme", OrgSlug: "acme", InviterName: "Ada", EmailMasked: "n***@acme.dev",
+		At: at, AcceptedByYou: true, Role: "member", Projects: []orgs.InvitationProject{{Name: "payments-api", Role: "editor"}},
+	}}
+	resp := newInvitationLinksAPI(t, svc, user).Get("/api/v1/auth/invitations/tok")
+	var p struct {
+		Code       string `json:"code"`
+		Invitation struct {
+			OrgName       string `json:"org_name"`
+			At            string `json:"at"`
+			AcceptedByYou bool   `json:"accepted_by_you"`
+			Role          string `json:"role"`
+			Projects      []struct {
+				Name string `json:"name"`
+				Role string `json:"role"`
+			} `json:"projects"`
+		} `json:"invitation"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Code != http.StatusGone || p.Code != "invite_accepted" || p.Invitation.OrgName != "Acme" || p.Invitation.At != "2026-12-01T09:00:00Z" ||
+		!p.Invitation.AcceptedByYou || p.Invitation.Role != "member" || len(p.Invitation.Projects) != 1 || p.Invitation.Projects[0].Name != "payments-api" {
+		t.Fatalf("gone = %d %s", resp.Code, resp.Body)
+	}
+	// The session, when there is one, is passed on to recognise who accepted.
+	if svc.viewer != user {
+		t.Fatalf("viewer = %v, want %v", svc.viewer, user)
 	}
 }

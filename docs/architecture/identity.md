@@ -383,8 +383,14 @@ revokes. Only the SHA-256 of a token is stored. Every email sent is audited
 as `invitation.sent`; the email job is enqueued in the same transaction.
 `GET /api/v1/auth/invitations/{token}` is public and shows the org, inviter,
 masked email, role and expiry (`{org: {name, slug}, inviter_name,
-email_masked, role, expires_at}`); an unknown token answers `invalid_token`,
-an expired, revoked or used one `invite_expired`. It is rate-limited per IP
+email_masked, role, expires_at}`). A link that cannot be one APILens issued
+(cut short, too long) answers `invite_malformed`, an unknown token
+`invalid_token`. An invitation that can no longer be used says why, with an
+`invitation` member (org, inviter, masked email, `at`): `invite_accepted`
+(with `accepted_by_you` and the role now when the optional session's user
+accepted it and is still a member), `invite_revoked`, `invite_replaced` (a
+resend rotated the link, kept in `invitation_replaced_tokens`, or the address
+was invited again), `org_deleted` or `invite_expired`. It is rate-limited per IP
 (`identity.rate_limits.invitation_lookup_per_ip`, 60 / 15 min). Accepting
 (`POST /api/v1/auth/invitations/{token}/accept`) needs a session whose
 verified email equals the invited one (`invite_email_mismatch` otherwise),
@@ -858,6 +864,11 @@ Rules:
 | `oauth_identity_gone` | 410 Gone | This account was already disconnected. Refresh the page. |
 | `invite_expired` | 410 Gone | This invitation has expired. Ask for a new one. |
 | `invite_email_mismatch` | 403 Forbidden | This invitation was sent to a different email address. Sign in with that address. |
+| `invite_malformed` | 400 Bad Request | This link is incomplete. Open the invitation email again and click the button, or copy the whole link. |
+| `invite_accepted` | 410 Gone | This invitation was already used (`invitation.accepted_by_you`: you joined with it). |
+| `invite_revoked` | 410 Gone | This invitation was withdrawn. Ask an admin for a new one. |
+| `invite_replaced` | 410 Gone | There's a newer invitation. Use the newest email from APILens. |
+| `org_deleted` | 410 Gone | This organization no longer exists. |
 | `invitation_not_pending` | 409 Conflict | This invitation was already accepted, revoked or has expired. |
 | `owner_transfer_required` | 409 Conflict | You're the only owner of an organization. Transfer ownership or delete it before deleting your account. |
 | `already_enabled` | 409 Conflict | Two-factor authentication is already on. |

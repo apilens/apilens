@@ -220,8 +220,14 @@ type Querier interface {
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
 	// As GetInvitationByTokenHash, by id.
 	GetInvitationByID(ctx context.Context, id uuid.UUID) (GetInvitationByIDRow, error)
-	// Returns the row whatever its state, with its organization, so the caller
-	// can tell a pending invitation from an accepted, revoked or expired one.
+	// The invitation whose earlier token (rotated by a resend) hashes to
+	// @token_hash, as GetInvitationByTokenHash returns it, with when the token
+	// was replaced.
+	GetInvitationByReplacedToken(ctx context.Context, tokenHash string) (GetInvitationByReplacedTokenRow, error)
+	// Returns the row whatever its state, with its organization (deleted ones
+	// too, with org_deleted_at set), so the caller can tell a pending invitation
+	// from an accepted, revoked or expired one, or one whose organization is
+	// gone.
 	GetInvitationByTokenHash(ctx context.Context, tokenHash string) (GetInvitationByTokenHashRow, error)
 	// The email and name of an invitation's inviting user; no row once their
 	// account is deleted.
@@ -236,6 +242,9 @@ type Querier interface {
 	// member.
 	GetMemberProject(ctx context.Context, arg GetMemberProjectParams) (GetMemberProjectRow, error)
 	GetMembership(ctx context.Context, arg GetMembershipParams) (Membership, error)
+	// The newest invitation to the same address and organization created after
+	// @created_at (one that replaced a revoked invitation), whatever its state.
+	GetNewerInvitation(ctx context.Context, arg GetNewerInvitationParams) (GetNewerInvitationRow, error)
 	// One channel of a project. Returns pgx.ErrNoRows when the project has no
 	// such channel.
 	GetNotificationChannel(ctx context.Context, arg GetNotificationChannelParams) (NotificationChannel, error)
@@ -749,6 +758,9 @@ type Querier interface {
 	// connection lists, enforcing or not. A connection signs in anyone at its
 	// domains, so a domain belongs to one organization.
 	SSODomainsOfOtherOrgs(ctx context.Context, arg SSODomainsOfOtherOrgsParams) ([]string, error)
+	// Keeps the current token hash of a pending invitation before a resend
+	// rotates it, so the old link can say a newer one was sent.
+	SaveReplacedInvitationToken(ctx context.Context, arg SaveReplacedInvitationTokenParams) error
 	// Soft-deletes the project and schedules its purge grace_seconds from now
 	// (0: at once). The slug stays reserved until the purge (projects_slug_reserved).
 	ScheduleProjectDeletion(ctx context.Context, arg ScheduleProjectDeletionParams) (ScheduleProjectDeletionRow, error)

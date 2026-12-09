@@ -96,7 +96,9 @@ func TestLookupInvitation(t *testing.T) {
 		t.Fatalf("preview = %+v", got)
 	}
 
-	f.problemCode(t, invitationLinkPath("not-a-token"), uuid.Nil, false, http.StatusUnauthorized, "invalid_token")
+	// A cut-short link is malformed; a well-formed but unknown one invalid.
+	f.problemCode(t, invitationLinkPath(token[:20]), uuid.Nil, false, http.StatusBadRequest, "invite_malformed")
+	f.problemCode(t, invitationLinkPath(unknownToken), uuid.Nil, false, http.StatusUnauthorized, "invalid_token")
 
 	// Expired.
 	f.exec(t, `UPDATE invitations SET created_at = now() - interval '9 days', expires_at = now() - interval '1 day' WHERE email = 'Bob.Smith@example.com'`)
@@ -105,22 +107,110 @@ func TestLookupInvitation(t *testing.T) {
 	// Revoked.
 	revoked := f.inviteToken(t, owner, "acme", "carol@example.com", "member")
 	f.exec(t, `UPDATE invitations SET revoked_at = now() WHERE email = 'carol@example.com'`)
-	f.problemCode(t, invitationLinkPath(revoked), uuid.Nil, false, http.StatusGone, "invite_expired")
+	if p := f.gone(t, invitationLinkPath(revoked), uuid.Nil, "invite_revoked"); p.Invitation.OrgName != "Acme" || p.Invitation.InviterName != "Ada Lovelace" {
+		t.Fatalf("revoked = %+v", p.Invitation)
+	}
 
-	// A deleted organization's invitation is unknown.
+	// Replaced by inviting the address again.
+	first := f.inviteToken(t, owner, "acme", "erin@example.com", "member")
+	f.inviteToken(t, owner, "acme", "erin@example.com", "admin")
+	if p := f.gone(t, invitationLinkPath(first), uuid.Nil, "invite_replaced"); p.Invitation.ExpiresAt == nil || p.Invitation.EmailMasked != "e***@example.com" {
+		t.Fatalf("replaced = %+v", p.Invitation)
+	}
+
+	// Replaced by a resend, which rotated the link.
+	old := f.inviteToken(t, owner, "acme", "fay@example.com", "member")
+	f.exec(t, `UPDATE invitations SET created_at = now() - interval '1 hour' WHERE email = 'fay@example.com'`)
+	var id string
+	if err := f.pool.QueryRow(f.ctx, `SELECT id::text FROM invitations WHERE email = 'fay@example.com'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if resp := f.api.Post(invitationPath("acme", id, "/resend"), as(owner), map[string]any{}); resp.Code != http.StatusOK {
+		t.Fatalf("resend: %d %s", resp.Code, resp.Body)
+	}
+	f.gone(t, invitationLinkPath(old), uuid.Nil, "invite_replaced")
+
+	// A deleted organization's invitation says so.
 	gone := f.inviteToken(t, owner, "acme", "dan@example.com", "member")
 	f.exec(t, `UPDATE organizations SET deleted_at = now() WHERE slug = 'acme'`)
-	f.problemCode(t, invitationLinkPath(gone), uuid.Nil, false, http.StatusUnauthorized, "invalid_token")
+	if p := f.gone(t, invitationLinkPath(gone), uuid.Nil, "org_deleted"); p.Invitation.OrgName != "Acme" {
+		t.Fatalf("org deleted = %+v", p.Invitation)
+	}
+}
+
+// unknownToken is well formed but was never issued.
+var unknownToken = strings.Repeat("A", 43)
+
+// goneBody is the problem of an invitation link that no longer works.
+type goneBody struct {
+	Code       string `json:"code"`
+	Invitation struct {
+		OrgName       string     `json:"org_name"`
+		InviterName   string     `json:"inviter_name"`
+		EmailMasked   string     `json:"email_masked"`
+		At            time.Time  `json:"at"`
+		AcceptedByYou bool       `json:"accepted_by_you"`
+		Role          string     `json:"role"`
+		ExpiresAt     *time.Time `json:"expires_at"`
+		Projects      []struct {
+			Name string `json:"name"`
+			Role string `json:"role"`
+		} `json:"projects"`
+	} `json:"invitation"`
+}
+
+// gone looks path up as user (uuid.Nil: signed out) and wants a 410 with code.
+func (f *orgsFixture) gone(t *testing.T, path string, user uuid.UUID, code string) goneBody {
+	t.Helper()
+	var args []any
+	if user != uuid.Nil {
+		args = append(args, as(user))
+	}
+	resp := f.api.Get(path, args...)
+	p := decode[goneBody](t, resp)
+	if resp.Code != http.StatusGone || p.Code != code {
+		t.Fatalf("%s: %d %s, want 410 %s", path, resp.Code, resp.Body, code)
+	}
+	return p
+}
+
+func TestLookupAcceptedInvitation(t *testing.T) {
+	f, _ := setupInvitationLinks(t, ratelimit.Rate{})
+	owner := f.namedUser(t, "la-owner@example.com", "Ada Lovelace")
+	f.mustCreate(t, owner, "Acme", "acme")
+	invitee := f.user(t, "la-bob@example.com")
+	other := f.user(t, "la-other@example.com")
+	token := f.inviteToken(t, owner, "acme", "la-bob@example.com", "member")
+	if resp := f.api.Post(invitationLinkPath(token)+acceptSuffix, as(invitee), map[string]any{}); resp.Code != http.StatusOK {
+		t.Fatalf("accept: %d %s", resp.Code, resp.Body)
+	}
+
+	// Back on the used link, the invitee is recognised with their role.
+	p := f.gone(t, invitationLinkPath(token), invitee, "invite_accepted")
+	if !p.Invitation.AcceptedByYou || p.Invitation.Role != "member" || time.Since(p.Invitation.At) > time.Minute {
+		t.Fatalf("accepted by you = %+v", p.Invitation)
+	}
+	// Anyone else, or nobody, just learns it was used.
+	for _, viewer := range []uuid.UUID{uuid.Nil, other} {
+		if p := f.gone(t, invitationLinkPath(token), viewer, "invite_accepted"); p.Invitation.AcceptedByYou || p.Invitation.Role != "" {
+			t.Fatalf("accepted, viewer %v = %+v", viewer, p.Invitation)
+		}
+	}
+	// Once they left, it is no longer theirs to open.
+	f.exec(t, `DELETE FROM memberships WHERE user_id = $1`, invitee)
+	if p := f.gone(t, invitationLinkPath(token), invitee, "invite_accepted"); p.Invitation.AcceptedByYou {
+		t.Fatalf("accepted after leaving = %+v", p.Invitation)
+	}
 }
 
 func TestLookupInvitationRateLimited(t *testing.T) {
 	f, _ := setupInvitationLinks(t, ratelimit.Rate{Limit: 2, Window: time.Minute})
 	for i := range 2 {
-		if resp := f.api.Get(invitationLinkPath("unknown")); resp.Code != http.StatusUnauthorized {
+		if resp := f.api.Get(invitationLinkPath(unknownToken)); resp.Code != http.StatusUnauthorized {
 			t.Fatalf("lookup %d: %d %s", i, resp.Code, resp.Body)
 		}
 	}
-	resp := f.api.Get(invitationLinkPath("unknown"))
+	resp := f.api.Get(invitationLinkPath(unknownToken))
 	if resp.Code != http.StatusTooManyRequests || resp.Header().Get("Retry-After") == "" {
 		t.Fatalf("over limit: %d %v %s", resp.Code, resp.Header(), resp.Body)
 	}
@@ -191,7 +281,7 @@ func TestAcceptInvitation(t *testing.T) {
 	}
 	// Others still cannot replay it, and the public page shows it as used.
 	f.problemCode(t, accept, other, true, http.StatusForbidden, "invite_email_mismatch")
-	f.problemCode(t, invitationLinkPath(token), uuid.Nil, false, http.StatusGone, "invite_expired")
+	f.problemCode(t, invitationLinkPath(token), uuid.Nil, false, http.StatusGone, "invite_accepted")
 
 	// Once the member is removed, the used link does not let them back in.
 	f.exec(t, `DELETE FROM memberships WHERE user_id = $1`, invitee)

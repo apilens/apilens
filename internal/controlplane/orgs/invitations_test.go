@@ -90,3 +90,18 @@ func TestMaskEmail(t *testing.T) {
 		}
 	}
 }
+
+func TestWellFormedInvitationToken(t *testing.T) {
+	raw, _, err := newInvitationToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !WellFormedInvitationToken(raw) {
+		t.Fatalf("issued token %q not well formed", raw)
+	}
+	for _, bad := range []string{"", raw[:20], raw + "x", strings.Repeat("a", 42) + "=", strings.Repeat("a", 42) + "/", strings.Repeat("é", 22)} {
+		if WellFormedInvitationToken(bad) {
+			t.Errorf("%q well formed", bad)
+		}
+	}
+}
