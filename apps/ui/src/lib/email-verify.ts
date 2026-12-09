@@ -36,6 +36,11 @@ export type EmailVerifyResult =
    * was not counted (no live code).
    */
   | { kind: "invalid_code"; attemptsLeft: number | null }
+  /**
+   * The code's email was already used (most likely by its magic link) or a resend replaced it.
+   * Identity counts no attempt for it.
+   */
+  | { kind: "code_used" }
   /** The code is past its lifetime: ask for a new one. */
   | { kind: "code_expired" }
   /** Too many wrong guesses: the code is locked until a new one is requested. */
@@ -108,6 +113,7 @@ export async function verifyEmailCode(input: EmailVerifyInput, fetcher: typeof f
       const left = seconds(body.attempts_left);
       return { kind: "invalid_code", attemptsLeft: left != null && left > 0 ? left : null };
     }
+    case "code_used":
     case "code_expired":
     case "too_many_attempts":
       // `too_many_attempts` is a 429 too: match the code before the status.
@@ -134,6 +140,14 @@ export function wrongCodeMessage(attemptsLeft: number | null): string {
   if (attemptsLeft == null || attemptsLeft <= 0) return "Wrong code.";
   if (attemptsLeft === 1) return "Wrong code. 1 attempt left. One more wrong code locks this one.";
   return `Wrong code. ${attemptsLeft} attempts left.`;
+}
+
+/** Inline copy for a code already used elsewhere, most likely by its own link (V14, 115:3927). */
+export const USED_MESSAGE = "This code was already used, likely by the link in the same email. To sign in here, send a new code.";
+
+/** Inline copy for an older code typed after a resend (V7, 113:2863). Identity counted nothing for it. */
+export function oldCodeMessage(attemptsLeft: number | null): string {
+  return `${wrongCodeMessage(attemptsLeft)} Use the code from the newest email.`;
 }
 
 /** Inline copy for an expired code. */

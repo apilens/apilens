@@ -3,38 +3,18 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_RETRY_AFTER, NETWORK_MESSAGE, errorMessage, startEmail } from "@/lib/email-start";
-import {
-  EXPIRED_MESSAGE,
-  LOCKED_MESSAGE,
-  VERIFY_LEAD,
-  VERIFY_NETWORK_MESSAGE,
-  countdown,
-  verifyEmailCode,
-  verifyNext,
-  verifyErrorMessage,
-  verifyRateLimitMessage,
-  wrongCodeMessage,
-} from "@/lib/email-verify";
+import { MAX_CODE_ATTEMPTS, VERIFY_LEAD, countdown, verifyEmailCode, verifyNext } from "@/lib/email-verify";
 import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
 import { useRetryAfter } from "@/lib/retry-after";
+import { type VerifyProblem, clearsOnTyping, verifyView } from "@/lib/verify-view";
 import { leaveFlow } from "@/lib/leave-flow";
 import { namePath } from "@/lib/onboarding-invite";
 import { accountHasName } from "@/app/(auth)/verify/actions";
 import { BusyButton, QuietAction } from "./auth-primitives";
 import { CodeBoxes } from "./code-boxes";
 import { ObIcon, ObShell } from "./ob";
-
-type Problem =
-  | { kind: "invalid_code"; left: number | null }
-  | { kind: "code_expired" }
-  | { kind: "too_many_attempts" }
-  | { kind: "rate_limited" }
-  | { kind: "network" }
-  | { kind: "error"; code: string }
-  | { kind: "resend"; message: string }
-  | { kind: "passkey"; message: string };
 
 /**
  * Six boxes over one real input, so typing, paste, autofill and one-time-code all work. The code
@@ -53,8 +33,12 @@ export function Verify() {
   const [sending, setSending] = useState(false);
   const [resending, setResending] = useState(false);
   const [wrong, setWrong] = useState(0);
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const [problem, setProblem] = useState<VerifyProblem | null>(null);
   const [sent, setSent] = useState(false);
+  // Identity's count of wrong guesses the current code still tolerates (null until it says).
+  const [attempts, setAttempts] = useState<number | null>(null);
+  // This tab asked for a newer code: a used code is then most likely the older one (V7).
+  const [resent, setResent] = useState(false);
   // Signed in: the button says so while the next page loads.
   const [done, setDone] = useState(false);
   // The resend cooldown starts where `/api/auth/email/start` said (`retry_after`, #313).
@@ -78,9 +62,10 @@ export function Verify() {
 
   if (!email) return null;
 
-  const locked = problem?.kind === "too_many_attempts";
+  const view = verifyView(problem, wait);
+  const locked = view.locked;
   // A wrong code stays in the boxes while they shake; it is not ready to send again.
-  const ready = code.length === 6 && !sending && !locked && wait <= 0 && problem?.kind !== "invalid_code";
+  const ready = code.length === 6 && !sending && view.primary === "verify" && view.enabled;
 
   const verify = async (value = code) => {
     if (value.length !== 6 || sending || locked || wait > 0) return;
@@ -111,7 +96,14 @@ export function Verify() {
         // The boxes shake, then clear and take focus (CodeBoxes `wrong`). The count of attempts
         // left is identity's, so reloading the page does not reset it.
         setWrong((n) => n + 1);
+        setAttempts(res.attemptsLeft);
         setProblem({ kind: "invalid_code", left: res.attemptsLeft });
+        break;
+      case "code_used":
+        // After a resend it is most likely the older code: it shakes and clears like a wrong one.
+        // Otherwise its link was used elsewhere, and the digits stay for a look (V7, V14).
+        if (resent) setWrong((n) => n + 1);
+        setProblem({ kind: "code_used", resent, left: attempts });
         break;
       case "rate_limited":
         setWait(res.retryAfter);
@@ -138,6 +130,8 @@ export function Verify() {
         setWrong(0);
         setCode("");
         setProblem(null);
+        setAttempts(MAX_CODE_ATTEMPTS);
+        setResent(true);
         setSent(true);
         input.current?.focus();
         break;
@@ -170,33 +164,12 @@ export function Verify() {
     input.current?.focus();
   };
 
-  const problemText = (() => {
-    switch (problem?.kind) {
-      case "invalid_code":
-        return wrongCodeMessage(problem.left);
-      case "code_expired":
-        return EXPIRED_MESSAGE;
-      case "too_many_attempts":
-        return LOCKED_MESSAGE;
-      case "rate_limited":
-        return verifyRateLimitMessage(wait);
-      case "network":
-        return VERIFY_NETWORK_MESSAGE;
-      case "error":
-        return verifyErrorMessage(problem.code);
-      case "resend":
-      case "passkey":
-        return problem.message;
-      default:
-        return null;
-    }
-  })();
-  const offerResend = problem?.kind === "code_expired" || problem?.kind === "too_many_attempts";
+  const problemText = view.message;
 
   /** New digits in the boxes. Typing clears an error about the last code; the boxes clearing themselves after a wrong code does not. */
   const enter = (next: string) => {
     setCode(next);
-    if (next && (problem?.kind === "invalid_code" || problem?.kind === "network" || problem?.kind === "error")) setProblem(null);
+    if (next && problem && clearsOnTyping(problem)) setProblem(null);
   };
 
   const changeHref = asked ? `/sign-in?${new URLSearchParams({ next: asked })}` : "/sign-in";
@@ -209,16 +182,23 @@ export function Verify() {
       lead={VERIFY_LEAD}
       actions={
         <>
-          <BusyButton busy={sending && !done} disabled={!ready && !done} onClick={() => verify()}>
-            {done ? (
-              <>
-                <ObIcon name="done" />
-                Signed in
-              </>
-            ) : (
-              "Verify"
-            )}
-          </BusyButton>
+          {view.primary === "new_code" ? (
+            <BusyButton busy={resending} disabled={left > 0} onClick={resend}>
+              <ObIcon name="redo" />
+              {left > 0 ? `Send a new code in ${countdown(left)}` : "Send a new code"}
+            </BusyButton>
+          ) : (
+            <BusyButton busy={sending && !done} disabled={!ready && !done} onClick={() => verify()}>
+              {done ? (
+                <>
+                  <ObIcon name="done" />
+                  Signed in
+                </>
+              ) : (
+                "Verify"
+              )}
+            </BusyButton>
+          )}
           {/* The one other way in: a new code and another address are already on screen. */}
           {passkeys ? (
             <QuietAction onClick={passkey} disabled={sending} busy={passkeyBusy}>
@@ -234,7 +214,7 @@ export function Verify() {
         onChange={enter}
         onComplete={(value) => void verify(value)}
         wrong={wrong}
-        invalid={problem?.kind === "invalid_code"}
+        invalid={view.invalid}
         locked={locked}
         busy={sending}
         describedBy={problemText ? "verify-problem" : undefined}
@@ -243,14 +223,6 @@ export function Verify() {
         {problemText ? (
           <p id="verify-problem" className="ob-err" role="alert">
             {problemText}
-            {offerResend && left <= 0 ? (
-              <>
-                {" "}
-                <button type="button" className="cp-link" onClick={resend} disabled={resending}>
-                  Send a new code
-                </button>
-              </>
-            ) : null}
             {problem?.kind === "network" ? (
               <>
                 {" "}
@@ -267,9 +239,11 @@ export function Verify() {
           </p>
         ) : null}
       </div>
-      <QuietAction lead="Didn’t get a code?" onClick={left > 0 ? undefined : resend} busy={resending}>
-        {left > 0 ? `Resend in ${countdown(left)}` : resending ? "Sending…" : "Resend code"}
-      </QuietAction>
+      {view.resendRow ? (
+        <QuietAction lead="Didn’t get a code?" onClick={left > 0 ? undefined : resend} busy={resending}>
+          {left > 0 ? `Resend in ${countdown(left)}` : resending ? "Sending…" : "Resend code"}
+        </QuietAction>
+      ) : null}
     </ObShell>
   );
 }

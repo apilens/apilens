@@ -50,6 +50,8 @@ describe("verifyEmailCode", () => {
   });
 
   it("maps the identity codes", async () => {
+    const used = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "code_used" }));
+    expect(await verifyEmailCode(input, used)).toEqual({ kind: "code_used" });
     const expired = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "code_expired" }));
     expect(await verifyEmailCode(input, expired)).toEqual({ kind: "code_expired" });
     const wrong = vi.fn<typeof fetch>(async () => json(400, { ok: false, code: "invalid_code" }));
