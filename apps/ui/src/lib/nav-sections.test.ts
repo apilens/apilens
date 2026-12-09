@@ -5,7 +5,7 @@ import { navGroups, viewLabel, viewOffered } from "./nav-sections";
 describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
-      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Traces", "Consumers", "AI"]],
+      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Traces", "Consumers", "Web vitals", "AI"]],
       ["Catalog", ["Apps", "Deploys"]],
       ["Configure", ["Access"]],
     ]);
@@ -36,9 +36,15 @@ describe("viewLabel", () => {
 
 describe("viewOffered", () => {
   it("offers AI only once the project has an LLM call, or while it is open", () => {
-    expect(viewOffered("ai", { ai: false }, "traffic")).toBe(false);
-    expect(viewOffered("ai", { ai: true }, "traffic")).toBe(true);
-    expect(viewOffered("ai", { ai: false }, "ai")).toBe(true);
-    expect(viewOffered("traffic", { ai: false }, "consumers")).toBe(true);
+    expect(viewOffered("ai", { ai: false, rum: false }, "traffic")).toBe(false);
+    expect(viewOffered("ai", { ai: true, rum: false }, "traffic")).toBe(true);
+    expect(viewOffered("ai", { ai: false, rum: false }, "ai")).toBe(true);
+    expect(viewOffered("traffic", { ai: false, rum: false }, "consumers")).toBe(true);
+  });
+
+  it("offers Web vitals only once the install released it, or while it is open", () => {
+    expect(viewOffered("rum", { ai: false, rum: false }, "traffic")).toBe(false);
+    expect(viewOffered("rum", { ai: false, rum: true }, "traffic")).toBe(true);
+    expect(viewOffered("rum", { ai: false, rum: false }, "rum")).toBe(true);
   });
 });

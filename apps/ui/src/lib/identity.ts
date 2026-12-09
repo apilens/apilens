@@ -617,6 +617,8 @@ export interface Sections {
   errors: boolean;
   notification_channels: boolean;
   detectors: boolean;
+  /** The Web vitals page of the browser app (ADR 0019). */
+  rum?: boolean;
 }
 
 /** `GET /users/me/context` (#286): everything the app shell needs in one call. */
@@ -1600,6 +1602,41 @@ export interface SpanStats {
   to: string;
   spans: SpanStatRow[];
   /** More span names match than were listed. */
+  more: boolean;
+}
+
+/** How a web vital's 75th percentile stands against the Web Vitals thresholds. */
+export type RumVitalRating = "good" | "needs_improvement" | "poor";
+
+/** One web vital of one view: its 75th percentile over the view's page views. */
+export interface RumVitalStat {
+  /** Milliseconds, except CLS, which is a unitless score. */
+  p75: number;
+  /** Page views that reported the vital. */
+  samples: number;
+  rating: RumVitalRating;
+}
+
+/** One view (route template) of the browser app; a vital no page view reported is absent. */
+export interface RumViewRow {
+  view_name: string;
+  views: number;
+  sessions: number;
+  errors: number;
+  lcp?: RumVitalStat;
+  inp?: RumVitalStat;
+  cls?: RumVitalStat;
+  fcp?: RumVitalStat;
+  ttfb?: RumVitalStat;
+}
+
+/** `GET /rum/vitals`: the web vitals of the browser app, per view (ADR 0019). */
+export interface RumVitals {
+  range: string;
+  from: string;
+  to: string;
+  views: RumViewRow[];
+  /** More views match than were listed. */
   more: boolean;
 }
 
@@ -4609,6 +4646,9 @@ export function createClient(config: ClientConfig) {
       request<DependencyLatency>("GET", "/dependencies/latency", { ...o, query: { project: projectSlug, ...q } }),
     spanStats: (projectSlug: string, q: DependencyScopeQuery & { kind?: string; q?: string; sort?: SpanStatsSort; limit?: number }, o: Authed) =>
       request<SpanStats>("GET", "/traces/span-stats", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /rum/vitals`: the browser app's web vitals per view, most page views first. */
+    rumVitals: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; limit?: number }, o: Authed) =>
+      request<RumVitals>("GET", "/rum/vitals", { ...o, query: { project: projectSlug, ...q } }),
     aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
       request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
     aiToolsAgents: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>

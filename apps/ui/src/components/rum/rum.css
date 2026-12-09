@@ -1,0 +1,17 @@
+/* Web vitals (ADR 0019): the stream table with a rating dot before each vital. */
+.rm-caption { caption-side: top; padding: var(--space-3) var(--page-gutter); text-align: left; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.rm-legend { display: inline-flex; gap: 14px; margin-left: 16px; white-space: nowrap; }
+.rm-legend__item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.rm-view { font: 500 13px/20px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.rm-vital { display: inline-flex; align-items: center; gap: 7px; }
+.rm-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
+.rm-dot--good { background: var(--ok); }
+.rm-dot--needs_improvement { background: var(--warn); }
+.rm-dot--poor { background: var(--error); }
+.rm-errors { color: var(--error); }
+.rm-more { margin: 0; padding: var(--space-3) var(--page-gutter); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+
+@media (max-width: 860px) {
+  .rm-caption, .rm-more { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .rm-legend { display: flex; margin: 6px 0 0; }
+}

@@ -12,14 +12,20 @@ export function navGroups(): { section: Section; views: View[] }[] {
 export interface ViewData {
   /** Any LLM call (ADR 0011): offers AI. */
   ai: boolean;
+  /** The install released the browser app's pages (sections.rum): offers Web vitals. */
+  rum: boolean;
 }
 
 /**
- * Whether the sidebar offers a view (the data gate): AI waits for the project's first LLM call;
- * every other view is always offered, and so is the page that is open (a link may lead there first).
+ * Whether the sidebar offers a view (the data gate): AI waits for the project's first LLM call and
+ * Web vitals for the install to release it; every other view is always offered, and so is the page
+ * that is open (a link may lead there first).
  */
 export function viewOffered(slug: string, data: ViewData, current: string): boolean {
-  return slug === current || slug !== "ai" || data.ai;
+  if (slug === current) return true;
+  if (slug === "ai") return data.ai;
+  if (slug === "rum") return data.rum;
+  return true;
 }
 
 /**
