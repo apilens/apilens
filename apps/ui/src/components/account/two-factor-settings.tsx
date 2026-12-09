@@ -4,9 +4,11 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState, useTransit
 import { type EnrollResult, disableTwoFactor, loadTwoFactorStatus, regenerateBackupCodes, startTwoFactor } from "@/app/settings/two-factor-actions";
 import type { TwoFactorStatus } from "@/lib/identity";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
+import { useRetryAfter } from "@/lib/retry-after";
 import { cleanBackupCode, cleanTotp, isBackupCode } from "@/lib/two-factor";
 import { type RowTone, authenticatorLine, backupCodesBadge, backupCodesNotice } from "@/lib/two-factor-settings";
 import { Notice } from "../onboarding/auth-primitives";
+import { CodeBoxes } from "../onboarding/code-boxes";
 import { useReauth } from "../reauth-dialog";
 import { AuthenticatorSetup } from "./authenticator-setup";
 import { BackupCodesStep, Dialog, ErrorLine } from "./two-factor-dialog";
@@ -348,14 +350,22 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: (s: T
 // ---------------------------------------------------------------------------------------------
 // Regenerate backup codes
 
+/**
+ * Make new backup codes (Figma 115:25025–26206, D3: codes are stored hashed, so there is no View;
+ * making new ones is the only way to see codes again). Warns that the current codes stop working,
+ * needs a fresh code from the app, then shows the new codes once and stays locked until they are
+ * saved.
+ */
 function RegenerateDialog({ email, onClose, onDone }: { email: string | null; onClose: () => void; onDone: (s: TwoFactorStatus) => void }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(0);
   const [result, setResult] = useState<{ codes: string[]; status: TwoFactorStatus } | null>(null);
   const [pending, start] = useTransition();
+  const [wait, startWait] = useRetryAfter(0);
 
   const send = (value: string) => {
-    if (pending || value.length !== 6) return;
+    if (pending || wait > 0 || value.length !== 6) return;
     start(async () => {
       const res = await regenerateBackupCodes(value);
       if (res.ok) {
@@ -363,7 +373,8 @@ function RegenerateDialog({ email, onClose, onDone }: { email: string | null; on
         return;
       }
       setError(res.error);
-      setCode("");
+      if (res.code === "rate_limited") startWait(res.retryAfter ?? 60);
+      if (res.code === "invalid_totp") setWrong((n) => n + 1);
     });
   };
 
@@ -381,7 +392,7 @@ function RegenerateDialog({ email, onClose, onDone }: { email: string | null; on
   }
 
   return (
-    <Dialog title="Regenerate backup codes" onClose={onClose}>
+    <Dialog title="Make new backup codes" onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -389,29 +400,38 @@ function RegenerateDialog({ email, onClose, onDone }: { email: string | null; on
         }}
         noValidate
       >
-        <div className="tf-dialog__body">
-          <p className="tf-lead">
-            You’ll get ten new backup codes and every old one stops working, used or not. Enter the current code from your authenticator app to continue.
+        <div className="tf-dialog__body tf-stack">
+          <Notice tone="warn" dismissible>
+            Your current codes stop working as soon as you make new ones, used or not.
+          </Notice>
+          <p className="tf-lead" id="tf-regen-l">
+            Enter the current code from your authenticator app to continue.
           </p>
-          <CodeField
+          <CodeBoxes
             value={code}
             onChange={(v) => {
               setCode(v);
-              setError(null);
+              if (v) setError(null);
             }}
             onComplete={send}
+            wrong={wrong}
             invalid={error !== null}
-            disabled={pending}
-            describedBy={error ? "tf-regen-err" : undefined}
+            busy={pending}
+            typeAnywhere={false}
+            describedBy={error ? "tf-regen-err" : "tf-regen-l"}
           />
           <ErrorLine id="tf-regen-err" text={error} />
         </div>
         <div className="tf-dialog__foot">
-          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose}>
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={code.length !== 6 || pending}>
-            Regenerate
+          <button
+            type="submit"
+            className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`}
+            disabled={code.length !== 6 || pending || wait > 0}
+          >
+            Make new codes
           </button>
         </div>
       </form>
