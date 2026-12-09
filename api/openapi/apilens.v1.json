@@ -14532,6 +14532,11 @@
             "maxLength": 512,
             "type": "string"
           },
+          "pre_auth_token": {
+            "description": "When signing in from the two-factor step: the pending sign-in's pre_auth_token, deleted once the passkey signs in.",
+            "maxLength": 128,
+            "type": "string"
+          },
           "remember": {
             "description": "Keep the session for identity.refresh_token_ttl (30 days) instead of identity.refresh_token_ttl_short (24 hours).",
             "type": "boolean"
@@ -24454,7 +24459,7 @@
     },
     "/api/v1/auth/passkeys/login/verify": {
       "post": {
-        "description": "Public. Verifies the authenticator's assertion for the options of `challenge_id`, resolving the user from the passkey's user handle, and answers the session bundle (`amr: [\"passkey\"]`; `remember` picks the session lifetime) with `next` echoed. A passkey is phishing-resistant and user-verifying, so two-factor authentication is not asked for. Answers 401 `passkey_unknown` for a passkey that is not registered, and 401 `passkey_failed` when the challenge is unknown, expired or used, the assertion does not verify, or its signature counter went backwards (a possibly cloned authenticator). Rate-limited per IP (429 `rate_limited` with Retry-After).",
+        "description": "Public. Verifies the authenticator's assertion for the options of `challenge_id`, resolving the user from the passkey's user handle, and answers the session bundle (`amr: [\"passkey\"]`; `remember` picks the session lifetime) with `next` echoed. A passkey is phishing-resistant and user-verifying, so two-factor authentication is not asked for; from the two-factor step, send that sign-in's `pre_auth_token` and it is deleted once the passkey signs in. Answers 401 `passkey_unknown` for a passkey that is not registered, and 401 `passkey_failed` when the challenge is unknown, expired or used, the assertion does not verify, or its signature counter went backwards (a possibly cloned authenticator). Rate-limited per IP (429 `rate_limited` with Retry-After).",
         "operationId": "passkey-login-verify",
         "requestBody": {
           "content": {

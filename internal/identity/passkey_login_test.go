@@ -48,6 +48,7 @@ type passkeyLoginHarness struct {
 	users    *fakeSignInUsers
 	sessions *fakeSessionCreator
 	audit    *fakeAudit
+	pre      *fakeRedeemer
 }
 
 func newPasskeyLoginHarness(t *testing.T, cfg config.IdentityConfig) *passkeyLoginHarness {
@@ -62,9 +63,10 @@ func newPasskeyLoginHarness(t *testing.T, cfg config.IdentityConfig) *passkeyLog
 		users:    &fakeSignInUsers{},
 		sessions: &fakeSessionCreator{now: time.Now},
 		audit:    &fakeAudit{},
+		pre:      &fakeRedeemer{tokens: map[string]*PreAuth{"pending": {UserID: uuid.New()}}},
 	}
 	_, h.api = humatest.New(t)
-	NewPasskeyLogin(cfg, PasskeyLoginDeps{Login: h.login, Users: h.users, Sessions: h.sessions, Audit: h.audit}, limiter, logger).Register(h.api)
+	NewPasskeyLogin(cfg, PasskeyLoginDeps{Login: h.login, Users: h.users, Sessions: h.sessions, Audit: h.audit, PreAuth: h.pre}, limiter, logger).Register(h.api)
 	return h
 }
 
@@ -146,6 +148,31 @@ func TestPasskeyLoginVerify(t *testing.T) {
 				t.Fatalf("audit = %+v", h.audit.events)
 			}
 		})
+	}
+}
+
+// "Use a passkey" on the 2FA step: the pending sign-in it replaces is
+// dropped once the passkey signs in, and kept when it does not.
+func TestPasskeyLoginVerifyDropsPendingTwoFactor(t *testing.T) {
+	user := db.User{ID: uuid.New(), Email: "ada@example.com"}
+	body := map[string]any{"challenge_id": "ch_1", "response": map[string]any{"id": "x"}, "pre_auth_token": "pending"}
+
+	h := newPasskeyLoginHarness(t, config.IdentityConfig{})
+	h.login.err = passkey.ErrVerification
+	if r := h.api.Post(PasskeyLoginPrefix+"/verify", body); r.Code != http.StatusUnauthorized {
+		t.Fatalf("failed passkey: %d %s", r.Code, r.Body)
+	}
+	if _, ok := h.pre.tokens["pending"]; !ok {
+		t.Fatal("a failed passkey dropped the pending sign-in")
+	}
+
+	h.login.err = nil
+	h.login.res = passkey.LoginResult{User: user, Credential: db.PasskeyCredential{ID: uuid.New(), UserID: user.ID}}
+	if r := h.api.Post(PasskeyLoginPrefix+"/verify", body); r.Code != http.StatusOK {
+		t.Fatalf("passkey: %d %s", r.Code, r.Body)
+	}
+	if _, ok := h.pre.tokens["pending"]; ok {
+		t.Fatal("pending sign-in kept after the passkey signed in")
 	}
 }
 

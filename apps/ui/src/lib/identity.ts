@@ -492,6 +492,8 @@ export interface PasskeyLoginVerifyRequest {
   /** The browser's `PublicKeyCredential` serialised with `toJSON()` (`PasskeyLoginVerifyBody.response`). */
   response: Record<string, unknown>;
   remember?: boolean;
+  /** From the two-factor step: the pending sign-in the passkey replaces, deleted once it signs in. */
+  pre_auth_token?: string;
 }
 
 /** How a signed-in user can confirm who they are again (#797), strongest first. */
