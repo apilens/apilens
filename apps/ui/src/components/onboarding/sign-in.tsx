@@ -15,7 +15,9 @@ import { entryEmailError, entryTypo, isEntryEmail } from "@/lib/entry-email";
 import { googleStartHref } from "@/lib/google-sign-in";
 import {
   type RememberedAccount,
+  canRemoveAccounts,
   fitsMaskedEmail,
+  forgetAccount,
   readRememberedAccounts,
   relativeDay,
   rememberAccount,
@@ -91,6 +93,8 @@ export function SignIn({
   const [useField, setUseField] = useState(false);
   // The chooser row picked last, for its status line.
   const [picked, setPicked] = useState<string | null>(null);
+  // E2: the chooser in "Remove an account" mode.
+  const [removing, setRemoving] = useState(false);
   // False until the device has been read: the autofill request waits, so a remembered account
   // never starts (and at once cancels) one.
   const [deviceRead, setDeviceRead] = useState(false);
@@ -316,6 +320,18 @@ export function SignIn({
     setPasskeyFailed(false);
   };
 
+  /** E2: forgets `account` on this device only; the account itself is untouched. */
+  const remove = (account: RememberedAccount) => {
+    forgetAccount(account.email);
+    const left = accounts.filter((a) => !sameAddress(a.email, account.email));
+    setAccounts(left);
+    if (left.length === 0) {
+      // Nothing left to choose: the field, ready to type in.
+      focusEmail.current = true;
+      setRemoving(false);
+    }
+  };
+
   const pick = (account: RememberedAccount) => {
     setPicked(account.email);
     void submit(undefined, { account });
@@ -344,6 +360,30 @@ export function SignIn({
 
   // Remembered accounts: Google's chooser (76:134, E1). Each account is a button, newest first;
   // a notice sits above the list (E3) and a problem or the 429 countdown under it (C6, E4).
+  if (chooser && removing) {
+    return (
+      <ObShell title="Remove an account" lead="APILens forgets it on this device. The account itself doesn’t change.">
+        <div className="sx-choose">
+          {accounts.map((account) => (
+            <button key={account.email} type="button" className="sx-pick" onClick={() => remove(account)} aria-label={`Remove ${account.email} from this device`}>
+              <span className="sx-pick-av" aria-hidden="true">
+                <ObIcon name="close" />
+              </span>
+              <span className="t">
+                <b>{account.email}</b>
+                <small>Last used {relativeDay(account.at)}</small>
+              </span>
+              <span className="sx-pick-go" aria-hidden="true">
+                <ObIcon name="chev" />
+              </span>
+            </button>
+          ))}
+        </div>
+        <QuietAction onClick={() => setRemoving(false)}>Done</QuietAction>
+      </ObShell>
+    );
+  }
+
   if (chooser) {
     return (
       <ObShell busy={busy} title="Good to see you" lead="Continue as the account below, or use another.">
@@ -379,6 +419,11 @@ export function SignIn({
           </button>
         </div>
         {problem}
+        {canRemoveAccounts(accounts) ? (
+          <QuietAction onClick={() => setRemoving(true)} disabled={busy}>
+            Remove an account from this device
+          </QuietAction>
+        ) : null}
       </ObShell>
     );
   }

@@ -4,6 +4,7 @@ import {
   emailInitials,
   fitsMaskedEmail,
   MAX_REMEMBERED_ACCOUNTS,
+  canRemoveAccounts,
   forgetAccount,
   readRememberedAccount,
   readRememberedAccounts,
@@ -86,6 +87,26 @@ describe("remembered account storage", () => {
     expect(readRememberedAccounts(s)).toEqual([{ email: "ada@example.com", at: 1 }]);
     s.m.set(REMEMBERED_ACCOUNT_KEY, '[{"email":"ada@example.com","at":1},{"email":"junk"},7]');
     expect(readRememberedAccounts(s)).toEqual([{ email: "ada@example.com", at: 1 }]);
+  });
+
+  it("removes one account from this device and keeps the rest in order (E2)", () => {
+    const s = memory();
+    rememberAccount("a@example.com", "email", 1, s);
+    rememberAccount("b@example.com", "email", 2, s);
+    rememberAccount("c@example.com", "email", 3, s);
+    forgetAccount("B@example.com", s);
+    expect(readRememberedAccounts(s).map((a) => a.email)).toEqual(["c@example.com", "a@example.com"]);
+    forgetAccount("c@example.com", s);
+    forgetAccount("a@example.com", s);
+    expect(readRememberedAccounts(s)).toEqual([]);
+    expect(s.m.has(REMEMBERED_ACCOUNT_KEY)).toBe(false);
+  });
+
+  it("offers removal only with several accounts (76:134 vs E1)", () => {
+    const one = [{ email: "a@example.com", at: 1 }];
+    expect(canRemoveAccounts([])).toBe(false);
+    expect(canRemoveAccounts(one)).toBe(false);
+    expect(canRemoveAccounts([...one, { email: "b@example.com", at: 2 }])).toBe(true);
   });
 
   it("follows an email change in place", () => {

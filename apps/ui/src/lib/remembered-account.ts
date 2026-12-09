@@ -110,6 +110,14 @@ export function forgetAccount(email?: string, store: StorageLike | null = storag
   );
 }
 
+/**
+ * Whether the chooser offers "Remove an account from this device" (E1): with several accounts.
+ * A single one (76:134) is replaced by signing in with another.
+ */
+export function canRemoveAccounts(list: readonly RememberedAccount[]): boolean {
+  return list.length > 1;
+}
+
 /** After an email change: the remembered entry for `from` now reads `to`, keeping its place. */
 export function renameRememberedAccount(from: string, to: string, store: StorageLike | null = storage()): void {
   const list = readRememberedAccounts(store);
