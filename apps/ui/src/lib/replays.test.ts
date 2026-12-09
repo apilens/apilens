@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RumReplayEvent } from "./identity";
-import { callFailed, clickTitle, currentAt, currentMark, eventKind, eventTitle, formatClock, isSessionId, matchLabel, matchStartMs, mergeExtras, networkDetails, NO_EXTRAS, pageEvents, parseReplayStart, parseReplaysQuery, replayClient, replayExtras, replayHref, replayMarks, replaySegmentsPath, replaysHref, replaysParams, replaysSearchParams, replaysSearched, timelineItems } from "./replays";
+import { callFailed, clampOpening, clickTitle, currentAt, currentMark, eventKind, eventTitle, formatClock, isSessionId, matchLabel, matchStartMs, mergeExtras, networkDetails, NO_EXTRAS, pageEvents, parseReplayStart, parseReplaysQuery, placeholderRules, replayClicks, replayClient, replayExtras, replayHref, replayMarks, replaySegmentsPath, replaysHref, replaysParams, replaysSearchParams, replaysSearched, timelineItems } from "./replays";
 
 const event = (over: Partial<RumReplayEvent>): RumReplayEvent => ({ timestamp: "2026-12-09T10:00:00.000Z", type: "view", view_id: "v", view_name: "/orders/{id}", view_path: "/orders/42", ...over });
 
@@ -207,6 +207,58 @@ describe("clicks, console and calls in the recorder stream", () => {
     expect(clickTitle({ at: 0, selector: "a.nav", tag: "a", text: "Orders", label: "Open orders" })).toBe("Orders");
     expect(clickTitle({ at: 0, selector: "a.nav", tag: "a", label: "Open orders" })).toBe("Open orders");
     expect(clickTitle({ at: 0, selector: "a.nav", tag: "a" })).toBe("a.nav");
+    expect(clickTitle({ at: 0, selector: "", tag: "", x: 412, y: 96 })).toBe("Pointer at 412, 96");
+  });
+
+  const pointer = (timestamp: number, x: number, y: number) => ({ type: 3, timestamp, data: { source: 2, type: 2, id: 7, x, y } });
+
+  it("reads the recorder's own clicks, and no other pointer event", () => {
+    const x = replayExtras([pointer(1200, 40.4, 80.6), { type: 3, timestamp: 1300, data: { source: 2, type: 1, id: 7, x: 1, y: 1 } }, { type: 3, timestamp: 1400, data: { source: 1, positions: [] } }]);
+    expect(x.pointer).toEqual([{ at: 1200, selector: "", tag: "", x: 40, y: 81 }]);
+    expect(x.clicks).toEqual([]);
+  });
+
+  it("lists a click once: named by the SDK where it was, by its place where only the recorder saw it", () => {
+    const x = replayExtras([pointer(1000, 10, 20), pointer(1496, 300, 40), ...stream, pointer(5000, 7, 8)]);
+    expect(replayClicks(x).map((c) => [c.at, clickTitle(c)])).toEqual([
+      [1000, "Pointer at 10, 20"],
+      [1500, "Pay now"],
+      [5000, "Pointer at 7, 8"],
+    ]);
+    const named = replayExtras(stream);
+    expect(replayClicks(named)).toBe(named.clicks);
+  });
+
+  it("gives each of two quick clicks its own row", () => {
+    const x = replayExtras([pointer(1000, 1, 1), pointer(1100, 2, 2), custom(1004, "apilens.click", { selector: "button.add", tag: "button" })]);
+    expect(replayClicks(x).map((c) => clickTitle(c))).toEqual(["button.add", "Pointer at 2, 2"]);
+  });
+
+  it("reads how the page was recorded, from the first time the SDK says it", () => {
+    const strict = custom(1001, "apilens.options", { mask_all_text: true, mask_all_inputs: true, block_all_media: true });
+    const open = custom(61001, "apilens.options", { mask_all_text: false, mask_all_inputs: false, block_all_media: false });
+    expect(replayExtras(stream).privacy).toBeUndefined();
+    expect(replayExtras([strict, open]).privacy).toEqual({ maskAllText: true, maskAllInputs: true, blockAllMedia: true });
+    expect(mergeExtras(replayExtras([strict]), replayExtras([open])).privacy?.maskAllText).toBe(true);
+    // A recording whose first page of segments did not say it learns it from a later one.
+    expect(mergeExtras(NO_EXTRAS, replayExtras([open])).privacy).toEqual({ maskAllText: false, maskAllInputs: false, blockAllMedia: false });
+  });
+
+  it("opens a recording at its end when asked for a moment past it", () => {
+    expect(clampOpening(7000, 6200)).toBe(6200);
+    expect(clampOpening(3000, 6200)).toBe(3000);
+    expect(clampOpening(-5, 6200)).toBe(0);
+    expect(clampOpening(10, 0)).toBe(0);
+  });
+
+  it("marks blocked media in the player only where the recording blocked it", () => {
+    expect(placeholderRules(undefined).join(" ")).not.toContain("img");
+    expect(placeholderRules({ maskAllText: true, maskAllInputs: true, blockAllMedia: false }).join(" ")).not.toContain("img");
+    const rules = placeholderRules({ maskAllText: true, maskAllInputs: true, blockAllMedia: true });
+    expect(rules.join(" ")).toContain("img:not([src])");
+    expect(rules[0]).toMatch(/^canvas \{/);
+    // A canvas keeps its place in the layout though the player draws nothing in it.
+    expect(rules[0]).toContain("width: attr(width px, 300px)");
   });
 
   it("puts clicks between the session's events in time order", () => {

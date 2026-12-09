@@ -15,8 +15,10 @@ import {
   type ReplayExtras,
   type ReplayNetworkCall,
   type ReplayNetworkPart,
+  type ReplayPrivacy,
   type TimelineItem,
   callFailed,
+  clampOpening,
   clickTitle,
   currentAt,
   eventTitle,
@@ -24,6 +26,8 @@ import {
   mergeExtras,
   networkDetails,
   pageEvents,
+  placeholderRules,
+  replayClicks,
   replayClient,
   replayExtras,
   replayMarks,
@@ -58,6 +62,7 @@ type Load = "loading" | "ready" | "empty" | "failed";
 
 const TABS = [
   { slug: "timeline", label: "Timeline" },
+  { slug: "clicks", label: "Clicks" },
   { slug: "console", label: "Console" },
   { slug: "network", label: "Network" },
 ] as const;
@@ -125,17 +130,19 @@ export function ReplayView({ project, detail, startMs = 0 }: { project: string; 
       setSpan({ start: meta.startTime, total: meta.totalTime });
     };
     // Opens at `?t=` once the segments loaded so far reach it. `t` counts from the recording's
-    // start as the list knows it; the player counts from its first event.
-    const open = () => {
+    // start as the list knows it; the player counts from its first event. With everything loaded
+    // (`all`), a moment past the end is the end.
+    const open = (all = false) => {
       const p = player.current;
       if (!p || opening.current <= 0) return;
       const meta = p.getMetaData();
       const to = opening.current + Date.parse(replay.started_at) - meta.startTime;
       if (!(to > 0)) opening.current = 0;
-      else if (to <= meta.totalTime) {
+      else if (to <= meta.totalTime || all) {
         opening.current = 0;
-        p.pause(to);
-        setTime(to);
+        const at = clampOpening(to, meta.totalTime);
+        p.pause(at);
+        setTime(at);
       }
     };
     const append = (list: RecorderEvent[]) => {
@@ -158,12 +165,13 @@ export function ReplayView({ project, detail, startMs = 0 }: { project: string; 
       try {
         const [{ Replayer }, first] = await Promise.all([import("@rrweb/replay"), readSegments(project, replay.session_id, 0)]);
         if (gone || !stage.current) return;
-        setExtras(replayExtras(first.events));
+        const found = replayExtras(first.events);
+        setExtras(found);
         if (first.events.length < 2) {
           setLoad("empty");
           return;
         }
-        const p = new Replayer(first.events as never, { root: stage.current, skipInactive: true, speed: 1, mouseTail: false, showWarning: false }) as unknown as Player;
+        const p = new Replayer(first.events as never, { root: stage.current, skipInactive: true, speed: 1, mouseTail: false, showWarning: false, blockClass: "apilens-block", insertStyleRules: placeholderRules(found.privacy) }) as unknown as Player;
         player.current = p;
         p.on("resize", (d) => {
           size.current = d as { width: number; height: number };
@@ -187,7 +195,10 @@ export function ReplayView({ project, detail, startMs = 0 }: { project: string; 
           more = page.more && page.next > next;
           next = page.next;
         }
-        if (!replay.live) return;
+        if (!replay.live) {
+          open(true);
+          return;
+        }
         // Follow a recording while it is being made.
         let empty = 0;
         const tick = async () => {
@@ -272,11 +283,13 @@ export function ReplayView({ project, detail, startMs = 0 }: { project: string; 
   };
 
   const marks = useMemo(() => replayMarks(events, new Date(span.start).toISOString(), new Date(span.start + span.total).toISOString()), [events, span.start, span.total]);
-  const items = useMemo(() => timelineItems(marks, extras.clicks, span.start, span.total), [marks, extras.clicks, span.start, span.total]);
+  const clicks = useMemo(() => replayClicks(extras), [extras]);
+  const items = useMemo(() => timelineItems(marks, clicks, span.start, span.total), [marks, clicks, span.start, span.total]);
+  const clickItems = useMemo(() => items.filter((it) => it.click !== undefined), [items]);
   const current = currentAt(items, time);
   const details = useMemo(() => networkDetails(events, extras.network), [events, extras.network]);
   const calls = useMemo(() => events.flatMap((e, i) => (e.type === "resource" && marks[i] ? [{ event: e, mark: marks[i], detail: details[i] }] : [])), [events, marks, details]);
-  const counts: Record<Tab, number> = { timeline: items.length, console: extras.console.length, network: calls.length };
+  const counts: Record<Tab, number> = { timeline: items.length, clicks: clickItems.length, console: extras.console.length, network: calls.length };
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!step) return;
@@ -378,6 +391,7 @@ export function ReplayView({ project, detail, startMs = 0 }: { project: string; 
               Skip idle
             </label>
           </div>
+          {ready ? <PrivacyNote privacy={extras.privacy} /> : null}
         </section>
 
         <section className="rp-events" aria-label="Session events">
@@ -403,7 +417,7 @@ export function ReplayView({ project, detail, startMs = 0 }: { project: string; 
                 <ol className="rp-list">
                   {items.map((it, i) =>
                     it.click !== undefined ? (
-                      <ClickRow key={it.key} click={extras.clicks[it.click]} item={it} ready={ready} on={i === current} onSeek={seek} />
+                      <ClickRow key={it.key} click={clicks[it.click]} item={it} ready={ready} on={i === current} onSeek={seek} />
                     ) : (
                       <EventRow key={it.key} project={project} event={events[it.event ?? 0]} kind={it.kind as keyof typeof KIND_LABEL} offsetMs={it.offsetMs} inside={it.inside && ready} on={i === current} onSeek={seek} />
                     ),
@@ -411,10 +425,21 @@ export function ReplayView({ project, detail, startMs = 0 }: { project: string; 
                 </ol>
               )
             ) : null}
+            {tab === "clicks" ? (
+              clickItems.length === 0 ? (
+                <p className="rp-note rp-note--flat">{load === "loading" ? "Loading the recording…" : "The person clicked nothing while this was recorded."}</p>
+              ) : (
+                <ol className="rp-list">
+                  {clickItems.map((it, i) => (
+                    <ClickRow key={it.key} click={clicks[it.click ?? 0]} item={it} ready={ready} on={i === currentAt(clickItems, time)} onSeek={seek} />
+                  ))}
+                </ol>
+              )
+            ) : null}
             {tab === "console" ? <ConsolePanel lines={extras.console} start={span.start} total={span.total} time={time} ready={ready} loading={load === "loading"} onSeek={seek} /> : null}
             {tab === "network" ? <NetworkPanel project={project} calls={calls} recorded={extras.network.length} time={time} ready={ready} onSeek={seek} /> : null}
           </div>
-          {detail.events_capped && tab !== "console" ? <p className="rp-note rp-note--flat">Only the session’s first events are listed.</p> : null}
+          {detail.events_capped && (tab === "timeline" || tab === "network") ? <p className="rp-note rp-note--flat">Only the session’s first events are listed.</p> : null}
         </section>
       </div>
     </div>
@@ -466,10 +491,28 @@ function ClickRow({ click, item, ready, on, onSeek }: { click: ReplayClick; item
         <span className="rp-ev__what">
           <span className="st-sr-text">Click: </span>
           <span className="rp-ev__title">{title}</span>
-          <span className="rp-ev__meta">{title === click.selector ? "Click" : `Click · ${click.selector}`}</span>
+          <span className="rp-ev__meta">{click.selector && title !== click.selector ? `Click · ${click.selector}` : "Click"}</span>
         </span>
       </button>
     </li>
+  );
+}
+
+/**
+ * What the recording replaced before it left the browser, and how the app changes that. Without it
+ * a masked page reads as a broken one: rows of asterisks and empty boxes where the app shows text
+ * and pictures.
+ */
+function PrivacyNote({ privacy }: { privacy?: ReplayPrivacy }) {
+  if (!privacy) return null;
+  const hidden = [privacy.maskAllText ? "text is recorded as asterisks" : "", privacy.maskAllInputs && !privacy.maskAllText ? "what people type is recorded as asterisks" : "", privacy.blockAllMedia ? "images, icons and video are recorded as empty boxes" : ""].filter(Boolean);
+  if (hidden.length === 0) return null;
+  const off = [privacy.maskAllText ? "maskAllText: false" : "", privacy.maskAllInputs && !privacy.maskAllText ? "maskAllInputs: false" : "", privacy.blockAllMedia ? "blockAllMedia: false" : ""].filter(Boolean).join(", ");
+  const said = hidden.join(" and ");
+  return (
+    <p className="rp-privacy">
+      <strong>This is not what the person saw.</strong> {said.charAt(0).toUpperCase() + said.slice(1)}, the SDK’s privacy default; layout, clicks and scrolling are as they happened. To record the page as shown: <code>replay({`{ ${off} }`})</code>. A canvas is never recorded.
+    </p>
   );
 }
 

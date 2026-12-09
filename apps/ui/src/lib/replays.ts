@@ -219,13 +219,22 @@ const CUSTOM_EVENT = 5;
 export const CLICK_TAG = "apilens.click";
 export const CONSOLE_TAG = "apilens.console";
 export const NETWORK_TAG = "apilens.network";
+export const OPTIONS_TAG = "apilens.options";
+// The recorder's own event for a click: an incremental snapshot (3) of a mouse interaction (2) of type click (2).
+const INCREMENTAL_EVENT = 3;
+const MOUSE_INTERACTION = 2;
+const POINTER_CLICK = 2;
 
 /** One click of the person: the control it landed on. Text and label only where the recording shows text. */
 export interface ReplayClick {
   /** Epoch milliseconds. */
   at: number;
+  /** Empty for a click only the recorder saw: its place on the page is all that is known. */
   selector: string;
   tag: string;
+  /** Where on the recorded page, in its pixels, for a click only the recorder saw. */
+  x?: number;
+  y?: number;
   label?: string;
   text?: string;
   role?: string;
@@ -263,12 +272,26 @@ export interface ReplayNetworkCall {
   response: ReplayNetworkPart;
 }
 
+/** How the SDK recorded the page: what it replaced before anything left the browser. */
+export interface ReplayPrivacy {
+  /** Every text is asterisks. */
+  maskAllText: boolean;
+  /** Every input value is asterisks. */
+  maskAllInputs: boolean;
+  /** Images, video, SVG and frames are empty boxes. */
+  blockAllMedia: boolean;
+}
+
 export interface ReplayExtras {
   clicks: ReplayClick[];
+  /** Clicks as the recorder saw them: a place on the page, no control. Recordings made before the SDK named clicks have only these. */
+  pointer: ReplayClick[];
   console: ReplayConsoleLine[];
   network: ReplayNetworkCall[];
+  /** Absent in recordings made before the SDK wrote it. */
+  privacy?: ReplayPrivacy;
 }
-export const NO_EXTRAS: ReplayExtras = { clicks: [], console: [], network: [] };
+export const NO_EXTRAS: ReplayExtras = { clicks: [], pointer: [], console: [], network: [] };
 
 const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -291,9 +314,15 @@ function networkPart(v: unknown): ReplayNetworkPart {
  * that is not what the SDK writes is left out: the stream is whatever a browser sent.
  */
 export function replayExtras(events: readonly RecorderEvent[]): ReplayExtras {
-  const out: ReplayExtras = { clicks: [], console: [], network: [] };
+  const out: ReplayExtras = { clicks: [], pointer: [], console: [], network: [] };
   for (const e of events) {
-    if (e.type !== CUSTOM_EVENT || !e.data || typeof e.data !== "object") continue;
+    if (!e.data || typeof e.data !== "object") continue;
+    if (e.type === INCREMENTAL_EVENT) {
+      const d = e.data as { source?: unknown; type?: unknown; x?: unknown; y?: unknown };
+      if (d.source === MOUSE_INTERACTION && d.type === POINTER_CLICK) out.pointer.push({ at: e.timestamp, selector: "", tag: "", x: Math.round(num(d.x)), y: Math.round(num(d.y)) });
+      continue;
+    }
+    if (e.type !== CUSTOM_EVENT) continue;
     const { tag, payload } = e.data as { tag?: unknown; payload?: unknown };
     if (!payload || typeof payload !== "object") continue;
     const p = payload as Record<string, unknown>;
@@ -310,6 +339,8 @@ export function replayExtras(events: readonly RecorderEvent[]): ReplayExtras {
       const url = str(p.url);
       if (!url) continue;
       out.network.push({ at: num(p.started_at) || e.timestamp, method: str(p.method, 16).toUpperCase() || "GET", url, status: num(p.status), durationMs: num(p.duration_ms), request: networkPart(p.request), response: networkPart(p.response) });
+    } else if (tag === OPTIONS_TAG && !out.privacy) {
+      out.privacy = { maskAllText: p.mask_all_text === true, maskAllInputs: p.mask_all_inputs === true, blockAllMedia: p.block_all_media === true };
     }
   }
   return out;
@@ -317,12 +348,53 @@ export function replayExtras(events: readonly RecorderEvent[]): ReplayExtras {
 
 /** `a` with `b` after it: what a newly loaded page of segments adds. */
 export function mergeExtras(a: ReplayExtras, b: ReplayExtras): ReplayExtras {
-  if (b.clicks.length + b.console.length + b.network.length === 0) return a;
-  return { clicks: [...a.clicks, ...b.clicks], console: [...a.console, ...b.console], network: [...a.network, ...b.network] };
+  if (b.clicks.length + b.pointer.length + b.console.length + b.network.length === 0 && (a.privacy || !b.privacy)) return a;
+  // A page is recorded one way from its first snapshot on: the first word on it stands.
+  return { clicks: [...a.clicks, ...b.clicks], pointer: [...a.pointer, ...b.pointer], console: [...a.console, ...b.console], network: [...a.network, ...b.network], privacy: a.privacy ?? b.privacy };
 }
 
-/** What a click is called on the timeline: what the control says when the recording has it, its selector when not. */
-export const clickTitle = (c: ReplayClick): string => c.text || c.label || c.selector;
+/** How far apart the SDK's report of a click and the recorder's may be and still be one click. */
+const CLICK_MATCH_MS = 150;
+
+/**
+ * Every click of the recording in time order: the ones the SDK named, and the ones only the
+ * recorder saw. The two report the same click a few milliseconds apart; the named one is kept.
+ */
+export function replayClicks(x: Pick<ReplayExtras, "clicks" | "pointer">): ReplayClick[] {
+  if (x.pointer.length === 0) return x.clicks;
+  const taken = new Set<number>();
+  const alone = x.pointer.filter((p) => {
+    let best = -1;
+    x.clicks.forEach((c, i) => {
+      if (taken.has(i) || Math.abs(c.at - p.at) > CLICK_MATCH_MS) return;
+      if (best < 0 || Math.abs(c.at - p.at) < Math.abs(x.clicks[best].at - p.at)) best = i;
+    });
+    if (best < 0) return true;
+    taken.add(best);
+    return false;
+  });
+  return alone.length === 0 ? x.clicks : [...x.clicks, ...alone].sort((a, b) => a.at - b.at);
+}
+
+/** What a click is called on the timeline: what the control says when the recording has it, its selector when not, its place when neither. */
+export const clickTitle = (c: ReplayClick): string => c.text || c.label || c.selector || `Pointer at ${c.x ?? 0}, ${c.y ?? 0}`;
+
+/** Where in the recording `?t=` opens it: `atMs` past its end is its end, never its start. */
+export const clampOpening = (atMs: number, totalMs: number): number => Math.min(Math.max(0, atMs), Math.max(0, totalMs));
+
+/**
+ * Style for what the recording left out, so that a blocked picture reads as "not recorded" and not
+ * as a broken page. A canvas is never recorded; media only where the app kept the default.
+ * The player runs no script, and a canvas without script is its fallback content with no size,
+ * so the page would close up around it: it is given the size its attributes say, or the default
+ * 300 by 150 where the browser cannot read them from CSS.
+ */
+export function placeholderRules(privacy: ReplayPrivacy | undefined): string[] {
+  const hatch = "background: repeating-linear-gradient(135deg, rgba(120, 130, 150, 0.16) 0 6px, rgba(120, 130, 150, 0.28) 6px 12px) !important; border-radius: 4px;";
+  const rules = [`canvas { display: inline-block; width: 300px; height: 150px; width: attr(width px, 300px); height: attr(height px, 150px); ${hatch} }`, `.apilens-block { ${hatch} }`];
+  if (privacy?.blockAllMedia) rules.push(`img:not([src]):not([srcset]), svg:empty, video:empty:not([src]), picture:empty, iframe:not([src]):not([srcdoc]), object:empty, embed:not([src]) { ${hatch} }`);
+  return rules;
+}
 
 /** One row of the timeline: a session event or a click. */
 export interface TimelineItem {

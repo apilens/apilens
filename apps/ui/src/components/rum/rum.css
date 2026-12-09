@@ -68,6 +68,9 @@
 }
 .rp-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .rp-note--flat { position: static; display: block; padding: 12px 14px; text-align: left; }
+.rp-privacy { margin: 0; padding: 10px 12px; border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.rp-privacy strong { font-weight: 500; color: var(--ink); }
+.rp-privacy code { font: 400 12px/18px var(--font-mono); color: var(--ink); }
 .rp-bar { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
 .rp-btn { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
 .rp-btn:disabled { opacity: 0.5; cursor: default; }
