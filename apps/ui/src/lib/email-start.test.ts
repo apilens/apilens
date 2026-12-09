@@ -58,6 +58,11 @@ describe("startEmail", () => {
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ email: "a@b.io", intent: "signup", first_name: "Neel", last_name: "Bhatt" });
   });
 
+  it("passes sign up's account_exists through so the page can offer sign in (G7)", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json(409, { ok: false, code: "account_exists" }));
+    expect(await startEmail({ email: "a@b.io", intent: "signup", firstName: "Ada" }, fetcher)).toEqual({ kind: "error", code: "account_exists" });
+  });
+
   it("maps 429 to rate_limited using retry_after from the body", async () => {
     const fetcher = vi.fn<typeof fetch>(async () => json(429, { ok: false, code: "rate_limited", retry_after: 17 }, { "Retry-After": "99" }));
     expect(await startEmail({ email: "a@b.io", intent: "signup" }, fetcher)).toEqual({ kind: "rate_limited", retryAfter: 17 });

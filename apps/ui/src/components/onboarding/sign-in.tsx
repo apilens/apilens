@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -12,6 +13,7 @@ import { LINKS, extLink } from "@/lib/links";
 import { rateLimitMessage, startEmail, startProblem } from "@/lib/email-start";
 import { useRetryAfter } from "@/lib/retry-after";
 import { entryEmailError, entryTypo, isEntryEmail } from "@/lib/entry-email";
+import { entryHref } from "@/lib/entry-links";
 import { googleStartHref } from "@/lib/google-sign-in";
 import {
   type RememberedAccount,
@@ -77,6 +79,7 @@ export function SignIn({
   notice,
   invited,
   googleStart,
+  email: prefill,
 }: {
   mode?: "signin" | "signup";
   next?: string;
@@ -85,12 +88,14 @@ export function SignIn({
   invited?: InvitedHint;
   /** Identity's Google start URL when Google sign-in is configured (lib/google-start.ts). */
   googleStart?: string;
+  /** The address to start with (`?email=`, lib/entry-links.ts): the field shows, filled in (G8). */
+  email?: string;
 }) {
   const router = useRouter();
   // Read after mount: the server render (and a blocked store) shows the email field.
   const [accounts, setAccounts] = useState<RememberedAccount[]>([]);
-  // "Use another account": the email field instead of the chooser.
-  const [useField, setUseField] = useState(false);
+  // "Use another account", or an address handed over (G8): the email field instead of the chooser.
+  const [useField, setUseField] = useState(Boolean(prefill));
   // The chooser row picked last, for its status line.
   const [picked, setPicked] = useState<string | null>(null);
   // E2: the chooser in "Remove an account" mode.
@@ -98,7 +103,7 @@ export function SignIn({
   // False until the device has been read: the autofill request waits, so a remembered account
   // never starts (and at once cancels) one.
   const [deviceRead, setDeviceRead] = useState(false);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(prefill ?? "");
   useEffect(() => {
     // Landing here means any earlier sign-in ended (finished, failed or abandoned).
     clearPending();
@@ -116,6 +121,8 @@ export function SignIn({
   const [lastName, setLastName] = useState("");
   const [namesChecked, setNamesChecked] = useState(false);
   const firstInput = useRef<HTMLInputElement | null>(null);
+  // G7: the address sign up was told already has an account (D1), while it is in the field.
+  const [existing, setExisting] = useState<string | null>(null);
   // Read by the autofill request, which starts before the box can change.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,9 +131,10 @@ export function SignIn({
   const [dismissedTypo, setDismissedTypo] = useState<string | null>(null);
   // The chooser (76:134, E1) while the device remembers an account and nobody asked for the field.
   const chooser = accounts.length > 0 && !useField;
-  const emailErr = chooser ? null : entryEmailError(email, touched);
-  const bad = emailErr !== null;
   const signup = mode === "signup";
+  const emailErr = chooser ? null : entryEmailError(email, touched);
+  const accountExists = signup && existing !== null && sameAddress(existing, email);
+  const bad = emailErr !== null || accountExists;
   const names = checkNames({ first: firstName, last: lastName });
   const firstErr = signup && namesChecked ? names.first : null;
   const lastErr = signup && namesChecked ? names.last : null;
@@ -238,6 +246,12 @@ export function SignIn({
         setSsoRefused(address);
         return;
       }
+    }
+    // D1: sign up for an address with an account offers sign in instead, with the address kept.
+    if (res.kind === "error" && res.code === "account_exists") {
+      setExisting(address);
+      setAutofillRound((n) => n + 1);
+      return;
     }
     const problem = startProblem(res);
     if ("wait" in problem) {
@@ -531,9 +545,16 @@ export function SignIn({
               </span>
             ) : null}
           </div>
-          {bad ? (
+          {emailErr ? (
             <p id="si-err" className="ob-err">
               {emailErr}
+            </p>
+          ) : accountExists ? (
+            <p id="si-err" className="ob-err">
+              You already have an account.{" "}
+              <Link className="cp-link" href={entryHref("/sign-in", { email: email.trim(), next })}>
+                Sign in instead
+              </Link>
             </p>
           ) : null}
           {showTypo ? (

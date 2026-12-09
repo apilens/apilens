@@ -171,6 +171,16 @@ describe("POST /api/auth/email/start", () => {
     expect(seen[1].body).toEqual({ email: "ada@example.com", intent: "signin", remember: false });
   });
 
+  it("passes identity's 409 account_exists through for sign up", async () => {
+    replies["POST /api/v1/auth/email/start"] = () => ({
+      status: 409,
+      body: { title: "Account exists", status: 409, code: "account_exists" },
+    });
+    const { res, json } = await call("email/start", { body: { email: "ada@example.com", intent: "signup" } });
+    expect(res.status).toBe(409);
+    expect(json).toEqual({ ok: false, code: "account_exists" });
+  });
+
   it("drops an off-origin next instead of forwarding it", async () => {
     replies["POST /api/v1/auth/email/start"] = () => ({ status: 200, body: { sent: true, retry_after: 30 } });
     const { json } = await call("email/start", { body: { email: "ada@example.com", next: "//evil.example" } });
