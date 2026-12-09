@@ -7,7 +7,7 @@ import { DEFAULT_RUM_RANGE, RUM_RANGES, type RumQuery } from "./rum";
 type Raw = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-/** The list's URL state: the same range and environment as Web vitals. */
+/** The list's URL state: a range and an environment. */
 export function parseReplaysQuery(raw: Raw): RumQuery {
   const range = one(raw.range);
   return { range: (RUM_RANGES as readonly string[]).includes(range) ? (range as QueryRange) : DEFAULT_RUM_RANGE, env: one(raw.env).slice(0, 64) };

@@ -12,8 +12,8 @@ import { read } from "@/lib/server-read";
 
 export const metadata: Metadata = { title: "Session replay" };
 
-// Session replay (ADR 0020): the recorded browser sessions, the latest first. Released with Web
-// vitals (sections.rum); until then a Coming soon note.
+// Session replay (ADR 0020): the recorded browser sessions, the latest first. Released by the
+// install (sections.rum); until then a Coming soon note.
 export default async function ReplaysPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<SearchParams> }) {
   const { project } = await params;
   const q = parseReplaysQuery(await searchParams);

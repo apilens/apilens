@@ -5,7 +5,7 @@ import { navGroups, viewLabel, viewOffered } from "./nav-sections";
 describe("navGroups", () => {
   it("puts every page under Monitor, Catalog or Configure, in that order", () => {
     expect(navGroups().map((g) => [g.section, g.views.map((v) => v.label)])).toEqual([
-      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Traces", "Consumers", "Web vitals", "Session replay", "AI"]],
+      ["Monitor", ["Incidents", "Explore", "Traffic", "Errors", "Performance", "Traces", "Consumers", "Session replay", "AI"]],
       ["Catalog", ["Apps", "Deploys"]],
       ["Configure", ["Access"]],
     ]);
@@ -42,13 +42,7 @@ describe("viewOffered", () => {
     expect(viewOffered("traffic", { ai: false, rum: false }, "consumers")).toBe(true);
   });
 
-  it("offers Web vitals only once the install released it, or while it is open", () => {
-    expect(viewOffered("rum", { ai: false, rum: false }, "traffic")).toBe(false);
-    expect(viewOffered("rum", { ai: false, rum: true }, "traffic")).toBe(true);
-    expect(viewOffered("rum", { ai: false, rum: false }, "rum")).toBe(true);
-  });
-
-  it("offers Session replay with Web vitals", () => {
+  it("offers Session replay only once the install released it, or while it is open", () => {
     expect(viewOffered("replays", { ai: false, rum: false }, "traffic")).toBe(false);
     expect(viewOffered("replays", { ai: false, rum: true }, "traffic")).toBe(true);
     expect(viewOffered("replays", { ai: false, rum: false }, "replays")).toBe(true);

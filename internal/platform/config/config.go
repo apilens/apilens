@@ -73,7 +73,7 @@ type SectionsConfig struct {
 	// Detectors shows the Detector settings and lets the built-in
 	// Detectors evaluate and notify.
 	Detectors bool `koanf:"detectors"`
-	// Rum shows the Web vitals page of the browser app (ADR 0019).
+	// Rum shows Session replay of the browser app (ADR 0020).
 	Rum bool `koanf:"rum"`
 }
 
