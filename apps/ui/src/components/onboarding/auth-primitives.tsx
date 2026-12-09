@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 import { ObIcon } from "./ob";
 
 export type NoticeTone = "info" | "warn" | "error";
@@ -61,12 +61,17 @@ export function BusyButton({
   onClick,
   children,
   type = "button",
+  form,
+  buttonRef,
 }: {
   busy?: boolean;
   disabled?: boolean;
   onClick?: () => unknown;
   children: ReactNode;
   type?: "button" | "submit";
+  /** The form a submit button outside it submits (the column's actions sit below the form). */
+  form?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   const pending = useRef(false);
   const click = async () => {
@@ -80,7 +85,7 @@ export function BusyButton({
   };
   const cls = ["ah-btn ah-btn--primary ah-btn--lg", disabled && !busy && "is-disabled", busy && "is-busy"].filter(Boolean).join(" ");
   return (
-    <button type={type} className={cls} onClick={onClick ? click : undefined} disabled={disabled || busy} aria-busy={busy || undefined}>
+    <button ref={buttonRef} type={type} form={form} className={cls} onClick={onClick ? click : undefined} disabled={disabled || busy} aria-busy={busy || undefined}>
       {busy ? <span className="sx-spin" aria-hidden="true" /> : null}
       {children}
     </button>

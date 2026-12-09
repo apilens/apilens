@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -28,6 +27,8 @@ import { clearPending, forgetSignIn, markPending, rememberSignIn } from "@/lib/l
 import { ssoRequiredMatch } from "@/lib/sso";
 import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
+import { signInLayout } from "@/lib/sign-in-layout";
+import { BusyButton, QuietAction } from "./auth-primitives";
 import { ObIcon, ObShell, describedBy } from "./ob";
 import { SignInNoticeBanner } from "./sign-in-notice";
 import { useSSOLookup } from "./sso";
@@ -53,18 +54,17 @@ function writeDraft(email: string) {
 }
 
 /**
- * Identifier first, Google's way: one email field and Next, and APILens picks the way in, with no
- * list of methods to choose from. `/sign-in` and `/sign-up` both render it (`mode` only changes
- * the heading and the quiet action): the code is always requested with the `signup` intent, which
- * signs an existing account in and creates a new one only once its code is verified, so nobody
- * has to know which page they need.
+ * Identifier first (Figma 78:557): one work email and Continue, and APILens picks the way in,
+ * with no list of methods to choose from. Google sits below "or" when it is configured. `/sign-in`
+ * asks for the code with the `signin` intent (an address with no account is emailed an offer to
+ * sign up instead, so the answer never says which addresses have accounts); `/sign-up` uses
+ * `signup`.
  *
  *   1. A domain with SSO goes to that SSO. Enforced, it is the only way; optional, "Email me a
  *      code instead" stays as the quiet action.
  *   2. An account this device last signed in to with a passkey gets the passkey prompt. Cancelled
  *      or refused, it goes straight on to the email code.
- *   3. Everyone else gets a 6-digit code by email. The answer is the same whether or not the
- *      account exists, so Next never tells anyone which addresses have accounts or passkeys.
+ *   3. Everyone else gets a 6-digit code by email.
  *
  * Any passkey (a phone, a security key) is offered in the email field's autofill (conditional
  * mediation), never as a separate button. A remembered account shows as Google's account chooser
@@ -205,7 +205,7 @@ export function SignIn({
 
   /** Sends the 6-digit code and goes to `/verify`; shows why when it cannot. */
   const sendCode = async (address: string) => {
-    const res = await startEmail({ email: address, intent: "signup", next });
+    const res = await startEmail({ email: address, intent: mode === "signup" ? "signup" : "signin", next });
     if (res.kind === "sent") {
       router.push(res.next);
       return; // keep the loading state until /verify replaces this page
@@ -297,6 +297,7 @@ export function SignIn({
   // Arriving from "Accept invitation": the address has to be the one the invitation names.
   const joining = next?.startsWith("/invite/") === true;
   const ssoName = sso.match?.orgName || "Your organization";
+  const layout = signInLayout({ google: Boolean(googleStart), sso: sso.match });
 
   const notices = ssoNotice ? (
     <SignInNoticeBanner key="sso_required" notice={{ code: "sso_required", ...SIGN_IN_NOTICES.sso_required }} />
@@ -341,7 +342,7 @@ export function SignIn({
   return (
     <ObShell
       busy={busy}
-      title={signup ? "Let’s get you set up" : "Welcome back"}
+      title={signup ? "Let’s get you set up" : "Sign in to APILens"}
       lead={
         invited ? (
           <>
@@ -366,38 +367,32 @@ export function SignIn({
       }
       actions={
         <>
-          <button ref={continueButton} type="submit" form="si-form" className={`ah-btn ah-btn--primary ah-btn--lg${busy ? " is-loading" : ""}${limited ? " is-disabled" : ""}`} disabled={busy || limited} aria-busy={busy || undefined}>
-            {/* The domain's SSO is where Continue goes once the lookup has answered. */}
-            {sso.match ? "Continue with SSO" : "Continue with email"}
-          </button>
-          {sso.match && !enforced ? (
-            <button type="button" className="ah-btn ah-btn--ghost" onClick={() => submit(undefined, { code: true })} disabled={busy || limited}>
+          {/* Identifier first: the email and Continue, then the provider below "or". */}
+          <BusyButton type="submit" form="si-form" busy={busy} disabled={limited} buttonRef={continueButton}>
+            {layout.primary}
+          </BusyButton>
+          {layout.google && googleStart ? (
+            <>
+              <div className="ob-or sx-or">or</div>
+              <a className="ah-btn ah-btn--secondary au-btn-full sx-provider" href={googleStartHref(googleStart, next)}>
+                <GoogleMark />
+                Continue with Google
+              </a>
+            </>
+          ) : null}
+          {layout.quiet === "email_code" ? (
+            <QuietAction onClick={() => submit(undefined, { code: true })} disabled={busy || limited}>
               Email me a code instead
-            </button>
+            </QuietAction>
           ) : (
-            <Link className="ah-btn ah-btn--ghost" href={`${signup ? "/sign-in" : "/sign-up"}${keepNext}`}>
-              <span className="q">{signup ? "Already have an account?" : "New to APILens?"}</span>
+            <QuietAction lead={signup ? "Already have an account?" : "New to APILens?"} href={`${signup ? "/sign-in" : "/sign-up"}${keepNext}`}>
               {signup ? "Sign in" : "Create an account"}
-            </Link>
+            </QuietAction>
           )}
         </>
       }
     >
       {notices}
-      {/* Supabase's order: the providers, then "or", then the work email. */}
-      <div className="au-provs">
-        {googleStart ? (
-          <a className="ah-btn ah-btn--secondary au-btn-full" href={googleStartHref(googleStart, next)}>
-            <GoogleMark />
-            Continue with Google
-          </a>
-        ) : null}
-        <Link className="ah-btn ah-btn--secondary au-btn-full" href={`/sign-in-sso${keepNext}`}>
-          <ObIcon name="lock" />
-          Continue with SSO
-        </Link>
-      </div>
-      <div className="ob-or">or</div>
       <form id="si-form" onSubmit={submit} noValidate>
         <div className="ob-f">
           <label className="ob-l" htmlFor="si-email">
