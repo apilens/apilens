@@ -6,7 +6,7 @@ import { DEFAULT_RETRY_AFTER, NETWORK_MESSAGE, errorMessage, startEmail } from "
 import {
   EXPIRED_MESSAGE,
   LOCKED_MESSAGE,
-  MAX_CODE_ATTEMPTS,
+  VERIFY_LEAD,
   VERIFY_NETWORK_MESSAGE,
   countdown,
   verifyEmailCode,
@@ -27,7 +27,7 @@ import { CodeBoxes } from "./code-boxes";
 import { ObIcon, ObShell } from "./ob";
 
 type Problem =
-  | { kind: "invalid_code"; left: number }
+  | { kind: "invalid_code"; left: number | null }
   | { kind: "code_expired" }
   | { kind: "too_many_attempts" }
   | { kind: "rate_limited" }
@@ -107,13 +107,12 @@ export function Verify() {
     }
     setSending(false);
     switch (res.kind) {
-      case "invalid_code": {
-        const n = wrong + 1;
-        // The boxes shake, then clear and take focus (CodeBoxes `wrong`).
-        setWrong(n);
-        setProblem({ kind: "invalid_code", left: MAX_CODE_ATTEMPTS - n });
+      case "invalid_code":
+        // The boxes shake, then clear and take focus (CodeBoxes `wrong`). The count of attempts
+        // left is identity's, so reloading the page does not reset it.
+        setWrong((n) => n + 1);
+        setProblem({ kind: "invalid_code", left: res.attemptsLeft });
         break;
-      }
       case "rate_limited":
         setWait(res.retryAfter);
         setProblem({ kind: "rate_limited" });
@@ -206,8 +205,8 @@ export function Verify() {
     <ObShell
       busy={sending || resending || passkeyBusy}
       account={{ email, changeHref }}
-      title="Almost there"
-      lead="Type the 6-digit code we just emailed you."
+      title="Check your email"
+      lead={VERIFY_LEAD}
       actions={
         <>
           <BusyButton busy={sending && !done} disabled={!ready && !done} onClick={() => verify()}>
