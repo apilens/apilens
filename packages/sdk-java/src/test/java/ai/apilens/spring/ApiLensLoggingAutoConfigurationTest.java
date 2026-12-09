@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import ai.apilens.logging.ApiLensLog4j2Appender;
 import ai.apilens.logging.ApiLensLogbackAppender;
+import ai.apilens.logging.CaptureLogs;
 import ch.qos.logback.classic.LoggerContext;
 import java.util.HashMap;
 import java.util.Map;
@@ -34,6 +35,17 @@ class ApiLensLoggingAutoConfigurationTest {
         assertEquals(0, context.getBeansOfType(ApiLensLog4j2Appender.class).size());
         assertNull(rootLogback().getAppender(ApiLensLogbackAppender.NAME));
       }
+    }
+  }
+
+  @Test
+  void captureLogsSetsTheLevelTheAppendersShip() {
+    try (AnnotationConfigApplicationContext context = context(Map.of("apilens.capture-logs", "info"))) {
+      assertEquals(CaptureLogs.INFO, context.getBean(ApiLensLogbackAppender.class).mode());
+      assertEquals(CaptureLogs.INFO, context.getBean(ApiLensLog4j2Appender.class).mode());
+    }
+    try (AnnotationConfigApplicationContext context = context(Map.of())) {
+      assertEquals(CaptureLogs.ERRORS, context.getBean(ApiLensLogbackAppender.class).mode());
     }
   }
 

@@ -19,8 +19,10 @@
  */
 
 import { splitPatterns } from "./exclusions.js";
+import { normalizeCaptureLogs } from "./logs.js";
 import type {
   ApiLensExpressConfig,
+  CaptureLogs,
   CaptureProfile,
   RequestLoggingConfig,
 } from "./types.js";
@@ -108,6 +110,10 @@ export function parseCaptureProfile(value: string, name = "value"): CaptureProfi
   );
 }
 
+export function parseCaptureLogs(value: string, name = "value"): CaptureLogs {
+  return normalizeCaptureLogs(value, name);
+}
+
 /** Flat, camelCase view of every option the environment can set. */
 export type EnvConfig = {
   apiKey?: string;
@@ -130,6 +136,7 @@ export type EnvConfig = {
   defaultExclusions?: boolean;
   sampleRate?: number;
   captureSpans?: boolean;
+  captureLogs?: CaptureLogs;
   batchSize?: number;
   flushIntervalMs?: number;
   captureResources?: boolean;
@@ -172,6 +179,7 @@ export const ENV_OPTIONS: readonly EnvOption[] = Object.freeze([
   { option: "default_exclusions", key: "defaultExclusions", parse: parseBool },
   { option: "sample_rate", key: "sampleRate", parse: parseNumber },
   { option: "capture_spans", key: "captureSpans", parse: parseBool },
+  { option: "capture_logs", key: "captureLogs", parse: parseCaptureLogs },
   { option: "batch_size", key: "batchSize", parse: parseInteger },
   // Seconds, like the Python SDK; stored as milliseconds.
   { option: "flush_interval", key: "flushIntervalMs", parse: SECONDS_TO_MS },

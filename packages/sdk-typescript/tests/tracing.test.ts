@@ -31,8 +31,8 @@ const SPAN_FIELDS = [
 ];
 const LOG_FIELDS = [
   "app_id", "attributes", "commit", "consumer_group", "consumer_id", "consumer_name", "endpoint_method",
-  "endpoint_path", "environment", "level", "logger_name", "message", "payload",
-  "project_slug", "release", "span_id", "status_code", "timestamp", "trace_id",
+  "endpoint_path", "environment", "level", "logger_name", "message", "origin", "payload",
+  "project_slug", "release", "request_span_id", "span_id", "status_code", "timestamp", "trace_id",
 ];
 
 const servers: http.Server[] = [];
@@ -292,6 +292,8 @@ describe("Express tracing (e2e)", () => {
       status_code: 500,
       trace_id: record.trace_id,
       span_id: record.span_id,
+      request_span_id: record.span_id,
+      origin: "auto.http",
       release: "1.2.3",
     });
     expect(logs[0].payload).toContain("TypeError: card declined");

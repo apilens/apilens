@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Application logs (ADR 0025). `apilens.capture-logs` (env
+  `APILENS_CAPTURE_LOGS`) now takes a level, the same as the Python and JS
+  SDKs: `errors` (the default), `warning`, `info` or `debug`; `off` still
+  attaches no appender. The Logback and Log4j2 appenders now ship every
+  event at that level, not only `ERROR` events with a throwable: a plain
+  `ERROR` is now sent too under the default. Each log carries:
+  - `request_span_id`, the span id of the request it was written in, so the
+    dashboard shows that request (and its payload) next to the log;
+  - `message_template` and `message.parameter.<n>` for a message logged
+    with arguments, SLF4J key-value pairs and Log4j2 `MapMessage` entries as
+    attributes (numbers stay numbers);
+  - the code location (file, line, `Class.method`) and `origin`
+    (`auto.log.logback`, `auto.log.log4j2`, `auto.http`).
+  An exception logged at `WARN` keeps its level. New: `CaptureLogs`,
+  `attach(client, CaptureLogs)` and the `(client, CaptureLogs)` appender
+  constructors, `LogRecord.Builder` `attribute(String, Object)`,
+  `messageTemplate`, `origin`, `requestSpanId` and `code`.
+
 - Removed: LLM / AI-call capture. `ApiLens` (`job`, `setConversation`,
   `setAgent`), the `ai.apilens.llm` package (`ApiLensLlm`, `ApiLensExecutors`,
   `ApiLensGenAiSpanProcessor`), `ApiLensAnthropicInterceptor`,

@@ -104,6 +104,12 @@ public class ApiLensProperties {
   private Boolean captureHeaders;
   /** Whether a server span is emitted per request. */
   private boolean captureSpans = true;
+  /**
+   * Lowest level of application logs shipped through Logback or Log4j2: errors, warning, info,
+   * debug, or off. Read when the logging appender is attached; APILENS_CAPTURE_LOGS sets it when
+   * this is not set.
+   */
+  private String captureLogs;
   /** Service name on spans; defaults to the app id. */
   private String serviceName = "";
   /** Body capture cap in bytes; 0 disables bodies. Default 65536 (16384 under capture-profile=redacted). */
@@ -529,6 +535,14 @@ public class ApiLensProperties {
 
   public void setCaptureSpans(boolean captureSpans) {
     this.captureSpans = captureSpans;
+  }
+
+  public String getCaptureLogs() {
+    return captureLogs;
+  }
+
+  public void setCaptureLogs(String captureLogs) {
+    this.captureLogs = captureLogs;
   }
 
   public String getServiceName() {

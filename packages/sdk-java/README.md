@@ -378,26 +378,40 @@ or `captureSpans(false)`, or env `APILENS_CAPTURE_SPANS=false`. Request records
 keep their `trace_id` either way, and errored requests still send their
 exception log: this turns spans off, never exceptions.
 
-### Logged exceptions
+### Application logs
 
-A handler that catches an exception, logs it and answers normally never
-reaches the filter's error capture. In Spring Boot the SDK therefore attaches
-an appender to the root logger: `ApiLensLogbackAppender` when Logback is the
-logging system, `ApiLensLog4j2Appender` when Log4j2 is. Every event logged at
-`ERROR` with a throwable becomes an `apilens.exception` log with the full
-exception (qualified type, every `Caused by` and `Suppressed`, 64 KiB head and
-tail), linked to the current request's trace when it is logged inside a
-request. The logger name and the formatted message travel as the `log.logger`
-and `log.message` attributes. Events without a throwable, events below
-`ERROR` and the SDK's own `ai.apilens.*` loggers are ignored.
+In Spring Boot the SDK attaches an appender to the root logger:
+`ApiLensLogbackAppender` when Logback is the logging system,
+`ApiLensLog4j2Appender` when Log4j2 is. It ships the application's own log
+events at the level `apilens.capture-logs` names: `errors` (the default),
+`warning`, `info` or `debug`; `off` attaches no appender. `APILENS_CAPTURE_LOGS`
+sets it when the property is not set. An event must still pass its logger's
+level: the SDK never changes the logging configuration.
 
 ```properties
-apilens.capture-logs=off
+apilens.capture-logs=info
 ```
 
-turns it off (`errors`, the default, turns it on). Outside Spring Boot call
-`ApiLensLogbackAppender.attach(client)` or `ApiLensLog4j2Appender.attach(client)`
-once at startup.
+- An event with a throwable becomes an `apilens.exception` log with the full
+  exception (qualified type, every `Caused by` and `Suppressed`, 64 KiB head
+  and tail), so a handler that catches an exception, logs it and answers
+  normally is still reported. The logger name and the formatted message
+  travel as the `log.logger` and `log.message` attributes.
+- Any other event becomes a plain log of its level. A message logged with
+  arguments (`log.info("order {} paid", orderId)`) keeps its pattern as the
+  message template, so the Logs page groups it, and the arguments as
+  `message.parameter.<n>`. SLF4J key-value pairs
+  (`log.atInfo().addKeyValue("amount", 19.5)`) and Log4j2 `MapMessage`
+  entries become attributes; numbers stay numbers. The source file, line and
+  method are sent when the logging system has them.
+- Inside a request each log carries the request's trace and
+  `request_span_id`, the span id of the request row, so the Logs page shows
+  the request and its payload next to the log.
+
+The SDK's own `ai.apilens.*` loggers are ignored. Outside Spring Boot call
+`ApiLensLogbackAppender.attach(client, CaptureLogs.INFO)` or
+`ApiLensLog4j2Appender.attach(client, CaptureLogs.INFO)` once at startup
+(`attach(client)` ships `ERROR` and above).
 
 ---
 
@@ -718,6 +732,7 @@ variable overrides `application.properties`.
 | `APILENS_CAPTURE_IP` | `captureIp` | bool; `false` wins over code | `true` |
 | `APILENS_ANONYMIZE_IP` | `anonymizeIp` | bool; `true` wins over code | `false` |
 | `APILENS_CAPTURE_SPANS` | `captureSpans` | bool | `true` |
+| `APILENS_CAPTURE_LOGS` | `apilens.capture-logs` | `errors`, `warning`, `info`, `debug` or `off` | `errors` |
 | `APILENS_BATCH_SIZE` | `batchSize` | int | `200` |
 | `APILENS_FLUSH_INTERVAL` | `flushInterval` | seconds | `3` |
 | `APILENS_MODE` | **not available** | — | — |
@@ -793,7 +808,7 @@ description and default.
 | `apilens.capture-payloads` | `true`* | Capture request/response bodies. |
 | `apilens.capture-headers` | `true`* | Capture request/response headers (redacted). |
 | `apilens.capture-spans` | `true` | Emit a server span per request. |
-| `apilens.capture-logs` | `errors` | Ship exceptions logged at `ERROR` through Logback or Log4j2; `off` attaches no appender. See [Logged exceptions](#logged-exceptions). |
+| `apilens.capture-logs` | `errors` | Lowest level of application logs shipped through Logback or Log4j2: `errors`, `warning`, `info`, `debug`; `off` attaches no appender. `APILENS_CAPTURE_LOGS` sets it when unset. See [Application logs](#application-logs). |
 | `apilens.service-name` | app id | Service name on spans. |
 | `apilens.max-payload-bytes` | `65536`* | Body capture cap; `0` disables bodies. |
 | `apilens.redact-query-params` | empty | Extra query-param name regexes; built-ins always apply. |

@@ -1,6 +1,9 @@
 import type { SampleOnRequest, SampleOnResponse } from "./sampling.js";
 import type { RequestBodyMasker, ResponseBodyMasker } from "./sanitize.js";
 
+/** The `captureLogs` modes, from fewest logs to most. */
+export type CaptureLogs = "off" | "errors" | "warning" | "info" | "debug";
+
 export type Logger = {
   debug?: (...args: unknown[]) => void;
   info?: (...args: unknown[]) => void;
@@ -157,10 +160,24 @@ export type ApiLensLogRecord = {
    * head+tail cap), when the request failed with an error.
    */
   payload: string;
-  /** `exception.type`, `exception.message`, `exception.chain_depth` on an exception log. */
-  attributes?: Record<string, string>;
+  /**
+   * `exception.type`, `exception.message`, `exception.chain_depth` on an
+   * exception log; the fields of an app log. Numbers and booleans stay typed
+   * (ingest keeps numbers searchable as numbers), objects are flattened by
+   * ingest.
+   */
+  attributes?: Record<string, unknown>;
   release: string;
   commit: string;
+  /** The message before its parameters were filled in (`"order {id} paid"`). */
+  message_template?: string;
+  /** What produced the log: `auto.log.console`, `auto.log.pino`, `manual.logger`, ... */
+  origin?: string;
+  /**
+   * The span id of the request row this log was written in, which the
+   * dashboard uses to show the request (and its payload) next to the log.
+   */
+  request_span_id?: string;
 };
 
 /** Options for `captureException`. */
@@ -257,6 +274,21 @@ export type ApiLensClientConfig = {
    * bounded by `shutdownTimeoutMs`; an app listener stays in charge.
    */
   captureUnhandled?: boolean;
+  /**
+   * The lowest level of app logs shipped to `/v1/logs` (default `"errors"`):
+   * `"errors"`, `"warning"`, `"info"`, `"debug"`, or `"off"`. It applies to
+   * `logger`, `logStream()` and, with `captureConsole`, to `console`.
+   * Inside a request a log carries the request's trace, so the dashboard
+   * shows it next to the request and its payload. `APILENS_CAPTURE_LOGS`
+   * sets it from the environment. The error log of a failed request and
+   * `captureException` are sent whatever it says.
+   */
+  captureLogs?: CaptureLogs | boolean;
+  /**
+   * Also ship `console.error` / `warn` / `info` / `log` / `debug` calls, at
+   * the `captureLogs` level (default false). The calls still print.
+   */
+  captureConsole?: boolean;
   /** Full-jitter exponential backoff for 408/429/5xx/network errors. */
   retryBackoffBaseMs?: number;
   retryBackoffMaxMs?: number;
