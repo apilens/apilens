@@ -1,27 +1,30 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/first-data";
 import type { RumReplay, RumReplays } from "@/lib/identity";
-import { REPLAY_CONSOLE_LEVELS, REPLAY_SEARCH_MAX, REPLAY_SEARCH_MIN, REPLAY_TYPE_HINT, REPLAY_TYPE_LABEL, type ReplaysQuery, formatClock, matchLabel, matchStartMs, replayClient, replayHref, replaysHref, replaysParams, replaysSearched } from "@/lib/replays";
+import type { SearchParams } from "@/lib/pagination";
+import { REPLAY_CONSOLE_LEVELS, REPLAY_SEARCH_MAX, REPLAY_SEARCH_MIN, REPLAY_SORT_FIRST, REPLAY_TYPE_HINT, REPLAY_TYPE_LABEL, type ReplaySort, type ReplaysQuery, formatClock, matchLabel, matchStartMs, replayClient, replayHref, replaysHref, replaysParams, replaysSearched } from "@/lib/replays";
 import { projectHref } from "@/lib/routes";
 import { RUM_RANGES, RUM_RANGE_LABEL } from "@/lib/rum";
 import { CallTime } from "../when";
+import { Pagination } from "../pagination/pagination";
 import { ErrorState } from "../states";
 import { StreamChoice, StreamHead, StreamSegments } from "../stream/stream";
 import "./rum.css";
 
 /**
- * `/project/<project>/replays`: the recorded browser sessions (ADR 0020), the latest first. A row
+ * `/project/<project>/replays`: the recorded browser sessions (ADR 0020), a page at a time, the
+ * latest first unless a column header (Started on, Length, Errors) picked another order. A row
  * is one session: where it started, how long the recording is, and what happened in it (page
  * views, API calls, errors). Environment and range beside the title; under them, the search inside
  * the recordings (ADR 0024): what was clicked and what the console printed. State is in the URL.
  */
-export function ReplaysView({ project, query: q, replays, environments }: { project: string; query: ReplaysQuery; replays: RumReplays | null; environments: readonly string[] }) {
+export function ReplaysView({ project, query: q, params, replays, environments }: { project: string; query: ReplaysQuery; params: SearchParams; replays: RumReplays | null; environments: readonly string[] }) {
   const searched = replaysSearched(q);
   return (
     <div className="page st">
       <StreamHead
         title="Session replay"
-        count={replays?.replays.length}
+        count={replays?.total}
         actions={
           <>
             {environments.length > 0 ? <StreamChoice label="Environment" options={[{ key: "", text: "All", href: replaysHref(project, q, { env: "" }), current: q.env === "" }, ...environments.map((e) => ({ key: e, text: e, href: replaysHref(project, q, { env: e }), current: q.env === e }))]} /> : null}
@@ -47,24 +50,20 @@ export function ReplaysView({ project, query: q, replays, environments }: { proj
         <div className="st-wrap">
           <table className="st-table rm-table">
             <caption className="rm-caption">
-              {searched ? `Recordings of the last ${RUM_RANGE_LABEL[q.range]} in which the search matched, the latest first. A recording opens just before its first match.` : `Browser sessions recorded in the last ${RUM_RANGE_LABEL[q.range]}, the latest first. Text and inputs are masked in the browser unless the app turned masking off.`}
+              {searched ? `Recordings of the last ${RUM_RANGE_LABEL[q.range]} in which the search matched, ${REPLAY_SORT_FIRST[q.sort]}. A recording opens just before its first match.` : `Browser sessions recorded in the last ${RUM_RANGE_LABEL[q.range]}, ${REPLAY_SORT_FIRST[q.sort]}. Text and inputs are masked in the browser unless the app turned masking off.`}
             </caption>
             <thead>
               <tr>
-                <th scope="col">Started on</th>
+                <SortHeader project={project} q={q} sort="started" label="Started on" />
                 <th scope="col">Recorded</th>
-                <th scope="col" className="st-num">
-                  Length
-                </th>
+                <SortHeader project={project} q={q} sort="duration" label="Length" num />
                 <th scope="col" className="st-num">
                   Page views
                 </th>
                 <th scope="col" className="st-num">
                   API calls
                 </th>
-                <th scope="col" className="st-num">
-                  Errors
-                </th>
+                <SortHeader project={project} q={q} sort="errors" label="Errors" num />
                 <th scope="col">Browser</th>
               </tr>
             </thead>
@@ -74,10 +73,22 @@ export function ReplaysView({ project, query: q, replays, environments }: { proj
               ))}
             </tbody>
           </table>
-          {replays.more ? <p className="rm-more">More recordings match than are listed. Narrow the environment, the time range or the search to reach them.</p> : null}
+          <Pagination pathname={projectHref(project, "replays")} params={params} total={replays.total} label="Recordings pages" always className="tr-pg rp-pg" />
         </div>
       )}
     </div>
+  );
+}
+
+/** A column the list can be ordered by: a link that keeps the filters and starts again at page 1. */
+function SortHeader({ project, q, sort, label, num = false }: { project: string; q: ReplaysQuery; sort: ReplaySort; label: string; num?: boolean }) {
+  const on = q.sort === sort;
+  return (
+    <th scope="col" className={num ? "st-num" : undefined} aria-sort={on ? "descending" : undefined}>
+      <Link className="tr-sort" href={replaysHref(project, q, { sort })} scroll={false} prefetch={false} title={`Sort by ${label.toLowerCase()}, ${REPLAY_SORT_FIRST[sort]}`}>
+        {label}
+      </Link>
+    </th>
   );
 }
 

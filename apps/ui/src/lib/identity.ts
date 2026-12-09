@@ -1577,6 +1577,8 @@ export interface RumReplays {
   from: string;
   to: string;
   replays: RumReplay[];
+  /** Recordings that match, over every page. */
+  total: number;
   more: boolean;
 }
 
@@ -4436,10 +4438,10 @@ export function createClient(config: ClientConfig) {
     /** `GET /logs/{id}` (ADR 0025): one log, every attribute, and the request it was written in. */
     getLog: (projectSlug: string, id: string, o: Authed) =>
       request<LogDetail>("GET", `/logs/${encodeURIComponent(id)}`, { ...o, query: { project: projectSlug } }),
-    /** `GET /rum/replays`: the session replays in a window, the latest started first. */
+    /** `GET /rum/replays`: one page of the session replays in a window, the latest started first unless `sort` says otherwise. */
     rumReplays: (
       projectSlug: string,
-      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; limit?: number; click?: string; console?: string; console_level?: string },
+      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; sort?: "started" | "duration" | "errors"; limit?: number; offset?: number; click?: string; console?: string; console_level?: string },
       o: Authed,
     ) => request<RumReplays>("GET", "/rum/replays", { ...o, query: { project: projectSlug, ...q } }),
     /** `GET /rum/replays/{session_id}`: one recording, its segment index and its session's events. */
