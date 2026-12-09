@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { clearPending, settlePending } from "@/lib/last-signin";
 import { RECOVERY_PATH } from "@/lib/recovery-client";
 import { leaveFlow } from "@/lib/leave-flow";
@@ -11,10 +11,12 @@ import {
   TWO_FACTOR_NETWORK_MESSAGE,
   type TwoFactorHint,
   type TwoFactorProof,
+  checkTwoFactor,
   cleanBackupCode,
   exchangeTwoFactor,
   isBackupCode,
   lastAttemptMessage,
+  signInAgainPath,
   startOverPath,
   twoFactorErrorMessage,
   twoFactorHint,
@@ -45,7 +47,9 @@ const REFUSED = new Set<Problem["kind"]>(["invalid_code", "code_used"]);
  * sign-in with a notice. "Lost your device?" starts account recovery.
  *
  * Before the last attempt a warning points at backup codes (T4); two wrong authenticator codes in
- * a row suggest the phone's clock is off (T5).
+ * a row suggest the phone's clock is off (T5). On load it asks whether the pending sign-in can
+ * still finish, and once it has timed out (on load, or while the page sits open) it says so
+ * instead of showing a form that can only fail (T11).
  */
 export function TwoFactor({ next: asked }: { next?: string | null }) {
   const router = useRouter();
@@ -65,11 +69,36 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   const [dismissed, setDismissed] = useState<TwoFactorHint | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [ways, setWays] = useState(false);
+  /** Whether the pending sign-in can still finish: being checked, yes, or timed out. */
+  const [phase, setPhase] = useState<"checking" | "active" | "expired">("checking");
+
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void checkTwoFactor().then((status) => {
+      if (!live) return;
+      if (status.kind === "expired") {
+        clearPending();
+        setPhase("expired");
+        return;
+      }
+      setPhase("active");
+      if (status.kind === "active") {
+        setLeft(status.attemptsLeft);
+        // The form goes dead when the pending sign-in does.
+        if (status.expiresIn > 0) timer = setTimeout(() => setPhase("expired"), status.expiresIn * 1000);
+      }
+    });
+    return () => {
+      live = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
 
   const usingBackup = mode === "backup";
   // A wrong code stays in the boxes while they shake; it is not ready to send again.
   const refused = problem ? REFUSED.has(problem.kind) : false;
-  const ready = !sending && !refused && (usingBackup ? isBackupCode(backup) : code.length === 6);
+  const ready = phase === "active" && !sending && !refused && (usingBackup ? isBackupCode(backup) : code.length === 6);
 
   const submit = async (proof?: TwoFactorProof) => {
     const body: TwoFactorProof | null =
@@ -142,6 +171,16 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   const shownHint = hint !== dismissed ? hint : null;
   const clearable = problem !== null;
 
+  if (phase === "expired") {
+    return (
+      <ObShell
+        title="This sign-in timed out"
+        lead="For your safety, the second step has to happen within 5 minutes of the first. Sign in again to continue."
+        actions={<BusyButton onClick={() => router.replace(signInAgainPath(asked))}>Sign in again</BusyButton>}
+      />
+    );
+  }
+
   if (ways) {
     return (
       <ObShell
@@ -166,7 +205,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
 
   return (
     <ObShell
-      busy={sending}
+      busy={sending || phase === "checking"}
       title="2-step verification"
       lead={
         usingBackup ? (

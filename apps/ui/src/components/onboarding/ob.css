@@ -216,6 +216,9 @@
   .sx-spin { animation: none; border-right-color: currentColor; opacity: 0.6; }
 }
 
+/* A screen with only a message and a button: the heading's 32 is the whole gap. */
+.sx-body:empty + .sx-actions { margin-top: 0; }
+
 /* Two-factor step: a notice under the code's error line (T4 last attempt, T5 clock hint). */
 .sx .tf-hint { margin-top: var(--sx-gap-next); }
 .sx .tf-hint .ob-notice { margin: 0; }

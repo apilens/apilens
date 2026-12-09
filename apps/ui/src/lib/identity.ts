@@ -443,6 +443,21 @@ export type TwoFactorExchangeRequest =
   | { pre_auth_token: string; code: string }
   | { pre_auth_token: string; backup_code: string };
 
+/** `POST /auth/2fa/exchange`: the session bundle, plus what is left after spending a backup code. */
+export interface TwoFactorExchangeResult extends SessionBundle {
+  /** Only after a backup code: unused backup codes left (0 after the last one). */
+  backup_codes_remaining?: number;
+}
+
+/** `POST /auth/2fa/pending`: whether a pending second-factor sign-in can still finish. */
+export interface TwoFactorPending {
+  status: "active" | "expired";
+  /** Only when active: seconds until it expires. */
+  expires_in?: number;
+  /** Only when active: second factors identity still accepts. */
+  attempts_left?: number;
+}
+
 /** `POST /auth/2fa/enable`: a pending TOTP secret, confirmed by `POST /auth/2fa/verify`. */
 export interface TwoFactorEnrollment {
   /** Base32, for typing into an authenticator app. */
@@ -4106,7 +4121,9 @@ export function createClient(config: ClientConfig) {
     handoff: (body: { code: string }, o?: CallOptions) =>
       request<SignInResult>("POST", "/auth/handoff", { ...o, body }),
     twoFactorExchange: (body: TwoFactorExchangeRequest, o?: CallOptions) =>
-      request<SessionBundle>("POST", "/auth/2fa/exchange", { ...o, body }),
+      request<TwoFactorExchangeResult>("POST", "/auth/2fa/exchange", { ...o, body }),
+    twoFactorPending: (body: { pre_auth_token: string }, o?: CallOptions) =>
+      request<TwoFactorPending>("POST", "/auth/2fa/pending", { ...o, body }),
     passkeyLoginOptions: (body: { email?: string } = {}, o?: CallOptions) =>
       request<PasskeyLoginOptions>("POST", "/auth/passkeys/login/options", { ...o, body }),
     passkeyLoginVerify: (body: PasskeyLoginVerifyRequest, o?: CallOptions) =>

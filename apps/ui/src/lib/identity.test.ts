@@ -322,6 +322,7 @@ describe("operations", () => {
     ["POST", "/auth/email/verify-link", (c) => c.emailVerifyLink({ token: "t" })],
     ["POST", "/auth/handoff", (c) => c.handoff({ code: "h" })],
     ["POST", "/auth/2fa/exchange", (c) => c.twoFactorExchange({ pre_auth_token: "p", code: "1" })],
+    ["POST", "/auth/2fa/pending", (c) => c.twoFactorPending({ pre_auth_token: "p" })],
     ["POST", "/auth/passkeys/login/options", (c) => c.passkeyLoginOptions()],
     [
       "POST",

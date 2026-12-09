@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  checkTwoFactor,
   cleanBackupCode,
   cleanTotp,
   exchangeTwoFactor,
   isBackupCode,
   lastAttemptMessage,
+  signInAgainPath,
   startOverPath,
   twoFactorHint,
   twoFactorErrorMessage,
@@ -150,5 +152,37 @@ describe("twoFactorHint", () => {
   it("only suggests backup codes on the authenticator form", () => {
     expect(lastAttemptMessage(false)).toMatch(/Not sure\?$/);
     expect(lastAttemptMessage(true)).toBe("One more wrong code and you’ll need to sign in again.");
+  });
+});
+
+describe("checkTwoFactor", () => {
+  it("asks the status Route Handler and reads an active sign-in", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json(200, { ok: true, next: "/acme", status: "active", attempts_left: 3, expires_in: 120 }));
+    expect(await checkTwoFactor(fetcher)).toEqual({ kind: "active", attemptsLeft: 3, expiresIn: 120 });
+    expect(fetcher.mock.calls[0][0]).toBe("/api/auth/2fa/status");
+  });
+
+  it("reads a timed-out sign-in as expired (T11)", async () => {
+    expect(await checkTwoFactor(async () => json(200, { ok: true, next: "/", status: "expired" }))).toEqual({ kind: "expired" });
+  });
+
+  it("falls back to showing the form when there is no answer", async () => {
+    expect(await checkTwoFactor(async () => Promise.reject(new TypeError("offline")))).toEqual({ kind: "unknown" });
+    expect(await checkTwoFactor(async () => json(502, { ok: false, code: "network_error" }))).toEqual({ kind: "unknown" });
+    expect(await checkTwoFactor(async () => new Response("<html>", { status: 200 }))).toEqual({ kind: "unknown" });
+  });
+
+  it("caps what it trusts from the answer", async () => {
+    const odd = await checkTwoFactor(async () => json(200, { ok: true, status: "active", attempts_left: 99 }));
+    expect(odd).toEqual({ kind: "active", attemptsLeft: 5, expiresIn: 0 });
+  });
+});
+
+describe("signInAgainPath", () => {
+  it("goes back to sign-in, keeping a same-origin next only", () => {
+    expect(signInAgainPath("/acme/settings")).toBe("/sign-in?next=%2Facme%2Fsettings");
+    expect(signInAgainPath("/")).toBe("/sign-in");
+    expect(signInAgainPath("//evil.example")).toBe("/sign-in");
+    expect(signInAgainPath(null)).toBe("/sign-in");
   });
 });

@@ -29,6 +29,12 @@ export function startOverPath(reason: StartOverReason, next?: string | null): st
   return `/sign-in?${q}`;
 }
 
+/** `/sign-in`, carrying a same-origin `next`: the "Sign in again" of a timed-out step (T11). */
+export function signInAgainPath(next?: string | null): string {
+  const target = localPath(next);
+  return target && target !== "/" ? `/sign-in?${new URLSearchParams({ next: target })}` : "/sign-in";
+}
+
 export type TwoFactorProof = { code: string } | { backup_code: string };
 
 export type TwoFactorResult =
@@ -48,6 +54,7 @@ export type TwoFactorResult =
   | { kind: "error"; code: string };
 
 const ENDPOINT = "/api/auth/2fa/exchange";
+const STATUS_ENDPOINT = "/api/auth/2fa/status";
 
 /** Codes the Route Handler answers when identity itself could not be reached. */
 const UNREACHABLE = new Set(["network_error", "timeout", "unavailable", "http_502", "http_503", "http_504"]);
@@ -102,6 +109,37 @@ export async function exchangeTwoFactor(proof: TwoFactorProof, fetcher: typeof f
   if (EXPIRED.has(code)) return { kind: "expired" };
   if (UNREACHABLE.has(code)) return { kind: "network" };
   return { kind: "error", code };
+}
+
+/** Where the pending sign-in stands when the page loads. */
+export type TwoFactorStatus =
+  /** It can still finish: what identity still allows, and seconds until it times out. */
+  | { kind: "active"; attemptsLeft: number; expiresIn: number }
+  /** It timed out, was used or ran out of attempts (T11). */
+  | { kind: "expired" }
+  /** No answer (offline, identity down): show the form; the exchange will tell. */
+  | { kind: "unknown" };
+
+/** Asks the Route Handler whether the pending sign-in can still finish. Never throws. */
+export async function checkTwoFactor(fetcher: typeof fetch = fetch): Promise<TwoFactorStatus> {
+  try {
+    const res = await fetcher(STATUS_ENDPOINT, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    const body: unknown = await res.json();
+    if (!res.ok || !body || typeof body !== "object") return { kind: "unknown" };
+    const b = body as Record<string, unknown>;
+    if (b.status === "expired") return { kind: "expired" };
+    if (b.status !== "active") return { kind: "unknown" };
+    const attemptsLeft = typeof b.attempts_left === "number" && b.attempts_left > 0 ? b.attempts_left : MAX_TWO_FACTOR_ATTEMPTS;
+    const expiresIn = typeof b.expires_in === "number" && b.expires_in > 0 ? b.expires_in : 0;
+    return { kind: "active", attemptsLeft: Math.min(attemptsLeft, MAX_TWO_FACTOR_ATTEMPTS), expiresIn };
+  } catch {
+    return { kind: "unknown" };
+  }
 }
 
 /** Inline copy for a wrong code, counting what identity still allows. */
