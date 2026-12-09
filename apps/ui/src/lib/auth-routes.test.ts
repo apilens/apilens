@@ -163,6 +163,14 @@ describe("POST /api/auth/email/start", () => {
     expect(seen[0].headers["x-request-id"]).toBeTruthy();
   });
 
+  it("forwards sign up's names, and drops them for sign in", async () => {
+    replies["POST /api/v1/auth/email/start"] = () => ({ status: 200, body: { sent: true, retry_after: 30 } });
+    await call("email/start", { body: { email: "ada@example.com", intent: "signup", first_name: " Ada ", last_name: "Lovelace" } });
+    expect(seen[0].body).toEqual({ email: "ada@example.com", intent: "signup", first_name: "Ada", last_name: "Lovelace", remember: false });
+    await call("email/start", { body: { email: "ada@example.com", intent: "signin", first_name: "Ada" } });
+    expect(seen[1].body).toEqual({ email: "ada@example.com", intent: "signin", remember: false });
+  });
+
   it("drops an off-origin next instead of forwarding it", async () => {
     replies["POST /api/v1/auth/email/start"] = () => ({ status: 200, body: { sent: true, retry_after: 30 } });
     const { json } = await call("email/start", { body: { email: "ada@example.com", next: "//evil.example" } });

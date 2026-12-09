@@ -28,6 +28,7 @@ import { ssoRequiredMatch } from "@/lib/sso";
 import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
 import { signInLayout } from "@/lib/sign-in-layout";
+import { checkNames } from "@/lib/sign-up-names";
 import { BusyButton, QuietAction } from "./auth-primitives";
 import { ObIcon, ObShell, describedBy } from "./ob";
 import { SignInNoticeBanner } from "./sign-in-notice";
@@ -104,6 +105,11 @@ export function SignIn({
     setDeviceRead(true);
   }, []);
   const [touched, setTouched] = useState(false);
+  // Sign up's names (87:1008); checked when Create account is pressed.
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [namesChecked, setNamesChecked] = useState(false);
+  const firstInput = useRef<HTMLInputElement | null>(null);
   // Read by the autofill request, which starts before the box can change.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,6 +117,10 @@ export function SignIn({
   const [now, setNow] = useState(() => Date.now());
   const [dismissedTypo, setDismissedTypo] = useState<string | null>(null);
   const bad = touched && !remembered && !valid(email);
+  const signup = mode === "signup";
+  const names = checkNames({ first: firstName, last: lastName });
+  const firstErr = signup && namesChecked ? names.first : null;
+  const lastErr = signup && namesChecked ? names.last : null;
   // The address every method acts on: the remembered account, else the typed one once it is valid.
   const address = remembered ? remembered.email : valid(email) ? email.trim() : null;
   const sso = useSSOLookup(address, next);
@@ -168,7 +178,8 @@ export function SignIn({
       setPasskeys(false);
       return;
     }
-    if (!deviceRead || remembered) return;
+    // Sign up offers no passkey: a passkey belongs to an account that already exists.
+    if (!deviceRead || remembered || mode === "signup") return;
     const ctl = new AbortController();
     autofill.current = ctl;
     void (async () => {
@@ -208,7 +219,11 @@ export function SignIn({
 
   /** Sends the 6-digit code and goes to `/verify`; shows why when it cannot. */
   const sendCode = async (address: string) => {
-    const res = await startEmail({ email: address, intent: mode === "signup" ? "signup" : "signin", next });
+    const res = await startEmail(
+      signup
+        ? { email: address, intent: "signup", next, firstName: firstName.trim(), lastName: lastName.trim() }
+        : { email: address, intent: "signin", next },
+    );
     if (res.kind === "sent") {
       router.push(res.next);
       return; // keep the loading state until /verify replaces this page
@@ -237,6 +252,13 @@ export function SignIn({
   const submit = async (e?: React.FormEvent, opts?: { code?: boolean }) => {
     e?.preventDefault();
     if (busy || limited) return;
+    if (signup) {
+      setNamesChecked(true);
+      if (!names.ok) {
+        if (names.first) firstInput.current?.focus();
+        return;
+      }
+    }
     if (!address) {
       setTouched(true);
       emailInput.current?.focus();
@@ -295,12 +317,11 @@ export function SignIn({
   };
 
   const errorText = limited ? rateLimitMessage(waitLeft) : error;
-  const signup = mode === "signup";
   const keepNext = next ? `?${new URLSearchParams({ next })}` : "";
   // Arriving from "Accept invitation": the address has to be the one the invitation names.
   const joining = next?.startsWith("/invite/") === true;
   const ssoName = sso.match?.orgName || "Your organization";
-  const layout = signInLayout({ google: Boolean(googleStart), passkeyAutofill: autofillReady, sso: sso.match });
+  const layout = signInLayout({ mode, google: Boolean(googleStart), passkeyAutofill: autofillReady, sso: sso.match });
 
   const notices = ssoNotice ? (
     <SignInNoticeBanner key="sso_required" notice={{ code: "sso_required", ...SIGN_IN_NOTICES.sso_required }} />
@@ -345,7 +366,7 @@ export function SignIn({
   return (
     <ObShell
       busy={busy}
-      title={signup ? "Let’s get you set up" : "Sign in to APILens"}
+      title={signup ? "Create your account" : "Sign in to APILens"}
       lead={
         invited ? (
           <>
@@ -355,7 +376,7 @@ export function SignIn({
         ) : joining ? (
           "Use the email your invitation was sent to. You’ll come straight back to it."
         ) : signup ? (
-          "Your work email. It takes under a minute."
+          "Your name and work email. It takes under a minute."
         ) : (
           "Enter your work email. We’ll find the fastest way to sign in."
         )
@@ -364,7 +385,7 @@ export function SignIn({
         signup ? (
           <>
             By continuing you agree to the <a className="cp-link" {...extLink(LINKS.terms)}>Terms</a> and{" "}
-            <a className="cp-link" {...extLink(LINKS.privacy)}>Privacy policy</a>.
+            <a className="cp-link" {...extLink(LINKS.privacy)}>Privacy Policy</a>.
           </>
         ) : undefined
       }
@@ -387,9 +408,13 @@ export function SignIn({
             <QuietAction onClick={() => submit(undefined, { code: true })} disabled={busy || limited}>
               Email me a code instead
             </QuietAction>
+          ) : layout.quiet === "sign_in" ? (
+            <QuietAction lead="Already have an account?" href={`/sign-in${keepNext}`}>
+              Sign in
+            </QuietAction>
           ) : (
-            <QuietAction lead={signup ? "Already have an account?" : "New to APILens?"} href={`${signup ? "/sign-in" : "/sign-up"}${keepNext}`}>
-              {signup ? "Sign in" : "Create an account"}
+            <QuietAction lead="New to APILens?" href={`/sign-up${keepNext}`}>
+              Create an account
             </QuietAction>
           )}
         </>
@@ -397,12 +422,42 @@ export function SignIn({
     >
       {notices}
       <form id="si-form" onSubmit={submit} noValidate>
+        {signup ? (
+          <div className="sx-row2">
+            <div className="ob-f">
+              <label className="ob-l" htmlFor="su-first">
+                First name
+              </label>
+              <div className={`ob-in${firstErr ? " bad" : ""}`}>
+                <input ref={firstInput} id="su-first" name="given-name" autoComplete="given-name" autoFocus value={firstName} onChange={(e) => setFirstName(e.target.value)} aria-invalid={Boolean(firstErr)} aria-describedby={describedBy(firstErr && "su-first-err")} />
+              </div>
+              {firstErr ? (
+                <p id="su-first-err" className="ob-err">
+                  {firstErr}
+                </p>
+              ) : null}
+            </div>
+            <div className="ob-f">
+              <label className="ob-l" htmlFor="su-last">
+                Last name
+              </label>
+              <div className={`ob-in${lastErr ? " bad" : ""}`}>
+                <input id="su-last" name="family-name" autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} aria-invalid={Boolean(lastErr)} aria-describedby={describedBy(lastErr && "su-last-err")} />
+              </div>
+              {lastErr ? (
+                <p id="su-last-err" className="ob-err">
+                  {lastErr}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         <div className="ob-f">
           <label className="ob-l" htmlFor="si-email">
             Work email
           </label>
           <div className={`ob-in${bad ? " bad" : ""}`}>
-            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} autoFocus placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
+            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete={signup ? "email" : "username webauthn"} autoCapitalize="none" spellCheck={false} autoFocus={!signup} placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
             {layout.passkeyBadge ? (
               // Says the field's autofill offers passkeys; the browser lists them as you focus it.
               <span className="sx-pk" title="Your passkeys appear as you type">

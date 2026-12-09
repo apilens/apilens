@@ -8,6 +8,9 @@ export interface EmailStartInput {
   intent: EmailIntent;
   /** Same-origin path to land on after verifying; the Route Handler re-checks it. */
   next?: string;
+  /** Sign up's names (trimmed); identity sets them only on an account the code creates. */
+  firstName?: string;
+  lastName?: string;
 }
 
 export type EmailStartResult =
@@ -60,7 +63,13 @@ export async function startEmail(input: EmailStartInput, fetcher: typeof fetch =
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({ email: input.email, intent: input.intent, ...(input.next ? { next: input.next } : {}) }),
+      body: JSON.stringify({
+        email: input.email,
+        intent: input.intent,
+        ...(input.next ? { next: input.next } : {}),
+        ...(input.firstName ? { first_name: input.firstName } : {}),
+        ...(input.lastName ? { last_name: input.lastName } : {}),
+      }),
     });
   } catch {
     return { kind: "network" };

@@ -5,6 +5,8 @@
 // Client-safe: no server imports.
 
 export interface SignInLayoutInput {
+  /** `/sign-up` (87:1008) names its primary "Create account" and offers sign in instead. */
+  mode?: "signin" | "signup";
   /** Identity's Google start URL is configured (D6 `115:11635` hides "or" and Google without it). */
   google: boolean;
   /** The browser offers passkeys in the email field's autofill (conditional mediation). */
@@ -15,13 +17,13 @@ export interface SignInLayoutInput {
 
 export interface SignInLayout {
   /** The primary button's label. */
-  primary: "Continue" | "Continue with SSO";
+  primary: "Continue" | "Create account" | "Continue with SSO";
   /** The "Passkey" badge inside the email field: only where autofill can offer one (C7 `115:6310`). */
   passkeyBadge: boolean;
   /** "or" and "Continue with Google" under the primary button. */
   google: boolean;
-  /** The quiet action under everything: "Email me a code instead" or "New to APILens? Create an account". */
-  quiet: "email_code" | "create_account";
+  /** The quiet action: "Email me a code instead", "New to APILens? Create an account" or "Already have an account? Sign in". */
+  quiet: "email_code" | "create_account" | "sign_in";
 }
 
 /**
@@ -30,9 +32,12 @@ export interface SignInLayout {
  * Google or passkey badge, since the organization's identity provider is the way in. Optional SSO
  * keeps "Email me a code instead"; enforced SSO (B1 `115:4522`) offers only account creation.
  */
-export function signInLayout({ google, passkeyAutofill, sso }: SignInLayoutInput): SignInLayout {
+export function signInLayout({ mode = "signin", google, passkeyAutofill, sso }: SignInLayoutInput): SignInLayout {
+  const elsewhere = mode === "signup" ? "sign_in" : "create_account";
   if (sso) {
-    return { primary: "Continue with SSO", passkeyBadge: false, google: false, quiet: sso.enforced ? "create_account" : "email_code" };
+    return { primary: "Continue with SSO", passkeyBadge: false, google: false, quiet: sso.enforced ? elsewhere : "email_code" };
   }
+  // Sign up never shows the badge: a passkey belongs to an account that already exists.
+  if (mode === "signup") return { primary: "Create account", passkeyBadge: false, google, quiet: "sign_in" };
   return { primary: "Continue", passkeyBadge: passkeyAutofill, google, quiet: "create_account" };
 }

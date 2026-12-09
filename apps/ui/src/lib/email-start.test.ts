@@ -51,6 +51,12 @@ describe("startEmail", () => {
     expect(errorMessage("sso_required")).toMatch(/single sign-on/);
   });
 
+  it("sends sign up's names with the signup intent", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json(200, { ok: true, next: "/verify?flow=signup&email=a%40b.io" }));
+    await startEmail({ email: "a@b.io", intent: "signup", firstName: "Neel", lastName: "Bhatt" }, fetcher);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ email: "a@b.io", intent: "signup", first_name: "Neel", last_name: "Bhatt" });
+  });
+
   it("maps 429 to rate_limited using retry_after from the body", async () => {
     const fetcher = vi.fn<typeof fetch>(async () => json(429, { ok: false, code: "rate_limited", retry_after: 17 }, { "Retry-After": "99" }));
     expect(await startEmail({ email: "a@b.io", intent: "signup" }, fetcher)).toEqual({ kind: "rate_limited", retryAfter: 17 });

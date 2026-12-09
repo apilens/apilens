@@ -32,4 +32,14 @@ describe("signInLayout", () => {
       quiet: "create_account",
     });
   });
+
+  it("names sign up's primary Create account and offers sign in (87:1008), without a passkey badge", () => {
+    expect(signInLayout({ mode: "signup", google: true, passkeyAutofill: true, sso: null })).toEqual({
+      primary: "Create account",
+      passkeyBadge: false,
+      google: true,
+      quiet: "sign_in",
+    });
+    expect(signInLayout({ mode: "signup", google: false, passkeyAutofill: false, sso: { enforced: true } }).quiet).toBe("sign_in");
+  });
 });

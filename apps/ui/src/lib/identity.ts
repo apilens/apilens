@@ -331,6 +331,9 @@ export interface EmailStartRequest {
   intent: EmailIntent;
   next?: string;
   remember?: boolean;
+  /** Sign up only: applied to the user when the code creates the account. */
+  first_name?: string;
+  last_name?: string;
 }
 
 /** Always returned by `POST /auth/email/start` (#250), whether or not the account exists. */
