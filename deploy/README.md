@@ -124,6 +124,7 @@ Limits and windows for project access, API keys, project deletion, the audit log
 | `APILENS_RETENTION__LLM_CONSUMER_ROLLUPS_1H` | `retention.llm_consumer_rollups_1h` | `400` | Days hourly AI rollups per consumer are kept (30 to 3650) |
 | `APILENS_RETENTION__LLM_CONTENT` | `retention.llm_content` | `14` | Days the prompts and replies of LLM calls are kept (stored only when an SDK captures them and the project allows it) (1 to 3650) |
 | `APILENS_RETENTION__RUM_EVENTS` | `retention.rum_events` | `30` | Days browser events (page views, web vitals, fetch calls, errors) are kept (1 to 3650) |
+| `APILENS_RETENTION__RUM_REPLAYS` | `retention.rum_replays` | `30` | Days session replay recordings are kept (stored only when an app turns session replay on in the browser SDK) (1 to 3650) |
 | `APILENS_RETENTION__BODIES` | `retention.bodies` | `0` | Days request and response bodies, headers and their searchable fields are kept (1 to 3650); the request row stays for `retention.requests`. `0` keeps them as long as the request |
 
 A value out of range stops APILens at start-up with a message naming the key. Retention is per install: every project shares it. `migrate` applies the `retention.*` periods to the ClickHouse table TTLs. Shortening one deletes the older data, so `migrate` refuses until you run it once with `-confirm-retention-change` (`docker compose run --rm migrate migrate -confirm-retention-change`).

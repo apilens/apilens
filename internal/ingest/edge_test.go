@@ -83,6 +83,7 @@ type fakeSink struct {
 	llmCalls   []pipeline.LlmCallRow
 	pending    []pipeline.LlmPendingRow
 	rum        []pipeline.RumEventRow
+	replays    []pipeline.RumReplaySegmentRow
 	llmContent []pipeline.LlmContentRow
 	// contentErr fails only SubmitLlmContent.
 	contentErr error
@@ -175,6 +176,16 @@ func (s *fakeSink) SubmitRumEvents(_ context.Context, rows []pipeline.RumEventRo
 		return err
 	}
 	s.rum = append(s.rum, rows...)
+	return nil
+}
+
+func (s *fakeSink) SubmitRumReplaySegments(_ context.Context, rows []pipeline.RumReplaySegmentRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fail("replay"); err != nil {
+		return err
+	}
+	s.replays = append(s.replays, rows...)
 	return nil
 }
 

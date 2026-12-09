@@ -83,6 +83,13 @@ func ClickHouseInserters(conn driver.Conn) Inserters {
 					r.BrowserName, r.BrowserVersion, r.OSName, r.DeviceType, StoredSamplingWeight(r.SamplingWeight))
 			})
 		},
+		RumReplaySegments: func(ctx context.Context, rows []RumReplaySegmentRow) error {
+			return insertBatch(ctx, conn, insertRumReplaySegments, rows, func(b driver.Batch, r RumReplaySegmentRow) error {
+				return b.Append(r.ProjectID, r.AppID, r.Environment, r.SessionID, r.SegmentID, r.FirstTimestamp,
+					r.LastTimestamp, r.EventCount, r.SizeBytes, boolUInt8(r.HasFullSnapshot), r.ReplayType, r.Payload,
+					r.Release, r.SDKName, r.Origin, r.BrowserName, r.BrowserVersion, r.OSName, r.DeviceType)
+			})
+		},
 		LlmPending: func(ctx context.Context, rows []LlmPendingRow) error {
 			return insertBatch(ctx, conn, insertLlmPending, rows, func(b driver.Batch, r LlmPendingRow) error {
 				return b.Append(r.ProjectID, r.AppID, r.Environment, r.Timestamp, r.TraceID, r.SpanID, r.ParentSpanID,
@@ -175,6 +182,9 @@ const (
 		view_id, view_name, view_path, navigation_type, referrer_host, vital_name, vital_value, method, url_host,
 		url_path, status_code, duration_ms, trace_id, span_id, error_type, message, stack, handled, attributes,
 		release, sdk_name, origin, browser_name, browser_version, os_name, device_type, sampling_weight)`
+	insertRumReplaySegments = `INSERT INTO rum_replay_segments (project_id, app_id, environment, session_id, segment_id,
+		first_timestamp, last_timestamp, event_count, size_bytes, has_full_snapshot, replay_type, payload, release,
+		sdk_name, origin, browser_name, browser_version, os_name, device_type)`
 	insertLlmPending = `INSERT INTO api_llm_calls_pending (project_id, app_id, environment, timestamp, trace_id, span_id,
 		parent_span_id, response_id, provider, request_model, response_model, operation, pricing_tier, service_tier,
 		input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens,

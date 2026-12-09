@@ -36,7 +36,7 @@ console         /project/{p}/replays            list
 | `full_snapshot` | Whether the segment holds a full DOM snapshot |
 | `sdk`, `environment`, `release` | As on `POST /v1/rum` |
 
-The payload, inflated, is a JSON array of recorder events. Limits: 2 MiB per request, 16 MiB inflated. Answer `200 {"accepted": 1}`. Errors use the ingest error body: 401 `invalid_key`, 403 `origin_not_allowed`, 413 `payload_too_large`, 422 `validation_error`, 429 with `Retry-After`.
+The payload, inflated, is a JSON array of recorder events. Limits: 2 MiB per request, 8 MiB inflated. Answer `200 {"accepted": 1}`. Errors use the ingest error body: 401 `invalid_key`, 403 `origin_not_allowed`, 413 `payload_too_large`, 422 `validation_error`, 429 with `Retry-After`.
 
 ## Phases
 

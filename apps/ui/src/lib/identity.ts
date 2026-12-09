@@ -3518,6 +3518,7 @@ export type RetentionSignalKey =
   | "llm_calls_dead"
   | "llm_content"
   | "rum_events"
+  | "rum_replays"
   | "instance_rollups_1m"
   | "deploys"
   | "bodies";

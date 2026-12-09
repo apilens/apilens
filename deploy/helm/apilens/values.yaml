@@ -154,6 +154,9 @@ config:
   # Browser events sent by the browser SDK (page views, web vitals, fetch
   # calls, errors): 1 to 3650 days.
   APILENS_RETENTION__RUM_EVENTS: 30
+  # Session replay recordings (stored only when an app turns session replay on
+  # in the browser SDK): 1 to 3650 days.
+  APILENS_RETENTION__RUM_REPLAYS: 30
 
 # Connection settings for externally operated datastores.
 externalPostgres:

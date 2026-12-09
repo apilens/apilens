@@ -20,6 +20,7 @@ export const RETENTION_LIMITS: Partial<Record<RetentionSignalKey, { default: num
   llm_consumer_rollups_1h: { default: 400, min: 30, max: 3650 },
   llm_content: { default: 14, min: 1, max: 3650 },
   rum_events: { default: 30, min: 1, max: 3650 },
+  rum_replays: { default: 30, min: 1, max: 3650 },
   // Unset (0) keeps bodies as long as their requests, so its default is the Requests period.
   bodies: { default: 90, min: 1, max: 3650 },
 };
@@ -117,6 +118,8 @@ export function afterRetention(
       return "Deleted. The calls stay, with their tokens and cost, without their prompts and replies.";
     case "rum_events":
       return "Deleted. Page views, web vitals and browser errors older than this are gone.";
+    case "rum_replays":
+      return "Deleted. Sessions older than this can no longer be replayed; their page views and errors follow Browser events.";
     case "instance_rollups_1m":
       return "Deleted. The instances table shows no request metrics older.";
     case "deploys":

@@ -81,6 +81,8 @@ var Signals = []Signal{
 		Label: "AI prompts and replies", Covers: "The messages and replies of LLM calls, stored only when an SDK captures content and the project allows it."},
 	{Key: "rum_events", Table: "rum_events", TimeExpr: "toDateTime(timestamp)", Configurable: true,
 		Label: "Browser events", Covers: "Page views, web vitals, fetch and XHR calls and uncaught errors sent by the browser SDK."},
+	{Key: "rum_replays", Table: "rum_replay_segments", TimeExpr: "toDateTime(first_timestamp)", Configurable: true,
+		Label: "Session replays", Covers: "Recordings of browser sessions, sent only by apps that turn session replay on in the browser SDK."},
 	{Key: "instance_rollups_1m", Table: "api_requests_instance_1m", TimeExpr: "bucket", FixedDays: 30,
 		Label: "Per-instance request metrics", Covers: "Per-minute traffic, error and latency of each SDK process, next to its runtime resources."},
 	{Key: "deploys", Table: "api_deploys", TimeExpr: "toDateTime(deployed_at)", FixedDays: 400,

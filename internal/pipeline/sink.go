@@ -19,6 +19,7 @@ type Sink interface {
 	SubmitLlmContent(ctx context.Context, rows []LlmContentRow) error
 	SubmitLlmPending(ctx context.Context, rows []LlmPendingRow) error
 	SubmitRumEvents(ctx context.Context, rows []RumEventRow) error
+	SubmitRumReplaySegments(ctx context.Context, rows []RumReplaySegmentRow) error
 }
 
 // Inserters bundles the per-table writers used by the direct sink.
@@ -35,6 +36,8 @@ type Inserters struct {
 	LlmPending Inserter[LlmPendingRow]
 	// RumEvents writes browser events (ADR 0019).
 	RumEvents Inserter[RumEventRow]
+	// RumReplaySegments writes session replay segments (ADR 0020).
+	RumReplaySegments Inserter[RumReplaySegmentRow]
 }
 
 // DirectSink batches rows in-process and writes them straight to ClickHouse.
@@ -48,6 +51,7 @@ type DirectSink struct {
 	llmContent *Batcher[LlmContentRow]
 	llmPending *Batcher[LlmPendingRow]
 	rumEvents  *Batcher[RumEventRow]
+	rumReplays *Batcher[RumReplaySegmentRow]
 }
 
 // NewDirectSink builds the sink; Run starts its batchers.
@@ -73,13 +77,14 @@ func NewDirectSink(cfg config.SinkConfig, ins Inserters, logger *slog.Logger, m 
 		llmContent: NewBatcher("api_llm_content", ins.LlmContent, contentOpts(small), logger, m).WithSize(LlmContentBytes),
 		llmPending: NewBatcher("api_llm_calls_pending", ins.LlmPending, small, logger, m),
 		rumEvents:  NewBatcher("rum_events", ins.RumEvents, opts, logger, m),
+		rumReplays: NewBatcher("rum_replay_segments", ins.RumReplaySegments, replayOpts(small), logger, m).WithSize(RumReplaySegmentBytes),
 	}
 }
 
 // Run runs all batchers until ctx is cancelled and they have drained.
 func (s *DirectSink) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run, s.llmCalls.Run, s.llmContent.Run, s.llmPending.Run, s.rumEvents.Run} {
+	for _, run := range []func(context.Context) error{s.requests.Run, s.logs.Run, s.spans.Run, s.deploys.Run, s.resources.Run, s.llmCalls.Run, s.llmContent.Run, s.llmPending.Run, s.rumEvents.Run, s.rumReplays.Run} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -129,6 +134,23 @@ func (s *DirectSink) SubmitLlmPending(ctx context.Context, rows []LlmPendingRow)
 func (s *DirectSink) SubmitRumEvents(ctx context.Context, rows []RumEventRow) error {
 	return s.rumEvents.Submit(ctx, rows)
 }
+
+// SubmitRumReplaySegments implements Sink.
+func (s *DirectSink) SubmitRumReplaySegments(ctx context.Context, rows []RumReplaySegmentRow) error {
+	return s.rumReplays.Submit(ctx, rows)
+}
+
+// replayOpts are the replay segment batcher's options: a segment carries its
+// recording (up to a few MiB), so the batcher flushes at 8 MiB and queues few
+// submissions, which keeps queued recordings bounded in bytes.
+func replayOpts(o BatcherOptions) BatcherOptions {
+	o.BatchBytes = 8 << 20
+	o.QueueSize = min(max(o.QueueSize, 1), 32)
+	return o
+}
+
+// RumReplaySegmentBytes is what a replay segment weighs in a batch.
+func RumReplaySegmentBytes(r RumReplaySegmentRow) int { return len(r.Payload) + 256 }
 
 // SubmitLlmContent implements Sink.
 func (s *DirectSink) SubmitLlmContent(ctx context.Context, rows []LlmContentRow) error {
