@@ -122,12 +122,31 @@ export function inviteAuthPath(token: string, remembered: boolean): string {
   return `${remembered ? "/sign-in" : "/sign-up"}?${new URLSearchParams({ next: invitePath(token) })}`;
 }
 
+/** Why an invitation link no longer works (identity's codes, task 31). */
+export type InviteGoneCode = "invite_accepted" | "invite_revoked" | "invite_replaced" | "org_deleted" | "invite_expired";
+
+const GONE_CODES: readonly InviteGoneCode[] = ["invite_accepted", "invite_revoked", "invite_replaced", "org_deleted", "invite_expired"];
+
 /** Problems the landing shows instead of (or under) the invitation. */
-export type InviteProblem = "invite_expired" | "invalid_token" | "invite_email_mismatch" | "error";
+export type InviteProblem =
+  | InviteGoneCode
+  | "invalid_token"
+  | "invite_malformed"
+  | "invite_email_mismatch"
+  | "invite_email_unverified"
+  | "rate_limited"
+  | "error";
+
+const PROBLEMS: readonly InviteProblem[] = [...GONE_CODES, "invalid_token", "invite_malformed", "invite_email_mismatch", "invite_email_unverified", "rate_limited"];
 
 /** Maps an identity `code` to the problem the landing shows; anything unknown is `error`. */
 export function inviteProblem(code: string | null | undefined): InviteProblem {
-  return code === "invite_expired" || code === "invalid_token" || code === "invite_email_mismatch" ? code : "error";
+  return (PROBLEMS as readonly string[]).includes(code ?? "") ? (code as InviteProblem) : "error";
+}
+
+/** Whether `problem` means the link no longer works, so the page must be looked up again. */
+export function isGone(problem: InviteProblem): problem is InviteGoneCode {
+  return (GONE_CODES as readonly string[]).includes(problem);
 }
 
 /**

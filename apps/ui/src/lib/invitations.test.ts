@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ContextOrg, OnboardingState, UserContext } from "./identity";
-import { RESEND_COOLDOWN_MS, acceptInvitation, acceptPath, expiresIn, formatDay, formatWait, invitationsError, inviteAuthPath, invitePath, inviteProblem, inviteTokenFromNext, invitedLanding, invitedProjectName, inviterName, isExpired, lastSentAt, resendWait } from "./invitations";
+import { RESEND_COOLDOWN_MS, acceptInvitation, isGone, acceptPath, expiresIn, formatDay, formatWait, invitationsError, inviteAuthPath, invitePath, inviteProblem, inviteTokenFromNext, invitedLanding, invitedProjectName, inviterName, isExpired, lastSentAt, resendWait } from "./invitations";
 
 const created = "2026-11-04T10:00:00Z";
 const at = (iso: string) => Date.parse(iso);
@@ -105,11 +105,27 @@ describe("paths", () => {
 });
 
 describe("inviteProblem", () => {
-  it.each(["invite_expired", "invalid_token", "invite_email_mismatch"])("keeps %s", (code) => {
+  it.each([
+    "invite_expired",
+    "invalid_token",
+    "invite_email_mismatch",
+    "invite_email_unverified",
+    "invite_malformed",
+    "invite_accepted",
+    "invite_revoked",
+    "invite_replaced",
+    "org_deleted",
+    "rate_limited",
+  ])("keeps %s", (code) => {
     expect(inviteProblem(code)).toBe(code);
   });
 
-  it.each([null, undefined, "", "rate_limited", "server_error"])("%j is a generic error", (code) => {
+  it("tells the codes of a dead link apart", () => {
+    expect(isGone("invite_revoked")).toBe(true);
+    expect(isGone("invite_email_mismatch")).toBe(false);
+  });
+
+  it.each([null, undefined, "", "server_error"])("%j is a generic error", (code) => {
     expect(inviteProblem(code)).toBe("error");
   });
 });
@@ -252,3 +268,4 @@ describe("inviteTokenFromNext", () => {
     }
   });
 });
+

@@ -1,11 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useEffect, useState } from "react";
-import { type InviteProblem, acceptPath, invitePath, inviteAuthPath, inviteProblem } from "@/lib/invitations";
-import { readRememberedAccount } from "@/lib/remembered-account";
-import { signOut } from "@/lib/sign-out";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { EXPIRED_MESSAGE, LOCKED_MESSAGE, VERIFY_NETWORK_MESSAGE, countdown, verifyEmailCode, verifyErrorMessage, verifyRateLimitMessage } from "@/lib/email-verify";
+import type { User } from "@/lib/identity";
+import { type InviteProblem, acceptPath, inviteAuthPath, invitePath, inviteProblem, isGone } from "@/lib/invitations";
 import { leaveFlow } from "@/lib/leave-flow";
+import { readRememberedAccount } from "@/lib/remembered-account";
+import { useRetryAfter } from "@/lib/retry-after";
+import { signOut } from "@/lib/sign-out";
+import { BusyButton, Notice, QuietAction } from "./auth-primitives";
+import { CodeBoxes } from "./code-boxes";
 import { ObIcon, ObShell } from "./ob";
 
 /** What the page learnt from the public lookup, ready to show (the role and expiry as text). */
@@ -20,20 +25,33 @@ export interface InviteSummary {
   projects?: { name: string; roleLabel: string }[];
 }
 
-function InviteShell({ title, lead, children, below, busy }: { title: string; lead: ReactNode; children?: ReactNode; below?: ReactNode; busy?: boolean }) {
+/** The signed-in visitor, as the invitation page needs them. */
+export type InviteMe = Pick<User, "name" | "email">;
+
+/** What the visitor's session is to this invitation, read on the server (`viewer`). */
+export type InviteViewer = "invitee" | "unverified" | "other" | undefined;
+
+/** The card's top row: the organization's mark, name and address. */
+function OrgRow({ name, slug }: { name: string; slug: string }) {
   return (
-    <ObShell title={title} lead={lead} below={below} busy={busy}>
-      {children}
-    </ObShell>
+    <div className="iv-org">
+      <span className="cp-orgmark iv-mark" aria-hidden="true">
+        {(name.trim()[0] ?? slug[0] ?? "?").toUpperCase()}
+      </span>
+      <span className="t">
+        <b>{name}</b>
+        <small>{slug}</small>
+      </span>
+    </div>
   );
 }
 
 /** An invitation that cannot be used: expired, revoked or accepted, or an unknown link. */
 export function InviteUnavailable({ problem }: { problem: InviteProblem }) {
-  const expired = problem === "invite_expired";
   const broken = problem === "error";
+  const expired = isGone(problem);
   return (
-    <InviteShell
+    <ObShell
       title={broken ? "We couldn’t open this invitation" : expired ? "Invitation expired" : "Invitation not found"}
       lead={
         broken
@@ -51,15 +69,35 @@ export function InviteUnavailable({ problem }: { problem: InviteProblem }) {
   );
 }
 
+function article(label: string): string {
+  return /^[aeiou]/i.test(label) ? "an" : "a";
+}
+
+/** "… and payments-api as an Editor" (one project) or ", with access to 3 projects" (several, I3). */
+function projectsClause(projects: { name: string; roleLabel: string }[]): ReactNode {
+  if (projects.length === 0) return null;
+  if (projects.length > 1) return <>, with access to {projects.length} projects</>;
+  const only = projects[0];
+  return (
+    <>
+      {" "}
+      and <b>{only.name}</b> as {article(only.roleLabel)} <b>{only.roleLabel}</b>
+    </>
+  );
+}
+
 /**
- * The invitation (#337): the organization, who invited you, the invited address (masked) and the
+ * The invitation (I1–I6): the organization, who invited you, the invited address (masked) and the
  * role. Signed out, "Accept invitation" signs up (or signs in when this device remembers an
- * account) and comes back here; signed in, it accepts through the Route Handler.
+ * account) and comes back here; signed in, it accepts through the Route Handler. A signed-in
+ * visitor with another address is told so on load (I5); one whose address isn't verified yet
+ * confirms it with a code here first (I6).
  */
-export function InviteLanding({ token, invite, signedInAs }: { token: string; invite: InviteSummary; signedInAs?: string }) {
+export function InviteLanding({ token, invite, me, viewer }: { token: string; invite: InviteSummary; me?: InviteMe; viewer?: InviteViewer }) {
   const [remembered, setRemembered] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<InviteProblem | null>(null);
+  const [problem, setProblem] = useState<InviteProblem | null>(viewer === "other" ? "invite_email_mismatch" : null);
+  const [confirm, setConfirm] = useState(viewer === "unverified");
 
   // localStorage is only readable after hydration; until then the link signs up.
   useEffect(() => setRemembered(readRememberedAccount() !== null), []);
@@ -88,68 +126,39 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
       }
       // The session ended in the meantime: sign in again and come back.
       if (res.status === 401 && body?.code !== "invite_email_mismatch") {
-        window.location.assign(`/sign-in?${new URLSearchParams({ next: invitePath(token) })}`);
+        window.location.assign(`/sign-in?${new URLSearchParams({ reason: "session_expired", next: invitePath(token) })}`);
         return;
       }
-      setProblem(inviteProblem(body?.code));
+      const p = inviteProblem(body?.code);
+      // The link stopped working while the page was open: the page itself explains how.
+      if (isGone(p) || p === "invalid_token" || p === "invite_malformed") {
+        window.location.reload();
+        return;
+      }
+      if (p === "invite_email_unverified") {
+        setConfirm(true);
+        setBusy(false);
+        return;
+      }
+      setProblem(p);
     } catch {
       setProblem("error");
     }
     setBusy(false);
   };
 
-  if (problem === "invite_expired" || problem === "invalid_token") return <InviteUnavailable problem={problem} />;
+  if (confirm && me) return <InviteConfirm token={token} email={me.email} orgName={invite.orgName} user={me} />;
 
   const inviter = invite.inviterName.trim();
-  const article = (label: string) => (/^[aeiou]/i.test(label) ? "an" : "a");
   const a = article(invite.roleLabel);
   const projects = invite.projects ?? [];
-  const only = projects.length === 1 ? projects[0] : undefined;
-  // "… and Checkout as a Viewer" when the invitation was sent from one project's Access page.
-  const andProject = only ? (
-    <>
-      {" "}
-      and <b>{only.name}</b> as {article(only.roleLabel)} <b>{only.roleLabel}</b>
-    </>
-  ) : null;
   const mismatch = problem === "invite_email_mismatch";
-  return (
-    <InviteShell
-      busy={busy}
-      title={`Join ${invite.orgName} on APILens`}
-      lead={
-        inviter ? (
-          <>
-            <b>{inviter}</b> invited you to join <b>{invite.orgName}</b> as {a} <b>{invite.roleLabel}</b>
-            {andProject}.
-          </>
-        ) : (
-          <>
-            You’re invited to join <b>{invite.orgName}</b> as {a} <b>{invite.roleLabel}</b>
-            {andProject}.
-          </>
-        )
-      }
-      below={
-        signedInAs ? (
-          <>
-            Signed in as <b>{signedInAs}</b>
-          </>
-        ) : undefined
-      }
-    >
-      <div className="ob-f">
-        <div className="ob-card">
-          <div className="iv-org">
-            <span className="cp-orgmark iv-mark" aria-hidden="true">
-              {(invite.orgName.trim()[0] ?? invite.orgSlug[0] ?? "?").toUpperCase()}
-            </span>
-            <span className="t">
-              <b>{invite.orgName}</b>
-              <small>{invite.orgSlug}</small>
-            </span>
-          </div>
-          {projects.map((p) => (
+  const card = (
+    <div className="ob-card">
+      <OrgRow name={invite.orgName} slug={invite.orgSlug} />
+      {mismatch
+        ? null
+        : projects.map((p) => (
             <div key={p.name} className="ob-row" data-testid="invite-project">
               <ObIcon name="folder" />
               <span className="t">
@@ -158,52 +167,215 @@ export function InviteLanding({ token, invite, signedInAs }: { token: string; in
               </span>
             </div>
           ))}
-          <div className="ob-row">
-            <ObIcon name="mail" />
-            <span className="t">
-              <b data-testid="invite-email">{invite.emailMasked}</b>
-              <small>{invite.expiresIn}</small>
-            </span>
-          </div>
-        </div>
+      <div className="ob-row">
+        <ObIcon name="mail" />
+        <span className="t">
+          <b data-testid="invite-email">{invite.emailMasked}</b>
+          <small>{invite.expiresIn}</small>
+        </span>
       </div>
+    </div>
+  );
 
-      {mismatch ? (
-        <div role="alert" className="iv-go">
-          <p className="ob-err">
-            This invitation is for <b>{invite.emailMasked}</b>
-            {signedInAs ? (
-              <>
-                , but you’re signed in as <b>{signedInAs}</b>
-              </>
-            ) : null}
-            .
-          </p>
-          <div>
-            <button type="button" className={`ah-btn ah-btn--primary au-btn-full${busy ? " is-loading" : ""}`} onClick={signInAsInvited} disabled={busy} aria-busy={busy || undefined}>
-              <ObIcon name="user" />
+  if (mismatch) {
+    // I5: signed in as another address, known on load. Signing in as the invited address keeps
+    // next=/invite/{token}; staying goes home.
+    return (
+      <ObShell
+        user={me}
+        busy={busy}
+        title={`Join ${invite.orgName} on APILens`}
+        lead="This invitation is for a different address."
+        actions={
+          <>
+            <BusyButton busy={busy} onClick={signInAsInvited}>
               Sign in with {invite.emailMasked}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="iv-go">
-          {problem === "error" ? (
-            <p className="ob-err" role="alert">
-              We couldn’t accept the invitation. Try again in a moment.
-            </p>
-          ) : null}
-          {signedInAs ? (
-            <button type="button" className={`ah-btn ah-btn--primary au-btn-full${busy ? " is-loading" : ""}`} onClick={accept} disabled={busy} aria-busy={busy || undefined}>
-              Accept invitation
-            </button>
+            </BusyButton>
+            {me ? <QuietAction href="/">Stay signed in as {me.email}</QuietAction> : null}
+          </>
+        }
+      >
+        <Notice tone="warn" dismissible code="invite_email_mismatch">
+          It was sent to {invite.emailMasked}
+          {me ? <>, but you’re signed in as {me.email}</> : null}.
+        </Notice>
+        {card}
+      </ObShell>
+    );
+  }
+
+  return (
+    <ObShell
+      user={me}
+      busy={busy}
+      title={`Join ${invite.orgName} on APILens`}
+      lead={
+        inviter ? (
+          <>
+            <b>{inviter}</b> invited you to join <b>{invite.orgName}</b> as {a} <b>{invite.roleLabel}</b>
+            {projectsClause(projects)}.
+          </>
+        ) : (
+          <>
+            You’re invited to join <b>{invite.orgName}</b> as {a} <b>{invite.roleLabel}</b>
+            {projectsClause(projects)}.
+          </>
+        )
+      }
+      actions={
+        me ? (
+          <BusyButton busy={busy} onClick={accept}>
+            Accept invitation
+          </BusyButton>
+        ) : (
+          <Link className="ah-btn ah-btn--primary ah-btn--lg" href={inviteAuthPath(token, remembered)}>
+            Accept invitation
+          </Link>
+        )
+      }
+      below={
+        me ? (
+          <>
+            Signed in as <b>{me.email}</b>
+          </>
+        ) : undefined
+      }
+    >
+      {problem === "error" ? (
+        <Notice tone="error" code="error">
+          We couldn’t accept the invitation. Try again in a moment.
+        </Notice>
+      ) : null}
+      {card}
+    </ObShell>
+  );
+}
+
+/** Asks for a sign-in code to `email`; the seconds before another may be sent, or null when refused. */
+async function sendCode(email: string, next: string): Promise<number | null> {
+  try {
+    const res = await fetch("/api/auth/email/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ email, intent: "signin", next }),
+    });
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; retry_after?: number } | null;
+    if (typeof body?.retry_after === "number") return body.retry_after;
+    return res.ok ? 0 : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * I6: the signed-in address is the invited one but isn't verified. A code goes to it on arrival;
+ * entering it signs in again with the address verified, and that sign-in accepts the invitation
+ * (`/api/auth/email/verify` with `next` set to the invitation) and lands in the organization.
+ */
+export function InviteConfirm({ token, email, orgName, user }: { token: string; email: string; orgName: string; user?: InviteMe }) {
+  const next = invitePath(token);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [left, startWait] = useRetryAfter(0);
+  const sent = useRef(false);
+
+  const resend = async () => {
+    const wait = await sendCode(email, next);
+    if (wait === null) {
+      setError("We couldn’t send a code. Try again in a moment.");
+      return;
+    }
+    setError(null);
+    setLocked(false);
+    setCode("");
+    startWait(wait);
+  };
+
+  // One code on arrival; later ones only on request.
+  useEffect(() => {
+    if (sent.current) return;
+    sent.current = true;
+    void sendCode(email, next).then((wait) => {
+      if (wait === null) setError("We couldn’t send a code. Try again in a moment.");
+      else startWait(wait);
+    });
+  }, [email, next, startWait]);
+
+  const verify = async (value: string) => {
+    if (busy || locked) return;
+    setBusy(true);
+    setError(null);
+    const r = await verifyEmailCode({ email, code: value, remember: false, next });
+    switch (r.kind) {
+      case "signed_in":
+      case "2fa_required":
+        leaveFlow(r.next);
+        return;
+      case "invalid_code":
+        setWrong((n) => n + 1);
+        setError("Wrong code.");
+        break;
+      case "code_expired":
+        setError(EXPIRED_MESSAGE);
+        break;
+      case "too_many_attempts":
+        setLocked(true);
+        setError(LOCKED_MESSAGE);
+        break;
+      case "rate_limited":
+        setError(verifyRateLimitMessage(r.retryAfter));
+        break;
+      case "network":
+        setError(VERIFY_NETWORK_MESSAGE);
+        break;
+      default:
+        setError(verifyErrorMessage(r.code));
+    }
+    setBusy(false);
+  };
+
+  return (
+    <ObShell
+      user={user}
+      busy={busy}
+      title={`Confirm ${email}`}
+      lead={`${orgName}’s invitation needs a verified address. Enter the code we just sent.`}
+      actions={
+        <>
+          <BusyButton busy={busy} disabled={code.length < 6 || locked} onClick={() => verify(code)}>
+            Verify and join {orgName}
+          </BusyButton>
+          {left > 0 ? (
+            <QuietAction lead="Didn’t get a code?">Resend in {countdown(left)}</QuietAction>
           ) : (
-            <Link className="ah-btn ah-btn--primary au-btn-full" href={inviteAuthPath(token, remembered)}>
-              Accept invitation
-            </Link>
+            <QuietAction lead="Didn’t get a code?" onClick={resend}>
+              Resend code
+            </QuietAction>
           )}
-        </div>
-      )}
-    </InviteShell>
+        </>
+      }
+    >
+      <CodeBoxes
+        value={code}
+        onChange={setCode}
+        onComplete={verify}
+        wrong={wrong}
+        invalid={Boolean(error)}
+        locked={locked}
+        busy={busy}
+        typeAnywhere
+        label="Verification code"
+        describedBy={error ? "iv-code-err" : undefined}
+      />
+      {error ? (
+        <p id="iv-code-err" className="ob-err" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </ObShell>
   );
 }

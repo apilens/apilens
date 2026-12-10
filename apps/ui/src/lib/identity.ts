@@ -37,6 +37,31 @@ export interface Problem {
   start_url?: string;
   /** `slug_taken` only: up to three free alternative slugs. */
   suggestions?: string[];
+  /** An invitation link that no longer works: what happened to it (task 31). */
+  invitation?: InvitationGone;
+}
+
+/**
+ * What happened to an invitation link that no longer works (`invite_accepted`, `invite_revoked`,
+ * `invite_replaced`, `org_deleted`, `invite_expired`).
+ */
+export interface InvitationGone {
+  org_name: string;
+  org_slug: string;
+  inviter_name: string;
+  email_masked: string;
+  /** When it was accepted, revoked or replaced, the organization deleted, or the link expired. */
+  at: string;
+  /** `invite_accepted`: the signed-in user accepted it and is still a member. */
+  accepted_by_you?: boolean;
+  /** `accepted_by_you`: their role in the organization now. */
+  role?: OrgRole;
+  /** `accepted_by_you`: the project roles the invitation carried. */
+  projects?: { name: string; role: ProjectRole }[];
+  /** `invite_replaced`: when the newer link expires. */
+  expires_at?: string;
+  /** `invite_expired`, `invite_replaced`: where to ask for a new one. */
+  inviter_email?: string;
 }
 
 /**
@@ -149,6 +174,26 @@ function asProblem(body: unknown): Problem | null {
   }
   if (Array.isArray(body.errors)) p.errors = body.errors.filter(isRecord) as Problem["errors"];
   if (Array.isArray(body.suggestions)) p.suggestions = body.suggestions.filter((s): s is string => typeof s === "string");
+  const inv = body.invitation;
+  if (isRecord(inv) && typeof inv.org_name === "string" && typeof inv.at === "string") {
+    p.invitation = {
+      org_name: inv.org_name,
+      org_slug: typeof inv.org_slug === "string" ? inv.org_slug : "",
+      inviter_name: typeof inv.inviter_name === "string" ? inv.inviter_name : "",
+      email_masked: typeof inv.email_masked === "string" ? inv.email_masked : "",
+      at: inv.at,
+    };
+    if (inv.accepted_by_you === true) p.invitation.accepted_by_you = true;
+    if (typeof inv.role === "string") p.invitation.role = inv.role as OrgRole;
+    if (typeof inv.expires_at === "string") p.invitation.expires_at = inv.expires_at;
+    if (typeof inv.inviter_email === "string") p.invitation.inviter_email = inv.inviter_email;
+    if (Array.isArray(inv.projects)) {
+      p.invitation.projects = inv.projects
+        .filter(isRecord)
+        .filter((x) => typeof x.name === "string" && typeof x.role === "string")
+        .map((x) => ({ name: x.name as string, role: x.role as ProjectRole }));
+    }
+  }
   return p;
 }
 
@@ -576,6 +621,11 @@ export interface InvitationPreview {
   expires_at: string;
   /** The project roles the invitee gets on accepting, by project name (#809); empty when none. */
   projects?: { name: string; role: ProjectRole }[] | null;
+  /**
+   * With a session: `invitee` when its verified email is the invited address, `unverified` when it
+   * is but isn't verified yet, `other` for another address. Absent when signed out.
+   */
+  viewer?: "invitee" | "unverified" | "other";
 }
 
 /** `POST /auth/invitations/{token}/accept` (#282). */
@@ -584,6 +634,16 @@ export interface InvitationAccepted {
   org: Org;
   /** False when the invitation was already accepted or the user already belonged to the org. */
   joined: boolean;
+  /** The user belonged to the org before accepting, so they kept `org.role` (task 31). */
+  already_member?: boolean;
+  /** The role the invitation would have given. */
+  invited_role?: OrgRole;
+  /** When the user joined the organization. */
+  member_since?: string;
+  /** The project roles this accept granted. */
+  projects?: { name: string; slug: string; role: ProjectRole }[];
+  /** Project roles it could not grant; the user still joined the organization. */
+  skipped_projects?: { name: string; slug: string; role: ProjectRole; reason: "member_limit"; limit?: number }[];
 }
 
 export interface ContextProject {
