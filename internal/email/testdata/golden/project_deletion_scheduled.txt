@@ -1,19 +1,20 @@
-Subject: The project Shop <EU> is scheduled for deletion
+Subject: payments-api will be deleted on 9 Jan 2027
 
 APILens
 
-Ada Lovelace deleted the project Shop <EU>. Ingest for it is rejected from now on, and its data is removed for good on Wed, 11 Nov 2026 09:30 UTC.
+Project
 
-Project: Shop <EU>
-Deleted by: Ada Lovelace
-Time: Wed, 4 Nov 2026 09:30 UTC
-Removed for good: Wed, 11 Nov 2026 09:30 UTC
+payments-api will be deleted on 9 Jan 2027
 
-Until then, any admin of the project can restore it from Project settings, Danger zone:
-https://app.example.com/shop-eu/settings/danger
+Amit Shah scheduled the project for deletion. Its data is removed for good on 9 Jan 2027. Until then, any admin can restore it.
 
-You get this email because you are an admin of Shop <EU>. Deletion emails are always sent.
+Project: payments-api
+By: Amit Shah
+Scheduled: 10 Dec 2026, 14:58 UTC
+Removed for good: 9 Jan 2027
+
+Restore project: https://app.example.com/project/payments-api/settings/danger
 
 --
-You're getting this because you're an admin of Shop <EU>. Deletion emails are always sent.
+You're getting this because you're an admin of payments-api. Deletion emails are always sent.
 APILens · API observability for teams · apilens.ai

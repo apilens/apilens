@@ -1,20 +1,17 @@
-{{- /* Data: project, slug, key (name), prefix, expires_at. */ -}}
-{{define "subject"}}An API key in {{.project}} expires on {{date .expires_at}}{{end -}}
+{{- /* Data: project, slug, key, prefix, expires_at; optional expires_in (\"7 days\"). Figma E22 (182:549). */ -}}
+{{define "subject"}}An API key in {{.project}} expires {{with index . "expires_in"}}in {{.}}{{else}}on {{date .expires_at}}{{end}}{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
-The API key "{{.key}}" in the project {{.project}} stops working on {{datetime .expires_at}}. SDKs that still use it can no longer send data after that.
-
-Project: {{.project}}
-Key: {{.key}} ({{.prefix}})
-Expires: {{datetime .expires_at}}
-
-To keep data flowing, rotate the key and deploy the new secret before then. If nothing uses the key any more, there is nothing to do.
-
-Review API keys:
-{{link (print "/" (seg .slug) "/access")}}
-
-You get this email because you are an admin of {{.project}}. You can turn off these emails in your account settings:
-{{link "/settings"}}
+{{template "tag" (dict "label" "Project" "tone" "warning")}}
+{{- with index . "expires_in"}}
+{{template "heading" (print "An API key expires in " .)}}
+{{- else}}
+{{template "heading" (print "An API key expires on " (date .expires_at))}}
+{{- end}}
+{{template "para" (print "SDKs using “" .key "” will stop sending data when it expires. Rotate it to keep data flowing.")}}
+{{template "details" (rows "Project" .project "Key" (dot .key .prefix) "Expires" (datetime .expires_at))}}
+{{template "button" (dict "href" (link (print "/project/" (seg .slug) "/access")) "label" "Rotate key" "kind" "primary")}}
 {{- end}}
 
 {{define "reason"}}You're getting this because you're an admin of {{.project}}.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/preferences") "label" "Turn off project emails"))}}{{end}}

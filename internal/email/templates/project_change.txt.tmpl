@@ -1,21 +1,18 @@
-{{- /* Data: change (see ProjectChange* in catalog.go), project, slug, actor, detail, time. */ -}}
+{{- /* Data: change (a ProjectChange value), project, slug, actor, detail, time; optional prefix. Figma E20 (182:448). */ -}}
 {{define "subject"}}{{(project .change .project .actor .detail).Subject}}{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
 {{- $c := project .change .project .actor .detail -}}
-{{$c.Summary}}
-
-Project: {{.project}}
-Changed by: {{.actor}}
-Time: {{datetime .time}}
-
-If this change was expected, there is nothing to do.
-
-{{$c.Button}}:
-{{link (print "/" (seg .slug) $c.Path)}}
-
-You get this email because you are an admin of {{.project}}. You can turn off these emails in your account settings:
-{{link "/settings"}}
+{{template "tag" (dict "label" "Project" "tone" "neutral")}}
+{{template "heading" $c.Subject}}
+{{template "para" $c.Summary}}
+{{- if $c.Key}}
+{{template "details" (rows "Project" .project "Key" (dot .detail (index . "prefix")) "By" .actor "Time" (datetime .time))}}
+{{- else}}
+{{template "details" (rows "Project" .project "By" .actor "Time" (datetime .time))}}
+{{- end}}
+{{template "button" (dict "href" (link (print "/project/" (seg .slug) $c.Path)) "label" $c.Button "kind" "secondary")}}
 {{- end}}
 
 {{define "reason"}}You're getting this because you're an admin of {{.project}}.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/preferences") "label" "Turn off project emails"))}}{{end}}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -136,6 +137,7 @@ func (e *Expiry) reminderBatch(ctx context.Context, now time.Time, res *ExpiryRe
 				"key":        k.Name,
 				"prefix":     k.Prefix,
 				"expires_at": k.ExpiresAt.UTC().Format(time.RFC3339),
+				"expires_in": daysLeft(now, k.ExpiresAt),
 			}}
 			if _, err := e.jobs.InsertTx(ctx, tx, args, nil); err != nil {
 				return 0, fmt.Errorf("apikeys: expiry: enqueue reminder: %w", err)
@@ -223,4 +225,14 @@ func (w *ExpiryWorker) Work(ctx context.Context, _ *river.Job[ExpiryArgs]) error
 			"reminded", res.Reminded, "emails", res.Emails, "expired", res.Expired)
 	}
 	return err
+}
+
+// daysLeft is the time from now to expires in whole days for people,
+// rounded up: "7 days", "1 day".
+func daysLeft(now, expires time.Time) string {
+	days := int(math.Ceil(expires.Sub(now).Hours() / 24))
+	if days <= 1 {
+		return "1 day"
+	}
+	return fmt.Sprintf("%d days", days)
 }

@@ -46,6 +46,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/apilens/apilens/internal/controlplane/apps"
+	"github.com/apilens/apilens/internal/controlplane/notify"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
@@ -598,6 +599,11 @@ func (s *Service) write(ctx context.Context, user, id uuid.UUID,
 		if err := s.record(ctx, tx, user, cur.OrgID, cur.ID, *ev); err != nil {
 			return Project{}, err
 		}
+		if change, ok := notifiedKinds[ev.Kind]; ok && s.notifier != nil {
+			if _, err := s.notifier.ProjectAdmins(ctx, tx, cur.ID, notify.Event{Change: change, Actor: user}); err != nil {
+				return Project{}, err
+			}
+		}
 	}
 	out, err := withEnvironments(ctx, q, cur)
 	if err != nil {
@@ -607,6 +613,13 @@ func (s *Service) write(ctx context.Context, user, id uuid.UUID,
 		return Project{}, fmt.Errorf("projects: commit: %w", err)
 	}
 	return out, nil
+}
+
+// notifiedKinds are the changes write emails the project admins about
+// (WithNotifier), by the audit kind that records them.
+var notifiedKinds = map[audit.Kind]string{
+	audit.ProjectPaused:  notify.Paused,
+	audit.ProjectResumed: notify.Resumed,
 }
 
 // record writes e, done by user to the project projectID of the

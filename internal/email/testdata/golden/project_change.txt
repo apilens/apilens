@@ -1,21 +1,21 @@
-Subject: An API key was created in Shop <EU>
+Subject: An API key was created in payments-api
 
 APILens
 
-Ada Lovelace created the API key "checkout <prod>" in the project Shop <EU>.
+Project
 
-Project: Shop <EU>
-Changed by: Ada Lovelace
-Time: Wed, 4 Nov 2026 09:30 UTC
+An API key was created in payments-api
 
-If this change was expected, there is nothing to do.
+Amit Shah created the API key “production <ingest>” in the project payments-api.
 
-Review API keys:
-https://app.example.com/shop-eu/access
+Project: payments-api
+Key: production <ingest> · apl_live_7Kx
+By: Amit Shah
+Time: 10 Dec 2026, 14:58 UTC
 
-You get this email because you are an admin of Shop <EU>. You can turn off these emails in your account settings:
-https://app.example.com/settings
+Review API keys: https://app.example.com/project/payments-api/access
 
 --
-You're getting this because you're an admin of Shop <EU>.
+You're getting this because you're an admin of payments-api.
+Turn off project emails: https://app.example.com/settings/preferences
 APILens · API observability for teams · apilens.ai
