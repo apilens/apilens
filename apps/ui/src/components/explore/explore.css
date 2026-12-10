@@ -794,17 +794,17 @@ span.rd-j-tog { cursor: default; }
 .exd-error__detail { font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; }
 .exd-error__body { max-height: 240px; margin: 6px 0 4px; overflow: auto; }
 /* The ⋯ menu of a value. */
+.exa { display: inline-flex; flex: none; }
+.exa-btn { display: grid; place-items: center; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-muted); cursor: pointer; }
+.exa-btn:hover { background: var(--surface-2); color: var(--ink); }
+.exa-btn:focus-visible { opacity: 1; outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.exa-btn svg { width: 14px; height: 14px; fill: currentColor; }
 /* The field menu (Figma 64:3214): 220px; a muted "Field · value" header (12/16), 32px items of
    13px medium with a 16px icon, a rule before Copy. */
 .exa-menu__label { margin: 0; padding: 4px 8px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exa-menu .cp-sitem { gap: 8px; width: 100%; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 500 13px/16px var(--font-sans); text-align: left; cursor: pointer; }
 .exa-menu .cp-sitem:hover, .exa-menu .cp-sitem:focus-visible { outline: none; background: var(--surface-2); }
 .exa-menu .cp-sitem .cp-ic { flex: none; width: 16px; height: 16px; stroke-width: 1.5; color: var(--ink-soft); }
-.exa { display: inline-flex; flex: none; }
-.exa-btn { display: grid; place-items: center; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-muted); cursor: pointer; }
-.exa-btn:hover { background: var(--surface-2); color: var(--ink); }
-.exa-btn:focus-visible { opacity: 1; outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-.exa-btn svg { width: 14px; height: 14px; fill: currentColor; }
 .exl-cell.has-menu { display: flex; align-items: center; gap: 2px; }
 .exl-cell.has-menu > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .exl-cell.has-menu .exa { margin-left: auto; }
