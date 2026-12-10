@@ -5,14 +5,19 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import type { RecoveryView } from "@/lib/recovery";
 import { leaveFlow } from "@/lib/leave-flow";
 import {
+  type AskedStore,
   NETWORK_MESSAGE,
   RECOVERY_PATH,
   type RecoveryResult,
+  askedBefore,
   countdown,
   postRecovery,
   recoveryErrorMessage,
+  rememberAsked,
   waitMessage,
 } from "@/lib/recovery-client";
+import { useRetryAfter } from "@/lib/retry-after";
+import { BusyButton, Notice, QuietAction } from "./auth-primitives";
 import { ObIcon, type ObIconName, ObShell, describedBy } from "./ob";
 
 const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
@@ -55,79 +60,129 @@ function failureMessage(res: RecoveryResult): string {
 // ---------------------------------------------------------------------------------------------
 // /auth/recovery
 
+/** localStorage, or null where it is blocked (private windows, tests). */
+function localStore(): AskedStore | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * "Lost your device?" (#321): asks for the account's address. The answer never says whether an
- * account exists, so the sent state reads the same for every address.
+ * account exists, so the sent state reads the same for every address. Sending shows on the
+ * button (R2); a second request for an address this browser already asked about says it replaces
+ * the first and restarts the wait (R3); too many requests disable the button until the wait is
+ * over (R4).
  */
 export function RecoveryRequest({ email: initial }: { email?: string }) {
   const [email, setEmail] = useState(initial ?? "");
   const [touched, setTouched] = useState(false);
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ email: string; again: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [wait, startWait] = useRetryAfter(0);
   const bad = touched && !valid(email);
+  const limited = wait > 0;
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    if (sending) return;
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (sending || limited) return;
     if (!valid(email)) return setTouched(true);
+    const address = email.trim();
     setSending(true);
     setError(null);
-    const res = await postRecovery("request", { email: email.trim() });
+    const res = await postRecovery("request", { email: address });
     setSending(false);
-    if (res.kind === "ok") return setSent(email.trim());
-    setError(failureMessage(res));
+    if (res.kind === "ok") {
+      const store = localStore();
+      const again = askedBefore(store, address);
+      rememberAsked(store, address);
+      return setSent({ email: address, again });
+    }
+    if (res.kind === "rate_limited") startWait(res.retryAfter);
+    setError(res.kind === "rate_limited" ? null : failureMessage(res));
   };
+
+  const back = (
+    <QuietAction lead="Back to" href="/sign-in">
+      sign in
+    </QuietAction>
+  );
 
   if (sent) {
     return (
-      <RecoveryShell
+      <ObShell
         title="Check your inbox"
         lead={
           <>
-            If an account exists for <b>{sent}</b>, we emailed instructions.
+            If an account exists for <b>{sent.email}</b>, we emailed instructions.
+          </>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              className="ah-btn ah-btn--secondary ah-btn--lg"
+              onClick={() => {
+                setSent(null);
+                setTouched(false);
+              }}
+            >
+              <ObIcon name="redo" />
+              Use a different email
+            </button>
+            {back}
           </>
         }
       >
-        <div className="ob-f" data-recovery="sent">
-          <div className="ob-note">
+        <div data-recovery={sent.again ? "sent-again" : "sent"}>
+          <div className="ob-row">
             <ObIcon name="lock" />
-            <span>
-              For your safety, two-factor stays on for <b>24 hours</b>. We email you again when you can finish.
+            <span className="t">
+              <b>Two-factor stays on for 24 hours</b>
+              <small>We email you again when you can finish.</small>
             </span>
           </div>
-          <div className="ob-note">
-            <ObIcon name="info" />
-            <span>Didn’t ask for this? Use the cancel link in that email.</span>
-          </div>
+          {sent.again ? (
+            <div className="rc-notice">
+              <Notice tone="info" dismissible>
+                Asked before? This replaces that request, and the 24-hour wait starts again.
+              </Notice>
+            </div>
+          ) : (
+            <p className="ob-note">
+              <ObIcon name="info" />
+              <span>Didn’t ask for this? Use the cancel link in that email.</span>
+            </p>
+          )}
         </div>
-        <div className="ob-actions">
-          <button
-            type="button"
-            className="ah-btn ah-btn--secondary ah-btn--sm"
-            onClick={() => {
-              setSent(null);
-              setTouched(false);
-            }}
-          >
-            <ObIcon name="redo" />
-            Use a different email
-          </button>
-        </div>
-      </RecoveryShell>
+      </ObShell>
     );
   }
 
+  const problem = limited ? waitMessage(wait) : error;
   return (
-    <RecoveryShell
+    <ObShell
+      busy={sending}
       title="Lost your device?"
       lead="Enter your account’s email. We’ll send instructions to turn off two-factor authentication after a 24-hour waiting period."
+      actions={
+        <>
+          <BusyButton busy={sending} disabled={limited} onClick={() => send()}>
+            <ObIcon name="next" />
+            Send instructions
+          </BusyButton>
+          {back}
+        </>
+      }
     >
       <form className="ob-f" onSubmit={send} noValidate data-recovery="request">
         <label className="ob-l" htmlFor="rc-email">
           Work email
         </label>
-        <div className={`ob-in${bad ? " bad" : ""}`}>
+        <div className={`ob-in${bad || limited ? " bad" : ""}`}>
           <input
             id="rc-email"
             name="email"
@@ -136,10 +191,13 @@ export function RecoveryRequest({ email: initial }: { email?: string }) {
             autoFocus={!initial}
             placeholder="you@company.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (error) setError(null);
+            }}
             onBlur={() => setTouched(true)}
-            aria-invalid={bad}
-            aria-describedby={describedBy(bad && "rc-err", error && "rc-problem")}
+            aria-invalid={bad || undefined}
+            aria-describedby={describedBy(bad && "rc-err", problem && "rc-problem")}
           />
         </div>
         {bad ? (
@@ -147,19 +205,15 @@ export function RecoveryRequest({ email: initial }: { email?: string }) {
             Enter a work email like you@company.com.
           </p>
         ) : null}
-        {error ? (
-          <p id="rc-problem" className="ob-err" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div style={{ marginTop: 14 }}>
-          <button type="submit" className={`ah-btn ah-btn--primary au-btn-full${sending ? " is-loading" : ""}`} disabled={sending} aria-busy={sending || undefined}>
-            Send instructions
-            <ObIcon name="next" />
-          </button>
+        <div aria-live="polite">
+          {problem ? (
+            <p id="rc-problem" className="ob-err" role={limited ? undefined : "alert"}>
+              {problem}
+            </p>
+          ) : null}
         </div>
       </form>
-    </RecoveryShell>
+    </ObShell>
   );
 }
 

@@ -96,6 +96,49 @@ export function waitMessage(secondsLeft: number): string {
 
 export const NETWORK_MESSAGE = "We couldn’t reach APILens. Check your connection and try again.";
 
+/** How long this browser remembers that it asked to recover an address: the request's wait. */
+export const RECOVERY_ASKED_TTL_MS = 24 * 60 * 60 * 1000;
+const ASKED_KEY = "apilens_recovery_asked";
+
+/** The bit of `Storage` the asked-before memory needs (localStorage in the page, a map in tests). */
+export type AskedStore = Pick<Storage, "getItem" | "setItem">;
+
+function askedMap(store: AskedStore, now: number): Record<string, number> {
+  try {
+    const parsed: unknown = JSON.parse(store.getItem(ASKED_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "number" && now - v < RECOVERY_ASKED_TTL_MS) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+const askedKey = (email: string) => email.trim().toLowerCase();
+
+/**
+ * Whether this browser already asked to recover `email` within the last 24 hours (R3): a new
+ * request replaces that one and restarts the wait. Only this browser's own memory: identity's
+ * answer never says whether an account, let alone a request, exists.
+ */
+export function askedBefore(store: AskedStore | null, email: string, now = Date.now()): boolean {
+  if (!store) return false;
+  return askedKey(email) in askedMap(store, now);
+}
+
+/** Remembers that this browser asked to recover `email` (dropping memories past their 24 hours). */
+export function rememberAsked(store: AskedStore | null, email: string, now = Date.now()): void {
+  if (!store) return;
+  try {
+    store.setItem(ASKED_KEY, JSON.stringify({ ...askedMap(store, now), [askedKey(email)]: now }));
+  } catch {
+    // Storage full or blocked: the notice is a nicety.
+  }
+}
+
 /** Inline copy for any other refusal. */
 export function recoveryErrorMessage(code: string): string {
   switch (code) {

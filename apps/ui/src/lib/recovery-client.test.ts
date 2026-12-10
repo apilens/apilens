@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { countdown, postRecovery, recoveryErrorMessage, waitMessage } from "./recovery-client";
+import {
+  RECOVERY_ASKED_TTL_MS,
+  askedBefore,
+  countdown,
+  postRecovery,
+  recoveryErrorMessage,
+  rememberAsked,
+  waitMessage,
+} from "./recovery-client";
 
 function fake(status: number, body: unknown, headers: Record<string, string> = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -68,5 +76,33 @@ describe("copy", () => {
   it("recoveryErrorMessage", () => {
     expect(recoveryErrorMessage("validation_failed")).toBe("Enter a work email like you@company.com.");
     expect(recoveryErrorMessage("internal_error")).toBe("Something went wrong. Try again in a moment.");
+  });
+});
+
+describe("asked before (R3)", () => {
+  const store = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  };
+
+  it("remembers an address for the 24 hours of its wait, ignoring case", () => {
+    const s = store();
+    const t0 = Date.UTC(2026, 11, 9, 14, 58);
+    expect(askedBefore(s, "neel@acme.dev", t0)).toBe(false);
+    rememberAsked(s, " Neel@Acme.dev ", t0);
+    expect(askedBefore(s, "neel@acme.dev", t0 + 1000)).toBe(true);
+    expect(askedBefore(s, "other@acme.dev", t0 + 1000)).toBe(false);
+    expect(askedBefore(s, "neel@acme.dev", t0 + RECOVERY_ASKED_TTL_MS)).toBe(false);
+  });
+
+  it("drops stale entries and survives junk or no storage", () => {
+    const s = store();
+    rememberAsked(s, "old@acme.dev", 0);
+    rememberAsked(s, "new@acme.dev", RECOVERY_ASKED_TTL_MS + 1);
+    expect(s.getItem("apilens_recovery_asked")).not.toContain("old@acme.dev");
+    s.setItem("apilens_recovery_asked", "{not json");
+    expect(askedBefore(s, "new@acme.dev")).toBe(false);
+    expect(askedBefore(null, "new@acme.dev")).toBe(false);
+    expect(() => rememberAsked(null, "new@acme.dev")).not.toThrow();
   });
 });
