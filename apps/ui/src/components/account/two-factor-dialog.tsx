@@ -5,7 +5,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { encode } from "uqr";
 import { BACKUP_CODES_FILE, backupCodesPrintHtml, backupCodesText } from "@/lib/two-factor-settings";
-import { Notice } from "../onboarding/auth-primitives";
+import { BusyButton, Notice } from "../onboarding/auth-primitives";
 
 /**
  * A native modal `<dialog>`: focus moves into it and stays there, Escape and the close button
@@ -134,7 +134,22 @@ function printHtml(html: string) {
  * The backup codes, shown once: copy, download as `.txt`, print, and an "I saved them" checkbox
  * that unlocks Done. Until then the dialog cannot be dismissed.
  */
-export function BackupCodesStep({ codes, email, lead, onDone }: { codes: string[]; email: string | null; lead: string; onDone: () => void }) {
+export function BackupCodesStep({
+  codes,
+  email,
+  lead,
+  onDone,
+  layout = "dialog",
+  doneLabel = "Done",
+}: {
+  codes: string[];
+  email: string | null;
+  lead: string;
+  onDone: () => unknown;
+  /** "page": the required setup's column (lead in the page heading, full-width Done). */
+  layout?: "dialog" | "page";
+  doneLabel?: string;
+}) {
   const [saved, setSaved] = useState(false);
   const [copied, copy] = useCopy();
   const done = useRef<HTMLButtonElement>(null);
@@ -152,11 +167,15 @@ export function BackupCodesStep({ codes, email, lead, onDone }: { codes: string[
 
   return (
     <>
-      <div className="tf-dialog__body tf-stack">
-        <p className="tf-lead">{lead}</p>
-        <Notice tone="warn" dismissible>
-          You won’t see these codes again. Each one works once.
-        </Notice>
+      <div className={layout === "page" ? "tf-stack" : "tf-dialog__body tf-stack"}>
+        {layout === "page" ? null : (
+          <>
+            <p className="tf-lead">{lead}</p>
+            <Notice tone="warn" dismissible>
+              You won’t see these codes again. Each one works once.
+            </Notice>
+          </>
+        )}
         <ol className="tf-codes" aria-label="Backup codes">
           {codes.map((c, i) => (
             <li key={c}>
@@ -195,11 +214,19 @@ export function BackupCodesStep({ codes, email, lead, onDone }: { codes: string[
           <span>I saved my backup codes somewhere safe</span>
         </label>
       </div>
-      <div className="tf-dialog__foot">
-        <button ref={done} type="button" className="ah-btn ah-btn--primary ah-btn--sm" disabled={!saved} onClick={onDone}>
-          Done
-        </button>
-      </div>
+      {layout === "page" ? (
+        <div className="sx-actions">
+          <BusyButton disabled={!saved} onClick={onDone}>
+            {doneLabel}
+          </BusyButton>
+        </div>
+      ) : (
+        <div className="tf-dialog__foot">
+          <button ref={done} type="button" className="ah-btn ah-btn--primary ah-btn--sm" disabled={!saved} onClick={onDone}>
+            {doneLabel}
+          </button>
+        </div>
+      )}
     </>
   );
 }

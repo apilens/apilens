@@ -89,3 +89,11 @@
   .tf-codes { padding: var(--space-3); gap: 6px var(--space-3); font-size: 13px; }
   .tf-stack .ob-code6 span { width: calc((100% - 40px) / 6); }
 }
+
+/* Required two-step setup (Figma 115:4481): who requires it, in a quiet card. */
+.tf-req { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
+.tf-req__ic { flex: none; width: 16px; height: 16px; margin-top: 2px; fill: none; stroke: var(--ink-muted); stroke-width: 1.5; stroke-linejoin: round; }
+.tf-req b { display: block; font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.tf-req span { display: block; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.sx .tf-stack + .ob-notice, .sx .tf-req + .ob-notice { margin-top: var(--space-4); }
+.sx .tf-stack .ob-l { margin: 0; }

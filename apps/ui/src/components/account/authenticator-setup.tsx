@@ -7,7 +7,7 @@ import { type Cancelled, REAUTH_CANCELLED } from "@/lib/reauth";
 import { useRetryAfter } from "@/lib/retry-after";
 import { groupSecret, setupCodeError, twoFactorSettingsError } from "@/lib/two-factor-settings";
 import { CodeBoxes } from "../onboarding/code-boxes";
-import { Notice, QuietAction } from "../onboarding/auth-primitives";
+import { BusyButton, Notice, QuietAction } from "../onboarding/auth-primitives";
 import { BackupCodesStep, Dialog, ErrorLine, QrCode, useCopy } from "./two-factor-dialog";
 
 type Enrollment = { secret: string; otpauthUri: string; pendingId: string | null };
@@ -205,34 +205,41 @@ export function ScanStep({
   lead: string;
   children?: ReactNode;
 }) {
-  const [copied, copy] = useCopy();
   return (
     <div className="tf-dialog__body tf-stack">
       <p className="tf-lead">{lead}</p>
       {children}
-      <div className="tf-enroll">
-        <QrCode uri={enrollment.otpauthUri} />
-        <div className="tf-secret">
-          <span className="ob-l" id="tf-secret-l">
-            Can’t scan? Enter this key
-          </span>
-          <code aria-labelledby="tf-secret-l" data-testid="tf-secret">
-            {groupSecret(enrollment.secret)}
-          </code>
-          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => copy("secret", enrollment.secret)}>
-            {copied === "secret" ? "Copied" : "Copy key"}
-          </button>
-          {copied === "secret:failed" ? (
-            <p className="ob-err" role="alert">
-              Couldn’t copy. Select the key and copy it yourself.
-            </p>
-          ) : null}
-          <p className="tf-acct">
-            APILens{email ? ` · ${email}` : ""}
-            <br />
-            Time-based, 6 digits, new code every 30 seconds
+      <EnrollKey enrollment={enrollment} email={email} />
+    </div>
+  );
+}
+
+/** The QR code beside the key to type instead, the account and the code format. */
+export function EnrollKey({ enrollment, email }: { enrollment: { secret: string; otpauthUri: string }; email: string | null }) {
+  const [copied, copy] = useCopy();
+  return (
+    <div className="tf-enroll">
+      <QrCode uri={enrollment.otpauthUri} />
+      <div className="tf-secret">
+        <span className="ob-l" id="tf-secret-l">
+          Can’t scan? Enter this key
+        </span>
+        <code aria-labelledby="tf-secret-l" data-testid="tf-secret">
+          {groupSecret(enrollment.secret)}
+        </code>
+        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => copy("secret", enrollment.secret)}>
+          {copied === "secret" ? "Copied" : "Copy key"}
+        </button>
+        {copied === "secret:failed" ? (
+          <p className="ob-err" role="alert">
+            Couldn’t copy. Select the key and copy it yourself.
           </p>
-        </div>
+        ) : null}
+        <p className="tf-acct">
+          APILens{email ? ` · ${email}` : ""}
+          <br />
+          Time-based, 6 digits, new code every 30 seconds
+        </p>
       </div>
     </div>
   );
@@ -253,6 +260,7 @@ const FIELD_ERRORS = new Set(["invalid_totp", "invalid_request", "validation_fai
  */
 export function CodeStep({
   lead,
+  layout = "dialog",
   submitLabel,
   onBack,
   onClose,
@@ -261,6 +269,8 @@ export function CodeStep({
   onAlreadyOn,
 }: {
   lead: string;
+  /** "page": the full-screen required setup's column (full-width button, no Cancel, lead in the page heading). */
+  layout?: "dialog" | "page";
   submitLabel: string;
   onBack: () => void;
   onClose: () => void;
@@ -323,8 +333,8 @@ export function CodeStep({
 
   return (
     <form onSubmit={submit} noValidate>
-      <div className="tf-dialog__body tf-stack">
-        <p className="tf-lead">{lead}</p>
+      <div className={layout === "page" ? "tf-stack" : "tf-dialog__body tf-stack"}>
+        {layout === "page" ? null : <p className="tf-lead">{lead}</p>}
         <CodeBoxes
           value={code}
           onChange={(v) => {
@@ -351,8 +361,22 @@ export function CodeStep({
             {notice.text}
           </Notice>
         ) : null}
-        {final || notice ? null : <QuietAction onClick={onBack}>Back to the QR code</QuietAction>}
+        {final || notice || layout === "page" ? null : <QuietAction onClick={onBack}>Back to the QR code</QuietAction>}
       </div>
+      {layout === "page" ? (
+        <div className="sx-actions">
+          {final ? (
+            <BusyButton onClick={notice?.already && onAlreadyOn ? onAlreadyOn : onClose}>Continue</BusyButton>
+          ) : (
+            <>
+              <BusyButton type="submit" busy={busy} disabled={code.length !== 6 || wait > 0}>
+                {submitLabel}
+              </BusyButton>
+              <QuietAction onClick={onBack}>Back to the QR code</QuietAction>
+            </>
+          )}
+        </div>
+      ) : (
       <div className="tf-dialog__foot">
         {final ? (
           <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={notice?.already && onAlreadyOn ? onAlreadyOn : onClose} autoFocus>
@@ -373,6 +397,7 @@ export function CodeStep({
           </>
         )}
       </div>
+      )}
     </form>
   );
 }

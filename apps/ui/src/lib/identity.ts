@@ -608,6 +608,8 @@ export interface ContextOrg {
   name: string;
   role: OrgRole;
   projects: ContextProject[];
+  /** The organization requires two-factor authentication of its members. Absent from older servers. */
+  require_two_factor?: boolean;
 }
 
 /**
@@ -635,6 +637,11 @@ export interface UserContext {
   capabilities: Record<string, string[]>;
   /** Absent from a server that predates the switches: then no section is released. */
   sections?: Sections;
+  /**
+   * An organization requires two-factor authentication and the user has none: the session can
+   * only set it up (everything else answers 403 `two_factor_required`) until it is refreshed after.
+   */
+  two_factor_setup_required?: boolean;
 }
 
 /** `GET /users/me/sessions` item (SessionInfo in the spec): one live sign-in of the user. */

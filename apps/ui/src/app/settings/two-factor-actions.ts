@@ -132,3 +132,17 @@ export async function regenerateBackupCodes(code: string): Promise<CodesResult> 
   revalidatePath(SECURITY_PATH);
   return { ok: true, backupCodes: res.codes, status: res.status };
 }
+
+/**
+ * After the setup an organization required: a fresh access token, issued now that a second
+ * factor exists, so the session is no longer restricted. Answers whether it still is.
+ */
+export async function finishRequiredSetup(): Promise<{ ok: true } | TwoFactorFailure> {
+  try {
+    await withActionSession((session) => session.refresh());
+    return { ok: true };
+  } catch (err) {
+    if (isApiError(err)) return { ok: false, error: twoFactorSettingsError(err.code), code: err.code };
+    throw err;
+  }
+}
