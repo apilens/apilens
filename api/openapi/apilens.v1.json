@@ -14316,6 +14316,10 @@
           "name": {
             "type": "string"
           },
+          "require_two_factor": {
+            "description": "Whether members must have two-factor authentication (an authenticator app or a passkey). A member without it signs in to a session that can only set it up, and nobody can turn it off or remove their last factor.",
+            "type": "boolean"
+          },
           "role": {
             "description": "The signed-in user's role in the organization.",
             "enum": [
@@ -14332,6 +14336,7 @@
         },
         "required": [
           "allowed_domains",
+          "require_two_factor",
           "id",
           "slug",
           "name",
@@ -21344,6 +21349,10 @@
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
+          },
+          "require_two_factor": {
+            "description": "Require two-factor authentication of every member. Members without it can only set it up after signing in, until they do.",
+            "type": "boolean"
           },
           "slug": {
             "description": "Must equal the current slug: slugs cannot be changed yet (slug_immutable).",
@@ -30845,7 +30854,7 @@
         ]
       },
       "patch": {
-        "description": "Changes the name or claimed email domains of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). A public email domain answers `domain_not_allowed`; a slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
+        "description": "Changes the name, claimed email domains or two-factor requirement of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). A public email domain answers `domain_not_allowed`; a slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
         "operationId": "update-org",
         "parameters": [
           {

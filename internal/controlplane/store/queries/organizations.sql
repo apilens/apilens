@@ -27,7 +27,8 @@ FOR UPDATE;
 UPDATE organizations
 SET name            = coalesce(sqlc.narg(name), name),
     allowed_domains = coalesce(sqlc.narg(allowed_domains)::text[], allowed_domains),
-    domain_join     = coalesce(sqlc.narg(domain_join), domain_join)
+    domain_join     = coalesce(sqlc.narg(domain_join), domain_join),
+    require_two_factor = coalesce(sqlc.narg(require_two_factor), require_two_factor)
 WHERE id = @id AND deleted_at IS NULL
 RETURNING *;
 
@@ -65,7 +66,7 @@ ORDER BY o.name, o.slug;
 -- name: GetMemberOrganization :one
 -- An active organization by slug together with the user's role in it; no
 -- row when the organization does not exist or the user is not a member.
-SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role
+SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role, o.require_two_factor
 FROM organizations o
 JOIN memberships m ON m.org_id = o.id AND m.user_id = @user_id
 WHERE o.slug = @slug AND o.deleted_at IS NULL;
@@ -73,7 +74,7 @@ WHERE o.slug = @slug AND o.deleted_at IS NULL;
 -- name: LockMemberOrganization :one
 -- GetMemberOrganization, row-locking the organization (not the membership)
 -- for the rest of the transaction.
-SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role
+SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role, o.require_two_factor
 FROM organizations o
 JOIN memberships m ON m.org_id = o.id AND m.user_id = @user_id
 WHERE o.slug = @slug AND o.deleted_at IS NULL

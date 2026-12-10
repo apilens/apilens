@@ -593,14 +593,15 @@ type OrgSsoConnection struct {
 }
 
 type Organization struct {
-	ID             uuid.UUID
-	Slug           string
-	Name           string
-	CreatedAt      time.Time
-	DeletedAt      *time.Time
-	AllowedDomains []string
-	DomainJoin     bool
-	CreatedBy      *uuid.UUID
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	DeletedAt        *time.Time
+	AllowedDomains   []string
+	DomainJoin       bool
+	CreatedBy        *uuid.UUID
+	RequireTwoFactor bool
 }
 
 type Outbox struct {

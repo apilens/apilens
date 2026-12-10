@@ -15,7 +15,7 @@ import (
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organizations (id, slug, name, created_by)
 VALUES ($1, $2, $3, $4)
-RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by
+RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, require_two_factor
 `
 
 type CreateOrganizationParams struct {
@@ -43,12 +43,13 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
 
 const getMemberOrganization = `-- name: GetMemberOrganization :one
-SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role
+SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role, o.require_two_factor
 FROM organizations o
 JOIN memberships m ON m.org_id = o.id AND m.user_id = $1
 WHERE o.slug = $2 AND o.deleted_at IS NULL
@@ -60,13 +61,14 @@ type GetMemberOrganizationParams struct {
 }
 
 type GetMemberOrganizationRow struct {
-	ID             uuid.UUID
-	Slug           string
-	Name           string
-	CreatedAt      time.Time
-	AllowedDomains []string
-	DomainJoin     bool
-	Role           string
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	AllowedDomains   []string
+	DomainJoin       bool
+	Role             string
+	RequireTwoFactor bool
 }
 
 // An active organization by slug together with the user's role in it; no
@@ -82,12 +84,13 @@ func (q *Queries) GetMemberOrganization(ctx context.Context, arg GetMemberOrgani
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.Role,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
 
 const getOrganizationBySlug = `-- name: GetOrganizationBySlug :one
-SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by FROM organizations
+SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, require_two_factor FROM organizations
 WHERE slug = $1 AND deleted_at IS NULL
 `
 
@@ -103,6 +106,7 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Organ
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
@@ -222,7 +226,7 @@ func (q *Queries) ListUserOrganizationsWithCounts(ctx context.Context, userID uu
 }
 
 const lockMemberOrganization = `-- name: LockMemberOrganization :one
-SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role
+SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role, o.require_two_factor
 FROM organizations o
 JOIN memberships m ON m.org_id = o.id AND m.user_id = $1
 WHERE o.slug = $2 AND o.deleted_at IS NULL
@@ -235,13 +239,14 @@ type LockMemberOrganizationParams struct {
 }
 
 type LockMemberOrganizationRow struct {
-	ID             uuid.UUID
-	Slug           string
-	Name           string
-	CreatedAt      time.Time
-	AllowedDomains []string
-	DomainJoin     bool
-	Role           string
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	AllowedDomains   []string
+	DomainJoin       bool
+	Role             string
+	RequireTwoFactor bool
 }
 
 // GetMemberOrganization, row-locking the organization (not the membership)
@@ -257,6 +262,7 @@ func (q *Queries) LockMemberOrganization(ctx context.Context, arg LockMemberOrga
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.Role,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
@@ -278,7 +284,7 @@ func (q *Queries) LockOrganization(ctx context.Context, id uuid.UUID) (uuid.UUID
 }
 
 const lockOrganizationBySlug = `-- name: LockOrganizationBySlug :one
-SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by FROM organizations
+SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, require_two_factor FROM organizations
 WHERE slug = $1 AND deleted_at IS NULL
 FOR UPDATE
 `
@@ -297,6 +303,7 @@ func (q *Queries) LockOrganizationBySlug(ctx context.Context, slug string) (Orga
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
@@ -379,16 +386,18 @@ const updateOrganization = `-- name: UpdateOrganization :one
 UPDATE organizations
 SET name            = coalesce($1, name),
     allowed_domains = coalesce($2::text[], allowed_domains),
-    domain_join     = coalesce($3, domain_join)
-WHERE id = $4 AND deleted_at IS NULL
-RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by
+    domain_join     = coalesce($3, domain_join),
+    require_two_factor = coalesce($4, require_two_factor)
+WHERE id = $5 AND deleted_at IS NULL
+RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, require_two_factor
 `
 
 type UpdateOrganizationParams struct {
-	Name           *string
-	AllowedDomains []string
-	DomainJoin     *bool
-	ID             uuid.UUID
+	Name             *string
+	AllowedDomains   []string
+	DomainJoin       *bool
+	RequireTwoFactor *bool
+	ID               uuid.UUID
 }
 
 // NULL arguments leave the column unchanged. allowed_domains must be
@@ -398,6 +407,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		arg.Name,
 		arg.AllowedDomains,
 		arg.DomainJoin,
+		arg.RequireTwoFactor,
 		arg.ID,
 	)
 	var i Organization
@@ -410,6 +420,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
