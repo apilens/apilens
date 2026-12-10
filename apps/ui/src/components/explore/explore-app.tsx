@@ -724,6 +724,11 @@ function SelectionPanel({
   const sent = rows.reduce((n, r) => n + (r.request_size ?? 0), 0);
   const received = rows.reduce((n, r) => n + (r.response_size ?? 0), 0);
   const paths = new Set(rows.map((r) => r.path)).size;
+  // Times read as the clock when the selection stays within a day (Figma 64:3265), with the span.
+  const oneDay = times.length > 0 && stampText(first, tz).slice(0, 9) === stampText(last, tz).slice(0, 9);
+  const when = (t: number) => (oneDay ? stampText(t, tz).slice(-8) : stampText(t, tz));
+  const spanSecs = Math.round((last - first) / 1000);
+  const spanText = spanSecs < 60 ? `${spanSecs} s` : spanSecs < 3600 ? `${Math.round(spanSecs / 60)} min` : `${Math.round(spanSecs / 360) / 10} h`;
 
   return (
     <section className="exd exd-sel" aria-label="Selected requests">
@@ -731,7 +736,7 @@ function SelectionPanel({
         <h2 className="exd-title">{rows.length} requests selected</h2>
         <div className="exd-actions">
           <Tip label={`Copy the ${rows.length} requests as JSON`}>
-            <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" icon="copy" label="Copy" ariaLabel={`Copy ${rows.length} requests as JSON`} text={() => toJson(rows)} />
+            <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" icon="link" label="Copy" ariaLabel={`Copy ${rows.length} requests as JSON`} text={() => toJson(rows)} />
           </Tip>
           <Tip label={`Download the ${rows.length} requests as CSV`}>
             <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" onClick={() => download(toCsv(rows), fileName("csv"), "text/csv")}>
@@ -747,9 +752,7 @@ function SelectionPanel({
           </Tip>
           <Tip label="Clear selection" keys={["Esc"]}>
             <button type="button" className="exd-close" aria-label="Clear selection" aria-keyshortcuts="Escape" onClick={onClear}>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
+              <Icon name="x" />
             </button>
           </Tip>
         </div>
@@ -758,27 +761,15 @@ function SelectionPanel({
         <dl className="exd-sel__stats">
           <div>
             <dt>Time span</dt>
-            <dd>{times.length ? `${stampText(first, tz)} – ${stampText(last, tz)}` : "–"}</dd>
+            <dd>{times.length ? `${when(first)} – ${when(last)} (${spanText})` : "–"}</dd>
           </div>
           <div>
             <dt>Status</dt>
-            <dd className="exd-sel__mix">
-              {classes.map(([c, n]) => (
-                <span key={c} className={`exl-status exl-status--${c}`}>
-                  {c} <b>{n}</b>
-                </span>
-              ))}
-            </dd>
+            <dd>{classes.map(([c, n]) => `${c} ${n}`).join(" · ")}</dd>
           </div>
           <div>
             <dt>Methods</dt>
-            <dd className="exd-sel__mix">
-              {methods.map(([m, n]) => (
-                <span key={m}>
-                  {m} <b>{n}</b>
-                </span>
-              ))}
-            </dd>
+            <dd>{methods.map(([m, n]) => `${m} ${n}`).join(" · ")}</dd>
           </div>
           <div>
             <dt>Latency</dt>
@@ -794,14 +785,14 @@ function SelectionPanel({
           </div>
           <div>
             <dt>Paths</dt>
-            <dd>{paths}</dd>
+            <dd>{paths} distinct</dd>
           </div>
         </dl>
         <ul className="exd-sel__list" aria-label="Selected requests">
           {rows.slice(0, SELECTION_LIST).map((r, i) => (
             <li key={rowKey(r, i)}>
               <button type="button" onClick={() => onOpen(r)} disabled={!r.id} aria-label={r.id ? `Open ${r.method.toUpperCase()} ${shownPath(r)}, ${r.status_code}` : undefined}>
-                <span className="exd-sel__t">{stampText(Date.parse(r.timestamp), tz)}</span>
+                <span className="exd-sel__t">{when(Date.parse(r.timestamp))}</span>
                 <span className={`exl-status exl-status--${statusClass(r.status_code)}`}>{r.status_code}</span>
                 <span className="exd-sel__m">{r.method.toUpperCase()}</span>
                 <span className="exd-sel__p">
