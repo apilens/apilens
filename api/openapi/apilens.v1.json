@@ -4759,6 +4759,29 @@
         ],
         "type": "object"
       },
+      "DeletedOrgInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "restore_before": {
+            "description": "After this its projects are purged and it can no longer be restored.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "deleted_at",
+          "restore_before"
+        ],
+        "type": "object"
+      },
       "DeletedProject": {
         "additionalProperties": false,
         "properties": {
@@ -19453,6 +19476,10 @@
               "array",
               "null"
             ]
+          },
+          "yours_deleted": {
+            "$ref": "#/components/schemas/DeletedOrgInfo",
+            "description": "The user's own organization that had this slug and was deleted recently; POST /api/v1/orgs/{slug}/restore brings it back instead of creating a new one."
           }
         },
         "required": [
@@ -32850,6 +32877,111 @@
         "summary": "Restore a deleted project",
         "tags": [
           "Projects"
+        ]
+      }
+    },
+    "/api/v1/orgs/{slug}/restore": {
+      "post": {
+        "description": "Brings back the organization `slug` that the signed-in user owned and deleted, with its members, roles and projects, while its deletion grace lasts (`yours_deleted` of the slug check offers it). Answers `not_found` when there is none to restore, and `slug_taken` when another organization took the slug meanwhile. Audited as `org.restored`.",
+        "operationId": "restore-org",
+        "parameters": [
+          {
+            "description": "The organization's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The organization's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Org"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `slug_taken`.",
+            "x-apilens-codes": [
+              "slug_taken"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Restore a deleted organization",
+        "tags": [
+          "Organizations"
         ]
       }
     },

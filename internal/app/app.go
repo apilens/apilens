@@ -643,7 +643,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	orgService := orgs.New(a.pool, audit.New(a.pool))
+	orgService := orgs.New(a.pool, audit.New(a.pool)).WithRestoreWindow(a.cfg.Project.DeletionGrace)
 	// SSO client secrets are sealed with the identity key-encryption key;
 	// without one in this process saving a connection answers
 	// internal_error.

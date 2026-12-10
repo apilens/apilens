@@ -149,6 +149,8 @@ const (
 	DetectorExclusionDeleted Kind = "detector_exclusion.deleted"
 	MuteCreated              Kind = "mute.created"
 	MuteDeleted              Kind = "mute.deleted"
+	// OrgRestored: an owner brought back an organization they deleted.
+	OrgRestored Kind = "org.restored"
 )
 
 var kinds = []Kind{
@@ -170,6 +172,7 @@ var kinds = []Kind{
 	ProjectSlugChanged,
 	ProjectPurged,
 	DetectorSettingsUpdated, DetectorExclusionCreated, DetectorExclusionDeleted, MuteCreated, MuteDeleted,
+	OrgRestored,
 }
 
 // Kinds returns every known event kind, in catalogue order.

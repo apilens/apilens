@@ -39,6 +39,10 @@ func (f *fakeOrgs) Create(_ context.Context, owner uuid.UUID, name, slug string)
 	return orgs.Org{ID: uuid.New(), Slug: slug, Name: name, Role: orgs.RoleOwner, CreatedAt: time.Now()}, nil
 }
 
+func (f *fakeOrgs) Restore(context.Context, uuid.UUID, string) (orgs.Org, error) {
+	return orgs.Org{}, orgs.ErrNotRestorable
+}
+
 func (f *fakeOrgs) Check(context.Context, uuid.UUID, string) (orgs.Availability, error) {
 	a := orgs.Availability{Available: f.available, Suggestions: f.sugg}
 	if !f.available {

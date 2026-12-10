@@ -100,11 +100,27 @@ type Org struct {
 type Service struct {
 	pool  *pgxpool.Pool
 	audit Auditor
+	// restoreWindow is how long after a delete its owner can restore an
+	// organization (project.deletion_grace: its projects purge after it).
+	restoreWindow time.Duration
+	now           func() time.Time
 }
+
+// DefaultRestoreWindow is the restore window when WithRestoreWindow is not
+// called; it matches the default project.deletion_grace.
+const DefaultRestoreWindow = 7 * 24 * time.Hour
 
 // New returns a Service over pool.
 func New(pool *pgxpool.Pool, auditor Auditor) *Service {
-	return &Service{pool: pool, audit: auditor}
+	return &Service{pool: pool, audit: auditor, restoreWindow: DefaultRestoreWindow, now: time.Now}
+}
+
+// WithRestoreWindow sets how long after a delete an owner can restore an
+// organization: the deletion grace after which its projects are purged.
+// 0 turns restoring off.
+func (s *Service) WithRestoreWindow(d time.Duration) *Service {
+	s.restoreWindow = max(0, d)
+	return s
 }
 
 // Create creates the organization slug named name, owned by owner. name is
@@ -193,6 +209,18 @@ type Availability struct {
 	// verified email is at the checking user's own (company) domain, so
 	// they probably want to be invited rather than start another.
 	SameDomain bool
+	// YoursDeleted is the checking user's own recently deleted organization
+	// that had the slug, which Restore can bring back instead of creating a
+	// new one; nil when there is none.
+	YoursDeleted *DeletedOrg
+}
+
+// DeletedOrg is an organization its owner deleted and can still restore
+// until RestoreBefore.
+type DeletedOrg struct {
+	Name          string
+	DeletedAt     time.Time
+	RestoreBefore time.Time
 }
 
 // Check reports whether slug can be used for a new organization by user:
@@ -215,7 +243,9 @@ func (s *Service) Check(ctx context.Context, user uuid.UUID, slug string) (Avail
 			return Availability{}, fmt.Errorf("orgs: check slug: %w", err)
 		}
 		if !taken {
-			return Availability{Available: true, Suggestions: []string{}}, nil
+			out := Availability{Available: true, Suggestions: []string{}}
+			out.YoursDeleted, err = s.restorable(ctx, q, user, slug)
+			return out, err
 		}
 		out.Reason = SlugInUse
 		if domain != "" {
@@ -386,4 +416,86 @@ func randomSuffix(n int) string {
 func isViolation(err error, code, constraint string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == code && (constraint == "" || pgErr.ConstraintName == constraint)
+}
+
+// ErrNotRestorable: there is no organization the user owned and deleted
+// with the slug that can still be restored (never deleted, the window
+// passed, or its projects started purging).
+var ErrNotRestorable = errors.New("orgs: no organization to restore")
+
+// restorable returns user's own deleted organization slug that can still
+// be restored, or nil.
+func (s *Service) restorable(ctx context.Context, q *db.Queries, user uuid.UUID, slug string) (*DeletedOrg, error) {
+	if s.restoreWindow <= 0 || user == uuid.Nil {
+		return nil, nil
+	}
+	o, err := q.GetRestorableOrganization(ctx, db.GetRestorableOrganizationParams{Slug: slug, UserID: user, DeletedAfter: s.now().Add(-s.restoreWindow)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("orgs: get restorable organization: %w", err)
+	}
+	return &DeletedOrg{Name: o.Name, DeletedAt: *o.DeletedAt, RestoreBefore: o.DeletedAt.Add(s.restoreWindow)}, nil
+}
+
+// Restore brings back the organization slug that user owned and deleted
+// within the restore window, with its members, roles and projects: it clears
+// deleted_at, re-emits membership.upserted for every membership (org.deleted
+// dropped them from the authorizer) and audits org.restored, in one
+// transaction. ErrNotRestorable when there is none; *SlugTakenError when
+// another organization took the slug meanwhile.
+func (s *Service) Restore(ctx context.Context, user uuid.UUID, slug string) (Org, error) {
+	if !ValidSlug(slug) {
+		return Org{}, ErrInvalid
+	}
+	if s.restoreWindow <= 0 {
+		return Org{}, ErrNotRestorable
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Org{}, fmt.Errorf("orgs: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
+	o, err := q.GetRestorableOrganization(ctx, db.GetRestorableOrganizationParams{Slug: slug, UserID: user, DeletedAfter: s.now().Add(-s.restoreWindow)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Org{}, ErrNotRestorable
+	}
+	if err != nil {
+		return Org{}, fmt.Errorf("orgs: get restorable organization: %w", err)
+	}
+	n, err := q.RestoreOrganization(ctx, o.ID)
+	if isViolation(err, "23505", "organizations_slug_active") {
+		return Org{}, s.taken(ctx, slug)
+	}
+	if err != nil {
+		return Org{}, fmt.Errorf("orgs: restore organization: %w", err)
+	}
+	if n == 0 {
+		return Org{}, ErrNotRestorable
+	}
+	members, err := q.ListOrgMembershipRoles(ctx, o.ID)
+	if err != nil {
+		return Org{}, fmt.Errorf("orgs: list memberships: %w", err)
+	}
+	for _, m := range members {
+		if err := outbox.Emit(ctx, tx, outbox.MembershipUpserted, o.ID, outbox.MembershipUpsertedPayload{OrgID: o.ID, UserID: m.UserID, Role: m.Role}); err != nil {
+			return Org{}, err
+		}
+	}
+	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
+		User:   &user,
+		Actor:  &user,
+		Kind:   audit.OrgRestored,
+		Org:    &o.ID,
+		Target: orgTarget(o.ID, o.Name),
+		Meta:   map[string]any{"org_id": o.ID.String(), "slug": o.Slug, "deleted_at": o.DeletedAt.UTC().Format(time.RFC3339)},
+	}); err != nil {
+		return Org{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Org{}, fmt.Errorf("orgs: commit: %w", err)
+	}
+	return Org{ID: o.ID, Slug: o.Slug, Name: o.Name, Role: RoleOwner, CreatedAt: o.CreatedAt}, nil
 }

@@ -358,10 +358,14 @@ func TestCreateOrgRace(t *testing.T) {
 }
 
 type availability struct {
-	Available   bool     `json:"available"`
-	Suggestions []string `json:"suggestions"`
-	Reason      string   `json:"reason"`
-	SameDomain  bool     `json:"same_domain"`
+	Available    bool     `json:"available"`
+	Suggestions  []string `json:"suggestions"`
+	Reason       string   `json:"reason"`
+	SameDomain   bool     `json:"same_domain"`
+	YoursDeleted *struct {
+		Name          string    `json:"name"`
+		RestoreBefore time.Time `json:"restore_before"`
+	} `json:"yours_deleted"`
 }
 
 func TestSlugAvailable(t *testing.T) {
@@ -451,4 +455,65 @@ func TestSlugAvailableForYou(t *testing.T) {
 	if a := check(gmail, "acme-co"); a.SameDomain {
 		t.Fatalf("other domain = %+v", a)
 	}
+}
+
+func TestRestoreOrg(t *testing.T) {
+	f := setupOrgs(t, ratelimit.Rate{Limit: 100, Window: time.Minute})
+	owner := f.user(t, "ro-owner@example.com")
+	member := f.user(t, "ro-member@example.com")
+	other := f.user(t, "ro-other@example.com")
+	f.mustCreate(t, owner, "Acme", "acme")
+	f.join(t, "acme", member, "admin")
+	restore := func(u uuid.UUID, slug string) *httptest.ResponseRecorder {
+		return f.api.Post(OrgsPath+"/"+slug+"/restore", as(u), map[string]any{})
+	}
+
+	// Nothing to restore while it exists.
+	expectProblem(t, "active", restore(owner, "acme"), http.StatusNotFound, "not_found")
+	if resp := f.api.Delete(orgPath(OrgPath, "acme"), as(owner)); resp.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", resp.Code, resp.Body)
+	}
+
+	// The owner checking the freed slug is offered their own organization back.
+	resp := f.api.Get(SlugAvailablePath+"?slug=acme", as(owner))
+	if a := decode[availability](t, resp); !a.Available || a.YoursDeleted == nil || a.YoursDeleted.Name != "Acme" || time.Until(a.YoursDeleted.RestoreBefore) < 6*24*time.Hour {
+		t.Fatalf("owner check = %s", resp.Body)
+	}
+	// Nobody else is.
+	if a := decode[availability](t, f.api.Get(SlugAvailablePath+"?slug=acme", as(other))); !a.Available || a.YoursDeleted != nil {
+		t.Fatalf("other check = %+v", a)
+	}
+	// Only its owner can restore it.
+	expectProblem(t, "admin", restore(member, "acme"), http.StatusNotFound, "not_found")
+
+	resp = restore(owner, "acme")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", resp.Code, resp.Body)
+	}
+	if got := decode[Org](t, resp); got.Slug != "acme" || got.Role != "owner" {
+		t.Fatalf("restored = %s", resp.Body)
+	}
+	// Members and roles are back, through the outbox too.
+	if f.role(t, "acme", member) != "admin" {
+		t.Fatal("member not restored")
+	}
+	if n := f.count(t, `SELECT count(*) FROM outbox WHERE topic = 'membership.upserted' AND payload->>'user_id' = $1 AND payload->>'role' = 'admin'`, member.String()); n != 2 {
+		t.Fatalf("membership.upserted rows for member = %d, want 2", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM audit_events WHERE event = 'org.restored'`); n != 1 {
+		t.Fatalf("org.restored events = %d", n)
+	}
+
+	// Deleted again and the slug taken by someone else: it can't come back.
+	if resp := f.api.Delete(orgPath(OrgPath, "acme"), as(owner)); resp.Code != http.StatusNoContent {
+		t.Fatalf("delete again: %d %s", resp.Code, resp.Body)
+	}
+	f.mustCreate(t, other, "Acme 2", "acme")
+	expectProblem(t, "taken", restore(owner, "acme"), http.StatusConflict, "slug_taken")
+
+	// Past the window, nothing to restore.
+	f.mustCreate(t, owner, "Old", "old")
+	f.api.Delete(orgPath(OrgPath, "old"), as(owner))
+	f.exec(t, `UPDATE organizations SET deleted_at = now() - interval '8 days' WHERE slug = 'old'`)
+	expectProblem(t, "expired", restore(owner, "old"), http.StatusNotFound, "not_found")
 }

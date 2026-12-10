@@ -111,3 +111,28 @@ SELECT EXISTS (
       AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
       AND lower(split_part(u.email::text, '@', 2)) = @domain::text
 );
+
+-- name: GetRestorableOrganization :one
+-- The organization slug that @user_id owns and deleted after @deleted_after,
+-- most recent first, while none of its projects has started purging, so it
+-- can still be brought back whole.
+SELECT o.id, o.slug, o.name, o.created_at, o.deleted_at
+FROM organizations o
+JOIN memberships m ON m.org_id = o.id AND m.user_id = @user_id AND m.role = 'owner'
+WHERE o.slug = @slug AND o.deleted_at IS NOT NULL AND o.deleted_at > @deleted_after::timestamptz
+  AND NOT EXISTS (
+      SELECT 1 FROM project_purges pp JOIN projects p ON p.id = pp.project_id
+      WHERE p.org_id = o.id)
+ORDER BY o.deleted_at DESC
+LIMIT 1;
+
+-- name: RestoreOrganization :execrows
+UPDATE organizations SET deleted_at = NULL
+WHERE id = @id AND deleted_at IS NOT NULL;
+
+-- name: ListOrgMembershipRoles :many
+-- Every membership of an organization, deleted or not (restore re-emits
+-- them all).
+SELECT user_id, role FROM memberships
+WHERE org_id = @org_id
+ORDER BY created_at, user_id;

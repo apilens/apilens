@@ -287,6 +287,10 @@ type Querier interface {
 	GetPurgeCandidate(ctx context.Context, id uuid.UUID) (GetPurgeCandidateRow, error)
 	GetRecentlyDeletedApp(ctx context.Context, arg GetRecentlyDeletedAppParams) (GetRecentlyDeletedAppRow, error)
 	GetRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
+	// The organization slug that @user_id owns and deleted after @deleted_after,
+	// most recent first, while none of its projects has started purging, so it
+	// can still be brought back whole.
+	GetRestorableOrganization(ctx context.Context, arg GetRestorableOrganizationParams) (GetRestorableOrganizationRow, error)
 	// What an Incident opened by a rule's Alert is scoped to and named after.
 	// Returns pgx.ErrNoRows when the rule was deleted.
 	GetRuleIncidentScope(ctx context.Context, ruleID uuid.UUID) (GetRuleIncidentScopeRow, error)
@@ -407,6 +411,9 @@ type Querier interface {
 	// The active projects of the organization among ids.
 	ListOrgActiveProjectsByID(ctx context.Context, arg ListOrgActiveProjectsByIDParams) ([]ListOrgActiveProjectsByIDRow, error)
 	ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error)
+	// Every membership of an organization, deleted or not (restore re-emits
+	// them all).
+	ListOrgMembershipRoles(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembershipRolesRow, error)
 	ListOrgProjects(ctx context.Context, orgID uuid.UUID) ([]ListOrgProjectsRow, error)
 	// Which of the given projects are paused, since when and by whom.
 	ListPausedProjects(ctx context.Context, ids []uuid.UUID) ([]ListPausedProjectsRow, error)
@@ -750,6 +757,7 @@ type Querier interface {
 	ResolveQuietIncidents(ctx context.Context, arg ResolveQuietIncidentsParams) ([]Incident, error)
 	// Brings an archived, merged or deleted app back; acknowledges it.
 	RestoreApp(ctx context.Context, id uuid.UUID) error
+	RestoreOrganization(ctx context.Context, id uuid.UUID) (int64, error)
 	RestoreProject(ctx context.Context, id uuid.UUID) (int64, error)
 	// Resumes ingest for the active project; no row changes when it is not
 	// paused.
