@@ -83,6 +83,9 @@ type InvitationGoneError struct {
 	Projects      []InvitationProject
 	// ExpiresAt is when the newer invitation expires (GoneReplaced only).
 	ExpiresAt *time.Time
+	// InviterEmail is where to ask for a new invitation (GoneExpired and
+	// GoneReplaced only); "" once the inviter's account is gone.
+	InviterEmail string
 }
 
 func (e *InvitationGoneError) Error() string { return "orgs: invitation " + e.Reason }
@@ -104,7 +107,21 @@ type InvitationPreview struct {
 	// Projects are the project roles the invitation carries; the public
 	// page shows their names only.
 	Projects []InvitationProject
+	// Viewer says whether the signed-in viewer is the invitee
+	// (ViewerInvitee, ViewerUnverified, ViewerOther); "" when signed out.
+	Viewer string
 }
+
+// Whether the signed-in viewer of an invitation is its invitee
+// (InvitationPreview.Viewer), so the page can say so before Accept is clicked.
+const (
+	// ViewerInvitee: their verified email is the invited address.
+	ViewerInvitee = "invitee"
+	// ViewerUnverified: their email is the invited address but unverified.
+	ViewerUnverified = "unverified"
+	// ViewerOther: they are signed in with another address.
+	ViewerOther = "other"
+)
 
 // AcceptedInvitation is the organization an accepted invitation made the
 // user a member of, with their role there. Joined reports whether this call
@@ -208,7 +225,7 @@ func (s *InvitationService) Lookup(ctx context.Context, token string, viewer uui
 	if err := s.gone(ctx, q, stateOf(inv), viewer); err != nil {
 		return InvitationPreview{}, err
 	}
-	inviter, err := inviterName(ctx, q, inv.InvitedBy)
+	inviter, _, err := inviterOf(ctx, q, inv.InvitedBy)
 	if err != nil {
 		return InvitationPreview{}, err
 	}
@@ -216,7 +233,12 @@ func (s *InvitationService) Lookup(ctx context.Context, token string, viewer uui
 	if err != nil {
 		return InvitationPreview{}, err
 	}
+	who, err := viewerOf(ctx, q, viewer, inv.Email)
+	if err != nil {
+		return InvitationPreview{}, err
+	}
 	return InvitationPreview{
+		Viewer:      who,
 		OrgName:     inv.OrgName,
 		OrgSlug:     inv.OrgSlug,
 		InviterName: inviter,
@@ -227,23 +249,46 @@ func (s *InvitationService) Lookup(ctx context.Context, token string, viewer uui
 	}, nil
 }
 
-// inviterName names an invitation's inviter as its email does: their name,
-// else their email; "" once their account is gone.
-func inviterName(ctx context.Context, q *db.Queries, id *uuid.UUID) (string, error) {
+// inviterOf names an invitation's inviter as its email does (their name,
+// else their email) and gives their email; both "" once their account is
+// gone.
+func inviterOf(ctx context.Context, q *db.Queries, id *uuid.UUID) (name, email string, err error) {
 	if id == nil {
-		return "", nil
+		return "", "", nil
 	}
 	u, err := q.GetInviter(ctx, *id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("orgs: get inviter: %w", err)
+	}
+	if strings.TrimSpace(u.Name) == "" {
+		return u.Email, u.Email, nil
+	}
+	return u.Name, u.Email, nil
+}
+
+// viewerOf says whether viewer (uuid.Nil: signed out, "") is the invitee of
+// an invitation to invited.
+func viewerOf(ctx context.Context, q *db.Queries, viewer uuid.UUID, invited string) (string, error) {
+	if viewer == uuid.Nil {
+		return "", nil
+	}
+	u, err := q.GetUserEmail(ctx, viewer)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("orgs: get inviter: %w", err)
+		return "", fmt.Errorf("orgs: get user: %w", err)
 	}
-	if strings.TrimSpace(u.Name) == "" {
-		return u.Email, nil
+	switch {
+	case !strings.EqualFold(u.Email, invited):
+		return ViewerOther, nil
+	case u.EmailVerifiedAt == nil:
+		return ViewerUnverified, nil
 	}
-	return u.Name, nil
+	return ViewerInvitee, nil
 }
 
 // replacedOrUnknown explains a token no invitation currently has: one a
@@ -347,14 +392,19 @@ func (s *InvitationService) goneError(ctx context.Context, q *db.Queries, inv in
 
 // goneErr builds the *InvitationGoneError of inv.
 func (s *InvitationService) goneErr(ctx context.Context, q *db.Queries, inv invitationState, reason string, at time.Time, expires *time.Time) (*InvitationGoneError, error) {
-	inviter, err := inviterName(ctx, q, inv.InvitedBy)
+	inviter, inviterEmail, err := inviterOf(ctx, q, inv.InvitedBy)
 	if err != nil {
 		return nil, err
 	}
-	return &InvitationGoneError{
+	g := &InvitationGoneError{
 		Reason: reason, OrgName: inv.OrgName, OrgSlug: inv.OrgSlug, InviterName: inviter,
 		EmailMasked: MaskEmail(inv.Email), At: at, ExpiresAt: expires,
-	}, nil
+	}
+	if reason == GoneExpired || reason == GoneReplaced {
+		// The holder of the link is asked to get a new one from them.
+		g.InviterEmail = inviterEmail
+	}
+	return g, nil
 }
 
 // Accept accepts the invitation with the raw token on behalf of user, whose

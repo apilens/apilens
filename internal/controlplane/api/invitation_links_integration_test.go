@@ -92,8 +92,20 @@ func TestLookupInvitation(t *testing.T) {
 	}
 	got := decode[InvitationPreview](t, resp)
 	if got.Org.Name != "Acme" || got.Org.Slug != "acme" || got.InviterName != "Ada Lovelace" || got.EmailMasked != "B***@example.com" ||
-		got.Role != "admin" || time.Until(got.ExpiresAt) < orgs.InvitationTTL-time.Minute {
+		got.Role != "admin" || time.Until(got.ExpiresAt) < orgs.InvitationTTL-time.Minute || got.Viewer != "" {
 		t.Fatalf("preview = %+v", got)
+	}
+	// With a session, the page learns whether it is for that user.
+	bob := f.user(t, "bob.smith@example.com")
+	other := f.user(t, "li-other@example.com")
+	for user, want := range map[uuid.UUID]string{bob: "invitee", other: "other"} {
+		if got := decode[InvitationPreview](t, f.api.Get(invitationLinkPath(token), as(user))); got.Viewer != want {
+			t.Fatalf("viewer = %q, want %q", got.Viewer, want)
+		}
+	}
+	f.exec(t, `UPDATE users SET email_verified_at = NULL WHERE id = $1`, bob)
+	if got := decode[InvitationPreview](t, f.api.Get(invitationLinkPath(token), as(bob))); got.Viewer != "unverified" {
+		t.Fatalf("viewer = %q, want unverified", got.Viewer)
 	}
 
 	// A cut-short link is malformed; a well-formed but unknown one invalid.
@@ -102,7 +114,9 @@ func TestLookupInvitation(t *testing.T) {
 
 	// Expired.
 	f.exec(t, `UPDATE invitations SET created_at = now() - interval '9 days', expires_at = now() - interval '1 day' WHERE email = 'Bob.Smith@example.com'`)
-	f.problemCode(t, invitationLinkPath(token), uuid.Nil, false, http.StatusGone, "invite_expired")
+	if p := f.gone(t, invitationLinkPath(token), uuid.Nil, "invite_expired"); p.Invitation.InviterEmail != "li-owner@example.com" {
+		t.Fatalf("expired = %+v", p.Invitation)
+	}
 
 	// Revoked.
 	revoked := f.inviteToken(t, owner, "acme", "carol@example.com", "member")
@@ -152,6 +166,7 @@ type goneBody struct {
 		AcceptedByYou bool       `json:"accepted_by_you"`
 		Role          string     `json:"role"`
 		ExpiresAt     *time.Time `json:"expires_at"`
+		InviterEmail  string     `json:"inviter_email"`
 		Projects      []struct {
 			Name string `json:"name"`
 			Role string `json:"role"`

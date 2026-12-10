@@ -315,6 +315,9 @@ type InvitationGone struct {
 	// ExpiresAt is when the newer invitation's link expires
 	// (invite_replaced only).
 	ExpiresAt *time.Time `json:"expires_at,omitempty" doc:"When the newer invitation's link expires (invite_replaced only)."`
+	// InviterEmail is where to ask for a new invitation (invite_expired and
+	// invite_replaced only).
+	InviterEmail string `json:"inviter_email,omitempty" doc:"The inviter's email, to ask them for a new invitation (invite_expired and invite_replaced only); empty once their account is gone."`
 }
 
 // InvitationGoneProject is a project role an invitation carried.

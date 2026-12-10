@@ -386,11 +386,15 @@ masked email, role and expiry (`{org: {name, slug}, inviter_name,
 email_masked, role, expires_at}`). A link that cannot be one APILens issued
 (cut short, too long) answers `invite_malformed`, an unknown token
 `invalid_token`. An invitation that can no longer be used says why, with an
-`invitation` member (org, inviter, masked email, `at`): `invite_accepted`
+`invitation` member (org, inviter, masked email, `at`; the inviter's email
+for an expired or replaced one, to ask for a new link): `invite_accepted`
 (with `accepted_by_you` and the role now when the optional session's user
 accepted it and is still a member), `invite_revoked`, `invite_replaced` (a
 resend rotated the link, kept in `invitation_replaced_tokens`, or the address
-was invited again), `org_deleted` or `invite_expired`. It is rate-limited per IP
+was invited again), `org_deleted` or `invite_expired`. With a session, a
+pending one says whether it is for that user (`viewer`: `invitee`,
+`unverified` or `other`), so the page can say so before Accept is clicked.
+It is rate-limited per IP
 (`identity.rate_limits.invitation_lookup_per_ip`, 60 / 15 min). Accepting
 (`POST /api/v1/auth/invitations/{token}/accept`) needs a session whose
 email equals the invited one (`invite_email_mismatch` otherwise) and is

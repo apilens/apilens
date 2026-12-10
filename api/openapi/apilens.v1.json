@@ -11393,6 +11393,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "inviter_email": {
+            "description": "The inviter's email, to ask them for a new invitation (invite_expired and invite_replaced only); empty once their account is gone.",
+            "type": "string"
+          },
           "inviter_name": {
             "description": "Who sent the invitation (their name, or email when they have none); empty once their account is gone.",
             "type": "string"
@@ -11518,6 +11522,15 @@
               "admin",
               "member",
               "viewer"
+            ],
+            "type": "string"
+          },
+          "viewer": {
+            "description": "With a session: invitee when its user's verified email is the invited address, unverified when it is but is not verified yet, other for another address. Absent when signed out.",
+            "enum": [
+              "invitee",
+              "unverified",
+              "other"
             ],
             "type": "string"
           }

@@ -62,6 +62,7 @@ type InvitationPreview struct {
 	Role        string                     `json:"role" enum:"admin,member,viewer" doc:"The role the invitee joins with."`
 	Projects    []InvitationPreviewProject `json:"projects" doc:"The project roles the invitee gets when they accept, by project name; empty when none."`
 	ExpiresAt   time.Time                  `json:"expires_at" doc:"When the link stops working."`
+	Viewer      string                     `json:"viewer,omitempty" enum:"invitee,unverified,other" doc:"With a session: invitee when its user's verified email is the invited address, unverified when it is but is not verified yet, other for another address. Absent when signed out."`
 }
 
 // InvitationPreviewOutput is the response of GET
@@ -189,7 +190,7 @@ func goneProblem(g *orgs.InvitationGoneError) error {
 	}
 	gone := identity.InvitationGone{
 		OrgName: g.OrgName, OrgSlug: g.OrgSlug, InviterName: g.InviterName, EmailMasked: g.EmailMasked,
-		At: g.At, AcceptedByYou: g.AcceptedByYou, Role: g.Role, ExpiresAt: g.ExpiresAt,
+		At: g.At, AcceptedByYou: g.AcceptedByYou, Role: g.Role, ExpiresAt: g.ExpiresAt, InviterEmail: g.InviterEmail,
 	}
 	for _, p := range g.Projects {
 		gone.Projects = append(gone.Projects, identity.InvitationGoneProject{Name: p.Name, Role: p.Role})
@@ -241,6 +242,7 @@ func (h *InvitationLinks) lookup(ctx context.Context, in *InvitationTokenInput) 
 		Role:        p.Role,
 		Projects:    projects,
 		ExpiresAt:   p.ExpiresAt.UTC(),
+		Viewer:      p.Viewer,
 	}}, nil
 }
 
