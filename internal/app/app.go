@@ -643,7 +643,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	orgService := orgs.New(a.pool, audit.New(a.pool)).WithRestoreWindow(a.cfg.Project.DeletionGrace)
+	orgService := orgs.New(a.pool, audit.New(a.pool)).WithRestoreWindow(a.cfg.Project.DeletionGrace).WithJobs(a.jobs)
 	// SSO client secrets are sealed with the identity key-encryption key;
 	// without one in this process saving a connection answers
 	// internal_error.
@@ -676,7 +676,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		Access:        access.New(a.pool).WithAudit(audit.New(a.pool)).WithMaxDirectMembers(a.cfg.Access.MaxDirectMembersPerProject).WithNotifier(notify.New(a.jobs)),
 		Audit:         auditlog.New(a.pool, a.checker()),
 		Projects:      projects.New(a.pool).WithAudit(audit.New(a.pool)).WithAnyRepositoryHost(a.cfg.Integrations.AllowAnyRepositoryHost).WithDataRetention(time.Duration(a.cfg.Retention.Longest())*24*time.Hour).WithDeletion(a.cfg.Project.DeletionGrace, a.invalidateAPIKey, a.logger).WithNotifier(notify.New(a.jobs)),
-		APIKeys:       apikeys.NewService(a.pool, audit.New(a.pool), a.invalidateAPIKey, a.logger).WithMaxKeys(a.cfg.Ingest.MaxKeysPerProject),
+		APIKeys:       apikeys.NewService(a.pool, audit.New(a.pool), a.invalidateAPIKey, a.logger).WithMaxKeys(a.cfg.Ingest.MaxKeysPerProject).WithNotifier(notify.New(a.jobs)),
 		Privacy:       privacy.NewService(a.pool).WithAudit(audit.New(a.pool)),
 		Capture:       capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
 		Context:       usercontext.New(a.pool, a.checker()),
@@ -785,6 +785,8 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	// them; accepting writes the membership through the outbox.
 	controlplaneapi.NewInvitationLinks(orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject), limiter,
 		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).Register(a.server.API())
+	controlplaneapi.NewUnsubscribes(alerts.NewUnsubscribes(a.pool), limiter,
+		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).Register(a.server.API())
 	identity.NewEmailVerify(a.cfg.Identity, identity.EmailVerifyDeps{
 		Codes:    emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode}),
 		Users:    identity.NewPGSignInUsers(a.pool),
@@ -792,7 +794,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
 		Audit:    audit.New(a.pool),
 	}, limiter, a.logger).Register(a.server.API())
-	accounts := account.New(a.pool, orgs.NewOwnership(a.pool))
+	accounts := account.New(a.pool, orgs.NewOwnership(a.pool)).WithJobs(a.jobs)
 	identity.NewAccount(accounts, a.logger).Register(a.server.API())
 	identity.NewOnboarding(accounts, a.logger).Register(a.server.API())
 	kek, err := a.cfg.Identity.KEK()
@@ -991,6 +993,8 @@ func (a *App) registerEmailWorker() error {
 	renderer, err := email.DefaultRenderer(
 		email.WithPublicUIURL(a.cfg.Identity.PublicUIURL),
 		email.WithLogo(a.cfg.Email.LogoURL, a.cfg.Email.LogoDarkURL),
+		email.WithSupport(a.cfg.Email.SupportEmail),
+		email.WithAlertsFrom(a.cfg.Email.AlertsFrom),
 	)
 	if err != nil {
 		return err
