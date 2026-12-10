@@ -1,85 +1,161 @@
 ---
-title: "Sign in and 2FA"
-description: "Email codes, magic links, passkeys, SSO, two-factor authentication and sessions."
+title: "Sign in, two-factor and recovery"
+description: "Email codes, magic links, passkeys, SSO, two-factor authentication, backup codes, account recovery and sessions."
 ---
 
 <Info>
-This page describes APILens v2 identity, which ships with milestone M2. On self-hosted v2 builds, some methods may not be available yet; the sign-in page only shows the methods your deployment offers.
+This page describes APILens v2 identity. On self-hosted builds, the sign-in page only offers what your deployment has set up: Google appears only when it is configured, and SSO only for domains with a connection.
 </Info>
 
-APILens has no passwords. You prove who you are with something you already control: your inbox, a passkey on your device, or your company's single sign-on.
-
-<Frame caption="The sign-in methods a deployment offers. Self-hosters choose which ones appear.">
-  <img src="/images/auth-sign-in-methods.png" alt="Sign-in buttons: Continue with a passkey, Continue with SSO and Continue with email" />
-</Frame>
+APILens has no passwords. You prove who you are with something you already control: your inbox, a passkey on your device, Google, or your company's single sign-on. Two-factor authentication adds a code from an app on your phone.
 
 ## Sign up
 
-Enter your work email and select **Continue with email**. APILens emails you a 6-digit code and a sign-in link. If your organization uses single sign-on, you can sign in through it instead.
+On **Create your account**, enter your first name, last name and work email, then select **Create account**. APILens emails you a 6-digit code and a sign-in link. Your name is saved when you verify the code, so you are not asked for it again.
 
-<Frame caption="Creating an account takes an email address. There is no password.">
-  <img src="/images/auth-sign-up.png" alt="Create your APILens account form with a work email field and a Continue with email button" />
-</Frame>
+- The first name is required. Each name can be up to 100 characters.
+- If the address already has an account, the form says *You already have an account* and offers **Sign in instead**, with the address filled in.
 
-After you verify your email, one Welcome screen asks for your name and your organization. It offers any invitation waiting for your address and any organization your verified email domain may join, or creates a new one with its first project. Either way you land in a project.
+After you verify, you name your organization (or join one you were invited to) and can invite your team. See [Members and invitations](/account/members-and-invitations).
+
+## Sign in
+
+Enter your work email on **Sign in to APILens** and select **Continue**. APILens picks the way in:
+
+- **Your company uses single sign-on:** the page says *Acme signs in with single sign-on* and **Continue with SSO** takes you to your identity provider. If SSO is optional for your company, you can choose **Email me a code instead**.
+- **Otherwise:** APILens emails you a 6-digit code. If the address has no account, the email offers to create one instead, so the sign-in page never reveals who has an account.
+
+If the browser can offer a passkey, the email field shows a **Passkey** badge: pick your passkey from the field's suggestions to sign in at once. **Continue with Google** appears below the button when your deployment offers it.
+
+### Accounts remembered on this device
+
+After you sign in, this browser remembers your address (up to three accounts). Next time, **Good to see you** lists them: select yours to continue. If you last signed in with a passkey, APILens asks for it straight away; cancel the prompt and it emails you a code instead. **Use another account** brings back the email field, and **Remove an account from this device** forgets an address here only.
 
 ## Email code or magic link
 
 <Steps>
-  <Step title="Enter your email">
-    Select **Email code** on the sign-in page and enter your address. APILens sends the same email whether or not an account exists, so the form never reveals who has an account.
-  </Step>
   <Step title="Enter the code or open the link">
-    Type the 6-digit code, paste the whole code into the first box, or open the link in the email. Codes and links expire after 15 minutes and work once.
+    Type the 6-digit code, or paste it (all six boxes fill and it submits by itself), or open the link in the email. Codes and links expire after 15 minutes and work once. Asking for a new code stops the old one.
   </Step>
-  <Step title="Stay signed in (optional)">
-    **Keep me signed in** keeps your session for 30 days. Without it, the session ends after 24 hours. The box sits on the sign-in and sign-up pages and applies to the 6-digit code, SSO and passkeys. Opening the link in the email instead of typing the code always keeps you signed in for 30 days, because the link can be opened on another device.
+  <Step title="Choose how long to stay signed in">
+    **Keep me signed in on this device for 30 days** is ticked by default. Untick it and you are asked to sign in again after 24 hours. The choice also applies if you open the link from the same email in this browser.
   </Step>
 </Steps>
-
-<Frame caption="Enter the 6-digit code from the email, or open its link instead.">
-  <img src="/images/auth-verify.png" alt="Check your inbox screen with six code boxes, Open Gmail and Open Outlook buttons and a resend countdown" />
-</Frame>
 
 | What you see | What it means |
 |---|---|
-| *That code isn't right* | Check the code and try again. |
-| *Too many incorrect attempts* | After 5 wrong codes, request a new one. |
-| *That code has expired* | Codes last 15 minutes. Request a new one. |
-| *Resend in 0:30* | You can request another email after the countdown. |
+| *Wrong code. 3 attempts left.* | Check the code and try again. Reloading the page does not reset the count. |
+| *Too many wrong codes. Send a new one to continue.* | After 5 wrong codes, that code stops working. Select **Send a new code**. |
+| *This code has expired.* | Codes last 15 minutes. Send a new one. |
+| *Use the code from the newest email.* | You asked for a new code; only the latest email works. |
+| *This code was already used, likely by the link in the same email.* | The link signed you in somewhere else. Send a new code to sign in here. |
+| *Resend in 0:30* | You can ask for another email after the countdown. |
+
+Didn't get the email? After one resend, **Still nothing? Get help** lists what to check (spam folder, a typo in the address) and other ways in. **Try another way** lets you send a new code, use a passkey, or use a different email. **Change** next to your address takes you back with the address filled in.
+
+If the link in the email has expired or was already used, the page offers to send a new link. If you open a link while signed in as someone else, you can stay as you are or switch accounts.
 
 ## Passkeys
 
-A passkey is a key stored by your device or password manager (Touch ID, Windows Hello, iCloud Keychain, 1Password, a security key). It cannot be phished, and it counts as two factors, so APILens never asks for a 2FA code after a passkey sign-in.
+A passkey is a key stored by your device or password manager (Touch ID, Face ID, Windows Hello, iCloud Keychain, 1Password, a security key). It can't be phished or reused on another site, and it counts as two factors: APILens never asks for a two-factor code after a passkey sign-in.
 
-- **Add one:** Settings → Security → Passkeys → **Add a passkey**, then follow your browser's prompt. Give it a name you will recognize.
-- **Use it:** select **Continue with a passkey** on the sign-in page. Your browser may also offer it when you focus the email field.
-- **Remove it:** Settings → Security → Passkeys. You can rename or remove any passkey.
+- **Add one:** Account settings → Security → Passkeys → **Add a passkey**, then follow your browser's prompt. Give it a name you will recognize.
+- **Use it:** pick it from the email field's suggestions on the sign-in page, or choose **Use a passkey** under **Try another way**.
+- **Rename or remove it:** Account settings → Security → Passkeys. Removing it from APILens doesn't delete it from your device.
+
+The list shows each passkey's provider, whether it syncs across your devices, and when it was added and last used.
 
 ## Two-factor authentication
 
-Turn on two-factor authentication (TOTP) in Settings → Security → Two-factor:
+With two-factor on, signing in with an email code, a link, Google or SSO also asks for a 6-digit code from an authenticator app. Someone who gets into your inbox still can't get into APILens.
+
+### Set it up
+
+Go to **Account settings → Security** and select **Set up** next to **Authenticator app**. If you signed in more than 10 minutes ago, APILens first asks you to confirm it's you (with a passkey, a code from your app, or an emailed code). Then:
 
 <Steps>
   <Step title="Scan the QR code">
-    Use any authenticator app (1Password, Google Authenticator, Authy, Aegis).
+    Open any authenticator app (1Password, Google Authenticator, Authy, Aegis), add an account and scan the code. If you can't scan, copy the key shown under it into the app.
   </Step>
-  <Step title="Confirm with a code">
-    Enter the 6-digit code your app shows.
+  <Step title="Enter the code from your app">
+    Type the 6-digit code the app shows for APILens. If codes keep failing, turn on automatic date and time on your phone.
   </Step>
   <Step title="Save your backup codes">
-    APILens shows 10 backup codes once. Store them somewhere safe. Each works once.
+    APILens shows 10 backup codes once. Copy them, download them as a `.txt` file or print them, then tick **I saved my backup codes somewhere safe** and select **Done**.
   </Step>
 </Steps>
 
-From then on, signing in with email or SSO asks for a code from your app, or a backup code. You have 5 minutes and 5 attempts to finish this step. Passkey sign-ins skip it.
+### Signing in with two-factor
 
-### Lost your authenticator?
+After your email code (or link, Google or SSO), the **2-step verification** page asks for the code from your app. You have 5 minutes and 5 attempts. Each app code works once; if you see *That code was just used*, wait for the next one. Before your last attempt, the page warns you and offers a backup code instead. If time runs out, the page says *This sign-in timed out*: sign in again.
 
-Use a backup code. If you have none, select **Lost your device?** on the two-factor step. APILens emails you, waits **24 hours**, then lets you finish recovery: two-factor is turned off and every other session is signed out. The email has a link to cancel if you did not ask for it. The delay means that someone who only has access to your inbox cannot take over your account.
+**Try another way** offers:
+
+- **Use a backup code:** one of the codes you saved. Each works once.
+- **Use a passkey:** signs you in completely, with no code needed.
+- **I lost access to everything:** starts [account recovery](#lost-your-phone).
+- **Start over:** sign in with a different account.
+
+### Trust this browser
+
+On the 2-step verification page, tick **Trust this browser for 30 days** before you enter the code. This browser then skips the code for 30 days; you still need your email code, link, Google or SSO. Don't tick it on a shared or public computer.
+
+Trust ends early when you turn two-factor off, replace your authenticator app or recover your account. It is not offered when your organization requires two-factor. Signing out of other sessions in Account settings → Sessions does **not** end it.
+
+### Backup codes
+
+Account settings → Security shows how many of your 10 backup codes are left, with a warning at 3 or fewer. After you sign in with a backup code and have 3 or fewer left, APILens reminds you once to make new ones.
+
+APILens stores backup codes in a form it can't read back, so you can't view them again. To get new ones, select **Regenerate**, enter a code from your app, and save the 10 new codes the same way as during setup. Your old codes stop working at once, used or not.
+
+### Replace your authenticator app
+
+Moving to a new phone? You don't need to turn two-factor off. On Account settings → Security, select **Replace** next to **Authenticator app**, confirm it's you if asked, scan the new QR code with the app on your new phone and enter its code. Your old app keeps working until you do; after that, its codes stop working at once. Your backup codes stay the same.
+
+### Turn it off
+
+Select **Turn off** next to **Authenticator app** and enter a code from your app, or choose **Use a backup code**. Signing in then needs only your email code, Google, SSO or a passkey, and your backup codes stop working. Your other devices stay signed in.
+
+If your organization requires two-factor and you have no passkey, you can't turn it off; replace the app instead.
+
+## Lost your phone?
+
+1. **Use a backup code** from **Try another way** on the 2-step verification page.
+2. **Use a passkey**, if you added one.
+3. **Recover your account** if you have neither:
+
+<Steps>
+  <Step title="Ask for recovery">
+    On the 2-step verification page, choose **Try another way → I lost access to everything** (or go to `/auth/recovery`), enter your work email and select **Send instructions**. APILens emails you if the address has an account with two-factor on. The page says the same thing either way.
+  </Step>
+  <Step title="Wait 24 hours">
+    Two-factor stays on for 24 hours. The wait means someone who only has access to your inbox can't take over your account. The email has a link to cancel if you didn't ask for it. If you ask again, the new request replaces the old one and the 24 hours start over. If you try to sign in meanwhile, the 2-step verification page shows when recovery will be ready.
+  </Step>
+  <Step title="Finish recovery">
+    When the wait is over, APILens emails you again. Open the link and select **Disable two-factor and sign in**. Two-factor and your backup codes are removed, every other session is signed out, and trusted browsers are forgotten.
+  </Step>
+  <Step title="Set it up again">
+    You land on **Two-factor is off**. Select **Set up authenticator** to turn it on with your new phone.
+  </Step>
+</Steps>
+
+If your company signs in with enforced single sign-on, recovery by email isn't available: the page says **Ask your Acme admin**, because your identity provider and admin manage how you sign in.
+
+## When your organization requires two-factor
+
+An organization's owners and admins can require two-factor authentication of every member. A passkey or an authenticator app counts. There is no switch in Organization settings yet: owners and admins turn it on through the API, with `PATCH /api/v1/orgs/{slug}` and `{"require_two_factor": true}`.
+
+If you have neither when you sign in, APILens shows **Acme requires two-step verification** before anything else. Select **Set up authenticator**, then follow the same three steps (scan, enter the code, save your backup codes) and **Continue to Acme**. Until you finish, your session can't open anything else; **Sign out** is the only other way out. If you belong to other organizations, the page says they aren't affected.
+
+While the requirement is on:
+
+- Account settings → Security shows **Required by Acme** on the two-factor card.
+- You can't turn the authenticator app off unless you have a passkey, and you can't remove your only passkey unless the app is on.
+- **Trust this browser** isn't offered: you're asked for the code every time.
+- If you recover your account, two-factor is turned off as usual, and the next screen asks you to set it up again before you continue.
 
 ## Sessions
 
-Settings → Sessions lists every device signed in to your account, with its browser, IP address and last activity. You can sign out one session or every other session. A new device signing in triggers an email alert.
+Account settings → Sessions lists every device signed in to your account, with its browser, IP address and last activity. You can sign out one session or every other session. A new device signing in triggers an email alert.
 
 Signing out takes effect within seconds everywhere, including for any API calls the session was making.
