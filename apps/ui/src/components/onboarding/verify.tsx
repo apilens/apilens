@@ -15,7 +15,9 @@ import { MAX_CODE_ATTEMPTS, VERIFY_LEAD, countdown, verifyEmailCode, verifyNext 
 import { confirmPasskeyAccount, passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { PASSKEY_NOTICES, accountMismatch, afterPasskey } from "@/lib/passkey-sign-in";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
-import { rememberAccount } from "@/lib/remembered-account";
+import { readRememberedAccounts, rememberAccount } from "@/lib/remembered-account";
+import { offerHref, offerShownAt, shouldOfferPasskey } from "@/lib/passkey-offer";
+import { sameAddress } from "@/lib/sso";
 import { STALE_MESSAGE, codeStale, signedInElsewhere } from "@/lib/verify-tabs";
 import { SHORT_SESSION_HINT, rememberCookie, rememberFromCookies } from "@/lib/remember-choice";
 import { useRetryAfter } from "@/lib/retry-after";
@@ -136,6 +138,9 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
       next: verifyNext(asked),
     });
     if (res.kind === "signed_in" || res.kind === "2fa_required") {
+      // Read before this sign-in is remembered as an email one: does this device already sign
+      // the account in with a passkey?
+      const before = readRememberedAccounts().find((a) => sameAddress(a.email, email));
       recordEmailSignIn(res.kind, email);
       if (res.kind === "signed_in") {
         setDone(true);
@@ -143,6 +148,10 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
         // once, on the name step, before anything else.
         const named = await accountHasName().catch(() => null);
         if (named === false) return leaveFlow(namePath(res.next));
+        // K10: a code sign-in without a passkey here is offered one, once per device.
+        if (named === true && shouldOfferPasskey({ supported: passkeys, remembered: before, shownAt: offerShownAt(email) })) {
+          return leaveFlow(offerHref(res.next));
+        }
       }
       leaveFlow(res.next);
       return; // keep the loading state until the next page replaces this one
