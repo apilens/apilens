@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { PASSKEY_CANCELLED, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
+import { passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { clearPending, settlePending } from "@/lib/last-signin";
 import { SECURITY_SETTINGS_PATH } from "@/lib/passkey-settings";
 import { backupCodesLeft } from "@/lib/two-factor-settings";
@@ -28,6 +28,7 @@ import {
   startOverPath,
   twoFactorErrorMessage,
   twoFactorHint,
+  passkeyRetryable,
   twoFactorPasskeyMessage,
   usedTwoFactorMessage,
   wrongTwoFactorMessage,
@@ -272,35 +273,49 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
 
   if (passkey) {
     const waiting = passkey.kind === "waiting";
+    // P2 (cancelled, offline): try again. P3 (not this account's, failed): a code instead.
+    const retry = passkey.kind === "failed" && passkeyRetryable(passkey.code);
+    const useCode = () => {
+      setPasskey(null);
+      if (usingBackup) toggle();
+      else requestAnimationFrame(() => totpInput.current?.focus());
+    };
     return (
       <ObShell
         busy={waiting}
-        title="Sign in with a passkey"
-        lead="Use your fingerprint, face or security key when your browser asks."
+        title="Use your passkey"
+        lead="Follow the prompt from your browser or device."
         actions={
-          <>
-            <BusyButton busy={waiting} onClick={usePasskey}>
-              {waiting ? "Waiting for your passkey" : "Try again"}
-            </BusyButton>
-            <QuietAction
-              disabled={waiting}
-              onClick={() => {
-                setPasskey(null);
-                setWays(true);
-              }}
-            >
-              Try another way
-            </QuietAction>
-          </>
+          waiting || retry ? (
+            <>
+              <BusyButton busy={waiting} onClick={usePasskey}>
+                <ObIcon name="finger" />
+                Try again
+              </BusyButton>
+              <QuietAction disabled={waiting} onClick={useCode}>
+                Enter a code instead
+              </QuietAction>
+            </>
+          ) : (
+            <>
+              <BusyButton onClick={useCode}>Enter a code instead</BusyButton>
+              <QuietAction
+                onClick={() => {
+                  setPasskey(null);
+                  setWays(true);
+                }}
+              >
+                Try another way
+              </QuietAction>
+            </>
+          )
         }
       >
-        <div aria-live="polite">
-          {passkey.kind === "failed" ? (
-            <p className="ob-err" role={passkey.code === PASSKEY_CANCELLED ? undefined : "alert"}>
-              {twoFactorPasskeyMessage(passkey.code)}
-            </p>
-          ) : null}
-        </div>
+        {passkey.kind === "failed" ? (
+          <Notice key={passkey.code} tone={retry ? "info" : "error"} dismissible code={passkey.code}>
+            {twoFactorPasskeyMessage(passkey.code)}
+          </Notice>
+        ) : null}
       </ObShell>
     );
   }

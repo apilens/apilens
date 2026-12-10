@@ -262,18 +262,23 @@ export const TWO_FACTOR_PASSKEY_PATH = "/api/auth/2fa/passkey";
 export function twoFactorPasskeyMessage(code: string): string {
   switch (code) {
     case "cancelled":
-      return "The passkey request was cancelled. Try again, or choose another way.";
+      return "Passkey sign-in was cancelled.";
     case "passkey_unknown":
-      return "That passkey isn’t on any APILens account. Try another one, or choose another way.";
+      return "That passkey isn’t set up for this account. Use a code from your authenticator app instead.";
     case "passkey_failed":
-      return "That passkey didn’t work. Try again, or choose another way.";
+      return "That passkey didn’t work. Use a code from your authenticator app instead.";
     case "rate_limited":
       return "Too many attempts. Try again in a moment.";
     case "network_error":
       return TWO_FACTOR_NETWORK_MESSAGE;
     default:
-      return "Couldn’t sign in with a passkey right now. Try again, or choose another way.";
+      return "Couldn’t sign in with a passkey right now. Use a code from your authenticator app instead.";
   }
+}
+
+/** Whether a passkey failure is worth retrying as is (P2), or points to a code instead (P3). */
+export function passkeyRetryable(code: string): boolean {
+  return code === "cancelled" || code === "network_error" || code === "rate_limited";
 }
 
 /** Inline copy when the code could not be checked for lack of a connection. */

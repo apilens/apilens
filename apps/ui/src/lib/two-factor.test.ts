@@ -13,6 +13,7 @@ import {
   startOverPath,
   twoFactorHint,
   twoFactorErrorMessage,
+  passkeyRetryable,
   twoFactorPasskeyMessage,
   usedTwoFactorMessage,
   wrongTwoFactorMessage,
@@ -143,10 +144,14 @@ describe("copy", () => {
   });
 
   it("explains a passkey that did not get through (P2, P3)", () => {
-    expect(twoFactorPasskeyMessage("cancelled")).toMatch(/cancelled/);
-    expect(twoFactorPasskeyMessage("passkey_unknown")).toMatch(/isn’t on any APILens account/);
+    expect(twoFactorPasskeyMessage("cancelled")).toBe("Passkey sign-in was cancelled.");
+    expect(twoFactorPasskeyMessage("passkey_unknown")).toBe(
+      "That passkey isn’t set up for this account. Use a code from your authenticator app instead.",
+    );
     expect(twoFactorPasskeyMessage("network_error")).toBe("We couldn’t reach APILens. Check your connection and try again.");
     expect(twoFactorPasskeyMessage("whatever")).toMatch(/^Couldn’t sign in with a passkey/);
+    expect(passkeyRetryable("cancelled")).toBe(true);
+    expect(passkeyRetryable("passkey_unknown")).toBe(false);
   });
 
   it("explains validation per mode and falls back to a generic line", () => {
