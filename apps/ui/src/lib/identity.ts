@@ -578,6 +578,12 @@ export interface OidcRequest {
   callback_url: string;
 }
 
+/** `POST /auth/recovery/confirm`: the new session, and where to land now that 2FA is off. */
+export interface RecoveryConfirmed extends SessionBundle {
+  /** `two_factor_setup`: offer to set two-factor up again (R9). Absent from an older identity. */
+  landing?: string;
+}
+
 /** `GET /auth/recovery/status` (#270): where a lost-device recovery request stands. */
 export interface RecoveryStatus {
   /** `cancelled` also covers a request replaced by a newer one. */
@@ -4162,7 +4168,7 @@ export function createClient(config: ClientConfig) {
     recoveryStatus: (token: string, o?: CallOptions) =>
       request<RecoveryStatus>("GET", "/auth/recovery/status", { ...o, query: { token } }),
     recoveryConfirm: (body: { token: string }, o?: CallOptions) =>
-      request<SessionBundle>("POST", "/auth/recovery/confirm", { ...o, body }),
+      request<RecoveryConfirmed>("POST", "/auth/recovery/confirm", { ...o, body }),
     recoveryCancel: (body: { token: string }, o?: CallOptions) =>
       request<void>("POST", "/auth/recovery/cancel", { ...o, body }),
 

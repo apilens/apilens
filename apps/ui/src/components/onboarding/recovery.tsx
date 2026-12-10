@@ -2,11 +2,15 @@
 
 import Link from "next/link";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import type { User } from "@/lib/identity";
+import { SECURITY_SETTINGS_PATH } from "@/lib/passkey-settings";
 import type { RecoveryView } from "@/lib/recovery";
 import { leaveFlow } from "@/lib/leave-flow";
 import {
   type AskedStore,
   NETWORK_MESSAGE,
+  RECOVERED_PATH,
+  RECOVERY_CANCEL_PATH,
   RECOVERY_PATH,
   type RecoveryResult,
   askedBefore,
@@ -325,7 +329,7 @@ function RecoveryLive({ view }: { view: LiveView }) {
     const res = await postRecovery("confirm", { token: view.token });
     if (res.kind === "ok") {
       leaveFlow(res.next);
-      return;
+      return; // R7: stay busy until "set it up again" replaces this page
     }
     setBusy(false);
     if (res.kind === "not_ready") {
@@ -340,7 +344,8 @@ function RecoveryLive({ view }: { view: LiveView }) {
   if (dead) return <DeadLink view={{ kind: "invalid" }} />;
 
   return (
-    <RecoveryShell
+    <ObShell
+      busy={busy}
       title={ready ? "Recovery is ready" : "Recovery is pending"}
       lead={
         ready ? (
@@ -351,10 +356,24 @@ function RecoveryLive({ view }: { view: LiveView }) {
           </>
         )
       }
+      actions={
+        <>
+          <div>
+            <BusyButton busy={busy} disabled={!ready} onClick={confirm}>
+              <ObIcon name="next" />
+              Disable two-factor and sign in
+            </BusyButton>
+            <p className="sx-help">Finishing signs out every other session.</p>
+          </div>
+          <QuietAction lead="Didn’t ask for this?" href={`${RECOVERY_CANCEL_PATH}?${new URLSearchParams({ token: view.token })}`}>
+            Cancel the request
+          </QuietAction>
+        </>
+      }
     >
-      <div className="ob-f" data-recovery={ready ? "ready" : "pending"}>
+      <div data-recovery={ready ? "ready" : "pending"}>
         <div className="ob-row">
-          <ObIcon name={ready ? "done" : "lock"} />
+          <ObIcon name={ready ? "done" : "clock"} />
           <span className="t">
             <b aria-live="polite" aria-atomic="true">
               {ready ? "Ready to finish" : `Ready in ${countdown(left)}`}
@@ -367,30 +386,34 @@ function RecoveryLive({ view }: { view: LiveView }) {
             {error}
           </p>
         ) : null}
-        <div style={{ marginTop: 14 }}>
-          <button
-            type="button"
-            className={`ah-btn ah-btn--primary au-btn-full${busy ? " is-loading" : ""}${ready ? "" : " is-disabled"}`}
-            onClick={confirm}
-            disabled={busy || !ready}
-            aria-disabled={busy || !ready || undefined}
-            aria-busy={busy || undefined}
-          >
-            Disable two-factor and sign in
-            <ObIcon name="next" />
-          </button>
-        </div>
-        <div className="ob-note">
-          <ObIcon name="info" />
-          <span>Finishing signs out every other session.</span>
-        </div>
       </div>
-      <div className="ob-actions">
-        <Link className="ah-btn ah-btn--ghost ah-btn--sm" href={`/auth/recovery/cancel?${new URLSearchParams({ token: view.token })}`} prefetch={false}>
-          Didn’t ask for this? Cancel the request
-        </Link>
-      </div>
-    </RecoveryShell>
+    </ObShell>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// /auth/recovery/done
+
+/**
+ * Where a confirmed recovery lands (R9): signed in, two-factor off. Setting it up again happens in
+ * Security settings; "Later" goes on to the app.
+ */
+export function RecoveryDone({ user }: { user: Pick<User, "name" | "email"> }) {
+  return (
+    <ObShell
+      user={user}
+      title="Two-factor is off"
+      lead="You’re signed in, and every other session was signed out. Set up two-factor again on your new phone."
+      actions={
+        <>
+          <BusyButton onClick={() => leaveFlow(SECURITY_SETTINGS_PATH)}>
+            <ObIcon name="phone" />
+            Set up authenticator
+          </BusyButton>
+          <QuietAction onClick={() => leaveFlow(RECOVERED_PATH)}>Later</QuietAction>
+        </>
+      }
+    />
   );
 }
 

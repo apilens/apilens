@@ -7,8 +7,15 @@ export const RECOVERY_PATH = "/auth/recovery";
 export const RECOVERY_STATUS_PATH = "/auth/recovery/status";
 /** Where the "recovery requested" alert links (`?token=`). */
 export const RECOVERY_CANCEL_PATH = "/auth/recovery/cancel";
-/** Where a confirmed recovery lands: the gate sends it on to the last project or onboarding. */
+/** Where a confirmed recovery lands without a hint: the gate sends it on to the last project or onboarding. */
 export const RECOVERED_PATH = "/";
+/** "Two-factor is off → set it up again" (R9), where a confirmed recovery lands. */
+export const RECOVERED_SETUP_PATH = "/auth/recovery/done";
+
+/** Where a confirmed recovery lands, from identity's `landing` hint. */
+export function recoveredPath(landing: unknown): string {
+  return landing === "two_factor_setup" ? RECOVERED_SETUP_PATH : RECOVERED_PATH;
+}
 
 /** Seconds to wait when a 429 carries no `Retry-After`. */
 export const DEFAULT_RETRY_AFTER = 60;

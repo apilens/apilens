@@ -4,6 +4,7 @@ import {
   askedBefore,
   countdown,
   postRecovery,
+  recoveredPath,
   recoveryErrorMessage,
   rememberAsked,
   waitMessage,
@@ -104,5 +105,13 @@ describe("asked before (R3)", () => {
     expect(askedBefore(s, "new@acme.dev")).toBe(false);
     expect(askedBefore(null, "new@acme.dev")).toBe(false);
     expect(() => rememberAsked(null, "new@acme.dev")).not.toThrow();
+  });
+});
+
+describe("recoveredPath", () => {
+  it("follows identity's landing hint, else the app", () => {
+    expect(recoveredPath("two_factor_setup")).toBe("/auth/recovery/done");
+    expect(recoveredPath(undefined)).toBe("/");
+    expect(recoveredPath("elsewhere")).toBe("/");
   });
 });

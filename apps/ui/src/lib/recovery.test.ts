@@ -269,6 +269,12 @@ describe("POST /api/auth/recovery/confirm", () => {
     for (const secret of [ACCESS, REFRESH]) expect(text).not.toContain(secret);
   });
 
+  it("lands on set-it-up-again when identity says two-factor is now off (R9)", async () => {
+    replies["POST /api/v1/auth/recovery/confirm"] = () => ({ status: 200, body: { ...BUNDLE, landing: "two_factor_setup" } });
+    const { json } = await post("confirm", { token: TOKEN });
+    expect(json).toEqual({ ok: true, next: "/auth/recovery/done" });
+  });
+
   it("pending: recovery_not_ready with the seconds left", async () => {
     replies["POST /api/v1/auth/recovery/confirm"] = problem(409, "recovery_not_ready", 3600);
     const { res, json, setCookies } = await post("confirm", { token: TOKEN });
