@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import {
   type Cond,
   EXTRACTED_LABEL,
@@ -32,11 +32,12 @@ import {
 } from "@/lib/explore-query";
 import { type Values, SessionExpired, readFacetPage } from "./facets";
 import { useAppNames } from "./app-names";
+import { FieldIcon, FilterIcon } from "./filter-icons";
 import { Tip } from "./tip";
 import { type RangePick, TimeRangePill } from "./time-range";
 
-/** One row of the suggestion list. `count` is the server's, for values. */
-type Option = { key: string; text: string; detail?: string; count?: number; mono?: boolean; run: () => void };
+/** One row of the suggestion list. `count` is the server's, for values; `icon` leads a field or value, `sym` an operator. */
+type Option = { key: string; text: string; detail?: string; count?: number; mono?: boolean; icon?: ReactNode; sym?: string; run: () => void };
 /**
  * The condition being built (Supabase's FilterBar: property, then operator, then value). `index`
  * is the pill being edited, else null for a new one; `op` null while the operator is picked.
@@ -266,25 +267,25 @@ export function PillBar({
     const typed = t && !time && !FIELD_PATH_START.test(t) && !/^(time|date)\s*[:=]/i.test(t) ? typedCond(t) : null;
     if (time) {
       const d = parseDuration(t.replace(/^(time|date)\s*[:=]\s*/i, ""));
-      options.push({ key: "time", text: `Time range: ${d?.words ?? t}`, run: () => (onRange(time), reset()) });
+      options.push({ key: "time", text: `Time range: ${d?.words ?? t}`, icon: <FieldIcon field="time-range" />, run: () => (onRange(time), reset()) });
     } else if (typed) {
       const freeform = typed.field === "path" && typed.op === "contains" && !/^path\b/i.test(t);
-      options.push({ key: "typed", text: freeform ? `Endpoint contains “${typed.value}”` : condWords(typed, names), run: () => (onChange(dedupe([...conds, typed])), reset()) });
+      options.push({ key: "typed", text: freeform ? `Endpoint contains “${typed.value}”` : condWords(typed, names), icon: <FilterIcon name="filter" />, run: () => (onChange(dedupe([...conds, typed])), reset()) });
     }
     const lower = t.toLowerCase();
-    if (!t || "time range".includes(lower) || "date".startsWith(lower)) options.push({ key: "time-range", text: "Time range", detail: "time:2h", run: () => goto(null, "time:") });
+    if (!t || "time range".includes(lower) || "date".startsWith(lower)) options.push({ key: "time-range", text: "Time range", icon: <FieldIcon field="time-range" />, run: () => goto(null, "time:") });
     for (const f of FIELDS) {
       if (t && !f.label.toLowerCase().includes(lower) && !f.key.includes(lower)) continue;
-      options.push({ key: f.key, text: f.label, detail: f.ops.map((o) => OP_LABEL[o]).join(" "), run: () => pickField(f.key) });
+      options.push({ key: f.key, text: f.label, icon: <FieldIcon field={f.key} />, run: () => pickField(f.key) });
     }
     // The fields the requests carry (body., response., query.), most seen first; typing searches them all.
     const fieldHits = catalog.filter((c) => !t || c.field.toLowerCase().includes(lower)).slice(0, t ? 50 : CATALOG_SHOWN);
     for (const c of fieldHits) {
-      options.push({ key: `f:${c.field}`, text: c.field, detail: `${namespaceOf(c.field)} · ${c.type === "number" ? "number" : "text"}`, mono: true, run: () => pickField(c.field as FieldKey) });
+      options.push({ key: `f:${c.field}`, text: c.field, detail: `${namespaceOf(c.field)} · ${c.type === "number" ? "number" : "text"}`, icon: <FieldIcon field={c.field} />, run: () => pickField(c.field as FieldKey) });
     }
     // A typed path no request has shown yet (a field of another endpoint, or one about to arrive).
     if (t && isExtracted(t) && !catalog.some((c) => c.field === t)) {
-      options.push({ key: `f:${t}`, text: t, detail: `${namespaceOf(t)} field`, mono: true, run: () => pickField(t) });
+      options.push({ key: `f:${t}`, text: t, detail: `${namespaceOf(t)} field`, icon: <FieldIcon field={t} />, run: () => pickField(t) });
     }
     // Fields whose name starts with the text go before an Endpoint search, so "sta" Enter picks Status;
     // a whole typed condition (`status:500`) stays first.
@@ -297,7 +298,8 @@ export function PillBar({
     const lower = t.toLowerCase();
     for (const o of fieldDef(draft.field).ops) {
       if (t && ![OP_LABEL[o], OP_WORDS[o], ...OP_ALIASES[o]].some((a) => a.toLowerCase().startsWith(lower))) continue;
-      options.push({ key: o, text: OP_WORDS[o], detail: OP_LABEL[o] === OP_WORDS[o] ? undefined : OP_LABEL[o], run: () => goto({ ...draft, op: o }) });
+      // "=  is", "≠  is not", "≥  at least", "≤  at most": the symbol, then the words (Figma's Operators list).
+      options.push({ key: o, text: OP_WORDS[o], sym: OP_LABEL[o] === OP_WORDS[o] ? undefined : OP_LABEL[o], run: () => goto({ ...draft, op: o }) });
     }
     // Text that is no operator is taken as the value of `=` (FilterBar's `Equals: "<typed>"`).
     if (t && !options.length) options.push({ key: "eq-typed", text: `${OP_WORDS[fieldDef(draft.field).ops[0]]} “${t}”`, run: () => commit(draft.field, fieldDef(draft.field).ops[0], t) });
@@ -312,7 +314,7 @@ export function PillBar({
     if (t) values = values.filter((v) => v.value.toLowerCase().includes(lower) || label(v).toLowerCase().includes(lower));
     const exact = values.some((v) => v.value.toLowerCase() === lower);
     // Typed text is always the first choice (a `contains` takes it as typed), then the suggestions.
-    if (t && !exact) options.push({ key: "typed", text: `“${t}”`, detail: "Enter", mono: def.mono, run: () => commit(field, op, t) });
+    if (t && !exact) options.push({ key: "typed", text: `“${t}”`, mono: def.mono, icon: <FieldIcon field={field} />, run: () => commit(field, op, t) });
     for (const v of values) {
       const shownLabel = label(v);
       options.push({
@@ -321,6 +323,7 @@ export function PillBar({
         detail: shownLabel !== v.value && field !== "level" && field !== "sampled" ? v.value.slice(0, 12) : undefined,
         count: v.count || undefined,
         mono: def.mono,
+        icon: <FieldIcon field={field} />,
         run: () => commit(field, op, v.value),
       });
     }
@@ -500,12 +503,18 @@ export function PillBar({
           onKeyDown={onKeyDown}
         />
         {showMenu ? (
-          <ul className="exp-menu" id={`${id}-menu`} ref={menuRef} role="listbox" aria-label={stage === "field" ? "Fields" : stage === "op" ? "Operators" : "Values"}>
-            {stage !== "field" && def ? (
-              <li className="exp-menu__head" role="presentation">
-                {stage === "op" ? `${def.label}: pick an operator` : `${def.label} ${draft?.op ? OP_WORDS[draft.op] : ""}`}
-              </li>
-            ) : null}
+          // The add-filter popover (Figma 5.1 Explore, Popover/Explore/Add filter · 1 Field, 2 Operator,
+          // 3 Value): what is typed (or the stage's prompt) behind a filter icon, the stage's label,
+          // its rows, then the keys of the stage.
+          <ul className="exp-menu exp-menu--x" id={`${id}-menu`} ref={menuRef} role="listbox" aria-label={stage === "field" ? "Fields" : stage === "op" ? "Operators" : "Values"}>
+            <li className="exp-menu__input" role="presentation" aria-hidden="true">
+              <FilterIcon name="filter" />
+              <span className={text ? `exp-menu__typed${def?.mono && stage === "value" ? " is-mono" : ""}` : "exp-menu__prompt"}>{text || (stage === "field" ? "Filter by Time range, Level, Status, Endpoint…" : placeholder)}</span>
+            </li>
+            <li className="exp-menu__head" role="presentation">
+              {stage === "field" ? "Fields" : stage === "op" ? "Operators" : "Values"}
+              {stage !== "field" && def ? <span className="ex-sr">{` for ${def.label}${stage === "value" && draft?.op ? ` ${OP_WORDS[draft.op]}` : ""}`}</span> : null}
+            </li>
             {options.map((o, i) => (
               <li
                 key={o.key}
@@ -517,6 +526,8 @@ export function PillBar({
                 onMouseMove={() => i !== at && setActive(i)}
                 onClick={() => o.run()}
               >
+                {o.icon ? <span className="exp-menu__ic">{o.icon}</span> : null}
+                {o.sym ? <span className="exp-menu__sym">{o.sym}</span> : null}
                 <span className={`exp-menu__text${o.mono ? " is-mono" : ""}`}>{o.text}</span>
                 {o.count !== undefined ? <code className="exp-menu__count">{compactCount(o.count)}</code> : o.detail ? <span className="exp-menu__detail">{o.detail}</span> : null}
               </li>
@@ -536,19 +547,24 @@ export function PillBar({
               </li>
             ) : null}
             <li className="exp-menu__keys" role="presentation" aria-hidden="true">
-              <span>
-                <kbd>↑</kbd>
-                <kbd>↓</kbd> move
-              </span>
+              {stage !== "value" ? (
+                <span>
+                  <kbd>↑↓</kbd> move
+                </span>
+              ) : null}
               <span>
                 <kbd>↵</kbd> {stage === "value" ? "add" : "pick"}
               </span>
-              <span>
-                <kbd>⌫</kbd> {stage === "field" ? "select pill" : "back"}
-              </span>
-              <span>
-                <kbd>esc</kbd> {draft ? "cancel" : "close"}
-              </span>
+              {stage !== "field" ? (
+                <span>
+                  <kbd>⌫</kbd> back
+                </span>
+              ) : null}
+              {stage !== "op" ? (
+                <span>
+                  <kbd>Esc</kbd> close
+                </span>
+              ) : null}
             </li>
           </ul>
         ) : null}

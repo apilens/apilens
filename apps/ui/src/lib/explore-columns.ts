@@ -35,13 +35,20 @@ export const OPT_IN: ReadonlySet<ColumnId> = new Set<ColumnId>(["db_ms", "http_m
 export const columnDef = (id: ColumnId): ColumnDef => COLUMNS.find((c) => c.id === id) ?? COLUMNS[0];
 const isColumn = (v: unknown): v is ColumnId => COLUMNS.some((c) => c.id === v);
 
-/** The viewer's choices: the order, and the columns turned on (true) or off (false) by hand. */
+/** How tall the table's rows are: compact 32px, comfortable 40px (the Columns menu's Density). */
+export type Density = "compact" | "comfortable";
+
+/** The row height of a density, in px. */
+export const densityRowH = (d: Density | undefined) => (d === "comfortable" ? 40 : 32);
+
+/** The viewer's choices: the order, the columns turned on (true) or off (false) by hand, and the density. */
 export interface ColumnPrefs {
   order: ColumnId[];
   shown: Partial<Record<ColumnId, boolean>>;
+  density: Density;
 }
 
-export const DEFAULT_PREFS: ColumnPrefs = { order: COLUMNS.map((c) => c.id), shown: {} };
+export const DEFAULT_PREFS: ColumnPrefs = { order: COLUMNS.map((c) => c.id), shown: {}, density: "compact" };
 
 /** A remembered value as prefs: unknown columns dropped, missing ones added at the end. */
 export function readPrefs(v: unknown): ColumnPrefs {
@@ -52,7 +59,9 @@ export function readPrefs(v: unknown): ColumnPrefs {
   if (typeof o.shown === "object" && o.shown !== null) {
     for (const [k, val] of Object.entries(o.shown)) if (isColumn(k) && typeof val === "boolean") shown[k] = val;
   }
-  return { order, shown };
+  // Prefs stored before Density existed read as compact.
+  const density: Density = o.density === "comfortable" ? "comfortable" : "compact";
+  return { order, shown, density };
 }
 
 export const isPrefs = (v: unknown): v is ColumnPrefs => typeof v === "object" && v !== null && Array.isArray((v as ColumnPrefs).order);

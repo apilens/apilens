@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PREFS, OPT_IN, autoHidden, droppedAt, gridTemplate, isShown, moveColumn, readPrefs, visibleColumns } from "./explore-columns";
+import { DEFAULT_PREFS, OPT_IN, autoHidden, densityRowH, droppedAt, gridTemplate, isShown, moveColumn, readPrefs, visibleColumns } from "./explore-columns";
 
 const row = (app: string, env: string, consumer = "") => ({ app_id: app, environment: env, consumer_id: consumer, consumer_name: "" });
 
@@ -8,8 +8,24 @@ describe("readPrefs", () => {
     expect(readPrefs({ order: ["path", "nope", "time", "path"], shown: { app: true, bogus: false, env: "yes" } })).toEqual({
       order: ["path", "time", "status", "method", "app", "env", "latency", "consumer", "size", "db_ms", "http_ms"],
       shown: { app: true },
+      density: "compact",
     });
     expect(readPrefs(null)).toEqual(DEFAULT_PREFS);
+  });
+
+  it("keeps the density, reading older prefs and unknown values as compact", () => {
+    expect(readPrefs({ order: [], shown: {}, density: "comfortable" }).density).toBe("comfortable");
+    expect(readPrefs({ order: [], shown: {} }).density).toBe("compact");
+    expect(readPrefs({ order: [], shown: {}, density: "huge" }).density).toBe("compact");
+    expect(DEFAULT_PREFS.density).toBe("compact");
+  });
+});
+
+describe("densityRowH", () => {
+  it("is 32px compact and 40px comfortable", () => {
+    expect(densityRowH("compact")).toBe(32);
+    expect(densityRowH("comfortable")).toBe(40);
+    expect(densityRowH(undefined)).toBe(32);
   });
 });
 

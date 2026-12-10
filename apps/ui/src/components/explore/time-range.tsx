@@ -26,6 +26,7 @@ import { zoneLabel } from "@/lib/time-zone";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { Icon } from "../icons";
 import { Tip } from "./tip";
+import "./explore-time.css";
 
 export type RangePick = { range: ExploreRange; from?: string; to?: string };
 
@@ -261,10 +262,11 @@ function Popover({ id, anchor, onClose, children }: { id: string; anchor: RefObj
 }
 
 /**
- * Supabase's LogsDatePicker (Logs.DatePickers.tsx:295-428): on the left a `e.g. 2h, 30m, 7d` box
- * over the relative ranges; on the right the start and end times (HH : MM : SS, TimeSplitInput)
- * with a reset, the month calendar in range mode, and Copy range, Today and Apply. Times are in
- * the viewer's zone (useTimeZone). Only what the API reads is offered: up to the last 7 days.
+ * The time range popover (Figma 5.1 Explore, Popover/Explore/Time range 63:3530): on the left a
+ * `2h, 30m or 7d` box over the "Relative ranges", the current one checked; on the right the month
+ * calendar (Monday first) in range mode, the labelled start and end times (HH : MM : SS) under
+ * it, and Copy range, Today and Apply. Times are in the viewer's zone (useTimeZone). Only what the
+ * API reads is offered: up to the last 7 days.
  */
 function DatePicker({ query: q, tz, onPick }: { query: ExploreQuery; tz: string; onPick: (r: RangePick) => void }) {
   const id = useId();
@@ -293,7 +295,7 @@ function DatePicker({ query: q, tz, onPick }: { query: ExploreQuery; tz: string;
     ? typed
       ? [{ key: "typed", text: typed.words, range: typed.range, on: false }]
       : []
-    : EXPLORE_RANGES.map((r) => ({ key: r, text: `Last ${rangeWords(r)}`, range: r, on: !isCustom(q) && q.range === r }));
+    : EXPLORE_RANGES.map((r) => ({ key: r, text: `Last ${presetWords(r)}`, range: r, on: !isCustom(q) && q.range === r }));
   const checked = Math.max(0, helpers.findIndex((h) => h.on));
 
   const window_ = () => {
@@ -356,7 +358,7 @@ function DatePicker({ query: q, tz, onPick }: { query: ExploreQuery; tz: string;
         <input
           className="ext-custom"
           type="text"
-          placeholder="e.g. 2h, 30m, 7d"
+          placeholder="2h, 30m or 7d"
           aria-label="Relative range, for example 2h, 30m or 7d"
           value={custom}
           spellCheck={false}
@@ -369,6 +371,9 @@ function DatePicker({ query: q, tz, onPick }: { query: ExploreQuery; tz: string;
             }
           }}
         />
+        <p className="ext-label" aria-hidden="true">
+          Relative ranges
+        </p>
         <div role="radiogroup" aria-label="Relative ranges" className="ext-list">
           {helpers.map((h, i) => (
             <button
@@ -381,30 +386,14 @@ function DatePicker({ query: q, tz, onPick }: { query: ExploreQuery; tz: string;
               onKeyDown={(e) => onHelperKey(e, i)}
               onClick={() => onPick({ range: h.range })}
             >
-              {h.text}
+              <span className="ext-helper__text">{h.text}</span>
+              {h.on ? <Icon name="check" /> : null}
             </button>
           ))}
           {helpers.length === 0 ? <p className="ext-invalid">Invalid format. Try 2h, 30m, or 7d.</p> : null}
         </div>
       </div>
       <div className="ext-main">
-        <div className="ext-times">
-          <TimeSplit label={`Start time (${zoneLabel(tz)})`} value={startTime} onChange={(t) => (setStartTime(t), setErr(null))} />
-          <TimeSplit label={`End time (${zoneLabel(tz)})`} value={endTime} onChange={(t) => (setEndTime(t), setErr(null))} />
-          <button
-            type="button"
-            className="ext-reset"
-            aria-label="Reset times to the whole day"
-            title="Reset times to the whole day"
-            onClick={() => {
-              setStartTime({ hh: "00", mm: "00", ss: "00" });
-              setEndTime({ hh: "23", mm: "59", ss: "59" });
-              setErr(null);
-            }}
-          >
-            <Icon name="history" />
-          </button>
-        </div>
         <Calendar
           month={month}
           onMonth={setMonth}
@@ -416,29 +405,34 @@ function DatePicker({ query: q, tz, onPick }: { query: ExploreQuery; tz: string;
             setErr(null);
           }}
         />
+        <div className="ext-times">
+          <TimeField label={`Start time (${zoneLabel(tz)})`} value={startTime} onChange={(t) => (setStartTime(t), setErr(null))} />
+          <TimeField label={`End time (${zoneLabel(tz)})`} value={endTime} onChange={(t) => (setEndTime(t), setErr(null))} />
+        </div>
         {err ? (
           <p className="ext-err" role="alert" id={`${id}-err`}>
             {err}
           </p>
         ) : null}
         <div className="ext-foot">
-          {days.from ? (
-            <button type="button" className={`ah-btn ah-btn--ghost ah-btn--sm ext-btn${said ? " is-said" : ""}`} onClick={copy}>
-              {said === "copied" ? "Copied!" : said === "pasted" ? "Pasted!" : "Copy range"}
-            </button>
-          ) : null}
+          <button type="button" className={`ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ext-btn${said ? " is-said" : ""}`} onClick={copy} disabled={!days.from}>
+            <Icon name={said ? "check" : "link"} />
+            {said === "copied" ? "Copied!" : said === "pasted" ? "Pasted!" : "Copy range"}
+          </button>
+          <span className="ext-foot__gap" />
           <button
             type="button"
-            className="ah-btn ah-btn--outline ah-btn--sm ext-btn"
+            className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ext-btn"
             onClick={() => {
               setMonth(today);
               setDays({ from: today, to: today });
               setErr(null);
             }}
           >
+            <Icon name="clock" />
             Today
           </button>
-          <button type="button" className="ah-btn ah-btn--primary ah-btn--sm ext-btn" onClick={apply} aria-describedby={err ? `${id}-err` : undefined}>
+          <button type="button" className="ah-btn ah-btn--primary ah-btn--sm ext-btn ext-apply" onClick={apply} aria-describedby={err ? `${id}-err` : undefined}>
             Apply
           </button>
         </div>
@@ -446,6 +440,21 @@ function DatePicker({ query: q, tz, onPick }: { query: ExploreQuery; tz: string;
     </div>
   );
 }
+
+/** A labelled time (Figma's "Start time (IST)" field): the label over the HH : MM : SS box. */
+function TimeField({ label, value, onChange }: { label: string; value: TimeParts; onChange: (t: TimeParts) => void }) {
+  return (
+    <div className="ext-time">
+      <span className="ext-time__label" aria-hidden="true">
+        {label}
+      </span>
+      <TimeSplit label={label} value={value} onChange={onChange} />
+    </div>
+  );
+}
+
+/** A preset in the picker's words: `1 hour` for 1h (rangeWords says `60 minutes`). */
+const presetWords = (r: ExploreRange) => (r === "1h" ? "1 hour" : rangeWords(r));
 
 /**
  * Supabase's TimeSplitInput: one bordered box of `HH : MM : SS`, each part its own two-digit
@@ -501,7 +510,7 @@ function TimeSplit({ label, value, onChange }: { label: string; value: TimeParts
 }
 
 /**
- * packages/ui's Calendar (react-day-picker) in range mode: `‹ Month YYYY ›`, the Su–Sa header and
+ * The month calendar in range mode: `‹ Month YYYY ›`, the Mo–Su header and
  * the month's weeks; the picked days filled with the accent, the days between tinted, days of the
  * months around dim. A grid with one focusable day: arrows move a day or a week, Home/End the
  * week's ends, PageUp/PageDown a month (Shift: a year), Enter or Space picks. Days the API cannot

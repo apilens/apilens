@@ -10,9 +10,10 @@ import { Tip } from "./tip";
 const FIXED: ReadonlySet<ColumnId> = new Set(["time", "path"]);
 
 /**
- * The Columns menu (#1052, after Supabase's column picker): show or hide each column, find one by
- * name, drag a column (or Alt+↑/↓) to reorder, Reset columns (⌘U). Remembered in this browser.
- * A column that hides itself because the loaded rows leave it empty says so.
+ * The Columns menu (#1052; Figma 5.1 Explore, Popover/Explore/Columns): show or hide each column,
+ * find one by name, drag a column (or Alt+↑/↓) to reorder, pick the row Density, Reset columns
+ * (⌘U). Remembered in this browser. A column that hides itself because the loaded rows leave it
+ * empty says so; Time and Endpoint are always on.
  */
 export function ColumnsMenu({ prefs, auto, onPrefs }: { prefs: ColumnPrefs; auto: ReadonlySet<ColumnId>; onPrefs: (p: ColumnPrefs) => void }) {
   const id = useId();
@@ -52,27 +53,26 @@ export function ColumnsMenu({ prefs, auto, onPrefs }: { prefs: ColumnPrefs; auto
           Columns
         </button>
       </Tip>
-      <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label="Columns" role="dialog" id={`${id}-pop`} align="end">
+      <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label="Columns" role="dialog" id={`${id}-pop`} align="end" width={260} className="exm-pop">
+        {/* Figma 5.1 Explore, Popover/Explore/Columns (63:3978): find, the columns to tick and
+            drag, Density, Reset columns. */}
         <div className="exm-cols">
-          <input
-            type="search"
-            className="exf-search"
-            aria-label="Find a column"
-            placeholder="Find a column…"
-            value={search}
-            autoComplete="off"
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <ul className="exm-cols__list" aria-label="Columns, drag or Alt+arrow keys to reorder">
+          <label className="exm-cols__find">
+            <Icon name="explore" />
+            <input type="search" aria-label="Find a column" placeholder="Find a column…" value={search} autoComplete="off" onChange={(e) => setSearch(e.target.value)} />
+          </label>
+          <p className="exm-cols__head" id={`${id}-cols`}>
+            Columns, drag to reorder
+          </p>
+          <ul className="exm-cols__list" aria-labelledby={`${id}-cols`} aria-describedby={`${id}-keys`}>
             {list.map((c) => {
               const def = columnDef(c);
               const fixed = FIXED.has(c);
               const on = fixed || isShown(prefs, auto, c);
-              const index = prefs.order.indexOf(c);
               return (
                 <li
                   key={c}
-                  className={`exm-cols__item${dragging === c ? " is-dragging" : ""}`}
+                  className={`exm-cols__item${dragging === c ? " is-dragging" : ""}${fixed ? " is-fixed" : ""}`}
                   draggable={!search}
                   onDragStart={(e) => {
                     setDragging(c);
@@ -89,34 +89,45 @@ export function ColumnsMenu({ prefs, auto, onPrefs }: { prefs: ColumnPrefs; auto
                     ⋮⋮
                   </span>
                   <label className="exm-cols__label">
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      disabled={fixed}
-                      onChange={(e) => onPrefs({ ...prefs, shown: { ...prefs.shown, [c]: e.target.checked } })}
-                    />
-                    {def.label}
-                    {!fixed && prefs.shown[c] === undefined && auto.has(c) ? <span className="exm-cols__note">empty, hidden</span> : null}
+                    <span className="exm-cols__check">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        disabled={fixed}
+                        onChange={(e) => onPrefs({ ...prefs, shown: { ...prefs.shown, [c]: e.target.checked } })}
+                      />
+                      <Icon name="check" />
+                    </span>
+                    <span className="exm-cols__name">{def.label}</span>
                   </label>
-                  <span className="exm-cols__move">
-                    <button type="button" aria-label={`Move ${def.label} up`} disabled={index === 0} onClick={() => move(c, index - 1)}>
-                      ↑
-                    </button>
-                    <button type="button" aria-label={`Move ${def.label} down`} disabled={index === prefs.order.length - 1} onClick={() => move(c, index + 1)}>
-                      ↓
-                    </button>
-                  </span>
+                  {fixed ? (
+                    <span className="exm-cols__note">always on</span>
+                  ) : prefs.shown[c] === undefined && auto.has(c) ? (
+                    <span className="exm-cols__note">empty, hidden</span>
+                  ) : null}
                 </li>
               );
             })}
           </ul>
-          <div className="ex-views__actions">
-            <Tip label="Reset columns" keys={["⌘", "U"]}>
-              <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" aria-keyshortcuts="Meta+U" onClick={() => onPrefs(DEFAULT_PREFS)}>
-                Reset columns
+          <p className="ex-sr" id={`${id}-keys`}>
+            Alt with the up and down arrow keys moves the focused column.
+          </p>
+          <hr />
+          <p className="exm-cols__head" id={`${id}-density`}>
+            Density
+          </p>
+          <div className="exm-density" role="radiogroup" aria-labelledby={`${id}-density`}>
+            {(["compact", "comfortable"] as const).map((d) => (
+              <button key={d} type="button" role="radio" aria-checked={prefs.density === d} className="exm-density__opt" onClick={() => onPrefs({ ...prefs, density: d })}>
+                {d === "compact" ? "Compact" : "Comfortable"}
               </button>
-            </Tip>
+            ))}
           </div>
+          <hr />
+          <button type="button" className="exm-cols__reset" aria-keyshortcuts="Meta+U" onClick={() => onPrefs(DEFAULT_PREFS)}>
+            Reset columns
+            <kbd>⌘U</kbd>
+          </button>
         </div>
       </PopMenu>
     </>

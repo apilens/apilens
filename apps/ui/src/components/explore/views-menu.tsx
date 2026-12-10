@@ -3,28 +3,31 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useRef, useState, useTransition } from "react";
 import { saveExploreView, updateExploreView } from "@/app/project/[project]/explore/actions";
-import type { ExploreQuery } from "@/lib/explore-query";
+import { type ExploreQuery, exploreUrl } from "@/lib/explore-query";
 import { VIEW_NAME_MAX, sameView, viewGroups, viewHref, viewQuery } from "@/lib/explore-views";
 import type { SavedView } from "@/lib/identity";
 import { Icon } from "../icons";
 import { PopMenu } from "../pop-menu";
 import { Tip } from "./tip";
 
+/** The page's title: its own name, or the saved view it is on. */
+export const TITLE = "API requests";
+
 /**
- * Explore's saved views in the title row (Figma 5.1 Final · Explore, Popover/Explore/Views): the
- * trigger names the view the page is on (a dot when the page has moved away from it), the menu
- * finds a view, lists the user's own then the project's shared ones, and saves changes to the
- * current view or the page as a new one. Next to it, Save view opens the same "save as new" form.
- * `current` is the view last opened here (the page remembers it); `views` is null when they could
- * not be read.
+ * Explore's title as the saved-views select (Figma 5.1 Final · Explore, Popover/Explore/Views):
+ * "API requests" on a fresh visit, the view's name once one is open (`current`, from `?view=`),
+ * with an amber dot when the page has moved away from it. The menu finds a view, lists the user's
+ * own then the project's shared ones (picking the open one again leaves it), saves changes to the
+ * open view, or opens Save view's form (`onSaveNew`). `views` is null when they could not be read.
  */
-export function ExploreViews({
+export function ViewTitle({
   project,
   query,
   views,
   userId,
   current,
   onCurrent,
+  onSaveNew,
 }: {
   project: string;
   query: ExploreQuery;
@@ -32,24 +35,27 @@ export function ExploreViews({
   userId: string;
   current: string | null;
   onCurrent: (id: string | null) => void;
+  onSaveNew: () => void;
 }) {
   const router = useRouter();
   const id = useId();
-  const menuBtn = useRef<HTMLButtonElement>(null);
-  const saveBtn = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
-  const [form, setForm] = useState(false);
   const [find, setFind] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const list = views ?? [];
-  // The page's view: the one opened last while it still exists, else one that keeps exactly this state.
-  const active = list.find((v) => v.id === current) ?? list.find((v) => sameView(v, query)) ?? null;
+  const active = current ? (list.find((v) => v.id === current) ?? null) : null;
   const edited = active !== null && !sameView(active, query);
   const groups = viewGroups(list, userId, find);
 
-  const open = (v: SavedView) => {
+  const pick = (v: SavedView) => {
     setMenu(false);
+    if (active?.id === v.id) {
+      onCurrent(null);
+      router.push(exploreUrl(project, {}), { scroll: false });
+      return;
+    }
     onCurrent(v.id);
     router.push(viewHref(project, v), { scroll: false });
   };
@@ -63,32 +69,26 @@ export function ExploreViews({
       router.refresh();
     });
   };
-  const openForm = () => {
-    setMenu(false);
-    setError("");
-    setForm(true);
-  };
 
   return (
     <>
       <button
-        ref={menuBtn}
+        ref={trigger}
         type="button"
-        className="exr-views"
+        className="exr-viewtitle"
         aria-haspopup="menu"
         aria-expanded={menu}
-        aria-label={active ? `Saved views: ${active.name}${edited ? ", unsaved changes" : ""}` : "Saved views"}
+        aria-label={active ? `View: ${active.name}${edited ? ", unsaved changes" : ""}. Saved views` : `${TITLE}. Saved views`}
         onClick={() => {
           setError("");
           setMenu((o) => !o);
         }}
       >
-        <Icon name="bookmark" />
-        <span className="exr-views__name">{active ? active.name : "Views"}</span>
-        {edited ? <span className="exr-views__edited" aria-hidden="true" /> : null}
+        <span className="exr-viewtitle__name">{active ? active.name : TITLE}</span>
+        {edited ? <span className="exr-viewtitle__edited" aria-hidden="true" /> : null}
         <Icon name="chevronDown" />
       </button>
-      <PopMenu open={menu} onClose={() => setMenu(false)} triggerRef={menuBtn} label="Saved views" width={300} className="exv" id={`${id}-menu`}>
+      <PopMenu open={menu} onClose={() => setMenu(false)} triggerRef={trigger} label="Saved views" width={300} className="exv" id={`${id}-menu`}>
         <label className="exv-find">
           <Icon name="explore" />
           <input type="search" aria-label="Find a view" placeholder="Find a view…" value={find} autoComplete="off" onChange={(e) => setFind(e.target.value)} />
@@ -100,7 +100,7 @@ export function ExploreViews({
           <>
             <p className="exv-label">Your views</p>
             {groups.mine.map((v) => (
-              <ViewItem key={v.id} view={v} icon="bookmark" on={active?.id === v.id} onOpen={open} />
+              <ViewItem key={v.id} view={v} icon="bookmark" on={active?.id === v.id} onPick={pick} />
             ))}
           </>
         ) : null}
@@ -108,7 +108,7 @@ export function ExploreViews({
           <>
             <p className="exv-label">Shared with the project</p>
             {groups.shared.map((v) => (
-              <ViewItem key={v.id} view={v} icon="users" on={active?.id === v.id} onOpen={open} />
+              <ViewItem key={v.id} view={v} icon="users" on={active?.id === v.id} onPick={pick} />
             ))}
           </>
         ) : null}
@@ -119,7 +119,15 @@ export function ExploreViews({
             <span className="exv-item__name">{pending ? "Saving…" : `Save changes to "${active.name}"`}</span>
           </button>
         ) : null}
-        <button type="button" role="menuitem" className="cp-sitem exv-item" onClick={openForm}>
+        <button
+          type="button"
+          role="menuitem"
+          className="cp-sitem exv-item"
+          onClick={() => {
+            setMenu(false);
+            onSaveNew();
+          }}
+        >
           <Icon name="bookmark" />
           <span className="exv-item__name">Save as new view…</span>
         </button>
@@ -129,44 +137,36 @@ export function ExploreViews({
           </p>
         ) : null}
       </PopMenu>
-      <Tip label="Save the page as a view">
-        <button
-          ref={saveBtn}
-          type="button"
-          className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn"
-          aria-haspopup="dialog"
-          aria-expanded={form}
-          onClick={() => {
-            setError("");
-            setForm((o) => !o);
-          }}
-        >
-          <Icon name="bookmark" />
-          Save view
-        </button>
-      </Tip>
-      <PopMenu open={form} onClose={() => setForm(false)} triggerRef={saveBtn} label="Save view" role="dialog" width={300} className="exv" id={`${id}-save`}>
-        <SaveForm
-          project={project}
-          query={query}
-          onSaved={(viewId) => {
-            setForm(false);
-            onCurrent(viewId);
-            router.refresh();
-          }}
-        />
-      </PopMenu>
     </>
   );
 }
 
-function ViewItem({ view: v, icon, on, onOpen }: { view: SavedView; icon: "bookmark" | "users"; on: boolean; onOpen: (v: SavedView) => void }) {
+function ViewItem({ view: v, icon, on, onPick }: { view: SavedView; icon: "bookmark" | "users"; on: boolean; onPick: (v: SavedView) => void }) {
   return (
-    <button type="button" role="menuitemradio" aria-checked={on} className="cp-sitem exv-item" onClick={() => onOpen(v)}>
+    <button type="button" role="menuitemradio" aria-checked={on} className="cp-sitem exv-item" title={on ? "Leave this view" : undefined} onClick={() => onPick(v)}>
       <Icon name={icon} />
       <span className="exv-item__name">{v.name}</span>
       {on ? <Icon name="check" /> : null}
     </button>
+  );
+}
+
+/** Save view in the title row's actions: a form for the page as a new view (name, shared). */
+export function SaveView({ project, query, open, onOpen, onSaved }: { project: string; query: ExploreQuery; open: boolean; onOpen: (open: boolean) => void; onSaved: (id: string) => void }) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Tip label="Save the page as a view">
+        <button ref={trigger} type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn" aria-haspopup="dialog" aria-expanded={open} onClick={() => onOpen(!open)}>
+          <Icon name="bookmark" />
+          Save view
+        </button>
+      </Tip>
+      <PopMenu open={open} onClose={() => onOpen(false)} triggerRef={trigger} label="Save view" role="dialog" width={300} className="exv" id={`${id}-save`} align="end">
+        <SaveForm project={project} query={query} onSaved={onSaved} />
+      </PopMenu>
+    </>
   );
 }
 

@@ -18,7 +18,7 @@ export function filterActions(api: FilterApi, field: FieldKey, value: string): F
   if (!eq || !neq) return [];
   const without = api.conds.filter((c) => !(c.field === field && (c.op === "eq" || c.op === "neq") && c.value === eq.value));
   return [
-    { label: "Show only this", run: () => api.setConds(dedupe([...without, eq])) },
-    { label: "Exclude", run: () => api.setConds(dedupe([...without, neq])) },
+    { label: "Show only this", icon: "filter", run: () => api.setConds(dedupe([...without, eq])) },
+    { label: "Exclude", icon: "x", run: () => api.setConds(dedupe([...without, neq])) },
   ];
 }

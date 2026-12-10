@@ -1,0 +1,50 @@
+/* Explore time popover (Figma 5.1 Explore, dropdowns board). Loaded after explore.css. */
+/* The time range popover (Figma 63:3530, imported by time-range.tsx so every page that opens the
+   picker gets it): 600px, the strong border, 12px radius, the frame shadow. A 220px column of the
+   relative ranges (a 32px "2h, 30m or 7d" box, the "Relative ranges" label, 32px presets with a
+   check on the current one), then the calendar column (12px 16px, 10px gaps): a 28px month row,
+   a Monday-first grid of 34px days, the labelled start and end times, and Copy range, Today and
+   Apply. Tokens from tokens.css only. Scoped under .ext-pop so they win over explore.css whatever order
+   the two load in. */
+.ah.ext-pop { width: 600px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-1); }
+.ext-pop .ext { font: 400 13px/20px var(--font-sans); }
+.ext-pop .ext-helpers { gap: 2px; width: 220px; padding: 8px; }
+.ext-pop .ext-custom { height: 32px; margin-bottom: 6px; padding: 0 10px; border-radius: 6px; font: 400 13px/20px var(--font-sans); }
+.ext-pop .ext-label { margin: 0; padding: 4px 8px 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ext-pop .ext-list { gap: 2px; }
+.ext-pop .ext-helper { gap: 8px; height: 32px; padding: 0 8px; border-radius: 6px; color: var(--ink); font: 500 13px/16px var(--font-sans); text-align: left; }
+.ext-pop .ext-helper:hover, .ext-pop .ext-helper[aria-checked="true"] { background: none; color: var(--ink); }
+.ext-pop .ext-helper:hover, .ext-pop .ext-helper:focus-visible { background: var(--surface-2); }
+.ext-pop .ext-helper__text { flex: 1; min-width: 0; }
+.ext-pop .ext-helper .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink); }
+.ext-pop .ext-invalid { padding: 6px 8px; font-size: 12px; line-height: 16px; }
+.ext-pop .ext-main { flex: 1; gap: 10px; padding: 12px 16px; }
+.ext-pop .extc { padding: 0; }
+.ext-pop .extc-head { gap: 8px; margin-bottom: 10px; }
+.ext-pop .extc-title { flex: 1; text-align: center; }
+.ext-pop .extc-nav { border-radius: 6px; color: var(--ink); }
+.ext-pop .extc-nav:hover:not(:disabled) { background: var(--surface-2); }
+.ext-pop .extc-nav .cp-ic { stroke-width: 1.5; }
+.ext-pop .extc-grid { width: 100%; table-layout: fixed; }
+.ext-pop .extc-wd { width: auto; height: 20px; font: 400 12px/16px var(--font-sans); vertical-align: top; }
+.ext-pop .extc-grid td { padding: 2px 0 0; text-align: center; }
+.ext-pop .extc-day { width: 100%; height: 34px; border-radius: 6px; font: 400 13px/20px var(--font-sans); }
+.ext-pop .extc-day:hover:not(:disabled) { background: var(--surface-2); }
+.ext-pop .extc-day.is-outside { color: var(--ink-muted); opacity: .6; }
+.ext-pop .extc-day.is-between { border-radius: 0; background: var(--accent-soft); color: var(--ink); }
+.ext-pop .ext-times { display: flex; align-items: flex-start; gap: 12px; padding: 0; border: 0; }
+.ext-pop .ext-time { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ext-pop .ext-time__label { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ext-pop .ext-split { width: 100px; height: 28px; border-radius: 5px; font: 400 12px/16px var(--font-mono); }
+.ext-pop .ext-split__input:focus { background: var(--accent-soft); }
+.ext-pop .ext-err { padding: 0; font: 400 12px/16px var(--font-sans); }
+.ext-pop .ext-foot { gap: 8px; margin-top: auto; padding: 0; border: 0; }
+.ext-pop .ext-foot__gap { flex: 1; }
+.ext-pop .ext-btn.ex-tbtn .cp-ic { color: var(--ink-soft); }
+.ext-pop .ext-btn.is-said, .ext-pop .ext-btn.is-said .cp-ic { color: var(--accent-ink); }
+.ext-pop .ext-apply { height: 26px; padding: 0 12px; border-radius: 6px; font: 500 13px/16px var(--font-sans); }
+@media (max-width: 640px) {
+  .ah.ext-pop { width: auto; }
+  .ext-pop .ext { flex-direction: column; }
+  .ext-pop .ext-helpers { width: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+}

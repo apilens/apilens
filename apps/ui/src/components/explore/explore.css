@@ -18,17 +18,17 @@
    gaps. The title 15/20 semibold with the range's summary 10px after it on its baseline (12/16,
    muted); the actions at the end: toolbar buttons, the "?" key and the Live pill. */
 .exr-head { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
-.exr-title { flex: 0 1 auto; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: 600 15px/20px var(--font-sans); color: var(--ink); }
+.exr-title { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: 600 15px/20px var(--font-sans); color: var(--ink); }
 .exr-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exr-head__end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
-/* The Views trigger (Figma 219:6542): 26px, the control border, 6px radius, 10px left and 8px right;
-   a bookmark, the view's name, an amber dot while the page has moved away from it, a chevron. */
-.exr-views { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 240px; height: 26px; padding: 0 8px 0 10px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
-.exr-views:hover, .exr-views[aria-expanded="true"] { background: var(--surface-2); }
-.exr-views:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
-.exr-views .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); }
-.exr-views__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.exr-views__edited { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+/* The title as the saved-views select: "API requests" or the open view's name at 15/20 semibold,
+   an amber dot once the page moves away from the view, and a 14px chevron; a quiet hover. */
+.exr-viewtitle { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 360px; margin: -3px 0 -3px -6px; padding: 3px 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.exr-viewtitle:hover, .exr-viewtitle[aria-expanded="true"] { background: var(--surface-2); }
+.exr-viewtitle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.exr-viewtitle__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exr-viewtitle__edited { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.exr-viewtitle .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); }
 /* The Views menu and the Save view form (Figma 63:3701): 300px, a 32px find field, 12px group
    labels, 32px items (13px medium, a 16px icon, a check on the current view). */
 .exv { display: flex; flex-direction: column; }
@@ -608,11 +608,6 @@
 .exm-cols__label { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; font: 400 13px/1 var(--font-sans); color: var(--ink); }
 .exm-cols__label input { margin: 0; accent-color: var(--accent); }
 .exm-cols__note { font: 400 11px/1 var(--font-sans); color: var(--ink-muted); }
-.exm-cols__move { display: flex; gap: 2px; opacity: 0; }
-.exm-cols__item:hover .exm-cols__move, .exm-cols__item:focus-within .exm-cols__move { opacity: 1; }
-.exm-cols__move button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-muted); font: 400 12px/1 var(--font-sans); cursor: pointer; }
-.exm-cols__move button:hover:not(:disabled) { background: var(--surface-1); color: var(--ink); }
-.exm-cols__move button:disabled { opacity: .35; cursor: default; }
 
 .ex-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -804,6 +799,12 @@ span.rd-j-tog { cursor: default; }
 .exa-btn:hover { background: var(--surface-2); color: var(--ink); }
 .exa-btn:focus-visible { opacity: 1; outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .exa-btn svg { width: 14px; height: 14px; fill: currentColor; }
+/* The field menu (Figma 64:3214): 220px; a muted "Field · value" header (12/16), 32px items of
+   13px medium with a 16px icon, a rule before Copy. */
+.exa-menu__label { margin: 0; padding: 4px 8px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exa-menu .cp-sitem { gap: 8px; width: 100%; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 500 13px/16px var(--font-sans); text-align: left; cursor: pointer; }
+.exa-menu .cp-sitem:hover, .exa-menu .cp-sitem:focus-visible { outline: none; background: var(--surface-2); }
+.exa-menu .cp-sitem .cp-ic { flex: none; width: 16px; height: 16px; stroke-width: 1.5; color: var(--ink-soft); }
 .exl-cell.has-menu { display: flex; align-items: center; gap: 2px; }
 .exl-cell.has-menu > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .exl-cell.has-menu .exa { margin-left: auto; }
@@ -855,10 +856,13 @@ span.rd-j-tog { cursor: default; }
 .exd-sel__more { padding: 6px 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exd-act .cp-ic { width: 14px; height: 14px; }
 /* The shortcut list. */
-.exk { border-collapse: collapse; margin: 6px; font: 400 12px/18px var(--font-sans); color: var(--ink); }
-.exk th { padding: 3px 12px 3px 4px; text-align: left; white-space: nowrap; font-weight: 400; }
-.exk td { padding: 3px 4px; color: var(--ink-muted); }
-.exk kbd { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); font: 400 11px/16px var(--font-mono); }
+/* Keyboard shortcuts (Figma 64:3156): a 13px medium title, then rows of the action (13/20, ink)
+   and its keys right-aligned as mono caps (12/16, hairline, subtle fill), 30px apart. */
+.exk { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.exk__title { padding: 6px 6px 8px; text-align: left; font: 500 13px/16px var(--font-sans); color: var(--ink); }
+.exk th { padding: 5px 6px; text-align: left; white-space: nowrap; font-weight: 400; }
+.exk td { padding: 5px 6px; text-align: right; white-space: nowrap; }
+.exk kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--ink-soft); font: 400 12px/16px var(--font-mono); }
 
 
 /* Shift / ⌘ / Ctrl held: no native text selection on the rows, so modifier clicks select rows

@@ -159,6 +159,7 @@ const SHAPES: Record<string, ReactNode> = {
       <circle cx="7" cy="7" r="3" />
     </>
   ),
+  filter: <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />,
   bookmark: <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />,
   columns: (
     <>
