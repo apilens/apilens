@@ -236,7 +236,10 @@ the confirmed `user_totp` row. A wrong code or a wrong or spent backup code
 answers `invalid_totp`; `not_enabled` when 2FA is off.
 
 **Lost device.** `POST /api/v1/auth/recovery/request` `{email}` always answers
-200 `{sent: true}`. When the address has an active account with TOTP on, it
+200 `{sent: true}`, except for an address whose organization enforces single
+sign-on: that answers `sso_required` with `start_url`, because such accounts
+recover through their identity provider and admin (it reveals the domain's
+policy, as email sign-in does, never an account). When the address has an active account with TOTP on, it
 stores a request (`recovery_requests`, token stored as SHA-256 only), cancels
 the user's older pending ones, audits `recovery.requested` and emails
 `recovery_requested` with a cancel link. The request is ready

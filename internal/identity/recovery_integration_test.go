@@ -62,7 +62,7 @@ func setupRecovery(t *testing.T, cfg config.IdentityConfig, limiter *ratelimit.L
 	clock := &fakeClock{now: time.Now()}
 	jobs := &recordingJobs{}
 	svc := recovery.New(f.pool, jobs, recovery.Options{Delay: 24 * time.Hour, Now: clock.Now})
-	NewRecovery(cfg, svc, f.sessions, limiter, testutil.Logger(t)).Register(f.api)
+	NewRecovery(cfg, svc, nil, f.sessions, limiter, testutil.Logger(t)).Register(f.api)
 	return &recoveryFixture{twoFactorFixture: f, clock: clock, rjobs: jobs, svc: svc}
 }
 

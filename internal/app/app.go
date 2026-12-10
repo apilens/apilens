@@ -864,7 +864,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	}, limiter, a.logger).Register(a.server.API())
 	identity.NewRestore(a.cfg.Identity, accounts, codes, limiter, a.logger).Register(a.server.API())
 	recoverySvc := recovery.New(a.pool, a.jobs, recovery.Options{Delay: a.cfg.Identity.RecoveryDelay})
-	identity.NewRecovery(a.cfg.Identity, recoverySvc, sessions, limiter, a.logger).Register(a.server.API())
+	identity.NewRecovery(a.cfg.Identity, recoverySvc, ssoEnforcement, sessions, limiter, a.logger).Register(a.server.API())
 	// The recovery_ready email goes out at each request's ready_at.
 	jobs.Register(a.workers, recovery.NewReadyWorker(recoverySvc))
 	if a.cfg.Identity.OIDCProvider.Enabled {
