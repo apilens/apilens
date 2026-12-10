@@ -31,9 +31,16 @@ const (
 	CodeInvalidCode ErrCode = "invalid_code"
 	// CodeCodeExpired: the submitted one-time code matched but has expired.
 	CodeCodeExpired ErrCode = "code_expired"
+	// CodeCodeUsed: the emailed code belongs to an email that was already
+	// used (by its magic link or its code) or superseded by a newer email.
+	CodeCodeUsed ErrCode = "code_used"
 	// CodeTooManyAttempts: too many wrong guesses for one challenge; the
 	// challenge is burned and a new code must be requested.
 	CodeTooManyAttempts ErrCode = "too_many_attempts"
+	// CodeResendCooldown: a sign-in email went to the address moments ago, so
+	// no new one was sent; retry_after says when one can be. The email
+	// already sent still works.
+	CodeResendCooldown ErrCode = "resend_cooldown"
 	// CodeRateLimited: the caller (IP or email bucket) exceeded a rate limit.
 	CodeRateLimited ErrCode = "rate_limited"
 	// CodeUnauthenticated: no session or bearer token was presented.
@@ -193,7 +200,9 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeInvalidRequest:        {http.StatusBadRequest, "Invalid request", "The request cannot be processed."},
 	CodeInvalidCode:           {http.StatusBadRequest, "Invalid code", "The code is incorrect."},
 	CodeCodeExpired:           {http.StatusBadRequest, "Code expired", "The code has expired. Request a new one."},
+	CodeCodeUsed:              {http.StatusBadRequest, "Code already used", "This code was already used or replaced by a newer one."},
 	CodeTooManyAttempts:       {http.StatusTooManyRequests, "Too many attempts", "Too many incorrect attempts. Request a new code."},
+	CodeResendCooldown:        {http.StatusTooManyRequests, "Email just sent", "A sign-in email was sent moments ago. Wait before asking for another."},
 	CodeRateLimited:           {http.StatusTooManyRequests, "Rate limited", "Too many requests. Try again later."},
 	CodeUnauthenticated:       {http.StatusUnauthorized, "Unauthenticated", "Sign in to continue."},
 	CodeInvalidToken:          {http.StatusUnauthorized, "Invalid token", "The token is invalid or has been revoked."},
@@ -267,6 +276,9 @@ type Problem struct {
 	// StartURL is where to start the SSO sign-in of the organization that
 	// enforces it (sso_required only).
 	StartURL string `json:"start_url,omitempty" doc:"Where to send the browser to sign in through the organization's identity provider (sso_required only)."`
+	// AttemptsLeft is how many more wrong guesses the emailed code tolerates
+	// (invalid_code from email sign-in only, when the guess was counted).
+	AttemptsLeft int `json:"attempts_left,omitempty" minimum:"1" doc:"Wrong guesses the emailed code still tolerates before it locks (invalid_code from email sign-in, when the guess was counted against a live code)."`
 }
 
 // GetHeaders sets Retry-After when the problem carries a retry delay.
@@ -303,6 +315,14 @@ func ErrAccountDeleting(deleteAfter time.Time) *Problem {
 func ErrSlugTaken(suggestions []string) *Problem {
 	p := Err(CodeSlugTaken)
 	p.Suggestions = suggestions
+	return p
+}
+
+// ErrInvalidCodeLeft builds the invalid_code problem saying how many more
+// wrong guesses the code tolerates.
+func ErrInvalidCodeLeft(attemptsLeft int) *Problem {
+	p := Err(CodeInvalidCode)
+	p.AttemptsLeft = attemptsLeft
 	return p
 }
 

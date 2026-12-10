@@ -63,6 +63,7 @@
 .sx .ob-in input { padding: 0; }
 .sx .ob-err { margin-top: var(--sx-gap-helper); }
 .sx .ob-hint, .sx .ob-note { margin-top: var(--sx-gap-helper); }
+.sx .ob-keep { margin-top: var(--sx-gap-next); font-size: 13px; }
 .sx .ob-notice { margin: 0 0 var(--sx-gap-next); }
 /* Six boxes that fill the column exactly: both edges line up with the button under them. */
 .sx .ob-code6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 0; }

@@ -97,9 +97,11 @@ or, when the user has confirmed TOTP and the method was not a passkey, in
 ### Email code and magic link
 
 1. `POST /api/v1/auth/email/start` `{email, intent: signin|signup, next?, remember?}`
-   always answers `200 {sent: true, retry_after}`, whether or not the account
+   answers `200 {sent: true, retry_after}` whether or not the account
    exists. Within the 30 s cooldown (per address and intent) no new email is
-   sent and `retry_after` is the remaining wait. Otherwise identity
+   sent and the answer is `429 resend_cooldown` with the remaining wait as
+   `retry_after` (and `Retry-After`); the earlier email still works. Unknown
+   addresses get a row too, so the cooldown reveals no account. Otherwise identity
    issues a 6-digit code and a 256-bit link token (both stored as SHA-256,
    15 min, single use; a new issue invalidates older ones) and enqueues the
    `auth_code` email. For `intent=signin` with no account, the email says so
@@ -113,12 +115,18 @@ or, when the user has confirmed TOTP and the method was not a passkey, in
    the email (its code stops working too); a used, superseded or unknown link
    answers `invalid_token`, an expired one `code_expired`. The link token is
    never logged or audited.
-3. Five wrong codes lock the token (`too_many_attempts`). On success the user
+3. Five wrong codes lock the token (`too_many_attempts`). Each counted wrong
+   guess answers `invalid_code` with `attempts_left` (4, 3, 2, 1); the count
+   lives on the row, so reloading `/verify` does not reset it. An uncounted
+   `invalid_code` (no outstanding email, or an expired one) has no
+   `attempts_left`. A code whose email was already used (by its link or its
+   code) or superseded by a resend answers `code_used` while that email would
+   still have been live, and counts no attempt. On success the user
    is found or created (`email_verified_at` set, `user.created` audited on
    first sign-in) and gets a session with `amr: ["email"]` (`remember` picks
    the 30-day or 24-hour lifetime), or `2fa_required` when TOTP is confirmed.
-   Either answer carries the `next` stored with the email. A wrong, expired or
-   unknown code is audited as `login.failed`; a session as `login.succeeded`.
+   Either answer carries the `next` stored with the email. A wrong, used,
+   expired or unknown code is audited as `login.failed`; a session as `login.succeeded`.
    Code checks are rate-limited per address
    (`identity.rate_limits.code_verify_per_email`).
 
@@ -842,7 +850,9 @@ Rules:
 | `invalid_request` | 400 Bad Request | Something about this request isn't right. Please try again. |
 | `invalid_code` | 400 Bad Request | That code isn't right. Check it and try again. |
 | `code_expired` | 400 Bad Request | That code has expired. We'll send you a new one. |
+| `code_used` | 400 Bad Request | That code was already used or replaced by a newer one. Use the newest email. |
 | `too_many_attempts` | 429 Too Many Requests | Too many incorrect attempts. Request a new code. |
+| `resend_cooldown` | 429 Too Many Requests | We just sent you a code. You can ask for another in {retry_after} seconds. |
 | `rate_limited` | 429 Too Many Requests | Too many requests. Try again in {retry_after} seconds. |
 | `unauthenticated` | 401 Unauthorized | Sign in to continue. |
 | `invalid_token` | 401 Unauthorized | This link is invalid or has already been used. |

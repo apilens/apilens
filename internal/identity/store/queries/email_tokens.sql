@@ -33,6 +33,15 @@ WHERE email = @email AND consumed_at IS NULL
 ORDER BY created_at DESC, id DESC
 LIMIT 1;
 
+-- name: ListSpentEmailTokensForEmail :many
+-- The newest rows of an address that were consumed before they expired: an
+-- email whose link or code was used, or that a newer email retired. A typed
+-- code matching one of them is told apart as used rather than wrong.
+SELECT id, code_hash FROM auth_email_tokens
+WHERE email = @email AND consumed_at IS NOT NULL AND expires_at > now()
+ORDER BY created_at DESC, id DESC
+LIMIT 5;
+
 -- name: IncrementEmailTokenAttempts :one
 -- Counts one wrong code guess on a live row and returns the new count.
 -- Returns pgx.ErrNoRows when the row is no longer live.

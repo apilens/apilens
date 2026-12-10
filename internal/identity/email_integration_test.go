@@ -254,8 +254,8 @@ func TestEmailSignInEndToEnd(t *testing.T) {
 		if out.Status != "" || out.AccessToken == "" || out.RefreshToken == "" || out.User == nil || out.User.Email != addr || !out.User.EmailVerified {
 			t.Fatalf("verify body = %+v", out)
 		}
-		// A code works once.
-		if status, p := do(t, http.MethodPost, AuthPrefix+"/email/verify", "", map[string]any{"email": addr, "code": code}, nil); status != http.StatusBadRequest || p.Code != CodeInvalidCode {
+		// A code works once; replayed, it is told apart as used.
+		if status, p := do(t, http.MethodPost, AuthPrefix+"/email/verify", "", map[string]any{"email": addr, "code": code}, nil); status != http.StatusBadRequest || p.Code != CodeCodeUsed {
 			t.Fatalf("code reuse: %d %+v", status, p)
 		}
 		return out
@@ -448,7 +448,7 @@ func TestEmailSignInEndToEnd(t *testing.T) {
 			t.Fatalf("login.requested metadata = %v, %v", got[0].meta, got[5].meta)
 		}
 		for _, i := range []int{3, 7} {
-			if got[i].meta["reason"] != string(CodeInvalidCode) {
+			if got[i].meta["reason"] != string(CodeCodeUsed) {
 				t.Fatalf("login.failed metadata = %v", got[i].meta)
 			}
 		}

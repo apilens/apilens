@@ -295,3 +295,38 @@ func (q *Queries) InvalidateEmailTokensForUser(ctx context.Context, arg Invalida
 	}
 	return result.RowsAffected(), nil
 }
+
+const listSpentEmailTokensForEmail = `-- name: ListSpentEmailTokensForEmail :many
+SELECT id, code_hash FROM auth_email_tokens
+WHERE email = $1 AND consumed_at IS NOT NULL AND expires_at > now()
+ORDER BY created_at DESC, id DESC
+LIMIT 5
+`
+
+type ListSpentEmailTokensForEmailRow struct {
+	ID       uuid.UUID
+	CodeHash string
+}
+
+// The newest rows of an address that were consumed before they expired: an
+// email whose link or code was used, or that a newer email retired. A typed
+// code matching one of them is told apart as used rather than wrong.
+func (q *Queries) ListSpentEmailTokensForEmail(ctx context.Context, email string) ([]ListSpentEmailTokensForEmailRow, error) {
+	rows, err := q.db.Query(ctx, listSpentEmailTokensForEmail, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSpentEmailTokensForEmailRow{}
+	for rows.Next() {
+		var i ListSpentEmailTokensForEmailRow
+		if err := rows.Scan(&i.ID, &i.CodeHash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

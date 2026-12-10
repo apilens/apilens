@@ -456,6 +456,16 @@ describe("POST /api/auth/logout", () => {
   });
 });
 
+describe("fromError", () => {
+  it("passes identity's attempts_left through", async () => {
+    const { ApiError } = await import("./identity");
+    const err = new ApiError({ status: 400, code: "invalid_code", message: "wrong", problem: { code: "invalid_code", attempts_left: 2 } });
+    const res = lib.fromError(err);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, code: "invalid_code", attempts_left: 2 });
+  });
+});
+
 describe("transport failures", () => {
   it("maps an unreachable identity to 502 with the client's code", async () => {
     const closed = createServer();

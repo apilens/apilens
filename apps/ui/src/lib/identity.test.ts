@@ -116,6 +116,13 @@ describe("errorFromResponse", () => {
     expect(err.problem?.title).toBe("Bad Request");
   });
 
+  it("keeps attempts_left from an email-code problem", async () => {
+    const err = await errorFromResponse(problem(400, { status: 400, code: "invalid_code", attempts_left: 3 }));
+    expect(err.problem?.attempts_left).toBe(3);
+    const junk = await errorFromResponse(problem(400, { status: 400, code: "invalid_code", attempts_left: "3" }));
+    expect(junk.problem?.attempts_left).toBeUndefined();
+  });
+
   it("prefers the Retry-After header over the body", async () => {
     const err = await errorFromResponse(
       problem(429, { status: 429, code: "rate_limited", retry_after: 5 }, { "retry-after": "60" }),

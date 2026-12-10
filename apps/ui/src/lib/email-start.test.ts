@@ -4,6 +4,9 @@ import {
   NETWORK_MESSAGE,
   errorMessage,
   rateLimitMessage,
+  resendCooldownMessage,
+  resendIntent,
+  resendLimitMessage,
   startEmail,
   startProblem,
   withRetryAfter,
@@ -61,6 +64,16 @@ describe("startEmail", () => {
   it("passes sign up's account_exists through so the page can offer sign in (G7)", async () => {
     const fetcher = vi.fn<typeof fetch>(async () => json(409, { ok: false, code: "account_exists" }));
     expect(await startEmail({ email: "a@b.io", intent: "signup", firstName: "Ada" }, fetcher)).toEqual({ kind: "error", code: "account_exists" });
+  });
+
+  it("answers a resend inside the cooldown honestly, and lets a first send go on to verify", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json(429, { ok: false, code: "resend_cooldown", retry_after: 18 }));
+    expect(await startEmail({ email: "a@b.io", intent: "signup", resend: true }, fetcher)).toEqual({ kind: "cooldown", retryAfter: 18 });
+    expect(await startEmail({ email: "a@b.io", intent: "signup", next: "/orgs" }, fetcher)).toEqual({
+      kind: "sent",
+      next: "/verify?flow=signup&email=a%40b.io&next=%2Forgs&retry_after=18",
+      retryAfter: 18,
+    });
   });
 
   it("maps 429 to rate_limited using retry_after from the body", async () => {
@@ -128,5 +141,21 @@ describe("startProblem", () => {
   it("says offline (A6) and server error (A7) in one line", () => {
     expect(startProblem({ kind: "network" })).toEqual({ text: "We couldn’t reach APILens. Check your connection and try again." });
     expect(startProblem({ kind: "error", code: "http_500" })).toEqual({ text: "Something went wrong sending your code. Try again." });
+  });
+});
+
+describe("resend copy", () => {
+  it("counts the wait down in m:ss", () => {
+    expect(resendLimitMessage(860)).toBe("Too many codes requested. You can ask for a new one in 14:20.");
+    expect(resendCooldownMessage(18)).toBe("We just sent a code. You can ask for a new one in 0:18.");
+  });
+});
+
+describe("resendIntent", () => {
+  it("resends with the URL's flow, and as signin without one", () => {
+    expect(resendIntent("signup")).toBe("signup");
+    expect(resendIntent("signin")).toBe("signin");
+    expect(resendIntent(null)).toBe("signin");
+    expect(resendIntent("bogus")).toBe("signin");
   });
 });

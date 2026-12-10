@@ -286,6 +286,7 @@ func TestEmailVerifyCodeErrors(t *testing.T) {
 	}{
 		{emailauth.ErrInvalidCode, http.StatusBadRequest, CodeInvalidCode},
 		{emailauth.ErrCodeExpired, http.StatusBadRequest, CodeCodeExpired},
+		{emailauth.ErrCodeUsed, http.StatusBadRequest, CodeCodeUsed},
 		{emailauth.ErrTooManyAttempts, http.StatusTooManyRequests, CodeTooManyAttempts},
 		{errors.New("db down"), http.StatusInternalServerError, CodeInternal},
 	}
@@ -310,6 +311,23 @@ func TestEmailVerifyCodeErrors(t *testing.T) {
 				t.Fatalf("audit = %+v", h.audit.events)
 			}
 		})
+	}
+}
+
+func TestEmailVerifyAttemptsLeft(t *testing.T) {
+	h := newEmailVerifyHarness(t)
+	h.codes.err = &emailauth.WrongCodeError{AttemptsLeft: 2}
+	status, body := h.verify(t, map[string]any{"email": "ada@example.com", "code": "000000"})
+	if status != http.StatusBadRequest || body["code"] != string(CodeInvalidCode) || body["attempts_left"] != float64(2) {
+		t.Fatalf("got %d %v, want 400 invalid_code with attempts_left 2", status, body)
+	}
+
+	// An uncounted invalid_code (no outstanding email) says nothing about attempts.
+	h = newEmailVerifyHarness(t)
+	h.codes.err = emailauth.ErrInvalidCode
+	_, body = h.verify(t, map[string]any{"email": "ada@example.com", "code": "000000"})
+	if _, ok := body["attempts_left"]; ok {
+		t.Fatalf("uncounted guess carries attempts_left: %v", body)
 	}
 }
 

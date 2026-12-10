@@ -57,11 +57,14 @@ const MAX_BODY_BYTES = 64 * 1024;
 
 export type AuthRouteBody =
   | { ok: true; next: string; [extra: string]: unknown }
-  | { ok: false; code: string; next?: string; retry_after?: number; start_url?: string };
+  | { ok: false; code: string; next?: string; retry_after?: number; start_url?: string; attempts_left?: number };
 
-/** A failure answer: `{ok: false, code}` with the HTTP status (and `Retry-After` when known). */
-export function failure(status: number, code: string, retryAfter?: number | null): NextResponse {
-  const body: AuthRouteBody = { ok: false, code };
+/**
+ * A failure answer: `{ok: false, code}` with the HTTP status (and `Retry-After` when known).
+ * `attemptsLeft` passes identity's count of wrong guesses a code still tolerates.
+ */
+export function failure(status: number, code: string, retryAfter?: number | null, attemptsLeft?: number): NextResponse {
+  const body: AuthRouteBody = { ok: false, code, ...(attemptsLeft != null ? { attempts_left: attemptsLeft } : {}) };
   const headers = new Headers({ "Cache-Control": "no-store" });
   if (retryAfter != null) {
     body.retry_after = retryAfter;
@@ -85,7 +88,7 @@ export function fromError(err: unknown): NextResponse {
       const timedOut = err.code === CLIENT_ERROR_CODES.timeout;
       return failure(timedOut ? 504 : 502, err.code);
     }
-    return failure(err.status, err.code, err.retryAfter);
+    return failure(err.status, err.code, err.retryAfter, err.problem?.attempts_left);
   }
   console.error("auth route failed", err);
   return failure(500, ROUTE_ERROR_CODES.server);

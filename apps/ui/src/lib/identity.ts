@@ -37,6 +37,8 @@ export interface Problem {
   start_url?: string;
   /** `slug_taken` only: up to three free alternative slugs. */
   suggestions?: string[];
+  /** `invalid_code` from email sign-in only: wrong guesses the code still tolerates (counted by identity). */
+  attempts_left?: number;
 }
 
 /**
@@ -146,6 +148,9 @@ function asProblem(body: unknown): Problem | null {
   if (typeof body.status === "number") p.status = body.status;
   if (typeof body.retry_after === "number" && Number.isFinite(body.retry_after)) {
     p.retry_after = Math.max(0, Math.ceil(body.retry_after));
+  }
+  if (typeof body.attempts_left === "number" && Number.isFinite(body.attempts_left)) {
+    p.attempts_left = Math.max(0, Math.floor(body.attempts_left));
   }
   if (Array.isArray(body.errors)) p.errors = body.errors.filter(isRecord) as Problem["errors"];
   if (Array.isArray(body.suggestions)) p.suggestions = body.suggestions.filter((s): s is string => typeof s === "string");
