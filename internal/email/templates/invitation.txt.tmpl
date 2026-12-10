@@ -12,3 +12,5 @@ The invitation expires on {{date .expires_at}}.
 
 If you were not expecting this invitation, you can ignore this email.
 {{- end}}
+
+{{define "reason"}}You're getting this because {{.inviter}} invited this address to {{.org}}.{{end}}

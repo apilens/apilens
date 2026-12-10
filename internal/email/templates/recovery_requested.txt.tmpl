@@ -12,3 +12,5 @@ For your safety, recovery waits until {{datetime .ready_at}}. After that, we wil
 If you did not ask for this, cancel the request now:
 {{link "/auth/recovery/cancel" "token" .token}}
 {{- end}}
+
+{{define "reason"}}You're getting this because of a recovery request for your APILens account.{{end}}

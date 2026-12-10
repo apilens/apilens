@@ -40,6 +40,9 @@ docker compose up -d --wait
 | `APILENS_EMAIL__USERNAME` / `__PASSWORD` | | Credentials. Leave both empty for an unauthenticated relay. |
 | `APILENS_EMAIL__FROM` | | Sender address, e.g. `APILens <no-reply@example.com>`. Required for `smtp`. |
 | `APILENS_EMAIL__REPLY_TO` | | Optional Reply-To address. |
+| `APILENS_EMAIL__LOGO_URL` | | Hosted PNG of the lockup shown above every email. Empty shows a text wordmark. |
+| `APILENS_EMAIL__LOGO_DARK_URL` | | Dark-mode variant of the lockup. Needs `APILENS_EMAIL__LOGO_URL`. |
+| `APILENS_EMAIL__SUPPORT_EMAIL` | | A human support address. The welcome email uses it as Reply-To. |
 | `APILENS_EMAIL__TLS` | `starttls` | `starttls` (port 587), `tls` (implicit TLS, port 465) or `none` (local relays only). |
 | `APILENS_EMAIL__TIMEOUT` | `10s` | Connect and send timeout. |
 

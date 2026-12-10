@@ -12,4 +12,5 @@ The invitation expires on 11 November 2026.
 If you were not expecting this invitation, you can ignore this email.
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because Ada Lovelace invited this address to Acme <Labs>.
+APILens · API observability for teams · apilens.ai

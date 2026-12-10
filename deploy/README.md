@@ -91,6 +91,9 @@ APILens sends sign-in codes, invitations and security alerts by email. Configure
 | `APILENS_EMAIL__USERNAME` / `APILENS_EMAIL__PASSWORD` | | SMTP credentials. Leave both empty for an unauthenticated relay |
 | `APILENS_EMAIL__FROM` | | Sender, e.g. `APILens <no-reply@example.com>`. Required for `smtp` |
 | `APILENS_EMAIL__REPLY_TO` | | Optional Reply-To address |
+| `APILENS_EMAIL__LOGO_URL` | | Hosted PNG of the lockup shown above every email; empty shows a text wordmark |
+| `APILENS_EMAIL__LOGO_DARK_URL` | | Dark-mode variant of the lockup (needs `LOGO_URL`) |
+| `APILENS_EMAIL__SUPPORT_EMAIL` | | Human support address; the welcome email's Reply-To |
 | `APILENS_EMAIL__TLS` | `starttls` | `starttls` (587), `tls` (implicit, 465) or `none` (local relays only) |
 | `APILENS_EMAIL__TIMEOUT` | `10s` | Connect and send timeout |
 

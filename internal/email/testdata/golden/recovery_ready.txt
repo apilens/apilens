@@ -11,4 +11,5 @@ If you did not ask for this, cancel the request now:
 https://app.example.com/auth/recovery/cancel?token=rec_1a2b3c
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because of a recovery request for your APILens account.
+APILens · API observability for teams · apilens.ai

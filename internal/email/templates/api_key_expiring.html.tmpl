@@ -10,3 +10,6 @@
 <p style="margin:0 0 24px 0;"><a class="button" href="{{link (print "/" (seg .slug) "/access")}}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Review API keys</a></p>
 <p class="muted" style="margin:0;color:#556070;">You get this email because you are an admin of {{.project}}. You can turn off these emails in your <a href="{{link "/settings"}}">account settings</a>.</p>
 {{- end}}
+
+{{define "preheader"}}“{{.key}}” stops working on {{date .expires_at}}{{end}}
+{{define "reason"}}You're getting this because you're an admin of {{.project}}.{{end}}

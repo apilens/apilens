@@ -151,6 +151,9 @@
         "username": { "type": "string" },
         "from": { "type": "string" },
         "replyTo": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "logoDarkUrl": { "type": "string" },
+        "supportEmail": { "type": "string" },
         "tls": { "type": "string", "enum": ["starttls", "tls", "none"] },
         "timeout": { "type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$" }
       },

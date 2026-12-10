@@ -5,3 +5,6 @@
 <p class="muted" style="margin:0 0 8px 0;color:#556070;">If you have an account under a different address, sign in with that one instead.</p>
 <p class="muted" style="margin:0;color:#556070;">If you did not try to sign in, ignore this email. No account was created.</p>
 {{- end}}
+
+{{define "preheader"}}Someone tried to sign in with this address{{end}}
+{{define "reason"}}You're getting this because someone used {{.email}} to sign in to APILens.{{end}}

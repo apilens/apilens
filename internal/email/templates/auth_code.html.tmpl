@@ -5,3 +5,6 @@
 <p class="muted" style="margin:0 0 8px 0;color:#556070;">The code expires in {{.expires_in}} and works once.</p>
 <p class="muted" style="margin:0;color:#556070;">If you did not try to sign in, ignore this email. Nobody can sign in without the code.</p>
 {{- end}}
+
+{{define "preheader"}}{{spaced .code}} · works once, for {{.expires_in}}{{end}}
+{{define "reason"}}You're getting this because someone asked to sign in to APILens with this address.{{end}}

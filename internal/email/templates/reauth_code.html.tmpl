@@ -5,3 +5,6 @@
 <p class="muted" style="margin:0 0 8px 0;color:#556070;">The code expires in {{.expires_in}} and works once.</p>
 <p class="muted" style="margin:0;color:#556070;">If you did not ask for this code, someone may be using your signed-in session. Sign out of your other sessions from the Security page.</p>
 {{- end}}
+
+{{define "preheader"}}Your code: {{spaced .code}} · expires in {{.expires_in}}{{end}}
+{{define "reason"}}You're getting this because someone asked to confirm it's you before a change to your APILens account.{{end}}

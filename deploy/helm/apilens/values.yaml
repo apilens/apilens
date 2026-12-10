@@ -226,6 +226,11 @@ email:
   # Sender, e.g. `APILens <no-reply@example.com>`. Required for smtp.
   from: ""
   replyTo: ""
+  # Hosted PNG lockup above every email (light, and optional dark). Empty: text wordmark.
+  logoUrl: ""
+  logoDarkUrl: ""
+  # Human support address; the welcome email's Reply-To.
+  supportEmail: ""
   # starttls (587) | tls (implicit, 465) | none (local relays only)
   tls: starttls
   timeout: 10s

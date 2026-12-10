@@ -15,4 +15,5 @@ https://app.example.com/shop-eu/settings/danger
 You get this email because you are an admin of Shop <EU>. Deletion emails are always sent.
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because you're an admin of Shop <EU>. Deletion emails are always sent.
+APILens · API observability for teams · apilens.ai

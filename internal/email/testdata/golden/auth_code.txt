@@ -11,4 +11,5 @@ The code expires in 15 minutes and works once.
 If you did not try to sign in, ignore this email. Nobody can sign in without the code.
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because someone asked to sign in to APILens with this address.
+APILens · API observability for teams · apilens.ai

@@ -1,8 +1,20 @@
 {{- /*
-Shared HTML layout. Pages define "content" and inherit the rest.
-No images, tracking pixels or remote fonts: the wordmark is text.
-Colours are the APILens brand palette, declared for light and dark so clients
-that honour color-scheme render a readable dark version instead of inverting.
+Shared HTML layout (Figma 6.2 Emails: 179:3 components, 180:13 anatomy).
+Pages define:
+  "preheader"     the inbox preview line (hidden in the body);
+  "content"       the card's content;
+  "reason"        the footer's "You're getting this because ...";
+and may define:
+  "footer_links"  links under the reason (the "footer_link" partial);
+  "strip"         the 4 px severity bar on top of the card ("strip_bar").
+
+Layout: a grey page, the lockup, a 600 px white card (12 px radius,
+hairline border, 32 px padding), then the footer. Tables and inline styles
+carry the light design because some clients drop <style>; the <style> block
+only adds the dark palette (prefers-color-scheme: dark) through the ap-*
+classes. Colours are the brand tokens (apps/ui/src/styles/tokens.css).
+No tracking pixels or remote fonts. The only image is the configured logo;
+without one the wordmark is text.
 */ -}}
 {{define "layout" -}}
 <!doctype html>
@@ -15,38 +27,163 @@ that honour color-scheme render a readable dark version instead of inverting.
 <title>APILens</title>
 <style>
   :root { color-scheme: light dark; supported-color-schemes: light dark; }
-  body, .wrap { margin: 0; padding: 0; background: #ffffff; color: #0d1117; }
-  .card { border: 1px solid #dde2e9; }
-  .muted { color: #556070; }
-  .mark { color: #0d1117; }
-  a { color: #4a3ae6; }
-  .button { background: #5b4bff; color: #ffffff !important; }
-  .code { background: #f2f2f5; color: #0d1117; }
+  body { margin: 0; padding: 0; }
+  .ap-logo-dark { display: none; }
   @media (prefers-color-scheme: dark) {
-    body, .wrap { background: #0b0b0d !important; color: #f2f2f5 !important; }
-    .card { background: #131316 !important; border-color: #2a2a31 !important; }
-    .muted { color: #a3abb8 !important; }
-    .mark { color: #f2f2f5 !important; }
-    a { color: #8d82ff !important; }
-    .button { background: #5b4bff !important; color: #ffffff !important; }
-    .code { background: #0b0b0d !important; color: #f2f2f5 !important; }
+    body, .ap-page { background: #1f1f1f !important; }
+    .ap-card { background: #191919 !important; border-color: #242424 !important; }
+    .ap-ink { color: #eeeeee !important; }
+    .ap-ink-soft { color: #bcbdbc !important; }
+    .ap-ink-muted { color: #999999 !important; }
+    .ap-rule { border-color: #242424 !important; }
+    .ap-link { color: #a4aaf0 !important; }
+    .ap-btn-primary { background: #5f5fc1 !important; border-color: #5f5fc1 !important; color: #eeeeee !important; }
+    .ap-btn-secondary { background: #191919 !important; border-color: #242424 !important; color: #eeeeee !important; }
+    .ap-btn-danger { background: #af4d48 !important; border-color: #af4d48 !important; color: #eeeeee !important; }
+    .ap-code { background: #1f1f1f !important; border-color: #242424 !important; color: #eeeeee !important; }
+    .ap-tone-neutral { background: #1f1f1f !important; color: #bcbdbc !important; border-color: #242424 !important; }
+    .ap-tone-accent { background: #202030 !important; color: #a4aaf0 !important; border-color: #202030 !important; }
+    .ap-tone-success { background: #1e2621 !important; color: #78c598 !important; border-color: #1e2621 !important; }
+    .ap-tone-warning { background: #29241d !important; color: #e4b572 !important; border-color: #e4b572 !important; }
+    .ap-tone-danger { background: #2a201f !important; color: #df7f78 !important; border-color: #af4d48 !important; }
+    .ap-tone-info { background: #012134 !important; color: #9198a8 !important; border-color: #00496d !important; }
+    .ap-strip-neutral { background: #999999 !important; }
+    .ap-strip-accent { background: #5f5fc1 !important; }
+    .ap-strip-success { background: #78c598 !important; }
+    .ap-strip-warning { background: #e4b572 !important; }
+    .ap-strip-danger { background: #af4d48 !important; }
+    .ap-strip-info { background: #9198a8 !important; }
+    .ap-logo-light { display: none !important; }
+    .ap-logo-dark { display: inline-block !important; }
+    /* Classes of the bodies not redesigned yet (removed with the last of them). */
+    .muted { color: #999999 !important; }
+    .code { background: #1f1f1f !important; color: #eeeeee !important; }
+    .button { background: #5f5fc1 !important; color: #eeeeee !important; }
+    a { color: #a4aaf0 !important; }
   }
 </style>
 </head>
-<body style="margin:0;padding:0;">
-<table role="presentation" class="wrap" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
-<tr><td align="center" style="padding:32px 16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;width:100%;">
-<tr><td class="mark" style="padding:0 4px 16px 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;font-weight:700;color:#0d1117;">APILens</td></tr>
-<tr><td class="card" style="border:1px solid #dde2e9;border-radius:8px;padding:28px 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<body class="ap-page" style="margin:0;padding:0;background:#eef1f5;">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#eef1f5;">{{template "preheader" .}}&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<table role="presentation" class="ap-page" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#eef1f5;">
+<tr><td align="center" style="padding:28px 20px 32px 20px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">
+<tr><td align="left" style="padding:0 0 16px 0;">{{template "lockup"}}</td></tr>
+<tr><td class="ap-card" style="background:#ffffff;border:1px solid #dde2e9;border-radius:12px;overflow:hidden;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
+{{- block "strip" .}}{{end}}
+<tr><td class="ap-ink" style="padding:32px;{{template "font"}}font-size:14px;line-height:20px;color:#0d1117;">
 {{template "content" .}}
 </td></tr>
-<tr><td class="muted" style="padding:16px 4px 0 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;color:#556070;">
-This is an automated message from <a href="{{link "/"}}" style="color:#4a3ae6;">APILens</a>. Replies are not read.
+</table>
+</td></tr>
+<tr><td class="ap-ink-muted" style="padding:16px 4px 0 4px;{{template "font"}}font-size:12px;line-height:16px;color:#556070;">
+<p style="margin:0 0 6px 0;">{{template "reason" .}}</p>
+{{- block "footer_links" .}}{{end}}
+<p style="margin:0;">APILens · API observability for teams · apilens.ai</p>
 </td></tr>
 </table>
 </td></tr>
 </table>
 </body>
 </html>
+{{- end}}
+
+{{- /* The font stack: Geist is the brand face; mail clients fall back to the system UI font. */ -}}
+{{define "font"}}font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;{{end}}
+
+{{- /* The eagle lockup (email.logo_url, email.logo_dark_url), else the text wordmark. */ -}}
+{{define "lockup" -}}
+{{- with logo -}}
+<img class="ap-logo-light" src="{{.Light}}" width="96" height="23" alt="APILens" style="display:inline-block;border:0;outline:none;height:23px;width:96px;">
+{{- if .Dark}}<img class="ap-logo-dark" src="{{.Dark}}" width="96" height="23" alt="APILens" style="display:none;mso-hide:all;border:0;outline:none;height:23px;width:96px;">{{end}}
+{{- else -}}
+<span class="ap-ink" style="{{template "font"}}font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.3px;color:#0d1117;">APILens</span>
+{{- end -}}
+{{- end}}
+
+{{- /* ── Partials (Figma 179:3). Each is a block with its own bottom spacing. ── */ -}}
+
+{{- /* tag: dict "label" "tone" (neutral|accent|success|warning|danger|info). */ -}}
+{{define "tag" -}}
+{{- $t := tone .tone -}}
+<p style="margin:0 0 16px 0;"><span class="ap-tone-{{$t.Name}}" style="display:inline-block;padding:3px 8px;border-radius:999px;background:{{$t.Bg}};color:{{$t.Text}};{{template "font"}}font-size:12px;line-height:16px;font-weight:500;">{{.label}}</span></p>
+{{- end}}
+
+{{- /* heading: the card's title. */ -}}
+{{define "heading" -}}
+<h1 class="ap-ink" style="margin:0 0 12px 0;{{template "font"}}font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.5px;color:#0d1117;">{{.}}</h1>
+{{- end}}
+
+{{- /* para: a body paragraph (secondary ink). */ -}}
+{{define "para" -}}
+<p class="ap-ink-soft" style="margin:0 0 24px 0;color:#3d4451;">{{.}}</p>
+{{- end}}
+
+{{- /* button: dict "href" "label" "kind" (primary|secondary|danger). */ -}}
+{{define "button" -}}
+{{- $b := button .kind -}}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;"><tr><td class="ap-btn-{{$b.Kind}}" style="border-radius:8px;background:{{$b.Bg}};border:1px solid {{$b.Border}};"><a class="ap-btn-{{$b.Kind}}" href="{{.href}}" style="display:inline-block;padding:10px 20px;border-radius:8px;{{template "font"}}font-size:14px;line-height:16px;font-weight:500;color:{{$b.Text}};text-decoration:none;">{{.label}}</a></td></tr></table>
+{{- end}}
+
+{{- /* code: a one-time code, shown as "482 913". */ -}}
+{{define "code" -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 20px 0;"><tr><td class="ap-code" align="center" style="padding:19px 16px;border-radius:10px;background:#eef1f5;border:1px solid #dde2e9;{{template "font"}}font-size:28px;line-height:32px;font-weight:600;letter-spacing:-1px;color:#0d1117;font-variant-numeric:tabular-nums;">{{spaced .}}</td></tr></table>
+{{- end}}
+
+{{- /* details: label/value rows built with rows (empty values are left out). */ -}}
+{{define "details" -}}
+{{- if . -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;border-collapse:collapse;">
+{{- range $i, $r := .}}
+<tr><td class="ap-ink-muted ap-rule" width="156" valign="top" style="width:156px;padding:9px 12px 9px 0;border-bottom:1px solid #dde2e9;{{if eq $i 0}}border-top:1px solid #dde2e9;{{end}}{{template "font"}}font-size:13px;line-height:20px;color:#556070;">{{$r.Label}}</td><td class="ap-ink ap-rule" valign="top" style="padding:9px 0;border-bottom:1px solid #dde2e9;{{if eq $i 0}}border-top:1px solid #dde2e9;{{end}}{{template "font"}}font-size:13px;line-height:20px;color:#0d1117;">{{$r.Value}}</td></tr>
+{{- end}}
+</table>
+{{- end -}}
+{{- end}}
+
+{{- /* callout: dict "text" "tone" (info|warning|danger). */ -}}
+{{define "callout" -}}
+{{- $t := tone .tone -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;"><tr><td class="ap-tone-{{$t.Name}}" style="padding:12px 16px;border-radius:8px;background:{{$t.Bg}};border:1px solid {{$t.Border}};{{template "font"}}font-size:13px;line-height:20px;color:{{$t.Text}};">{{.text}}</td></tr></table>
+{{- end}}
+
+{{- /* metric: dict "value" "caption" "tone": the number that matters, coloured by severity. */ -}}
+{{define "metric" -}}
+{{- $t := tone .tone -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;"><tr><td class="ap-tone-{{$t.Name}}" style="padding:18px 20px;border-radius:10px;background:{{$t.Bg}};{{template "font"}}color:{{$t.Text}};">
+<p style="margin:0 0 4px 0;font-size:28px;line-height:32px;font-weight:600;letter-spacing:-1px;">{{.value}}</p>
+<p class="ap-ink-soft" style="margin:0;font-size:13px;line-height:20px;color:#3d4451;">{{.caption}}</p>
+</td></tr></table>
+{{- end}}
+
+{{- /* list: a bulleted list of strings. */ -}}
+{{define "list" -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;">
+{{- range .}}
+<tr><td class="ap-ink-muted" width="16" valign="top" style="width:16px;padding:0 0 6px 0;color:#556070;">•</td><td class="ap-ink-soft" valign="top" style="padding:0 0 6px 0;color:#3d4451;">{{.}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+
+{{- /* steps: numbered steps (strings), the number in an accent circle. */ -}}
+{{define "steps" -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;">
+{{- range $i, $s := .}}
+<tr><td width="36" valign="top" style="width:36px;padding:0 0 12px 0;"><span class="ap-tone-accent" style="display:inline-block;width:24px;height:24px;border-radius:999px;background:#eeecff;color:#4a3ae6;text-align:center;{{template "font"}}font-size:12px;line-height:24px;font-weight:600;">{{add $i 1}}</span></td><td class="ap-ink" valign="top" style="padding:2px 0 12px 0;color:#0d1117;">{{$s}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+
+{{- /* strip_bar: the 4 px severity bar on top of the card, for the "strip" block. */ -}}
+{{define "strip_bar" -}}
+{{- $t := tone . -}}
+<tr><td class="ap-strip-{{$t.Name}}" height="4" style="height:4px;line-height:4px;font-size:0;background:{{$t.Solid}};border-radius:12px 12px 0 0;">&nbsp;</td></tr>
+{{- end}}
+
+{{- /* links: footer links, a list of dict "href" "label", for the "footer_links" block. */ -}}
+{{define "links" -}}
+<p style="margin:0 0 6px 0;">
+{{- range $i, $l := .}}{{if $i}}&nbsp;&nbsp;&nbsp;{{end}}<a class="ap-link" href="{{$l.href}}" style="color:#4a3ae6;text-decoration:none;">{{$l.label}}</a>{{end -}}
+</p>
 {{- end}}

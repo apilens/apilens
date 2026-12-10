@@ -19,4 +19,5 @@ https://app.example.com/shop/incidents?event=0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a4
 You get this email because this address is on a notification channel of the rule.
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because you're on the “Checkout <5xx> rate” alert rule in shop.
+APILens · API observability for teams · apilens.ai
