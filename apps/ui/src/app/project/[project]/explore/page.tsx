@@ -6,6 +6,7 @@ import { SetupReminder } from "@/components/onboarding/setup-reminder";
 import { getContext, getSession } from "@/lib/auth/server";
 import { PAGE_SIZE, apiQuery, bucketFor, exploreUrl, hasLegacy, readExploreUrl } from "@/lib/explore-query";
 import { type NamedApp, type RequestRow, type RequestTimeline, type SavedView, identity, isApiError } from "@/lib/identity";
+import { VIEW_PARAM, viewParam } from "@/lib/explore-views";
 import { LATER_PARAM, LATER_VALUE, withSetupReminder } from "@/lib/install";
 import { findProject } from "@/lib/scope";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
@@ -71,6 +72,7 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
         now={now}
         views={views}
         userId={context.user.id}
+        view={viewParam(sp[VIEW_PARAM])}
         notice={later ? <SetupReminder project={project} /> : null}
       />
     </AppShell>

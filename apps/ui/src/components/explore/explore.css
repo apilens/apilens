@@ -18,17 +18,17 @@
    gaps. The title 15/20 semibold with the range's summary 10px after it on its baseline (12/16,
    muted); the actions at the end: toolbar buttons, the "?" key and the Live pill. */
 .exr-head { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
-.exr-title { flex: 0 1 auto; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: 600 15px/20px var(--font-sans); color: var(--ink); }
+.exr-title { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: 600 15px/20px var(--font-sans); color: var(--ink); }
 .exr-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exr-head__end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
-/* The Views trigger (Figma 219:6542): 26px, the control border, 6px radius, 10px left and 8px right;
-   a bookmark, the view's name, an amber dot while the page has moved away from it, a chevron. */
-.exr-views { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 240px; height: 26px; padding: 0 8px 0 10px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
-.exr-views:hover, .exr-views[aria-expanded="true"] { background: var(--surface-2); }
-.exr-views:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
-.exr-views .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); }
-.exr-views__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.exr-views__edited { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+/* The title as the saved-views select: "API requests" or the open view's name at 15/20 semibold,
+   an amber dot once the page moves away from the view, and a 14px chevron; a quiet hover. */
+.exr-viewtitle { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 360px; margin: -3px 0 -3px -6px; padding: 3px 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.exr-viewtitle:hover, .exr-viewtitle[aria-expanded="true"] { background: var(--surface-2); }
+.exr-viewtitle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.exr-viewtitle__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exr-viewtitle__edited { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.exr-viewtitle .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); }
 /* The Views menu and the Save view form (Figma 63:3701): 300px, a 32px find field, 12px group
    labels, 32px items (13px medium, a 16px icon, a check on the current view). */
 .exv { display: flex; flex-direction: column; }

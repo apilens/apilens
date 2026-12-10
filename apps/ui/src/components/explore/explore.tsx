@@ -25,6 +25,8 @@ export function ExploreView(props: {
   /** The project's saved Explore views; null when they could not be read. */
   views: SavedView[] | null;
   userId: string;
+  /** The saved view the URL names (`?view=`); null on a fresh visit. */
+  view: string | null;
   notice?: ReactNode;
 }) {
   return <ExploreApp {...props} />;

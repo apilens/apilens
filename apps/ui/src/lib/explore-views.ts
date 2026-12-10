@@ -21,8 +21,20 @@ export function viewState(filter: Record<string, unknown> | null): ExploreQuery 
   return readExploreUrl(Object.fromEntries([...new Set(sp.keys())].map((k) => [k, sp.getAll(k)])));
 }
 
-/** The Explore page of a view. */
-export const viewHref = (project: string, v: Pick<SavedView, "filter">) => exploreUrl(project, viewState(v.filter));
+/** The URL parameter naming the view the page is on. */
+export const VIEW_PARAM = "view";
+
+/** A view id as the URL may carry it (a UUID), or null. */
+export const viewParam = (v: unknown): string | null => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
+
+/** `url` naming the view `id` (or none): `?view=` is the page's, so a reload or a shared link stays on the view. */
+export function withView(url: string, id: string | null): string {
+  if (!id) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}${VIEW_PARAM}=${encodeURIComponent(id)}`;
+}
+
+/** The Explore page of a view, on that view. */
+export const viewHref = (project: string, v: Pick<SavedView, "id" | "filter">) => withView(exploreUrl(project, viewState(v.filter)), v.id);
 
 /** Whether `q` is what `v` keeps. */
 export const sameView = (v: Pick<SavedView, "filter">, q: ExploreQuery) => viewQuery(viewState(v.filter)) === viewQuery(q);

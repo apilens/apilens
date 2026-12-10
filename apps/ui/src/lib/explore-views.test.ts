@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExploreQuery } from "./explore-query";
-import { sameView, viewGroups, viewHref, viewQuery, viewState } from "./explore-views";
+import { sameView, viewGroups, viewHref, viewParam, viewQuery, viewState, withView } from "./explore-views";
 import type { SavedView } from "./identity";
 
 const q = (over: Partial<ExploreQuery> = {}): ExploreQuery => ({ range: "24h", conds: [], ...over });
@@ -34,6 +34,7 @@ describe("viewHref and sameView", () => {
   it("open the page as the view keeps it", () => {
     const v = view({ filter: { query: viewQuery(q({ conds: [{ field: "method", op: "eq", value: "POST" }] })) } });
     expect(viewHref("shop", v)).toContain("/project/shop/explore?");
+    expect(viewHref("shop", v)).toMatch(/[?&]view=v1$/);
     expect(sameView(v, q({ conds: [{ field: "method", op: "eq", value: "POST" }] }))).toBe(true);
     expect(sameView(v, q())).toBe(false);
   });
@@ -57,5 +58,19 @@ describe("viewGroups", () => {
     const g = viewGroups(views, "u1", "  WEB ");
     expect(g.mine).toEqual([]);
     expect(g.shared.map((v) => v.id)).toEqual(["c"]);
+  });
+});
+
+describe("withView and viewParam", () => {
+  it("name the view in the URL, or leave the URL alone without one", () => {
+    expect(withView("/project/shop/explore", "6f1c2b3a-0000-4000-8000-000000000001")).toBe("/project/shop/explore?view=6f1c2b3a-0000-4000-8000-000000000001");
+    expect(withView("/project/shop/explore?range=1h", "6f1c2b3a-0000-4000-8000-000000000001")).toBe("/project/shop/explore?range=1h&view=6f1c2b3a-0000-4000-8000-000000000001");
+    expect(withView("/project/shop/explore", null)).toBe("/project/shop/explore");
+  });
+  it("take only a UUID from the URL", () => {
+    expect(viewParam("6f1c2b3a-0000-4000-8000-000000000001")).toBe("6f1c2b3a-0000-4000-8000-000000000001");
+    expect(viewParam("x")).toBeNull();
+    expect(viewParam(["a"])).toBeNull();
+    expect(viewParam(undefined)).toBeNull();
   });
 });
