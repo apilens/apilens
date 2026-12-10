@@ -11,21 +11,32 @@ import { sameAddress } from "./sso";
 
 export type PasskeyVia = "autofill" | "button" | "prompt";
 
-/** The notice over the field after a cancelled sheet: K3 after the button. */
-export type PasskeyNotice = "button_cancelled";
+/** The notice over the field after a cancelled sheet: K3 after the button, K5 after Continue. */
+export type PasskeyNotice = "button_cancelled" | "prompt_cancelled";
 
 export const PASSKEY_NOTICES: Record<PasskeyNotice, string> = {
   button_cancelled: "No passkey was used. Enter your email to get a code, or try the passkey again.",
+  prompt_cancelled: "Passkey cancelled. We haven’t sent a code yet.",
 };
 
-export type PasskeyStep =
-  /** Go straight on to the emailed code; `forget` drops this device's passkey shortcut. */
-  | { kind: "code"; forget: boolean }
-  /**
-   * Stay on the page with `message` under the field, or `notice` over it; `rearm` offers autofill
-   * again.
-   */
-  | { kind: "stay"; message: string | null; rearm: boolean; notice?: PasskeyNotice };
+/**
+ * Where a failed passkey attempt leaves sign in. It always stays on the page: a code is only ever
+ * sent when the person asks for one, never while or because a passkey prompt was open.
+ */
+export interface PasskeyStep {
+  /** Said under the field, or null. */
+  message: string | null;
+  /** Said over the field instead (a cancelled sheet), when set. */
+  notice?: PasskeyNotice;
+  /** Offer passkeys in the field's autofill again. */
+  rearm: boolean;
+  /** The passkey is gone from the account: drop this device's passkey shortcut for it. */
+  forget?: boolean;
+  /** K5: the primary becomes "Email me a code" for this address (nothing has been sent yet). */
+  codeFirst?: boolean;
+  /** K5: the passkey button reads "Try the passkey again" and reopens this account's passkey. */
+  retry?: boolean;
+}
 
 /**
  * The next step after a failed passkey attempt with `code`:
@@ -35,21 +46,25 @@ export type PasskeyStep =
  *   autofill failure is no news to someone who has done nothing yet: stay quiet.
  * - button, cancelled (K3): nothing was sent and nothing is lost; one quiet notice, and both ways
  *   (the email, the passkey again) stay open. Any other failure says why under the field.
- * - prompt, cancelled (C3) or refused: send the code at once, the next easiest way in. Unknown:
- *   the passkey is gone from the account, so also forget the shortcut.
+ * - prompt (Continue), cancelled (K5): no code has been sent, so say exactly that and let the
+ *   person choose: "Email me a code" or "Try the passkey again". Refused (C5): the same choice,
+ *   with why. Unknown (C4): the passkey is gone from the account, so forget the shortcut and offer
+ *   the code (trying that passkey again would only fail again).
  * - prompt, offline or throttled (C6): not the passkey's fault; say so and keep the passkey route.
  */
 export function afterPasskey(code: string, via: PasskeyVia): PasskeyStep {
   if (via === "autofill") {
-    if (code === "passkey_unknown" || code === "passkey_failed") return { kind: "stay", message: passkeyError(code), rearm: true };
-    return { kind: "stay", message: null, rearm: false };
+    if (code === "passkey_unknown" || code === "passkey_failed") return { message: passkeyError(code), rearm: true };
+    return { message: null, rearm: false };
   }
   if (via === "button") {
-    if (code === PASSKEY_CANCELLED) return { kind: "stay", message: null, rearm: true, notice: "button_cancelled" };
-    return { kind: "stay", message: passkeyError(code), rearm: true };
+    if (code === PASSKEY_CANCELLED) return { message: null, rearm: true, notice: "button_cancelled" };
+    return { message: passkeyError(code), rearm: true };
   }
-  if (code === "network_error" || code === "rate_limited") return { kind: "stay", message: passkeyError(code), rearm: false };
-  return { kind: "code", forget: code === "passkey_unknown" };
+  if (code === "network_error" || code === "rate_limited") return { message: passkeyError(code), rearm: false };
+  if (code === PASSKEY_CANCELLED) return { message: null, notice: "prompt_cancelled", rearm: true, codeFirst: true, retry: true };
+  if (code === "passkey_unknown") return { message: passkeyError(code), rearm: true, forget: true, codeFirst: true };
+  return { message: passkeyError(code), rearm: true, codeFirst: true, retry: true };
 }
 
 /**

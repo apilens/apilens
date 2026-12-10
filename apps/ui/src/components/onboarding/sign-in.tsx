@@ -50,7 +50,9 @@ const valid = isEntryEmail;
  *   1. A domain with SSO goes to that SSO. Enforced, it is the only way; optional, "Email me a
  *      code instead" stays as the quiet action.
  *   2. An account this device last signed in to with a passkey gets the passkey prompt (K4), from
- *      the chooser or typed. Cancelled or refused, it goes straight on to the email code.
+ *      the chooser or typed. Cancelled or refused, nothing has been sent: the page says so and
+ *      offers "Email me a code" or "Try the passkey again" (K5). No code is ever sent while, or
+ *      because, a passkey prompt was open.
  *   3. Everyone else gets a 6-digit code by email.
  *
  * Any account's passkey on this device (or a phone, a security key) is one press away: "Sign in
@@ -135,8 +137,14 @@ export function SignIn({
   const [passkeys, setPasskeys] = useState(true);
   // "Sign in with a passkey" is waiting on the browser's sheet.
   const [keyBusy, setKeyBusy] = useState(false);
-  // The notice over the field after a cancelled passkey sheet (K3), with a key to show it afresh.
+  // The notice over the field after a cancelled passkey sheet (K3, K5), with a key to show it afresh.
   const [passkeyNotice, setPasskeyNotice] = useState<{ kind: PasskeyNotice; key: number } | null>(null);
+  const showNotice = (kind: PasskeyNotice | undefined) => {
+    if (kind) setPasskeyNotice((n) => ({ kind, key: (n?.key ?? 0) + 1 }));
+  };
+  // K5: the address whose passkey prompt (from Continue) did not sign in; while it is in the field
+  // the primary is "Email me a code" and `again` offers that passkey once more.
+  const [cancelled, setCancelled] = useState<{ email: string; again: boolean } | null>(null);
   // Set once a passkey attempt the user made did not sign them in: Continue then sends a code.
   const [passkeyFailed, setPasskeyFailed] = useState(false);
   // What a chooser row is waiting on, for its second line (C2, C3).
@@ -188,7 +196,7 @@ export function SignIn({
       // limited) is no news to someone who has not done anything yet, Continue works without it,
       // and re-arming at once would just repeat it; the next failed Continue offers autofill again.
       const step = afterPasskey(res.code, "autofill");
-      if (step.kind === "stay" && step.rearm) {
+      if (step.rearm) {
         setError(step.message);
         setPasskeyFailed(true);
         setAutofillRound((n) => n + 1);
@@ -254,14 +262,19 @@ export function SignIn({
    * Next: SSO when the domain has it, else this device's passkey, else an emailed code. `account`
    * is the chooser row picked; without it, the typed address.
    */
-  const submit = async (e?: React.FormEvent, opts?: { code?: boolean; account?: RememberedAccount }) => {
+  const submit = async (e?: React.FormEvent, opts?: { code?: boolean; account?: RememberedAccount; passkeyAgain?: boolean }) => {
     e?.preventDefault();
     if (busy || limited) return;
     const remembered = opts?.account ?? null;
     const address = remembered ? remembered.email : !chooser && valid(email) ? email.trim() : null;
+    // K5's primary is "Email me a code" for the address whose passkey was just cancelled.
+    const codeNow = opts?.code === true || (!opts?.passkeyAgain && cancelled !== null && address !== null && sameAddress(cancelled.email, address));
     // Continue's passkey step (K4): only for an account this device last signed in to with one,
     // picked from the chooser or typed. Device memory only, so Continue reveals nothing.
-    const withPasskey = address && !opts?.code ? passkeyFirst(address, remembered ? [remembered] : accounts, { supported: passkeys, failed: passkeyFailed }) : null;
+    const withPasskey =
+      address && !codeNow
+        ? passkeyFirst(address, remembered ? [remembered] : accounts, { supported: passkeys, failed: passkeyFailed && !opts?.passkeyAgain })
+        : null;
     if (signup) {
       setNamesChecked(true);
       if (!names.ok) {
@@ -279,11 +292,12 @@ export function SignIn({
     setBusy(true);
     setError(null);
     setPasskeyNotice(null);
+    setCancelled(null);
     if (!remembered) writeEntryDraft(address);
     // 1. A domain with SSO goes to it (the lookup may still be pending). An enforced one never
     //    gets a code or a passkey prompt; an optional one can ask for the code instead.
     const found = await sso.resolve(address);
-    if (found.kind === "match" && (found.match.enforced || !opts?.code)) {
+    if (found.kind === "match" && (found.match.enforced || !codeNow)) {
       markPending("sso");
       window.location.assign(found.match.startUrl);
       return;
@@ -294,18 +308,25 @@ export function SignIn({
       const res = await signInWithPasskey({ mediation: "optional", email: address, next });
       if (res.ok) return signedIn(res, address);
       const step = afterPasskey(res.code, "prompt");
-      // Offline or throttled is not the passkey's fault (C6): say so and keep the passkey route.
-      if (step.kind === "stay") {
-        setBusy(false);
-        setPending(null);
-        setError(step.message);
-        focusContinue.current = true;
-        return;
-      }
-      // Gone from the account: forget the shortcut (no sign-in happened, so keep its "last used").
+      setBusy(false);
+      setPending(null);
+      setError(step.message);
+      showNotice(step.notice);
+      // Gone from the account (C4): forget the shortcut (no sign-in happened, so keep its "last used").
       if (step.forget) rememberAccount(address, undefined, withPasskey.at);
-      // Cancelled or refused (C3): the next easiest way in is the emailed code, so go straight to it.
-      setPasskeyFailed(true);
+      // Cancelled or refused (K5): nothing was sent. The person picks the code or the passkey
+      // again, on the field with the address in it (a chooser row opens the field too).
+      if (step.codeFirst) {
+        setCancelled({ email: address, again: step.retry === true });
+        if (remembered) {
+          setUseField(true);
+          setEmail(address);
+        }
+      }
+      if (step.rearm) setAutofillRound((n) => n + 1);
+      // Offline or throttled (C6) keeps the passkey route on Continue.
+      focusContinue.current = true;
+      return;
     }
     // 3. The email code.
     setPending("code");
@@ -318,6 +339,8 @@ export function SignIn({
    */
   const passkeyButton = async () => {
     if (busy || keyBusy || limited) return;
+    // K5's "Try the passkey again": that account's passkey, as Continue opened it.
+    if (layout.passkeyLabel === "Try the passkey again") return submit(undefined, { passkeyAgain: true });
     stopAutofill();
     setKeyBusy(true);
     setError(null);
@@ -328,11 +351,9 @@ export function SignIn({
     // Nothing was sent and no attempt was used (K3): one quiet line, the email field keeps focus,
     // and the email, the button and the field's autofill all stay open.
     const step = afterPasskey(res.code, "button");
-    if (step.kind === "stay") {
-      setError(step.message);
-      if (step.notice) setPasskeyNotice((n) => ({ kind: step.notice!, key: (n?.key ?? 0) + 1 }));
-      if (step.rearm) setAutofillRound((n) => n + 1);
-    }
+    setError(step.message);
+    showNotice(step.notice);
+    if (step.rearm) setAutofillRound((n) => n + 1);
     emailInput.current?.focus();
   };
 
@@ -372,7 +393,8 @@ export function SignIn({
   // The address on screen: the picked chooser row, else the typed one.
   const shown = chooser ? picked : address;
   const ssoNotice = ssoRefused !== null && shown !== null && sameAddress(ssoRefused, shown);
-  const layout = signInLayout({ mode, google: Boolean(googleStart), passkeys, sso: sso.match });
+  const passkeyCancelled = cancelled && address && sameAddress(cancelled.email, address) ? { again: cancelled.again } : null;
+  const layout = signInLayout({ mode, google: Boolean(googleStart), passkeys, sso: sso.match, passkeyCancelled });
 
   const notices = passkeyNotice ? (
     <Notice key={`pk-${passkeyNotice.key}`} code={passkeyNotice.kind} onDismiss={() => setPasskeyNotice(null)}>
@@ -495,7 +517,7 @@ export function SignIn({
           {layout.passkey ? (
             <button type="button" className={`ah-btn ah-btn--secondary au-btn-full sx-provider${keyBusy ? " is-busy" : ""}`} onClick={passkeyButton} disabled={busy || keyBusy || limited} aria-busy={keyBusy || undefined}>
               {keyBusy ? <span className="sx-spin" aria-hidden="true" /> : <ObIcon name="key" />}
-              Sign in with a passkey
+              {layout.passkeyLabel}
             </button>
           ) : null}
           {layout.google && googleStart ? (

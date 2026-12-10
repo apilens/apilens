@@ -2,17 +2,34 @@ import { describe, expect, it } from "vitest";
 import { PASSKEY_CANCELLED, PASSKEY_NOTICES, afterPasskey, passkeyFirst, pickStatus } from "./passkey-sign-in";
 
 describe("afterPasskey", () => {
-  it("C3: a cancelled prompt sends the code at once", () => {
-    expect(afterPasskey(PASSKEY_CANCELLED, "prompt")).toEqual({ kind: "code", forget: false });
+  it("K5: a cancelled prompt sends nothing; the code and the passkey again are offered", () => {
+    expect(afterPasskey(PASSKEY_CANCELLED, "prompt")).toEqual({
+      message: null,
+      notice: "prompt_cancelled",
+      rearm: true,
+      codeFirst: true,
+      retry: true,
+    });
+    expect(PASSKEY_NOTICES.prompt_cancelled).toBe("Passkey cancelled. We haven’t sent a code yet.");
   });
 
-  it("an unknown passkey from the prompt sends the code and forgets the shortcut", () => {
-    expect(afterPasskey("passkey_unknown", "prompt")).toEqual({ kind: "code", forget: true });
+  it("cancel never sends a code: the button stays put, Continue asks first", () => {
+    expect(afterPasskey(PASSKEY_CANCELLED, "button").codeFirst).toBeUndefined();
+    expect(afterPasskey(PASSKEY_CANCELLED, "autofill")).toEqual({ message: null, rearm: false });
+    expect(afterPasskey(PASSKEY_CANCELLED, "prompt").codeFirst).toBe(true);
+  });
+
+  it("C4: an unknown passkey from the prompt offers the code and forgets the shortcut", () => {
+    expect(afterPasskey("passkey_unknown", "prompt")).toEqual({
+      message: "No passkey for this account on this device. Use your email instead.",
+      rearm: true,
+      forget: true,
+      codeFirst: true,
+    });
   });
 
   it("C4: an unknown passkey from autofill says so and offers autofill again", () => {
     expect(afterPasskey("passkey_unknown", "autofill")).toEqual({
-      kind: "stay",
       message: "No passkey for this account on this device. Use your email instead.",
       rearm: true,
     });
@@ -20,37 +37,41 @@ describe("afterPasskey", () => {
 
   it("C5: a passkey that didn't verify says so", () => {
     expect(afterPasskey("passkey_failed", "autofill")).toEqual({
-      kind: "stay",
       message: "That passkey didn’t work. Try again or use your email instead.",
       rearm: true,
     });
-    expect(afterPasskey("passkey_failed", "prompt")).toEqual({ kind: "code", forget: false });
+    expect(afterPasskey("passkey_failed", "prompt")).toEqual({
+      message: "That passkey didn’t work. Try again or use your email instead.",
+      rearm: true,
+      codeFirst: true,
+      retry: true,
+    });
   });
 
   it("C6: offline or throttled keeps the passkey route and says why", () => {
     expect(afterPasskey("network_error", "prompt")).toEqual({
-      kind: "stay",
       message: "Couldn’t reach APILens. Check your connection and try again.",
       rearm: false,
     });
-    expect(afterPasskey("rate_limited", "prompt")).toMatchObject({ kind: "stay", message: "Too many attempts. Try again in a moment." });
+    expect(afterPasskey("rate_limited", "prompt")).toMatchObject({ message: "Too many attempts. Try again in a moment." });
   });
 
   it("stays quiet about autofill failures nobody asked for", () => {
-    expect(afterPasskey(PASSKEY_CANCELLED, "autofill")).toEqual({ kind: "stay", message: null, rearm: false });
-    expect(afterPasskey("network_error", "autofill")).toEqual({ kind: "stay", message: null, rearm: false });
+    expect(afterPasskey(PASSKEY_CANCELLED, "autofill")).toEqual({ message: null, rearm: false });
+    expect(afterPasskey("network_error", "autofill")).toEqual({ message: null, rearm: false });
   });
 });
 
 describe("afterPasskey from the button", () => {
   it("K3: a cancelled sheet sends nothing and says so over the field", () => {
-    expect(afterPasskey(PASSKEY_CANCELLED, "button")).toEqual({ kind: "stay", message: null, rearm: true, notice: "button_cancelled" });
+    expect(afterPasskey(PASSKEY_CANCELLED, "button")).toEqual({ message: null, rearm: true, notice: "button_cancelled" });
     expect(PASSKEY_NOTICES.button_cancelled).toBe("No passkey was used. Enter your email to get a code, or try the passkey again.");
   });
 
-  it("never sends a code by itself", () => {
+  it("keeps the passkey route: the field's autofill comes back after any failure", () => {
     for (const code of [PASSKEY_CANCELLED, "passkey_unknown", "passkey_failed", "network_error", "rate_limited", "server_error"]) {
-      expect(afterPasskey(code, "button").kind).toBe("stay");
+      expect(afterPasskey(code, "button")).toMatchObject({ rearm: true });
+      expect(afterPasskey(code, "button").codeFirst).toBeUndefined();
     }
   });
 
