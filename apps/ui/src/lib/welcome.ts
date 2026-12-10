@@ -41,3 +41,19 @@ export function welcomeCards(ctx: UserContext, invitations: readonly MyInvitatio
   const members: WelcomeCard[] = ctx.orgs.map((o) => ({ kind: "member", slug: o.slug, name: o.name }));
   return [...invited, ...members];
 }
+
+/**
+ * The notice Welcome shows once the invitation the user tried to join is gone (accepted, revoked
+ * or expired elsewhere) and the list was reloaded: with nothing left to join it turns into naming
+ * an organization (W1, info); with other cards left it stays on the list (W4, error). Null while
+ * the invitation is still on offer, or when none was lost.
+ */
+export function lostInvitationNotice(
+  lost: { slug: string; name: string } | null,
+  cards: readonly WelcomeCard[],
+): { tone: "info" | "error"; text: string } | null {
+  if (!lost || cards.some((c) => c.kind === "invitation" && c.slug === lost.slug)) return null;
+  return cards.length === 0
+    ? { tone: "info", text: `Your invitation to ${lost.name} is no longer available. It may have been withdrawn.` }
+    : { tone: "error", text: `You can’t join ${lost.name} anymore. Its invitation was withdrawn, so we refreshed the list.` };
+}

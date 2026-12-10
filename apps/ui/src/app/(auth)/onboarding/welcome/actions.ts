@@ -16,7 +16,7 @@ import { newProjectHref, projectHref } from "@/lib/routes";
 import { type ServerSession, withActionSession } from "@/lib/server-session";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
-export type JoinResult = { ok: true; href: string } | { ok: false; error: string };
+export type JoinResult = { ok: true; href: string } | { ok: false; error: string; stale?: true };
 export type CreateResult = { ok: true; href: string; org: string } | Extract<CreateOrgResult, { ok: false }>;
 
 /** The step stored once onboarding is finished (`users.OnboardingStepDone`). */
@@ -87,7 +87,7 @@ export async function continueToOrganization(slug: string): Promise<JoinResult> 
 
 /** Accepts the pending invitation `id` and opens the organization it is to. */
 export async function acceptInvitation(id: string): Promise<JoinResult> {
-  if (typeof id !== "string" || !UUID.test(id)) return { ok: false, error: invitationsError("invite_expired") };
+  if (typeof id !== "string" || !UUID.test(id)) return { ok: false, error: invitationsError("invite_expired"), stale: true };
   return withActionSession(async (session) => {
     try {
       const org = await session.call((o) => identity().acceptMyInvitation(id, o));
@@ -96,7 +96,7 @@ export async function acceptInvitation(id: string): Promise<JoinResult> {
       if (!isApiError(err)) throw err;
       // 409 `invitation_not_pending` (already accepted, revoked or expired) and 404 (someone
       // else's, or gone) both mean the card is stale; the screen reloads the list with the message.
-      if (err.code === "invitation_not_pending" || err.status === 404) return { ok: false, error: invitationsError("invite_expired") };
+      if (err.code === "invitation_not_pending" || err.status === 404) return { ok: false, error: invitationsError("invite_expired"), stale: true };
       return { ok: false, error: joinError(err.code, THIS_ORG) };
     }
   });

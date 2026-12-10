@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ContextOrg, MyInvitation, UserContext } from "./identity";
-import { suggestedOrgName, welcomeCards } from "./welcome";
+import { lostInvitationNotice, suggestedOrgName, welcomeCards } from "./welcome";
 
 const org = (slug: string, name: string): ContextOrg => ({ id: `org_${slug}`, slug, name, role: "member", projects: [] });
 
@@ -79,5 +79,24 @@ describe("welcomeCards", () => {
 
   it("offers nothing to a new account with no invitation — domain join is gone", () => {
     expect(welcomeCards(ctx(), [])).toEqual([]);
+  });
+});
+
+describe("lostInvitationNotice", () => {
+  const lost = { slug: "acme", name: "Acme" };
+  it("says nothing while the invitation is still on offer, or none was lost", () => {
+    expect(lostInvitationNotice(null, [])).toBeNull();
+    expect(lostInvitationNotice(lost, [{ kind: "invitation", id: "i", slug: "acme", name: "Acme", role: "member", invitedBy: "" }])).toBeNull();
+  });
+
+  it("W1: the last one gone turns into naming an organization", () => {
+    expect(lostInvitationNotice(lost, [])).toEqual({ tone: "info", text: "Your invitation to Acme is no longer available. It may have been withdrawn." });
+  });
+
+  it("W4: others left stay on the list with an error", () => {
+    expect(lostInvitationNotice(lost, [{ kind: "member", slug: "globex", name: "Globex" }])).toEqual({
+      tone: "error",
+      text: "You can’t join Acme anymore. Its invitation was withdrawn, so we refreshed the list.",
+    });
   });
 });

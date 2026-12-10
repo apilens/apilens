@@ -6,8 +6,9 @@ import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganiz
 import { leaveFlow } from "@/lib/leave-flow";
 import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
 import { roleLabel } from "@/lib/scope";
-import { type WelcomeCard, suggestedOrgName } from "@/lib/welcome";
+import { type WelcomeCard, lostInvitationNotice, suggestedOrgName } from "@/lib/welcome";
 import { DeletedOrgNotice } from "../org/deleted-org";
+import { Notice } from "./auth-primitives";
 import { ObIcon, ObShell } from "./ob";
 import "./welcome.css";
 
@@ -65,7 +66,13 @@ export function Welcome({
   // Invited: only the invitations (and organizations already joined). Otherwise every offer.
   // Every card is now an invitation or a membership; there is no third kind to filter out.
   const offers = cards;
-  const [creating, setCreating] = useState(offers.length === 0);
+  const [chose, setChose] = useState(offers.length === 0);
+  // With nothing left on offer (the last invitation went stale), naming one is all there is: never
+  // an empty list over a disabled Join button.
+  const creating = chose || offers.length === 0;
+  // The invitation that went stale when the user tried to join it, until the reloaded list shows it.
+  const [lost, setLost] = useState<{ slug: string; name: string } | null>(null);
+  const lostNotice = lostInvitationNotice(lost, offers);
   const [picked, setPicked] = useState(offers.find((c) => c.slug === preferred)?.slug ?? offers[0]?.slug ?? "");
   // A card that went stale (accepted or revoked elsewhere) is gone from the reloaded list.
   const card = offers.find((c) => c.slug === picked) ?? offers[0];
@@ -154,9 +161,13 @@ export function Welcome({
         noteChecked(target, { kind: "taken", suggestions: result.suggestions, raced: true });
         return;
       }
+      if ("stale" in result && result.stale && card) {
+        // An invitation that no longer stands: reload what is on offer and say why it went.
+        setLost({ slug: card.slug, name: card.name });
+        router.refresh();
+        return;
+      }
       setProblem(result.error);
-      // An invitation that no longer stands: reload what is on offer.
-      if (!creating) router.refresh();
     });
 
   const one = offers.length === 1 ? offers[0] : undefined;
@@ -193,7 +204,7 @@ export function Welcome({
           </button>
           {/* Joining is the suggested way in; starting a separate organization stays one click away. */}
           {offers.length > 0 ? (
-            <button type="button" className="ah-btn ah-btn--ghost" onClick={() => setCreating((c) => !c)} disabled={busy}>
+            <button type="button" className="ah-btn ah-btn--ghost" onClick={() => setChose((c) => !c)} disabled={busy}>
               {creating ? "Join your team instead" : "Create a new organization instead"}
             </button>
           ) : null}
@@ -201,6 +212,11 @@ export function Welcome({
       }
     >
       {deletedOrg ? <DeletedOrgNotice slug={deletedOrg} /> : null}
+      {lostNotice ? (
+        <Notice key={lost?.slug} tone={lostNotice.tone} dismissible code="invitation_gone">
+          {lostNotice.text}
+        </Notice>
+      ) : null}
       {/* Settled: neither the picker nor the create form — just the action that continues in. */}
       {settled ? null : creating ? (
         <>
