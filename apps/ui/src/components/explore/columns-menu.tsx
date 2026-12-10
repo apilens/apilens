@@ -37,18 +37,19 @@ export function ColumnsMenu({ prefs, auto, onPrefs }: { prefs: ColumnPrefs; auto
 
   return (
     <>
-      {/* DataTableViewOptions.tsx:41-48: a tiny 26px icon-only button, Settings2 (the sliders). */}
+      {/* Figma 5.1 Final · Explore: a 26px toolbar button, the columns icon and its label. */}
       <Tip label="Columns">
         <button
           ref={trigger}
           type="button"
-          className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon"
+          className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn"
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-label="Columns"
           onClick={() => setOpen((o) => !o)}
         >
-          <Icon name="sliders" />
+          <Icon name="columns" />
+          Columns
         </button>
       </Tip>
       <PopMenu open={open} onClose={() => setOpen(false)} triggerRef={trigger} label="Columns" role="dialog" id={`${id}-pop`} align="end">

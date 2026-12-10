@@ -14,6 +14,28 @@
 
 
 
+/* The title row (Figma 5.1 Final · Explore, 219:6608): 48px under a hairline, 16px sides, 8px
+   gaps. The title 15/20 semibold with the range's summary 10px after it on its baseline (12/16,
+   muted); the actions at the end: toolbar buttons, the "?" key and the Live pill. */
+.exr-head { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.exr-title { flex: 0 1 auto; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: 600 15px/20px var(--font-sans); color: var(--ink); }
+.exr-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exr-head__end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
+/* "?" (Figma's key cap): mono 12/16 in a 4px-radius hairline box, opens the shortcuts. */
+.exr-keys { flex: none; height: 22px; padding: 2px 6px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-mono); cursor: pointer; }
+.exr-keys:hover, .exr-keys[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
+.exr-keys:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+/* Live toggle (Figma 54:175): a 26px pill. On: the success tint with a 6px dot; paused: the subtle
+   surface with the control border and a muted dot. */
+.exr-live { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; transition: background-color .12s, color .12s; }
+.exr-live.is-on { border-color: transparent; background: var(--ok-soft); color: var(--ok); }
+.exr-live:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.exr-live__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-muted); }
+.exr-live.is-on .exr-live__dot { background: var(--ok); animation: exr-pulse 2s ease-in-out infinite; }
+@keyframes exr-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .exr-live.is-on .exr-live__dot { animation: none; } }
+@media (max-width: 640px) { .exr-summary { display: none; } }
+
 /* The toolbar row (search_bar_panel.png; UnifiedLogs.tsx:688): as tall as the sidebar's header
    (the shell's --tb-h, 48px with its hairline), so both bottom borders sit on one line. A 42px
    sidebar-toggle cell with a hairline after it, the filter box filling the row, then tiny buttons
@@ -34,7 +56,7 @@
 /* Toolbar buttons: the shared tiny button (`.ah-btn.ah-btn--sm`, #1062) at Supabase's `size="tiny"`:
    26px, 12px text, 14px icons; `secondary` = Supabase `default`, with its control border.
    Icon-only ones are 26px square (RefreshButton.tsx:38 `w-[26px]`); Live has 10px sides. */
-.ex-tbtn { height: 26px; padding: 0 10px; gap: 8px; border-radius: var(--radius-sm); font: 500 12px/16px var(--font-sans); }
+.ex-tbtn { height: 26px; padding: 0 10px; gap: 6px; border-radius: 6px; font: 400 12px/16px var(--font-sans); }
 .ex-tbtn.ah-btn--secondary { border-color: var(--control-border); }
 .ex-tbtn--icon { width: 26px; padding: 0; }
 .ex-tbtn .cp-ic { width: 14px; height: 14px; flex: none; stroke-width: 2; color: var(--ink); }
