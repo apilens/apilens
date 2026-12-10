@@ -128,7 +128,6 @@ export function SignIn({
   // The typed address once it is valid (a chooser row passes its own to submit).
   const address = !chooser && valid(email) ? email.trim() : null;
   const sso = useSSOLookup(address, next);
-  const enforced = sso.match?.enforced === true;
   // B2: the address identity refused with sso_required. Its notice stays up while that address
   // is in the field, and goes once the address changes.
   const [ssoRefused, setSsoRefused] = useState<string | null>(null);
