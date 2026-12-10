@@ -39,6 +39,7 @@ import { download, ExportMenu } from "./export-dialog";
 import { filterActions } from "./field-actions";
 import { FieldMenu } from "./field-menu";
 import { FacetPanel, useFieldCounts } from "./facets";
+import { ScopeSelect } from "./scope-select";
 import { LogTable } from "./log-table";
 import { PillBar } from "./pill-bar";
 import { RequestDrawer, RequestPanel } from "./request-panel";
@@ -509,8 +510,13 @@ export function ExploreApp({
                 onCurrent={setCurrentView}
                 onSaveNew={() => setSaveOpen(true)}
               />
-              <span className="exr-summary">{exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}</span>
             </h1>
+            {/* App and Environment, the two scopes most read by: the same filter as their facets. */}
+            <div className="exr-scopes" role="group" aria-label="Scope">
+              <ScopeSelect project={project} query={q} field="app" onChange={setConds} refresh={refresh} />
+              <ScopeSelect project={project} query={q} field="env" onChange={setConds} refresh={refresh} />
+            </div>
+            <span className="exr-summary">{exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}</span>
             <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Explore actions">
               <SaveView
                 project={project}
