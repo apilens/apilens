@@ -31,7 +31,7 @@ type Flow = "enable" | "replace" | "disable" | "blocked" | "regenerate" | null;
  * on since when) and, once it is on, one for the backup codes (how many of ten are left, warning
  * at three or fewer). The flows that change them each run in a modal dialog: turning it on (QR
  * code and secret, a code from the app, then the backup codes shown once), turning it off (a code
- * or a backup code) and regenerating the backup codes (a code, then the new ones).
+ * or a backup code) and regenerating the backup codes (a code or a backup code, then the new ones).
  */
 export function TwoFactorSettings({
   initial,
@@ -214,7 +214,12 @@ export function TwoFactorSettings({
         />
       ) : null}
       {flow === "regenerate" ? (
-        <RegenerateDialog email={email} onClose={() => setFlow(null)} onDone={(s) => done(s, "New backup codes saved. The old ones no longer work.")} />
+        <RegenerateDialog
+          codesLeft={status.backup_codes_remaining}
+          email={email}
+          onClose={() => setFlow(null)}
+          onDone={(s) => done(s, "New backup codes saved. The old ones no longer work.")}
+        />
       ) : null}
     </section>
   );
@@ -408,29 +413,58 @@ function DisableDialog({
 /**
  * Make new backup codes (Figma 115:25025–26206, D3: codes are stored hashed, so there is no View;
  * making new ones is the only way to see codes again). Warns that the current codes stop working,
- * needs a fresh code from the app, then shows the new codes once and stays locked until they are
- * saved.
+ * needs a fresh code from the app or, from "Use a backup code" (while any are left), one of the
+ * current backup codes, so someone without their phone can still make new ones. Then shows the
+ * new codes once and stays locked until they are saved.
  */
-function RegenerateDialog({ email, onClose, onDone }: { email: string | null; onClose: () => void; onDone: (s: TwoFactorStatus) => void }) {
+function RegenerateDialog({
+  codesLeft,
+  email,
+  onClose,
+  onDone,
+}: {
+  codesLeft: number;
+  email: string | null;
+  onClose: () => void;
+  onDone: (s: TwoFactorStatus) => void;
+}) {
+  const [backup, setBackup] = useState(false);
   const [code, setCode] = useState("");
+  const [backupCode, setBackupCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [wrong, setWrong] = useState(0);
   const [result, setResult] = useState<{ codes: string[]; status: TwoFactorStatus } | null>(null);
   const [pending, start] = useTransition();
   const [wait, startWait] = useRetryAfter(0);
+  const backupInput = useRef<HTMLInputElement>(null);
+  const ready = (backup ? isBackupCode(backupCode) : code.length === 6) && wait === 0;
 
-  const send = (value: string) => {
-    if (pending || wait > 0 || value.length !== 6) return;
+  const send = (proof: { code: string } | { backup_code: string }) => {
+    if (pending || wait > 0) return;
     start(async () => {
-      const res = await regenerateBackupCodes(value);
+      const res = await regenerateBackupCodes(proof);
       if (res.ok) {
         setResult({ codes: res.backupCodes, status: res.status });
         return;
       }
       setError(res.error);
       if (res.code === "rate_limited") startWait(res.retryAfter ?? 60);
-      if (res.code === "invalid_totp") setWrong((n) => n + 1);
+      if ("code" in proof) {
+        if (res.code === "invalid_totp") setWrong((n) => n + 1);
+      } else backupInput.current?.select();
     });
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    send(backup ? { backup_code: backupCode } : { code });
+  };
+
+  const toggle = () => {
+    setBackup(!backup);
+    setError(null);
+    if (!backup) requestAnimationFrame(() => backupInput.current?.focus());
   };
 
   if (result) {
@@ -448,44 +482,66 @@ function RegenerateDialog({ email, onClose, onDone }: { email: string | null; on
 
   return (
     <Dialog title="Make new backup codes" onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          send(code);
-        }}
-        noValidate
-      >
+      <form onSubmit={submit} noValidate>
         <div className="tf-dialog__body tf-stack">
           <Notice tone="warn" dismissible>
             Your current codes stop working as soon as you make new ones, used or not.
           </Notice>
-          <p className="tf-lead" id="tf-regen-l">
-            Enter the current code from your authenticator app to continue.
-          </p>
-          <CodeBoxes
-            value={code}
-            onChange={(v) => {
-              setCode(v);
-              if (v) setError(null);
-            }}
-            onComplete={send}
-            wrong={wrong}
-            invalid={error !== null}
-            busy={pending}
-            typeAnywhere={false}
-            describedBy={error ? "tf-regen-err" : "tf-regen-l"}
-          />
+          {backup ? (
+            <div className="ob-f">
+              <label className="ob-l" htmlFor="tf-regen-backup">
+                Backup code
+              </label>
+              <div className={`ob-in${error ? " bad" : ""}`}>
+                <input
+                  ref={backupInput}
+                  id="tf-regen-backup"
+                  value={backupCode}
+                  onChange={(e) => {
+                    setBackupCode(cleanBackupCode(e.target.value));
+                    setError(null);
+                  }}
+                  placeholder="xxxx-xxxx"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={9}
+                  disabled={pending}
+                  aria-invalid={error !== null || undefined}
+                  aria-describedby={error ? "tf-regen-err" : undefined}
+                />
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="tf-lead" id="tf-regen-l">
+                Enter the current code from your authenticator app to continue.
+              </p>
+              <CodeBoxes
+                value={code}
+                onChange={(v) => {
+                  setCode(v);
+                  if (v) setError(null);
+                }}
+                onComplete={(v) => send({ code: v })}
+                wrong={wrong}
+                invalid={error !== null}
+                busy={pending}
+                typeAnywhere={false}
+                describedBy={error ? "tf-regen-err" : "tf-regen-l"}
+              />
+            </>
+          )}
           <ErrorLine id="tf-regen-err" text={error} />
+          {/* With none left there is no backup code to use. */}
+          {codesLeft > 0 || backup ? <QuietAction onClick={toggle}>{backup ? "Use your authenticator app" : "Use a backup code"}</QuietAction> : null}
         </div>
         <div className="tf-dialog__foot">
           <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`}
-            disabled={code.length !== 6 || pending || wait > 0}
-          >
+          <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={!ready || pending}>
             Make new codes
           </button>
         </div>

@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { type ApiError, type IdentityClient, type TwoFactorEnrollment, type TwoFactorStatus, identity, isApiError } from "@/lib/identity";
 import { type ServerSession, withActionSession } from "@/lib/server-session";
 import { isTotp, twoFactorSettingsError } from "@/lib/two-factor-settings";
-import { isBackupCode } from "@/lib/two-factor";
+import { type TwoFactorProof, secondFactorProof } from "@/lib/two-factor";
 
 export type TwoFactorFailure = { ok: false; error: string; code: string; retryAfter?: number };
 export type EnrollResult = { ok: true; secret: string; otpauthUri: string; pendingId: string | null } | TwoFactorFailure;
@@ -106,13 +106,11 @@ export async function confirmTwoFactor(code: string, pendingId?: string | null):
 }
 
 /** Turns two-factor off with a code from the app or an unused backup code. */
-export async function disableTwoFactor(proof: { code: string } | { backup_code: string }): Promise<DisableResult> {
-  if (typeof proof !== "object" || proof === null) return invalid();
-  const backup = "backup_code" in proof;
-  const value = backup ? proof.backup_code : (proof as { code: unknown }).code;
-  if (typeof value !== "string" || !(backup ? isBackupCode(value) : isTotp(value))) return invalid(backup);
-  const res = await run((api, o) => api.twoFactorDisable(backup ? { backup_code: value } : { code: value }, o));
-  if (failed(res)) return { ...res, error: twoFactorSettingsError(res.code, backup) };
+export async function disableTwoFactor(proof: TwoFactorProof): Promise<DisableResult> {
+  const checked = secondFactorProof(proof);
+  if (!checked.ok) return invalid(checked.backup);
+  const res = await run((api, o) => api.twoFactorDisable(checked.proof, o));
+  if (failed(res)) return { ...res, error: twoFactorSettingsError(res.code, checked.backup) };
   revalidatePath(SECURITY_PATH);
   return { ok: true, status: OFF };
 }
@@ -124,11 +122,15 @@ export async function loadTwoFactorStatus(): Promise<{ ok: true; status: TwoFact
   return { ok: true, status: res };
 }
 
-/** Replaces every backup code with ten new ones (old ones stop working); needs a code from the app. */
-export async function regenerateBackupCodes(code: string): Promise<CodesResult> {
-  if (typeof code !== "string" || !isTotp(code)) return invalid();
-  const res = await run(async (api, o) => withStatus(api, o, (await api.twoFactorRegenerate({ code }, o)).backup_codes));
-  if (failed(res)) return res;
+/**
+ * Replaces every backup code with ten new ones (old ones stop working); needs a code from the app
+ * or, for someone without their phone, one of the current backup codes.
+ */
+export async function regenerateBackupCodes(proof: TwoFactorProof): Promise<CodesResult> {
+  const checked = secondFactorProof(proof);
+  if (!checked.ok) return invalid(checked.backup);
+  const res = await run(async (api, o) => withStatus(api, o, (await api.twoFactorRegenerate(checked.proof, o)).backup_codes));
+  if (failed(res)) return { ...res, error: twoFactorSettingsError(res.code, checked.backup) };
   revalidatePath(SECURITY_PATH);
   return { ok: true, backupCodes: res.codes, status: res.status };
 }
