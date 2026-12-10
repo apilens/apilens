@@ -13,3 +13,6 @@
 .wc-muted { color: var(--ink-muted); }
 .wc-bad { color: var(--error); }
 .sx .ob-f + .wc-addr { margin-top: 8px; }
+/* The address field's label row: "Reset address" on the right (O10). */
+.wc-lrow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.wc-lrow .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }

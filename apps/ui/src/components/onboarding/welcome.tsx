@@ -4,7 +4,8 @@ import { unstable_rethrow, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganization, createOrganization } from "@/app/(auth)/onboarding/welcome/actions";
 import { leaveFlow } from "@/lib/leave-flow";
-import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
+import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions } from "@/lib/org-slug";
+import { addressHelp, cleanedNote, finalAddress, orgAddress, typedAddress } from "@/lib/org-step";
 import { roleLabel } from "@/lib/scope";
 import { type WelcomeCard, lostInvitationNotice, suggestedOrgName, welcomeHeading } from "@/lib/welcome";
 import { DeletedOrgNotice } from "../org/deleted-org";
@@ -81,6 +82,10 @@ export function Welcome({
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
   const [editingSlug, setEditingSlug] = useState(false);
+  // What was last typed into the address field, to say what cleaning made of it (O11).
+  const [rawSlug, setRawSlug] = useState("");
+  // The name changed after the address was edited: say it no longer follows (O12).
+  const [renamedSinceEdit, setRenamedSinceEdit] = useState(false);
   const [checked, setChecked] = useState<{ slug: string; status: SlugStatus } | null>(null);
   // The last taken answer's suggestions, kept so the user can switch between them after picking one.
   const [offered, setOffered] = useState<string[]>([]);
@@ -92,7 +97,8 @@ export function Welcome({
   const [busy, startBusy] = useTransition();
 
   const orgName = orgEdited ? typedOrg : suggestedOrgName(name);
-  const address = slugEdited ? slug : slugify(orgName);
+  // The address follows the name until it is edited (O1–O3, O10).
+  const address = slugEdited ? finalAddress(slug) : orgAddress(orgName);
   const mine = owned.includes(address);
 
   const checker = useRef<ReturnType<typeof createSlugChecker> | null>(null);
@@ -119,8 +125,24 @@ export function Welcome({
 
   const pickAddress = (s: string) => {
     setSlugEdited(true);
+    setRenamedSinceEdit(false);
+    setRawSlug("");
     setSlug(s);
   };
+  const typeAddress = (raw: string) => {
+    setSlugEdited(true);
+    setRenamedSinceEdit(false);
+    setRawSlug(raw);
+    setSlug(typedAddress(raw));
+  };
+  // "Reset address": follow the name again.
+  const resetAddress = () => {
+    setSlugEdited(false);
+    setRenamedSinceEdit(false);
+    setRawSlug("");
+    setSlug("");
+  };
+  const note = rawSlug ? cleanedNote(rawSlug, address) : null;
 
   /**
    * Whether the organization is a question at all. Someone who belongs to exactly one and has
@@ -174,7 +196,7 @@ export function Welcome({
   const lead = settled
     ? "You’re in. Your team’s requests, traces and errors are waiting."
     : creating
-      ? "It’s where your projects and your team live. Its first project comes next."
+      ? "It’s where your projects and your team live. You can rename it any time."
       : listing.lead;
   const label = creating ? "Create organization" : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
 
@@ -223,6 +245,7 @@ export function Welcome({
                   setOrgEdited(true);
                   // A picked suggestion belonged to the old name: the address follows the name again.
                   if (offered.includes(slug)) setSlugEdited(false);
+                  else if (slugEdited) setRenamedSinceEdit(true);
                   setTypedOrg(e.target.value);
                 }}
               />
@@ -231,13 +254,28 @@ export function Welcome({
 
           {showSlug ? (
             <div className="ob-f">
-              <label className="ob-l" htmlFor="wc-slug">
-                Address
-              </label>
+              <div className="wc-lrow">
+                <label className="ob-l" htmlFor="wc-slug">
+                  Address
+                </label>
+                {slugEdited ? (
+                  <button type="button" className="cp-link" onClick={resetAddress}>
+                    Reset address
+                  </button>
+                ) : null}
+              </div>
               <div className={`ob-in${taken || noAddress ? " bad" : ""}`}>
                 {host ? <span className="pre">{host}/org/</span> : null}
-                <input id="wc-slug" value={address} onChange={(e) => pickAddress(slugify(e.target.value))} aria-invalid={taken || noAddress} aria-describedby="wc-slug-msg" />
+                <input
+                  id="wc-slug"
+                  value={slugEdited ? slug : address}
+                  maxLength={100}
+                  onChange={(e) => typeAddress(e.target.value)}
+                  aria-invalid={taken || noAddress}
+                  aria-describedby="wc-slug-msg"
+                />
               </div>
+              {!taken && !noAddress ? <p className="sx-help">{note ?? addressHelp({ following: !slugEdited, renamedSinceEdit })}</p> : null}
             </div>
           ) : null}
           {/* Only with something to say: an empty line here left a gap above the button. */}
