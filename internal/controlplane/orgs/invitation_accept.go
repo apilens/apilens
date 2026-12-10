@@ -552,9 +552,10 @@ func (s *InvitationService) completeAccept(ctx context.Context, tx pgx.Tx, q *db
 
 // tellInviter enqueues the invitation_accepted email to the inviter of inv,
 // whom user just joined org through, in tx. Nothing is sent when the
-// inviter is gone, is the user, or turned off the team_emails preference.
+// inviter is gone, is the user, or turned off the team_emails preference,
+// or by a service without jobs.
 func (s *InvitationService) tellInviter(ctx context.Context, tx pgx.Tx, q *db.Queries, org Org, inv invitationRef, user uuid.UUID, userEmail string, granted []InvitationProject) error {
-	if inv.InvitedBy == nil || *inv.InvitedBy == user {
+	if s.jobs == nil || inv.InvitedBy == nil || *inv.InvitedBy == user {
 		return nil
 	}
 	inviter, err := q.GetInviter(ctx, *inv.InvitedBy)

@@ -212,7 +212,7 @@ func TestInvitationProjectGrantRevoked(t *testing.T) {
 	if n := f.count(t, `SELECT count(*) FROM invitation_project_grants`); n != 0 {
 		t.Fatalf("grants after replacing = %d", n)
 	}
-	if mails := f.invitationEmails(t); len(mails) != 2 || mails[1].Data["project"] != "" {
+	if mails := f.invitationEmails(t); len(mails) != 2 || len(mails[1].Data["projects"].([]any)) != 0 {
 		t.Fatalf("emails = %+v", mails)
 	}
 

@@ -42,8 +42,8 @@ func setupInvitationLinks(t *testing.T, perIP ratelimit.Rate) (*orgsFixture, *or
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Lookup and accept never send email.
-	svc := orgs.NewInvitations(f.pool, audit.New(f.pool), nil)
+	// Accepting emails the inviter (invitation_accepted).
+	svc := orgs.NewInvitations(f.pool, audit.New(f.pool), f.emailJobs(t))
 	NewInvitationLinks(svc, limiter, perIP, testutil.Logger(t)).Register(f.api)
 	return f, svc
 }
