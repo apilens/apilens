@@ -36,6 +36,8 @@ const P = {
   chev: <path d="m6 3.5 4.5 4.5L6 12.5" />,
   userPlus: <><circle cx="6.5" cy="5.5" r="2.75" /><path d="M1.5 14c.6-2.9 2.6-4.5 5-4.5 1.2 0 2.3.4 3.1 1.1M12.5 9v4.5M10.25 11.25h4.5" /></>,
   key: <><circle cx="5.5" cy="10.5" r="3" /><path d="m7.6 8.4 5.9-5.9M11 5l1.75 1.75M9.5 6.5l1.25 1.25" /></>,
+  phone: <><rect x="4" y="1.75" width="8" height="12.5" rx="1.75" /><path d="M7 11.75h2" /></>,
+  shield: <path d="M8 1.75 2.75 3.75v4c0 3.1 2.2 5.6 5.25 6.5 3.05-.9 5.25-3.4 5.25-6.5v-4z" />,
 } as const;
 export type ObIconName = keyof typeof P;
 

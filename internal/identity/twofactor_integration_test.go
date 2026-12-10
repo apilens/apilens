@@ -32,12 +32,14 @@ import (
 type recordingJobs struct {
 	mu   sync.Mutex
 	args []river.JobArgs
+	opts []*river.InsertOpts
 }
 
-func (r *recordingJobs) InsertTx(_ context.Context, _ pgx.Tx, args river.JobArgs, _ *river.InsertOpts) (*rivertype.JobInsertResult, error) {
+func (r *recordingJobs) InsertTx(_ context.Context, _ pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.args = append(r.args, args)
+	r.opts = append(r.opts, opts)
 	return &rivertype.JobInsertResult{}, nil
 }
 

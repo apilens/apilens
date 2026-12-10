@@ -825,12 +825,15 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Audit:    audit.New(a.pool),
 		SSO:      ssoEnforcement,
 	}, limiter, a.logger).Register(a.server.API())
+	recoverySvc := recovery.New(a.pool, a.jobs, recovery.Options{Delay: a.cfg.Identity.RecoveryDelay})
 	identity.NewTwoFactorExchange(identity.TwoFactorExchangeDeps{
 		PreAuth:   identity.NewValkeyPreAuthStore(a.valkey),
 		TwoFactor: twoFactor,
 		Users:     identity.NewPGSignInUsers(a.pool),
 		Sessions:  sessions,
 		Audit:     audit.New(a.pool),
+		Trust:     twoFactor,
+		Recovery:  recoverySvc,
 	}, a.logger).Register(a.server.API())
 	codes := emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode})
 	identity.NewEmailChange(emailchange.New(a.pool, codes, a.jobs), a.logger).Register(a.server.API())
@@ -849,6 +852,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Users:    identity.NewPGSignInUsers(a.pool),
 		Sessions: sessions,
 		Audit:    audit.New(a.pool),
+		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
 	}, limiter, a.logger).Register(a.server.API())
 	identity.NewReauth(a.cfg.Identity, identity.ReauthDeps{
 		Users:     identitydb.New(a.pool),
@@ -861,8 +865,9 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		SSO:       ssoEnforcement,
 	}, limiter, a.logger).Register(a.server.API())
 	identity.NewRestore(a.cfg.Identity, accounts, codes, limiter, a.logger).Register(a.server.API())
-	recoverySvc := recovery.New(a.pool, a.jobs, recovery.Options{Delay: a.cfg.Identity.RecoveryDelay})
-	identity.NewRecovery(a.cfg.Identity, recoverySvc, sessions, limiter, a.logger).Register(a.server.API())
+	identity.NewRecovery(a.cfg.Identity, recoverySvc, ssoEnforcement, sessions, limiter, a.logger).Register(a.server.API())
+	// The recovery_ready email goes out at each request's ready_at.
+	jobs.Register(a.workers, recovery.NewReadyWorker(recoverySvc))
 	if a.cfg.Identity.OIDCProvider.Enabled {
 		if err := a.mountOIDCProvider(signingKeys, kek); err != nil {
 			return nil, err

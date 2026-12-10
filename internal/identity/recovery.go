@@ -69,15 +69,27 @@ type RecoveryStatusOutput struct {
 	}
 }
 
+// RecoveryLandingTwoFactorSetup is the `landing` of a confirmed recovery:
+// two-factor authentication is now off, so the UI offers to set it up again
+// instead of opening the app as if nothing had happened.
+const RecoveryLandingTwoFactorSetup = "two_factor_setup"
+
+// RecoveryConfirmResponse is the body of POST /api/v1/auth/recovery/confirm.
+type RecoveryConfirmResponse struct {
+	TokenResponse
+	Landing string `json:"landing" enum:"two_factor_setup" doc:"Where the UI should land: two_factor_setup, the screen that offers to turn two-factor authentication back on."`
+}
+
 // RecoveryConfirmOutput is the response of POST
 // /api/v1/auth/recovery/confirm.
 type RecoveryConfirmOutput struct {
-	Body TokenResponse
+	Body RecoveryConfirmResponse
 }
 
 // Recovery serves the account recovery endpoints (two-factor device lost).
 type Recovery struct {
 	svc      RecoveryService
+	sso      *SSOEnforcement
 	sessions SessionCreator
 	limiter  *ratelimit.Limiter
 	perIP    ratelimit.Rate
@@ -87,12 +99,15 @@ type Recovery struct {
 }
 
 // NewRecovery returns the recovery endpoints over svc, starting the session
-// of a confirmed recovery with sessions. limiter enforces
+// of a confirmed recovery with sessions. sso (nil: none enforced) refuses
+// self-recovery for addresses whose organization enforces single sign-on:
+// their identity provider and admin own those accounts. limiter enforces
 // identity.rate_limits.recovery_per_ip on every endpoint and
 // recovery_request_per_email on request.
-func NewRecovery(cfg config.IdentityConfig, svc RecoveryService, sessions SessionCreator, limiter *ratelimit.Limiter, logger *slog.Logger) *Recovery {
+func NewRecovery(cfg config.IdentityConfig, svc RecoveryService, sso *SSOEnforcement, sessions SessionCreator, limiter *ratelimit.Limiter, logger *slog.Logger) *Recovery {
 	return &Recovery{
 		svc:      svc,
+		sso:      sso,
 		sessions: sessions,
 		limiter:  limiter,
 		perIP:    ratelimit.Rate(cfg.RateLimits.RecoveryPerIP),
@@ -113,11 +128,12 @@ func (r *Recovery) Register(api huma.API) {
 		Summary:     "Request account recovery",
 		Description: "Public. For an account whose two-factor device was lost: when the address has an active account with two-factor authentication on, " +
 			"starts a recovery request and emails `recovery_requested` with a cancel link. The request can be confirmed only after `identity.recovery_delay` (24 hours); " +
-			"a newer request replaces older pending ones. Always answers 200 `{sent: true}`, whether or not such an account exists. " +
+			"a newer request replaces older pending ones. Always answers 200 `{sent: true}`, whether or not such an account exists, " +
+			"except for an address whose organization enforces single sign-on: that answers 403 `sso_required` (with `start_url`), since such accounts recover through their admin. " +
 			"Audited as `recovery.requested`. Rate-limited per client IP and per email address (429 `rate_limited` with Retry-After).",
 		Tags:        []string{server.TagAuth},
 		Middlewares: huma.Middlewares{r.limiter.Limit(api, "recovery_request", r.perIP, ratelimit.Key{})},
-	}, CodeInvalidRequest, CodeRateLimited, CodeInternal), r.request)
+	}, CodeInvalidRequest, CodeSSORequired, CodeRateLimited, CodeInternal), r.request)
 
 	limit := huma.Middlewares{r.limiter.Limit(api, "recovery_token", r.perIP, ratelimit.Key{})}
 	huma.Register(api, Operation(api, huma.Operation{
@@ -138,7 +154,7 @@ func (r *Recovery) Register(api huma.API) {
 		Summary:     "Confirm account recovery",
 		Description: "Public; authenticated by the token from the recovery email. Allowed only once the cooling-off period has passed (`recovery_not_ready` with `retry_after` before). " +
 			"Turns two-factor authentication off (deletes the secret and every backup code), signs out every session and emails a `security_change` alert, " +
-			"then answers a fresh session (`amr: [\"email\"]`). Audited as `recovery.confirmed` and `totp.disabled`. " +
+			"then answers a fresh session (`amr: [\"email\"]`) with `landing: two_factor_setup`, so the UI offers to set two-factor up again. Audited as `recovery.confirmed` and `totp.disabled`. " +
 			"An unknown, cancelled or already confirmed token answers `invalid_token`. Rate-limited per client IP.",
 		Tags:        []string{server.TagAuth},
 		Middlewares: limit,
@@ -169,6 +185,16 @@ func (r *Recovery) request(ctx context.Context, in *RecoveryRequestInput) (*Reco
 	}
 	if !res.Allowed {
 		return nil, ErrRetryAfter(CodeRateLimited, res.RetryAfter)
+	}
+	// Like email sign-in, this tells about the domain's policy, never about
+	// an account.
+	startURL, required, err := r.sso.Required(ctx, addr)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "recovery request: sso enforcement", "error", err)
+		return nil, Err(CodeInternal)
+	}
+	if required {
+		return nil, ErrSSORequired(startURL)
 	}
 	if err := r.svc.Request(ctx, addr); err != nil {
 		r.logger.ErrorContext(ctx, "recovery request", "error", err)
@@ -202,7 +228,7 @@ func (r *Recovery) confirm(ctx context.Context, in *RecoveryTokenInput) (*Recove
 		r.logger.ErrorContext(ctx, "recovery confirm: create session", "error", err, "user_id", user.ID)
 		return nil, Err(CodeInternal)
 	}
-	return &RecoveryConfirmOutput{Body: NewTokenResponse(t, r.now())}, nil
+	return &RecoveryConfirmOutput{Body: RecoveryConfirmResponse{TokenResponse: NewTokenResponse(t, r.now()), Landing: RecoveryLandingTwoFactorSetup}}, nil
 }
 
 func (r *Recovery) cancel(ctx context.Context, in *RecoveryTokenInput) (*struct{}, error) {

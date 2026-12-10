@@ -72,6 +72,10 @@ type PreAuthRedeemer interface {
 	// Delete removes raw, reporting whether it still existed: of two
 	// concurrent successful exchanges only one gets true.
 	Delete(ctx context.Context, raw string) (bool, error)
+	// Peek returns raw's challenge and how long it has left without
+	// counting an attempt. It answers ErrPreAuthNotFound for an unknown,
+	// expired or used token.
+	Peek(ctx context.Context, raw string) (PreAuth, time.Duration, error)
 }
 
 // ValkeyPreAuthStore is the PreAuthStore shared by every identity replica.
@@ -164,6 +168,39 @@ func (s *ValkeyPreAuthStore) Delete(ctx context.Context, raw string) (bool, erro
 		return false, fmt.Errorf("identity: delete pre-auth: %w", err)
 	}
 	return n > 0, nil
+}
+
+// Peek implements PreAuthRedeemer.
+func (s *ValkeyPreAuthStore) Peek(ctx context.Context, raw string) (PreAuth, time.Duration, error) {
+	if s.client == nil {
+		return PreAuth{}, 0, ErrPreAuthUnavailable
+	}
+	if raw == "" {
+		return PreAuth{}, 0, ErrPreAuthNotFound
+	}
+	key := PreAuthKey(raw)
+	res := s.client.DoMulti(ctx, s.client.B().Get().Key(key).Build(), s.client.B().Pttl().Key(key).Build())
+	b, err := res[0].AsBytes()
+	if valkey.IsValkeyNil(err) {
+		return PreAuth{}, 0, ErrPreAuthNotFound
+	}
+	if err != nil {
+		return PreAuth{}, 0, fmt.Errorf("identity: pre-auth peek: %w", err)
+	}
+	ms, err := res[1].AsInt64()
+	if err != nil {
+		return PreAuth{}, 0, fmt.Errorf("identity: pre-auth ttl: %w", err)
+	}
+	if ms <= 0 {
+		// -2: expired between the two reads; -1 never happens (Issue sets
+		// a TTL).
+		return PreAuth{}, 0, ErrPreAuthNotFound
+	}
+	var p PreAuth
+	if err := json.Unmarshal(b, &p); err != nil {
+		return PreAuth{}, 0, fmt.Errorf("identity: decode pre-auth: %w", err)
+	}
+	return p, time.Duration(ms) * time.Millisecond, nil
 }
 
 // PreAuthKey is the Valkey key of a raw pre-auth token.

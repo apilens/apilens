@@ -680,7 +680,7 @@ func runOpenAPI(stdout io.Writer) error {
 	identity.NewReauth(config.IdentityConfig{}, identity.ReauthDeps{}, nil, nil).Register(srv.API())
 	identity.NewRestore(config.IdentityConfig{}, nil, nil, nil, nil).Register(srv.API())
 	controlplaneapi.Register(srv.API(), controlplaneapi.Deps{})
-	identity.NewRecovery(config.IdentityConfig{}, nil, nil, nil, nil).Register(srv.API())
+	identity.NewRecovery(config.IdentityConfig{}, nil, nil, nil, nil, nil).Register(srv.API())
 	identity.NewOIDCRequests(nil, nil).Register(srv.API())
 	ingest.RegisterOpenAPI(srv.API())
 	b, err := json.MarshalIndent(srv.API().OpenAPI(), "", "  ")

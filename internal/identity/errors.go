@@ -31,9 +31,13 @@ const (
 	CodeInvalidCode ErrCode = "invalid_code"
 	// CodeCodeExpired: the submitted one-time code matched but has expired.
 	CodeCodeExpired ErrCode = "code_expired"
-	// CodeCodeUsed: the emailed code belongs to an email that was already
-	// used (by its magic link or its code) or superseded by a newer email.
+	// CodeCodeUsed: the code was right once but is spent: an emailed code
+	// used by its magic link or code, or superseded by a newer email; or an
+	// authenticator code that already signed in within its 30-second window.
 	CodeCodeUsed ErrCode = "code_used"
+	// CodeBackupCodeUsed: the backup code is the user's but was already
+	// spent; each one works once.
+	CodeBackupCodeUsed ErrCode = "backup_code_used"
 	// CodeTooManyAttempts: too many wrong guesses for one challenge; the
 	// challenge is burned and a new code must be requested.
 	CodeTooManyAttempts ErrCode = "too_many_attempts"
@@ -200,7 +204,8 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeInvalidRequest:        {http.StatusBadRequest, "Invalid request", "The request cannot be processed."},
 	CodeInvalidCode:           {http.StatusBadRequest, "Invalid code", "The code is incorrect."},
 	CodeCodeExpired:           {http.StatusBadRequest, "Code expired", "The code has expired. Request a new one."},
-	CodeCodeUsed:              {http.StatusBadRequest, "Code already used", "This code was already used or replaced by a newer one."},
+	CodeBackupCodeUsed:        {http.StatusBadRequest, "Backup code already used", "This backup code was already used. Each code works once."},
+	CodeCodeUsed:              {http.StatusBadRequest, "Code already used", "This code was already used. Use a newer one."},
 	CodeTooManyAttempts:       {http.StatusTooManyRequests, "Too many attempts", "Too many incorrect attempts. Request a new code."},
 	CodeResendCooldown:        {http.StatusTooManyRequests, "Email just sent", "A sign-in email was sent moments ago. Wait before asking for another."},
 	CodeRateLimited:           {http.StatusTooManyRequests, "Rate limited", "Too many requests. Try again later."},

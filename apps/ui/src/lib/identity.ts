@@ -447,9 +447,36 @@ export function isTwoFactorRequired(result: SignInResult): result is TwoFactorRe
   return (result as TwoFactorRequired).status === "2fa_required";
 }
 
-export type TwoFactorExchangeRequest =
+export type TwoFactorExchangeRequest = (
   | { pre_auth_token: string; code: string }
-  | { pre_auth_token: string; backup_code: string };
+  | { pre_auth_token: string; backup_code: string }
+) & {
+  /** Skip the second factor on this browser for 30 days (T12). */
+  trust_browser?: boolean;
+};
+
+/** `POST /auth/2fa/exchange`: the session bundle, plus what is left after spending a backup code. */
+export interface TwoFactorExchangeResult extends SessionBundle {
+  /** Only after a backup code: unused backup codes left (0 after the last one). */
+  backup_codes_remaining?: number;
+  /** Only with `trust_browser`: lets this browser skip the second factor (`POST /auth/2fa/trusted`). */
+  trusted_browser_token?: string;
+  /** When `trusted_browser_token` stops working (RFC 3339). */
+  trusted_browser_expires_at?: string;
+}
+
+/** `POST /auth/2fa/pending`: whether a pending second-factor sign-in can still finish. */
+export interface TwoFactorPending {
+  status: "active" | "expired";
+  /** Only when active: seconds until it expires. */
+  expires_in?: number;
+  /** Only when active: second factors identity still accepts. */
+  attempts_left?: number;
+  /** Only when active: whether "trust this browser" may be offered (policy can require 2FA every time). */
+  trust_allowed?: boolean;
+  /** Only when active: an account recovery the user already asked for (R5). */
+  recovery?: { status: "pending" | "ready"; ready_at: string };
+}
 
 /** `POST /auth/2fa/enable`: a pending TOTP secret, confirmed by `POST /auth/2fa/verify`. */
 export interface TwoFactorEnrollment {
@@ -485,6 +512,8 @@ export interface PasskeyLoginVerifyRequest {
   /** The browser's `PublicKeyCredential` serialised with `toJSON()` (`PasskeyLoginVerifyBody.response`). */
   response: Record<string, unknown>;
   remember?: boolean;
+  /** From the two-factor step: the pending sign-in the passkey replaces, deleted once it signs in. */
+  pre_auth_token?: string;
 }
 
 /** How a signed-in user can confirm who they are again (#797), strongest first. */
@@ -557,6 +586,12 @@ export interface OidcRequest {
   expires_at: string;
   /** Identity's callback; append `error=login_required` to end the request unsigned. */
   callback_url: string;
+}
+
+/** `POST /auth/recovery/confirm`: the new session, and where to land now that 2FA is off. */
+export interface RecoveryConfirmed extends SessionBundle {
+  /** `two_factor_setup`: offer to set two-factor up again (R9). Absent from an older identity. */
+  landing?: string;
 }
 
 /** `GET /auth/recovery/status` (#270): where a lost-device recovery request stands. */
@@ -4114,7 +4149,11 @@ export function createClient(config: ClientConfig) {
     handoff: (body: { code: string }, o?: CallOptions) =>
       request<SignInResult>("POST", "/auth/handoff", { ...o, body }),
     twoFactorExchange: (body: TwoFactorExchangeRequest, o?: CallOptions) =>
-      request<SessionBundle>("POST", "/auth/2fa/exchange", { ...o, body }),
+      request<TwoFactorExchangeResult>("POST", "/auth/2fa/exchange", { ...o, body }),
+    twoFactorPending: (body: { pre_auth_token: string }, o?: CallOptions) =>
+      request<TwoFactorPending>("POST", "/auth/2fa/pending", { ...o, body }),
+    twoFactorTrusted: (body: { pre_auth_token: string; trusted_browser_token: string }, o?: CallOptions) =>
+      request<SessionBundle>("POST", "/auth/2fa/trusted", { ...o, body }),
     passkeyLoginOptions: (body: { email?: string } = {}, o?: CallOptions) =>
       request<PasskeyLoginOptions>("POST", "/auth/passkeys/login/options", { ...o, body }),
     passkeyLoginVerify: (body: PasskeyLoginVerifyRequest, o?: CallOptions) =>
@@ -4139,7 +4178,7 @@ export function createClient(config: ClientConfig) {
     recoveryStatus: (token: string, o?: CallOptions) =>
       request<RecoveryStatus>("GET", "/auth/recovery/status", { ...o, query: { token } }),
     recoveryConfirm: (body: { token: string }, o?: CallOptions) =>
-      request<SessionBundle>("POST", "/auth/recovery/confirm", { ...o, body }),
+      request<RecoveryConfirmed>("POST", "/auth/recovery/confirm", { ...o, body }),
     recoveryCancel: (body: { token: string }, o?: CallOptions) =>
       request<void>("POST", "/auth/recovery/cancel", { ...o, body }),
 

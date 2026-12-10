@@ -175,21 +175,48 @@ unknown or already removed one.
 
 When TOTP is confirmed, email, social and SSO sign-ins answer `2fa_required`
 with a `pre_auth_token`: 32 random bytes in Valkey for
-`identity.pre_auth_ttl` (5 min), at most 5 attempts. It is not a JWT and is
-accepted by one endpoint only: `POST /api/v1/auth/2fa/exchange`
+`identity.pre_auth_ttl` (5 min), at most 5 attempts. It is not a JWT and
+signs in at one endpoint only: `POST /api/v1/auth/2fa/exchange`
 `{pre_auth_token, code | backup_code}`, which returns the session bundle with
-`totp` (or `backup_code`) appended to `amr`. Enabling TOTP returns 10 single-use
+`totp` (or `backup_code`) appended to `amr`. `POST /api/v1/auth/2fa/pending`
+`{pre_auth_token}` answers `active` (with `expires_in` and `attempts_left`) or
+`expired` without counting an attempt, so the 2FA page can check its sign-in
+on load instead of showing a dead form. An active answer also carries `recovery`
+(`pending` or `ready`, with `ready_at`) when the user already has an account
+recovery request open, so the step can say so rather than offer a new one. Enabling TOTP returns 10 single-use
 backup codes once. TOTP secrets are encrypted with the KEK.
 
 **Exchanging** (`internal/identity/twofactor_exchange.go`) counts the attempt
 atomically in Valkey (a Lua script) before the factor is checked, so parallel
-guesses cannot exceed the cap. A wrong code (or a wrong or spent backup code)
-answers `invalid_code`; the fifth wrong one answers `too_many_attempts` and
+guesses cannot exceed the cap. A wrong code or backup code answers
+`invalid_code`; a backup code of the user's that was already spent answers
+`backup_code_used`. An authenticator code signs in once: the 30-second
+step of the last accepted code is kept in `user_totp.last_used_step`, and a
+code of that step or an earlier one answers `code_used` (a replay). Every
+refusal counts as an attempt; the fifth one answers `too_many_attempts` and
 deletes the token, so the sign-in starts over. An unknown, expired or used
-token answers `invalid_token`. A used backup code gets `used_at`; on success
+token answers `invalid_token`. A used backup code gets `used_at`, and the answer then carries
+`backup_codes_remaining` so the UI can remind people to make new ones; on success
 the token is deleted (single use), the session keeps the first step's
 `remember` and `next`, and `login.succeeded` records `method` (the first
 factor), `second_factor` and `amr`.
+
+**Trusted browsers** (`internal/identity/twofactor/trusted.go`,
+`internal/identity/twofactor_trusted.go`). An exchange with `trust_browser`
+also answers `trusted_browser_token` (32 random bytes) and
+`trusted_browser_expires_at` (30 days); `trusted_browsers` stores only the
+token's SHA-256. The UI keeps it in an httpOnly cookie and, when a later
+sign-in answers `2fa_required`, sends it with the pre-auth token to
+`POST /api/v1/auth/2fa/trusted`, which signs in without a second factor
+(`amr` is the first factor's only; `login.succeeded` records
+`second_factor: trusted_browser`). An unknown, expired or other account's
+token answers `invalid_code` and leaves the pending sign-in, with all its
+attempts, to `/exchange`. Trust rows reference `user_totp`, so turning 2FA
+off and account recovery drop them by cascade; "sign out everywhere"
+deletes them too. `TwoFactor.TrustAllowed` is the single hook for a policy
+that requires the second factor every time (an organization setting, not
+built yet): when it says no, `/pending` leaves out `trust_allowed`, the
+exchange issues no token and `/trusted` refuses.
 
 **Enabling** (`internal/identity/twofactor.go`, `internal/identity/twofactor`)
 is two session-authenticated calls. `POST /api/v1/auth/2fa/enable` needs a
@@ -219,18 +246,26 @@ the confirmed `user_totp` row. A wrong code or a wrong or spent backup code
 answers `invalid_totp`; `not_enabled` when 2FA is off.
 
 **Lost device.** `POST /api/v1/auth/recovery/request` `{email}` always answers
-200 `{sent: true}`. When the address has an active account with TOTP on, it
+200 `{sent: true}`, except for an address whose organization enforces single
+sign-on: that answers `sso_required` with `start_url`, because such accounts
+recover through their identity provider and admin (it reveals the domain's
+policy, as email sign-in does, never an account). When the address has an active account with TOTP on, it
 stores a request (`recovery_requests`, token stored as SHA-256 only), cancels
 the user's older pending ones, audits `recovery.requested` and emails
 `recovery_requested` with a cancel link. The request is ready
-`identity.recovery_delay` (24 h) later. `GET …/recovery/status?token=` answers
+`identity.recovery_delay` (24 h) later; a `recovery.ready` job scheduled at
+`ready_at` then emails `recovery_ready` with the links to finish or cancel,
+unless the request was cancelled, replaced or confirmed first (the job
+carries the raw token, as the first email's job does, since only its hash is
+stored). `GET …/recovery/status?token=` answers
 `{status: pending|ready|confirmed|cancelled, requested_at, ready_at}`.
 `POST …/recovery/confirm` `{token}` before `ready_at` answers
 `recovery_not_ready` (409, `retry_after`); after it, in one transaction, it
 deletes the TOTP secret and backup codes, revokes every session
 (`account_recovered`), audits `recovery.confirmed` and `totp.disabled`
 (metadata `method: recovery`) and enqueues the `security_change` email
-(`recovery_completed`), then answers a fresh session (`amr: ["email"]`).
+(`recovery_completed`), then answers a fresh session (`amr: ["email"]`) with
+`landing: "two_factor_setup"`, so the UI lands on "set it up again".
 `POST …/recovery/cancel` `{token}` stops a pending request (audited
 `recovery.cancelled`; repeating it is a no-op). An unknown, used or cancelled
 token answers `invalid_token`. All four are rate-limited per IP
@@ -850,7 +885,8 @@ Rules:
 | `invalid_request` | 400 Bad Request | Something about this request isn't right. Please try again. |
 | `invalid_code` | 400 Bad Request | That code isn't right. Check it and try again. |
 | `code_expired` | 400 Bad Request | That code has expired. We'll send you a new one. |
-| `code_used` | 400 Bad Request | That code was already used or replaced by a newer one. Use the newest email. |
+| `code_used` | 400 Bad Request | That code was already used: an emailed code spent by its link or replaced by a newer email (use the newest email), or an authenticator code that already signed in (wait for the next one). |
+| `backup_code_used` | 400 Bad Request | That code was already used. Each code works once. |
 | `too_many_attempts` | 429 Too Many Requests | Too many incorrect attempts. Request a new code. |
 | `resend_cooldown` | 429 Too Many Requests | We just sent you a code. You can ask for another in {retry_after} seconds. |
 | `rate_limited` | 429 Too Many Requests | Too many requests. Try again in {retry_after} seconds. |
