@@ -324,12 +324,16 @@ func (f *recoveryFixture) readyJobs() ([]recovery.ReadyArgs, []time.Time) {
 func TestRecoveryReadyEmail(t *testing.T) {
 	f := setupRecovery(t, config.IdentityConfig{}, nil)
 	const addr = "ready@example.com"
-	_, auth := f.signIn(t, addr)
+	u, auth := f.signIn(t, addr)
 	f.confirm(t, auth)
 
 	f.request(t, addr)
 	requested, _ := f.lastEmail(t)
 	tok := requested.Data["token"].(string)
+	// The 2FA step can see it is waiting.
+	if st, ok, err := f.svc.Pending(f.ctx, u.ID); err != nil || !ok || st.State != recovery.StatePending || !st.ReadyAt.Equal(f.clock.Now().Add(24*time.Hour)) {
+		t.Fatalf("pending = %+v %v (%v)", st, ok, err)
+	}
 	jobs, at := f.readyJobs()
 	if len(jobs) != 1 || jobs[0].Token != tok || !at[0].Equal(f.clock.Now().Add(24*time.Hour)) {
 		t.Fatalf("ready jobs = %+v at %v", jobs, at)
@@ -339,6 +343,9 @@ func TestRecoveryReadyEmail(t *testing.T) {
 	f.clock.Advance(24 * time.Hour)
 	if err := f.svc.SendReady(f.ctx, jobs[0]); err != nil {
 		t.Fatal(err)
+	}
+	if st, ok, _ := f.svc.Pending(f.ctx, u.ID); !ok || st.State != recovery.StateReady {
+		t.Fatalf("pending once ready = %+v %v", st, ok)
 	}
 	ready, n := f.lastEmail(t)
 	if n != 2 || ready.To != addr || ready.Template != email.TemplateRecoveryReady || ready.Data["token"] != tok {
@@ -358,5 +365,8 @@ func TestRecoveryReadyEmail(t *testing.T) {
 	}
 	if _, n := f.lastEmail(t); n != 2 {
 		t.Fatalf("emails after cancel = %d, want 2", n)
+	}
+	if _, ok, err := f.svc.Pending(f.ctx, u.ID); err != nil || ok {
+		t.Fatalf("pending after cancel = %v (%v)", ok, err)
 	}
 }

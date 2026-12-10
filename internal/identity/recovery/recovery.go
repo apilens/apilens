@@ -241,6 +241,24 @@ func (s *Service) Status(ctx context.Context, token string) (Status, error) {
 	return st, nil
 }
 
+// Pending returns the state of user's newest pending request (pending or
+// ready), and false when they have none. It backs the two-factor step,
+// which tells someone who already asked for recovery where it stands.
+func (s *Service) Pending(ctx context.Context, user uuid.UUID) (Status, bool, error) {
+	row, err := s.q.GetPendingRecoveryRequestForUser(ctx, user)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Status{}, false, nil
+	}
+	if err != nil {
+		return Status{}, false, fmt.Errorf("recovery: get pending request: %w", err)
+	}
+	st := Status{State: StateReady, RequestedAt: row.RequestedAt, ReadyAt: row.ReadyAt}
+	if s.now().Before(row.ReadyAt) {
+		st.State = StatePending
+	}
+	return st, true, nil
+}
+
 // Confirm completes the ready request of token: it turns the user's 2FA
 // off, revokes all their sessions, audits and enqueues the security_change
 // email, and returns the user for a fresh session. A pending request that

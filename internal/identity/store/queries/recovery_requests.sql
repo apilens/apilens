@@ -46,3 +46,11 @@ WHERE user_id = @user_id AND confirmed_at IS NULL AND cancelled_at IS NULL;
 -- still pending before emailing).
 SELECT * FROM recovery_requests
 WHERE id = @id;
+
+-- name: GetPendingRecoveryRequestForUser :one
+-- A user's newest pending request (not confirmed or cancelled), whether or
+-- not it is ready yet. Returns pgx.ErrNoRows when there is none.
+SELECT * FROM recovery_requests
+WHERE user_id = @user_id AND confirmed_at IS NULL AND cancelled_at IS NULL
+ORDER BY requested_at DESC
+LIMIT 1;

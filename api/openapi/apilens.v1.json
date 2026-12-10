@@ -14634,6 +14634,29 @@
         ],
         "type": "object"
       },
+      "PendingRecoveryInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "ready_at": {
+            "description": "When the wait ends (or ended).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "pending: still in its 24-hour wait; ready: it can be finished from the emailed link.",
+            "enum": [
+              "pending",
+              "ready"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "ready_at"
+        ],
+        "type": "object"
+      },
       "Percentiles": {
         "additionalProperties": false,
         "properties": {
@@ -21029,6 +21052,10 @@
             "minimum": 1,
             "type": "integer"
           },
+          "recovery": {
+            "$ref": "#/components/schemas/PendingRecoveryInfo",
+            "description": "Only when active and the user has an open account recovery request: where it stands, so the step can say so instead of offering a new one."
+          },
           "status": {
             "description": "active: the second factor can still be sent to /exchange; expired: the sign-in timed out, was used or ran out of attempts, so it starts over.",
             "enum": [
@@ -23214,7 +23241,7 @@
     },
     "/api/v1/auth/2fa/pending": {
       "post": {
-        "description": "Public; authenticated by the `pre_auth_token` in the body (a POST, so the token stays out of URLs and logs). Lets the two-factor page check, before showing its form, whether the sign-in it finishes is still `active` or has `expired` (timed out after 5 minutes, used, or out of attempts). Counts no attempt. An unusable token answers 200 `expired`, never an error.",
+        "description": "Public; authenticated by the `pre_auth_token` in the body (a POST, so the token stays out of URLs and logs). Lets the two-factor page check, before showing its form, whether the sign-in it finishes is still `active` or has `expired` (timed out after 5 minutes, used, or out of attempts). An active one also says whether trust may be offered and, under `recovery`, whether the user already has an account recovery request open. Counts no attempt. An unusable token answers 200 `expired`, never an error.",
         "operationId": "get-2fa-pending",
         "requestBody": {
           "content": {

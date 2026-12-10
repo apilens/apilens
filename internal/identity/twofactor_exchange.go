@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/identity/recovery"
 	idkeys "github.com/apilens/apilens/internal/identity/keys"
 	"github.com/apilens/apilens/internal/identity/session"
 	"github.com/apilens/apilens/internal/identity/store/db"
@@ -48,6 +49,15 @@ type TwoFactorExchangeDeps struct {
 	Audit     AuditRecorder
 	// Trust offers and honours trusted browsers. Nil: never.
 	Trust TrustedBrowsers
+	// Recovery tells /pending about a recovery the user already asked
+	// for. Nil: never mentioned.
+	Recovery PendingRecovery
+}
+
+// PendingRecovery finds a user's open recovery request;
+// *recovery.Service satisfies it.
+type PendingRecovery interface {
+	Pending(ctx context.Context, user uuid.UUID) (recovery.Status, bool, error)
 }
 
 // TwoFactorExchangeBody is the request body of POST

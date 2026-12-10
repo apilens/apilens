@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/identity/audit"
+	"github.com/apilens/apilens/internal/identity/recovery"
 	"github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/identity/twofactor"
 )
@@ -430,5 +431,39 @@ func TestTwoFactorTrustedBrowser(t *testing.T) {
 	resp = h.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": "pre"})
 	if !strings.Contains(resp.Body.String(), `"trust_allowed":true`) {
 		t.Fatalf("pending hides trust: %s", resp.Body)
+	}
+}
+
+type fakePendingRecovery struct {
+	st recovery.Status
+	ok bool
+}
+
+func (f fakePendingRecovery) Pending(context.Context, uuid.UUID) (recovery.Status, bool, error) {
+	return f.st, f.ok, nil
+}
+
+func TestTwoFactorPendingRecovery(t *testing.T) {
+	ready := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		rec  fakePendingRecovery
+		want string
+	}{
+		"none":    {fakePendingRecovery{}, ""},
+		"waiting": {fakePendingRecovery{st: recovery.Status{State: recovery.StatePending, ReadyAt: ready}, ok: true}, `"recovery":{"status":"pending","ready_at":"2026-11-05T12:00:00Z"}`},
+		"ready":   {fakePendingRecovery{st: recovery.Status{State: recovery.StateReady, ReadyAt: ready}, ok: true}, `"recovery":{"status":"ready","ready_at":"2026-11-05T12:00:00Z"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newExchangeHarness(t)
+			x := NewTwoFactorExchange(TwoFactorExchangeDeps{
+				PreAuth: h.pre, TwoFactor: h.factor, Users: h.users, Sessions: h.sessions, Audit: h.audit, Recovery: tc.rec,
+			}, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
+			_, h.api = humatest.New(t)
+			x.Register(h.api)
+			body := h.api.Post(TwoFactorPrefix+"/pending", map[string]any{"pre_auth_token": "pre"}).Body.String()
+			if tc.want == "" && strings.Contains(body, "recovery") || tc.want != "" && !strings.Contains(body, tc.want) {
+				t.Fatalf("pending = %s, want %s", body, tc.want)
+			}
+		})
 	}
 }

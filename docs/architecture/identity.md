@@ -173,7 +173,9 @@ signs in at one endpoint only: `POST /api/v1/auth/2fa/exchange`
 `totp` (or `backup_code`) appended to `amr`. `POST /api/v1/auth/2fa/pending`
 `{pre_auth_token}` answers `active` (with `expires_in` and `attempts_left`) or
 `expired` without counting an attempt, so the 2FA page can check its sign-in
-on load instead of showing a dead form. Enabling TOTP returns 10 single-use
+on load instead of showing a dead form. An active answer also carries `recovery`
+(`pending` or `ready`, with `ready_at`) when the user already has an account
+recovery request open, so the step can say so rather than offer a new one. Enabling TOTP returns 10 single-use
 backup codes once. TOTP secrets are encrypted with the KEK.
 
 **Exchanging** (`internal/identity/twofactor_exchange.go`) counts the attempt
