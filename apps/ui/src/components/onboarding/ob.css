@@ -247,3 +247,10 @@
 .sx .rc-notice { margin-top: var(--sx-gap-next); }
 .sx .rc-notice .ob-notice { margin: 0; }
 .sx .sx-actions .ah-btn--secondary { display: flex; justify-content: center; width: 100%; }
+/* Invitation states (Figma I7–I16): a status row's icon and hint take its tone; the outlined
+   button (mail the inviter) spans the column like the primary one. */
+.sx .ob-card { margin: 0; background: color-mix(in srgb, var(--surface-1) 88%, transparent); border-radius: var(--sx-r); }
+.ob-row.iv-row--ok > .ob-ic, .ob-row.iv-row--ok small { color: var(--ok); }
+.ob-row.iv-row--warn > .ob-ic, .ob-row.iv-row--warn small { color: var(--warn); }
+.sx-actions .iv-secondary { width: 100%; justify-content: center; gap: 8px; }
+.sx-actions .ah-btn--primary .ob-ic { margin-right: 6px; }

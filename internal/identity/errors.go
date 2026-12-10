@@ -83,6 +83,25 @@ const (
 	// CodeInviteEmailMismatch: the signed-in user's email differs from the
 	// address the invitation was sent to.
 	CodeInviteEmailMismatch ErrCode = "invite_email_mismatch"
+	// CodeInviteEmailUnverified: the signed-in user's email is the invited
+	// address but is not verified yet; verify it, then accept.
+	CodeInviteEmailUnverified ErrCode = "invite_email_unverified"
+	// CodeInviteMalformed: the invitation link's token is cut short or
+	// otherwise not one APILens could have issued (lookup and accept).
+	CodeInviteMalformed ErrCode = "invite_malformed"
+	// CodeInviteAccepted: the invitation was already accepted. The problem's
+	// `invitation` says when and, with `accepted_by_you`, whether the
+	// signed-in user accepted it.
+	CodeInviteAccepted ErrCode = "invite_accepted"
+	// CodeInviteRevoked: an owner or admin of the organization withdrew the
+	// invitation.
+	CodeInviteRevoked ErrCode = "invite_revoked"
+	// CodeInviteReplaced: a newer invitation to the same address replaced
+	// this one (a resend rotated the link, or the address was invited
+	// again).
+	CodeInviteReplaced ErrCode = "invite_replaced"
+	// CodeOrgDeleted: the organization the invitation is to was deleted.
+	CodeOrgDeleted ErrCode = "org_deleted"
 	// CodeInvitationNotPending: the signed-in user's own invitation was
 	// already accepted, was revoked or has expired.
 	CodeInvitationNotPending ErrCode = "invitation_not_pending"
@@ -225,6 +244,12 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeOAuthEmailUnverified:  {http.StatusForbidden, "Email not verified", "The provider did not confirm a verified email address."},
 	CodeInviteExpired:         {http.StatusGone, "Invitation expired", "The invitation has expired or was revoked."},
 	CodeInviteEmailMismatch:   {http.StatusForbidden, "Invitation email mismatch", "The invitation was sent to a different email address."},
+	CodeInviteEmailUnverified: {http.StatusForbidden, "Email not verified", "Verify your email address to accept this invitation."},
+	CodeInviteMalformed:       {http.StatusBadRequest, "Invitation link incomplete", "The invitation link is incomplete. Open it again from the email."},
+	CodeInviteAccepted:        {http.StatusGone, "Invitation accepted", "The invitation was already accepted."},
+	CodeInviteRevoked:         {http.StatusGone, "Invitation withdrawn", "The invitation was withdrawn."},
+	CodeInviteReplaced:        {http.StatusGone, "Invitation replaced", "A newer invitation was sent to this address. Use the newest email."},
+	CodeOrgDeleted:            {http.StatusGone, "Organization deleted", "The organization this invitation is to was deleted."},
 	CodeInvitationNotPending:  {http.StatusConflict, "Invitation not pending", "The invitation was already accepted, revoked or has expired."},
 	CodeOwnerTransferRequired: {http.StatusConflict, "Ownership transfer required", "Transfer ownership of your organizations before deleting your account."},
 	CodeAlreadyEnabled:        {http.StatusConflict, "Already enabled", "Two-factor authentication is already enabled."},
@@ -288,6 +313,44 @@ type Problem struct {
 	// AttemptsLeft is how many more wrong guesses the emailed code tolerates
 	// (invalid_code from email sign-in only, when the guess was counted).
 	AttemptsLeft int `json:"attempts_left,omitempty" minimum:"1" doc:"Wrong guesses the emailed code still tolerates before it locks (invalid_code from email sign-in, when the guess was counted against a live code)."`
+	// Invitation says what happened to an invitation link that no longer
+	// works (invite_accepted, invite_revoked, invite_replaced, org_deleted,
+	// invite_expired).
+	Invitation *InvitationGone `json:"invitation,omitempty" doc:"What happened to the invitation (invite_accepted, invite_revoked, invite_replaced, org_deleted and invite_expired only)."`
+}
+
+// InvitationGone describes an invitation link that no longer works, so the
+// invitation page can say exactly what happened. Only the holder of the
+// link sees it, and it shows no more than the pending invitation did.
+type InvitationGone struct {
+	OrgName     string `json:"org_name" doc:"The organization's name."`
+	OrgSlug     string `json:"org_slug" doc:"The organization's slug."`
+	InviterName string `json:"inviter_name" doc:"Who sent the invitation (their name, or email when they have none); empty once their account is gone."`
+	EmailMasked string `json:"email_masked" doc:"The invited address with most of its local part hidden."`
+	// At is when it happened: accepted, revoked, replaced, the organization
+	// deleted, or the link expired.
+	At time.Time `json:"at" doc:"When the invitation was accepted, revoked or replaced, the organization deleted, or the link expired."`
+	// AcceptedByYou: the signed-in user accepted it and is still a member
+	// (invite_accepted only).
+	AcceptedByYou bool `json:"accepted_by_you,omitempty" doc:"The signed-in user accepted it and is still a member (invite_accepted only)."`
+	// Role is the signed-in user's role in the organization now
+	// (accepted_by_you only).
+	Role string `json:"role,omitempty" enum:"owner,admin,member,viewer" doc:"The signed-in user's role in the organization now (accepted_by_you only)."`
+	// Projects are the project roles the invitation carried (accepted_by_you
+	// only).
+	Projects []InvitationGoneProject `json:"projects,omitempty" doc:"The project roles the invitation carried, by project name (accepted_by_you only)."`
+	// ExpiresAt is when the newer invitation's link expires
+	// (invite_replaced only).
+	ExpiresAt *time.Time `json:"expires_at,omitempty" doc:"When the newer invitation's link expires (invite_replaced only)."`
+	// InviterEmail is where to ask for a new invitation (invite_expired and
+	// invite_replaced only).
+	InviterEmail string `json:"inviter_email,omitempty" doc:"The inviter's email, to ask them for a new invitation (invite_expired and invite_replaced only); empty once their account is gone."`
+}
+
+// InvitationGoneProject is a project role an invitation carried.
+type InvitationGoneProject struct {
+	Name string `json:"name" doc:"The project's name."`
+	Role string `json:"role" enum:"admin,editor,viewer" doc:"The project role."`
 }
 
 // GetHeaders sets Retry-After when the problem carries a retry delay.
@@ -332,6 +395,20 @@ func ErrSlugTaken(suggestions []string) *Problem {
 func ErrInvalidCodeLeft(attemptsLeft int) *Problem {
 	p := Err(CodeInvalidCode)
 	p.AttemptsLeft = attemptsLeft
+	return p
+}
+
+// ErrInvitationGone builds the problem for code (invite_accepted,
+// invite_revoked, invite_replaced, org_deleted or invite_expired) saying what
+// happened to the invitation.
+func ErrInvitationGone(code ErrCode, gone InvitationGone) *Problem {
+	p := Err(code)
+	gone.At = gone.At.UTC()
+	if gone.ExpiresAt != nil {
+		t := gone.ExpiresAt.UTC()
+		gone.ExpiresAt = &t
+	}
+	p.Invitation = &gone
 	return p
 }
 

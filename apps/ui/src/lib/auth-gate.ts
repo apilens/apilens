@@ -108,8 +108,12 @@ export function decide(req: GateRequest): GateDecision {
   // API callers get a 401 rather than an HTML sign-in page.
   if (underPrefix(pathname, "/api")) return { action: "unauthorized" };
   if (pathname === "/") return { action: "redirect", location: SIGN_IN_PATH };
-  // Onboarding is for new accounts: sign up, then start at its first step (#326).
-  if (underPrefix(pathname, "/onboarding")) return { action: "redirect", location: ONBOARDING_SIGN_UP_PATH };
+  // Onboarding is for new accounts: sign up, then start at its first step (#326). A step that
+  // carries its own `next` (the name step on the way to an invitation) keeps it through sign-up.
+  if (underPrefix(pathname, "/onboarding")) {
+    const kept = safeNext(new URLSearchParams(search).get("next"), "");
+    return { action: "redirect", location: kept ? `/sign-up?${new URLSearchParams({ next: kept })}` : ONBOARDING_SIGN_UP_PATH };
+  }
   const next = safeNext(pathname + search, "");
   return {
     action: "redirect",

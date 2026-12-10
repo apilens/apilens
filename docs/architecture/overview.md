@@ -247,6 +247,7 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `org.created` | an organization is created |
 | `org.updated` | an organization's name, allowed domains or domain join change (metadata lists the `fields`) |
 | `org.deleted` | an organization is deleted |
+| `org.restored` | an owner restores an organization they deleted, within the deletion grace |
 | `member.added` | an operator adds a user to an organization with `apilens seed` or `apilens user create\|promote` (metadata has `role`) |
 | `member.role_changed` | an organization member's role changes (metadata has `from` and `to`; ownership transfer records one per member) |
 | `member.removed` | a member is removed from an organization, or leaves it (metadata `left`) |

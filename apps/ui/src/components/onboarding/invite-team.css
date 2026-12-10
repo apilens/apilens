@@ -1,0 +1,43 @@
+/* Onboarding's "Invite your team" (invite-team.tsx; Figma 78:742, 108:1666, 98:1183). Tokens only. */
+.it-lrow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.it-lrow .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }
+/* Compact: chips wrap in one field, the entry last. */
+.it-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--sx-r, 6px); background: color-mix(in srgb, var(--surface-1) 88%, transparent); cursor: text; }
+.it-field:focus-within, .it-list:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.it-chips { display: contents; list-style: none; margin: 0; padding: 0; }
+.it-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: 28px; padding: 0 2px 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font: 400 13px/1 var(--font-sans); color: var(--ink); }
+.it-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.it-role, .it-setall-role { height: 22px; padding: 0 16px 0 6px; border: 0; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' fill='none' stroke='%23888' stroke-width='1.5'%3E%3Cpath d='M1 1l3 3 3-3'/%3E%3C/svg%3E") no-repeat right 4px center; color: var(--ink-muted); font: 500 12px/1 var(--font-sans); appearance: none; cursor: pointer; }
+.it-role:focus-visible, .it-setall-role:focus-visible, .it-x:focus-visible, .it-morechip:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; border-radius: 4px; }
+.it-x { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-muted); font: 400 15px/1 var(--font-sans); cursor: pointer; }
+.it-x:hover { background: var(--border); color: var(--ink); }
+.it-morechip { height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-ink); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.it-entry { flex: 1; min-width: 120px; height: 28px; padding: 0 4px; border: 0; outline: 0; background: none; color: var(--ink); font: 400 13px/1 var(--font-sans); }
+/* Expanded: the entry on top, one row per person, scrolling past six rows. */
+.it-list { border: 1px solid var(--border-strong); border-radius: var(--sx-r, 6px); background: color-mix(in srgb, var(--surface-1) 88%, transparent); overflow: hidden; animation: itOpen 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
+.it-list-entry { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); color: var(--ink-muted); }
+.it-rows { max-height: calc(6 * 41px); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.it-row { display: flex; align-items: center; gap: 10px; height: 41px; padding: 0 8px 0 12px; font: 400 13px/1 var(--font-sans); color: var(--ink); }
+.it-row + .it-row { border-top: 1px solid var(--border); }
+.it-row .it-email { flex: 1; }
+.it-av { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-ink); font: 500 11px/1 var(--font-sans); }
+.it-more-note { margin: 0; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--surface-2); text-align: center; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+/* Under the field: who is in the list, and "Set all to". */
+.it-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-top: var(--sx-gap-next); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.it-setall { display: inline-flex; align-items: center; gap: 2px; }
+.it-setall-role { color: var(--accent-ink); font-size: 13px; }
+@keyframes itOpen { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .it-list { animation: none; } }
+/* Flagged before sending (108:1666): not an address red, already a member amber. */
+.it-chip .ob-ic { width: 13px; height: 13px; margin-right: 4px; }
+.it-chip.is-invalid { border-color: var(--error); background: var(--error-soft); color: var(--error); }
+.it-chip.is-member { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.it-row.is-invalid .it-email, .it-row.is-invalid .it-why { color: var(--error); }
+.it-row.is-member .it-why { color: var(--warn); }
+.it-av--flag { background: var(--warn-soft); color: var(--warn); }
+.it-row.is-invalid .it-av--flag { background: var(--error-soft); color: var(--error); }
+.it-av--flag .ob-ic { width: 13px; height: 13px; }
+.it-why { flex: none; font: 500 12px/1 var(--font-sans); }
+.it-attn { display: inline-flex; align-items: center; gap: 4px; color: var(--warn); }
+.it-attn .ob-ic { width: 13px; height: 13px; }
+.it-count .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }

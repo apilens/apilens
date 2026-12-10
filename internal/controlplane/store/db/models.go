@@ -452,6 +452,12 @@ type InvitationProjectGrant struct {
 	Role         string
 }
 
+type InvitationReplacedToken struct {
+	TokenHash    string
+	InvitationID uuid.UUID
+	ReplacedAt   time.Time
+}
+
 type Issue struct {
 	ID                 uuid.UUID
 	ProjectID          uuid.UUID

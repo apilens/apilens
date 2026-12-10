@@ -27,6 +27,10 @@ type Querier interface {
 	// The relay's batch: the oldest unprocessed rows, locked until its
 	// transaction ends.
 	ClaimPendingOutbox(ctx context.Context, batchSize int32) ([]ClaimPendingOutboxRow, error)
+	// Marks accepted the pending invitations to @user_id's verified address
+	// from organizations they already belong to (they joined some other way),
+	// optionally only @org_id's, so the links say "You're already in".
+	CloseMemberInvitations(ctx context.Context, arg CloseMemberInvitationsParams) (int64, error)
 	CompleteRequestExport(ctx context.Context, arg CompleteRequestExportParams) (int64, error)
 	CountActiveApps(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// The project's keys that still work: not revoked and not expired
@@ -220,8 +224,14 @@ type Querier interface {
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (Invitation, error)
 	// As GetInvitationByTokenHash, by id.
 	GetInvitationByID(ctx context.Context, id uuid.UUID) (GetInvitationByIDRow, error)
-	// Returns the row whatever its state, with its organization, so the caller
-	// can tell a pending invitation from an accepted, revoked or expired one.
+	// The invitation whose earlier token (rotated by a resend) hashes to
+	// @token_hash, as GetInvitationByTokenHash returns it, with when the token
+	// was replaced.
+	GetInvitationByReplacedToken(ctx context.Context, tokenHash string) (GetInvitationByReplacedTokenRow, error)
+	// Returns the row whatever its state, with its organization (deleted ones
+	// too, with org_deleted_at set), so the caller can tell a pending invitation
+	// from an accepted, revoked or expired one, or one whose organization is
+	// gone.
 	GetInvitationByTokenHash(ctx context.Context, tokenHash string) (GetInvitationByTokenHashRow, error)
 	// The email and name of an invitation's inviting user; no row once their
 	// account is deleted.
@@ -236,6 +246,9 @@ type Querier interface {
 	// member.
 	GetMemberProject(ctx context.Context, arg GetMemberProjectParams) (GetMemberProjectRow, error)
 	GetMembership(ctx context.Context, arg GetMembershipParams) (Membership, error)
+	// The newest invitation to the same address and organization created after
+	// @created_at (one that replaced a revoked invitation), whatever its state.
+	GetNewerInvitation(ctx context.Context, arg GetNewerInvitationParams) (GetNewerInvitationRow, error)
 	// One channel of a project. Returns pgx.ErrNoRows when the project has no
 	// such channel.
 	GetNotificationChannel(ctx context.Context, arg GetNotificationChannelParams) (NotificationChannel, error)
@@ -274,6 +287,10 @@ type Querier interface {
 	GetPurgeCandidate(ctx context.Context, id uuid.UUID) (GetPurgeCandidateRow, error)
 	GetRecentlyDeletedApp(ctx context.Context, arg GetRecentlyDeletedAppParams) (GetRecentlyDeletedAppRow, error)
 	GetRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
+	// The organization slug that @user_id owns and deleted after @deleted_after,
+	// most recent first, while none of its projects has started purging, so it
+	// can still be brought back whole.
+	GetRestorableOrganization(ctx context.Context, arg GetRestorableOrganizationParams) (GetRestorableOrganizationRow, error)
 	// What an Incident opened by a rule's Alert is scoped to and named after.
 	// Returns pgx.ErrNoRows when the rule was deleted.
 	GetRuleIncidentScope(ctx context.Context, ruleID uuid.UUID) (GetRuleIncidentScopeRow, error)
@@ -394,6 +411,9 @@ type Querier interface {
 	// The active projects of the organization among ids.
 	ListOrgActiveProjectsByID(ctx context.Context, arg ListOrgActiveProjectsByIDParams) ([]ListOrgActiveProjectsByIDRow, error)
 	ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error)
+	// Every membership of an organization, deleted or not (restore re-emits
+	// them all).
+	ListOrgMembershipRoles(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembershipRolesRow, error)
 	ListOrgProjects(ctx context.Context, orgID uuid.UUID) ([]ListOrgProjectsRow, error)
 	// Which of the given projects are paused, since when and by whom.
 	ListPausedProjects(ctx context.Context, ids []uuid.UUID) ([]ListPausedProjectsRow, error)
@@ -644,6 +664,9 @@ type Querier interface {
 	// The active organization other than @org_id that already allows joining
 	// with a domain (lower-case, no "@"). Returns pgx.ErrNoRows when it is free.
 	OrganizationClaimingDomain(ctx context.Context, arg OrganizationClaimingDomainParams) (uuid.UUID, error)
+	// Whether the active organization slug has a member whose verified email is
+	// at @domain (lower-case, no "@"): a colleague of someone at that domain.
+	OrganizationHasMemberAtDomain(ctx context.Context, arg OrganizationHasMemberAtDomainParams) (bool, error)
 	OrganizationSlugTaken(ctx context.Context, slug string) (bool, error)
 	// Age of the oldest unprocessed row, 0 when the outbox is drained.
 	OutboxLagSeconds(ctx context.Context) (float64, error)
@@ -734,6 +757,7 @@ type Querier interface {
 	ResolveQuietIncidents(ctx context.Context, arg ResolveQuietIncidentsParams) ([]Incident, error)
 	// Brings an archived, merged or deleted app back; acknowledges it.
 	RestoreApp(ctx context.Context, id uuid.UUID) error
+	RestoreOrganization(ctx context.Context, id uuid.UUID) (int64, error)
 	RestoreProject(ctx context.Context, id uuid.UUID) (int64, error)
 	// Resumes ingest for the active project; no row changes when it is not
 	// paused.
@@ -749,6 +773,9 @@ type Querier interface {
 	// connection lists, enforcing or not. A connection signs in anyone at its
 	// domains, so a domain belongs to one organization.
 	SSODomainsOfOtherOrgs(ctx context.Context, arg SSODomainsOfOtherOrgsParams) ([]string, error)
+	// Keeps the current token hash of a pending invitation before a resend
+	// rotates it, so the old link can say a newer one was sent.
+	SaveReplacedInvitationToken(ctx context.Context, arg SaveReplacedInvitationTokenParams) error
 	// Soft-deletes the project and schedules its purge grace_seconds from now
 	// (0: at once). The slug stays reserved until the purge (projects_slug_reserved).
 	ScheduleProjectDeletion(ctx context.Context, arg ScheduleProjectDeletionParams) (ScheduleProjectDeletionRow, error)

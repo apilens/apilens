@@ -451,7 +451,8 @@ never `owner`). The invitation email links to `{public_ui_url}/invite/{token}`.
 The control-plane `api` role manages them under `/api/v1/orgs/{slug}/invitations`
 (owners and admins only): `POST` invites up to 50 addresses in one call and
 answers one result per address (`invited`, `replaced` when a pending
-invitation was swapped for a new one, `already_member`, `duplicate`); `GET`
+invitation was swapped for a new one, `already_member`, `duplicate`,
+`invalid_email` for an entry that is not an address: the rest still go); `GET`
 lists pending ones (expired ones included, so they can be resent);
 `POST …/{id}/resend` rotates the token and restarts the 7-day expiry, at most
 once every 5 minutes (`rate_limited` with `retry_after`); `DELETE …/{id}`
@@ -459,15 +460,31 @@ revokes. Only the SHA-256 of a token is stored. Every email sent is audited
 as `invitation.sent`; the email job is enqueued in the same transaction.
 `GET /api/v1/auth/invitations/{token}` is public and shows the org, inviter,
 masked email, role and expiry (`{org: {name, slug}, inviter_name,
-email_masked, role, expires_at}`); an unknown token answers `invalid_token`,
-an expired, revoked or used one `invite_expired`. It is rate-limited per IP
+email_masked, role, expires_at}`). A link that cannot be one APILens issued
+(cut short, too long) answers `invite_malformed`, an unknown token
+`invalid_token`. An invitation that can no longer be used says why, with an
+`invitation` member (org, inviter, masked email, `at`; the inviter's email
+for an expired or replaced one, to ask for a new link): `invite_accepted`
+(with `accepted_by_you` and the role now when the optional session's user
+accepted it and is still a member), `invite_revoked`, `invite_replaced` (a
+resend rotated the link, kept in `invitation_replaced_tokens`, or the address
+was invited again), `org_deleted` or `invite_expired`. With a session, a
+pending one says whether it is for that user (`viewer`: `invitee`,
+`unverified` or `other`), so the page can say so before Accept is clicked.
+It is rate-limited per IP
 (`identity.rate_limits.invitation_lookup_per_ip`, 60 / 15 min). Accepting
 (`POST /api/v1/auth/invitations/{token}/accept`) needs a session whose
-verified email equals the invited one (`invite_email_mismatch` otherwise),
+email equals the invited one (`invite_email_mismatch` otherwise) and is
+verified (`invite_email_unverified`: verify it, then accept again),
 marks the invitation accepted, creates the membership through the outbox and
 audits `invitation.accepted`, in one transaction; a user who already belongs
-to the org keeps their role. It is idempotent: accepting a used invitation
-again answers the org with `joined: false` while the user is still a member.
+to the org keeps their role (`already_member: true`, with `invited_role`
+and `member_since`). The answer lists the project roles granted
+(`projects`) and the ones skipped (`skipped_projects`, e.g. `member_limit`
+when the project already has `access.max_direct_members_per_project` people
+added directly: the user still joins the org). It is idempotent: accepting a
+used invitation again answers the org with `joined: false` while the user is
+still a member; once they left it answers `invite_accepted`.
 Both live under `/api/v1/auth`, so the identity role serves them.
 
 An invitation can also carry project roles (D4 in #753):
@@ -937,6 +954,12 @@ Rules:
 | `oauth_identity_gone` | 410 Gone | This account was already disconnected. Refresh the page. |
 | `invite_expired` | 410 Gone | This invitation has expired. Ask for a new one. |
 | `invite_email_mismatch` | 403 Forbidden | This invitation was sent to a different email address. Sign in with that address. |
+| `invite_email_unverified` | 403 Forbidden | Confirm your address: verify it with a code, then join. |
+| `invite_malformed` | 400 Bad Request | This link is incomplete. Open the invitation email again and click the button, or copy the whole link. |
+| `invite_accepted` | 410 Gone | This invitation was already used (`invitation.accepted_by_you`: you joined with it). |
+| `invite_revoked` | 410 Gone | This invitation was withdrawn. Ask an admin for a new one. |
+| `invite_replaced` | 410 Gone | There's a newer invitation. Use the newest email from APILens. |
+| `org_deleted` | 410 Gone | This organization no longer exists. |
 | `invitation_not_pending` | 409 Conflict | This invitation was already accepted, revoked or has expired. |
 | `owner_transfer_required` | 409 Conflict | You're the only owner of an organization. Transfer ownership or delete it before deleting your account. |
 | `already_enabled` | 409 Conflict | Two-factor authentication is already on. |

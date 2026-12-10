@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { namePath } from "@/lib/onboarding-invite";
-import { InviteLanding, InviteUnavailable } from "@/components/onboarding/invite";
+import { InviteLanding, InviteRateLimited, InviteRetry, InviteState } from "@/components/onboarding/invite";
 import { getContext, getSession } from "@/lib/auth/server";
+import { isSessionExpired } from "@/lib/server-session";
 import { type InvitationPreview, contextFromHeaders, identity, isApiError } from "@/lib/identity";
-import { expiresIn, invitePath, inviteProblem } from "@/lib/invitations";
+import { expiresIn, inviteBrokenView, inviteGoneView, invitePath, inviteProblem, isGone } from "@/lib/invitations";
 import { ROLE_LABELS } from "@/lib/project-access";
 import { roleLabel } from "@/lib/scope";
 
@@ -22,24 +23,41 @@ type Params = { token: string };
  */
 export default async function Page({ params }: { params: Promise<Params> }) {
   const { token } = await params;
+  const session = await getSession();
+  const ctx = contextFromHeaders(await headers());
 
+  // With a session the lookup also says whether the invitation is for this user (I5, I6).
   let preview: InvitationPreview;
   try {
-    preview = await identity().invitationLookup(token, contextFromHeaders(await headers()));
+    preview = session.payload
+      ? await session.call((o) => identity().invitationLookup(token, { ...ctx, ...o })).catch((err) => {
+          if (isSessionExpired(err)) return identity().invitationLookup(token, ctx);
+          throw err;
+        })
+      : await identity().invitationLookup(token, ctx);
   } catch (err) {
     if (!isApiError(err)) throw err;
-    return <InviteUnavailable problem={inviteProblem(err.code)} />;
+    const problem = inviteProblem(err.code);
+    const signedIn = Boolean(session.payload);
+    // Back, a refresh or another tab after joining: the used link recognises you (I8).
+    const user = signedIn ? (await getContext(invitePath(token))).user : undefined;
+    // Expired, withdrawn, replaced, deleted or used (I8–I12): say exactly what happened.
+    if (isGone(problem)) {
+      return <InviteState user={user} view={inviteGoneView(problem, err.problem?.invitation ?? null, { token, signedIn })} />;
+    }
+    if (problem === "rate_limited") return <InviteRateLimited retryAfter={err.retryAfter ?? 60} />;
+    if (problem === "invite_malformed" || problem === "invalid_token") return <InviteState view={inviteBrokenView(problem)} />;
+    return <InviteRetry view={inviteBrokenView("error")} />;
   }
 
-  const session = await getSession();
   const me = session.payload ? (await getContext(invitePath(token))).user : undefined;
   // Signed in without a name (a new address that came in through sign-in): the name comes first.
   if (me && !me.name?.trim()) redirect(namePath(invitePath(token)));
-  const signedInAs = me?.email;
   return (
     <InviteLanding
       token={token}
-      signedInAs={signedInAs}
+      me={me ? { name: me.name, email: me.email } : undefined}
+      viewer={me ? preview.viewer : undefined}
       invite={{
         orgName: preview.org.name,
         orgSlug: preview.org.slug,

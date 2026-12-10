@@ -10,6 +10,7 @@
 // Cookies are set with `res.cookies.set()` on the returned NextResponse: `cookies().set()` from
 // `next/headers` does not attach to a NextResponse built here (v1 lesson).
 import "server-only";
+import { headers as requestHeaders } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { SIGN_IN_PATH } from "./auth-gate";
 import { SIGNED_IN_COOKIE } from "./last-signin";
@@ -23,6 +24,8 @@ import {
   isApiError,
   isTwoFactorRequired,
 } from "./identity";
+import { acceptedLanding } from "./invite-accept";
+import { inviteTokenFromNext } from "./invitations";
 import { safeNext } from "./safe-next";
 import { SESSION_COOKIE_NAME, seal, sessionCookieOptions } from "./session";
 import { fromBase64Url, toBase64Url } from "./session-format";
@@ -336,7 +339,11 @@ export async function signedIn(
   next: string | undefined,
   extra: Record<string, unknown> = {},
 ): Promise<NextResponse> {
-  const res = success(next ?? safeNext(bundle.next), extra);
+  const target = next ?? safeNext(bundle.next);
+  // Every way in (code, magic link, passkey, second factor, recovery) accepts the invitation the
+  // visitor came from, so the landing isn't shown again (routing 105:1640). A refusal lands there.
+  const joined = inviteTokenFromNext(target) ? await acceptedLanding(await requestHeaders(), target, bundle.access_token) : undefined;
+  const res = success(joined ?? target, extra);
   await setSessionCookie(res, bundle, remember);
   clearPreAuthCookie(res);
   return res;

@@ -18,7 +18,7 @@ export function suggestedOrgName(fullName: string): string {
 /** An organization Welcome offers, in the order the screen shows them. */
 export type WelcomeCard =
   /** Already a member (an invitation accepted at its link, or a second sign-in): continue into it. */
-  | { kind: "member"; slug: string; name: string }
+  | { kind: "member"; slug: string; name: string; role?: UserContext["orgs"][number]["role"] }
   | { kind: "invitation"; id: string; slug: string; name: string; role: MyInvitation["role"]; invitedBy: string };
 
 /**
@@ -38,6 +38,47 @@ export function welcomeCards(ctx: UserContext, invitations: readonly MyInvitatio
     seen.add(inv.org_slug);
     invited.push({ kind: "invitation", id: inv.id, slug: inv.org_slug, name: inv.org_name, role: inv.role, invitedBy: inv.invited_by_name });
   }
-  const members: WelcomeCard[] = ctx.orgs.map((o) => ({ kind: "member", slug: o.slug, name: o.name }));
+  const members: WelcomeCard[] = ctx.orgs.map((o) => ({ kind: "member", slug: o.slug, name: o.name, role: o.role }));
   return [...invited, ...members];
+}
+
+/**
+ * The notice Welcome shows once the invitation the user tried to join is gone (accepted, revoked
+ * or expired elsewhere) and the list was reloaded: with nothing left to join it turns into naming
+ * an organization (W1, info); with other cards left it stays on the list (W4, error). Null while
+ * the invitation is still on offer, or when none was lost.
+ */
+export function lostInvitationNotice(
+  lost: { slug: string; name: string } | null,
+  cards: readonly WelcomeCard[],
+): { tone: "info" | "error"; text: string } | null {
+  if (!lost || cards.some((c) => c.kind === "invitation" && c.slug === lost.slug)) return null;
+  return cards.length === 0
+    ? { tone: "info", text: `Your invitation to ${lost.name} is no longer available. It may have been withdrawn.` }
+    : { tone: "error", text: `You can’t join ${lost.name} anymore. Its invitation was withdrawn, so we refreshed the list.` };
+}
+
+/**
+ * Welcome's heading and lead while it lists organizations: one invitation (Join Acme), several
+ * (Join your team, W3), invitations next to organizations the user is already in (Choose where to
+ * start, W2), or only those (Choose an organization).
+ */
+export function welcomeHeading(cards: readonly WelcomeCard[]): { title: string; lead: string } {
+  const invites = cards.filter((c) => c.kind === "invitation").length;
+  const members = cards.length - invites;
+  const many = (n: number, one: string, other: string) => (n === 1 ? `an ${one}` : `${n} ${other}`);
+  if (invites > 0 && members > 0) {
+    return {
+      title: "Choose where to start",
+      lead: `You have ${many(invites, "invitation", "invitations")} and ${members === 1 ? "an organization" : `${members} organizations`} you already belong to.`,
+    };
+  }
+  if (invites === 1) return { title: `Join ${cards[0].name}`, lead: "Join to see the same requests, traces and errors as your team." };
+  if (invites > 1) {
+    return {
+      title: "Join your team",
+      lead: `You’ve been invited to ${invites} organizations. Pick one to start with; you can join the ${invites === 2 ? "other" : "others"} later.`,
+    };
+  }
+  return { title: "Choose an organization", lead: "Pick the organization to continue with, or start your own." };
 }

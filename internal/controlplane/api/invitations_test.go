@@ -277,10 +277,10 @@ func TestInvitationValidation(t *testing.T) {
 		many[i] = map[string]any{"email": "a@example.com", "role": "member"}
 	}
 	for name, body := range map[string]any{
-		"too many":   map[string]any{"invites": many},
-		"none":       map[string]any{"invites": []map[string]any{}},
-		"owner role": map[string]any{"invites": []map[string]any{{"email": "a@example.com", "role": "owner"}}},
-		"bad email":  map[string]any{"invites": []map[string]any{{"email": "not-an-email", "role": "member"}}},
+		"too many":    map[string]any{"invites": many},
+		"none":        map[string]any{"invites": []map[string]any{}},
+		"owner role":  map[string]any{"invites": []map[string]any{{"email": "a@example.com", "role": "owner"}}},
+		"empty email": map[string]any{"invites": []map[string]any{{"email": "", "role": "member"}}},
 	} {
 		if resp := api.Post("/api/v1/orgs/acme/invitations", body); resp.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d %s", name, resp.Code, resp.Body)

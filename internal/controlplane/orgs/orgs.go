@@ -20,11 +20,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/audit"
 )
 
@@ -98,11 +100,27 @@ type Org struct {
 type Service struct {
 	pool  *pgxpool.Pool
 	audit Auditor
+	// restoreWindow is how long after a delete its owner can restore an
+	// organization (project.deletion_grace: its projects purge after it).
+	restoreWindow time.Duration
+	now           func() time.Time
 }
+
+// DefaultRestoreWindow is the restore window when WithRestoreWindow is not
+// called; it matches the default project.deletion_grace.
+const DefaultRestoreWindow = 7 * 24 * time.Hour
 
 // New returns a Service over pool.
 func New(pool *pgxpool.Pool, auditor Auditor) *Service {
-	return &Service{pool: pool, audit: auditor}
+	return &Service{pool: pool, audit: auditor, restoreWindow: DefaultRestoreWindow, now: time.Now}
+}
+
+// WithRestoreWindow sets how long after a delete an owner can restore an
+// organization: the deletion grace after which its projects are purged.
+// 0 turns restoring off.
+func (s *Service) WithRestoreWindow(d time.Duration) *Service {
+	s.restoreWindow = max(0, d)
+	return s
 }
 
 // Create creates the organization slug named name, owned by owner. name is
@@ -170,24 +188,137 @@ func (s *Service) taken(ctx context.Context, slug string) error {
 	return &SlugTakenError{Suggestions: sug}
 }
 
-// Available reports whether slug can be used for a new organization and,
-// when it cannot, up to MaxSuggestions free alternatives. An invalid slug is
-// ErrInvalid.
-func (s *Service) Available(ctx context.Context, slug string) (bool, []string, error) {
+// Why a slug cannot be used for a new organization (Availability.Reason).
+const (
+	// SlugInUse: another active organization uses it.
+	SlugInUse = "taken"
+	// SlugIsReserved: it is a reserved word (Reserved).
+	SlugIsReserved = "reserved"
+)
+
+// Availability is the answer of Check.
+type Availability struct {
+	Available bool
+	// Reason is SlugInUse or SlugIsReserved when not Available.
+	Reason string
+	// Suggestions are up to MaxSuggestions free alternatives when not
+	// Available, built from the checking user's email domain and name
+	// first, then team words and random suffixes.
+	Suggestions []string
+	// SameDomain: the organization using the slug has a member whose
+	// verified email is at the checking user's own (company) domain, so
+	// they probably want to be invited rather than start another.
+	SameDomain bool
+	// YoursDeleted is the checking user's own recently deleted organization
+	// that had the slug, which Restore can bring back instead of creating a
+	// new one; nil when there is none.
+	YoursDeleted *DeletedOrg
+}
+
+// DeletedOrg is an organization its owner deleted and can still restore
+// until RestoreBefore.
+type DeletedOrg struct {
+	Name          string
+	DeletedAt     time.Time
+	RestoreBefore time.Time
+}
+
+// Check reports whether slug can be used for a new organization by user:
+// reserved or used by another active organization, with up to
+// MaxSuggestions free alternatives made for user, and whether colleagues at
+// user's email domain already use it. An invalid slug is ErrInvalid.
+func (s *Service) Check(ctx context.Context, user uuid.UUID, slug string) (Availability, error) {
 	if !ValidSlug(slug) {
-		return false, nil, ErrInvalid
+		return Availability{}, ErrInvalid
+	}
+	q := db.New(s.pool)
+	out := Availability{Reason: SlugIsReserved}
+	domain, first, err := userHints(ctx, q, user)
+	if err != nil {
+		return Availability{}, err
 	}
 	if !Reserved(slug) {
-		taken, err := db.New(s.pool).OrganizationSlugTaken(ctx, slug)
+		taken, err := q.OrganizationSlugTaken(ctx, slug)
 		if err != nil {
-			return false, nil, fmt.Errorf("orgs: check slug: %w", err)
+			return Availability{}, fmt.Errorf("orgs: check slug: %w", err)
 		}
 		if !taken {
-			return true, []string{}, nil
+			out := Availability{Available: true, Suggestions: []string{}}
+			out.YoursDeleted, err = s.restorable(ctx, q, user, slug)
+			return out, err
+		}
+		out.Reason = SlugInUse
+		if domain != "" {
+			if out.SameDomain, err = q.OrganizationHasMemberAtDomain(ctx, db.OrganizationHasMemberAtDomainParams{Slug: slug, Domain: domain}); err != nil {
+				return Availability{}, fmt.Errorf("orgs: check slug domain: %w", err)
+			}
 		}
 	}
-	sug, err := s.Suggest(ctx, slug)
-	return false, sug, err
+	if out.Suggestions, err = s.suggestFor(ctx, slug, personalCandidates(slug, domain, first)); err != nil {
+		return Availability{}, err
+	}
+	return out, nil
+}
+
+// userHints returns what suggestions can be made of for user: their email's
+// domain when it is a company one (not a public mailbox provider), and the
+// slug of their first name. Both are "" when unknown.
+func userHints(ctx context.Context, q *db.Queries, user uuid.UUID) (domain, first string, err error) {
+	if user == uuid.Nil {
+		return "", "", nil
+	}
+	u, err := q.GetInviter(ctx, user)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("orgs: get user: %w", err)
+	}
+	if at := strings.LastIndexByte(u.Email, '@'); at >= 0 {
+		domain = strings.ToLower(strings.TrimSuffix(u.Email[at+1:], "."))
+		if identity.IsPublicEmailDomain(domain) {
+			domain = ""
+		}
+	}
+	if fields := strings.Fields(u.Name); len(fields) > 0 {
+		first = slugWord(fields[0])
+	}
+	return domain, first, nil
+}
+
+// personalCandidates are the suggestions tried before team words: the
+// company name of domain (acme for acme.dev) and slug-first (acme-ada).
+func personalCandidates(slug, domain, first string) []string {
+	var out []string
+	if label, _, ok := strings.Cut(domain, "."); ok {
+		if c := slugWord(label); c != "" && c != slug {
+			out = append(out, c)
+		}
+	}
+	if first != "" && !strings.HasSuffix(slug, "-"+first) {
+		out = append(out, stem(slug, len(first))+"-"+first)
+	}
+	return out
+}
+
+// slugWord keeps the lower-case ASCII letters and digits of w ("Zoë" → "zo").
+func slugWord(w string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(w) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// suggestFor is Suggest trying first before slug-word and random suffixes.
+func (s *Service) suggestFor(ctx context.Context, slug string, first []string) ([]string, error) {
+	out, err := suggestSlugs(ctx, slug, first, orgWords, db.New(s.pool).TakenOrganizationSlugs)
+	if err != nil {
+		return nil, fmt.Errorf("orgs: suggest slugs: %w", err)
+	}
+	return out, nil
 }
 
 // Suggest returns up to MaxSuggestions valid, unreserved slugs derived from
@@ -214,8 +345,13 @@ var (
 // first, then random suffixes. used returns which of the candidates are in
 // use. Projects share it with organizations.
 func SuggestSlugs(ctx context.Context, slug string, words []string, used func(context.Context, []string) ([]string, error)) ([]string, error) {
+	return suggestSlugs(ctx, slug, nil, words, used)
+}
+
+// suggestSlugs is SuggestSlugs trying first before the worded candidates.
+func suggestSlugs(ctx context.Context, slug string, first, words []string, used func(context.Context, []string) ([]string, error)) ([]string, error) {
 	out := []string{}
-	for _, candidates := range [][]string{worded(slug, words), randomized(slug)} {
+	for _, candidates := range [][]string{append(slices.Clone(first), worded(slug, words)...), randomized(slug)} {
 		taken, err := used(ctx, candidates)
 		if err != nil {
 			return nil, err
@@ -280,4 +416,86 @@ func randomSuffix(n int) string {
 func isViolation(err error, code, constraint string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == code && (constraint == "" || pgErr.ConstraintName == constraint)
+}
+
+// ErrNotRestorable: there is no organization the user owned and deleted
+// with the slug that can still be restored (never deleted, the window
+// passed, or its projects started purging).
+var ErrNotRestorable = errors.New("orgs: no organization to restore")
+
+// restorable returns user's own deleted organization slug that can still
+// be restored, or nil.
+func (s *Service) restorable(ctx context.Context, q *db.Queries, user uuid.UUID, slug string) (*DeletedOrg, error) {
+	if s.restoreWindow <= 0 || user == uuid.Nil {
+		return nil, nil
+	}
+	o, err := q.GetRestorableOrganization(ctx, db.GetRestorableOrganizationParams{Slug: slug, UserID: user, DeletedAfter: s.now().Add(-s.restoreWindow)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("orgs: get restorable organization: %w", err)
+	}
+	return &DeletedOrg{Name: o.Name, DeletedAt: *o.DeletedAt, RestoreBefore: o.DeletedAt.Add(s.restoreWindow)}, nil
+}
+
+// Restore brings back the organization slug that user owned and deleted
+// within the restore window, with its members, roles and projects: it clears
+// deleted_at, re-emits membership.upserted for every membership (org.deleted
+// dropped them from the authorizer) and audits org.restored, in one
+// transaction. ErrNotRestorable when there is none; *SlugTakenError when
+// another organization took the slug meanwhile.
+func (s *Service) Restore(ctx context.Context, user uuid.UUID, slug string) (Org, error) {
+	if !ValidSlug(slug) {
+		return Org{}, ErrInvalid
+	}
+	if s.restoreWindow <= 0 {
+		return Org{}, ErrNotRestorable
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Org{}, fmt.Errorf("orgs: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
+	o, err := q.GetRestorableOrganization(ctx, db.GetRestorableOrganizationParams{Slug: slug, UserID: user, DeletedAfter: s.now().Add(-s.restoreWindow)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Org{}, ErrNotRestorable
+	}
+	if err != nil {
+		return Org{}, fmt.Errorf("orgs: get restorable organization: %w", err)
+	}
+	n, err := q.RestoreOrganization(ctx, o.ID)
+	if isViolation(err, "23505", "organizations_slug_active") {
+		return Org{}, s.taken(ctx, slug)
+	}
+	if err != nil {
+		return Org{}, fmt.Errorf("orgs: restore organization: %w", err)
+	}
+	if n == 0 {
+		return Org{}, ErrNotRestorable
+	}
+	members, err := q.ListOrgMembershipRoles(ctx, o.ID)
+	if err != nil {
+		return Org{}, fmt.Errorf("orgs: list memberships: %w", err)
+	}
+	for _, m := range members {
+		if err := outbox.Emit(ctx, tx, outbox.MembershipUpserted, o.ID, outbox.MembershipUpsertedPayload{OrgID: o.ID, UserID: m.UserID, Role: m.Role}); err != nil {
+			return Org{}, err
+		}
+	}
+	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
+		User:   &user,
+		Actor:  &user,
+		Kind:   audit.OrgRestored,
+		Org:    &o.ID,
+		Target: orgTarget(o.ID, o.Name),
+		Meta:   map[string]any{"org_id": o.ID.String(), "slug": o.Slug, "deleted_at": o.DeletedAt.UTC().Format(time.RFC3339)},
+	}); err != nil {
+		return Org{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Org{}, fmt.Errorf("orgs: commit: %w", err)
+	}
+	return Org{ID: o.ID, Slug: o.Slug, Name: o.Name, Role: RoleOwner, CreatedAt: o.CreatedAt}, nil
 }

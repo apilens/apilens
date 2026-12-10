@@ -110,6 +110,7 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "org.created": { group: "settings", sentence: did("created the organization") },
   "org.updated": { group: "settings", sentence: did("updated the organization settings") },
   "org.deleted": { group: "settings", sentence: did("deleted the organization") },
+  "org.restored": { group: "settings", sentence: did("restored the organization") },
   "project.created": { group: "settings", sentence: did("created project") },
   "project.updated": { group: "settings", sentence: did("updated the settings of project") },
   "project.paused": { group: "settings", sentence: did("paused project") },
