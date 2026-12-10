@@ -6,7 +6,7 @@ import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganiz
 import { leaveFlow } from "@/lib/leave-flow";
 import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions, slugify } from "@/lib/org-slug";
 import { roleLabel } from "@/lib/scope";
-import { type WelcomeCard, lostInvitationNotice, suggestedOrgName } from "@/lib/welcome";
+import { type WelcomeCard, lostInvitationNotice, suggestedOrgName, welcomeHeading } from "@/lib/welcome";
 import { DeletedOrgNotice } from "../org/deleted-org";
 import { Notice } from "./auth-primitives";
 import { ObIcon, ObShell } from "./ob";
@@ -16,7 +16,7 @@ const FAILED = "Something went wrong. Try again in a moment.";
 
 /** The line under an organization: that they are already in, or who invited them. */
 function cardHint(card: WelcomeCard): string {
-  if (card.kind === "member") return "You’re already a member";
+  if (card.kind === "member") return card.role ? `You’re a member · ${roleLabel(card.role)}` : "You’re already a member";
   return `${card.invitedBy ? `Invited by ${card.invitedBy} · ` : ""}${roleLabel(card.role)}`;
 }
 
@@ -62,7 +62,6 @@ export function Welcome({
   // Always set: the page sends an account without a name to the name step first.
   const name = initialName;
 
-  const invited = cards.some((c) => c.kind === "invitation");
   // Invited: only the invitations (and organizations already joined). Otherwise every offer.
   // Every card is now an invitation or a membership; there is no third kind to filter out.
   const offers = cards;
@@ -170,25 +169,13 @@ export function Welcome({
       setProblem(result.error);
     });
 
-  const one = offers.length === 1 ? offers[0] : undefined;
-  const title = settled
-    ? `Welcome to ${cards[0].name}`
-    : creating
-      ? "Name your organization"
-      : invited
-        ? one
-          ? `Join ${one.name}`
-          : "Join your team"
-        : "Choose an organization";
+  const listing = welcomeHeading(offers);
+  const title = settled ? `Welcome to ${cards[0].name}` : creating ? "Name your organization" : listing.title;
   const lead = settled
     ? "You’re in. Your team’s requests, traces and errors are waiting."
     : creating
       ? "It’s where your projects and your team live. Its first project comes next."
-      : invited
-        ? one
-          ? "Join to see the same requests, traces and errors as your team."
-          : "You’ve been invited to these organizations. Pick one to start with."
-        : "Pick the organization to continue with, or start your own.";
+      : listing.lead;
   const label = creating ? "Create organization" : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
 
   return (
