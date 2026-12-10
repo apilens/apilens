@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/humatest"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/identity/passkey"
@@ -42,6 +43,41 @@ func (f *fakePasskeyLogin) Verify(context.Context, string, []byte) (passkey.Logi
 	return f.res, f.err
 }
 
+// fakeConfirmStore is a PasskeyConfirmStore in memory.
+type fakeConfirmStore struct {
+	held map[string]PreAuth
+	ttls []time.Duration
+	n    int
+}
+
+func (f *fakeConfirmStore) Issue(_ context.Context, p PreAuth, ttl time.Duration) (string, error) {
+	f.n++
+	raw := fmt.Sprintf("pending-%d", f.n)
+	f.held[raw] = p
+	f.ttls = append(f.ttls, ttl)
+	return raw, nil
+}
+
+func (f *fakeConfirmStore) Take(_ context.Context, raw string) (PreAuth, error) {
+	p, ok := f.held[raw]
+	if !ok {
+		return PreAuth{}, ErrPreAuthNotFound
+	}
+	delete(f.held, raw)
+	return p, nil
+}
+
+// fakeAccounts is a UserByID over a map.
+type fakeAccounts map[uuid.UUID]db.User
+
+func (f fakeAccounts) GetUserByID(_ context.Context, id uuid.UUID) (db.User, error) {
+	u, ok := f[id]
+	if !ok {
+		return db.User{}, pgx.ErrNoRows
+	}
+	return u, nil
+}
+
 type passkeyLoginHarness struct {
 	api      humatest.TestAPI
 	login    *fakePasskeyLogin
@@ -49,6 +85,8 @@ type passkeyLoginHarness struct {
 	sessions *fakeSessionCreator
 	audit    *fakeAudit
 	pre      *fakeRedeemer
+	confirm  *fakeConfirmStore
+	accounts fakeAccounts
 }
 
 func newPasskeyLoginHarness(t *testing.T, cfg config.IdentityConfig) *passkeyLoginHarness {
@@ -64,9 +102,14 @@ func newPasskeyLoginHarness(t *testing.T, cfg config.IdentityConfig) *passkeyLog
 		sessions: &fakeSessionCreator{now: time.Now},
 		audit:    &fakeAudit{},
 		pre:      &fakeRedeemer{tokens: map[string]*PreAuth{"pending": {UserID: uuid.New()}}},
+		confirm:  &fakeConfirmStore{held: map[string]PreAuth{}},
+		accounts: fakeAccounts{},
 	}
 	_, h.api = humatest.New(t)
-	NewPasskeyLogin(cfg, PasskeyLoginDeps{Login: h.login, Users: h.users, Sessions: h.sessions, Audit: h.audit, PreAuth: h.pre}, limiter, logger).Register(h.api)
+	NewPasskeyLogin(cfg, PasskeyLoginDeps{
+		Login: h.login, Users: h.users, Sessions: h.sessions, Audit: h.audit, PreAuth: h.pre,
+		Confirm: h.confirm, Accounts: h.accounts,
+	}, limiter, logger).Register(h.api)
 	return h
 }
 
@@ -176,11 +219,94 @@ func TestPasskeyLoginVerifyDropsPendingTwoFactor(t *testing.T) {
 	}
 }
 
+// K6: a typed address and another account's passkey never switch accounts
+// silently. Verify holds the sign-in behind a short-lived token; confirm
+// spends it, once, for the passkey's account.
+func TestPasskeyLoginAccountMismatch(t *testing.T) {
+	amit := db.User{ID: uuid.New(), Email: "amit@example.com"}
+	cred := db.PasskeyCredential{ID: uuid.New(), UserID: amit.ID}
+	body := map[string]any{"challenge_id": "ch_1", "response": map[string]any{"id": "x"}, "remember": true, "next": "/projects", "email": "neel@acme.dev"}
+
+	h := newPasskeyLoginHarness(t, config.IdentityConfig{PreAuthTTL: 3 * time.Minute})
+	h.accounts[amit.ID] = amit
+	h.login.res = passkey.LoginResult{User: amit, Credential: cred}
+
+	r := h.api.Post(PasskeyLoginPrefix+"/verify", body)
+	if r.Code != http.StatusConflict {
+		t.Fatalf("mismatch: status = %d: %s", r.Code, r.Body)
+	}
+	var p Problem
+	if err := json.Unmarshal(r.Body.Bytes(), &p); err != nil || p.Code != CodePasskeyAccountMismatch || p.Email != amit.Email || p.PendingToken == "" {
+		t.Fatalf("problem = %+v (%v)", p, err)
+	}
+	if len(h.sessions.metas) != 0 || len(h.audit.events) != 0 {
+		t.Fatalf("signed in before confirming: sessions %d, audit %+v", len(h.sessions.metas), h.audit.events)
+	}
+	held := h.confirm.held[p.PendingToken]
+	if held.UserID != amit.ID || !held.Remember || held.Next != "/projects" || held.PasskeyID != cred.ID.String() || h.confirm.ttls[0] != 3*time.Minute {
+		t.Fatalf("held = %+v, ttls %v", held, h.confirm.ttls)
+	}
+
+	r = h.api.Post(PasskeyLoginPrefix+"/confirm", map[string]any{"pending_token": p.PendingToken})
+	if r.Code != http.StatusOK {
+		t.Fatalf("confirm: status = %d: %s", r.Code, r.Body)
+	}
+	var out SignInResponse
+	if err := json.Unmarshal(r.Body.Bytes(), &out); err != nil || out.AccessToken == "" || out.Next != "/projects" {
+		t.Fatalf("confirm body = %s (%v)", r.Body, err)
+	}
+	if len(h.sessions.metas) != 1 || !slices.Equal(h.sessions.metas[0].AMR, []string{token.AMRPasskey}) || !h.sessions.remember[0] {
+		t.Fatalf("sessions = %+v %v", h.sessions.metas, h.sessions.remember)
+	}
+	if len(h.audit.events) != 1 || h.audit.events[0].Kind != audit.LoginSucceeded || h.audit.events[0].Meta["confirmed_account"] != true || h.audit.events[0].Meta["passkey_id"] != cred.ID.String() {
+		t.Fatalf("audit = %+v", h.audit.events)
+	}
+
+	// Single use, and nothing else is a token.
+	for _, raw := range []string{p.PendingToken, "pending", "nope"} {
+		if r := h.api.Post(PasskeyLoginPrefix+"/confirm", map[string]any{"pending_token": raw}); r.Code != http.StatusUnauthorized {
+			t.Fatalf("confirm %q: status = %d: %s", raw, r.Code, r.Body)
+		}
+	}
+
+	// The account went away before the confirm: the token is spent, no session.
+	r = h.api.Post(PasskeyLoginPrefix+"/verify", body)
+	_ = json.Unmarshal(r.Body.Bytes(), &p)
+	delete(h.accounts, amit.ID)
+	if r := h.api.Post(PasskeyLoginPrefix+"/confirm", map[string]any{"pending_token": p.PendingToken}); r.Code != http.StatusUnauthorized {
+		t.Fatalf("gone account: status = %d: %s", r.Code, r.Body)
+	}
+	if len(h.sessions.metas) != 1 {
+		t.Fatalf("sessions = %d", len(h.sessions.metas))
+	}
+}
+
+// The typed address of the passkey's own account (in any case) signs in
+// straight away; so does no typed address at all.
+func TestPasskeyLoginSameAccountSignsIn(t *testing.T) {
+	ada := db.User{ID: uuid.New(), Email: "ada@example.com"}
+	for _, typed := range []string{"Ada@Example.com", ""} {
+		h := newPasskeyLoginHarness(t, config.IdentityConfig{})
+		h.login.res = passkey.LoginResult{User: ada, Credential: db.PasskeyCredential{ID: uuid.New(), UserID: ada.ID}}
+		body := map[string]any{"challenge_id": "ch_1", "response": map[string]any{"id": "x"}}
+		if typed != "" {
+			body["email"] = typed
+		}
+		if r := h.api.Post(PasskeyLoginPrefix+"/verify", body); r.Code != http.StatusOK {
+			t.Fatalf("typed %q: status = %d: %s", typed, r.Code, r.Body)
+		}
+		if len(h.confirm.held) != 0 {
+			t.Fatalf("typed %q: held %+v", typed, h.confirm.held)
+		}
+	}
+}
+
 func TestPasskeyLoginVerifyRejectsBadInput(t *testing.T) {
 	h := newPasskeyLoginHarness(t, config.IdentityConfig{})
 	for name, body := range map[string]map[string]any{
 		"unsafe next": {"challenge_id": "ch_1", "response": map[string]any{}, "next": "//evil.example"},
 		"no response": {"challenge_id": "ch_1", "response": nil},
+		"bad email":   {"challenge_id": "ch_1", "response": map[string]any{}, "email": "nope"},
 	} {
 		if r := h.api.Post(PasskeyLoginPrefix+"/verify", body); r.Code != http.StatusBadRequest {
 			t.Errorf("%s: status = %d: %s", name, r.Code, r.Body)
@@ -211,7 +337,7 @@ func TestPasskeyLoginIsRateLimitedPerIP(t *testing.T) {
 
 func TestPasskeyLoginOperationsArePublic(t *testing.T) {
 	h := newPasskeyLoginHarness(t, config.IdentityConfig{})
-	for _, p := range []string{"/options", "/verify"} {
+	for _, p := range []string{"/options", "/verify", "/confirm"} {
 		op := h.api.OpenAPI().Paths[PasskeyLoginPrefix+p].Post
 		if op == nil {
 			t.Fatalf("POST %s not registered", p)

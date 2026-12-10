@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   type PasskeyResult,
   conditionalMediationAvailable,
+  confirmPasskeyAccount,
+  passkeyError,
   passkeysSupported,
   signInWithPasskey,
 } from "@/lib/auth/passkeys";
@@ -30,7 +32,15 @@ import { clearPending, markPending, rememberSignIn } from "@/lib/last-signin";
 import { sameAddress, ssoOrgName, ssoRequiredMatch } from "@/lib/sso";
 import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
-import { PASSKEY_NOTICES, type PasskeyNotice, afterPasskey, passkeyFirst, pickStatus } from "@/lib/passkey-sign-in";
+import {
+  PASSKEY_NOTICES,
+  type PasskeyNotice,
+  accountMismatch,
+  afterPasskey,
+  mismatchCopy,
+  passkeyFirst,
+  pickStatus,
+} from "@/lib/passkey-sign-in";
 import { showsOr, signInLayout } from "@/lib/sign-in-layout";
 import { checkNames } from "@/lib/sign-up-names";
 import { BusyButton, Notice, QuietAction } from "./auth-primitives";
@@ -145,6 +155,9 @@ export function SignIn({
   // K5: the address whose passkey prompt (from Continue) did not sign in; while it is in the field
   // the primary is "Email me a code" and `again` offers that passkey once more.
   const [cancelled, setCancelled] = useState<{ email: string; again: boolean } | null>(null);
+  // K6: the typed address and the other account whose passkey was picked; nobody is signed in
+  // until the person chooses.
+  const [mismatch, setMismatch] = useState<{ typed: string; account: string } | null>(null);
   // Set once a passkey attempt the user made did not sign them in: Continue then sends a code.
   const [passkeyFailed, setPasskeyFailed] = useState(false);
   // What a chooser row is waiting on, for its second line (C2, C3).
@@ -305,11 +318,13 @@ export function SignIn({
     // 2. The passkey this device last signed in with.
     if (withPasskey) {
       setPending("passkey");
-      const res = await signInWithPasskey({ mediation: "optional", email: address, next });
+      const res = await signInWithPasskey({ mediation: "optional", email: address, typed: address, next });
       if (res.ok) return signedIn(res, address);
-      const step = afterPasskey(res.code, "prompt");
       setBusy(false);
       setPending(null);
+      const other = accountMismatch(res, address);
+      if (other) return setMismatch(other);
+      const step = afterPasskey(res.code, "prompt");
       setError(step.message);
       showNotice(step.notice);
       // Gone from the account (C4): forget the shortcut (no sign-in happened, so keep its "last used").
@@ -345,9 +360,13 @@ export function SignIn({
     setKeyBusy(true);
     setError(null);
     setPasskeyNotice(null);
-    const res = await signInWithPasskey({ mediation: "optional", next });
+    // The typed address (if any) goes along: another account's passkey asks first (K6).
+    const typed = !chooser && valid(email) ? email.trim() : undefined;
+    const res = await signInWithPasskey({ mediation: "optional", next, typed });
     if (res.ok) return signedIn(res);
     setKeyBusy(false);
+    const other = accountMismatch(res, typed);
+    if (other) return setMismatch(other);
     // Nothing was sent and no attempt was used (K3): one quiet line, the email field keeps focus,
     // and the email, the button and the field's autofill all stay open.
     const step = afterPasskey(res.code, "button");
@@ -355,6 +374,30 @@ export function SignIn({
     showNotice(step.notice);
     if (step.rearm) setAutofillRound((n) => n + 1);
     emailInput.current?.focus();
+  };
+
+  /** K6 "Continue as …": the passkey's account, parked by the verify route. */
+  const confirmOther = async () => {
+    if (!mismatch || busy) return;
+    setBusy(true);
+    const res = await confirmPasskeyAccount();
+    if (res.ok) return signedIn(res, mismatch.account);
+    // Timed out or already used: back to the field, where the passkey can be tried again.
+    setBusy(false);
+    setMismatch(null);
+    setError(passkeyError(res.code));
+    setAutofillRound((n) => n + 1);
+  };
+
+  /** K6 "Email … a code instead": the typed address gets its code, the passkey is dropped. */
+  const codeInstead = async () => {
+    if (!mismatch || busy) return;
+    const typed = mismatch.typed;
+    setBusy(true);
+    setPending("code");
+    setMismatch(null);
+    writeEntryDraft(typed);
+    await sendCode(typed);
   };
 
   /** "Use another account": the empty field; the remembered accounts stay on this device. */
@@ -413,6 +456,29 @@ export function SignIn({
 
   // Remembered accounts: Google's chooser (76:134, E1). Each account is a button, newest first;
   // a notice sits above the list (E3) and a problem or the 429 countdown under it (C6, E4).
+  // K6: never switch accounts silently.
+  if (mismatch) {
+    const copy = mismatchCopy(mismatch.typed, mismatch.account);
+    return (
+      <ObShell
+        busy={busy}
+        title={copy.title}
+        lead={copy.lead}
+        account={{ email: mismatch.account, onChange: () => setMismatch(null) }}
+        actions={
+          <>
+            <BusyButton busy={busy && pending !== "code"} disabled={busy} onClick={confirmOther}>
+              {copy.confirm}
+            </BusyButton>
+            <button type="button" className="ah-btn ah-btn--secondary au-btn-full sx-provider" onClick={codeInstead} disabled={busy}>
+              {copy.code}
+            </button>
+          </>
+        }
+      />
+    );
+  }
+
   if (chooser && removing) {
     return (
       <ObShell title="Remove an account" lead="APILens forgets it on this device. The account itself doesn’t change.">

@@ -38,6 +38,8 @@ func setupPasskeyLogin(t *testing.T, perIP config.RateLimit) *passkeyFixture {
 		Users:    NewPGSignInUsers(f.pool),
 		Sessions: f.sessions,
 		Audit:    audit.New(f.pool),
+		Confirm:  NewValkeyPasskeyConfirmStore(f.vk),
+		Accounts: db.New(f.pool),
 	}, limiter, testutil.Logger(t)).Register(f.api)
 	return f
 }
@@ -227,6 +229,62 @@ func TestPasskeyLoginIntegration(t *testing.T) {
 	var meta map[string]any
 	if err := json.Unmarshal(failed[0].Metadata, &meta); err != nil || meta["reason"] != "sign_count_regressed" || meta["method"] != "passkey" {
 		t.Fatalf("login.failed meta = %s (%v)", failed[0].Metadata, err)
+	}
+}
+
+// K6: a passkey of another account than the typed address waits for the
+// person to confirm, behind a single-use token in its own Valkey namespace.
+func TestPasskeyLoginAccountMismatchIntegration(t *testing.T) {
+	f := setupPasskeyLogin(t, config.RateLimit{Limit: 1000, Window: time.Minute})
+	u, auth := f.signIn(t, "amit@example.com")
+	authr := f.registerAuthenticator(t, auth)
+	before := len(f.events(t, u.ID, audit.LoginSucceeded))
+
+	r := f.login(t, authr, map[string]any{"email": "neel@acme.dev", "remember": true, "next": "/projects"})
+	if r.Code != http.StatusConflict {
+		t.Fatalf("mismatch: %d %s", r.Code, r.Body)
+	}
+	var p Problem
+	if err := json.Unmarshal(r.Body.Bytes(), &p); err != nil || p.Code != CodePasskeyAccountMismatch || p.Email != u.Email || p.PendingToken == "" {
+		t.Fatalf("problem = %s (%v)", r.Body, err)
+	}
+	// Stored hashed under its own prefix with the pre-auth lifetime; never a
+	// pre-auth token the 2FA exchange would accept.
+	ttl, err := f.vk.Do(f.ctx, f.vk.B().Ttl().Key(NewValkeyPasskeyConfirmStore(f.vk).key(p.PendingToken)).Build()).AsInt64()
+	if err != nil || ttl <= 0 || ttl > int64(defaultPreAuthTTL/time.Second) {
+		t.Fatalf("pending ttl = %d (%v)", ttl, err)
+	}
+	if n, err := f.vk.Do(f.ctx, f.vk.B().Exists().Key(PreAuthKey(p.PendingToken)).Build()).AsInt64(); err != nil || n != 0 {
+		t.Fatalf("pending token readable as a pre-auth token: %d (%v)", n, err)
+	}
+	if got := len(f.events(t, u.ID, audit.LoginSucceeded)); got != before {
+		t.Fatalf("signed in before confirming: %d events", got)
+	}
+
+	r = f.api.Post(PasskeyLoginPrefix+"/confirm", map[string]any{"pending_token": p.PendingToken})
+	if r.Code != http.StatusOK {
+		t.Fatalf("confirm: %d %s", r.Code, r.Body)
+	}
+	var out SignInResponse
+	if err := json.Unmarshal(r.Body.Bytes(), &out); err != nil || out.AccessToken == "" || out.User == nil || out.User.Email != u.Email || out.Next != "/projects" {
+		t.Fatalf("confirm = %s (%v)", r.Body, err)
+	}
+	me := f.api.Get(MePath, "Authorization: Bearer "+out.AccessToken)
+	var m Me
+	if err := json.Unmarshal(me.Body.Bytes(), &m); err != nil || me.Code != http.StatusOK || !slices.Equal(m.AMR, []string{token.AMRPasskey}) {
+		t.Fatalf("me = %d %s", me.Code, me.Body)
+	}
+	if got := len(f.events(t, u.ID, audit.LoginSucceeded)); got != before+1 {
+		t.Fatalf("login.succeeded events = %d, want %d", got, before+1)
+	}
+
+	// Spent.
+	if r := f.api.Post(PasskeyLoginPrefix+"/confirm", map[string]any{"pending_token": p.PendingToken}); r.Code != http.StatusUnauthorized || passkeyProblemCode(t, r) != CodeInvalidToken {
+		t.Fatalf("reused token: %d %s", r.Code, r.Body)
+	}
+	// The passkey's own address signs in straight away.
+	if r := f.login(t, authr, map[string]any{"email": "Amit@Example.com"}); r.Code != http.StatusOK {
+		t.Fatalf("same account: %d %s", r.Code, r.Body)
 	}
 }
 

@@ -5,7 +5,7 @@
 //
 // Client-safe: no server imports.
 
-import { PASSKEY_CANCELLED, passkeyError } from "./auth/passkeys";
+import { PASSKEY_ACCOUNT_MISMATCH, PASSKEY_CANCELLED, passkeyError } from "./auth/passkeys";
 import type { RememberedAccount } from "./remembered-account";
 import { sameAddress } from "./sso";
 
@@ -79,6 +79,25 @@ export function passkeyFirst(
 ): RememberedAccount | null {
   if (!supported || failed) return null;
   return device.find((a) => a.method === "passkey" && sameAddress(a.email, address)) ?? null;
+}
+
+/** K6's copy: the person typed `typed` and picked the passkey of `account`. */
+export function mismatchCopy(typed: string, account: string) {
+  return {
+    title: `Sign in as ${account}?`,
+    lead: `You typed ${typed}, but the passkey you picked is for ${account}.`,
+    confirm: `Continue as ${account}`,
+    code: `Email ${typed} a code instead`,
+  };
+}
+
+/**
+ * The K6 question for a failed passkey sign-in, or null: only when the server named another
+ * account than the one typed (a passkey picked with nothing typed simply signs in).
+ */
+export function accountMismatch(res: { ok: false; code: string; email?: string }, typed: string | null | undefined): { typed: string; account: string } | null {
+  if (res.code !== PASSKEY_ACCOUNT_MISMATCH || !res.email || !typed) return null;
+  return { typed: typed.trim(), account: res.email };
 }
 
 /** The chooser row's second line while it works (C2, C3), else when it was last used. */

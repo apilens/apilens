@@ -58,7 +58,7 @@ export interface ObProps {
   title: string;
   lead: ReactNode;
   /** The account the flow is acting on, shown under the lead (Google's account pill). */
-  account?: { email: string; changeHref?: string };
+  account?: { email: string; changeHref?: string; onChange?: () => void };
   /** A request is in flight: the card's top edge runs an indeterminate bar. */
   busy?: boolean;
   /** The form, under the heading. */
@@ -117,6 +117,10 @@ export function ObShell({ title, lead, account, busy, children, actions, below, 
                   <Link className="cp-link" href={account.changeHref}>
                     Change
                   </Link>
+                ) : account.onChange ? (
+                  <button type="button" className="cp-link" onClick={account.onChange}>
+                    Change
+                  </button>
                 ) : null}
               </div>
             ) : null}

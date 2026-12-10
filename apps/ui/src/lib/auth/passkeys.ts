@@ -14,8 +14,17 @@
 
 export type PasskeyMediation = "optional" | "conditional";
 
-/** `email`: the signed-in account, when the server said (a discoverable passkey names no one up front). */
-export type PasskeyResult = { ok: true; next: string; email?: string } | { ok: false; code: string };
+/**
+ * `email`: the signed-in account, when the server said (a discoverable passkey names no one up
+ * front). A failure's `email` is the passkey's account where the server named it
+ * (`passkey_account_mismatch`, `sso_required`); `startUrl` where SSO starts (`sso_required`).
+ */
+export type PasskeyResult =
+  | { ok: true; next: string; email?: string }
+  | { ok: false; code: string; email?: string; startUrl?: string };
+
+/** `code` of a passkey that verified for another account than the typed one (K6). */
+export const PASSKEY_ACCOUNT_MISMATCH = "passkey_account_mismatch";
 
 /** `code` of a ceremony the user (or the page, via the AbortSignal) cancelled. Never shown. */
 export const PASSKEY_CANCELLED = "cancelled";
@@ -148,10 +157,22 @@ async function post(env: PasskeyEnv, path: string, body: Json, signal?: AbortSig
   return { status: res.status, data };
 }
 
-const failed = (status: number, data: Json): PasskeyResult => ({
-  ok: false,
-  code: typeof data.code === "string" ? data.code : status >= 500 ? "server_error" : "unknown_error",
-});
+const failed = (status: number, data: Json): Extract<PasskeyResult, { ok: false }> => {
+  const out: Extract<PasskeyResult, { ok: false }> = {
+    ok: false,
+    code: typeof data.code === "string" ? data.code : status >= 500 ? "server_error" : "unknown_error",
+  };
+  if (typeof data.email === "string" && data.email.includes("@")) out.email = data.email;
+  if (typeof data.start_url === "string" && data.start_url) out.startUrl = data.start_url;
+  return out;
+};
+
+/** The success of a verify or confirm answer, or null. */
+function signedInAnswer(status: number, data: Json): Extract<PasskeyResult, { ok: true }> | null {
+  if (status >= 300 || data.ok !== true || !sameOrigin(data.next)) return null;
+  const signedInAs = data.email;
+  return typeof signedInAs === "string" && signedInAs.includes("@") ? { ok: true, next: data.next, email: signedInAs } : { ok: true, next: data.next };
+}
 
 const sameOrigin = (next: unknown): next is string =>
   typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\");
@@ -164,8 +185,11 @@ const isAbort = (err: unknown, signal?: AbortSignal) =>
  * Runs one passkey sign-in. `email` (optional) narrows the browser's choice to that account's
  * passkeys; `next` is where to land; `remember` asks for a session length other than the
  * default. `verifyPath` sends the assertion somewhere other than the sign-in route (the
- * two-factor step's own, which also ends its pending sign-in). Never throws: a dismissed sheet or an aborted `signal` is
- * `{ok: false, code: "cancelled"}`, transport failures are `network_error`.
+ * two-factor step's own, which also ends its pending sign-in). `typed` is the address typed on
+ * the page: a passkey of another account then answers `passkey_account_mismatch` with that
+ * account's `email` and signs no one in until `confirmPasskeyAccount()`. Never throws: a
+ * dismissed sheet or an aborted `signal` is `{ok: false, code: "cancelled"}`, transport failures
+ * are `network_error`.
  */
 export async function signInWithPasskey(
   input: {
@@ -175,6 +199,7 @@ export async function signInWithPasskey(
     next?: string;
     remember?: boolean;
     verifyPath?: string;
+    typed?: string;
   },
   env: PasskeyEnv = browserEnv(),
 ): Promise<PasskeyResult> {
@@ -201,18 +226,16 @@ export async function signInWithPasskey(
     const body: Json = { challenge_id: challengeId, credential: assertionToJSON(credential) };
     if (input.next) body.next = input.next;
     if (input.remember !== undefined) body.remember = input.remember;
+    const typed = input.typed?.trim();
+    if (typed) body.email = typed;
     const verified = await post(env, input.verifyPath ?? "/api/auth/passkeys/login/verify", body, signal);
-    if (verified.status < 300 && verified.data.ok === true && sameOrigin(verified.data.next)) {
-      const signedInAs = verified.data.email;
-      return typeof signedInAs === "string" && signedInAs.includes("@")
-        ? { ok: true, next: verified.data.next, email: signedInAs }
-        : { ok: true, next: verified.data.next };
-    }
+    const done = signedInAnswer(verified.status, verified.data);
+    if (done) return done;
     const result = failed(verified.status, verified.data);
     // A passkey the server no longer knows (deleted from the account) still sits on the device:
     // ask the provider to drop it so it stops being offered. Best effort, never awaited.
     const rpId = options.publicKey.rpId;
-    if (!result.ok && result.code === "passkey_unknown" && typeof rpId === "string") {
+    if (result.code === "passkey_unknown" && typeof rpId === "string") {
       try {
         void env.PublicKeyCredential?.signalUnknownCredential?.({ rpId, credentialId: credential.id })?.catch(() => {});
       } catch {
@@ -230,6 +253,19 @@ export async function signInWithPasskey(
   }
 }
 
+/**
+ * "Continue as …" after `passkey_account_mismatch` (K6): signs in the passkey's account, parked
+ * by the verify route. Never throws; an expired or used confirmation is `invalid_token`.
+ */
+export async function confirmPasskeyAccount(env: Pick<PasskeyEnv, "fetch"> = browserEnv()): Promise<PasskeyResult> {
+  try {
+    const res = await post(env as PasskeyEnv, "/api/auth/passkeys/login/confirm", {});
+    return signedInAnswer(res.status, res.data) ?? failed(res.status, res.data);
+  } catch (err) {
+    return { ok: false, code: err instanceof TypeError ? "network_error" : "server_error" };
+  }
+}
+
 /** User-facing copy for a failed `signInWithPasskey`, or `null` when nothing should be shown. */
 export function passkeyError(code: string): string | null {
   switch (code) {
@@ -244,6 +280,8 @@ export function passkeyError(code: string): string | null {
       return "Too many attempts. Try again in a moment.";
     case "network_error":
       return "Couldn’t reach APILens. Check your connection and try again.";
+    case "invalid_token":
+      return "That sign-in timed out. Try the passkey again.";
     default:
       return "Couldn’t sign in with a passkey right now. Try again or use your email instead.";
   }

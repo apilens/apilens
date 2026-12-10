@@ -856,6 +856,8 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Sessions: sessions,
 		Audit:    audit.New(a.pool),
 		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
+		Confirm:  identity.NewValkeyPasskeyConfirmStore(a.valkey),
+		Accounts: identitydb.New(a.pool),
 	}, limiter, a.logger).Register(a.server.API())
 	identity.NewReauth(a.cfg.Identity, identity.ReauthDeps{
 		Users:     identitydb.New(a.pool),

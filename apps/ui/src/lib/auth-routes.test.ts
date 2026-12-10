@@ -11,7 +11,8 @@ const SECRET = "x".repeat(48);
 const ACCESS = "eyJhbGciOiJSUzI1NiJ9.ACCESS-TOKEN-SECRET.sig";
 const REFRESH = "rt_REFRESH-TOKEN-SECRET";
 const PRE_AUTH = "pat_PRE-AUTH-TOKEN-SECRET";
-const TOKENS = [ACCESS, REFRESH, PRE_AUTH];
+const PENDING_PASSKEY = "ppt_PASSKEY-CONFIRM-SECRET";
+const TOKENS = [ACCESS, REFRESH, PRE_AUTH, PENDING_PASSKEY];
 
 interface Seen {
   method: string;
@@ -85,6 +86,7 @@ beforeAll(async () => {
     "2fa/passkey": (await import("@/app/api/auth/2fa/passkey/route")).POST,
     "passkeys/login/options": (await import("@/app/api/auth/passkeys/login/options/route")).POST,
     "passkeys/login/verify": (await import("@/app/api/auth/passkeys/login/verify/route")).POST,
+    "passkeys/login/confirm": (await import("@/app/api/auth/passkeys/login/confirm/route")).POST,
     logout: (await import("@/app/api/auth/logout/route")).POST,
   };
 });
@@ -498,6 +500,44 @@ describe("passkeys", () => {
     expect(await session.open(cookieValue(setCookies, session.SESSION_COOKIE_NAME), SECRET)).toMatchObject({
       uid: "usr_1",
     });
+  });
+
+  it("K6: parks another account's passkey sign-in in a cookie until confirmed", async () => {
+    replies["POST /api/v1/auth/passkeys/login/verify"] = () => ({
+      status: 409,
+      body: { status: 409, title: "Passkey for another account", code: "passkey_account_mismatch", email: "amit@gmail.com", pending_token: PENDING_PASSKEY },
+    });
+    const credential = { id: "cred", type: "public-key" };
+    const first = await call("passkeys/login/verify", {
+      body: { challenge_id: "ch_1", credential, remember: true, next: "/acme", email: "neel@acme.dev" },
+    });
+    expect(first.res.status).toBe(409);
+    expect(first.json).toEqual({ ok: false, code: "passkey_account_mismatch", email: "amit@gmail.com" });
+    expectNoTokens(first.text);
+    expect(seen[0].body).toEqual({ challenge_id: "ch_1", response: credential, remember: true, email: "neel@acme.dev" });
+    expect(cookieValue(first.setCookies, session.SESSION_COOKIE_NAME)).toBeUndefined();
+    const line = cookieLine(first.setCookies, lib.PASSKEY_CONFIRM_COOKIE_NAME);
+    expect(line).toMatch(/HttpOnly/i);
+    expect(line).toMatch(/Path=\/api\/auth\/passkeys\/login/);
+
+    seen = [];
+    replies["POST /api/v1/auth/passkeys/login/confirm"] = () => ({ status: 200, body: { ...BUNDLE, user: { ...USER, email: "amit@gmail.com" } } });
+    const second = await call("passkeys/login/confirm", {
+      body: {},
+      cookies: { [lib.PASSKEY_CONFIRM_COOKIE_NAME]: cookieValue(first.setCookies, lib.PASSKEY_CONFIRM_COOKIE_NAME) as string },
+    });
+    expect(second.json).toEqual({ ok: true, next: "/acme", email: "amit@gmail.com" });
+    expectNoTokens(second.text);
+    expect(seen[0].body).toEqual({ pending_token: PENDING_PASSKEY });
+    expect(cookieValue(second.setCookies, session.SESSION_COOKIE_NAME)).toBeTruthy();
+    expect(cookieLine(second.setCookies, lib.PASSKEY_CONFIRM_COOKIE_NAME)).toMatch(/Max-Age=0/);
+  });
+
+  it("K6: confirming without a parked sign-in starts over", async () => {
+    const { res, json } = await call("passkeys/login/confirm", { body: {} });
+    expect(res.status).toBe(401);
+    expect(json).toEqual({ ok: false, code: "invalid_token" });
+    expect(seen).toHaveLength(0);
   });
 
   it("rejects a missing credential", async () => {

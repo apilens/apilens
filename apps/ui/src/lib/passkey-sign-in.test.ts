@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PASSKEY_CANCELLED, PASSKEY_NOTICES, afterPasskey, passkeyFirst, pickStatus } from "./passkey-sign-in";
+import { PASSKEY_CANCELLED, PASSKEY_NOTICES, accountMismatch, afterPasskey, mismatchCopy, passkeyFirst, pickStatus } from "./passkey-sign-in";
 
 describe("afterPasskey", () => {
   it("K5: a cancelled prompt sends nothing; the code and the passkey again are offered", () => {
@@ -98,6 +98,25 @@ describe("passkeyFirst", () => {
   it("not without WebAuthn, nor right after the passkey failed", () => {
     expect(passkeyFirst("neel@acme.dev", device, { supported: false, failed: false })).toBeNull();
     expect(passkeyFirst("neel@acme.dev", device, { supported: true, failed: true })).toBeNull();
+  });
+});
+
+describe("account mismatch (K6)", () => {
+  it("asks which account when the passkey is another account's than the typed one", () => {
+    const res = { ok: false as const, code: "passkey_account_mismatch", email: "amit@gmail.com" };
+    expect(accountMismatch(res, " neel@acme.dev ")).toEqual({ typed: "neel@acme.dev", account: "amit@gmail.com" });
+    expect(mismatchCopy("neel@acme.dev", "amit@gmail.com")).toEqual({
+      title: "Sign in as amit@gmail.com?",
+      lead: "You typed neel@acme.dev, but the passkey you picked is for amit@gmail.com.",
+      confirm: "Continue as amit@gmail.com",
+      code: "Email neel@acme.dev a code instead",
+    });
+  });
+
+  it("is no question without a typed address, a named account or that code", () => {
+    expect(accountMismatch({ ok: false, code: "passkey_account_mismatch", email: "amit@gmail.com" }, "")).toBeNull();
+    expect(accountMismatch({ ok: false, code: "passkey_account_mismatch" }, "neel@acme.dev")).toBeNull();
+    expect(accountMismatch({ ok: false, code: "passkey_failed", email: "amit@gmail.com" }, "neel@acme.dev")).toBeNull();
   });
 });
 
