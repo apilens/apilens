@@ -21,6 +21,40 @@
 .exr-title { flex: 0 1 auto; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: 600 15px/20px var(--font-sans); color: var(--ink); }
 .exr-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exr-head__end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
+/* The Views trigger (Figma 219:6542): 26px, the control border, 6px radius, 10px left and 8px right;
+   a bookmark, the view's name, an amber dot while the page has moved away from it, a chevron. */
+.exr-views { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 240px; height: 26px; padding: 0 8px 0 10px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exr-views:hover, .exr-views[aria-expanded="true"] { background: var(--surface-2); }
+.exr-views:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.exr-views .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); }
+.exr-views__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exr-views__edited { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+/* The Views menu and the Save view form (Figma 63:3701): 300px, a 32px find field, 12px group
+   labels, 32px items (13px medium, a 16px icon, a check on the current view). */
+.exv { display: flex; flex-direction: column; }
+.exv-find { display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 32px; margin-bottom: 6px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: 6px; }
+.exv-find:focus-within { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); }
+.exv-find .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-muted); }
+.exv-find input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.exv-find input::placeholder { color: var(--ink-muted); }
+.exv-find input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.exv-label { margin: 0; padding: 4px 8px 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exv-note { margin: 0; padding: 6px 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exv .exv-item { gap: 8px; width: 100%; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 500 13px/16px var(--font-sans); text-align: left; cursor: pointer; }
+.exv .exv-item:hover, .exv .exv-item:focus-visible { outline: none; background: var(--surface-2); }
+.exv .exv-item:disabled { cursor: progress; }
+.exv-item .cp-ic { flex: none; width: 16px; height: 16px; stroke-width: 1.5; color: var(--ink-soft); }
+.exv-item .cp-ic:last-child:not(:first-child) { width: 14px; height: 14px; color: var(--ink); }
+.exv-item__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exv-err { margin: 4px 8px; font: 400 12px/16px var(--font-sans); color: var(--error); }
+.exv-form { display: flex; flex-direction: column; gap: 8px; padding: 6px; }
+.exv-form__label { font: 500 12px/16px var(--font-sans); color: var(--ink); }
+.exv-form__input { box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--ink); font: 400 13px/20px var(--font-sans); outline: none; }
+.exv-form__input:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); }
+.exv-form__check { display: flex; align-items: center; gap: 8px; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.exv-form__check input { margin: 0; accent-color: var(--accent); }
+.exv-form .exv-err { margin: 0; }
+.exv-form__save { align-self: flex-end; }
 /* "?" (Figma's key cap): mono 12/16 in a 4px-radius hairline box, opens the shortcuts. */
 .exr-keys { flex: none; height: 22px; padding: 2px 6px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-mono); cursor: pointer; }
 .exr-keys:hover, .exr-keys[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }

@@ -4423,6 +4423,8 @@ export function createClient(config: ClientConfig) {
       request<{ views: SavedView[] | null }>("GET", `/projects/${seg(projectSlug)}/views`, { ...o, query: { surface } }),
     createSavedView: (projectSlug: string, body: { name: string; surface: SavedViewSurface; filter: Record<string, unknown>; shared: boolean }, o: Authed) =>
       request<SavedView>("POST", `/projects/${seg(projectSlug)}/views`, { ...o, body }),
+    updateSavedView: (projectSlug: string, id: string, body: { name: string; filter: Record<string, unknown>; shared: boolean }, o: Authed) =>
+      request<SavedView>("PUT", `/projects/${seg(projectSlug)}/views/${seg(id)}`, { ...o, body }),
     deleteSavedView: (projectSlug: string, id: string, o: Authed) => request<void>("DELETE", `/projects/${seg(projectSlug)}/views/${seg(id)}`, o),
     deleteAlertRule: (projectSlug: string, id: string, o: Authed) =>
       request<void>("DELETE", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, o),

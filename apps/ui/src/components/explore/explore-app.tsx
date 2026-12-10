@@ -23,7 +23,7 @@ import {
 } from "@/lib/explore-query";
 import { logPoll } from "@/lib/explore";
 import { exploreSummary, timelinePoll, timelineTotals } from "@/lib/explore-timeline";
-import type { NamedApp, RequestRow, RequestTimeline } from "@/lib/identity";
+import type { NamedApp, RequestRow, RequestTimeline, SavedView } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { Icon } from "../icons";
@@ -43,6 +43,7 @@ import { Tip } from "./tip";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
 import { StatusChart } from "./status-chart";
 import { useStored } from "./use-stored";
+import { ExploreViews } from "./views-menu";
 
 /** At and under this viewport width the shell's sidebar (and so the facets) sits in its drawer (shell.css). */
 const DRAWER_AT = 860;
@@ -95,6 +96,8 @@ export function ExploreApp({
   cursor: initialCursor,
   timeline: initialTimeline,
   now: serverNow,
+  views,
+  userId,
   notice,
 }: {
   project: string;
@@ -104,6 +107,8 @@ export function ExploreApp({
   cursor: string;
   timeline: RequestTimeline | null;
   now: number;
+  views: SavedView[] | null;
+  userId: string;
   notice?: ReactNode;
 }) {
   const router = useRouter();
@@ -138,6 +143,8 @@ export function ExploreApp({
   const actionSlot = useSlot(FACETS_ACTIONS_ID);
   const [storedPrefs, setPrefs] = useStored<ColumnPrefs>("apilens.explore.columns", DEFAULT_PREFS, isPrefs);
   const prefs = readPrefs(storedPrefs);
+  // The saved view opened last on this project, so the title row can name it (and mark changes).
+  const [currentView, setCurrentView] = useStored<string | null>(`apilens.explore.view.${project}`, null, (v): v is string | null => v === null || typeof v === "string");
 
   // The sidebar toggle (UnifiedLogs.tsx's DataTableSideBarLayout toggle) folds the shell's menu
   // holding the facets away on wide screens; on phones the facets are in the drawer it opens.
@@ -479,6 +486,8 @@ export function ExploreApp({
               <span className="exr-summary">{exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}</span>
             </h1>
             <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Explore actions">
+              <ExploreViews project={project} query={q} views={views} userId={userId} current={currentView} onCurrent={setCurrentView} />
+              <span className="exr-divider" aria-hidden="true" />
               <Tip label="Refresh logs" keys={["⇧", "R"]}>
                 <button
                   type="button"

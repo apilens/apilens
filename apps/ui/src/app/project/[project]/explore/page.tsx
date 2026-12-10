@@ -5,7 +5,7 @@ import { ExploreMenu, ExploreView } from "@/components/explore/explore";
 import { SetupReminder } from "@/components/onboarding/setup-reminder";
 import { getContext, getSession } from "@/lib/auth/server";
 import { PAGE_SIZE, apiQuery, bucketFor, exploreUrl, hasLegacy, readExploreUrl } from "@/lib/explore-query";
-import { type NamedApp, type RequestRow, type RequestTimeline, identity, isApiError } from "@/lib/identity";
+import { type NamedApp, type RequestRow, type RequestTimeline, type SavedView, identity, isApiError } from "@/lib/identity";
 import { LATER_PARAM, LATER_VALUE, withSetupReminder } from "@/lib/install";
 import { findProject } from "@/lib/scope";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
@@ -37,14 +37,16 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
   let cursor = "";
   let timeline: RequestTimeline | null = null;
   let apps: NamedApp[] | null = null;
-  // The log, the chart and the project's apps (#975, the App facet and column) are read together;
-  // each can fail without the others.
-  const [log, chart, appList] = await Promise.allSettled([
+  let views: SavedView[] | null = null;
+  // The log, the chart, the project's apps (#975, the App facet and column) and the saved views
+  // are read together; each can fail without the others.
+  const [log, chart, appList, viewList] = await Promise.allSettled([
     session.call((o) => identity().listRequests(project, { ...api, limit: PAGE_SIZE }, o)),
     session.call((o) => identity().requestTimeline(project, { ...api, bucket: bucketFor(q, now) }, o)),
     session.call((o) => identity().projectApps(project, o)),
+    session.call((o) => identity().listSavedViews(project, "explore", o)),
   ]);
-  for (const r of [log, chart, appList]) {
+  for (const r of [log, chart, appList, viewList]) {
     if (r.status === "fulfilled") continue;
     if (isSessionExpired(r.reason)) redirectToRefresh(next);
     if (!isApiError(r.reason)) throw r.reason;
@@ -55,6 +57,7 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
   }
   if (chart.status === "fulfilled") timeline = chart.value;
   if (appList.status === "fulfilled") apps = appList.value.apps ?? [];
+  if (viewList.status === "fulfilled") views = viewList.value.views ?? [];
 
   return (
     <AppShell context={context} project={project} view="explore" menu={<ExploreMenu />}>
@@ -66,6 +69,8 @@ export default async function ExplorePage({ params, searchParams }: { params: Pr
         cursor={cursor}
         timeline={timeline}
         now={now}
+        views={views}
+        userId={context.user.id}
         notice={later ? <SetupReminder project={project} /> : null}
       />
     </AppShell>

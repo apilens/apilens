@@ -133,6 +133,8 @@
 //                                                  default unless seeded); PATCH/DELETE .../apps/{id} and
 //                                                  POST .../apps/{id}/{archive|restore|acknowledge|merge}
 //                                                  need capture.manage (403 otherwise)
+//   GET|POST /api/v1/projects/shop/views[?surface=]  saved views (Explore's Views menu): the caller's own and
+//                                                  the shared ones; PUT|DELETE .../views/{id} by their creator
 //   GET  /api/v1/projects/shop/app-rejections      records rejected for app names, as /__fake/apps seeded them
 //   GET  /api/v1/projects/{slug}/ingest-status     {received, first_at, last_at, count_1h} of shop or a
 //                                                  project the user created (#334); 403 otherwise
@@ -810,6 +812,8 @@ let sections: Record<(typeof SECTION_NAMES)[number], boolean> = { incidents: fal
 const facetsDown = new Set<string>();
 /** Projects whose `GET /requests/timeline` alone answers 503, set by `/__fake/timeline-down` (#587). */
 const timelineDown = new Set<string>();
+/** Saved views of shop (`/api/v1/projects/shop/views`), kept for the server's life. */
+const savedViews: { id: string; name: string; surface: string; filter: Record<string, unknown> | null; shared: boolean; created_by: string; created_at: string; updated_at: string }[] = [];
 /** Project slug → the rows `GET /api/v1/requests` answers instead, as seeded by `/__fake/requests` (#585). */
 const requestsSeed = new Map<string, Record<string, unknown>[]>();
 /** Project slug → the deploys `GET /deploys/changes` answers, as seeded by `/__fake/deploys` (#597). */
@@ -2774,6 +2778,42 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     ingestedRows.set(holder.project, rows);
     return send(res, 200, { accepted: list.length });
+  }
+  // Saved views (Explore's Views menu): the caller's own and the shared ones of a surface; a name
+  // the creator already uses on the surface answers 409; only the creator replaces a view.
+  const viewsPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/views(?:\/([^/]+))?$/);
+  if (viewsPath) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (decodeURIComponent(viewsPath[1]) !== PROJECT) return problem(res, 404, "not_found");
+    const viewId = viewsPath[2] ? decodeURIComponent(viewsPath[2]) : undefined;
+    if (!viewId && req.method === "GET") {
+      const surface = url.searchParams.get("surface");
+      return send(res, 200, { views: savedViews.filter((v) => (!surface || v.surface === surface) && (v.created_by === user || v.shared)) });
+    }
+    if (!viewId && req.method === "POST") {
+      const b = await readBody(req);
+      const name = String(b.name ?? "").trim();
+      if (!name) return problem(res, 422, "invalid");
+      if (savedViews.some((v) => v.created_by === user && v.surface === b.surface && v.name === name)) return problem(res, 409, "conflict");
+      const at = new Date().toISOString();
+      const view = { id: randomUUID(), name, surface: String(b.surface), filter: (b.filter as Record<string, unknown>) ?? null, shared: b.shared === true, created_by: user, created_at: at, updated_at: at };
+      savedViews.push(view);
+      return send(res, 201, view);
+    }
+    const view = savedViews.find((v) => v.id === viewId);
+    if (!view) return problem(res, 404, "not_found");
+    if (view.created_by !== user) return problem(res, 403, "forbidden");
+    if (req.method === "PUT") {
+      const b = await readBody(req);
+      Object.assign(view, { name: String(b.name ?? view.name).trim(), filter: (b.filter as Record<string, unknown>) ?? null, shared: b.shared === true, updated_at: new Date().toISOString() });
+      return send(res, 200, view);
+    }
+    if (req.method === "DELETE") {
+      savedViews.splice(savedViews.indexOf(view), 1);
+      return send(res, 204);
+    }
+    return problem(res, 404, "not_found");
   }
   // shop's apps with their origin and lifecycle (apps come from the SDK). Reads need a view of the
   // project; writes need `capture.manage`, like the API.
