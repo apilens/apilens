@@ -123,6 +123,7 @@ func (s *Service) Start(ctx context.Context, id uuid.UUID, newEmail string) (Pen
 	job := email.SendArgs{To: newEmail, Template: email.TemplateEmailChange, Data: map[string]any{
 		"code":       issued.Code,
 		"expires_in": fmt.Sprintf("%d minutes", int(emailauth.TTL/time.Minute)),
+		"current":    u.Email,
 	}}
 	if _, err := s.jobs.Insert(ctx, job, nil); err != nil {
 		return Pending{}, fmt.Errorf("emailchange: enqueue email: %w", err)
@@ -192,7 +193,7 @@ func (s *Service) Confirm(ctx context.Context, id, currentSession uuid.UUID, cod
 		}); err != nil {
 			return err
 		}
-		_, err = s.jobs.InsertTx(ctx, tx, s.alert(ctx, old.Email, sess), nil)
+		_, err = s.jobs.InsertTx(ctx, tx, s.alert(ctx, old.Email, row.Email, sess), nil)
 		if err != nil {
 			return fmt.Errorf("emailchange: enqueue alert: %w", err)
 		}
@@ -206,7 +207,7 @@ func (s *Service) Confirm(ctx context.Context, id, currentSession uuid.UUID, cod
 
 // alert is the security_change email telling the old address about the
 // change, with the device and IP it was made from.
-func (s *Service) alert(ctx context.Context, to string, sess db.Session) email.SendArgs {
+func (s *Service) alert(ctx context.Context, to, newEmail string, sess db.Session) email.SendArgs {
 	req := audit.RequestFrom(ctx)
 	device := sess.DeviceLabel
 	if device == "" {
@@ -221,6 +222,7 @@ func (s *Service) alert(ctx context.Context, to string, sess db.Session) email.S
 	}
 	return email.SendArgs{To: to, Template: email.TemplateSecurityChange, Data: map[string]any{
 		"change": email.SecurityChangeEmailChanged,
+		"detail": newEmail,
 		"device": device,
 		"ip":     ip,
 		"time":   s.now().UTC(),

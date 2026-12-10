@@ -1,15 +1,15 @@
+{{- /* Data: change (a SecurityChange value), device, ip, time; optional detail (passkey name, new address). Figma E6–E13 (181:80–181:458). */ -}}
 {{template "layout" .}}
 {{- define "content" -}}
-<p style="margin:0 0 16px 0;">{{(security .change).Summary}}</p>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
-<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Device</td><td style="padding:2px 0;">{{.device}}</td></tr>
-<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">IP address</td><td style="padding:2px 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">{{.ip}}</td></tr>
-<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Time</td><td style="padding:2px 0;">{{datetime .time}}</td></tr>
-</table>
-<p style="margin:0 0 16px 0;">If you made this change, there is nothing to do.</p>
-<p style="margin:0 0 24px 0;"><strong>Not you?</strong> Sign out every session and review your security settings now.</p>
-<p style="margin:0;"><a class="button" href="{{link "/settings/security"}}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Review security settings</a></p>
+{{- $c := security .change (index . "detail") -}}
+{{template "tag" (dict "label" "Security" "tone" "warning")}}
+{{template "heading" $c.Heading}}
+{{template "para" $c.Summary}}
+{{template "details" (rows "Change" $c.Change "Device" .device "IP address" .ip "Time" (datetime .time))}}
+{{template "callout" (dict "text" "Wasn't you? Someone may have access to your account. Review your sessions and security settings now." "tone" "danger")}}
+{{template "button" (dict "href" (link "/settings/security") "label" $c.Button "kind" "secondary")}}
 {{- end}}
 
-{{define "preheader"}}{{(security .change).Summary}}{{end}}
 {{define "reason"}}You're getting this because a security setting changed on your APILens account. These emails can't be turned off.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/security") "label" "Security settings") help)}}{{end}}
+{{define "preheader"}}{{(security .change (index . "detail")).Preheader}}{{end}}

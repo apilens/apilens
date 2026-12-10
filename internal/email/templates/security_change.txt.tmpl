@@ -1,17 +1,15 @@
-{{- /* Data: change (see SecurityChange* in catalog.go), device, ip, time. */ -}}
-{{define "subject"}}{{(security .change).Subject}}{{end -}}
+{{- /* Data: change (a SecurityChange value), device, ip, time; optional detail (passkey name, new address). Figma E6–E13 (181:80–181:458). */ -}}
+{{define "subject"}}{{(security .change (index . "detail")).Subject}}{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
-{{(security .change).Summary}}
-
-Device: {{.device}}
-IP address: {{.ip}}
-Time: {{datetime .time}}
-
-If you made this change, there is nothing to do.
-
-Not you? Sign out every session and review your security settings now:
-{{link "/settings/security"}}
+{{- $c := security .change (index . "detail") -}}
+{{template "tag" (dict "label" "Security" "tone" "warning")}}
+{{template "heading" $c.Heading}}
+{{template "para" $c.Summary}}
+{{template "details" (rows "Change" $c.Change "Device" .device "IP address" .ip "Time" (datetime .time))}}
+{{template "callout" (dict "text" "Wasn't you? Someone may have access to your account. Review your sessions and security settings now." "tone" "danger")}}
+{{template "button" (dict "href" (link "/settings/security") "label" $c.Button "kind" "secondary")}}
 {{- end}}
 
 {{define "reason"}}You're getting this because a security setting changed on your APILens account. These emails can't be turned off.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/security") "label" "Security settings") help)}}{{end}}
