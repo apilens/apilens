@@ -26,7 +26,9 @@ and Google's 2024 sign-in redesign.
    lists every account's passkey on the device (or a phone or security key), and the email
    field's autofill offers them too (WebAuthn conditional mediation). An account whose passkey
    is stored on this device (it last signed in here with it) gets its prompt from Continue;
-   everyone else, including a passkey kept on a phone or a security key, gets the code. **No code is ever sent while,
+   on Chrome 149+ Continue asks the browser whether any passkey is stored on this device
+   (Immediate UI mode: its dialog shows only when one is). Everyone else, including a passkey
+   kept on a phone or a security key, gets the code. **No code is ever sent while,
    or because, a passkey prompt was open**; Continue never reveals whether an address has
    passkeys (passkey-first comes from device memory only).
 4. **A remembered person sees an account chooser**: up to three accounts, each row a button,
@@ -91,7 +93,8 @@ instead of a code, so the answer never says which addresses have accounts.
  ┌───────────────────────────────┐      ├─ domain has SSO ───────────────→ IdP → /auth/callback
  │ Sign in to APILens            │      ├─ its passkey is stored on this device → passkey prompt (K4)
  │ Work email [                ] │      │      └─ cancelled → "We haven't sent a code yet" (K5)
- │ (Continue)                    │      └─ everyone else ────────────────→ /verify (code)
+ │ (Continue)                    │      ├─ Chrome 149+: a passkey stored here? → browser dialog (K4b)
+ │                               │      └─ everyone else ────────────────→ /verify (code)
  │ ── or ──                      │                                         │ 2FA on? → /auth/2fa
  │ [key] Sign in with a passkey  │ ─→ any account's passkey (K1, K2)       │ (trusted browser: skip)
  │ [G] Continue with Google      │      ├─ cancelled → notice, nothing sent (K3)
@@ -151,6 +154,15 @@ instead of a code, so the answer never says which addresses have accounts.
     an entry remembered before this was known, and any other address get the code: a passkey
     sheet with nothing on it to pick is worse than the code. Device memory decides, never the
     server, so Continue reveals nothing.
+  - K4b (Chrome 149+, Immediate UI mode): for any other address, Continue calls
+    `navigator.credentials.get({publicKey, uiMode: "immediate"})` with an empty
+    `allowCredentials`. The browser shows its account dialog only when a passkey for APILens is
+    stored on this device (any account: a different one than typed goes through K6); with none it
+    refuses at once, nothing appears, and the code is sent. The browser reports a dismissed
+    dialog, a private window and a missing click the same way, so each of those also sends the
+    code: the one exception to "a closed passkey prompt never sends a code", accepted because the
+    person asked to sign in with that address. Feature-detected with
+    `PublicKeyCredential.getClientCapabilities().immediateGet`; other browsers keep K4 alone.
   - K5 [176:10982](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-10982): that prompt cancelled sends nothing either. "Passkey cancelled. We
     haven't sent a code yet."; the primary becomes **Email me a code** and the passkey button
     **Try the passkey again**. Refused (C5 [115:6189](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6189)) offers the same choice with why;

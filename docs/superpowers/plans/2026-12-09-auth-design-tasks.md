@@ -248,7 +248,7 @@ Effort scale: **S** = up to half a day, **M** = 1–2 days, **L** = 3+ days, **�
   - `176:10681` K1 button → pick an account (sheet lists every account's passkeys)
   - `176:10769` K2 phone / security key (QR)
   - `176:10842` K3 cancelled from the button
-  - `176:10906` K4 remembered passkey: Continue opens it, no code sent, only when that passkey is stored on this device (else the code)
+  - `176:10906` K4 remembered passkey: Continue opens it, no code sent, only when that passkey is stored on this device (else the code); K4b on Chrome 149+ asks the browser (Immediate UI mode)
   - `176:10982` K5 cancelled after Continue: "We haven't sent a code yet"
   - `176:11050` K6 typed one account, picked another's passkey
   - `176:11101` K7 SSO-enforced domain

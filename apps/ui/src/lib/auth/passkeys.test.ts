@@ -10,6 +10,8 @@ import {
   requestOptionsFromJSON,
   signInWithPasskey,
   toBase64Url,
+  immediatePasskeysAvailable,
+  PASSKEY_NOT_HERE,
 } from "./passkeys";
 
 const bytes = (...b: number[]) => new Uint8Array(b).buffer;
@@ -110,6 +112,56 @@ describe("JSON <-> WebAuthn", () => {
       response: { clientDataJSON: "Aw", authenticatorData: "BA", signature: "BQ", userHandle: "Bg" },
       clientExtensionResults: {},
     });
+  });
+});
+
+describe("Immediate UI mode (Chrome 149+)", () => {
+  const withCaps = (caps: unknown) => {
+    class PKC {
+      static getClientCapabilities = async () => caps;
+    }
+    return { PublicKeyCredential: PKC as never, credentials: { get: vi.fn() } };
+  };
+
+  it("is used only when the browser reports immediateGet", async () => {
+    expect(await immediatePasskeysAvailable(withCaps({ immediateGet: true }))).toBe(true);
+    expect(await immediatePasskeysAvailable(withCaps({ immediateGet: false }))).toBe(false);
+    expect(await immediatePasskeysAvailable(withCaps({}))).toBe(false);
+    expect(await immediatePasskeysAvailable({ PublicKeyCredential: class {} as never, credentials: { get: vi.fn() } })).toBe(false);
+    class Throws {
+      static getClientCapabilities = async () => {
+        throw new Error("nope");
+      };
+    }
+    expect(await immediatePasskeysAvailable({ PublicKeyCredential: Throws as never, credentials: { get: vi.fn() } })).toBe(false);
+  });
+
+  it("asks discoverably with uiMode immediate, no mediation, no signal; the typed address goes with the assertion", async () => {
+    const { e, fetchMock, get } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 200, body: { ok: true, next: "/", email: "neel@acme.dev" } },
+      ],
+      async () => fakeAssertion(),
+    );
+    const res = await signInWithPasskey({ mediation: "immediate", typed: "neel@acme.dev", email: "neel@acme.dev", signal: new AbortController().signal }, e);
+    expect(res).toEqual({ ok: true, next: "/", email: "neel@acme.dev", onDevice: true });
+    expect(bodyOf(fetchMock.mock.calls[0])).toEqual({});
+    const req = get.mock.calls[0][0] as CredentialRequestOptions & { uiMode?: string };
+    expect(req.uiMode).toBe("immediate");
+    expect(req.mediation).toBeUndefined();
+    expect(req.signal).toBeUndefined();
+    expect(req.publicKey?.allowCredentials).toEqual([]);
+    expect(bodyOf(fetchMock.mock.calls[1]).email).toBe("neel@acme.dev");
+  });
+
+  it("no passkey here (or dismissed) is passkey_not_here, never an error", async () => {
+    const refused = env([{ status: 200, body: OPTIONS }], async () => {
+      throw new DOMException("no credentials", "NotAllowedError");
+    });
+    expect(await signInWithPasskey({ mediation: "immediate" }, refused.e)).toEqual({ ok: false, code: PASSKEY_NOT_HERE });
+    const empty = env([{ status: 200, body: OPTIONS }], async () => null);
+    expect(await signInWithPasskey({ mediation: "immediate" }, empty.e)).toEqual({ ok: false, code: PASSKEY_NOT_HERE });
   });
 });
 

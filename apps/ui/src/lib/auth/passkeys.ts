@@ -3,6 +3,10 @@
 //   - `mediation: "optional"`, the browser's passkey sheet: sign-in's Continue for an account
 //     this device last signed in to with a passkey, its "Passkey" button, and the code screen's
 //     "Use a passkey instead";
+//   - `uiMode: "immediate"` (Chrome 149+, Immediate UI mode): Continue for any other typed
+//     address checks whether a passkey is stored on this device. The browser shows its dialog
+//     only when one is; otherwise it refuses at once with no UI and the page emails the code.
+//     It needs a click, an empty `allowCredentials` and no AbortSignal;
 //   - on mount: `mediation: "conditional"`, passkeys offered in the email field's autofill
 //     (`autoComplete="username webauthn"`). The page cancels it with an AbortController before
 //     any other method starts (only one WebAuthn request may be pending).
@@ -12,7 +16,7 @@
 //
 // Client-safe: no server imports. Browser APIs are passed in (`env`) so tests can fake them.
 
-export type PasskeyMediation = "optional" | "conditional";
+export type PasskeyMediation = "optional" | "conditional" | "immediate";
 
 /**
  * `email`: the signed-in account, when the server said (a discoverable passkey names no one up
@@ -29,6 +33,13 @@ export const PASSKEY_ACCOUNT_MISMATCH = "passkey_account_mismatch";
 /** `code` of a ceremony the user (or the page, via the AbortSignal) cancelled. Never shown. */
 export const PASSKEY_CANCELLED = "cancelled";
 
+/**
+ * `code` of an immediate request the browser refused: no passkey stored on this device, the
+ * dialog dismissed, a private window, or no click to go with it. The browser does not say which,
+ * on purpose, so every one of them means "email the code". Never shown.
+ */
+export const PASSKEY_NOT_HERE = "passkey_not_here";
+
 /** The browser surface used here; defaults to the real `window`. */
 export interface PasskeyEnv {
   fetch: typeof fetch;
@@ -40,6 +51,8 @@ export interface PasskeyEnv {
 export interface PublicKeyCredentialStatics {
   isConditionalMediationAvailable?: () => Promise<boolean>;
   parseRequestOptionsFromJSON?: (json: unknown) => PublicKeyCredentialRequestOptions;
+  /** WebAuthn Level 3: what the browser supports; `immediateGet` is Immediate UI mode. */
+  getClientCapabilities?: () => Promise<Record<string, boolean | undefined>>;
   /** WebAuthn Signal API (Chrome 132+): tells the passkey provider a credential is gone. */
   signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void>;
 }
@@ -65,6 +78,22 @@ export async function conditionalMediationAvailable(env: Partial<PasskeyEnv> = b
   if (typeof check !== "function") return false;
   try {
     return (await check.call(env.PublicKeyCredential)) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when Continue can check this device for a passkey without showing anything when there is
+ * none (Immediate UI mode, `immediateGet`). A browser without it would ignore `uiMode` and open
+ * the full passkey sheet, so it is never used unless the browser says so.
+ */
+export async function immediatePasskeysAvailable(env: Partial<PasskeyEnv> = browserEnv()): Promise<boolean> {
+  if (!passkeysSupported(env)) return false;
+  const caps = env.PublicKeyCredential?.getClientCapabilities;
+  if (typeof caps !== "function") return false;
+  try {
+    return (await caps.call(env.PublicKeyCredential))?.immediateGet === true;
   } catch {
     return false;
   }
@@ -203,10 +232,14 @@ export async function signInWithPasskey(
   },
   env: PasskeyEnv = browserEnv(),
 ): Promise<PasskeyResult> {
-  const { mediation, signal } = input;
+  const { mediation } = input;
+  const immediate = mediation === "immediate";
+  // Immediate UI mode takes no AbortSignal: the browser's dialog cannot be dismissed by the page.
+  const signal = immediate ? undefined : input.signal;
   if (!passkeysSupported(env)) return { ok: false, code: "unsupported" };
   try {
-    const email = input.email?.trim();
+    // Immediate UI mode refuses a non-empty `allowCredentials`: the request stays discoverable.
+    const email = immediate ? undefined : input.email?.trim();
     const started = await post(env, "/api/auth/passkeys/login/options", email ? { email } : {}, signal);
     const { challenge_id: challengeId, options } = started.data;
     if (started.status >= 300 || started.data.ok !== true) return failed(started.status, started.data);
@@ -220,8 +253,11 @@ export async function signInWithPasskey(
     } catch {
       return { ok: false, code: "server_error" };
     }
-    const credential = (await env.credentials!.get({ publicKey, mediation, signal })) as PublicKeyCredential | null;
-    if (!credential) return { ok: false, code: PASSKEY_CANCELLED };
+    const request: CredentialRequestOptions & { uiMode?: "immediate" } = immediate
+      ? { publicKey: { ...publicKey, allowCredentials: [] }, uiMode: "immediate" }
+      : { publicKey, mediation, signal };
+    const credential = (await env.credentials!.get(request)) as PublicKeyCredential | null;
+    if (!credential) return { ok: false, code: immediate ? PASSKEY_NOT_HERE : PASSKEY_CANCELLED };
 
     const body: Json = { challenge_id: challengeId, credential: assertionToJSON(credential) };
     if (input.next) body.next = input.next;
@@ -245,6 +281,8 @@ export async function signInWithPasskey(
     }
     return result;
   } catch (err) {
+    // No passkey here, dismissed, private window: the browser says only "not allowed".
+    if (immediate && err instanceof DOMException && err.name === "NotAllowedError") return { ok: false, code: PASSKEY_NOT_HERE };
     if (isAbort(err, signal)) return { ok: false, code: PASSKEY_CANCELLED };
     // An autofill request the browser refused before anyone picked a passkey is no news to
     // someone who has not done anything yet: treat it as cancelled, so nothing is shown.
