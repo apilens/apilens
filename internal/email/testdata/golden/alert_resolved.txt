@@ -1,23 +1,23 @@
-Subject: Alert resolved: Checkout <5xx> rate
+Subject: [Resolved] Error rate back under 5% on checkout-api
 
 APILens
 
-The alert rule "Checkout <5xx> rate" resolved: Error rate on storefront (production) is no longer > 5% over the last 5 minutes.
+Alert · resolved
 
-App: storefront
-Environment: production
-Metric: Error rate
-Latest value: 1.2%
-Threshold: > 5%
-Window: 5 minutes
-Started: Wed, 4 Nov 2026 09:30 UTC
-Resolved: Wed, 4 Nov 2026 10:05 UTC
+Error rate is back to normal on checkout-api
 
-View the incident:
-https://app.example.com/shop/incidents?event=0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41
+1.2%
+Error rate now · threshold > 5%
 
-You get this email because this address is on a notification channel of the rule.
+Rule: Checkout <errors>
+Lasted: 18 minutes
+Started: 10 Dec 2026, 14:58 UTC
+Ended: 10 Dec 2026, 15:16 UTC
+
+View incident: https://app.example.com/project/payments-api/incidents?event=0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41
 
 --
-You're getting this because you're on the “Checkout <5xx> rate” alert rule in shop.
+You're getting this because you're on the “Checkout <errors>” alert rule in payments-api.
+Edit this rule: https://app.example.com/project/payments-api/incidents/rules/6f1c2a9e-0d4b-4f53-9a1e-2b7c8d9e0f11
+Stop these emails: https://app.example.com/unsubscribe/uns_5Jk2pQ
 APILens · API observability for teams · apilens.ai

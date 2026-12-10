@@ -267,12 +267,16 @@ func (n Notification) EmailData() map[string]any {
 		"project":     n.ProjectSlug,
 		"event":       n.EventID.String(),
 	}
+	if n.RuleID != uuid.Nil {
+		d["rule_id"] = n.RuleID.String()
+	}
 	if n.Kind == NotifyResolved {
 		ended := n.StartedAt
 		if n.EndedAt != nil {
 			ended = *n.EndedAt
 		}
 		d["ended_at"] = ended.Format(time.RFC3339)
+		d["duration"] = formatDuration(max(ended.Sub(n.StartedAt).Round(time.Minute), time.Minute))
 	}
 	return d
 }
