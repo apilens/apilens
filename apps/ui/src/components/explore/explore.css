@@ -55,6 +55,36 @@
 .exv-form__check input { margin: 0; accent-color: var(--accent); }
 .exv-form .exv-err { margin: 0; }
 .exv-form__save { align-self: flex-end; }
+/* App and Environment in the title row: 26px selects 6px apart, 12px after the title; a 14px icon,
+   what is picked (12/16) and a chevron. Set, they turn accent-soft with the accent ink. */
+.exr-scopes { flex: none; display: flex; align-items: center; gap: 6px; margin-left: 4px; }
+.exr-scope { display: inline-flex; align-items: center; gap: 6px; max-width: 180px; height: 26px; padding: 0 8px 0 10px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; transition: background-color .12s; }
+.exr-scope:hover, .exr-scope[aria-expanded="true"] { background: var(--surface-2); }
+.exr-scope.is-set { border-color: transparent; background: var(--accent-soft); color: var(--accent-ink); }
+.exr-scope:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.exr-scope .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: currentColor; opacity: .8; }
+.exr-scope__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Their popover: the facet's rows (32px, 14px accent checkbox, 13/20 name, mono count, "Only" on hover). */
+.exs-list { max-height: 288px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.exs-item { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 0; border-radius: 6px; transition: background-color .12s; }
+.exs-item:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+.exs-item--bone { height: 32px; padding: 0 8px; }
+.exs-item--bone .exl-bone { flex: 1; height: 10px; }
+.exs-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 8px; cursor: pointer; }
+.exs-check { position: relative; flex: none; display: grid; width: 14px; height: 14px; }
+.exs-check input { grid-area: 1 / 1; appearance: none; -webkit-appearance: none; box-sizing: border-box; width: 14px; height: 14px; margin: 0; border: 1px solid var(--control-border); border-radius: 3px; background: transparent; cursor: pointer; }
+.exs-check input:checked { border-color: var(--accent); background: var(--accent); }
+.exs-check input:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); outline: none; }
+.exs-check .cp-ic { grid-area: 1 / 1; place-self: center; width: 10px; height: 10px; stroke: var(--on-accent); stroke-width: 3; opacity: 0; pointer-events: none; }
+.exs-check input:checked + .cp-ic { opacity: 1; }
+.exs-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.exs-count { flex: none; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.exs-only { display: none; flex: none; padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exs-only:hover { text-decoration: underline; }
+.exs-only:focus-visible { display: block; outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }
+.exs-item:hover .exs-only, .exs-item:focus-within .exs-only { display: block; }
+@media (max-width: 860px) { .exr-scopes { display: none; } }
+
 /* "?" (Figma's key cap): mono 12/16 in a 4px-radius hairline box, opens the shortcuts. */
 .exr-keys { flex: none; height: 22px; padding: 2px 6px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-mono); cursor: pointer; }
 .exr-keys:hover, .exr-keys[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
@@ -238,8 +268,17 @@
 .exc-cursor { fill: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .exc-sel { fill: color-mix(in srgb, var(--ink) 20%, transparent); stroke: color-mix(in srgb, var(--ink) 50%, transparent); stroke-width: 1; }
 .exc-focus { fill: none; stroke: var(--accent-ink); stroke-width: 1.5; }
+/* The legend: 14px between levels. As buttons (Explore) each level has 6px sides inside that 14px,
+   so the dots and text sit where the Figma puts them; a picked level is accent-soft, the others dim. */
 .exc-legend { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.exc-legend[role="group"] { gap: 2px; height: 16px; margin-left: -6px; }
 .exc-legend__item { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+button.exc-legend__item { height: 20px; margin: -2px 0; padding: 2px 6px; box-sizing: border-box; border: 0; border-radius: 4px; background: none; cursor: pointer; transition: background-color .12s, opacity .12s; }
+button.exc-legend__item:hover { background: var(--surface-2); }
+button.exc-legend__item[aria-pressed="true"] { background: var(--accent-soft); }
+button.exc-legend__item.is-off { opacity: .45; }
+button.exc-legend__item.is-off:hover { opacity: 1; }
+button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .exc-legend__n { font-family: var(--font-mono); color: var(--ink); }
 .exc-legend__hint { margin: 0 0 0 auto; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }

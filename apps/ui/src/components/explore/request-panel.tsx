@@ -5,7 +5,7 @@ import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useM
 import { createPortal } from "react-dom";
 import { copyText } from "@/lib/clipboard";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, logTime, stampText, statusClass } from "@/lib/explore";
-import { TIMELINE_FIRST, badgeText, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
+import { TIMELINE_FIRST, errorSummary, leadSection, offsetText, queryPairs, sameWindow, timelineOrigin, timelineSteps } from "@/lib/explore-detail";
 import { shownPath } from "@/lib/first-data";
 import { reasonPhrase, statusText } from "@/lib/http-status";
 import { traceLogsHref } from "@/lib/logs";
@@ -46,6 +46,7 @@ import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { isEventStream, parseEventStream } from "@/lib/event-stream";
 import { projectHref } from "@/lib/routes";
+import { Icon } from "../icons";
 import { ObIcon } from "../onboarding/ob";
 import { capturePath } from "@/lib/capture-policy";
 import { useAppName, useAppSlug } from "./app-names";
@@ -56,6 +57,7 @@ import { SseEvents } from "./sse-view";
 import { type FilterApi, filterActions } from "./field-actions";
 import { type FieldAction, FieldMenu } from "./field-menu";
 import { Tip } from "./tip";
+import "./explore-drawer.css";
 
 /** Height of one JSON line in px; the viewer's virtual window depends on it, so the CSS uses the same number. */
 const LINE_HEIGHT = 20;
@@ -183,8 +185,8 @@ export function RequestPanel({
         <h2 id={titleId} className="exd-title">
           {r ? (
             <>
-              <span className={`exd-badge exd-badge--${cls}`} title={statusText(r.status_code)}>
-                {badgeText(r.status_code)}
+              <span className={`exl-status exl-status--${cls} exd-code`} title={statusText(r.status_code)}>
+                {r.status_code}
               </span>
               <span className="exd-method">{r.method.toUpperCase()}</span>
               <span className="exl-clip exd-path" title={path}>
@@ -208,6 +210,7 @@ export function RequestPanel({
           {r?.trace_id ? (
             <Tip label="Every log of this request's trace, on the Logs page">
               <Link className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" href={traceLogsHref(project, r.trace_id)} prefetch={false}>
+                <Icon name="explore" />
                 Logs
               </Link>
             </Tip>
@@ -215,6 +218,7 @@ export function RequestPanel({
           <Tip label="Copy as a cURL command; redacted values stay [redacted]">
             <CopyAction
               className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act"
+              icon="terminal"
               label="cURL"
               ariaLabel="Copy as cURL"
               disabled={!detail}
@@ -223,9 +227,7 @@ export function RequestPanel({
           </Tip>
           <Tip label="Close" keys={["Esc"]}>
             <button type="button" className="exd-close" aria-label="Close request details" aria-keyshortcuts="Escape" onClick={onClose}>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
+              <Icon name="x" />
             </button>
           </Tip>
         </div>
@@ -307,16 +309,12 @@ export function RequestPanel({
         <span className="exd-keys">↑ ↓ to move · Shift ↑ ↓ to select · Esc to close</span>
         <Tip label="Previous request" keys={["↑"]}>
           <button type="button" className="exd-nav" aria-label="Previous request" aria-keyshortcuts="ArrowUp" disabled={!canPrev} onClick={() => onMove(-1)}>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4 10l4-4 4 4" />
-            </svg>
+            <Icon name="chevronUp" />
           </button>
         </Tip>
         <Tip label="Next request" keys={["↓"]}>
           <button type="button" className="exd-nav" aria-label="Next request" aria-keyshortcuts="ArrowDown" disabled={!canNext} onClick={() => onMove(1)}>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4 6l4 4 4-4" />
-            </svg>
+            <Icon name="chevronDown" />
           </button>
         </Tip>
       </footer>
@@ -334,20 +332,21 @@ function Facts({ r, tz, project, api }: { r: RequestRow; tz: string; project: st
   const app = useAppName(r.app_id);
   const cls = statusClass(r.status_code);
   const at = Date.parse(r.timestamp);
-  const facts: [string, ReactNode, string][] = [
-    ["Status", <span key="s" className={`exl-status exl-status--${cls}`}>{r.status_code} {reasonPhrase(r.status_code)}</span>, statusText(r.status_code)],
-    ["Time", Number.isNaN(at) ? r.timestamp : stampText(at, tz), formatExact(r.timestamp, tz)],
-    ["Latency", <span key="l" className={`exl-lat--${latencyTone(r.response_time_ms)}`}>{formatLatency(r.response_time_ms)}</span>, `${r.response_time_ms} ms`],
-    ["Sent · received", `${formatBytes(r.request_size)} · ${formatBytes(r.response_size)}`, `Request ${r.request_size ?? 0} B, response ${r.response_size ?? 0} B`],
-    ["App", app ?? r.app_id ?? "", app ?? r.app_id ?? ""],
-    ["Environment", r.environment, r.environment],
-    ["Consumer", r.consumer_id ? <ConsumerHover key="c" project={project} r={r} api={api} /> : (consumerOf(r) ?? ""), ""],
-    ["Trace ID", r.trace_id, r.trace_id],
+  // Figma 111:8517: Status, App, Environment and Consumer read as text (13/20), the rest in mono (12/16).
+  const facts: [string, ReactNode, string, boolean][] = [
+    ["Status", <span key="s" className={`exd-fact__status exd-fact__status--${cls}`}>{r.status_code} {reasonPhrase(r.status_code)}</span>, statusText(r.status_code), false],
+    ["Time", Number.isNaN(at) ? r.timestamp : stampText(at, tz), formatExact(r.timestamp, tz), true],
+    ["Latency", <span key="l" className={`exl-lat--${latencyTone(r.response_time_ms)}`}>{formatLatency(r.response_time_ms)}</span>, `${r.response_time_ms} ms`, true],
+    ["Sent · received", `${formatBytes(r.request_size)} · ${formatBytes(r.response_size)}`, `Request ${r.request_size ?? 0} B, response ${r.response_size ?? 0} B`, true],
+    ["App", app ?? r.app_id ?? "", app ?? r.app_id ?? "", false],
+    ["Environment", r.environment, r.environment, false],
+    ["Consumer", r.consumer_id ? <ConsumerHover key="c" project={project} r={r} api={api} /> : (consumerOf(r) ?? ""), "", false],
+    ["Trace ID", r.trace_id, r.trace_id, true],
   ];
   return (
     <dl className="exd-facts">
-      {facts.map(([k, v, title]) => (
-        <div key={k} className="exd-fact">
+      {facts.map(([k, v, title, mono]) => (
+        <div key={k} className={`exd-fact${mono ? " is-mono" : ""}${k === "Trace ID" ? " is-wrap" : ""}`}>
           <dt>{k}</dt>
           <dd title={title || undefined}>{v === "" || v === null || v === undefined ? <span className="exl-faint">–</span> : v}</dd>
         </div>
@@ -640,32 +639,42 @@ function ResponseTab({ data, project, api }: { data: RequestDetailRead; project:
   // The Body block shows the response body; the Error block repeats it only when that block can't.
   const bodyBelow = !isSampledOut(r) && Boolean(r.response_body);
 
+  // Figma 111:8542: the failure first (an error card), then the overview table, the exception's
+  // stack, then Body | Headers.
   return (
-    <div className="rd-blocks">
-      <Block title="Overview" collapsible>
-        <dl className="exd-dl">
-          <Field label="Status" copy={String(r.status_code)} actions={filterActions(api, "status", String(r.status_code))}>
-            <span className={`exl-status exl-status--${statusClass(r.status_code)}`}>{statusText(r.status_code)}</span>
-          </Field>
-          <Field label="Latency" copy={String(r.response_time_ms)}>
-            <span className={`exl-lat--${latencyTone(r.response_time_ms)}`}>{formatLatency(r.response_time_ms)}</span>
-          </Field>
-          <Field label="Body">{bodySummary(r.response_size, r.response_headers, r.response_body)}</Field>
-        </dl>
-      </Block>
+    <div className="rd-blocks exd-resp">
       {summary ? (
-        <Block title="Error" tone="error">
-          <div className="exd-error">
-            <p className="exd-error__title">{summary.title}</p>
-            {summary.detail ? <p className="exd-error__detail">{summary.detail}</p> : null}
-            {excs.length ? (
-              <p className="exd-error__detail">
-                {excs.length === 1 ? "1 exception was" : `${excs.length} exceptions were`} raised: see Exceptions below.
-              </p>
-            ) : null}
-            {summary.body && !bodyBelow ? <ErrorBody text={r.response_body} start={summary.body} more={summary.more} /> : null}
-          </div>
-        </Block>
+        <section className="exd-error" aria-label="Error">
+          {/* The code is in the header and the facts; the card names the failure, then what raised it. */}
+          <p className="exd-error__title">{summary.title.replace(/^\d{3}\s+/, "")}</p>
+          {summary.detail ? <p className="exd-error__detail">{summary.detail}</p> : null}
+          {excs.length && !summary.detail ? <p className="exd-error__detail">{excLine(excs[0])}</p> : null}
+          {excs.length > 1 ? <p className="exd-error__detail">{excs.length} exceptions were raised: see Exceptions below.</p> : null}
+          {summary.body && !bodyBelow ? <ErrorBody text={r.response_body} start={summary.body} more={summary.more} /> : null}
+        </section>
+      ) : null}
+      <dl className="exd-dl" aria-label="Overview">
+        <Field label="Status" copy={String(r.status_code)} actions={filterActions(api, "status", String(r.status_code))}>
+          {statusText(r.status_code)}
+        </Field>
+        <Field label="Latency" copy={String(r.response_time_ms)}>
+          {r.response_time_ms.toLocaleString("en-US")} ms
+        </Field>
+        <Field label="Body">{bodySummary(r.response_size, r.response_headers, r.response_body)}</Field>
+      </dl>
+      {excs.length ? (
+        <section className="exd-xsec" aria-label={excs.length === 1 ? "Exception" : "Exceptions"}>
+          <h3 className="exd-sec__h">{excs.length === 1 ? "Exception" : `Exceptions · ${excs.length}`}</h3>
+          {excs.map((l, i) => (
+            <ExceptionCard
+              key={`${l.timestamp}-${i}`}
+              index={excs.length > 1 ? `${i + 1}/${excs.length}` : null}
+              payload={l.payload || l.message}
+              type={l.attributes?.["exception.type"]}
+              message={l.attributes?.["exception.message"]}
+            />
+          ))}
+        </section>
       ) : null}
       {validation.length ? (
         <Block title="Validation" meta={[`${validation.length} ${validation.length === 1 ? "field" : "fields"}`]} tone="error">
@@ -680,10 +689,16 @@ function ResponseTab({ data, project, api }: { data: RequestDetailRead; project:
         captureHref={appSlug ? capturePath(project, appSlug) : null}
         first="body"
         sampled={isSampledOut(r)}
-        exceptions={excs}
       />
     </div>
   );
+}
+
+/** An exception in one line for the error card: `CardDeclinedError: card_declined — …`. */
+function excLine(l: TraceLog): string {
+  const type = l.attributes?.["exception.type"] ?? "";
+  const msg = l.attributes?.["exception.message"] ?? l.message ?? "";
+  return type && msg ? `${type}: ${msg}` : type || msg;
 }
 
 /**
@@ -701,7 +716,6 @@ function HeadersBodyTabs({
   first,
   query,
   sampled = false,
-  exceptions,
 }: {
   what: "request" | "response";
   headersText: string;
@@ -714,10 +728,8 @@ function HeadersBodyTabs({
   query?: [string, string][];
   /** Sampled out: the tabs stay, each saying its part was not kept. */
   sampled?: boolean;
-  /** The trace's exceptions: a tab of their own on Response, shown (with 0) even when there are none. */
-  exceptions?: TraceLog[];
 }) {
-  type Sub = "headers" | "query" | "body" | "exceptions";
+  type Sub = "headers" | "query" | "body";
   const [sub, setSub] = useState<Sub>(first);
   const headers = parseHeaders(headersText);
   const parsed = useMemo(() => parseBody(body, contentTypeOf(headersText)), [body, headersText]);
@@ -739,16 +751,13 @@ function HeadersBodyTabs({
       return next;
     });
   // The view switch only where there is something to switch.
-  const view = sub === "exceptions" || sampled ? null : sub === "body" ? (sse ? "Events" : partial ? "Pretty" : bodyViewName(parsed.kind)) : sub === "headers" ? (headers?.length ? "Table" : null) : query?.length ? "Table" : null;
+  const view = sampled ? null : sub === "body" ? (sse ? "Events" : partial ? "Pretty" : bodyViewName(parsed.kind)) : sub === "headers" ? (headers?.length ? "Table" : null) : query?.length ? "Table" : null;
   const id = useId();
   // Every tab is always there, with its count (0 too), so nothing appears or vanishes per request.
   const headersTab = { slug: "headers" as Sub, label: "Headers", n: sampled ? 0 : (headers?.length ?? 0) };
   const queryTab = query ? [{ slug: "query" as Sub, label: "Query parameters", n: sampled ? 0 : query.length }] : [];
   const bodyTab = { slug: "body" as Sub, label: "Body" };
-  // Exceptions are trace logs, kept whether or not the request was sampled out.
-  const exceptionsTab = exceptions ? [{ slug: "exceptions" as Sub, label: "Exceptions", n: exceptions.length, tone: exceptions.length ? "error" : undefined }] : [];
-  const tabs: { slug: Sub; label: string; n?: number; tone?: string }[] =
-    first === "body" ? [bodyTab, headersTab, ...queryTab, ...exceptionsTab] : [headersTab, ...queryTab, bodyTab, ...exceptionsTab];
+  const tabs: { slug: Sub; label: string; n?: number; tone?: string }[] = first === "body" ? [bodyTab, headersTab, ...queryTab] : [headersTab, ...queryTab, bodyTab];
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const k = tabs.findIndex((x) => x.slug === sub);
     const n = tabs.length;
@@ -793,23 +802,7 @@ function HeadersBodyTabs({
         </span>
       </div>
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${sub}`}>
-        {sub === "exceptions" ? (
-          exceptions?.length ? (
-            <div className="rd-excs">
-              {exceptions.map((l, i) => (
-                <ExceptionCard
-                  key={`${l.timestamp}-${i}`}
-                  index={exceptions.length > 1 ? `${i + 1}/${exceptions.length}` : null}
-                  payload={l.payload || l.message}
-                  type={l.attributes?.["exception.type"]}
-                  message={l.attributes?.["exception.message"]}
-                />
-              ))}
-            </div>
-          ) : (
-            <Empty>No exception was recorded for this request.</Empty>
-          )
-        ) : sampled ? (
+        {sampled ? (
           <Empty>Not kept: this request was sampled out, so the SDK stored a base record without its headers, query parameters or bodies.</Empty>
         ) : sub === "headers" ? (
           headers ? (

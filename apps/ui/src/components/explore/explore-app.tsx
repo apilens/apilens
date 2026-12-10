@@ -15,6 +15,9 @@ import {
   URL_DEBOUNCE_MS,
   exploreUrl,
   isCustom,
+  LEVELS,
+  levelState,
+  toggleLevel,
   rangeSentence,
   rangeText,
   routeSearch,
@@ -35,7 +38,8 @@ import { CopyAction } from "./copy-action";
 import { download, ExportMenu } from "./export-dialog";
 import { filterActions } from "./field-actions";
 import { FieldMenu } from "./field-menu";
-import { FacetPanel } from "./facets";
+import { FacetPanel, useFieldCounts } from "./facets";
+import { ScopeSelect } from "./scope-select";
 import { LogTable } from "./log-table";
 import { PillBar } from "./pill-bar";
 import { RequestDrawer, RequestPanel } from "./request-panel";
@@ -469,6 +473,11 @@ export function ExploreApp({
   });
 
   const total = timeline ? (timeline.buckets ?? []).reduce((n, b) => n + b.requests, 0) : null;
+  // The legend's levels count as the Level facet does, so a picked level keeps the others' counts.
+  const levelCounts = useFieldCounts(project, q, "level", refresh);
+  const legendLevels = Object.fromEntries(
+    LEVELS.map((l) => [l, { count: levelCounts.state === "ok" ? (levelCounts.values.find((v) => v.value === l)?.count ?? 0) : null, state: levelState(q.conds, l) }]),
+  ) as Record<(typeof LEVELS)[number], { count: number | null; state: "on" | "partial" | "off" }>;
   const facets = <FacetPanel project={project} query={q} onChange={setConds} onRange={setRange} refresh={refresh} />;
   const auto = autoHidden(rows ?? []);
 
@@ -501,8 +510,13 @@ export function ExploreApp({
                 onCurrent={setCurrentView}
                 onSaveNew={() => setSaveOpen(true)}
               />
-              <span className="exr-summary">{exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}</span>
             </h1>
+            {/* App and Environment, the two scopes most read by: the same filter as their facets. */}
+            <div className="exr-scopes" role="group" aria-label="Scope">
+              <ScopeSelect project={project} query={q} field="app" onChange={setConds} refresh={refresh} />
+              <ScopeSelect project={project} query={q} field="env" onChange={setConds} refresh={refresh} />
+            </div>
+            <span className="exr-summary">{exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}</span>
             <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Explore actions">
               <SaveView
                 project={project}
@@ -583,7 +597,13 @@ export function ExploreApp({
             </p>
           ) : null}
           <div className={`exr-data${stale ? " is-stale" : ""}`} aria-busy={stale || undefined}>
-            <StatusChart timeline={timeline} shown={shownClasses(q.conds)} onRange={(from, to) => setRange({ range: q.range, from, to })} />
+            <StatusChart
+              timeline={timeline}
+              shown={shownClasses(q.conds)}
+              onRange={(from, to) => setRange({ range: q.range, from, to })}
+              levels={legendLevels}
+              onLevel={(l) => setConds(toggleLevel(q.conds, l))}
+            />
             {rows === null && !stale ? (
               <div className="ex-notice ex-notice--error" role="alert">
                 <ObIcon name="info" />
@@ -704,6 +724,11 @@ function SelectionPanel({
   const sent = rows.reduce((n, r) => n + (r.request_size ?? 0), 0);
   const received = rows.reduce((n, r) => n + (r.response_size ?? 0), 0);
   const paths = new Set(rows.map((r) => r.path)).size;
+  // Times read as the clock when the selection stays within a day (Figma 64:3265), with the span.
+  const oneDay = times.length > 0 && stampText(first, tz).slice(0, 9) === stampText(last, tz).slice(0, 9);
+  const when = (t: number) => (oneDay ? stampText(t, tz).slice(-8) : stampText(t, tz));
+  const spanSecs = Math.round((last - first) / 1000);
+  const spanText = spanSecs < 60 ? `${spanSecs} s` : spanSecs < 3600 ? `${Math.round(spanSecs / 60)} min` : `${Math.round(spanSecs / 360) / 10} h`;
 
   return (
     <section className="exd exd-sel" aria-label="Selected requests">
@@ -711,7 +736,7 @@ function SelectionPanel({
         <h2 className="exd-title">{rows.length} requests selected</h2>
         <div className="exd-actions">
           <Tip label={`Copy the ${rows.length} requests as JSON`}>
-            <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" icon="copy" label="Copy" ariaLabel={`Copy ${rows.length} requests as JSON`} text={() => toJson(rows)} />
+            <CopyAction className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" icon="link" label="Copy" ariaLabel={`Copy ${rows.length} requests as JSON`} text={() => toJson(rows)} />
           </Tip>
           <Tip label={`Download the ${rows.length} requests as CSV`}>
             <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act" onClick={() => download(toCsv(rows), fileName("csv"), "text/csv")}>
@@ -727,9 +752,7 @@ function SelectionPanel({
           </Tip>
           <Tip label="Clear selection" keys={["Esc"]}>
             <button type="button" className="exd-close" aria-label="Clear selection" aria-keyshortcuts="Escape" onClick={onClear}>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
+              <Icon name="x" />
             </button>
           </Tip>
         </div>
@@ -738,27 +761,15 @@ function SelectionPanel({
         <dl className="exd-sel__stats">
           <div>
             <dt>Time span</dt>
-            <dd>{times.length ? `${stampText(first, tz)} – ${stampText(last, tz)}` : "–"}</dd>
+            <dd>{times.length ? `${when(first)} – ${when(last)} (${spanText})` : "–"}</dd>
           </div>
           <div>
             <dt>Status</dt>
-            <dd className="exd-sel__mix">
-              {classes.map(([c, n]) => (
-                <span key={c} className={`exl-status exl-status--${c}`}>
-                  {c} <b>{n}</b>
-                </span>
-              ))}
-            </dd>
+            <dd>{classes.map(([c, n]) => `${c} ${n}`).join(" · ")}</dd>
           </div>
           <div>
             <dt>Methods</dt>
-            <dd className="exd-sel__mix">
-              {methods.map(([m, n]) => (
-                <span key={m}>
-                  {m} <b>{n}</b>
-                </span>
-              ))}
-            </dd>
+            <dd>{methods.map(([m, n]) => `${m} ${n}`).join(" · ")}</dd>
           </div>
           <div>
             <dt>Latency</dt>
@@ -774,14 +785,14 @@ function SelectionPanel({
           </div>
           <div>
             <dt>Paths</dt>
-            <dd>{paths}</dd>
+            <dd>{paths} distinct</dd>
           </div>
         </dl>
         <ul className="exd-sel__list" aria-label="Selected requests">
           {rows.slice(0, SELECTION_LIST).map((r, i) => (
             <li key={rowKey(r, i)}>
               <button type="button" onClick={() => onOpen(r)} disabled={!r.id} aria-label={r.id ? `Open ${r.method.toUpperCase()} ${shownPath(r)}, ${r.status_code}` : undefined}>
-                <span className="exd-sel__t">{stampText(Date.parse(r.timestamp), tz)}</span>
+                <span className="exd-sel__t">{when(Date.parse(r.timestamp))}</span>
                 <span className={`exl-status exl-status--${statusClass(r.status_code)}`}>{r.status_code}</span>
                 <span className="exd-sel__m">{r.method.toUpperCase()}</span>
                 <span className="exd-sel__p">

@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import { copyText } from "@/lib/clipboard";
-import { Icon } from "../icons";
+import { Icon, type IconName } from "../icons";
 
 /** How long a copy button says "Copied" (or that the browser refused). */
 const SAID_MS = 1600;
@@ -26,7 +26,7 @@ export function CopyAction({
   text: () => string;
   label: ReactNode;
   ariaLabel: string;
-  icon?: "link" | "copy";
+  icon?: IconName;
   className?: string;
   disabled?: boolean;
   /** Only the icon shows (a tooltip carries the name); the result still swaps it for a check. */
