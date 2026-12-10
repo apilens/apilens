@@ -182,6 +182,9 @@ type Querier interface {
 	// address that has since signed up again has an active account, which wins:
 	// no row is returned for it.
 	GetPendingDeletionUserByEmail(ctx context.Context, email string) (User, error)
+	// Returns the row whatever its state (the recovery_ready job checks it is
+	// still pending before emailing).
+	GetRecoveryRequestByID(ctx context.Context, id uuid.UUID) (RecoveryRequest, error)
 	// Returns the row whatever its state, so the caller can tell a pending
 	// request from a confirmed or cancelled one (status page).
 	GetRecoveryRequestByTokenHash(ctx context.Context, tokenHash string) (RecoveryRequest, error)

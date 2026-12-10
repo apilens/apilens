@@ -44,6 +44,7 @@ type recoveryFixture struct {
 	*twoFactorFixture
 	clock *fakeClock
 	rjobs *recordingJobs
+	svc   *recovery.Service
 }
 
 // setupRecovery serves the 2FA endpoints (to turn 2FA on) and the recovery
@@ -62,7 +63,7 @@ func setupRecovery(t *testing.T, cfg config.IdentityConfig, limiter *ratelimit.L
 	jobs := &recordingJobs{}
 	svc := recovery.New(f.pool, jobs, recovery.Options{Delay: 24 * time.Hour, Now: clock.Now})
 	NewRecovery(cfg, svc, f.sessions, limiter, testutil.Logger(t)).Register(f.api)
-	return &recoveryFixture{twoFactorFixture: f, clock: clock, rjobs: jobs}
+	return &recoveryFixture{twoFactorFixture: f, clock: clock, rjobs: jobs, svc: svc}
 }
 
 func (f *recoveryFixture) request(t *testing.T, addr string) {
@@ -297,4 +298,65 @@ func jsonHas(raw []byte, key, want string) bool {
 		return false
 	}
 	return m[key] == want
+}
+
+// readyJobs returns the scheduled recovery.ready jobs and when each runs.
+func (f *recoveryFixture) readyJobs() ([]recovery.ReadyArgs, []time.Time) {
+	f.rjobs.mu.Lock()
+	defer f.rjobs.mu.Unlock()
+	var (
+		args []recovery.ReadyArgs
+		at   []time.Time
+	)
+	for i, a := range f.rjobs.args {
+		if r, ok := a.(recovery.ReadyArgs); ok {
+			args = append(args, r)
+			var when time.Time
+			if o := f.rjobs.opts[i]; o != nil {
+				when = o.ScheduledAt
+			}
+			at = append(at, when)
+		}
+	}
+	return args, at
+}
+
+func TestRecoveryReadyEmail(t *testing.T) {
+	f := setupRecovery(t, config.IdentityConfig{}, nil)
+	const addr = "ready@example.com"
+	_, auth := f.signIn(t, addr)
+	f.confirm(t, auth)
+
+	f.request(t, addr)
+	requested, _ := f.lastEmail(t)
+	tok := requested.Data["token"].(string)
+	jobs, at := f.readyJobs()
+	if len(jobs) != 1 || jobs[0].Token != tok || !at[0].Equal(f.clock.Now().Add(24*time.Hour)) {
+		t.Fatalf("ready jobs = %+v at %v", jobs, at)
+	}
+
+	// At ready_at, a pending request is emailed with its links.
+	f.clock.Advance(24 * time.Hour)
+	if err := f.svc.SendReady(f.ctx, jobs[0]); err != nil {
+		t.Fatal(err)
+	}
+	ready, n := f.lastEmail(t)
+	if n != 2 || ready.To != addr || ready.Template != email.TemplateRecoveryReady || ready.Data["token"] != tok {
+		t.Fatalf("ready email = %+v (%d sent)", ready, n)
+	}
+
+	// A token that does not match its request is never emailed.
+	if err := f.svc.SendReady(f.ctx, recovery.ReadyArgs{RequestID: jobs[0].RequestID, Token: "forged"}); err != nil {
+		t.Fatal(err)
+	}
+	// Nor is a request that was cancelled (or replaced) before it got ready.
+	if resp := f.api.Post(RecoveryPrefix+"/cancel", map[string]any{"token": tok}); resp.Code != http.StatusNoContent {
+		t.Fatalf("cancel: %d %s", resp.Code, resp.Body)
+	}
+	if err := f.svc.SendReady(f.ctx, jobs[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, n := f.lastEmail(t); n != 2 {
+		t.Fatalf("emails after cancel = %d, want 2", n)
+	}
 }

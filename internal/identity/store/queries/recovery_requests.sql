@@ -40,3 +40,9 @@ RETURNING *;
 UPDATE recovery_requests
 SET cancelled_at = @now::timestamptz
 WHERE user_id = @user_id AND confirmed_at IS NULL AND cancelled_at IS NULL;
+
+-- name: GetRecoveryRequestByID :one
+-- Returns the row whatever its state (the recovery_ready job checks it is
+-- still pending before emailing).
+SELECT * FROM recovery_requests
+WHERE id = @id;

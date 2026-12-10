@@ -240,7 +240,11 @@ answers `invalid_totp`; `not_enabled` when 2FA is off.
 stores a request (`recovery_requests`, token stored as SHA-256 only), cancels
 the user's older pending ones, audits `recovery.requested` and emails
 `recovery_requested` with a cancel link. The request is ready
-`identity.recovery_delay` (24 h) later. `GET …/recovery/status?token=` answers
+`identity.recovery_delay` (24 h) later; a `recovery.ready` job scheduled at
+`ready_at` then emails `recovery_ready` with the links to finish or cancel,
+unless the request was cancelled, replaced or confirmed first (the job
+carries the raw token, as the first email's job does, since only its hash is
+stored). `GET …/recovery/status?token=` answers
 `{status: pending|ready|confirmed|cancelled, requested_at, ready_at}`.
 `POST …/recovery/confirm` `{token}` before `ready_at` answers
 `recovery_not_ready` (409, `retry_after`); after it, in one transaction, it

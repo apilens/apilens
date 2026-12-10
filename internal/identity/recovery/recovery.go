@@ -14,7 +14,9 @@
 //  2. The request becomes ready Delay (identity.recovery_delay, 24 h) after
 //     it was made. Until then it can only be cancelled: inbox access alone
 //     is not enough to remove 2FA, and the account owner has a day to
-//     notice the email and cancel.
+//     notice the email and cancel. A job scheduled at ready_at (ready.go)
+//     emails recovery_ready, with the links to finish or cancel, unless the
+//     request ended first.
 //  3. Confirm, once ready, turns 2FA off (deletes the TOTP secret and every
 //     backup code), revokes every session, audits recovery.confirmed and
 //     totp.disabled and enqueues the security_change email
@@ -211,6 +213,9 @@ func (s *Service) Request(ctx context.Context, addr string) error {
 			},
 		}, nil); err != nil {
 			return fmt.Errorf("recovery: enqueue email: %w", err)
+		}
+		if _, err := s.jobs.InsertTx(ctx, tx, ReadyArgs{RequestID: row.ID, Token: raw}, &river.InsertOpts{ScheduledAt: row.ReadyAt}); err != nil {
+			return fmt.Errorf("recovery: schedule ready email: %w", err)
 		}
 		return nil
 	})
