@@ -4142,6 +4142,9 @@ export function createClient(config: ClientConfig) {
     twoFactorEnable: (o: Authed) => request<TwoFactorEnrollment>("POST", "/auth/2fa/enable", o),
     twoFactorVerify: (body: { code: string; pending_id?: string }, o: Authed) =>
       request<BackupCodes>("POST", "/auth/2fa/verify", { ...o, body }),
+    twoFactorReplace: (o: Authed) => request<TwoFactorEnrollment>("POST", "/auth/2fa/replace", o),
+    twoFactorReplaceVerify: (body: { code: string; pending_id?: string }, o: Authed) =>
+      request<void>("POST", "/auth/2fa/replace/verify", { ...o, body }),
     twoFactorDisable: (body: TwoFactorDisableRequest, o: Authed) =>
       request<void>("POST", "/auth/2fa/disable", { ...o, body }),
     twoFactorRegenerate: (body: { code: string }, o: Authed) =>

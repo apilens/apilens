@@ -4,7 +4,7 @@
 // is a public POST endpoint), calls identity as the signed-in user and answers a sentence to
 // show, never a raw error. Backup codes come back in the answer once and are never stored here.
 import { revalidatePath } from "next/cache";
-import { type ApiError, type IdentityClient, type TwoFactorStatus, identity, isApiError } from "@/lib/identity";
+import { type ApiError, type IdentityClient, type TwoFactorEnrollment, type TwoFactorStatus, identity, isApiError } from "@/lib/identity";
 import { type ServerSession, withActionSession } from "@/lib/server-session";
 import { isTotp, twoFactorSettingsError } from "@/lib/two-factor-settings";
 import { isBackupCode } from "@/lib/two-factor";
@@ -54,11 +54,31 @@ function invalid(backup = false): TwoFactorFailure {
 
 const failed = (r: unknown): r is TwoFactorFailure => typeof r === "object" && r !== null && (r as TwoFactorFailure).ok === false;
 
+const enrolled = (res: TwoFactorEnrollment): EnrollResult => ({ ok: true, secret: res.secret, otpauthUri: res.otpauth_uri, pendingId: res.pending_id ?? null });
+
 /** Starts turning two-factor on: a fresh pending secret and its `otpauth://` URI for the QR code. */
 export async function startTwoFactor(): Promise<EnrollResult> {
   const res = await run((api, o) => api.twoFactorEnable(o));
+  return failed(res) ? res : enrolled(res);
+}
+
+/** Starts replacing the authenticator app: a new secret beside the current one, which keeps working until confirmed. */
+export async function startReplaceAuthenticator(): Promise<EnrollResult> {
+  const res = await run((api, o) => api.twoFactorReplace(o));
+  return failed(res) ? res : enrolled(res);
+}
+
+/** Swaps the new app in with a code from it: the old app stops working, backup codes are kept. */
+export async function confirmReplaceAuthenticator(code: string, pendingId?: string | null): Promise<DisableResult> {
+  if (typeof code !== "string" || !isTotp(code)) return invalid();
+  const body = typeof pendingId === "string" && /^[0-9a-f]{1,64}$/.test(pendingId) ? { code, pending_id: pendingId } : { code };
+  const res = await run(async (api, o) => {
+    await api.twoFactorReplaceVerify(body, o);
+    return api.twoFactorStatus(o).catch((): TwoFactorStatus => ({ enabled: true, confirmed_at: null, backup_codes_remaining: 0 }));
+  });
   if (failed(res)) return res;
-  return { ok: true, secret: res.secret, otpauthUri: res.otpauth_uri, pendingId: res.pending_id ?? null };
+  revalidatePath(SECURITY_PATH);
+  return { ok: true, status: res };
 }
 
 /**

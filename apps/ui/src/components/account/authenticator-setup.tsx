@@ -1,7 +1,7 @@
 "use client";
 
-import { type FormEvent, useRef, useState } from "react";
-import { type EnrollResult, confirmTwoFactor } from "@/app/settings/two-factor-actions";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type EnrollResult, confirmReplaceAuthenticator, confirmTwoFactor } from "@/app/settings/two-factor-actions";
 import type { TwoFactorStatus } from "@/lib/identity";
 import { type Cancelled, REAUTH_CANCELLED } from "@/lib/reauth";
 import { useRetryAfter } from "@/lib/retry-after";
@@ -13,6 +13,26 @@ import { BackupCodesStep, Dialog, ErrorLine, QrCode, useCopy } from "./two-facto
 type Enrollment = { secret: string; otpauthUri: string; pendingId: string | null };
 type Step = "scan" | "code" | "codes";
 
+/** The words that differ between turning two-factor on and replacing the app (115:26657–27771). */
+const COPY = {
+  setup: {
+    title: "Set up authenticator app",
+    scanTitle: "Scan the QR code",
+    scanLead: "Open your authenticator app, add an account and scan this code.",
+    codeTitle: "Enter the code from your app",
+    codeLead: "Type the 6-digit code your authenticator app shows for APILens.",
+    submit: "Turn on",
+  },
+  replace: {
+    title: "Replace authenticator app",
+    scanTitle: "Scan with your new app",
+    scanLead: "Add APILens to the authenticator app on your new phone.",
+    codeTitle: "Enter the code from your new app",
+    codeLead: "Type the 6-digit code the new app shows for APILens.",
+    submit: "Replace",
+  },
+} as const;
+
 const enrollmentOf = (r: EnrollResult): Enrollment | null => (r.ok ? { secret: r.secret, otpauthUri: r.otpauthUri, pendingId: r.pendingId } : null);
 
 /**
@@ -22,8 +42,13 @@ const enrollmentOf = (r: EnrollResult): Enrollment | null => (r.ok ? { secret: r
  * gate; `restart` starts it again for Try again. `restarted` says an earlier setup on this page
  * was left unfinished, so the key is new (115:22530). When setup turns out to be finished
  * elsewhere already, `onAlreadyOn` closes and refreshes the card (115:23216).
+ *
+ * `mode="replace"` is Replace authenticator (115:26657–27771): the same Scan and Enter code steps
+ * against a second secret beside the current one, which keeps working until the new app's code
+ * swaps it in. Backup codes are kept, so there is no third step.
  */
 export function AuthenticatorSetup({
+  mode = "setup",
   initial,
   restart,
   restarted = false,
@@ -32,6 +57,7 @@ export function AuthenticatorSetup({
   onDone,
   onAlreadyOn,
 }: {
+  mode?: keyof typeof COPY;
   initial: EnrollResult;
   restart: () => Promise<EnrollResult | Cancelled>;
   restarted?: boolean;
@@ -46,6 +72,7 @@ export function AuthenticatorSetup({
   const [preparing, setPreparing] = useState(false);
   const [step, setStep] = useState<Step>("scan");
   const [result, setResult] = useState<{ codes: string[]; status: TwoFactorStatus } | null>(null);
+  const copy = COPY[mode];
 
   const retry = async () => {
     if (preparing) return;
@@ -75,7 +102,7 @@ export function AuthenticatorSetup({
 
   if (preparing || (!enrollment && !startError)) {
     return (
-      <Dialog title="Set up authenticator app" onClose={onClose}>
+      <Dialog title={copy.title} onClose={onClose}>
         <div className="tf-dialog__body tf-loading" aria-busy="true">
           <span className="tf-spin" aria-hidden="true" />
           Preparing your QR code…
@@ -89,9 +116,9 @@ export function AuthenticatorSetup({
     );
   }
 
-  if (!enrollment && startError?.code === "already_enabled") {
+  if (!enrollment && (startError?.code === "already_enabled" || startError?.code === "not_enabled")) {
     return (
-      <Dialog title="Set up authenticator app" onClose={onAlreadyOn}>
+      <Dialog title={copy.title} onClose={onAlreadyOn}>
         <div className="tf-dialog__body">
           <Notice tone="info">{startError.text}</Notice>
         </div>
@@ -106,7 +133,7 @@ export function AuthenticatorSetup({
 
   if (!enrollment) {
     return (
-      <Dialog title="Set up authenticator app" onClose={onClose}>
+      <Dialog title={copy.title} onClose={onClose}>
         <div className="tf-dialog__body">
           <Notice tone="error" key={startError?.text}>
             {startError?.text}
@@ -126,8 +153,13 @@ export function AuthenticatorSetup({
 
   if (step === "scan") {
     return (
-      <Dialog title="Scan the QR code" onClose={onClose}>
-        <ScanStep enrollment={enrollment} email={email}>
+      <Dialog title={copy.scanTitle} onClose={onClose}>
+        <ScanStep enrollment={enrollment} email={email} lead={copy.scanLead}>
+          {mode === "replace" ? (
+            <Notice tone="info" dismissible>
+              Your current app keeps working until you confirm the new one.
+            </Notice>
+          ) : null}
           {fresh ? (
             <Notice tone="info" dismissible>
               This is a new key. If you added APILens to your app last time, delete that entry.
@@ -147,13 +179,14 @@ export function AuthenticatorSetup({
   }
 
   return (
-    <Dialog title="Enter the code from your app" onClose={onClose}>
+    <Dialog title={copy.codeTitle} onClose={onClose}>
       <CodeStep
-        submitLabel="Turn on"
+        lead={copy.codeLead}
+        submitLabel={copy.submit}
         onBack={() => setStep("scan")}
         onClose={onClose}
-        check={(code) => confirmTwoFactor(code, enrollment.pendingId)}
-        onConfirmed={(r) => setResult(r)}
+        check={(code) => (mode === "replace" ? confirmReplaceAuthenticator(code, enrollment.pendingId) : confirmTwoFactor(code, enrollment.pendingId))}
+        onConfirmed={(r) => (mode === "replace" ? onDone(r.status) : setResult(r))}
         onAlreadyOn={onAlreadyOn}
       />
     </Dialog>
@@ -161,11 +194,21 @@ export function AuthenticatorSetup({
 }
 
 /** Step 1: the QR code, the key to type instead, and what the app will show. */
-export function ScanStep({ enrollment, email, children }: { enrollment: { secret: string; otpauthUri: string }; email: string | null; children?: React.ReactNode }) {
+export function ScanStep({
+  enrollment,
+  email,
+  lead,
+  children,
+}: {
+  enrollment: { secret: string; otpauthUri: string };
+  email: string | null;
+  lead: string;
+  children?: ReactNode;
+}) {
   const [copied, copy] = useCopy();
   return (
     <div className="tf-dialog__body tf-stack">
-      <p className="tf-lead">Open your authenticator app, add an account and scan this code.</p>
+      <p className="tf-lead">{lead}</p>
       {children}
       <div className="tf-enroll">
         <QrCode uri={enrollment.otpauthUri} />
@@ -209,6 +252,7 @@ const FIELD_ERRORS = new Set(["invalid_totp", "invalid_request", "validation_fai
  * stays (115:23881).
  */
 export function CodeStep({
+  lead,
   submitLabel,
   onBack,
   onClose,
@@ -216,6 +260,7 @@ export function CodeStep({
   onConfirmed,
   onAlreadyOn,
 }: {
+  lead: string;
   submitLabel: string;
   onBack: () => void;
   onClose: () => void;
@@ -250,6 +295,7 @@ export function CodeStep({
         setNotice({ tone: "warn", text: twoFactorSettingsError(res.code), final: true });
         return;
       case "already_enabled":
+      case "not_enabled":
         setNotice({ tone: "info", text: twoFactorSettingsError(res.code), final: true, already: true });
         return;
     }
@@ -278,7 +324,7 @@ export function CodeStep({
   return (
     <form onSubmit={submit} noValidate>
       <div className="tf-dialog__body tf-stack">
-        <p className="tf-lead">Type the 6-digit code your authenticator app shows for APILens.</p>
+        <p className="tf-lead">{lead}</p>
         <CodeBoxes
           value={code}
           onChange={(v) => {

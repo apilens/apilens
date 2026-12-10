@@ -1,7 +1,14 @@
 "use client";
 
 import { type FormEvent, type ReactNode, useEffect, useRef, useState, useTransition } from "react";
-import { type EnrollResult, disableTwoFactor, loadTwoFactorStatus, regenerateBackupCodes, startTwoFactor } from "@/app/settings/two-factor-actions";
+import {
+  type EnrollResult,
+  disableTwoFactor,
+  loadTwoFactorStatus,
+  regenerateBackupCodes,
+  startReplaceAuthenticator,
+  startTwoFactor,
+} from "@/app/settings/two-factor-actions";
 import type { TwoFactorStatus } from "@/lib/identity";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
 import { useRetryAfter } from "@/lib/retry-after";
@@ -17,7 +24,7 @@ import { useTimeZone } from "@/lib/time-zone-context";
 import "../org-settings/org-settings.css";
 import "./two-factor.css";
 
-type Flow = "enable" | "disable" | "regenerate" | null;
+type Flow = "enable" | "replace" | "disable" | "regenerate" | null;
 
 /**
  * Security → Two-factor (#342, Figma 115:7062–8034): one row for the authenticator app (set up, or
@@ -42,23 +49,26 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
   // Starting setup needs a recent sign-in: an older one first asks the user to confirm it's them
   // (the shared re-auth dialog), then starts it. Closing that dialog changes nothing.
   const begin = () => withReauth(() => startTwoFactor());
-  const setUp = async () => {
+  const beginReplace = () => withReauth(() => startReplaceAuthenticator());
+  const open = async (next: "enable" | "replace") => {
     if (starting) return;
     setStarting(true);
     setNotice(null);
-    const res = await begin();
+    const res = await (next === "enable" ? begin() : beginReplace());
     setStarting(false);
     if (!res.ok && res.code === REAUTH_CANCELLED) return;
     setEnrollment(res);
-    setFlow("enable");
+    setFlow(next);
   };
 
-  // Setup was finished in another tab or on another device: show what identity says now.
-  const alreadyOn = async () => {
+  // Two-factor was turned on or off in another tab or on another device: show what identity
+  // says now.
+  const changedElsewhere = async () => {
     setFlow(null);
     const res = await loadTwoFactorStatus();
-    if (res.ok) setStatus(res.status);
-    setNotice("Two-factor authentication is on.");
+    if (!res.ok) return;
+    setStatus(res.status);
+    setNotice(res.status.enabled ? "Two-factor authentication is on." : "Two-factor authentication is off.");
   };
 
   const done = (next: TwoFactorStatus, message: string) => {
@@ -82,11 +92,21 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
           testId="tf-state"
         >
           {status.enabled ? (
-            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => setFlow("disable")}>
-              Turn off
-            </button>
+            <>
+              <button
+                type="button"
+                className={`ah-btn ah-btn--secondary ah-btn--sm${starting ? " is-loading" : ""}`}
+                onClick={() => open("replace")}
+                disabled={starting}
+              >
+                Replace
+              </button>
+              <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => setFlow("disable")}>
+                Turn off
+              </button>
+            </>
           ) : (
-            <button type="button" className={`ah-btn ah-btn--primary ah-btn--sm${starting ? " is-loading" : ""}`} onClick={setUp} disabled={starting}>
+            <button type="button" className={`ah-btn ah-btn--primary ah-btn--sm${starting ? " is-loading" : ""}`} onClick={() => open("enable")} disabled={starting}>
               Set up
             </button>
           )}
@@ -119,12 +139,23 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
           restart={begin}
           restarted={startedBefore}
           email={email}
-          onAlreadyOn={alreadyOn}
+          onAlreadyOn={changedElsewhere}
           onClose={() => {
             setFlow(null);
             if (enrollment.ok) setStartedBefore(true);
           }}
           onDone={(s) => done(s, "Two-factor authentication is on.")}
+        />
+      ) : null}
+      {flow === "replace" && enrollment ? (
+        <AuthenticatorSetup
+          mode="replace"
+          initial={enrollment}
+          restart={beginReplace}
+          email={email}
+          onAlreadyOn={changedElsewhere}
+          onClose={() => setFlow(null)}
+          onDone={(s) => done(s, "Authenticator replaced. Codes from your old app no longer work.")}
         />
       ) : null}
       {dialog}

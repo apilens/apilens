@@ -6,6 +6,8 @@ const twoFactorEnable = vi.fn();
 const twoFactorVerify = vi.fn();
 const twoFactorDisable = vi.fn();
 const twoFactorRegenerate = vi.fn();
+const twoFactorReplace = vi.fn();
+const twoFactorReplaceVerify = vi.fn();
 const revalidatePath = vi.fn();
 const refresh = vi.fn();
 let expired = false;
@@ -24,7 +26,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/identity", async (orig) => ({
   ...(await orig<typeof import("@/lib/identity")>()),
-  identity: () => ({ twoFactorStatus, twoFactorEnable, twoFactorVerify, twoFactorDisable, twoFactorRegenerate }),
+  identity: () => ({ twoFactorStatus, twoFactorEnable, twoFactorVerify, twoFactorDisable, twoFactorRegenerate, twoFactorReplace, twoFactorReplaceVerify }),
 }));
 vi.mock("@/lib/server-session", async (orig) => {
   const real = await orig<typeof import("@/lib/server-session")>();
@@ -55,7 +57,9 @@ vi.mock("@/lib/server-session", async (orig) => {
   };
 });
 
-const { confirmTwoFactor, disableTwoFactor, regenerateBackupCodes, startTwoFactor } = await import("./two-factor-actions");
+const { confirmReplaceAuthenticator, confirmTwoFactor, disableTwoFactor, regenerateBackupCodes, startReplaceAuthenticator, startTwoFactor } = await import(
+  "./two-factor-actions"
+);
 
 const codes = Array.from({ length: 10 }, (_, i) => `abcd-${String(2000 + i)}`);
 const on = { enabled: true, confirmed_at: "2026-11-04T10:00:00Z", backup_codes_remaining: 10 };
@@ -163,5 +167,27 @@ describe("regenerateBackupCodes", () => {
   it("turns not_enabled into a sentence", async () => {
     twoFactorRegenerate.mockRejectedValue(new ApiError({ status: 409, code: "not_enabled" }));
     expect(await regenerateBackupCodes("654321")).toMatchObject({ ok: false, code: "not_enabled", error: expect.stringMatching(/already off/) });
+  });
+});
+
+describe("replacing the authenticator", () => {
+  it("starts with a new secret and names it", async () => {
+    twoFactorReplace.mockResolvedValue({ secret: "KRSXG5CT", otpauth_uri: "otpauth://totp/y", pending_id: "00ff00ff00ff00ff" });
+    expect(await startReplaceAuthenticator()).toEqual({ ok: true, secret: "KRSXG5CT", otpauthUri: "otpauth://totp/y", pendingId: "00ff00ff00ff00ff" });
+  });
+
+  it("swaps the new app in and answers the status", async () => {
+    twoFactorReplaceVerify.mockResolvedValue(undefined);
+    twoFactorStatus.mockResolvedValue(on);
+    expect(await confirmReplaceAuthenticator("123456", "00ff00ff00ff00ff")).toEqual({ ok: true, status: on });
+    expect(twoFactorReplaceVerify).toHaveBeenCalledWith({ code: "123456", pending_id: "00ff00ff00ff00ff" }, expect.anything());
+    expect(revalidatePath).toHaveBeenCalledWith("/settings/security");
+  });
+
+  it("says a wrong code without refreshing the session", async () => {
+    twoFactorReplaceVerify.mockRejectedValue(wrong());
+    expect(await confirmReplaceAuthenticator("000000")).toMatchObject({ ok: false, code: "invalid_totp" });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(await confirmReplaceAuthenticator("12")).toMatchObject({ ok: false, code: "invalid_request" });
   });
 });
