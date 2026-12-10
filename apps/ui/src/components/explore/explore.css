@@ -182,34 +182,39 @@
 .exr-data.is-stale { opacity: .6; }
 .exr-data > .ex-notice { margin: var(--space-3) var(--space-4); }
 
-/* The chart (TimelineChart.tsx:97-105; UnifiedLogs.tsx:762 `-mb-1.5 mt-1.5`): 60px, `px-2`, no
-   card. 12px ticks (chart.tsx:53 `text-xs`, `fill-foreground-muted`), a `fill-muted/50` hover
-   cursor (TimelineChart.tsx:102), the highlight 20% fill with a 50% stroke (TimelineChart.tsx:181-189). */
-.exc { flex: none; position: relative; margin: 6px 0 -6px; padding: 0 8px; }
-.exc--error { margin: 0; padding: 12px 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+/* The status timeline (Figma 219:7511): 10px above, 6px below, 36px left, 16px right; a legend
+   row (8px dots, the level, its total in mono; "Drag across the chart to zoom" at the end), the
+   60px plot (bars 2px apart; success in the accent at 85%, warning, error on top) and the mono
+   axis, 4px apart, under a hairline. */
+.exc { flex: none; position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 16px 6px 36px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.exc--error { margin: 0; padding: 12px 16px 12px 36px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exc-plot { position: relative; height: 60px; cursor: crosshair; touch-action: none; user-select: none; }
 .exc-plot:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 4px; }
 .exc-plot svg { display: block; width: 100%; height: 60px; overflow: visible; }
-.exc-ok { fill: color-mix(in srgb, var(--ink-muted) 40%, transparent); }
+.exc-ok { fill: var(--chart-accent); fill-opacity: .85; }
 .exc-4xx { fill: var(--chart-warn); }
 .exc-5xx { fill: var(--chart-error); }
 .exc-cursor { fill: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .exc-sel { fill: color-mix(in srgb, var(--ink) 20%, transparent); stroke: color-mix(in srgb, var(--ink) 50%, transparent); stroke-width: 1; }
 .exc-focus { fill: none; stroke: var(--accent-ink); stroke-width: 1.5; }
-.exc-tick { fill: var(--ink-muted); font: 400 12px/16px var(--font-sans); }
+.exc-legend { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.exc-legend__item { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.exc-legend__n { font-family: var(--font-mono); color: var(--ink); }
+.exc-legend__hint { margin: 0 0 0 auto; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.exc-dot--2xx { background: var(--chart-accent); }
+.exc-dot--4xx { background: var(--chart-warn); }
+.exc-dot--5xx { background: var(--chart-error); }
+.exc-axis { position: relative; height: 16px; }
+.exc-tick { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); }
 /* ChartTooltipContent (chart.tsx:166): `min-w-32 rounded-lg px-2.5 py-1.5 text-xs gap-1.5`; rows
    `gap-2` with a 10px `rounded-[2px]` square; the level label `w-20 font-mono` (TooltipLabel.tsx:11). */
-.exc-tip { position: absolute; z-index: 6; display: grid; gap: 6px; min-width: 128px; padding: 6px 10px; border-radius: 8px; background: var(--surface-1); box-shadow: var(--shadow-frame); font: 400 12px/16px var(--font-sans); color: var(--ink); pointer-events: none; white-space: nowrap; }
+.exc-tip { position: absolute; z-index: 6; display: grid; gap: 6px; min-width: 166px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); box-shadow: var(--shadow-frame); font: 400 12px/16px var(--font-sans); color: var(--ink); pointer-events: none; white-space: nowrap; }
 .exc-tip p { margin: 0; }
 .exc-tip__when { font-weight: 500; }
-.exc-tip__row { display: flex; align-items: center; gap: 8px; line-height: 1; }
-.exc-tip__lv { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 80px; margin-right: 8px; font-family: var(--font-mono); color: color-mix(in srgb, var(--ink) 70%, transparent); }
-.exc-tip__code { color: color-mix(in srgb, var(--ink-muted) 70%, transparent); }
-.exc-tip__n { flex: 1; text-align: right; font: 500 12px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
-.exc-swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; }
-.exc-swatch--2xx { background: color-mix(in srgb, var(--ink-muted) 40%, transparent); }
-.exc-swatch--4xx { background: var(--chart-warn); }
-.exc-swatch--5xx { background: var(--chart-error); }
+.exc-tip__row { display: flex; align-items: center; gap: 8px; }
+.exc-tip__lv { flex: 1; color: var(--ink-soft); }
+.exc-tip__n { margin-left: 8px; text-align: right; font: 400 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
 /* ChartHighlightActions (ChartHighlightActions.tsx:102-145; dropdown-menu.tsx:70, 105, 167, 179):
    `min-w-32 rounded-md p-1 flex flex-col gap-1`, a centred `font-mono text-xs` range label with a
    10px arrow, a hairline, and the 12px search icon item `px-2 py-1.5 text-xs gap-1.5`. */

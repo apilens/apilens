@@ -2,32 +2,27 @@
 
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { formatCount, niceMax } from "@/lib/consumers";
-import { type ChartPeriod, bucketAt, bucketSpan, chartPeriod, chartTick, chartTickIndices, chartTooltipLabel, formatInstant, isoSecond, moveBucket, selectionWindow, windowText } from "@/lib/explore-timeline";
+import { spanLabel } from "@/lib/explore";
+import { compactCount } from "@/lib/explore-query";
+import { type ChartPeriod, bucketAt, bucketSpan, chartPeriod, chartTick, chartTickIndices, formatInstant, isoSecond, moveBucket, selectionWindow, timelineTotals, windowText } from "@/lib/explore-timeline";
 import type { RequestTimeline } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
 
-// Geometry copied from Supabase's TimelineChart (apps/studio/components/ui/DataTable/TimelineChart.tsx)
-// and the recharts defaults it relies on:
-// - ChartContainer `h-[60px] w-full px-2` (TimelineChart.tsx:101), margin 0 (:109);
-// - XAxis without a height, so recharts' default 30px axis band under a 30px plot;
-// - tickLine false, axisLine false (:134-136), labels 12px (`text-xs`, chart.tsx:53) at
-//   tickSize 6 + tickMargin 2 below the plot, dy 0.71em;
-// - Bar without barCategoryGap/radius: recharts' 10% gap each side of a band, square corners.
-const H = 60;
-const AXIS_H = 30;
-const PLOT_H = H - AXIS_H;
-const TICK_Y = PLOT_H + 6 + 2;
-const GAP = 0.1;
+// Geometry from the Figma (5.1 Final · Explore, Status timeline 219:7511): a legend row, then a
+// 60px plot of stacked bars 2px apart with square corners, then the time axis in its own row.
+const PLOT_H = 60;
+/** The space between two bars, in px. */
+const BAR_GAP = 2;
 /** Before the plot is measured (server render). */
 const FALLBACK_W = 960;
 /** Rough width of one 12px mono-ish character, to thin ticks as recharts measures them. */
 const CHAR_PX = 7;
 
-/** Bottom up, as the Bars are declared (TimelineChart.tsx:168-180): error, warning, success. */
+/** Bottom up, as the Figma stacks them: success, warning, then error on top. */
 const LAYERS = [
-  { key: "server_errors", cls: "5xx", level: "Error", code: "5xx", className: "exc-5xx" },
-  { key: "client_errors", cls: "4xx", level: "Warning", code: "4xx", className: "exc-4xx" },
   { key: "successful", cls: "2xx", level: "Success", code: "2–3xx", className: "exc-ok" },
+  { key: "client_errors", cls: "4xx", level: "Warning", code: "4xx", className: "exc-4xx" },
+  { key: "server_errors", cls: "5xx", level: "Error", code: "5xx", className: "exc-5xx" },
 ] as const;
 
 type Layer = (typeof LAYERS)[number]["cls"];
@@ -49,10 +44,10 @@ function useMeasuredWidth<T extends HTMLElement>() {
 }
 
 /**
- * Explore's chart, a copy of Supabase's TimelineChart (#1061): 60px in all, a 30px plot of
- * stacked bars (5xx red at the bottom, then 4xx amber, then the rest muted) over a 30px band of
- * time ticks, full width with 8px sides and no card. Hover shows the bucket under a muted cursor
- * with Supabase's tooltip; drag across bars, or click one, highlights a range and opens the
+ * Explore's status timeline (Figma 219:7511): a legend of the levels with their totals and the
+ * "drag to zoom" hint, a 60px plot of stacked bars (success in the accent at the bottom, then
+ * warning, then error on top) and the time axis under it. Hover shows the bucket under a muted
+ * cursor with its counts; drag across bars, or click one, highlights a range and opens the
  * "Filter requests to selected range" menu where the drag started (`onRange`). Keyboard: arrows
  * pick a bar, Shift with them selects several, Enter opens the menu, Esc cancels.
  */
@@ -108,8 +103,9 @@ export function StatusChart({
   const buckets = timeline.buckets ?? [];
   const count = buckets.length;
   const layers = LAYERS.filter((l) => shown.has(l.cls));
-  const slot = count ? w / count : w;
-  const barW = slot * (1 - 2 * GAP);
+  const slot = count ? (w + BAR_GAP) / count : w;
+  const barW = Math.max(1, slot - BAR_GAP);
+  const sums = timelineTotals(timeline);
   const top = niceMax(Math.max(0, ...buckets.map((b) => layers.reduce((n, l) => n + Math.max(0, b[l.key]), 0))));
   const first = count ? Date.parse(buckets[0].ts) : 0;
   const last = count ? Date.parse(buckets[count - 1].ts) : 0;
@@ -182,6 +178,20 @@ export function StatusChart({
 
   return (
     <section className="exc" aria-label="Requests over time">
+      <div className="exc-legend">
+        {layers.map((l) => (
+          <p key={l.key} className="exc-legend__item">
+            <span className={`exc-dot exc-dot--${l.cls}`} aria-hidden="true" />
+            <span className="exc-legend__lv">{l.level}</span>
+            <span className="exc-legend__n" title={`${sums[l.key].toLocaleString("en-US")} requests`}>
+              {compactCount(sums[l.key])}
+            </span>
+          </p>
+        ))}
+        <p className="exc-legend__hint" aria-hidden="true">
+          Drag across the chart to zoom
+        </p>
+      </div>
       <div
         className="exc-plot"
         ref={ref}
@@ -205,7 +215,7 @@ export function StatusChart({
           if (!sel?.done) setSel(null);
         }}
       >
-        <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} aria-hidden="true" focusable="false">
+        <svg width={w} height={PLOT_H} viewBox={`0 0 ${w} ${PLOT_H}`} aria-hidden="true" focusable="false">
           {tipIndex !== null && tipIndex < count ? <rect className="exc-cursor" x={tipIndex * slot} y={0} width={slot} height={PLOT_H} /> : null}
           {buckets.map((b, i) => {
             let y = PLOT_H;
@@ -216,20 +226,15 @@ export function StatusChart({
                   if (!v) return null;
                   const h = (v / top) * PLOT_H;
                   y -= h;
-                  return <rect key={l.key} className={l.className} x={i * slot + slot * GAP} y={y} width={barW} height={h} />;
+                  return <rect key={l.key} className={l.className} x={i * slot} y={y} width={barW} height={h} />;
                 })}
               </g>
             );
           })}
           {sel ? <rect className="exc-sel" x={lo * slot} y={0} width={(hi - lo + 1) * slot} height={PLOT_H} /> : null}
           {focus !== null && focus < count ? <rect className="exc-focus" x={focus * slot + 1} y={1} width={Math.max(1, slot - 2)} height={PLOT_H - 2} /> : null}
-          {ticks.map((i) => (
-            <text key={i} className="exc-tick" x={(i + 0.5) * slot} y={TICK_Y} dy="0.71em" textAnchor="middle">
-              {chartTick(Date.parse(buckets[i].ts), period, tz)}
-            </text>
-          ))}
         </svg>
-        {tipIndex !== null && tipAt && buckets[tipIndex] ? <Tip timeline={timeline} index={tipIndex} at={tipAt} width={w} period={period} layers={layers.map((l) => l.cls)} /> : null}
+        {tipIndex !== null && tipAt && buckets[tipIndex] ? <Tip timeline={timeline} index={tipIndex} at={tipAt} width={w} layers={layers.map((l) => l.cls)} /> : null}
         {selWindow && sel ? (
           <div
             ref={menu}
@@ -257,6 +262,13 @@ export function StatusChart({
           </div>
         ) : null}
       </div>
+      <div className="exc-axis" aria-hidden="true">
+        {ticks.map((i) => (
+          <span key={i} className="exc-tick" style={{ left: (i + 0.5) * slot - BAR_GAP / 2 }}>
+            {chartTick(Date.parse(buckets[i].ts), period, tz)}
+          </span>
+        ))}
+      </div>
       <p id={`${id}-hint`} className="ex-sr">
         Drag across bars, or click one, to select a time range, then Filter requests to selected range. With the keyboard, arrow keys pick a bar, Shift with the
         arrows selects several, Enter opens the menu, and Escape cancels.
@@ -275,11 +287,11 @@ function bucketWords(t: RequestTimeline, i: number, tz: string): string {
 }
 
 /**
- * Supabase's ChartTooltipContent (packages/ui chart.tsx:162-238): the bucket's time, then one row
- * per series in Bar order, each a 10px square, the level and its code, and the count. It follows
- * the pointer 10px right and below, as recharts' Tooltip, flipping to stay inside the plot.
+ * The bar's tooltip (Figma "Timeline hover"): the bucket's span, its requests, then one row per
+ * level (8px dot, name, count) in the legend's order. It follows the
+ * pointer 10px right and below, flipping to stay inside the plot.
  */
-function Tip({ timeline, index, at, width, period, layers }: { timeline: RequestTimeline; index: number; at: { x: number; y: number }; width: number; period: ChartPeriod; layers: Layer[] }) {
+function Tip({ timeline, index, at, width, layers }: { timeline: RequestTimeline; index: number; at: { x: number; y: number }; width: number; layers: Layer[] }) {
   const tz = useTimeZone();
   const ref = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState<number | null>(null);
@@ -289,17 +301,19 @@ function Tip({ timeline, index, at, width, period, layers }: { timeline: Request
   }, [at.x, width]);
   const b = (timeline.buckets ?? [])[index];
   if (!b) return null;
+  const span = bucketSpan(timeline, b);
   return (
     <div ref={ref} className="exc-tip" aria-hidden="true" style={{ left: left ?? 0, top: at.y + 10, visibility: left === null ? "hidden" : undefined }}>
-      <p className="exc-tip__when">{chartTooltipLabel(Date.parse(b.ts), period, tz)}</p>
+      <p className="exc-tip__when">{spanLabel(span.start, span.end, tz)}</p>
+      <p className="exc-tip__row">
+        <span className="exc-tip__lv">Requests</span>
+        <span className="exc-tip__n">{b.requests.toLocaleString("en-US")}</span>
+      </p>
       {LAYERS.filter((l) => layers.includes(l.cls)).map((l) => (
         <p key={l.key} className="exc-tip__row">
-          <span className={`exc-swatch exc-swatch--${l.cls}`} />
-          <span className="exc-tip__lv">
-            <span>{l.level}</span>
-            <span className="exc-tip__code">{l.code}</span>
-          </span>
-          <span className="exc-tip__n">{b[l.key] ? b[l.key].toLocaleString("en-US") : ""}</span>
+          <span className={`exc-dot exc-dot--${l.cls}`} />
+          <span className="exc-tip__lv">{l.level}</span>
+          <span className="exc-tip__n">{b[l.key].toLocaleString("en-US")}</span>
         </p>
       ))}
     </div>
