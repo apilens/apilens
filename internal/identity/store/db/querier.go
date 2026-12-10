@@ -58,7 +58,7 @@ type Querier interface {
 	CountAuditEventsForProject(ctx context.Context, arg CountAuditEventsForProjectParams) (int64, error)
 	// Number of passkeys registered to a user.
 	CountPasskeyCredentialsForUser(ctx context.Context, userID uuid.UUID) (int64, error)
-	// A user's second factors: a confirmed authenticator app (0 or 1) and their
+	// The second factors of a user: a confirmed authenticator app (0 or 1) and their
 	// passkeys.
 	CountSecondFactorsForUser(ctx context.Context, userID uuid.UUID) (CountSecondFactorsForUserRow, error)
 	// Number of backup codes a user can still spend (2FA status).
@@ -244,6 +244,11 @@ type Querier interface {
 	// disabling 2FA and regenerating backup codes do not interleave. Returns
 	// pgx.ErrNoRows when 2FA is not on (no row, or only a pending secret).
 	LockConfirmedTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, error)
+	// Serialises changes to the second factors of a user (turning the
+	// authenticator app off, removing a passkey) until the transaction ends, so
+	// two concurrent removals cannot both count the other factor as left.
+	// lock_id is derived from the user id (twofactor.Policy.LockFactors).
+	LockSecondFactors(ctx context.Context, lockID int64) error
 	// What the public SSO lookup at sign-in may reveal about the active
 	// organization that uses SSO for an email domain (lower-case, no "@"): its
 	// slug (for the start URL), display name and whether SSO is enforced. Same

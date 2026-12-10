@@ -18,6 +18,7 @@ import (
 	"github.com/apilens/apilens/internal/identity/passkey"
 	"github.com/apilens/apilens/internal/identity/session"
 	"github.com/apilens/apilens/internal/identity/store/db"
+	"github.com/apilens/apilens/internal/identity/twofactor"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
 )
@@ -222,12 +223,12 @@ func (p *Passkeys) Register(api huma.API) {
 		Path:        MyPasskeysPath + "/{id}",
 		Summary:     "Remove a passkey",
 		Description: "Removes one of the signed-in user's passkeys; it can no longer be used to sign in. Answers 410 " +
-			"`passkey_gone` for an id that is not one of the user's passkeys. Audited as `passkey.removed`; " +
+			"`passkey_gone` for an id that is not one of the user's passkeys, and 403 `two_factor_required` when it is their last second factor (no authenticator app, no other passkey) and an organization of theirs requires two-factor authentication. Audited as `passkey.removed`; " +
 			"the user is emailed a security alert.",
 		Tags:          []string{server.TagUsers},
 		Security:      security,
 		DefaultStatus: http.StatusNoContent,
-	}, CodeUnauthenticated, CodeSessionExpired, CodePasskeyGone, CodeInternal), p.remove)
+	}, CodeUnauthenticated, CodeSessionExpired, CodePasskeyGone, CodeTwoFactorRequired, CodeInternal), p.remove)
 }
 
 func (p *Passkeys) options(ctx context.Context, _ *struct{}) (*PasskeyOptionsOutput, error) {
@@ -336,6 +337,8 @@ func (p *Passkeys) remove(ctx context.Context, in *PasskeyIDInput) (*struct{}, e
 	case err == nil:
 	case errors.Is(err, passkey.ErrNotFound):
 		return nil, Err(CodePasskeyGone)
+	case errors.Is(err, twofactor.ErrRequiredByOrg):
+		return nil, ErrOrgRequiresTwoFactor()
 	default:
 		p.logger.ErrorContext(ctx, "delete passkey", "error", err)
 		return nil, Err(CodeInternal)

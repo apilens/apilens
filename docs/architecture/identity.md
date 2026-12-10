@@ -236,7 +236,12 @@ requires 2FA and they have no second factor, the token carries
 outside `/api/v1/auth` and `/api/v1/users/me`. The first token issued after
 they set one up (the UI refreshes) is unrestricted. `GET
 /api/v1/users/me/context` reports `two_factor_setup_required` and each
-organization's `require_two_factor`.
+organization's `require_two_factor`. While an organization requires it,
+turning the authenticator app off without a passkey, or removing the last
+passkey without the app, answers 403 `two_factor_required`; both take a
+per-user advisory lock first so two concurrent removals cannot leave the
+user without a factor. Account recovery still turns 2FA off: the next
+sign-in is then restricted to setting it up again.
 
 **Lost device.** `POST /api/v1/auth/recovery/request` `{email}` always answers
 200 `{sent: true}`. When the address has an active account with TOTP on, it

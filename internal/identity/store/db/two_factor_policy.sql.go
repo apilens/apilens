@@ -22,13 +22,26 @@ type CountSecondFactorsForUserRow struct {
 	Passkeys int32
 }
 
-// A user's second factors: a confirmed authenticator app (0 or 1) and their
+// The second factors of a user: a confirmed authenticator app (0 or 1) and their
 // passkeys.
 func (q *Queries) CountSecondFactorsForUser(ctx context.Context, userID uuid.UUID) (CountSecondFactorsForUserRow, error) {
 	row := q.db.QueryRow(ctx, countSecondFactorsForUser, userID)
 	var i CountSecondFactorsForUserRow
 	err := row.Scan(&i.Totp, &i.Passkeys)
 	return i, err
+}
+
+const lockSecondFactors = `-- name: LockSecondFactors :exec
+SELECT pg_advisory_xact_lock($1::bigint)
+`
+
+// Serialises changes to the second factors of a user (turning the
+// authenticator app off, removing a passkey) until the transaction ends, so
+// two concurrent removals cannot both count the other factor as left.
+// lock_id is derived from the user id (twofactor.Policy.LockFactors).
+func (q *Queries) LockSecondFactors(ctx context.Context, lockID int64) error {
+	_, err := q.db.Exec(ctx, lockSecondFactors, lockID)
+	return err
 }
 
 const orgsRequiringTwoFactorForUser = `-- name: OrgsRequiringTwoFactorForUser :many

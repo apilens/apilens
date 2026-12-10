@@ -9,12 +9,19 @@ package twofactor
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"hash/fnv"
 
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/identity/store/db"
 )
+
+// ErrRequiredByOrg means an organization the user belongs to requires
+// two-factor authentication and the change would leave them without a
+// second factor.
+var ErrRequiredByOrg = errors.New("twofactor: required by an organization")
 
 // Factors are a user's second factors.
 type Factors struct {
@@ -38,6 +45,10 @@ type Policy struct{ q *db.Queries }
 // NewPolicy returns a Policy reading through dbtx (a pool or a
 // transaction).
 func NewPolicy(dbtx db.DBTX) *Policy { return &Policy{q: db.New(dbtx)} }
+
+// PolicyOn returns a Policy reading through q, typically in the
+// transaction that removes a factor.
+func PolicyOn(q *db.Queries) *Policy { return &Policy{q: q} }
 
 // Orgs returns the active organizations of user that require two-factor
 // authentication, by name.
@@ -75,4 +86,40 @@ func (p *Policy) SetupRequired(ctx context.Context, user uuid.UUID) (bool, error
 		return false, err
 	}
 	return !f.Any(), nil
+}
+
+// LockFactors serialises changes to user's second factors until the
+// transaction p reads through ends. Take it before reading what to remove.
+func (p *Policy) LockFactors(ctx context.Context, user uuid.UUID) error {
+	if err := p.q.LockSecondFactors(ctx, factorsLockID(user)); err != nil {
+		return fmt.Errorf("twofactor: lock factors: %w", err)
+	}
+	return nil
+}
+
+// CheckRemaining runs after a factor was removed in the transaction p reads
+// through: it answers ErrRequiredByOrg when user has no second factor left
+// and an organization of theirs requires one, so the caller rolls back.
+func (p *Policy) CheckRemaining(ctx context.Context, user uuid.UUID) error {
+	f, err := p.Factors(ctx, user)
+	if err != nil || f.Any() {
+		return err
+	}
+	orgs, err := p.Orgs(ctx, user)
+	if err != nil {
+		return err
+	}
+	if len(orgs) > 0 {
+		return ErrRequiredByOrg
+	}
+	return nil
+}
+
+// factorsLockID is the advisory lock id of user's second factors: the
+// FNV-1a hash of a fixed prefix and the user id.
+func factorsLockID(user uuid.UUID) int64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte("second_factors:"))
+	_, _ = h.Write(user[:])
+	return int64(h.Sum64())
 }

@@ -196,10 +196,10 @@ func (f *TwoFactor) Register(api huma.API) {
 		Path:          TwoFactorPrefix + "/disable",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Turn off two-factor authentication",
-		Description:   "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code and `not_enabled` when 2FA is off. " + rateLimitedDoc,
+		Description:   "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code, `not_enabled` when 2FA is off, and 403 `two_factor_required` when the user has no passkey and an organization of theirs requires two-factor authentication. " + rateLimitedDoc,
 		Tags:          []string{server.TagAuth},
 		Security:      security,
-	}, CodeInvalidRequest, CodeInvalidTOTP, CodeNotEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.disable)
+	}, CodeInvalidRequest, CodeInvalidTOTP, CodeNotEnabled, CodeTwoFactorRequired, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.disable)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "regenerate-2fa-backup-codes",
@@ -335,6 +335,8 @@ func (f *TwoFactor) fail(ctx context.Context, op string, err error) error {
 		return Err(CodeInvalidTOTP)
 	case errors.Is(err, twofactor.ErrPendingReplaced):
 		return Err(CodePendingReplaced)
+	case errors.Is(err, twofactor.ErrRequiredByOrg):
+		return ErrOrgRequiresTwoFactor()
 	case errors.Is(err, twofactor.ErrNotPending), errors.Is(err, twofactor.ErrProofRequired):
 		return Err(CodeInvalidRequest)
 	case errors.Is(err, twofactor.ErrNotEnabled):

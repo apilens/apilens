@@ -22915,7 +22915,7 @@
     },
     "/api/v1/auth/2fa/disable": {
       "post": {
-        "description": "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code and `not_enabled` when 2FA is off. Verify, replace verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
+        "description": "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code, `not_enabled` when 2FA is off, and 403 `two_factor_required` when the user has no passkey and an organization of theirs requires two-factor authentication. Verify, replace verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
         "operationId": "disable-2fa",
         "requestBody": {
           "content": {
@@ -22952,10 +22952,11 @@
                 }
               }
             },
-            "description": "Unauthorized. Codes: `invalid_totp`, `session_expired`, `unauthenticated`.",
+            "description": "Unauthorized. Codes: `invalid_totp`, `session_expired`, `two_factor_required`, `unauthenticated`.",
             "x-apilens-codes": [
               "invalid_totp",
               "session_expired",
+              "two_factor_required",
               "unauthenticated"
             ]
           },
@@ -48092,7 +48093,7 @@
     },
     "/api/v1/users/me/passkeys/{id}": {
       "delete": {
-        "description": "Removes one of the signed-in user's passkeys; it can no longer be used to sign in. Answers 410 `passkey_gone` for an id that is not one of the user's passkeys. Audited as `passkey.removed`; the user is emailed a security alert.",
+        "description": "Removes one of the signed-in user's passkeys; it can no longer be used to sign in. Answers 410 `passkey_gone` for an id that is not one of the user's passkeys, and 403 `two_factor_required` when it is their last second factor (no authenticator app, no other passkey) and an organization of theirs requires two-factor authentication. Audited as `passkey.removed`; the user is emailed a security alert.",
         "operationId": "delete-my-passkey",
         "parameters": [
           {
@@ -48119,9 +48120,10 @@
                 }
               }
             },
-            "description": "Unauthorized. Codes: `session_expired`, `unauthenticated`.",
+            "description": "Unauthorized. Codes: `session_expired`, `two_factor_required`, `unauthenticated`.",
             "x-apilens-codes": [
               "session_expired",
+              "two_factor_required",
               "unauthenticated"
             ]
           },

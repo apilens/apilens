@@ -87,8 +87,10 @@ func (s *Service) Status(ctx context.Context, user, sid uuid.UUID) (Status, erro
 // Disable turns user's 2FA off, signed in with session sid, given a fresh
 // code or backup code. It deletes the secret and every backup code, audits
 // totp.disabled and enqueues the security_change email, all in one
-// transaction. It answers ErrNotEnabled when 2FA is not on and
-// ErrInvalidCode for a wrong code or a wrong or spent backup code.
+// transaction. It answers ErrNotEnabled when 2FA is not on,
+// ErrInvalidCode for a wrong code or a wrong or spent backup code, and
+// ErrRequiredByOrg when the user has no passkey and an organization of
+// theirs requires two-factor authentication.
 func (s *Service) Disable(ctx context.Context, user, sid uuid.UUID, p Proof) error {
 	if (p.Code == "") == (p.BackupCode == "") {
 		return ErrProofRequired
@@ -109,6 +111,10 @@ func (s *Service) Disable(ctx context.Context, user, sid uuid.UUID, p Proof) err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := s.q.WithTx(tx)
+	policy := PolicyOn(q)
+	if err := policy.LockFactors(ctx, user); err != nil {
+		return err
+	}
 	row, err := q.LockConfirmedTOTP(ctx, user)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotEnabled
@@ -136,6 +142,10 @@ func (s *Service) Disable(ctx context.Context, user, sid uuid.UUID, p Proof) err
 	}
 	if _, err := q.DeleteBackupCodesForUser(ctx, user); err != nil {
 		return fmt.Errorf("twofactor: delete backup codes: %w", err)
+	}
+	// With no passkey left, an organization's requirement refuses it.
+	if err := policy.CheckRemaining(ctx, user); err != nil {
+		return err
 	}
 	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
 		User:  &user,
