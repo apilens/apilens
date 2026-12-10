@@ -1,4 +1,4 @@
-# Sandbox server (172.16.12.186)
+# Sandbox servers (172.16.12.186, 172.16.14.58)
 
 The sandbox runs `main-sandbox` and follows it by itself: push to `main-sandbox` and, about a build
 later, the server runs it.
@@ -39,6 +39,32 @@ sudo systemctl daemon-reload && sudo systemctl enable --now apilens-sandbox-depl
 
 The watcher updates itself: when a deploy brings a new `apilens-sandbox-deploy.sh`, it installs
 it and restarts. Only a change to the `.service` unit needs the `install` lines above again.
+
+## Without root: 172.16.14.58
+
+Here compose runs from `~/apilens/deploy/compose`, which holds only the deploy files (no
+checkout), and `motadata` has no passwordless sudo. The watcher runs as `motadata` (in the docker
+group) from cron: every minute cron starts it unless it is already running (`flock`), so it comes
+back after a reboot, a crash or its own update within a minute. A partial clone in
+`~/apilens-src` supplies each commit's deploy files and migrations.
+
+```sh
+git clone -q --filter=blob:none --no-checkout -b main-sandbox https://github.com/apilens/apilens.git ~/apilens-src
+mkdir -p ~/apilens-watch/state
+git -C ~/apilens-src archive origin/main-sandbox deploy/sandbox/apilens-sandbox-deploy.sh | tar -xO > ~/apilens-watch/apilens-sandbox-deploy.sh
+chmod 0755 ~/apilens-watch/apilens-sandbox-deploy.sh
+cat ~/apilens/COMMIT > ~/apilens-watch/state/deployed   # what runs now: no redeploy on start
+(crontab -l 2>/dev/null; echo '* * * * * CHECKOUT=$HOME/apilens-src DEPLOY_DIR=$HOME/apilens STATE=$HOME/apilens-watch/state BACKUP_DIR=$HOME/apilens-watch/backups flock -n $HOME/apilens-watch/run.lock $HOME/apilens-watch/apilens-sandbox-deploy.sh >> $HOME/apilens-watch/deploy.log 2>&1') | crontab -
+```
+
+| What | Where |
+|---|---|
+| Log | `tail -f ~/apilens-watch/deploy.log` |
+| Commit running | `~/apilens-watch/state/deployed` (also `~/apilens/COMMIT`) |
+| Commit skipped after a failure | `~/apilens-watch/state/failed` |
+| Postgres dump before each commit with new migrations (newest 3) | `~/apilens-watch/backups/` |
+
+Pause: `crontab -e` and comment the line out, then `pkill -f apilens-sandbox-deploy.sh`.
 
 ## Good to know
 

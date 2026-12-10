@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
-# Keeps the sandbox server (172.16.12.186) on the latest main-sandbox.
+# Keeps a sandbox server on the latest main-sandbox.
 #
 # Every INTERVAL seconds it reads the head of main-sandbox. On a new commit it
 # waits for that commit's "Sandbox images" run (.github/workflows/sandbox-images.yml),
 # downloads its images with `gh run download` (the server builds nothing: it
 # has too little memory), then:
-#   1. checks the commit out in CHECKOUT (compose files, migrations);
-#   2. keeps the running images as :rollback and tags the new ones :edge;
-#   3. runs the migrations (`compose run --no-deps migrate`);
-#   4. recreates apilens and web only (datastores are never touched);
-#   5. waits for both to be healthy, else puts :rollback back.
+#   1. checks the commit out in CHECKOUT (compose files, migrations), or with
+#      DEPLOY_DIR set, copies only deploy/compose and deploy/sandbox of it
+#      there (the untracked .env and compose.override.yaml stay as they are);
+#   2. when the commit brings new migrations, dumps Postgres to BACKUP_DIR
+#      first (the newest KEEP_BACKUPS dumps are kept);
+#   3. keeps the running images as :rollback and tags the new ones :edge;
+#   4. runs the migrations (`compose run --no-deps migrate`);
+#   5. recreates apilens and web only (datastores are never touched);
+#   6. waits for both to be healthy, else puts :rollback back.
 # A commit whose build or deploy failed is skipped until a newer one arrives.
 #
-# Runs as root under systemd (apilens-sandbox-deploy.service); git and gh run
-# as DEPLOY_USER, whose gh login (repo scope) reads the run artifacts. A
-# deploy that changes this script installs it and restarts the service.
+# Runs as root under systemd (apilens-sandbox-deploy.service), or as
+# DEPLOY_USER itself (in the docker group) from cron, see README.md; git and gh
+# run as DEPLOY_USER, whose gh login (repo scope) reads the run artifacts. A
+# deploy that changes this script installs it and restarts the watcher.
 #   journalctl -u apilens-sandbox-deploy -f      # what it does
 #   cat /var/lib/apilens-sandbox/deployed        # the commit running
 set -uo pipefail
@@ -24,13 +29,16 @@ BRANCH=${BRANCH:-main-sandbox}
 WORKFLOW=${WORKFLOW:-sandbox-images.yml}
 DEPLOY_USER=${DEPLOY_USER:-motadata}
 CHECKOUT=${CHECKOUT:-/home/$DEPLOY_USER/apilens-sandbox}
-COMPOSE_DIR=${COMPOSE_DIR:-$CHECKOUT/deploy/compose}
+DEPLOY_DIR=${DEPLOY_DIR:-}
+COMPOSE_DIR=${COMPOSE_DIR:-${DEPLOY_DIR:-$CHECKOUT}/deploy/compose}
 STATE=${STATE:-/var/lib/apilens-sandbox}
 INTERVAL=${INTERVAL:-30}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
 WEB_URL=${WEB_URL:-http://localhost:3300/sign-in}
 API_CONTAINER=${API_CONTAINER:-apilens-apilens-1}
 KEEP_IMAGES=${KEEP_IMAGES:-3}
+BACKUP_DIR=${BACKUP_DIR:-}
+KEEP_BACKUPS=${KEEP_BACKUPS:-3}
 
 mkdir -p "$STATE"
 
@@ -45,6 +53,10 @@ note() {
 }
 # As DEPLOY_USER without a PAM session (runuser logs two journal lines per call).
 as_user() {
+  if [ "$(id -u)" = "$(id -u "$DEPLOY_USER")" ]; then
+    "$@"
+    return
+  fi
   setpriv --reuid="$(id -u "$DEPLOY_USER")" --regid="$(id -g "$DEPLOY_USER")" --init-groups \
     env HOME="/home/$DEPLOY_USER" USER="$DEPLOY_USER" "$@"
 }
@@ -81,6 +93,34 @@ rollback() {
     docker tag ghcr.io/apilens/web:rollback ghcr.io/apilens/web:edge &&
     compose up -d --no-deps apilens web
   wait_healthy && log "rollback healthy" || log "ROLLBACK NOT HEALTHY: check the server"
+}
+
+# Dumps Postgres before a commit whose migrations differ from the running one.
+backup() {
+  local sha=$1 old dump
+  [ -n "$BACKUP_DIR" ] || return 0
+  old=$(deployed)
+  if [ -n "$old" ] && as_user git -C "$CHECKOUT" diff --quiet "$old" "$sha" -- internal/migrations 2>/dev/null; then
+    return 0
+  fi
+  mkdir -p "$BACKUP_DIR"
+  dump="$BACKUP_DIR/pg-pre-${sha:0:7}-$(date -u +%Y%m%d-%H%M).sql.gz"
+  log "new migrations: dumping Postgres to $dump"
+  compose exec -T postgres sh -c 'pg_dumpall -U "$POSTGRES_USER"' </dev/null | gzip >"$dump" &&
+    [ "$(gunzip -c "$dump" | head -c 1 | wc -c)" -gt 0 ] || { rm -f "$dump"; return 1; }
+  ls -1t "$BACKUP_DIR"/pg-pre-*.sql.gz | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
+}
+
+# The commit's files: a checkout, or with DEPLOY_DIR only the deploy files.
+checkout() {
+  local sha=$1
+  as_user git -C "$CHECKOUT" fetch -q origin "$BRANCH" || return 1
+  if [ -z "$DEPLOY_DIR" ]; then
+    as_user git -C "$CHECKOUT" checkout -q --detach "$sha"
+    return
+  fi
+  as_user git -C "$CHECKOUT" archive "$sha" deploy/compose deploy/sandbox | tar -x -C "$DEPLOY_DIR" &&
+    echo "$sha" >"$DEPLOY_DIR/COMMIT"
 }
 
 fail() {
@@ -124,8 +164,8 @@ deploy() {
     { fail "$sha" "docker load failed"; return 1; }
   rm -rf "$dl"
 
-  as_user git -C "$CHECKOUT" fetch -q origin "$BRANCH" && as_user git -C "$CHECKOUT" checkout -q --detach "$sha" ||
-    { fail "$sha" "checkout failed"; return 1; }
+  checkout "$sha" || { fail "$sha" "checkout failed"; return 1; }
+  backup "$sha" || { fail "$sha" "Postgres backup failed"; return 1; }
 
   docker tag ghcr.io/apilens/apilens:edge ghcr.io/apilens/apilens:rollback &&
     docker tag ghcr.io/apilens/web:edge ghcr.io/apilens/web:rollback &&
@@ -154,7 +194,7 @@ deploy() {
 # A deploy that changes this script installs the new one and has the main
 # loop exit, so systemd (Restart=always) starts the new version.
 self_update() {
-  local new="$CHECKOUT/deploy/sandbox/apilens-sandbox-deploy.sh" self
+  local new="${DEPLOY_DIR:-$CHECKOUT}/deploy/sandbox/apilens-sandbox-deploy.sh" self
   self=$(readlink -f "$0")
   if [ -f "$new" ] && ! cmp -s "$new" "$self"; then
     install -m 0755 "$new" "$self" && touch "$STATE/restart" && log "watcher updated by $1; restarting"
