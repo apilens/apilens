@@ -137,3 +137,23 @@ WHERE id = @id AND deleted_at IS NOT NULL;
 SELECT user_id, role FROM memberships
 WHERE org_id = @org_id
 ORDER BY created_at, user_id;
+
+-- name: ListMembersWithoutSecondFactor :many
+-- The active members of an organization with no second factor (a
+-- confirmed authenticator app or a passkey), the ones its two-factor rule
+-- will stop at sign-in.
+SELECT u.id, u.email::text AS email
+FROM memberships m
+JOIN users u ON u.id = m.user_id
+WHERE m.org_id = @org_id
+  AND u.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM passkey_credentials p WHERE p.user_id = u.id)
+ORDER BY u.email;
+
+-- name: ClaimWelcomeEmail :one
+-- Marks user as welcomed and returns their address and name, or no row when
+-- they already were (or are deleted): the welcome email goes out once.
+UPDATE users SET welcome_sent_at = now()
+WHERE id = @id AND welcome_sent_at IS NULL AND deleted_at IS NULL
+RETURNING email::text AS email, name;

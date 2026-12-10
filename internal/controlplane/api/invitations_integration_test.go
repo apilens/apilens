@@ -42,6 +42,12 @@ func setupInvitations(t *testing.T) *orgsFixture {
 // invitationEmails returns the enqueued invitation emails, oldest first.
 func (f *orgsFixture) invitationEmails(t *testing.T) []email.SendArgs {
 	t.Helper()
+	return f.emails(t, email.TemplateInvitation)
+}
+
+// emails returns the queued email.send jobs of template, oldest first.
+func (f *orgsFixture) emails(t *testing.T, template string) []email.SendArgs {
+	t.Helper()
 	rows, err := f.pool.Query(f.ctx, `SELECT args FROM river_job WHERE kind = 'email.send' ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +63,7 @@ func (f *orgsFixture) invitationEmails(t *testing.T) []email.SendArgs {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			t.Fatal(err)
 		}
-		if a.Template == email.TemplateInvitation {
+		if a.Template == template {
 			out = append(out, a)
 		}
 	}

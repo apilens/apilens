@@ -107,8 +107,11 @@ RETURNING *;
 
 -- name: GetInviter :one
 -- The email and name of an invitation's inviting user; no row once their
--- account is deleted.
-SELECT email, name FROM users
+-- account is deleted. team_emails is their preference for the "someone
+-- joined" email, on unless turned off.
+SELECT email, name,
+       (COALESCE(preferences->>'team_emails', 'true') <> 'false')::bool AS team_emails
+FROM users
 WHERE id = @id AND deleted_at IS NULL;
 
 -- name: ListPendingInvitationsForEmail :many

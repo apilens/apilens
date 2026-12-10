@@ -12,6 +12,26 @@ import (
 	"github.com/google/uuid"
 )
 
+const claimWelcomeEmail = `-- name: ClaimWelcomeEmail :one
+UPDATE users SET welcome_sent_at = now()
+WHERE id = $1 AND welcome_sent_at IS NULL AND deleted_at IS NULL
+RETURNING email::text AS email, name
+`
+
+type ClaimWelcomeEmailRow struct {
+	Email string
+	Name  string
+}
+
+// Marks user as welcomed and returns their address and name, or no row when
+// they already were (or are deleted): the welcome email goes out once.
+func (q *Queries) ClaimWelcomeEmail(ctx context.Context, id uuid.UUID) (ClaimWelcomeEmailRow, error) {
+	row := q.db.QueryRow(ctx, claimWelcomeEmail, id)
+	var i ClaimWelcomeEmailRow
+	err := row.Scan(&i.Email, &i.Name)
+	return i, err
+}
+
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organizations (id, slug, name, created_by)
 VALUES ($1, $2, $3, $4)
@@ -169,6 +189,45 @@ func (q *Queries) GetUserEmail(ctx context.Context, id uuid.UUID) (GetUserEmailR
 	var i GetUserEmailRow
 	err := row.Scan(&i.Email, &i.EmailVerifiedAt)
 	return i, err
+}
+
+const listMembersWithoutSecondFactor = `-- name: ListMembersWithoutSecondFactor :many
+SELECT u.id, u.email::text AS email
+FROM memberships m
+JOIN users u ON u.id = m.user_id
+WHERE m.org_id = $1
+  AND u.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM passkey_credentials p WHERE p.user_id = u.id)
+ORDER BY u.email
+`
+
+type ListMembersWithoutSecondFactorRow struct {
+	ID    uuid.UUID
+	Email string
+}
+
+// The active members of an organization with no second factor (a
+// confirmed authenticator app or a passkey), the ones its two-factor rule
+// will stop at sign-in.
+func (q *Queries) ListMembersWithoutSecondFactor(ctx context.Context, orgID uuid.UUID) ([]ListMembersWithoutSecondFactorRow, error) {
+	rows, err := q.db.Query(ctx, listMembersWithoutSecondFactor, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMembersWithoutSecondFactorRow{}
+	for rows.Next() {
+		var i ListMembersWithoutSecondFactorRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOrgMembershipRoles = `-- name: ListOrgMembershipRoles :many
