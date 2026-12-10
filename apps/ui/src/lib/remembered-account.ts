@@ -1,7 +1,8 @@
 // The accounts signed in on this device (#314, D5), shown as the chooser on the sign-in page. Up
 // to three live in `localStorage` as a list of `{email, at, method?}`, newest first: written after
 // a successful sign-in, each removable with "Remove from this device". `method` is how that
-// account last signed in, so the next sign-in can go straight to it. An older build's single
+// account last signed in, and `onDevice` that its passkey is stored on this device (not a phone
+// or a security key), so Continue goes straight to that passkey only when it is really here. An older build's single
 // object reads as a list of one. Storage can be blocked (private windows, disabled site data) or
 // hold junk, so every access is wrapped and anything unexpected reads as "nothing remembered":
 // the page then shows the email field.
@@ -23,6 +24,12 @@ export interface RememberedAccount {
   at: number;
   /** Absent for values written before methods were remembered: treated as unknown. */
   method?: RememberedMethod;
+  /**
+   * The passkey it last signed in with is stored on this device (WebAuthn's "platform"
+   * attachment). Absent for one on a phone or a security key, and for entries written before
+   * this was known: Continue then sends a code.
+   */
+  onDevice?: true;
 }
 
 const METHODS: readonly string[] = ["passkey", "email"] satisfies RememberedMethod[];
@@ -41,11 +48,12 @@ function storage(): StorageLike | null {
 /** One stored entry, or null when it is not a usable account. */
 function parseAccount(v: unknown): RememberedAccount | null {
   if (typeof v !== "object" || v === null) return null;
-  const { email, at, method } = v as Record<string, unknown>;
+  const { email, at, method, onDevice } = v as Record<string, unknown>;
   if (typeof email !== "string" || !email.includes("@") || email.length > 320) return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
   // An unknown method (a newer build's, or junk) only loses the shortcut, not the account.
-  return typeof method === "string" && METHODS.includes(method) ? { email, at, method: method as RememberedMethod } : { email, at };
+  if (typeof method !== "string" || !METHODS.includes(method)) return { email, at };
+  return method === "passkey" && onDevice === true ? { email, at, method, onDevice: true } : { email, at, method: method as RememberedMethod };
 }
 
 const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -93,7 +101,23 @@ export function rememberAccount(
 ): void {
   const value = email.trim();
   if (!value) return;
-  const account: RememberedAccount = method ? { email: value, at: now, method } : { email: value, at: now };
+  writeAccount(method ? { email: value, at: now, method } : { email: value, at: now }, store);
+}
+
+/**
+ * Remembers a passkey sign-in (or a passkey just saved): with `onDevice` the passkey is stored
+ * on this device, so Continue opens it next time. One on a phone or a security key is remembered
+ * as a sign-in only, and Continue emails a code: a passkey sheet with nothing on it to pick
+ * would only be in the way.
+ */
+export function rememberPasskeySignIn(email: string, onDevice: boolean, now = Date.now(), store: StorageLike | null = storage()): void {
+  const value = email.trim();
+  if (!value) return;
+  writeAccount(onDevice ? { email: value, at: now, method: "passkey", onDevice: true } : { email: value, at: now }, store);
+}
+
+function writeAccount(account: RememberedAccount, store: StorageLike | null) {
+  const value = account.email;
   const others = readRememberedAccounts(store).filter((a) => !sameEmail(a.email, value));
   write([account, ...others].sort((a, b) => b.at - a.at).slice(0, MAX_REMEMBERED_ACCOUNTS), store);
 }

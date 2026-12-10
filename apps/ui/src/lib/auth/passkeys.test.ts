@@ -114,6 +114,28 @@ describe("JSON <-> WebAuthn", () => {
 });
 
 describe("signInWithPasskey", () => {
+  it("a passkey from a phone (QR) or a security key is not on this device", async () => {
+    const { e } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 200, body: { ok: true, next: "/" } },
+      ],
+      async () => ({ ...fakeAssertion(), authenticatorAttachment: "cross-platform" }) as unknown as PublicKeyCredential,
+    );
+    expect(await signInWithPasskey({ mediation: "optional" }, e)).toEqual({ ok: true, next: "/", onDevice: false });
+  });
+
+  it("an attachment the browser does not report counts as not on this device", async () => {
+    const { e } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 200, body: { ok: true, next: "/" } },
+      ],
+      async () => ({ ...fakeAssertion(), authenticatorAttachment: null }) as unknown as PublicKeyCredential,
+    );
+    expect(await signInWithPasskey({ mediation: "optional" }, e)).toEqual({ ok: true, next: "/", onDevice: false });
+  });
+
   it("runs options -> get -> verify and returns next", async () => {
     const { e, fetchMock, get } = env(
       [
@@ -123,7 +145,7 @@ describe("signInWithPasskey", () => {
       async () => fakeAssertion(),
     );
     const res = await signInWithPasskey({ mediation: "optional", email: " ada@example.com ", next: "/acme/requests" }, e);
-    expect(res).toEqual({ ok: true, next: "/acme/requests" });
+    expect(res).toEqual({ ok: true, next: "/acme/requests", onDevice: true });
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/passkeys/login/options");
     expect(bodyOf(fetchMock.mock.calls[0])).toEqual({ email: "ada@example.com" });
@@ -144,7 +166,7 @@ describe("signInWithPasskey", () => {
       ],
       async () => fakeAssertion(),
     );
-    expect(await signInWithPasskey({ mediation: "optional", verifyPath: "/api/auth/2fa/passkey" }, e)).toEqual({ ok: true, next: "/acme" });
+    expect(await signInWithPasskey({ mediation: "optional", verifyPath: "/api/auth/2fa/passkey" }, e)).toEqual({ ok: true, next: "/acme", onDevice: true });
     expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/passkeys/login/options");
     expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/2fa/passkey");
   });
@@ -270,7 +292,7 @@ describe("signInWithPasskey", () => {
       ],
       async () => fakeAssertion(),
     );
-    expect(await signInWithPasskey({ mediation: "optional" }, e)).toEqual({ ok: true, next: "/", email: "ada@example.com" });
+    expect(await signInWithPasskey({ mediation: "optional" }, e)).toEqual({ ok: true, next: "/", email: "ada@example.com", onDevice: true });
   });
 
   it("maps a failed options call, a transport failure and an off-origin next", async () => {

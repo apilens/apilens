@@ -26,6 +26,7 @@ import {
   readRememberedAccounts,
   relativeDay,
   rememberAccount,
+  rememberPasskeySignIn,
 } from "@/lib/remembered-account";
 import { SIGN_IN_NOTICES, type SignInNotice } from "@/lib/sign-in-notice";
 import { clearPending, markPending, rememberSignIn } from "@/lib/last-signin";
@@ -199,7 +200,7 @@ export function SignIn({
   const signedIn = (res: Extract<PasskeyResult, { ok: true }>, fallbackEmail?: string) => {
     const who = res.email ?? fallbackEmail;
     if (who) {
-      rememberAccount(who, "passkey");
+      rememberPasskeySignIn(who, res.onDevice === true);
       rememberSignIn("passkey", who);
     }
     leaveFlow(res.next);

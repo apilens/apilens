@@ -79,8 +79,10 @@ export function afterPasskey(code: string, via: PasskeyVia): PasskeyStep {
 
 /**
  * Whether Continue opens a passkey for `address` instead of sending a code (K4): only when this
- * device remembers signing that account in with a passkey. Never from anything the server says,
- * so Continue reveals nothing about which addresses have passkeys.
+ * device remembers signing that account in with a passkey stored on this device. A passkey used
+ * from a phone or a security key, or one remembered before that was known, gets the code: a
+ * passkey sheet with nothing on it to pick only gets in the way. Never from anything the server
+ * says, so Continue reveals nothing about which addresses have passkeys.
  */
 export function passkeyFirst(
   address: string,
@@ -88,7 +90,7 @@ export function passkeyFirst(
   { supported, failed }: { supported: boolean; failed: boolean },
 ): RememberedAccount | null {
   if (!supported || failed) return null;
-  return device.find((a) => a.method === "passkey" && sameAddress(a.email, address)) ?? null;
+  return device.find((a) => a.method === "passkey" && a.onDevice === true && sameAddress(a.email, address)) ?? null;
 }
 
 /** K6's copy: the person typed `typed` and picked the passkey of `account`. */

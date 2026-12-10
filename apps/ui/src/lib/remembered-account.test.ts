@@ -11,6 +11,7 @@ import {
   relativeDay,
   renameRememberedAccount,
   rememberAccount,
+  rememberPasskeySignIn,
 } from "./remembered-account";
 
 function memory() {
@@ -148,6 +149,34 @@ describe("remembered account storage", () => {
     const s = memory();
     rememberAccount("   ", "email", 1, s);
     expect(s.m.size).toBe(0);
+  });
+});
+
+describe("rememberPasskeySignIn", () => {
+  it("a passkey stored on this device makes Continue open it next time", () => {
+    const s = memory();
+    rememberPasskeySignIn(" neel@acme.dev ", true, 5, s);
+    expect(readRememberedAccounts(s)).toEqual([{ email: "neel@acme.dev", at: 5, method: "passkey", onDevice: true }]);
+  });
+
+  it("a phone or security-key passkey is remembered as a sign-in only", () => {
+    const s = memory();
+    rememberAccount("neel@acme.dev", "email", 1, s);
+    rememberPasskeySignIn("neel@acme.dev", false, 5, s);
+    expect(readRememberedAccounts(s)).toEqual([{ email: "neel@acme.dev", at: 5 }]);
+  });
+
+  it("a passkey entry from before onDevice was known reads without it", () => {
+    const s = memory();
+    s.setItem(REMEMBERED_ACCOUNT_KEY, JSON.stringify([{ email: "neel@acme.dev", at: 1, method: "passkey" }]));
+    expect(readRememberedAccounts(s)).toEqual([{ email: "neel@acme.dev", at: 1, method: "passkey" }]);
+  });
+
+  it("an email sign-in afterwards drops the on-device shortcut", () => {
+    const s = memory();
+    rememberPasskeySignIn("neel@acme.dev", true, 1, s);
+    rememberAccount("neel@acme.dev", "email", 2, s);
+    expect(readRememberedAccounts(s)).toEqual([{ email: "neel@acme.dev", at: 2, method: "email" }]);
   });
 });
 

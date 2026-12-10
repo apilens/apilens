@@ -15,7 +15,7 @@ import { MAX_CODE_ATTEMPTS, VERIFY_LEAD, countdown, verifyEmailCode, verifyNext 
 import { confirmPasskeyAccount, passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { PASSKEY_NOTICES, accountMismatch, afterPasskey } from "@/lib/passkey-sign-in";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
-import { readRememberedAccounts, rememberAccount } from "@/lib/remembered-account";
+import { readRememberedAccounts, rememberPasskeySignIn } from "@/lib/remembered-account";
 import { offerHref, offerShownAt, shouldOfferPasskey } from "@/lib/passkey-offer";
 import { sameAddress } from "@/lib/sso";
 import { STALE_MESSAGE, codeStale, signedInElsewhere } from "@/lib/verify-tabs";
@@ -224,8 +224,8 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
     }
   };
 
-  const passkeyDone = (res: { next: string; email?: string }) => {
-    rememberAccount(res.email ?? email, "passkey");
+  const passkeyDone = (res: { next: string; email?: string; onDevice?: boolean }) => {
+    rememberPasskeySignIn(res.email ?? email, res.onDevice === true);
     rememberSignIn("passkey", res.email ?? email);
     leaveFlow(res.next);
   };
