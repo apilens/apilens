@@ -27,7 +27,7 @@ type TwoFactorService interface {
 	Verify(ctx context.Context, user, sid uuid.UUID, code, pendingID string) ([]string, error)
 	Status(ctx context.Context, user, sid uuid.UUID) (twofactor.Status, error)
 	Disable(ctx context.Context, user, sid uuid.UUID, p twofactor.Proof) error
-	RegenerateBackupCodes(ctx context.Context, user, sid uuid.UUID, code string) ([]string, error)
+	RegenerateBackupCodes(ctx context.Context, user, sid uuid.UUID, p twofactor.Proof) ([]string, error)
 	StartReplace(ctx context.Context, user, sid uuid.UUID) (twofactor.Enrollment, error)
 	ConfirmReplace(ctx context.Context, user, sid uuid.UUID, code, pendingID string) error
 }
@@ -86,7 +86,8 @@ type TwoFactorDisableInput struct {
 // /api/v1/auth/2fa/backup-codes/regenerate.
 type TwoFactorRegenerateInput struct {
 	Body struct {
-		Code string `json:"code" minLength:"6" maxLength:"6" pattern:"^[0-9]{6}$" doc:"Current 6-digit code from the authenticator app."`
+		Code       string `json:"code,omitempty" required:"false" pattern:"^[0-9]{6}$" doc:"Current 6-digit code from the authenticator app. Send this or backup_code, not both."`
+		BackupCode string `json:"backup_code,omitempty" required:"false" minLength:"1" maxLength:"32" doc:"An unused backup code (xxxx-xxxx; case, dashes and spaces are ignored). Send this or code, not both."`
 	}
 }
 
@@ -206,10 +207,10 @@ func (f *TwoFactor) Register(api huma.API) {
 		Method:      http.MethodPost,
 		Path:        TwoFactorPrefix + "/backup-codes/regenerate",
 		Summary:     "Regenerate backup codes",
-		Description: "Needs a fresh code from the authenticator app. Replaces the backup codes: every old code stops working and ten new single-use codes are returned, shown this once. A security alert is emailed. Answers `invalid_totp` for a wrong code and `not_enabled` when 2FA is off. " + rateLimitedDoc,
+		Description: "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Replaces the backup codes: every old code stops working and ten new single-use codes are returned, shown this once. A security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code and `not_enabled` when 2FA is off. " + rateLimitedDoc,
 		Tags:        []string{server.TagAuth},
 		Security:    security,
-	}, CodeInvalidTOTP, CodeNotEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.regenerate)
+	}, CodeInvalidRequest, CodeInvalidTOTP, CodeNotEnabled, CodeUnauthenticated, CodeSessionExpired, CodeRateLimited, CodeInternal), f.regenerate)
 }
 
 func (f *TwoFactor) enable(ctx context.Context, _ *struct{}) (*TwoFactorEnableOutput, error) {
@@ -314,7 +315,8 @@ func (f *TwoFactor) regenerate(ctx context.Context, in *TwoFactorRegenerateInput
 	if err := f.limit(ctx, p.UserID); err != nil {
 		return nil, err
 	}
-	codes, err := f.svc.RegenerateBackupCodes(ctx, p.UserID, p.SessionID, in.Body.Code)
+	proof := twofactor.Proof{Code: in.Body.Code, BackupCode: in.Body.BackupCode}
+	codes, err := f.svc.RegenerateBackupCodes(ctx, p.UserID, p.SessionID, proof)
 	if err != nil {
 		return nil, f.fail(ctx, "regenerate backup codes", err)
 	}

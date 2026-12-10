@@ -9,8 +9,8 @@ package twofactor
 // expired): an access token outliving a signed-out session is refused with
 // ErrSessionEnded. Disable and Regenerate change what protects the account,
 // so on top of that they always need a fresh second factor in the request
-// (a code from the authenticator app, or for Disable a backup code): a
-// stolen session alone cannot weaken 2FA.
+// (a code from the authenticator app or a backup code): a stolen session
+// alone cannot weaken 2FA.
 
 import (
 	"context"
@@ -50,8 +50,9 @@ type Status struct {
 	BackupCodesRemaining int
 }
 
-// Proof is the fresh second factor of a Disable request: exactly one of a
-// code from the authenticator app and a backup code.
+// Proof is the fresh second factor of a Disable or RegenerateBackupCodes
+// request: exactly one of a code from the authenticator app and a backup
+// code.
 type Proof struct {
 	Code       string
 	BackupCode string
@@ -122,20 +123,10 @@ func (s *Service) Disable(ctx context.Context, user, sid uuid.UUID, p Proof) err
 	if err != nil {
 		return fmt.Errorf("twofactor: lock secret: %w", err)
 	}
-	if p.Code != "" {
-		if err := s.checkCode(user, row, p.Code, now); err != nil {
-			return err
-		}
-	} else {
-		// Spending the code is moot (all codes go below) but proves it was
-		// a valid, unused one.
-		_, err := q.UseBackupCode(ctx, db.UseBackupCodeParams{UserID: user, CodeHash: HashBackupCode(user, p.BackupCode)})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrInvalidCode
-		}
-		if err != nil {
-			return fmt.Errorf("twofactor: use backup code: %w", err)
-		}
+	// Spending a backup code is moot (all codes go below) but proves it
+	// was a valid, unused one.
+	if err := s.checkProof(ctx, q, user, row, p, now); err != nil {
+		return err
 	}
 	if _, err := q.DeleteTOTP(ctx, user); err != nil {
 		return fmt.Errorf("twofactor: delete secret: %w", err)
@@ -165,12 +156,16 @@ func (s *Service) Disable(ctx context.Context, user, sid uuid.UUID, p Proof) err
 }
 
 // RegenerateBackupCodes replaces user's backup codes, signed in with
-// session sid, given a fresh code from the authenticator app. Every old
-// code stops working; the BackupCodeCount new ones are returned, the only
-// time they are shown. It enqueues the security_change email in the same
-// transaction. It answers ErrNotEnabled when 2FA is not on and
-// ErrInvalidCode for a wrong code.
-func (s *Service) RegenerateBackupCodes(ctx context.Context, user, sid uuid.UUID, code string) ([]string, error) {
+// session sid, given a fresh code from the authenticator app or one of the
+// current backup codes (someone without their phone can still make new
+// ones). Every old code stops working; the BackupCodeCount new ones are
+// returned, the only time they are shown. It enqueues the security_change
+// email in the same transaction. It answers ErrNotEnabled when 2FA is not
+// on and ErrInvalidCode for a wrong code or a wrong or spent backup code.
+func (s *Service) RegenerateBackupCodes(ctx context.Context, user, sid uuid.UUID, p Proof) ([]string, error) {
+	if (p.Code == "") == (p.BackupCode == "") {
+		return nil, ErrProofRequired
+	}
 	sess, err := s.currentSession(ctx, user, sid)
 	if err != nil {
 		return nil, err
@@ -204,7 +199,8 @@ func (s *Service) RegenerateBackupCodes(ctx context.Context, user, sid uuid.UUID
 	if err != nil {
 		return nil, fmt.Errorf("twofactor: lock secret: %w", err)
 	}
-	if err := s.checkCode(user, row, code, now); err != nil {
+	// A backup code is spent here and deleted with the rest just below.
+	if err := s.checkProof(ctx, q, user, row, p, now); err != nil {
 		return nil, err
 	}
 	if _, err := q.DeleteBackupCodesForUser(ctx, user); err != nil {
@@ -251,6 +247,23 @@ func (s *Service) user(ctx context.Context, user uuid.UUID) (db.User, error) {
 }
 
 // checkCode validates an authenticator code against row's secret.
+// checkProof checks p against user's confirmed secret row: a code from
+// the app, or a backup code, which it spends (inside q's transaction). It
+// answers ErrInvalidCode for a wrong code or a wrong or spent backup code.
+func (s *Service) checkProof(ctx context.Context, q *db.Queries, user uuid.UUID, row db.UserTotp, p Proof, now time.Time) error {
+	if p.Code != "" {
+		return s.checkCode(user, row, p.Code, now)
+	}
+	_, err := q.UseBackupCode(ctx, db.UseBackupCodeParams{UserID: user, CodeHash: HashBackupCode(user, p.BackupCode)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidCode
+	}
+	if err != nil {
+		return fmt.Errorf("twofactor: use backup code: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) checkCode(user uuid.UUID, row db.UserTotp, code string, now time.Time) error {
 	secret, err := s.OpenSecret(user, row.SecretEnc)
 	if err != nil {

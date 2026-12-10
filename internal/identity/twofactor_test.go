@@ -51,7 +51,7 @@ func (f *fakeTwoFactor) ConfirmReplace(context.Context, uuid.UUID, uuid.UUID, st
 	return nil
 }
 
-func (f *fakeTwoFactor) RegenerateBackupCodes(context.Context, uuid.UUID, uuid.UUID, string) ([]string, error) {
+func (f *fakeTwoFactor) RegenerateBackupCodes(context.Context, uuid.UUID, uuid.UUID, twofactor.Proof) ([]string, error) {
 	f.calls++
 	return []string{"abcd-efgh"}, nil
 }
