@@ -3,42 +3,46 @@
 import type { RefObject } from "react";
 import { PopMenu } from "../pop-menu";
 
-const KEYS: [string, string][] = [
-  ["↑ ↓ or k j", "Move the open row"],
-  ["Shift ↑ ↓", "Extend the selection"],
-  ["Enter", "Open the focused row"],
-  ["Esc", "Close the drawer, then clear the selection"],
-  ["Shift F or /", "Focus the filter bar"],
-  ["⌫ in the empty bar", "Select the last filter, again to remove it"],
-  ["← →", "Move between filters"],
-  ["F then C", "Clear filters"],
-  ["Shift R", "Refresh"],
-  ["Shift E", "Export"],
-  ["⌘ J", "Pause or resume Live"],
-  ["⌘ U", "Reset columns"],
-  ["?", "Show these shortcuts"],
+/** What each key does, in the Figma's order (5.1 Explore, Popover/Explore/Shortcuts 64:3156). */
+const KEYS: [string, string[]][] = [
+  ["Move the open row", ["↑ ↓"]],
+  ["Extend the selection", ["Shift ↑ ↓"]],
+  ["Open the focused row", ["↵"]],
+  ["Close the drawer, then clear the selection", ["Esc"]],
+  ["Focus the filter bar", ["Shift F or /"]],
+  ["Select the last filter, again to remove it", ["⌫"]],
+  ["Move between filters", ["← →"]],
+  ["Clear filters", ["F then C"]],
+  ["Pause or resume Live", ["⌘ J"]],
+  ["Reset columns", ["⌘ U"]],
+  ["Refresh", ["Shift R"]],
+  ["Export", ["Shift E"]],
+  ["Show these shortcuts", ["?"]],
 ];
 
 /**
- * Explore's keyboard shortcuts (#1053), in a small popover opened with "?" (the toolbar has no
- * button for it, as Supabase's), anchored at the toolbar's end.
+ * Explore's keyboard shortcuts (#1053), opened with "?" or the title row's key cap: a titled 360px
+ * popover, each action on the left and its keys as mono caps on the right, anchored at the
+ * title row's end.
  */
 export function Shortcuts({ open, onClose, anchor }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null> }) {
   return (
-    <PopMenu open={open} onClose={onClose} triggerRef={anchor} label="Keyboard shortcuts" role="dialog" align="end">
-        <table className="exk">
-          <caption className="ex-sr">Keyboard shortcuts</caption>
-          <tbody>
-            {KEYS.map(([k, what]) => (
-              <tr key={k}>
-                <th scope="row">
-                  <kbd>{k}</kbd>
-                </th>
-                <td>{what}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <PopMenu open={open} onClose={onClose} triggerRef={anchor} label="Keyboard shortcuts" role="dialog" align="end" width={360} className="exk-pop">
+      <table className="exk">
+        <caption className="exk__title">Keyboard shortcuts</caption>
+        <tbody>
+          {KEYS.map(([what, keys]) => (
+            <tr key={what}>
+              <th scope="row">{what}</th>
+              <td>
+                {keys.map((k) => (
+                  <kbd key={k}>{k}</kbd>
+                ))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </PopMenu>
   );
 }
