@@ -3,6 +3,7 @@
 // and the words of the required-setup screen. Identity stays the authority (the session itself
 // is restricted until a second factor exists); these only shape what it answers. Pure.
 import type { UserContext } from "./identity";
+import { RECOVERED_SETUP_PATH } from "./recovery-client";
 
 /** The full-screen setup a restricted session is sent to before the app. */
 export const REQUIRED_SETUP_PATH = "/two-factor-required";
@@ -23,12 +24,16 @@ export function orgNames(orgs: readonly Pick<Org, "name">[]): string {
 
 /**
  * Where a page should send this context instead of rendering: the required setup while the
- * session is restricted (keeping where the user was going), nothing otherwise.
+ * session is restricted (keeping where the user was going; after a recovery, with its wording),
+ * nothing otherwise.
  */
 export function requiredSetupRedirect(ctx: Pick<UserContext, "two_factor_setup_required">, next: string): string | null {
   if (ctx.two_factor_setup_required !== true) return null;
   const path = next.split("?")[0];
   if (path === REQUIRED_SETUP_PATH) return null;
+  // A recovery that turned two-factor off lands on "set it up again" (R9); a required org makes
+  // that setup the way in, with the recovery wording (R10), and then goes on to the app.
+  if (path === RECOVERED_SETUP_PATH) return `${REQUIRED_SETUP_PATH}?${new URLSearchParams({ reason: "recovered", next: "/" })}`;
   const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/";
   return `${REQUIRED_SETUP_PATH}?${new URLSearchParams({ next: safe })}`;
 }

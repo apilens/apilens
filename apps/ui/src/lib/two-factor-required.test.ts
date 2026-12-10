@@ -32,6 +32,12 @@ describe("requiredSetupRedirect", () => {
     expect(requiredSetupRedirect({}, "/")).toBeNull();
     expect(requiredSetupRedirect({ two_factor_setup_required: true }, `${REQUIRED_SETUP_PATH}?next=/`)).toBeNull();
   });
+  it("tells the setup when a recovery turned two-factor off (R10), then goes on to the app", () => {
+    expect(requiredSetupRedirect({ two_factor_setup_required: true }, "/auth/recovery/done")).toBe(
+      `${REQUIRED_SETUP_PATH}?reason=recovered&next=%2F`,
+    );
+    expect(requiredSetupRedirect({ two_factor_setup_required: false }, "/auth/recovery/done")).toBeNull();
+  });
   it("never keeps an off-site next", () => {
     expect(requiredSetupRedirect({ two_factor_setup_required: true }, "//evil.example.com")).toBe(`${REQUIRED_SETUP_PATH}?next=%2F`);
   });
