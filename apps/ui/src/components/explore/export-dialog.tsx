@@ -127,7 +127,7 @@ export function ExportMenu({
         <button
           ref={trigger}
           type="button"
-          className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn ex-tbtn--icon"
+          className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn"
           aria-haspopup="menu"
           aria-label="Export requests"
           aria-keyshortcuts="Shift+E"
@@ -139,6 +139,7 @@ export function ExportMenu({
           }}
         >
           <Icon name="download" />
+          Export
         </button>
       </Tip>
       <PopMenu

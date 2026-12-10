@@ -1,10 +1,10 @@
 /* Explore (#585; revamped in #1052 and #1061 after Supabase Unified Logs). Tokens from tokens.css
    only. Colour carries meaning: 4xx is --warn, 5xx --error, everything under 400 neutral (also
    said in text: the status code, its reason phrase in the title). The facets sit in the shell's
-   secondary sidebar; the page fills the content pane with one toolbar row, the 60px chart and the
-   table, which scrolls itself under a sticky header, and a request opens in a drawer over it. Rows
-   are 30px (ROW_H in log-table.tsx), two lines (52px) under 640px; only the rows in view are in
-   the DOM. Sizes cite supabase/supabase master (file:line). */
+   secondary sidebar; the page fills the content pane with the title row, the filter row, the
+   status timeline and the table, which scrolls itself under a sticky header, and a request opens
+   in a drawer over it (Figma "APILens — Foundations", page 5.1 Explore, Final). Rows are 32px
+   (ROW_H in log-table.tsx), two lines (52px) under 640px; only the rows in view are in the DOM. */
 .exr { display: flex; height: 100%; min-height: 0; background: var(--bg); }
 .exr-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; }
 
@@ -14,27 +14,78 @@
 
 
 
-/* The toolbar row (search_bar_panel.png; UnifiedLogs.tsx:688): as tall as the sidebar's header
-   (the shell's --tb-h, 48px with its hairline), so both bottom borders sit on one line. A 42px
-   sidebar-toggle cell with a hairline after it, the filter box filling the row, then tiny buttons
-   8px apart (measured: 26px squares at a 34px pitch) and Live, 8px from the edge. */
-.exr-tools { flex: none; display: flex; align-items: stretch; gap: 8px; box-sizing: border-box; height: var(--tb-h, 48px); padding: 0 8px 0 0; border-bottom: 1px solid var(--border); }
-.exr-side { flex: none; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 42px; border-right: 1px solid var(--border); }
-.exr-sidebtn { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
+/* The title row (Figma 5.1 Final · Explore, 219:6608): 48px under a hairline, 16px sides, 8px
+   gaps. The title 15/20 semibold with the range's summary 10px after it on its baseline (12/16,
+   muted); the actions at the end: toolbar buttons, the "?" key and the Live pill. */
+.exr-head { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.exr-title { flex: 0 1 auto; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font: 600 15px/20px var(--font-sans); color: var(--ink); }
+.exr-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exr-head__end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
+/* The Views trigger (Figma 219:6542): 26px, the control border, 6px radius, 10px left and 8px right;
+   a bookmark, the view's name, an amber dot while the page has moved away from it, a chevron. */
+.exr-views { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 240px; height: 26px; padding: 0 8px 0 10px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exr-views:hover, .exr-views[aria-expanded="true"] { background: var(--surface-2); }
+.exr-views:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.exr-views .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); }
+.exr-views__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exr-views__edited { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+/* The Views menu and the Save view form (Figma 63:3701): 300px, a 32px find field, 12px group
+   labels, 32px items (13px medium, a 16px icon, a check on the current view). */
+.exv { display: flex; flex-direction: column; }
+.exv-find { display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 32px; margin-bottom: 6px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: 6px; }
+.exv-find:focus-within { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); }
+.exv-find .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-muted); }
+.exv-find input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.exv-find input::placeholder { color: var(--ink-muted); }
+.exv-find input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.exv-label { margin: 0; padding: 4px 8px 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exv-note { margin: 0; padding: 6px 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exv .exv-item { gap: 8px; width: 100%; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 500 13px/16px var(--font-sans); text-align: left; cursor: pointer; }
+.exv .exv-item:hover, .exv .exv-item:focus-visible { outline: none; background: var(--surface-2); }
+.exv .exv-item:disabled { cursor: progress; }
+.exv-item .cp-ic { flex: none; width: 16px; height: 16px; stroke-width: 1.5; color: var(--ink-soft); }
+.exv-item .cp-ic:last-child:not(:first-child) { width: 14px; height: 14px; color: var(--ink); }
+.exv-item__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exv-err { margin: 4px 8px; font: 400 12px/16px var(--font-sans); color: var(--error); }
+.exv-form { display: flex; flex-direction: column; gap: 8px; padding: 6px; }
+.exv-form__label { font: 500 12px/16px var(--font-sans); color: var(--ink); }
+.exv-form__input { box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--ink); font: 400 13px/20px var(--font-sans); outline: none; }
+.exv-form__input:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); }
+.exv-form__check { display: flex; align-items: center; gap: 8px; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.exv-form__check input { margin: 0; accent-color: var(--accent); }
+.exv-form .exv-err { margin: 0; }
+.exv-form__save { align-self: flex-end; }
+/* "?" (Figma's key cap): mono 12/16 in a 4px-radius hairline box, opens the shortcuts. */
+.exr-keys { flex: none; height: 22px; padding: 2px 6px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-mono); cursor: pointer; }
+.exr-keys:hover, .exr-keys[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
+.exr-keys:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+/* Live toggle (Figma 54:175): a 26px pill. On: the success tint with a 6px dot; paused: the subtle
+   surface with the control border and a muted dot. */
+.exr-live { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; transition: background-color .12s, color .12s; }
+.exr-live.is-on { border-color: transparent; background: var(--ok-soft); color: var(--ok); }
+.exr-live:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.exr-live__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-muted); }
+.exr-live.is-on .exr-live__dot { background: var(--ok); animation: exr-pulse 2s ease-in-out infinite; }
+@keyframes exr-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .exr-live.is-on .exr-live__dot { animation: none; } }
+@media (max-width: 640px) { .exr-summary { display: none; } }
+
+/* The filter row (Figma 5.1 Final · Explore, 219:6911): 48px under a hairline, 16px sides, 8px
+   gaps: the 26px sidebar toggle (16px panel icon), a 20px hairline, then the filter bar. */
+.exr-tools { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.exr-side { flex: none; display: flex; align-items: center; }
+.exr-divider { flex: none; width: 1px; height: 20px; background: var(--border); }
+.exr-sidebtn { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-soft); cursor: pointer; }
 .exr-sidebtn:hover { background: var(--surface-2); color: var(--ink); }
 .exr-sidebtn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-.exr-sidebtn .cp-ic { width: 14px; height: 14px; stroke-width: 2; }
+.exr-sidebtn .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
 .exr-sidebtn__n { position: absolute; top: -2px; right: -4px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font: 500 10px/14px var(--font-mono); }
-.exr-filter { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
-.exr-tools__end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
-/* The row holds 47px above its hairline; the filter box and the buttons centre in 46 so the 26px
-   buttons land on whole pixels (10px above and below). */
-.exr-filter, .exr-tools__end { margin-bottom: 1px; }
+.exr-filter { flex: 1 1 0; min-width: 0; display: flex; align-items: center; height: 100%; }
 
 /* Toolbar buttons: the shared tiny button (`.ah-btn.ah-btn--sm`, #1062) at Supabase's `size="tiny"`:
    26px, 12px text, 14px icons; `secondary` = Supabase `default`, with its control border.
    Icon-only ones are 26px square (RefreshButton.tsx:38 `w-[26px]`); Live has 10px sides. */
-.ex-tbtn { height: 26px; padding: 0 10px; gap: 8px; border-radius: var(--radius-sm); font: 500 12px/16px var(--font-sans); }
+.ex-tbtn { height: 26px; padding: 0 10px; gap: 6px; border-radius: 6px; font: 400 12px/16px var(--font-sans); }
 .ex-tbtn.ah-btn--secondary { border-color: var(--control-border); }
 .ex-tbtn--icon { width: 26px; padding: 0; }
 .ex-tbtn .cp-ic { width: 14px; height: 14px; flex: none; stroke-width: 2; color: var(--ink); }
@@ -44,29 +95,30 @@
 
 .exr-banner { flex: none; margin: 4px 8px; padding: 4px 8px; border-radius: 6px; background: var(--warn-soft); color: var(--ink); font: 400 12px/16px var(--font-sans); }
 
-/* The filter box (DataTableFilterCommand in the toolbar row): no box of its own, a 16px search icon
-   15px from the toggle's hairline, the text 12px and starting at 94px (measured), pills when there
-   are conditions. */
-.exp { position: relative; flex: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; height: 100%; }
-.exp-lead { flex: none; display: flex; align-items: center; padding: 0 11px 0 8px; cursor: text; }
-.exp-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--ink-muted); stroke-width: 1.5; stroke-linecap: round; }
-.exp-pills { display: flex; flex-wrap: nowrap; flex: 0 1 auto; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+/* The filter bar (Figma 219:6816): no box of its own; the time pill, the condition pills and
+   "Add filter…" 6px apart, Clear at the end. */
+.exp { position: relative; flex: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; height: 100%; }
+.exp-pills { display: flex; flex-wrap: nowrap; flex: 0 1 auto; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .exp-pill { flex: none; display: inline-flex; align-items: stretch; max-width: 320px; height: 26px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); box-sizing: border-box; }
-.exp-pill__body { display: inline-flex; align-items: center; min-width: 0; height: 100%; padding: 0 4px 0 0; border: 0; background: none; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exp-pill__body { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 100%; padding: 0 6px 0 8px; border: 0; background: none; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exp-pill__body:focus-visible, .exp-pill__x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: 3px; }
-.exp-pill__field { padding: 0 4px 0 8px; color: var(--ink-muted); }
-.exp-pill__op { padding: 0 4px; font-family: var(--font-mono); color: var(--ink-muted); }
+.exp-pill__field { color: var(--ink-muted); }
+.exp-pill__op { font-family: var(--font-mono); color: var(--ink-muted); }
 .exp-pill.is-not .exp-pill__op { color: var(--error); }
-.exp-pill__value { min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-pill__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exp-pill__value.is-mono { font-family: var(--font-mono); }
-/* The remove button (FilterCondition.tsx:482): 18px square, 3px margin, 12px icon. */
-.exp-pill__x { display: grid; place-items: center; align-self: center; width: 18px; height: 18px; margin: 3px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-muted); cursor: pointer; }
+/* The time pill (Figma 219:6817): a 12px clock and the range, 6px apart, ink. */
+.exp-pill--time .exp-pill__body { gap: 6px; padding: 0 8px; }
+.exp-pill--time .cp-ic { width: 12px; height: 12px; flex: none; stroke-width: 1.5; color: var(--ink-soft); }
+.exp-pill--time:has(.exp-pill__x) .exp-pill__body { padding-right: 6px; }
+/* The remove cell (Figma 54:157): 22px wide, a hairline before it, a 12px x. */
+.exp-pill__x { display: grid; place-items: center; flex: none; width: 22px; height: 100%; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0 3px 3px 0; background: none; color: var(--ink-muted); cursor: pointer; }
 .exp-pill__x:hover { background: var(--border); color: var(--ink); }
 .exp-pill__x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .exp-field { position: relative; flex: 1 1 140px; min-width: 120px; }
-.exp-input { width: 100%; height: 26px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); font: 400 12px/16px var(--font-sans); outline: none; }
+.exp-input { width: 100%; height: 26px; padding: 0; border: 0; background: transparent; color: var(--ink); font: 400 12px/16px var(--font-sans); outline: none; }
 .exp-input::placeholder { color: var(--ink-muted); }
-.exp-clear { flex: none; height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-muted); font: 500 12px/16px var(--font-sans); cursor: pointer; }
+.exp-clear { flex: none; margin-left: auto; height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exp-clear:hover { background: var(--surface-2); color: var(--ink); }
 .exp-menu { position: absolute; top: calc(100% + 8px); left: -8px; z-index: 40; min-width: 220px; max-height: 320px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); box-shadow: var(--shadow-frame); }
 .exp-menu li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 4px; font: 400 12px/16px var(--font-sans); color: var(--ink); cursor: pointer; }
@@ -75,7 +127,8 @@
 /* Keyboard filter bar (pill-bar.tsx), after Supabase's FilterBar: a highlighted pill takes a ring
    (Backspace/←/→), the draft pill holds the field and operator being built, the list rows are 28px
    with the value's count on the right, and a footer names the keys. */
-.exp-pill.is-hl { border-color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-ink); }
+/* Selected for removal (⌫ in the empty input): the danger outline. */
+.exp-pill.is-hl { border-color: var(--error); box-shadow: inset 0 0 0 1px var(--error); }
 .exp-pill.is-draft { border-style: dashed; background: none; }
 .exp-pill__seg { display: inline-flex; align-items: center; height: 100%; border: 0; background: none; font: inherit; font-size: 12px; cursor: pointer; }
 .exp-pill__seg:hover:not(:disabled) { color: var(--ink); }
@@ -101,6 +154,13 @@
 .ext-trigger:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .ext-trigger .cp-ic { width: 14px; height: 14px; flex: none; stroke-width: 2; color: var(--ink-muted); }
 .ext-trigger__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The Time range trigger (Figma 219:5425): full width, 32px, the control border, 8px radius, 10px
+   sides; a 14px clock, the range 13/20 filling the row, a 14px chevron. */
+.exf--x .ext-trigger { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--bg); color: var(--ink); font: 400 13px/20px var(--font-sans); text-align: left; cursor: pointer; transition: background-color .12s; }
+.exf--x .ext-trigger:hover, .exf--x .ext-trigger[aria-expanded="true"] { background: color-mix(in srgb, var(--surface-2) 50%, var(--bg)); }
+.exf--x .ext-trigger:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.exf--x .ext-trigger .cp-ic { width: 14px; height: 14px; flex: none; stroke-width: 1.5; color: var(--ink-soft); }
+.exf--x .ext-trigger__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The date picker (Logs.DatePickers.tsx:295-428 in Radix's PopoverContent `p-0`), measured from
    time_range_opned.png: 4px under the trigger, 489 x 392. Left a 211px column (`border-r p-2`, the
@@ -163,34 +223,39 @@
 .exr-data.is-stale { opacity: .6; }
 .exr-data > .ex-notice { margin: var(--space-3) var(--space-4); }
 
-/* The chart (TimelineChart.tsx:97-105; UnifiedLogs.tsx:762 `-mb-1.5 mt-1.5`): 60px, `px-2`, no
-   card. 12px ticks (chart.tsx:53 `text-xs`, `fill-foreground-muted`), a `fill-muted/50` hover
-   cursor (TimelineChart.tsx:102), the highlight 20% fill with a 50% stroke (TimelineChart.tsx:181-189). */
-.exc { flex: none; position: relative; margin: 6px 0 -6px; padding: 0 8px; }
-.exc--error { margin: 0; padding: 12px 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+/* The status timeline (Figma 219:7511): 10px above, 6px below, 36px left, 16px right; a legend
+   row (8px dots, the level, its total in mono; "Drag across the chart to zoom" at the end), the
+   60px plot (bars 2px apart; success in the accent at 85%, warning, error on top) and the mono
+   axis, 4px apart, under a hairline. */
+.exc { flex: none; position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 16px 6px 36px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.exc--error { margin: 0; padding: 12px 16px 12px 36px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exc-plot { position: relative; height: 60px; cursor: crosshair; touch-action: none; user-select: none; }
 .exc-plot:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 4px; }
 .exc-plot svg { display: block; width: 100%; height: 60px; overflow: visible; }
-.exc-ok { fill: color-mix(in srgb, var(--ink-muted) 40%, transparent); }
+.exc-ok { fill: var(--chart-accent); fill-opacity: .85; }
 .exc-4xx { fill: var(--chart-warn); }
 .exc-5xx { fill: var(--chart-error); }
 .exc-cursor { fill: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .exc-sel { fill: color-mix(in srgb, var(--ink) 20%, transparent); stroke: color-mix(in srgb, var(--ink) 50%, transparent); stroke-width: 1; }
 .exc-focus { fill: none; stroke: var(--accent-ink); stroke-width: 1.5; }
-.exc-tick { fill: var(--ink-muted); font: 400 12px/16px var(--font-sans); }
+.exc-legend { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.exc-legend__item { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+.exc-legend__n { font-family: var(--font-mono); color: var(--ink); }
+.exc-legend__hint { margin: 0 0 0 auto; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.exc-dot--2xx { background: var(--chart-accent); }
+.exc-dot--4xx { background: var(--chart-warn); }
+.exc-dot--5xx { background: var(--chart-error); }
+.exc-axis { position: relative; height: 16px; }
+.exc-tick { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); }
 /* ChartTooltipContent (chart.tsx:166): `min-w-32 rounded-lg px-2.5 py-1.5 text-xs gap-1.5`; rows
    `gap-2` with a 10px `rounded-[2px]` square; the level label `w-20 font-mono` (TooltipLabel.tsx:11). */
-.exc-tip { position: absolute; z-index: 6; display: grid; gap: 6px; min-width: 128px; padding: 6px 10px; border-radius: 8px; background: var(--surface-1); box-shadow: var(--shadow-frame); font: 400 12px/16px var(--font-sans); color: var(--ink); pointer-events: none; white-space: nowrap; }
+.exc-tip { position: absolute; z-index: 6; display: grid; gap: 6px; min-width: 166px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); box-shadow: var(--shadow-frame); font: 400 12px/16px var(--font-sans); color: var(--ink); pointer-events: none; white-space: nowrap; }
 .exc-tip p { margin: 0; }
 .exc-tip__when { font-weight: 500; }
-.exc-tip__row { display: flex; align-items: center; gap: 8px; line-height: 1; }
-.exc-tip__lv { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 80px; margin-right: 8px; font-family: var(--font-mono); color: color-mix(in srgb, var(--ink) 70%, transparent); }
-.exc-tip__code { color: color-mix(in srgb, var(--ink-muted) 70%, transparent); }
-.exc-tip__n { flex: 1; text-align: right; font: 500 12px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
-.exc-swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; }
-.exc-swatch--2xx { background: color-mix(in srgb, var(--ink-muted) 40%, transparent); }
-.exc-swatch--4xx { background: var(--chart-warn); }
-.exc-swatch--5xx { background: var(--chart-error); }
+.exc-tip__row { display: flex; align-items: center; gap: 8px; }
+.exc-tip__lv { flex: 1; color: var(--ink-soft); }
+.exc-tip__n { margin-left: 8px; text-align: right; font: 400 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
 /* ChartHighlightActions (ChartHighlightActions.tsx:102-145; dropdown-menu.tsx:70, 105, 167, 179):
    `min-w-32 rounded-md p-1 flex flex-col gap-1`, a centred `font-mono text-xs` range label with a
    10px arrow, a hairline, and the 12px search icon item `px-2 py-1.5 text-xs gap-1.5`. */
@@ -213,6 +278,9 @@
 .exf-reset { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--ink-muted); font: 500 12px/16px var(--font-sans); cursor: pointer; }
 .exf-reset:hover { background: var(--surface-2); color: var(--ink); }
 .exf-reset:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+/* Explore's sidebar header Reset (Figma 219:5420): a 12px link in the accent ink. */
+.exf-actions .exf-reset { padding: 0 4px; border-radius: 4px; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); }
+.exf-actions .exf-reset:hover { background: none; color: var(--accent-ink); text-decoration: underline; }
 
 /* The request drawer (#1061): Supabase's Sheet from the right, no overlay (sheet.tsx:200-214,
    164): full height, `border-l bg-popover shadow-lg`, `lg:w-1/3` with the log panel's 400px floor
@@ -259,42 +327,45 @@
   .exr-data, .exf-facet__title .cp-ic, .exf-item, .exf-check input { transition: none; }
 }
 
-/* The table. */
-.exl { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+/* The table (Figma 5.1 Final · Explore, Log row 54:293): rows 32px (36px header) with 12px sides
+   and 12px between columns, a hairline under each. Time, status, method, path and numbers are
+   mono 12/16; app, env and consumer sans 13/20. Hover is surface-2 at 50% (120 ms), the open
+   request accent-soft, a multi-selected row accent-soft with a 2px accent edge; rows from before
+   Live started dim to 55%. */
+.exl { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .exl-grid { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; color: var(--ink); }
 .exl-grid:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .exl-head { position: sticky; top: 0; z-index: 2; background: var(--bg); }
-.exl-row { display: grid; align-items: center; box-sizing: border-box; }
-.exl-row--head { height: 36px; box-shadow: inset 0 -1px 0 var(--border); font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exl-row { display: grid; align-items: center; column-gap: 12px; padding: 0 12px; box-sizing: border-box; }
+.exl-row--head { height: 36px; box-shadow: inset 0 -1px 0 var(--border); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exl-body { position: relative; }
-.exl-body > .exl-row { position: absolute; top: 0; left: 0; right: 0; contain: layout paint; font: 400 12px/16px var(--font-mono); }
+.exl-body > .exl-row { position: absolute; top: 0; left: 0; right: 0; contain: layout paint; border-bottom: 1px solid var(--border); font: 400 12px/16px var(--font-mono); transition: background-color .12s; }
 .exl-body > .exl-row.is-openable { cursor: pointer; }
-.exl-body > .exl-row:hover { background: var(--surface-2); }
+.exl-body > .exl-row:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .exl-body > .exl-row:focus { outline: none; }
-.exl-body > .exl-row:focus-visible { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent-ink); }
-.exl-body > .exl-row.is-4xx { background: color-mix(in srgb, var(--warn) 5%, transparent); }
-.exl-body > .exl-row.is-4xx:hover { background: color-mix(in srgb, var(--warn) 10%, transparent); }
-.exl-body > .exl-row.is-4xx:focus-visible, .exl-body > .exl-row.is-4xx[aria-selected="true"] { background: color-mix(in srgb, var(--warn) 20%, transparent); }
-.exl-body > .exl-row.is-5xx { background: color-mix(in srgb, var(--error) 5%, transparent); }
-.exl-body > .exl-row.is-5xx:hover { background: color-mix(in srgb, var(--error) 10%, transparent); }
-.exl-body > .exl-row.is-5xx:focus-visible, .exl-body > .exl-row.is-5xx[aria-selected="true"] { background: color-mix(in srgb, var(--error) 20%, transparent); }
-.exl-body > .exl-row.is-old { opacity: .5; }
-.exl-cell { min-width: 0; padding: 0 var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.exl-body > .exl-row:focus-visible { background: color-mix(in srgb, var(--surface-2) 50%, transparent); box-shadow: inset 2px 0 0 var(--accent-ink); }
+.exl-body > .exl-row[aria-selected="true"] { background: var(--accent-soft); }
+.exl-body > .exl-row.is-checked { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.exl-body > .exl-row.is-old { opacity: .55; }
+.exl-cell { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .exl-cell--latency, .exl-cell--size, .exl-cell--db_ms, .exl-cell--http_ms { text-align: right; font-variant-numeric: tabular-nums; }
-.exl-cell--time { font-variant-numeric: tabular-nums; }
-.exl-cell--app, .exl-cell--env, .exl-cell--consumer { font-family: var(--font-sans); }
-.exl-row--head .exl-cell { font: inherit; }
-.exl-cell--dot { display: flex; justify-content: center; padding: 0; }
-.exl-cell--method { color: var(--ink-muted); }
+.exl-cell--time { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.exl-cell--size { color: var(--ink-soft); }
+.exl-body .exl-cell--app, .exl-body .exl-cell--env, .exl-body .exl-cell--consumer { font: 400 13px/20px var(--font-sans); }
+.exl-row--head .exl-cell { font: inherit; color: inherit; }
+.exl-cell--dot { display: flex; justify-content: center; }
 .exl-cell--path { display: flex; align-items: center; gap: 6px; }
-.exl-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
+/* The level dot: 2xx/3xx in the accent, 4xx warning, 5xx error. */
+.exl-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--chart-accent); }
 .exl-dot--4xx { background: var(--chart-warn); }
 .exl-dot--5xx { background: var(--chart-error); }
 .exl-faint { color: var(--ink-muted); }
-.exl-status--4xx { color: var(--warn); }
-.exl-status--5xx { color: var(--error); }
+/* Status badge (Figma 54:144): mono 12/20 pill; 2xx/3xx grey, 4xx warn-soft, 5xx error-soft. */
+.exl-status { display: inline-block; padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink-muted); font: 400 12px/20px var(--font-mono); }
+.exl-status--4xx { background: var(--warn-soft); color: var(--warn); }
+.exl-status--5xx { background: var(--error-soft); color: var(--error); }
 .exl-lat--slow { color: var(--warn); }
-.exl-lat--frustrated { color: var(--error); font-weight: 500; }
+.exl-lat--frustrated { color: var(--error); }
 /* Clipped from the left: the last path segment stays in view. */
 .exl-clip { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .exl-clip bdi { direction: ltr; unicode-bidi: isolate; }
@@ -305,7 +376,8 @@
 .exl-bone--dot { width: 7px; height: 7px; border-radius: 50%; }
 @keyframes exl-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 .exl-grid.is-loading .exl-body { -webkit-mask-image: linear-gradient(to bottom, var(--ink) 20%, transparent 95%); mask-image: linear-gradient(to bottom, var(--ink) 20%, transparent 95%); }
-.exl-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 33px; padding: 0 var(--space-4); border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+/* The footer (Figma 219:13379): 36px under a hairline, 16px sides; the count, then Load more. */
+.exl-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box; height: 36px; padding: 0 16px; border-top: 1px solid var(--border); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exl-foot p { margin: 0; }
 .exr-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); border-top: 1px solid var(--border); text-align: center; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .exr-empty p { margin: 0; }
@@ -439,6 +511,93 @@
 .exf-note { margin: 4px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 
 
+/* Explore's facets (Figma 5.1 Final · Explore, Explore panel 219:5561), scoped to its panel
+   (.exf--x) while Traffic, Traces and Consumers keep the rules above: 14px above, 12px sides, groups
+   18px apart. The Time range first (a label, then a 32px select-like trigger), then one group per
+   field: a 32px header (chevron, title, the active count, Reset or "Any") and 32px rows (14px
+   checkbox, a level dot on Level, the label 13/20, the count in mono; "Only" on hover). */
+.exf--x .exf-scroll { display: flex; flex-direction: column; gap: 18px; padding: 14px 12px 16px; }
+.exf--x .exf-time { display: flex; flex-direction: column; gap: 6px; }
+.exf--x .exf-time__label { margin: 0; padding-left: 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exf--x .exf-facet { display: flex; flex-direction: column; }
+.exf--x .exf-facet__head { display: flex; align-items: center; gap: 6px; height: 32px; padding-right: 8px; }
+.exf--x .exf-facet__title { flex: 1; min-width: 0; margin: 0; font: inherit; }
+.exf--x .exf-facet__title button { display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: 6px; outline: none; background: none; color: var(--ink); font: 500 13px/16px var(--font-sans); text-align: left; cursor: pointer; }
+.exf--x .exf-facet__title button:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.exf--x .exf-facet__title button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.exf--x .exf-facet__title .cp-ic, .exf--x .exf-facet.is-open .exf-facet__title .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); transform: none; transition: none; }
+.exf--x .exf-facet__name { min-width: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
+/* The active count (Figma's badge): accent-soft pill, mono 12/16 in the accent ink. */
+.exf--x .exf-badge { flex: none; padding: 0 5px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-ink); font: 400 12px/16px var(--font-mono); }
+/* Reset: a 12px link in the accent ink; "Any": the muted summary of a folded group. */
+.exf--x .exf-clear { flex: none; height: auto; padding: 0; border: 0; border-radius: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exf--x .exf-clear:hover { border: 0; text-decoration: underline; }
+.exf--x .exf-clear:focus-visible { box-shadow: none; outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }
+.exf--x .exf-any { flex: none; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exf--x .exf-facet__body { display: grid; gap: 6px; padding: 0; }
+.exf--x .exf-link { padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exf--x .exf-link:hover { text-decoration: underline; }
+.exf--x .exf-link:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }
+/* The facet search (10+ values; Figma "Search (10+ values)"): 30px, the control border, 6px radius. */
+.exf--x .exf-search { display: flex; align-items: center; box-sizing: border-box; width: 100%; height: 30px; overflow: hidden; border: 1px solid var(--control-border); border-radius: 6px; background: transparent; }
+.exf--x .exf-search:focus-within { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); }
+.exf--x .exf-search .cp-ic { flex: none; box-sizing: content-box; width: 14px; height: 14px; stroke-width: 1.5; padding: 0 6px 0 9px; color: var(--ink-muted); }
+.exf--x .exf-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.exf--x .exf-search input::placeholder { color: var(--ink-muted); }
+/* A plain text input: no native clear button (Escape clears the search). */
+.exf--x .exf-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.exf--x .exf-list { max-height: 215px; overflow-y: auto; margin: 0; padding: 0; border: 0; border-radius: 0; list-style: none; }
+.exf--x .exf-list > li:not(:last-child) { border-bottom: 0; }
+/* A row (Figma 54:200): 6px 8px, 6px radius, 8px gaps; hover surface-2 at 50%. */
+.exf--x .exf-item { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; color: var(--ink); transition: background-color .12s; }
+.exf--x .exf-item:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.exf--x .exf-label { flex: 1; min-width: 0; display: flex; padding: 0; font: 400 13px/20px var(--font-sans); color: inherit; cursor: pointer; }
+.exf--x .exf-label__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exf--x .exf-label.is-mono { font-family: var(--font-mono); font-size: 12px; }
+.exf--x .exf-count { flex: none; padding: 0; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.exf--x .exf-item:hover > .exf-count { opacity: 1; }
+/* "Only" follows the count on hover. */
+.exf--x .exf-only { position: static; display: none; flex: none; padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exf--x .exf-only:hover { text-decoration: underline; }
+.exf--x .exf-only:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }
+.exf--x .exf-item:hover > .exf-only, .exf--x .exf-item:focus-within > .exf-only { display: block; }
+/* The checkbox (Figma's facet row): 14px, 3px radius, the control border; checked or partly
+   checked it fills with the accent and shows a 10px check or a 7px dash in --on-accent. */
+.exf--x .exf-check { position: relative; flex: none; display: grid; width: 14px; height: 14px; }
+.exf--x .exf-check input { grid-area: 1 / 1; appearance: none; -webkit-appearance: none; box-sizing: border-box; width: 14px; height: 14px; margin: 0; border: 1px solid var(--control-border); border-radius: 3px; outline: none; background: transparent; cursor: pointer; }
+.exf--x .exf-check input:checked, .exf--x .exf-item.is-partial .exf-check input { border-color: var(--accent); background: var(--accent); }
+.exf--x .exf-check input:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); }
+.exf--x .exf-check .cp-ic { grid-area: 1 / 1; place-self: center; width: 10px; height: 10px; stroke: var(--on-accent); stroke-width: 3; opacity: 0; pointer-events: none; }
+.exf--x .exf-check input:checked + .cp-ic { opacity: 1; }
+.exf--x .exf-dash { grid-area: 1 / 1; place-self: center; width: 7px; height: 1.5px; background: var(--on-accent); pointer-events: none; }
+.exf--x .exf-item--skeleton { gap: 8px; padding: 8px; }
+.exf--x .exf-item--skeleton .exl-bone { flex: 1; height: 10px; border-radius: 4px; }
+.exf--x .exf-item--skeleton .exf-bone-check { flex: none; width: 14px; }
+/* The Level option: an 8px dot in the level's colour, then its name. */
+.exf--x .exf-level { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; max-width: none; font: inherit; }
+.exf--x .exf-level__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exf--x .exf-level__name::first-letter { text-transform: uppercase; }
+.exf--x .exf-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.exf--x .exf-dot--success { background: var(--chart-accent); }
+.exf--x .exf-dot--warning { background: var(--chart-warn); }
+.exf--x .exf-dot--error { background: var(--chart-error); }
+/* A status code: the code, then its reason phrase smaller and lighter. */
+.exf--x .exf-code { display: flex; align-items: center; gap: 8px; min-width: 0; font: inherit; }
+.exf--x .exf-code__num { flex: none; color: var(--ink); font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.exf--x .exf-code__phrase { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-muted); }
+.exf--x .exf-path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* While the API answers a typed search: a spinner at the search's end. */
+.exf--x .exf-search__busy { flex: none; display: flex; align-items: center; align-self: stretch; padding: 0 10px; border-left: 1px solid var(--control-border); background: none; color: var(--ink-muted); }
+.exf--x .exf-search__busy .cp-ic { width: 12px; height: 12px; padding: 0; stroke-width: 2; color: inherit; animation: exf-spin 1s linear infinite; }
+.exf--x .exf-box { display: flex; align-items: center; justify-content: center; padding: 12px 8px; border: 0; color: var(--ink-muted); }
+.exf--x .exf-box .cp-ic { width: 14px; height: 14px; stroke-width: 2; animation: exf-spin 1s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) { .exf--x .exf-search__busy .cp-ic, .exf--x .exf-box .cp-ic { animation-duration: 3s; } }
+/* Empty (Figma "Empty / error"): the muted line, left-aligned with the rows. */
+.exf--x .exf-empty { display: grid; gap: 2px; padding: 6px 8px; border: 0; text-align: left; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exf--x .exf-empty p { margin: 0; }
+.exf--x .exf-empty__title { color: var(--ink); }
+.exf--x .exf-note { margin: 0; padding: 6px 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 /* The Columns menu. */
 .exm-cols { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); }
 .exm-cols__list { max-height: 320px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
@@ -664,9 +823,6 @@ span.rd-j-tog { cursor: default; }
 .exl-check input:checked + .cp-ic { opacity: 1; }
 .exl-row:hover .exl-check, .exl-row.is-selecting .exl-check, .exl-row.is-checked .exl-check { display: grid; }
 .exl-row:hover .exl-dot, .exl-row.is-selecting .exl-dot { display: none; }
-.exl-body > .exl-row[aria-selected="true"] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
-.exl-body > .exl-row.is-4xx[aria-selected="true"] { background: color-mix(in srgb, var(--warn) 20%, transparent); }
-.exl-body > .exl-row.is-5xx[aria-selected="true"] { background: color-mix(in srgb, var(--error) 20%, transparent); }
 /* Timeline rail. */
 .exd-rail { margin: 0; padding: 0; list-style: none; }
 .exd-step__row { position: relative; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: 4px 4px 4px 0; border: 0; border-radius: 4px; background: none; color: var(--ink); font: 400 12px/18px var(--font-sans); text-align: left; cursor: pointer; }
@@ -710,7 +866,7 @@ span.rd-j-tog { cursor: default; }
 .exl-grid.is-mod .exl-body { -webkit-user-select: none; user-select: none; }
 
 /* A facet's "Show more" (the next FACET_PAGE values), aligned with the value labels. */
-.exf-more { display: block; margin: 2px 0 0; padding: 4px 0 4px 24px; border: 0; background: none; color: var(--ink-muted); font: 500 12px/16px var(--font-sans); cursor: pointer; text-align: left; }
+.exf-more { display: block; margin: 2px 0 0; padding: 4px 8px; border: 0; background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; text-align: left; }
 .exf-more:hover:not(:disabled) { color: var(--ink); }
 .exf-more:disabled { cursor: progress; }
 .exf-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }

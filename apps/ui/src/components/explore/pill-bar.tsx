@@ -33,7 +33,7 @@ import {
 import { type Values, SessionExpired, readFacetPage } from "./facets";
 import { useAppNames } from "./app-names";
 import { Tip } from "./tip";
-import { type RangePick, TimeRangePill, rangeIsSet } from "./time-range";
+import { type RangePick, TimeRangePill } from "./time-range";
 
 /** One row of the suggestion list. `count` is the server's, for values. */
 type Option = { key: string; text: string; detail?: string; count?: number; mono?: boolean; run: () => void };
@@ -409,7 +409,7 @@ export function PillBar({
 
   const def = draft ? fieldDef(draft.field) : null;
   const placeholder =
-    stage === "op" ? "Operator: = ≠ contains…" : stage === "value" && def ? (draft?.op === "between" ? "100-500" : (def.placeholder ?? "Value")) : conds.length ? "Add filter…" : "Filter by Time range, Level, Status, Endpoint…";
+    stage === "op" ? "Operator: = ≠ contains…" : stage === "value" && def ? (draft?.op === "between" ? "100-500" : (def.placeholder ?? "Value")) : "Add filter…";
   const status =
     stage === "value" && (remote.state === "loading" || remote.state === "error") && !(options.length > (t ? 1 : 0))
       ? remote.state === "loading"
@@ -420,14 +420,7 @@ export function PillBar({
 
   return (
     <div className="exp">
-      <span className="exp-lead" aria-hidden="true" onClick={() => inputRef.current?.focus()}>
-        <svg className="exp-icon" viewBox="0 0 16 16">
-          <circle cx="7" cy="7" r="4.75" />
-          <path d="M10.5 10.5L14 14" />
-        </svg>
-      </span>
-      {shown.length || rangeIsSet(query) || draft ? (
-        <ul className="exp-pills" aria-label="Active filters">
+      <ul className="exp-pills" aria-label="Active filters">
           <TimeRangePill query={query} onRange={onRange} />
           {shown.map(({ c, i }, n) => {
             const value = pillValue(c);
@@ -470,8 +463,7 @@ export function PillBar({
               ) : null}
             </li>
           ) : null}
-        </ul>
-      ) : null}
+      </ul>
       <div className="exp-field">
         <input
           ref={inputRef}

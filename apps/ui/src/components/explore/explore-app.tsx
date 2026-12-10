@@ -22,8 +22,8 @@ import {
   withCodeLevels,
 } from "@/lib/explore-query";
 import { logPoll } from "@/lib/explore";
-import { timelinePoll } from "@/lib/explore-timeline";
-import type { NamedApp, RequestRow, RequestTimeline } from "@/lib/identity";
+import { exploreSummary, timelinePoll, timelineTotals } from "@/lib/explore-timeline";
+import type { NamedApp, RequestRow, RequestTimeline, SavedView } from "@/lib/identity";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { formatLatency } from "@/lib/traffic";
 import { Icon } from "../icons";
@@ -43,6 +43,7 @@ import { Tip } from "./tip";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
 import { StatusChart } from "./status-chart";
 import { useStored } from "./use-stored";
+import { ExploreViews } from "./views-menu";
 
 /** At and under this viewport width the shell's sidebar (and so the facets) sits in its drawer (shell.css). */
 const DRAWER_AT = 860;
@@ -95,6 +96,8 @@ export function ExploreApp({
   cursor: initialCursor,
   timeline: initialTimeline,
   now: serverNow,
+  views,
+  userId,
   notice,
 }: {
   project: string;
@@ -104,6 +107,8 @@ export function ExploreApp({
   cursor: string;
   timeline: RequestTimeline | null;
   now: number;
+  views: SavedView[] | null;
+  userId: string;
   notice?: ReactNode;
 }) {
   const router = useRouter();
@@ -138,6 +143,8 @@ export function ExploreApp({
   const actionSlot = useSlot(FACETS_ACTIONS_ID);
   const [storedPrefs, setPrefs] = useStored<ColumnPrefs>("apilens.explore.columns", DEFAULT_PREFS, isPrefs);
   const prefs = readPrefs(storedPrefs);
+  // The saved view opened last on this project, so the title row can name it (and mark changes).
+  const [currentView, setCurrentView] = useStored<string | null>(`apilens.explore.view.${project}`, null, (v): v is string | null => v === null || typeof v === "string");
 
   // The sidebar toggle (UnifiedLogs.tsx's DataTableSideBarLayout toggle) folds the shell's menu
   // holding the facets away on wide screens; on phones the facets are in the drawer it opens.
@@ -471,29 +478,16 @@ export function ExploreApp({
       <div className="exr">
         <div className="exr-main">
           {notice}
-          {/* The toolbar row (search_bar_panel): the sidebar toggle in its own cell, the filter box,
-              then tiny 26px buttons 8px apart (RefreshButton, DataTableViewOptions,
-              DownloadLogsButton) and Live (LiveButton.tsx:68-77). */}
-          <div className="exr-tools" role="toolbar" aria-label="Explore">
-            <div className="exr-side">
-              <Tip label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}>
-                <button
-                  type="button"
-                  className="exr-sidebtn"
-                  aria-label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}
-                  aria-expanded={narrow ? false : !facetsHidden}
-                  aria-controls={FACETS_SLOT_ID}
-                  onClick={toggleFacets}
-                >
-                  <Icon name={!narrow && facetsHidden ? "panelOpen" : "panelClose"} />
-                  {narrow && q.conds.length ? <span className="exr-sidebtn__n">{q.conds.length}</span> : null}
-                </button>
-              </Tip>
-            </div>
-            <div className="exr-filter">
-              <PillBar project={project} query={q} conds={q.conds} onChange={setConds} onRange={setRange} inputRef={filterInput} />
-            </div>
-            <div className="exr-tools__end" ref={toolsEnd}>
+          {/* The title row (Figma 5.1 Final · Explore): the page's name and what the range holds, then
+              the page's actions: Refresh, Columns, Export, the shortcuts and Live. */}
+          <div className="exr-head">
+            <h1 className="exr-title">
+              API requests
+              <span className="exr-summary">{exploreSummary(timeline ? timelineTotals(timeline) : null, isCustom(q) ? rangeText(q, tz) : rangeSentence(q, tz).replace(/^the /, ""))}</span>
+            </h1>
+            <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Explore actions">
+              <ExploreViews project={project} query={q} views={views} userId={userId} current={currentView} onCurrent={setCurrentView} />
+              <span className="exr-divider" aria-hidden="true" />
               <Tip label="Refresh logs" keys={["⇧", "R"]}>
                 <button
                   type="button"
@@ -514,19 +508,41 @@ export function ExploreApp({
               </Tip>
               <ColumnsMenu prefs={prefs} auto={auto} onPrefs={setPrefs} />
               <ExportMenu project={project} query={q} rangeLabel={rangeText(q, tz)} triggerRef={exportBtn} />
-              <Shortcuts open={shortcuts} onClose={() => setShortcuts(false)} anchor={toolsEnd} />
-              <Tip label={liveOn ? "Pause live mode" : "Start live mode"} keys={["⌘", "J"]}>
-                <button
-                  type="button"
-                  className={`ah-btn ah-btn--sm ex-tbtn exr-live${liveOn ? " ah-btn--primary is-on" : " ah-btn--secondary"}`}
-                  aria-pressed={liveOn}
-                  aria-keyshortcuts="Meta+J"
-                  onClick={toggleLive}
-                >
-                  <Icon name={liveOn ? "circlePause" : "circlePlay"} />
-                  Live
+              <Tip label="Keyboard shortcuts" keys={["?"]}>
+                <button type="button" className="exr-keys" aria-label="Keyboard shortcuts" aria-keyshortcuts="?" aria-expanded={shortcuts} onClick={() => setShortcuts((o) => !o)}>
+                  ?
                 </button>
               </Tip>
+              <Shortcuts open={shortcuts} onClose={() => setShortcuts(false)} anchor={toolsEnd} />
+              <Tip label={liveOn ? "Pause live mode" : "Start live mode"} keys={["⌘", "J"]}>
+                <button type="button" className={`exr-live${liveOn ? " is-on" : ""}`} aria-label="Live" aria-pressed={liveOn} aria-keyshortcuts="Meta+J" onClick={toggleLive}>
+                  <span className="exr-live__dot" aria-hidden="true" />
+                  {liveOn ? "Live" : "Paused"}
+                </button>
+              </Tip>
+            </div>
+          </div>
+          {/* The filter row (Figma 219:6911): the sidebar toggle, a hairline, then the filter bar:
+              the time pill, the condition pills, "Add filter…" and Clear. */}
+          <div className="exr-tools" role="toolbar" aria-label="Explore">
+            <div className="exr-side">
+              <Tip label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}>
+                <button
+                  type="button"
+                  className="exr-sidebtn"
+                  aria-label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}
+                  aria-expanded={narrow ? false : !facetsHidden}
+                  aria-controls={FACETS_SLOT_ID}
+                  onClick={toggleFacets}
+                >
+                  <Icon name={!narrow && facetsHidden ? "panelOpen" : "panelClose"} />
+                  {narrow && q.conds.length ? <span className="exr-sidebtn__n">{q.conds.length}</span> : null}
+                </button>
+              </Tip>
+            </div>
+            <span className="exr-divider" aria-hidden="true" />
+            <div className="exr-filter">
+              <PillBar project={project} query={q} conds={q.conds} onChange={setConds} onRange={setRange} inputRef={filterInput} />
             </div>
           </div>
           {pollFailed && rows !== null && rows.length > 0 ? (
