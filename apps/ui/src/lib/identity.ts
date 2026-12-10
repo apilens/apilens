@@ -858,6 +858,12 @@ export interface CreateOrgRequest {
 export interface SlugAvailability {
   available: boolean;
   suggestions: string[];
+  /** Organizations only: why it is not available. */
+  reason?: "taken" | "reserved";
+  /** Organizations only: colleagues at the user's company domain use it. */
+  same_domain?: boolean;
+  /** Organizations only: the user's own recently deleted organization had it; restorable. */
+  yours_deleted?: { name: string; deleted_at: string; restore_before: string };
 }
 
 /** `GET /projects/{slug}` and list items (#284). */
@@ -4248,6 +4254,7 @@ export function createClient(config: ClientConfig) {
     deleteOrg: (slug: string, o: Authed) => request<void>("DELETE", `/orgs/${seg(slug)}`, o),
     createOrg: (body: CreateOrgRequest, o: Authed) =>
       request<Org>("POST", "/orgs", { ...o, body }),
+    restoreOrg: (slug: string, o: Authed) => request<Org>("POST", `/orgs/${seg(slug)}/restore`, o),
     orgSlugAvailable: (slug: string, o: Authed) =>
       request<SlugAvailability>("GET", "/orgs/slug-available", { ...o, query: { slug } }),
     // Invitations to my address: `not_found` for someone else's, `invitation_not_pending` when already used.

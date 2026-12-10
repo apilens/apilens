@@ -1,11 +1,11 @@
 "use client";
 
 import { unstable_rethrow, useRouter } from "next/navigation";
-import { Fragment, useEffect, useRef, useState, useTransition } from "react";
-import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganization, createOrganization } from "@/app/(auth)/onboarding/welcome/actions";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganization, createOrganization, restoreOrganization } from "@/app/(auth)/onboarding/welcome/actions";
 import { leaveFlow } from "@/lib/leave-flow";
 import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions } from "@/lib/org-slug";
-import { addressHelp, cleanedNote, finalAddress, orgAddress, typedAddress } from "@/lib/org-step";
+import { addressHelp, cleanedNote, deletedNotice, finalAddress, orgAddress, sameDomainCallout, suggestionsLabel, takenMessage, typedAddress } from "@/lib/org-step";
 import { roleLabel } from "@/lib/scope";
 import { type WelcomeCard, lostInvitationNotice, suggestedOrgName, welcomeHeading } from "@/lib/welcome";
 import { DeletedOrgNotice } from "../org/deleted-org";
@@ -143,6 +143,18 @@ export function Welcome({
     setSlug("");
   };
   const note = rawSlug ? cleanedNote(rawSlug, address) : null;
+  // O8: the user's own recently deleted organization had this address.
+  const deleted = creating && status.kind === "available" ? (status.yoursDeleted ?? null) : null;
+  const restore = () =>
+    startBusy(async () => {
+      setProblem(null);
+      const result = await restoreOrganization(address).catch((err: unknown) => {
+        unstable_rethrow(err);
+        return { ok: false as const, error: FAILED };
+      });
+      if (result.ok) leaveFlow(result.href);
+      else setProblem(result.error);
+    });
 
   /**
    * Whether the organization is a question at all. Someone who belongs to exactly one and has
@@ -198,7 +210,7 @@ export function Welcome({
     : creating
       ? "It’s where your projects and your team live. You can rename it any time."
       : listing.lead;
-  const label = creating ? "Create organization" : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
+  const label = creating ? (deleted ? "Create a new organization" : "Create organization") : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
 
   return (
     <ObShell
@@ -221,6 +233,11 @@ export function Welcome({
       }
     >
       {deletedOrg ? <DeletedOrgNotice slug={deletedOrg} /> : null}
+      {deleted ? (
+        <Notice key={deleted.deleted_at} tone="info" dismissible code="yours_deleted">
+          {deletedNotice(deleted)}
+        </Notice>
+      ) : null}
       {lostNotice ? (
         <Notice key={lost?.slug} tone={lostNotice.tone} dismissible code="invitation_gone">
           {lostNotice.text}
@@ -278,62 +295,72 @@ export function Welcome({
               {!taken && !noAddress ? <p className="sx-help">{note ?? addressHelp({ following: !slugEdited, renamedSinceEdit })}</p> : null}
             </div>
           ) : null}
-          {/* Only with something to say: an empty line here left a gap above the button. */}
-          {noAddress || taken || checkableSlug(address) ? (
-            <p id="wc-slug-msg" className="wc-addr" aria-live="polite">
-              {noAddress ? (
-                <span className="wc-bad">Enter an address: lower-case letters, digits and hyphens.</span>
-              ) : taken ? (
-                <span className="wc-bad">
-                  {status.raced ? "Someone just took that address." : "That address is taken."}
-                  {status.suggestions.length > 0 ? (
-                    <>
-                      {" "}
-                      Try{" "}
-                      {status.suggestions.map((s, i) => (
-                        <Fragment key={s}>
-                          {i > 0 ? ", " : null}
-                          <button type="button" className="cp-link" onClick={() => pickAddress(s)}>
-                            {s}
-                          </button>
-                        </Fragment>
-                      ))}
-                      .
-                    </>
-                  ) : null}
-                </span>
-              ) : checkableSlug(address) ? (
-                <>
-                  {showSlug ? null : (
-                    <span className="wc-url">
-                      {host}/org/<b>{address}</b>
-                    </span>
-                  )}
-                  {mine || status.kind === "available" ? (
-                    <span className="wc-ok">
-                      <ObIcon name="done" />
-                      {mine ? "Yours" : "Available"}
-                    </span>
-                  ) : status.kind === "checking" ? (
-                    <span className="wc-muted">Checking…</span>
-                  ) : null}
-                  {showSlug ? null : (
-                    <button type="button" className="cp-link" onClick={() => setEditingSlug(true)}>
-                      Edit
-                    </button>
-                  )}
-                  {freeAddresses.length > 0 ? (
-                    <span className="cp-chips">
-                      {freeAddresses.map((s) => (
-                        <button key={s} type="button" className={`cp-chip${s === address ? " on" : ""}`} aria-pressed={s === address} onClick={() => pickAddress(s)}>
-                          {s}
-                        </button>
-                      ))}
-                    </span>
-                  ) : null}
-                </>
-              ) : null}
+          {taken ? (
+            <p id="wc-slug-msg" className="ob-err" role="alert">
+              {takenMessage({ address, host, name: orgName, reason: status.reason, raced: status.raced, sameDomain: status.sameDomain })}
             </p>
+          ) : noAddress ? (
+            <p id="wc-slug-msg" className="ob-err" role="alert">
+              Enter an address: lower-case letters, digits and hyphens.
+            </p>
+          ) : checkableSlug(address) ? (
+            <p id="wc-slug-msg" className="wc-addr" aria-live="polite">
+              {showSlug ? null : (
+                <span className="wc-url">
+                  {host}/org/<b>{address}</b>
+                </span>
+              )}
+              {mine || status.kind === "available" ? (
+                <span className="wc-ok">
+                  <ObIcon name="done" />
+                  {mine ? "Yours" : "Available"}
+                </span>
+              ) : status.kind === "checking" ? (
+                <span className="wc-muted">Checking…</span>
+              ) : null}
+              {showSlug ? null : (
+                <button type="button" className="cp-link" onClick={() => setEditingSlug(true)}>
+                  Edit
+                </button>
+              )}
+            </p>
+          ) : null}
+          {taken && status.sameDomain ? (
+            // O7: colleagues at the user's company domain probably use it; joining them comes first.
+            <div className="wc-callout" data-testid="same-domain">
+              <ObIcon name="team" />
+              <span className="t">
+                <b>{sameDomainCallout({ address, host, email: user.email }).title}</b>
+                <small>{sameDomainCallout({ address, host, email: user.email }).text}</small>
+              </span>
+            </div>
+          ) : null}
+          {deleted ? (
+            // O8: the user's own deleted organization had this address: bring it back instead.
+            <div className="wc-callout" data-testid="restore-org">
+              <ObIcon name="redo" />
+              <span className="t">
+                <b>Restore {deleted.name} instead?</b>
+                <small>Brings back its projects, keys and members as they were.</small>
+                <button type="button" className="cp-link" onClick={restore} disabled={busy}>
+                  Restore {deleted.name}
+                </button>
+              </span>
+            </div>
+          ) : null}
+          {freeAddresses.length > 0 ? (
+            <div className="wc-sugg">
+              <p className="wc-sugg-l">{suggestionsLabel(taken && Boolean(status.sameDomain))}</p>
+              {/* Badges with the address only: one click fills the field (O6). */}
+              <span className="cp-chips">
+                {freeAddresses.map((s) => (
+                  <button key={s} type="button" className={`cp-chip wc-badge${s === address ? " on" : ""}`} aria-pressed={s === address} onClick={() => pickAddress(s)}>
+                    <ObIcon name="done" />
+                    {s}
+                  </button>
+                ))}
+              </span>
+            </div>
           ) : null}
         </>
       ) : (

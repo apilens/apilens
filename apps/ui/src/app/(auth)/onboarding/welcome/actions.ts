@@ -113,3 +113,24 @@ export async function createOrganization(name: string, slug: string): Promise<Cr
   await withActionSession((session) => complete(session, { org_slug: org.slug }));
   return { ok: true, href: newProjectHref(org.slug), org: org.slug };
 }
+
+/**
+ * Restores the organization `slug` the user owned and deleted recently (O8), with its members and
+ * projects, finishes onboarding and opens it.
+ */
+export async function restoreOrganization(slug: string): Promise<JoinResult> {
+  if (typeof slug !== "string" || !ORG_SLUG.test(slug)) return { ok: false, error: RESTORE_FAILED };
+  return withActionSession(async (session) => {
+    try {
+      await session.call((o) => identity().restoreOrg(slug, o));
+      return await land(session, await session.call((o) => identity().context(o)), slug);
+    } catch (err) {
+      if (!isApiError(err)) throw err;
+      if (err.code === "not_found") return { ok: false, error: "That organization can no longer be restored." };
+      if (err.code === "slug_taken") return { ok: false, error: "Someone else has taken its address since. Create a new organization instead." };
+      return { ok: false, error: joinError(err.code, THIS_ORG) };
+    }
+  });
+}
+
+const RESTORE_FAILED = "That organization can no longer be restored.";
