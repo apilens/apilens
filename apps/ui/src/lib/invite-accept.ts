@@ -23,9 +23,11 @@ export async function acceptedLanding(headers: Headers, next: string | undefined
       context: () => identity().context(o),
       updateOnboarding: (patch) => identity().updateOnboarding(patch, o),
     });
-    // A project was full: back on the invitation, which says "You're in" with what was granted.
-    // Already being a member changed nothing, so that one just lands.
-    return accepted.skipped_projects?.length ? invitePath(token) : landing;
+    // A project was full, or the invitation was already used by this user (another tab, or a
+    // second sign-in step after the first accepted it): back on the invitation, which says
+    // "You're in" with what was granted. Already being a member changed nothing: that one lands.
+    const used = !accepted.joined && !accepted.already_member;
+    return accepted.skipped_projects?.length || used ? invitePath(token) : landing;
   } catch {
     return undefined;
   }
