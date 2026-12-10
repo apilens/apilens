@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   type PasskeyResult,
   conditionalMediationAvailable,
+  passkeyError,
   passkeysSupported,
   signInWithPasskey,
 } from "@/lib/auth/passkeys";
@@ -31,7 +32,7 @@ import { sameAddress, ssoOrgName, ssoRequiredMatch } from "@/lib/sso";
 import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
 import { afterPasskey, pickStatus } from "@/lib/passkey-sign-in";
-import { signInLayout } from "@/lib/sign-in-layout";
+import { showsOr, signInLayout } from "@/lib/sign-in-layout";
 import { checkNames } from "@/lib/sign-up-names";
 import { BusyButton, QuietAction } from "./auth-primitives";
 import { ObIcon, ObShell, describedBy } from "./ob";
@@ -53,9 +54,9 @@ const valid = isEntryEmail;
  *      or refused, it goes straight on to the email code.
  *   3. Everyone else gets a 6-digit code by email.
  *
- * Any passkey (a phone, a security key) is offered in the email field's autofill (conditional
- * mediation), never as a separate button. A remembered account shows as Google's account chooser
- * instead of the field. `next` is where to land; `notice` (from `?error=`/`?reason=`) sits above.
+ * Any account's passkey on this device (or a phone, a security key) is one press away: "Sign in
+ * with a passkey" below "or", and the email field's autofill (conditional mediation). A
+ * remembered account shows as Google's account chooser instead of the field. `next` is where to land; `notice` (from `?error=`/`?reason=`) sits above.
  */
 export function SignIn({
   mode = "signin",
@@ -133,8 +134,8 @@ export function SignIn({
   const [ssoRefused, setSsoRefused] = useState<string | null>(null);
   // Passkeys: assumed until the browser proves it has no WebAuthn (most do, so no layout shift).
   const [passkeys, setPasskeys] = useState(true);
-  // The browser offers passkeys in the field's autofill: the field then carries the Passkey badge.
-  const [autofillReady, setAutofillReady] = useState(false);
+  // "Sign in with a passkey" is waiting on the browser's sheet.
+  const [keyBusy, setKeyBusy] = useState(false);
   // Set once a passkey attempt the user made did not sign them in: Continue then sends a code.
   const [passkeyFailed, setPasskeyFailed] = useState(false);
   // What a chooser row is waiting on, for its second line (C2, C3).
@@ -178,7 +179,6 @@ export function SignIn({
     autofill.current = ctl;
     void (async () => {
       if (!(await conditionalMediationAvailable()) || ctl.signal.aborted) return;
-      setAutofillReady(true);
       const res = await signInWithPasskey({ mediation: "conditional", signal: ctl.signal, next });
       if (ctl.signal.aborted) return;
       if (res.ok) return signedIn(res);
@@ -309,6 +309,23 @@ export function SignIn({
     await sendCode(address);
   };
 
+  /**
+   * "Sign in with a passkey" (78:557): a discoverable request with no email, so the browser's
+   * sheet lists every account's passkey on this device, plus a phone or a security key.
+   */
+  const passkeyButton = async () => {
+    if (busy || keyBusy || limited) return;
+    stopAutofill();
+    setKeyBusy(true);
+    setError(null);
+    const res = await signInWithPasskey({ mediation: "optional", next });
+    if (res.ok) return signedIn(res);
+    setKeyBusy(false);
+    setError(passkeyError(res.code));
+    // The field's autofill comes back for the next try.
+    setAutofillRound((n) => n + 1);
+  };
+
   /** "Use another account": the empty field; the remembered accounts stay on this device. */
   const useAnother = () => {
     stopAutofill();
@@ -345,7 +362,7 @@ export function SignIn({
   // The address on screen: the picked chooser row, else the typed one.
   const shown = chooser ? picked : address;
   const ssoNotice = ssoRefused !== null && shown !== null && sameAddress(ssoRefused, shown);
-  const layout = signInLayout({ mode, google: Boolean(googleStart), passkeyAutofill: autofillReady, sso: sso.match });
+  const layout = signInLayout({ mode, google: Boolean(googleStart), passkeys, sso: sso.match });
 
   const notices = ssoNotice ? (
     <SignInNoticeBanner key="sso_required" notice={{ code: "sso_required", ...SIGN_IN_NOTICES.sso_required }} />
@@ -456,18 +473,22 @@ export function SignIn({
       }
       actions={
         <>
-          {/* Identifier first: the email and Continue, then the provider below "or". */}
-          <BusyButton type="submit" form="si-form" busy={busy} disabled={limited} buttonRef={continueButton}>
+          {/* Identifier first: the email and Continue, then a passkey and the provider below "or". */}
+          <BusyButton type="submit" form="si-form" busy={busy} disabled={limited || keyBusy} buttonRef={continueButton}>
             {layout.primary}
           </BusyButton>
+          {showsOr(layout) ? <div className="ob-or sx-or">or</div> : null}
+          {layout.passkey ? (
+            <button type="button" className={`ah-btn ah-btn--secondary au-btn-full sx-provider${keyBusy ? " is-busy" : ""}`} onClick={passkeyButton} disabled={busy || keyBusy || limited} aria-busy={keyBusy || undefined}>
+              {keyBusy ? <span className="sx-spin" aria-hidden="true" /> : <ObIcon name="key" />}
+              Sign in with a passkey
+            </button>
+          ) : null}
           {layout.google && googleStart ? (
-            <>
-              <div className="ob-or sx-or">or</div>
-              <a className="ah-btn ah-btn--secondary au-btn-full sx-provider" href={googleStartHref(googleStart, next)}>
-                <GoogleMark />
-                Continue with Google
-              </a>
-            </>
+            <a className="ah-btn ah-btn--secondary au-btn-full sx-provider" href={googleStartHref(googleStart, next)}>
+              <GoogleMark />
+              Continue with Google
+            </a>
           ) : null}
           {layout.quiet === "email_code" ? (
             <QuietAction onClick={() => submit(undefined, { code: true })} disabled={busy || limited}>
@@ -523,13 +544,6 @@ export function SignIn({
           </label>
           <div className={`ob-in${bad ? " bad" : ""}`}>
             <input ref={emailInput} id="si-email" name="email" type="email" autoComplete={signup ? "email" : "username webauthn"} autoCapitalize="none" spellCheck={false} autoFocus={!signup} placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
-            {layout.passkeyBadge ? (
-              // Says the field's autofill offers passkeys; the browser lists them as you focus it.
-              <span className="sx-pk" title="Your passkeys appear as you type">
-                <ObIcon name="key" />
-                Passkey
-              </span>
-            ) : null}
           </div>
           {emailErr ? (
             <p id="si-err" className="ob-err">

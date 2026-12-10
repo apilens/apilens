@@ -142,8 +142,8 @@ describe("Entry routing table (115:26539)", () => {
   });
 
   it("Design vs code: names on sign up, Google below or, SSO only for a domain that has it", () => {
-    expect(signInLayout({ mode: "signup", google: true, passkeyAutofill: false, sso: null })).toMatchObject({ primary: "Create account", google: true });
-    expect(signInLayout({ google: true, passkeyAutofill: true, sso: null })).toMatchObject({ primary: "Continue", google: true });
-    expect(signInLayout({ google: true, passkeyAutofill: true, sso: { enforced: false } })).toMatchObject({ primary: "Continue with SSO", google: false });
+    expect(signInLayout({ mode: "signup", google: true, passkeys: false, sso: null })).toMatchObject({ primary: "Create account", google: true });
+    expect(signInLayout({ google: true, passkeys: true, sso: null })).toMatchObject({ primary: "Continue", google: true });
+    expect(signInLayout({ google: true, passkeys: true, sso: { enforced: false } })).toMatchObject({ primary: "Continue with SSO", google: false });
   });
 });
