@@ -1,3 +1,4 @@
+import { emailPreferences } from "@/lib/email-preferences";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AccountSettings } from "@/components/account-settings";
@@ -63,7 +64,9 @@ async function loadPasskeys(next: string): Promise<Passkey[] | null> {
 async function sectionContent(section: AccountSection, context: UserContext, search: Search) {
   const next = accountSectionHref(section);
   if (section.slug === "") return <ProfileSettings user={context.user} />;
-  if (section.slug === "preferences") return <PreferencesSettings home={parseHome(context.user.preferences?.home)} />;
+  if (section.slug === "preferences") {
+    return <PreferencesSettings home={parseHome(context.user.preferences?.home)} emails={emailPreferences(context.user.preferences)} />;
+  }
   if (section.slug === "danger") return <DeleteAccount email={context.user.email} owned={ownedOrgs(context.orgs)} />;
   if (section.slug === "sessions") {
     const sessions = await loadSessions(next);
