@@ -336,7 +336,7 @@ type RateLimitsConfig struct {
 	EmailStartPerIP     RateLimit `koanf:"email_start_per_ip"`
 	CodeVerifyPerEmail  RateLimit `koanf:"code_verify_per_email"`
 	RefreshPerIP        RateLimit `koanf:"refresh_per_ip"`
-	SecondFactorPerUser RateLimit `koanf:"second_factor_per_user"` // passkey and 2FA verify
+	SecondFactorPerUser RateLimit `koanf:"second_factor_per_user"` // passkey and 2FA verify, 2FA settings code checks
 	OAuthStartPerIP     RateLimit `koanf:"oauth_start_per_ip"`
 	HandoffPerIP        RateLimit `koanf:"handoff_per_ip"` // one-time handoff code redemptions
 	SSOLookupPerIP      RateLimit `koanf:"sso_lookup_per_ip"`

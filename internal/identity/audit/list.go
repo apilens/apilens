@@ -225,7 +225,7 @@ var accountOnly = map[Kind]bool{
 	LoginSucceeded: true, LoginFailed: true, LoginRequested: true,
 	SessionRevoked: true, SessionReuseDetected: true, SessionReauthenticated: true, SessionReauthFailed: true,
 	EmailChanged: true, PasskeyAdded: true, PasskeyRemoved: true, PasskeyRenamed: true,
-	TOTPEnabled: true, TOTPDisabled: true, RecoveryRequested: true, RecoveryConfirmed: true, RecoveryCancelled: true,
+	TOTPEnabled: true, TOTPDisabled: true, TOTPReplaced: true, RecoveryRequested: true, RecoveryConfirmed: true, RecoveryCancelled: true,
 	OAuthLinked: true, OAuthUnlinked: true,
 }
 

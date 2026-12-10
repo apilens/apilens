@@ -595,14 +595,15 @@ type OrgSsoConnection struct {
 }
 
 type Organization struct {
-	ID             uuid.UUID
-	Slug           string
-	Name           string
-	CreatedAt      time.Time
-	DeletedAt      *time.Time
-	AllowedDomains []string
-	DomainJoin     bool
-	CreatedBy      *uuid.UUID
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	DeletedAt        *time.Time
+	AllowedDomains   []string
+	DomainJoin       bool
+	CreatedBy        *uuid.UUID
+	RequireTwoFactor bool
 }
 
 type Outbox struct {
@@ -800,9 +801,11 @@ type User struct {
 }
 
 type UserTotp struct {
-	UserID       uuid.UUID
-	SecretEnc    []byte
-	ConfirmedAt  *time.Time
-	CreatedAt    time.Time
-	LastUsedStep *int64
+	UserID           uuid.UUID
+	SecretEnc        []byte
+	ConfirmedAt      *time.Time
+	CreatedAt        time.Time
+	LastUsedStep     *int64
+	PendingSecretEnc []byte
+	PendingCreatedAt *time.Time
 }

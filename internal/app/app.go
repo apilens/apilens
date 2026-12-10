@@ -764,6 +764,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Jobs:            a.jobs,
 		AccessTTL:       a.cfg.Identity.AccessTokenTTL,
 		Denylist:        a.denylist,
+		TwoFactor:       twofactor.NewPolicy(a.pool),
 	}, a.logger)
 	if err != nil {
 		return nil, err
@@ -802,7 +803,9 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	identity.NewTwoFactor(twoFactor, a.logger).Register(a.server.API())
+	identity.NewTwoFactor(twoFactor, a.logger).
+		WithRateLimit(limiter, ratelimit.Rate(a.cfg.Identity.RateLimits.SecondFactorPerUser)).
+		Register(a.server.API())
 	sealer, err := keys.NewSealer(kek)
 	if err != nil {
 		return nil, err
@@ -946,6 +949,9 @@ func (a *App) useSessionAuth() {
 		api := a.server.API()
 		verifier := authn.NewSessionVerifier(src, a.cfg.Identity.Issuer, nil).WithDenylist(a.denylist)
 		api.UseMiddleware(authn.Middleware(api, verifier))
+		// A session restricted to setting up two-factor authentication (an
+		// organization requires it) reaches only its own account endpoints.
+		api.UseMiddleware(identity.TwoFactorSetupGate(api))
 		// Before every authorizing middleware (query's included): a request
 		// naming a project by a renamed slug answers Content-Location.
 		api.UseMiddleware(authz.ContentLocation)

@@ -484,6 +484,8 @@ export interface TwoFactorEnrollment {
   secret: string;
   /** `otpauth://totp/...` key URI, for a QR code. */
   otpauth_uri: string;
+  /** Names this pending secret; sent back with verify so a setup restarted elsewhere answers `pending_replaced`. */
+  pending_id?: string;
 }
 
 /** `GET /auth/2fa/status`. */
@@ -649,6 +651,8 @@ export interface ContextOrg {
   name: string;
   role: OrgRole;
   projects: ContextProject[];
+  /** The organization requires two-factor authentication of its members. Absent from older servers. */
+  require_two_factor?: boolean;
 }
 
 /**
@@ -676,6 +680,11 @@ export interface UserContext {
   capabilities: Record<string, string[]>;
   /** Absent from a server that predates the switches: then no section is released. */
   sections?: Sections;
+  /**
+   * An organization requires two-factor authentication and the user has none: the session can
+   * only set it up (everything else answers 403 `two_factor_required`) until it is refreshed after.
+   */
+  two_factor_setup_required?: boolean;
 }
 
 /** `GET /users/me/sessions` item (SessionInfo in the spec): one live sign-in of the user. */
@@ -4185,8 +4194,11 @@ export function createClient(config: ClientConfig) {
     // identity: two-factor settings (#342) ------------------------------------------------
     twoFactorStatus: (o: Authed) => request<TwoFactorStatus>("GET", "/auth/2fa/status", o),
     twoFactorEnable: (o: Authed) => request<TwoFactorEnrollment>("POST", "/auth/2fa/enable", o),
-    twoFactorVerify: (body: { code: string }, o: Authed) =>
+    twoFactorVerify: (body: { code: string; pending_id?: string }, o: Authed) =>
       request<BackupCodes>("POST", "/auth/2fa/verify", { ...o, body }),
+    twoFactorReplace: (o: Authed) => request<TwoFactorEnrollment>("POST", "/auth/2fa/replace", o),
+    twoFactorReplaceVerify: (body: { code: string; pending_id?: string }, o: Authed) =>
+      request<void>("POST", "/auth/2fa/replace/verify", { ...o, body }),
     twoFactorDisable: (body: TwoFactorDisableRequest, o: Authed) =>
       request<void>("POST", "/auth/2fa/disable", { ...o, body }),
     twoFactorRegenerate: (body: { code: string }, o: Authed) =>

@@ -61,6 +61,9 @@ type Querier interface {
 	CountAuditEventsForProject(ctx context.Context, arg CountAuditEventsForProjectParams) (int64, error)
 	// Number of passkeys registered to a user.
 	CountPasskeyCredentialsForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	// The second factors of a user: a confirmed authenticator app (0 or 1) and their
+	// passkeys.
+	CountSecondFactorsForUser(ctx context.Context, userID uuid.UUID) (CountSecondFactorsForUserRow, error)
 	// Number of backup codes a user can still spend (2FA status).
 	CountUnusedBackupCodesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	// Stores a fresh set of backup codes for a user: ids[i] pairs with
@@ -265,6 +268,11 @@ type Querier interface {
 	// disabling 2FA and regenerating backup codes do not interleave. Returns
 	// pgx.ErrNoRows when 2FA is not on (no row, or only a pending secret).
 	LockConfirmedTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, error)
+	// Serialises changes to the second factors of a user (turning the
+	// authenticator app off, removing a passkey) until the transaction ends, so
+	// two concurrent removals cannot both count the other factor as left.
+	// lock_id is derived from the user id (twofactor.Policy.LockFactors).
+	LockSecondFactors(ctx context.Context, lockID int64) error
 	// What the public SSO lookup at sign-in may reveal about the active
 	// organization that uses SSO for an email domain (lower-case, no "@"): its
 	// slug (for the start URL), display name and whether SSO is enforced. Same
@@ -279,6 +287,9 @@ type Querier interface {
 	// @completed (when not null) finishes onboarding (stamps `completed_at`
 	// once) or reopens it (drops `completed` and `completed_at`).
 	MergeUserOnboarding(ctx context.Context, arg MergeUserOnboardingParams) (User, error)
+	// The active organizations user belongs to that require two-factor
+	// authentication (organizations.require_two_factor), by name.
+	OrgsRequiringTwoFactorForUser(ctx context.Context, userID uuid.UUID) ([]OrgsRequiringTwoFactorForUserRow, error)
 	// Hard-deletes soft-deleted users whose grace period has passed. Sessions,
 	// email tokens, OAuth identities, passkeys and TOTP rows cascade.
 	PurgeUsers(ctx context.Context, ids []uuid.UUID) (int64, error)
@@ -325,6 +336,10 @@ type Querier interface {
 	// second callback for the same request matches no row. The code expires
 	// with the request, which is shortened to code_expires_at.
 	SaveOAuthAuthCode(ctx context.Context, arg SaveOAuthAuthCodeParams) (int64, error)
+	// Stores a new secret beside a user's confirmed one (replacing the
+	// authenticator app, step 1). Starting again replaces the pending
+	// replacement. Returns pgx.ErrNoRows when 2FA is not on.
+	SetReplacementTOTP(ctx context.Context, arg SetReplacementTOTPParams) (UserTotp, error)
 	// Fills a missing name only; a name the user already has is never replaced.
 	SetUserNameIfEmpty(ctx context.Context, arg SetUserNameIfEmptyParams) (int64, error)
 	// Run before a sign-in creates its session. has_sessions is false for the
@@ -337,6 +352,11 @@ type Querier interface {
 	// Hides the user and schedules the hard delete; the purge job removes the
 	// row once delete_after has passed.
 	SoftDeleteUser(ctx context.Context, arg SoftDeleteUserParams) (User, error)
+	// Makes the pending replacement the user's secret and clears it (replacing
+	// the authenticator app, step 2): the old app stops working. Run it on the
+	// row LockConfirmedTOTP locked. Returns pgx.ErrNoRows when no replacement
+	// is pending.
+	SwapReplacementTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, error)
 	TouchLastLogin(ctx context.Context, id uuid.UUID) error
 	// Records a successful sign-in through an organization's connection.
 	TouchOrgSSOLastLogin(ctx context.Context, orgID uuid.UUID) error

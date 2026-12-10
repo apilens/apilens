@@ -187,6 +187,9 @@ const (
 	// down or unreachable), so the request was refused (fail closed).
 	// retry_after says when to try again.
 	CodeAuthzUnavailable ErrCode = "authz_unavailable"
+	// CodePendingReplaced: the 2FA code was for a pending secret that a
+	// newer setup (another tab) has replaced; scan the new QR code.
+	CodePendingReplaced ErrCode = "pending_replaced"
 	// CodeInternal: an unexpected server failure. Details stay in the logs.
 	CodeInternal ErrCode = "internal_error"
 )
@@ -225,6 +228,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeInvitationNotPending:  {http.StatusConflict, "Invitation not pending", "The invitation was already accepted, revoked or has expired."},
 	CodeOwnerTransferRequired: {http.StatusConflict, "Ownership transfer required", "Transfer ownership of your organizations before deleting your account."},
 	CodeAlreadyEnabled:        {http.StatusConflict, "Already enabled", "Two-factor authentication is already enabled."},
+	CodePendingReplaced:       {http.StatusConflict, "Setup started again", "Two-factor setup was started again elsewhere, so this QR code no longer works."},
 	CodeNotEnabled:            {http.StatusConflict, "Not enabled", "Two-factor authentication is not enabled."},
 	CodeReauthRequired:        {http.StatusForbidden, "Recent sign-in required", "Sign in again to continue."},
 	CodeEmailTaken:            {http.StatusConflict, "Email taken", "Another account already uses this email address."},

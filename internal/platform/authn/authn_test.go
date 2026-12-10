@@ -110,6 +110,8 @@ type tokenOpts struct {
 	authTime time.Time
 	// clientID is the `client_id` of a token from the OIDC provider.
 	clientID string
+	// setup2FA is the `setup_2fa` restriction.
+	setup2FA bool
 }
 
 func sign(t *testing.T, k signingKey, now time.Time, mod func(*tokenOpts)) string {
@@ -119,9 +121,10 @@ func sign(t *testing.T, k signingKey, now time.Time, mod func(*tokenOpts)) strin
 		mod(&o)
 	}
 	c := claims{
-		SessionID: o.sid,
-		AMR:       o.amr,
-		ClientID:  o.clientID,
+		SessionID:      o.sid,
+		AMR:            o.amr,
+		ClientID:       o.clientID,
+		SetupTwoFactor: o.setup2FA,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    o.issuer,
 			Subject:   o.sub,
@@ -171,8 +174,13 @@ func TestVerifyValid(t *testing.T) {
 	// A token without auth_time (issued before the claim existed) verifies
 	// with a zero AuthTime, which RequireRecentAuth treats as stale.
 	legacy, err := v.Verify(context.Background(), sign(t, k, clk.Now(), nil))
-	if err != nil || !legacy.AuthTime.IsZero() {
+	if err != nil || !legacy.AuthTime.IsZero() || legacy.SetupTwoFactor {
 		t.Errorf("legacy token: %+v %v", legacy, err)
+	}
+	// A session restricted to setting up two-factor authentication says so.
+	restricted, err := v.Verify(context.Background(), sign(t, k, clk.Now(), func(o *tokenOpts) { o.setup2FA = true }))
+	if err != nil || !restricted.SetupTwoFactor {
+		t.Errorf("setup_2fa token: %+v %v", restricted, err)
 	}
 	// A second token with the same kid is served from cache.
 	if _, err := v.Verify(context.Background(), sign(t, k, clk.Now(), nil)); err != nil {

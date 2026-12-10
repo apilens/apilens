@@ -136,9 +136,16 @@ func TestTwoFactorEnableAndVerify(t *testing.T) {
 
 	// Enabling again before confirming replaces the pending secret.
 	first := secret
+	firstID := twofactor.PendingID(u.ID, first)
 	secret, _ = f.enable(t, auth)
 	if secret == first {
 		t.Fatal("re-enable before confirmation must issue a new secret")
+	}
+	// A tab still showing the first QR code learns it was replaced, even with
+	// the code its app shows.
+	resp = f.api.Post(TwoFactorPrefix+"/verify", auth, map[string]any{"code": code(t, first), "pending_id": firstID})
+	if resp.Code != http.StatusConflict || problemCode(t, resp.Body.Bytes()) != CodePendingReplaced {
+		t.Fatalf("replaced pending secret: %d %s", resp.Code, resp.Body)
 	}
 
 	// The secret is stored as ciphertext bound to the user.
@@ -176,8 +183,8 @@ func TestTwoFactorEnableAndVerify(t *testing.T) {
 		t.Fatal("no audit or email before confirmation")
 	}
 
-	// Confirm.
-	resp = f.api.Post(TwoFactorPrefix+"/verify", auth, map[string]any{"code": code(t, secret)})
+	// Confirm, naming the pending secret.
+	resp = f.api.Post(TwoFactorPrefix+"/verify", auth, map[string]any{"code": code(t, secret), "pending_id": twofactor.PendingID(u.ID, secret)})
 	if resp.Code != http.StatusOK {
 		t.Fatalf("confirm: %d %s", resp.Code, resp.Body)
 	}

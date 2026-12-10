@@ -76,13 +76,14 @@ func TestGetUserContext(t *testing.T) {
 	}
 	want := map[string]any{
 		"orgs": []any{map[string]any{
-			"id": orgID.String(), "slug": "acme", "name": "Acme", "role": "viewer",
+			"id": orgID.String(), "slug": "acme", "name": "Acme", "role": "viewer", "require_two_factor": false,
 			"projects": []any{map[string]any{"id": projID.String(), "slug": "checkout", "name": "Checkout", "environments": []any{"production"}, "app_count": 2, "role": "viewer", "paused_at": "2026-11-13T10:00:00Z"}},
 		}},
-		"last_project_slug": "checkout",
-		"onboarding":        map[string]any{"step": "install", "completed": false},
-		"capabilities":      map[string]any{"checkout": []any{"project.read"}},
-		"sections":          map[string]any{"incidents": false, "errors": false, "notification_channels": false, "detectors": false, "rum": false, "logs": false},
+		"last_project_slug":         "checkout",
+		"two_factor_setup_required": false,
+		"onboarding":                map[string]any{"step": "install", "completed": false},
+		"capabilities":              map[string]any{"checkout": []any{"project.read"}},
+		"sections":                  map[string]any{"incidents": false, "errors": false, "notification_channels": false, "detectors": false, "rum": false, "logs": false},
 	}
 	for k, v := range want {
 		gb, _ := json.Marshal(got[k])

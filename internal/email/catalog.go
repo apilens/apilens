@@ -150,6 +150,7 @@ const (
 	SecurityChangePasskeyRemoved    = "passkey_removed"
 	SecurityChangeTOTPEnabled       = "totp_enabled"
 	SecurityChangeTOTPDisabled      = "totp_disabled"
+	SecurityChangeTOTPReplaced      = "totp_replaced"
 	SecurityChangeBackupCodesReset  = "backup_codes_regenerated"
 	SecurityChangeEmailChanged      = "email_changed"
 	SecurityChangeRecoveryCompleted = "recovery_completed"
@@ -158,7 +159,7 @@ const (
 // securityChanges lists every SecurityChange value in display order.
 var securityChanges = []string{
 	SecurityChangePasskeyAdded, SecurityChangePasskeyRemoved,
-	SecurityChangeTOTPEnabled, SecurityChangeTOTPDisabled, SecurityChangeBackupCodesReset,
+	SecurityChangeTOTPEnabled, SecurityChangeTOTPDisabled, SecurityChangeTOTPReplaced, SecurityChangeBackupCodesReset,
 	SecurityChangeEmailChanged, SecurityChangeRecoveryCompleted,
 }
 
@@ -184,6 +185,10 @@ var securityCopy = map[string]SecurityCopy{
 	SecurityChangeTOTPDisabled: {
 		"Two-factor authentication is off for your APILens account",
 		"Two-factor authentication was turned off for your APILens account. Signing in no longer needs a code from your authenticator app.",
+	},
+	SecurityChangeTOTPReplaced: {
+		"The authenticator app on your APILens account was replaced",
+		"The authenticator app for your APILens account was replaced. Codes from the old app no longer work; your backup codes still do.",
 	},
 	SecurityChangeBackupCodesReset: {
 		"New backup codes for your APILens account",

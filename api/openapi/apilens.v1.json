@@ -3734,6 +3734,10 @@
               "null"
             ]
           },
+          "require_two_factor": {
+            "description": "Whether the organization requires two-factor authentication of its members.",
+            "type": "boolean"
+          },
           "role": {
             "description": "The signed-in user's role in the organization.",
             "enum": [
@@ -3753,7 +3757,8 @@
           "slug",
           "name",
           "role",
-          "projects"
+          "projects",
+          "require_two_factor"
         ],
         "type": "object"
       },
@@ -14326,6 +14331,10 @@
           "name": {
             "type": "string"
           },
+          "require_two_factor": {
+            "description": "Whether members must have two-factor authentication (an authenticator app or a passkey). A member without it signs in to a session that can only set it up, and nobody can turn it off or remove their last factor.",
+            "type": "boolean"
+          },
           "role": {
             "description": "The signed-in user's role in the organization.",
             "enum": [
@@ -14342,6 +14351,7 @@
         },
         "required": [
           "allowed_domains",
+          "require_two_factor",
           "id",
           "slug",
           "name",
@@ -21016,6 +21026,10 @@
             "description": "otpauth:// key URI (issuer APILens, account the user's email), for rendering as a QR code.",
             "type": "string"
           },
+          "pending_id": {
+            "description": "Names this pending secret. Send it back with /2fa/verify so a setup started again elsewhere answers pending_replaced instead of invalid_totp.",
+            "type": "string"
+          },
           "secret": {
             "description": "Base32 TOTP secret, for typing into an authenticator app.",
             "type": "string"
@@ -21023,7 +21037,8 @@
         },
         "required": [
           "secret",
-          "otpauth_uri"
+          "otpauth_uri",
+          "pending_id"
         ],
         "type": "object"
       },
@@ -21161,6 +21176,36 @@
         ],
         "type": "object"
       },
+      "TwoFactorReplaceVerifyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TwoFactorReplaceVerifyInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "code": {
+            "description": "Current 6-digit code from the new authenticator app.",
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^[0-9]{6}$",
+            "type": "string"
+          },
+          "pending_id": {
+            "description": "The pending_id of the /2fa/replace answer the code is for. When a replacement was started again since, answers pending_replaced.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "TwoFactorStatusOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -21247,6 +21292,11 @@
             "maxLength": 6,
             "minLength": 6,
             "pattern": "^[0-9]{6}$",
+            "type": "string"
+          },
+          "pending_id": {
+            "description": "The pending_id of the /2fa/enable answer the code is for. When setup was started again since (another tab), answers pending_replaced.",
+            "maxLength": 64,
             "type": "string"
           }
         },
@@ -21514,6 +21564,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "require_two_factor": {
+            "description": "Require two-factor authentication of every member. Members without it can only set it up after signing in, until they do.",
+            "type": "boolean"
+          },
           "slug": {
             "description": "Must equal the current slug: slugs cannot be changed yet (slug_immutable).",
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
@@ -21738,6 +21792,10 @@
             "$ref": "#/components/schemas/Sections",
             "description": "The console sections this install has released; the same for every user."
           },
+          "two_factor_setup_required": {
+            "description": "True when an organization of the user requires two-factor authentication and they have no second factor: the session can only set one up (everything outside /auth and /users/me answers 403 two_factor_required) until a token issued after setup.",
+            "type": "boolean"
+          },
           "user": {
             "$ref": "#/components/schemas/Me"
           }
@@ -21748,6 +21806,7 @@
           "last_project_slug",
           "onboarding",
           "sections",
+          "two_factor_setup_required",
           "capabilities"
         ],
         "type": "object"
@@ -22965,7 +23024,7 @@
     },
     "/api/v1/auth/2fa/backup-codes/regenerate": {
       "post": {
-        "description": "Needs a fresh code from the authenticator app. Replaces the backup codes: every old code stops working and ten new single-use codes are returned, shown this once. A security alert is emailed. Answers `invalid_totp` for a wrong code and `not_enabled` when 2FA is off.",
+        "description": "Needs a fresh code from the authenticator app. Replaces the backup codes: every old code stops working and ten new single-use codes are returned, shown this once. A security alert is emailed. Answers `invalid_totp` for a wrong code and `not_enabled` when 2FA is off. Verify, replace verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
         "operationId": "regenerate-2fa-backup-codes",
         "requestBody": {
           "content": {
@@ -23016,6 +23075,28 @@
               "not_enabled"
             ]
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
+            ]
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -23043,7 +23124,7 @@
     },
     "/api/v1/auth/2fa/disable": {
       "post": {
-        "description": "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code and `not_enabled` when 2FA is off.",
+        "description": "Needs a fresh second factor: exactly one of a code from the authenticator app (`code`) or an unused backup code (`backup_code`), `invalid_request` otherwise. Deletes the TOTP secret and every backup code. Audited as `totp.disabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code or a wrong or spent backup code, `not_enabled` when 2FA is off, and 403 `two_factor_required` when the user has no passkey and an organization of theirs requires two-factor authentication. Verify, replace verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
         "operationId": "disable-2fa",
         "requestBody": {
           "content": {
@@ -23080,10 +23161,11 @@
                 }
               }
             },
-            "description": "Unauthorized. Codes: `invalid_totp`, `session_expired`, `unauthenticated`.",
+            "description": "Unauthorized. Codes: `invalid_totp`, `session_expired`, `two_factor_required`, `unauthenticated`.",
             "x-apilens-codes": [
               "invalid_totp",
               "session_expired",
+              "two_factor_required",
               "unauthenticated"
             ]
           },
@@ -23098,6 +23180,28 @@
             "description": "Conflict. Codes: `not_enabled`.",
             "x-apilens-codes": [
               "not_enabled"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
             ]
           },
           "500": {
@@ -23127,7 +23231,7 @@
     },
     "/api/v1/auth/2fa/enable": {
       "post": {
-        "description": "Generates a TOTP secret (issuer `APILens`, account the user's email) and stores it encrypted and unconfirmed; returns the secret and its `otpauth://` URI for a QR code. Calling it again before `/2fa/verify` replaces the pending secret. Needs a sign-in less than 10 minutes old (`reauth_required` otherwise); answers `already_enabled` when 2FA is on.",
+        "description": "Generates a TOTP secret (issuer `APILens`, account the user's email) and stores it encrypted and unconfirmed; returns the secret and its `otpauth://` URI for a QR code. Calling it again before `/2fa/verify` replaces the pending secret; `pending_id` names this one. Needs a sign-in less than 10 minutes old (`reauth_required` otherwise); answers `already_enabled` when 2FA is on.",
         "operationId": "enable-2fa",
         "responses": {
           "200": {
@@ -23346,6 +23450,193 @@
         ]
       }
     },
+    "/api/v1/auth/2fa/replace": {
+      "post": {
+        "description": "For a new phone, without turning two-factor authentication off: generates a new TOTP secret and stores it pending beside the current one, which keeps working for sign-in until `/2fa/replace/verify`. Returns the secret, its `otpauth://` URI and `pending_id`, like `/2fa/enable`; calling it again replaces the pending secret. Needs a sign-in less than 10 minutes old (`reauth_required` otherwise); answers `not_enabled` when 2FA is off.",
+        "operationId": "start-2fa-replace",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorEnableOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `session_expired`, `unauthenticated`.",
+            "x-apilens-codes": [
+              "session_expired",
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `reauth_required`.",
+            "x-apilens-codes": [
+              "reauth_required"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `not_enabled`.",
+            "x-apilens-codes": [
+              "not_enabled"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start replacing the authenticator app",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/2fa/replace/verify": {
+      "post": {
+        "description": "Checks a code from the new app against the pending secret and swaps it in: codes from the old app stop working at once. Backup codes are kept. Audited as `totp.replaced`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `pending_replaced` when `pending_id` names a secret a newer `/2fa/replace` has replaced, `invalid_request` when no replacement was started and `not_enabled` when 2FA is off. Verify, replace verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
+        "operationId": "verify-2fa-replace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorReplaceVerifyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `invalid_totp`, `session_expired`, `unauthenticated`.",
+            "x-apilens-codes": [
+              "invalid_totp",
+              "session_expired",
+              "unauthenticated"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `not_enabled`, `pending_replaced`.",
+            "x-apilens-codes": [
+              "not_enabled",
+              "pending_replaced"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Finish replacing the authenticator app",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/auth/2fa/status": {
       "get": {
         "description": "Whether two-factor authentication is on, since when, and how many unused backup codes are left. Needs a current session (`session_expired` when it was revoked or has expired).",
@@ -23473,7 +23764,7 @@
     },
     "/api/v1/auth/2fa/verify": {
       "post": {
-        "description": "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on.",
+        "description": "Checks a code from the authenticator app against the pending secret (one 30-second period of skew either way). On success 2FA is on: returns ten single-use backup codes, shown this once. Audited as `totp.enabled`; a security alert is emailed. Answers `invalid_totp` for a wrong code, `pending_replaced` when `pending_id` names a secret that setup started again elsewhere has replaced, `invalid_request` when `/2fa/enable` was not called and `already_enabled` when 2FA is already on. Verify, replace verify, disable and regenerate share one per-user rate limit (`identity.rate_limits.second_factor_per_user`; 429 `rate_limited` with Retry-After).",
         "operationId": "verify-2fa",
         "requestBody": {
           "content": {
@@ -23532,9 +23823,32 @@
                 }
               }
             },
-            "description": "Conflict. Codes: `already_enabled`.",
+            "description": "Conflict. Codes: `already_enabled`, `pending_replaced`.",
             "x-apilens-codes": [
-              "already_enabled"
+              "already_enabled",
+              "pending_replaced"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
             ]
           },
           "500": {
@@ -30906,7 +31220,7 @@
         ]
       },
       "patch": {
-        "description": "Changes the name or claimed email domains of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). A public email domain answers `domain_not_allowed`; a slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
+        "description": "Changes the name, claimed email domains or two-factor requirement of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). A public email domain answers `domain_not_allowed`; a slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
         "operationId": "update-org",
         "parameters": [
           {
@@ -48134,7 +48448,7 @@
     },
     "/api/v1/users/me/passkeys/{id}": {
       "delete": {
-        "description": "Removes one of the signed-in user's passkeys; it can no longer be used to sign in. Answers 410 `passkey_gone` for an id that is not one of the user's passkeys. Audited as `passkey.removed`; the user is emailed a security alert.",
+        "description": "Removes one of the signed-in user's passkeys; it can no longer be used to sign in. Answers 410 `passkey_gone` for an id that is not one of the user's passkeys, and 403 `two_factor_required` when it is their last second factor (no authenticator app, no other passkey) and an organization of theirs requires two-factor authentication. Audited as `passkey.removed`; the user is emailed a security alert.",
         "operationId": "delete-my-passkey",
         "parameters": [
           {
@@ -48161,9 +48475,10 @@
                 }
               }
             },
-            "description": "Unauthorized. Codes: `session_expired`, `unauthenticated`.",
+            "description": "Unauthorized. Codes: `session_expired`, `two_factor_required`, `unauthenticated`.",
             "x-apilens-codes": [
               "session_expired",
+              "two_factor_required",
               "unauthenticated"
             ]
           },

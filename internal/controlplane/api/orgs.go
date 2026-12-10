@@ -55,7 +55,8 @@ type OrgSummary struct {
 // OrgDetail is an organization with its settings.
 type OrgDetail struct {
 	Org
-	AllowedDomains []string `json:"allowed_domains" doc:"Email domains (lower-case hostnames) the organization has claimed, used by SSO. They do not let anyone join on their own."`
+	AllowedDomains   []string `json:"allowed_domains" doc:"Email domains (lower-case hostnames) the organization has claimed, used by SSO. They do not let anyone join on their own."`
+	RequireTwoFactor bool     `json:"require_two_factor" doc:"Whether members must have two-factor authentication (an authenticator app or a passkey). A member without it signs in to a session that can only set it up, and nobody can turn it off or remove their last factor."`
 }
 
 // ListOrgsInput is the request of GET /api/v1/orgs.
@@ -81,9 +82,10 @@ type OrgOutput struct {
 type UpdateOrgInput struct {
 	OrgSlugInput
 	Body struct {
-		Name           *string   `json:"name,omitempty" minLength:"1" maxLength:"100" doc:"Display name; surrounding spaces are trimmed."`
-		Slug           *string   `json:"slug,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"Must equal the current slug: slugs cannot be changed yet (slug_immutable)."`
-		AllowedDomains *[]string `json:"allowed_domains,omitempty" maxItems:"50" doc:"Replaces the claimed email domains, used by SSO: lower-case hostnames, not public email providers (domain_not_allowed). Duplicates are dropped."`
+		Name             *string   `json:"name,omitempty" minLength:"1" maxLength:"100" doc:"Display name; surrounding spaces are trimmed."`
+		Slug             *string   `json:"slug,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"Must equal the current slug: slugs cannot be changed yet (slug_immutable)."`
+		AllowedDomains   *[]string `json:"allowed_domains,omitempty" maxItems:"50" doc:"Replaces the claimed email domains, used by SSO: lower-case hostnames, not public email providers (domain_not_allowed). Duplicates are dropped."`
+		RequireTwoFactor *bool     `json:"require_two_factor,omitempty" doc:"Require two-factor authentication of every member. Members without it can only set it up after signing in, until they do."`
 	}
 }
 
@@ -181,7 +183,7 @@ func (o *Orgs) Register(api huma.API) {
 		Method:      http.MethodPatch,
 		Path:        OrgPath,
 		Summary:     "Update an organization",
-		Description: "Changes the name or claimed email domains of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). " +
+		Description: "Changes the name, claimed email domains or two-factor requirement of the organization. Needs `manage` (owners and admins; 403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). " +
 			"A public email domain answers `domain_not_allowed`; a slug other than the current one answers `slug_immutable`. Audited as `org.updated`.",
 		Tags:        []string{server.TagOrganizations},
 		Security:    security,
@@ -248,7 +250,7 @@ func toDetail(d orgs.Detail) OrgDetail {
 	if domains == nil {
 		domains = []string{}
 	}
-	return OrgDetail{Org: toOrg(d.Org), AllowedDomains: domains}
+	return OrgDetail{Org: toOrg(d.Org), AllowedDomains: domains, RequireTwoFactor: d.RequireTwoFactor}
 }
 
 // signedInUser returns the signed-in user, or the unauthenticated problem.
@@ -322,9 +324,10 @@ func (o *Orgs) update(ctx context.Context, in *UpdateOrgInput) (*OrgOutput, erro
 		return nil, err
 	}
 	d, err := o.svc.Update(ctx, uid, in.Slug, orgs.Update{
-		Name:           in.Body.Name,
-		Slug:           in.Body.Slug,
-		AllowedDomains: in.Body.AllowedDomains,
+		Name:             in.Body.Name,
+		Slug:             in.Body.Slug,
+		AllowedDomains:   in.Body.AllowedDomains,
+		RequireTwoFactor: in.Body.RequireTwoFactor,
 	})
 	if err != nil {
 		return nil, o.orgProblem(ctx, "update organization", err)

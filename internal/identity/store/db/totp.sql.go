@@ -15,7 +15,7 @@ const confirmTOTP = `-- name: ConfirmTOTP :one
 UPDATE user_totp
 SET confirmed_at = now()
 WHERE user_id = $1 AND confirmed_at IS NULL
-RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step
+RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step, pending_secret_enc, pending_created_at
 `
 
 // Marks a pending secret confirmed after the first valid code (enable step
@@ -30,6 +30,8 @@ func (q *Queries) ConfirmTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, 
 		&i.ConfirmedAt,
 		&i.CreatedAt,
 		&i.LastUsedStep,
+		&i.PendingSecretEnc,
+		&i.PendingCreatedAt,
 	)
 	return i, err
 }
@@ -50,7 +52,7 @@ func (q *Queries) DeleteTOTP(ctx context.Context, userID uuid.UUID) (int64, erro
 }
 
 const getTOTPForUser = `-- name: GetTOTPForUser :one
-SELECT user_id, secret_enc, confirmed_at, created_at, last_used_step FROM user_totp
+SELECT user_id, secret_enc, confirmed_at, created_at, last_used_step, pending_secret_enc, pending_created_at FROM user_totp
 WHERE user_id = $1
 `
 
@@ -65,12 +67,14 @@ func (q *Queries) GetTOTPForUser(ctx context.Context, userID uuid.UUID) (UserTot
 		&i.ConfirmedAt,
 		&i.CreatedAt,
 		&i.LastUsedStep,
+		&i.PendingSecretEnc,
+		&i.PendingCreatedAt,
 	)
 	return i, err
 }
 
 const lockConfirmedTOTP = `-- name: LockConfirmedTOTP :one
-SELECT user_id, secret_enc, confirmed_at, created_at, last_used_step FROM user_totp
+SELECT user_id, secret_enc, confirmed_at, created_at, last_used_step, pending_secret_enc, pending_created_at FROM user_totp
 WHERE user_id = $1 AND confirmed_at IS NOT NULL
 FOR UPDATE
 `
@@ -87,6 +91,67 @@ func (q *Queries) LockConfirmedTOTP(ctx context.Context, userID uuid.UUID) (User
 		&i.ConfirmedAt,
 		&i.CreatedAt,
 		&i.LastUsedStep,
+		&i.PendingSecretEnc,
+		&i.PendingCreatedAt,
+	)
+	return i, err
+}
+
+const setReplacementTOTP = `-- name: SetReplacementTOTP :one
+UPDATE user_totp
+SET pending_secret_enc = $1,
+    pending_created_at = now()
+WHERE user_id = $2 AND confirmed_at IS NOT NULL
+RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step, pending_secret_enc, pending_created_at
+`
+
+type SetReplacementTOTPParams struct {
+	PendingSecretEnc []byte
+	UserID           uuid.UUID
+}
+
+// Stores a new secret beside a user's confirmed one (replacing the
+// authenticator app, step 1). Starting again replaces the pending
+// replacement. Returns pgx.ErrNoRows when 2FA is not on.
+func (q *Queries) SetReplacementTOTP(ctx context.Context, arg SetReplacementTOTPParams) (UserTotp, error) {
+	row := q.db.QueryRow(ctx, setReplacementTOTP, arg.PendingSecretEnc, arg.UserID)
+	var i UserTotp
+	err := row.Scan(
+		&i.UserID,
+		&i.SecretEnc,
+		&i.ConfirmedAt,
+		&i.CreatedAt,
+		&i.LastUsedStep,
+		&i.PendingSecretEnc,
+		&i.PendingCreatedAt,
+	)
+	return i, err
+}
+
+const swapReplacementTOTP = `-- name: SwapReplacementTOTP :one
+UPDATE user_totp
+SET secret_enc = pending_secret_enc,
+    pending_secret_enc = NULL,
+    pending_created_at = NULL
+WHERE user_id = $1 AND confirmed_at IS NOT NULL AND pending_secret_enc IS NOT NULL
+RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step, pending_secret_enc, pending_created_at
+`
+
+// Makes the pending replacement the user's secret and clears it (replacing
+// the authenticator app, step 2): the old app stops working. Run it on the
+// row LockConfirmedTOTP locked. Returns pgx.ErrNoRows when no replacement
+// is pending.
+func (q *Queries) SwapReplacementTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, error) {
+	row := q.db.QueryRow(ctx, swapReplacementTOTP, userID)
+	var i UserTotp
+	err := row.Scan(
+		&i.UserID,
+		&i.SecretEnc,
+		&i.ConfirmedAt,
+		&i.CreatedAt,
+		&i.LastUsedStep,
+		&i.PendingSecretEnc,
+		&i.PendingCreatedAt,
 	)
 	return i, err
 }
@@ -98,7 +163,7 @@ ON CONFLICT (user_id) DO UPDATE
 SET secret_enc = EXCLUDED.secret_enc,
     created_at = now()
 WHERE user_totp.confirmed_at IS NULL
-RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step
+RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step, pending_secret_enc, pending_created_at
 `
 
 type UpsertPendingTOTPParams struct {
@@ -119,6 +184,8 @@ func (q *Queries) UpsertPendingTOTP(ctx context.Context, arg UpsertPendingTOTPPa
 		&i.ConfirmedAt,
 		&i.CreatedAt,
 		&i.LastUsedStep,
+		&i.PendingSecretEnc,
+		&i.PendingCreatedAt,
 	)
 	return i, err
 }
@@ -129,7 +196,7 @@ SET last_used_step = $1::bigint
 WHERE user_id = $2
   AND confirmed_at IS NOT NULL
   AND (last_used_step IS NULL OR last_used_step < $1::bigint)
-RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step
+RETURNING user_id, secret_enc, confirmed_at, created_at, last_used_step, pending_secret_enc, pending_created_at
 `
 
 type UseTOTPStepParams struct {
@@ -150,6 +217,8 @@ func (q *Queries) UseTOTPStep(ctx context.Context, arg UseTOTPStepParams) (UserT
 		&i.ConfirmedAt,
 		&i.CreatedAt,
 		&i.LastUsedStep,
+		&i.PendingSecretEnc,
+		&i.PendingCreatedAt,
 	)
 	return i, err
 }

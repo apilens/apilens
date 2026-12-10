@@ -10,6 +10,7 @@ import (
 
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/identity/store/db"
+	"github.com/apilens/apilens/internal/identity/twofactor"
 )
 
 // ErrNotFound means the user has no passkey with that id (it never existed,
@@ -81,10 +82,16 @@ func (m *Manager) Rename(ctx context.Context, user, id uuid.UUID, name string) (
 }
 
 // Delete removes user's passkey id and audits passkey.removed in the same
-// transaction. It returns the removed passkey, or ErrNotFound.
+// transaction. It returns the removed passkey, or ErrNotFound, or
+// twofactor.ErrRequiredByOrg when it is the user's last second factor and
+// an organization of theirs requires two-factor authentication.
 func (m *Manager) Delete(ctx context.Context, user, id uuid.UUID) (db.PasskeyCredential, error) {
 	var cred db.PasskeyCredential
 	err := m.inTx(ctx, func(ctx context.Context, q *db.Queries) error {
+		policy := twofactor.PolicyOn(q)
+		if err := policy.LockFactors(ctx, user); err != nil {
+			return err
+		}
 		var err error
 		cred, err = q.GetPasskeyCredentialForUser(ctx, db.GetPasskeyCredentialForUserParams{ID: id, UserID: user})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -99,6 +106,9 @@ func (m *Manager) Delete(ctx context.Context, user, id uuid.UUID) (db.PasskeyCre
 		}
 		if n == 0 {
 			return ErrNotFound
+		}
+		if err := policy.CheckRemaining(ctx, user); err != nil {
+			return err
 		}
 		return m.audit.Record(ctx, audit.Event{
 			User:  &user,

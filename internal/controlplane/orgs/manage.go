@@ -58,14 +58,18 @@ type Summary struct {
 type Detail struct {
 	Org
 	AllowedDomains []string
+	// RequireTwoFactor reports whether members must have two-factor
+	// authentication (a confirmed authenticator app or a passkey).
+	RequireTwoFactor bool
 }
 
 // Update is a partial update of an organization; nil fields are left
 // unchanged.
 type Update struct {
-	Name           *string
-	Slug           *string
-	AllowedDomains *[]string
+	Name             *string
+	Slug             *string
+	AllowedDomains   *[]string
+	RequireTwoFactor *bool
 }
 
 // hostnameRE is a lower-case DNS hostname with at least two labels: labels of
@@ -116,7 +120,8 @@ func (s *Service) Get(ctx context.Context, user uuid.UUID, slug string) (Detail,
 // Update applies u to the organization slug on behalf of user, who must be
 // an owner or admin. The name is trimmed; allowed domains are deduplicated
 // and must be lower-case hostnames that are not public email providers. A
-// slug different from the current one is ErrSlugImmutable. The change is
+// slug different from the current one is ErrSlugImmutable. RequireTwoFactor
+// turns the two-factor requirement on or off for every member. The change is
 // audited as org.updated.
 func (s *Service) Update(ctx context.Context, user uuid.UUID, slug string, u Update) (Detail, error) {
 	params, err := s.validate(u)
@@ -156,8 +161,8 @@ func (s *Service) Update(ctx context.Context, user uuid.UUID, slug string, u Upd
 		Org:    &o.ID,
 		Target: orgTarget(o.ID, o.Name),
 		Changes: &audit.Changes{
-			Previous: orgValues(cur.Name, cur.AllowedDomains),
-			Next:     orgValues(o.Name, o.AllowedDomains),
+			Previous: orgValues(cur.Name, cur.AllowedDomains, cur.RequireTwoFactor),
+			Next:     orgValues(o.Name, o.AllowedDomains, o.RequireTwoFactor),
 		},
 		Meta: map[string]any{"org_id": o.ID.String(), "slug": o.Slug, "fields": changed(u)},
 	}); err != nil {
@@ -168,7 +173,7 @@ func (s *Service) Update(ctx context.Context, user uuid.UUID, slug string, u Upd
 	}
 	return detail(db.LockMemberOrganizationRow{
 		ID: o.ID, Slug: o.Slug, Name: o.Name, CreatedAt: o.CreatedAt,
-		AllowedDomains: o.AllowedDomains, Role: cur.Role,
+		AllowedDomains: o.AllowedDomains, Role: cur.Role, RequireTwoFactor: o.RequireTwoFactor,
 	}), nil
 }
 
@@ -247,6 +252,7 @@ func (s *Service) validate(u Update) (db.UpdateOrganizationParams, error) {
 	// Verified-domain join is removed: the column stays for now but is never set on again.
 	off := false
 	p.DomainJoin = &off
+	p.RequireTwoFactor = u.RequireTwoFactor
 	return p, nil
 }
 
@@ -259,6 +265,9 @@ func changed(u Update) []string {
 	if u.AllowedDomains != nil {
 		out = append(out, "allowed_domains")
 	}
+	if u.RequireTwoFactor != nil {
+		out = append(out, "require_two_factor")
+	}
 	return out
 }
 
@@ -269,8 +278,8 @@ func orgTarget(id uuid.UUID, name string) audit.Target {
 
 // orgValues are the editable settings of an organization as audit changes
 // record them.
-func orgValues(name string, domains []string) map[string]any {
-	return map[string]any{"name": name, "allowed_domains": domains}
+func orgValues(name string, domains []string, requireTwoFactor bool) map[string]any {
+	return map[string]any{"name": name, "allowed_domains": domains, "require_two_factor": requireTwoFactor}
 }
 
 // lockMember row-locks the organization slug for user's membership in it.
@@ -291,7 +300,8 @@ func detail(r db.LockMemberOrganizationRow) Detail {
 		domains = []string{}
 	}
 	return Detail{
-		Org:            Org{ID: r.ID, Slug: r.Slug, Name: r.Name, Role: r.Role, CreatedAt: r.CreatedAt},
-		AllowedDomains: domains,
+		Org:              Org{ID: r.ID, Slug: r.Slug, Name: r.Name, Role: r.Role, CreatedAt: r.CreatedAt},
+		AllowedDomains:   domains,
+		RequireTwoFactor: r.RequireTwoFactor,
 	}
 }

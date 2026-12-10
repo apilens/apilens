@@ -223,8 +223,11 @@ is two session-authenticated calls. `POST /api/v1/auth/2fa/enable` needs a
 sign-in less than 10 minutes old (`reauth_required` otherwise), generates a
 secret (issuer `APILens`, account the user's email), stores it unconfirmed
 (AES-256-GCM under the KEK, bound to the user id) and returns
-`{secret, otpauth_uri}`; calling it again before confirming replaces the
-pending secret. `POST /api/v1/auth/2fa/verify` `{code}` checks the code with
+`{secret, otpauth_uri, pending_id}`; calling it again before confirming
+replaces the pending secret. `POST /api/v1/auth/2fa/verify`
+`{code, pending_id?}` answers `pending_replaced` when `pending_id` (a short
+fingerprint of the secret) no longer names the pending one, because setup
+was started again in another tab; otherwise it checks the code with
 one period of skew, confirms the secret and returns `{backup_codes}`: 10
 `xxxx-xxxx` codes, stored only as SHA-256 hashes salted with the user id. It
 audits `totp.enabled` and enqueues the `security_change` email in the same
@@ -244,6 +247,36 @@ codes with 10 new ones, returned once, and enqueues the `security_change`
 email (`backup_codes_regenerated`). Each runs in one transaction that locks
 the confirmed `user_totp` row. A wrong code or a wrong or spent backup code
 answers `invalid_totp`; `not_enabled` when 2FA is off.
+
+**Replacing the authenticator app** (`internal/identity/twofactor/replace.go`)
+keeps 2FA on. `POST /api/v1/auth/2fa/replace` needs a sign-in less than 10
+minutes old, generates a new secret and stores it in
+`user_totp.pending_secret_enc` beside the confirmed one, returning
+`{secret, otpauth_uri, pending_id}`; sign-in keeps using the old secret.
+`POST /api/v1/auth/2fa/replace/verify` `{code, pending_id?}` checks a code
+from the new app and swaps the secret in, so the old app stops working at
+once; backup codes are kept. It audits `totp.replaced` and enqueues the
+`security_change` email (`totp_replaced`). Verify, replace verify, disable and
+regenerate share one per-user rate limit
+(`identity.rate_limits.second_factor_per_user`).
+
+**Organizations requiring 2FA.** Owners and admins set
+`require_two_factor` on an organization (`PATCH /api/v1/orgs/{slug}`,
+audited as `org.updated`). A second factor is a confirmed authenticator app
+or a passkey. Every access token identity issues (sign-in, refresh,
+re-authentication) asks `twofactor.Policy`: when an organization of the user
+requires 2FA and they have no second factor, the token carries
+`setup_2fa: true`, and `identity.TwoFactorSetupGate` (right after
+`authn.Middleware`) answers 403 `two_factor_required` to every operation
+outside `/api/v1/auth` and `/api/v1/users/me`. The first token issued after
+they set one up (the UI refreshes) is unrestricted. `GET
+/api/v1/users/me/context` reports `two_factor_setup_required` and each
+organization's `require_two_factor`. While an organization requires it,
+turning the authenticator app off without a passkey, or removing the last
+passkey without the app, answers 403 `two_factor_required`; both take a
+per-user advisory lock first so two concurrent removals cannot leave the
+user without a factor. Account recovery still turns 2FA off: the next
+sign-in is then restricted to setting it up again.
 
 **Lost device.** `POST /api/v1/auth/recovery/request` `{email}` always answers
 200 `{sent: true}`, except for an address whose organization enforces single
@@ -893,7 +926,7 @@ Rules:
 | `unauthenticated` | 401 Unauthorized | Sign in to continue. |
 | `invalid_token` | 401 Unauthorized | This link is invalid or has already been used. |
 | `session_expired` | 401 Unauthorized | Your session has expired. Sign in again. |
-| `two_factor_required` | 401 Unauthorized | Enter the code from your authenticator app or use a passkey. |
+| `two_factor_required` | 401 Unauthorized (sign-in step); 403 Forbidden when an organization's requirement refuses the request | Enter the code from your authenticator app or use a passkey; or: your organization requires two-factor authentication, set it up first. |
 | `invalid_totp` | 401 Unauthorized | That authentication code isn't right. |
 | `passkey_unknown` | 401 Unauthorized | This passkey isn't registered with APILens. Sign in another way. |
 | `passkey_failed` | 401 Unauthorized | We couldn't verify your passkey. Try again. |
@@ -907,6 +940,7 @@ Rules:
 | `invitation_not_pending` | 409 Conflict | This invitation was already accepted, revoked or has expired. |
 | `owner_transfer_required` | 409 Conflict | You're the only owner of an organization. Transfer ownership or delete it before deleting your account. |
 | `already_enabled` | 409 Conflict | Two-factor authentication is already on. |
+| `pending_replaced` | 409 Conflict | Setup was started again in another tab, so this QR code no longer works. |
 | `not_enabled` | 409 Conflict | Two-factor authentication is off. |
 | `reauth_required` | 403 Forbidden | For your security, sign in again to continue. |
 | `email_taken` | 409 Conflict | Another account already uses this email address. |
