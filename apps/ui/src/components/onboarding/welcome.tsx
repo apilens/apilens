@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { type CreateResult, type JoinResult, acceptInvitation, continueToOrganization, createOrganization, restoreOrganization } from "@/app/(auth)/onboarding/welcome/actions";
 import { leaveFlow } from "@/lib/leave-flow";
 import { type SlugStatus, checkableSlug, createSlugChecker, offeredSuggestions } from "@/lib/org-slug";
-import { addressHelp, cleanedNote, deletedNotice, finalAddress, orgAddress, sameDomainCallout, suggestionsLabel, takenMessage, typedAddress } from "@/lib/org-step";
+import { ORG_NAME_MAX, addressHelp, addressProblem, cleanedNote, createFailure, deletedNotice, nameCounter, nameProblem, scriptSuggestions, finalAddress, orgAddress, sameDomainCallout, suggestionsLabel, takenMessage, typedAddress } from "@/lib/org-step";
 import { roleLabel } from "@/lib/scope";
 import { type WelcomeCard, lostInvitationNotice, suggestedOrgName, welcomeHeading } from "@/lib/welcome";
 import { DeletedOrgNotice } from "../org/deleted-org";
@@ -116,8 +116,16 @@ export function Welcome({
     checked?.slug === address ? checked.status : creating && checkableSlug(address) && !mine ? { kind: "checking" } : { kind: "idle" };
   const taken = status.kind === "taken";
   const freeAddresses = offeredSuggestions(offered, address, status);
-  const longEnough = orgName.trim().length > 1;
+  // O20: creating failed; the notice says so and the same button retries.
+  const [createError, setCreateError] = useState<string | null>(null);
+  const longEnough = !nameProblem(orgName);
+  // O15, O18: said once the name was touched; O14, O17: the address that can't be checked.
+  const nameIssue = orgEdited ? nameProblem(orgName) : null;
+  const counter = nameCounter(orgName);
+  const addressIssue = creating ? addressProblem(address, orgName) : null;
   const noAddress = creating && longEnough && !checkableSlug(address);
+  // O17: a name with no letters a link can use gives no address; offer ones from the email and name.
+  const scriptOffers = noAddress && !address ? scriptSuggestions(user.email, name) : [];
   const canCreate = longEnough && checkableSlug(address) && (mine || status.kind === "available" || status.kind === "unknown");
   const ready = creating ? canCreate : Boolean(card);
   // A taken or unusable address opens the address field, with the API's suggestions.
@@ -168,6 +176,7 @@ export function Welcome({
   const submit = () =>
     startBusy(async () => {
       setProblem(null);
+      setCreateError(null);
       const guard = async <T,>(run: () => Promise<T>, failed: T): Promise<T> =>
         run().catch((err: unknown) => {
           unstable_rethrow(err);
@@ -194,6 +203,10 @@ export function Welcome({
         noteChecked(target, { kind: "taken", suggestions: result.suggestions, raced: true });
         return;
       }
+      if (creating && "code" in result) {
+        setCreateError(createFailure(orgName, result.code));
+        return;
+      }
       if ("stale" in result && result.stale && card) {
         // An invitation that no longer stands: reload what is on offer and say why it went.
         setLost({ slug: card.slug, name: card.name });
@@ -210,7 +223,7 @@ export function Welcome({
     : creating
       ? "It’s where your projects and your team live. You can rename it any time."
       : listing.lead;
-  const label = creating ? (deleted ? "Create a new organization" : "Create organization") : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
+  const label = creating ? (createError ? "Try again" : deleted ? "Create a new organization" : "Create organization") : card?.kind === "member" ? `Continue to ${card.name}` : `Join ${card?.name ?? ""}`;
 
   return (
     <ObShell
@@ -233,6 +246,11 @@ export function Welcome({
       }
     >
       {deletedOrg ? <DeletedOrgNotice slug={deletedOrg} /> : null}
+      {createError && creating ? (
+        <Notice key={createError} tone="error" dismissible code="create_failed">
+          {createError}
+        </Notice>
+      ) : null}
       {deleted ? (
         <Notice key={deleted.deleted_at} tone="info" dismissible code="yours_deleted">
           {deletedNotice(deleted)}
@@ -250,12 +268,14 @@ export function Welcome({
             <label className="ob-l" htmlFor="wc-org">
               Organization name
             </label>
-            <div className="ob-in">
+            <div className={`ob-in${nameIssue ? " bad" : ""}`}>
               <input
                 id="wc-org"
                 autoComplete="organization"
                 autoFocus
-                maxLength={100}
+                maxLength={ORG_NAME_MAX}
+                aria-invalid={Boolean(nameIssue)}
+                aria-describedby={nameIssue ? "wc-org-msg" : undefined}
                 placeholder="Acme"
                 value={orgName}
                 onChange={(e) => {
@@ -267,6 +287,13 @@ export function Welcome({
                 }}
               />
             </div>
+            {nameIssue ? (
+              <p id="wc-org-msg" className="ob-err" role="alert">
+                {nameIssue}
+              </p>
+            ) : counter ? (
+              <p className="sx-help wc-count">{counter}</p>
+            ) : null}
           </div>
 
           {showSlug ? (
@@ -301,7 +328,7 @@ export function Welcome({
             </p>
           ) : noAddress ? (
             <p id="wc-slug-msg" className="ob-err" role="alert">
-              Enter an address: lower-case letters, digits and hyphens.
+              {addressIssue ?? "Enter an address: lower-case letters, digits and hyphens."}
             </p>
           ) : checkableSlug(address) ? (
             <p id="wc-slug-msg" className="wc-addr" aria-live="polite">
@@ -317,6 +344,9 @@ export function Welcome({
                 </span>
               ) : status.kind === "checking" ? (
                 <span className="wc-muted">Checking…</span>
+              ) : status.kind === "unknown" ? (
+                // O19: the lookup failed; creating still works and the server decides.
+                <span className="wc-muted">Couldn’t check now. We’ll confirm when you create.</span>
               ) : null}
               {showSlug ? null : (
                 <button type="button" className="cp-link" onClick={() => setEditingSlug(true)}>
@@ -348,12 +378,12 @@ export function Welcome({
               </span>
             </div>
           ) : null}
-          {freeAddresses.length > 0 ? (
+          {freeAddresses.length > 0 || scriptOffers.length > 0 ? (
             <div className="wc-sugg">
               <p className="wc-sugg-l">{suggestionsLabel(taken && Boolean(status.sameDomain))}</p>
               {/* Badges with the address only: one click fills the field (O6). */}
               <span className="cp-chips">
-                {freeAddresses.map((s) => (
+                {(freeAddresses.length > 0 ? freeAddresses : scriptOffers).map((s) => (
                   <button key={s} type="button" className={`cp-chip wc-badge${s === address ? " on" : ""}`} aria-pressed={s === address} onClick={() => pickAddress(s)}>
                     <ObIcon name="done" />
                     {s}

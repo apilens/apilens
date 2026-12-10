@@ -88,3 +88,71 @@ export function deletedNotice(deleted: { name: string; deleted_at: string; resto
   const when = ago === 0 ? "today" : ago === 1 ? "yesterday" : `${daysText(ago)} ago`;
   return `You deleted ${deleted.name} ${when}. You can restore it with its projects for ${left} more ${left === 1 ? "day" : "days"}.`;
 }
+
+/** The longest organization name, and from where the step counts it down (O16). */
+export const ORG_NAME_MAX = 100;
+const NAME_COUNTER_FROM = 80;
+
+/** What is wrong with the name, once it was touched (O15 too short, O18 only spaces). */
+export function nameProblem(name: string): string | null {
+  const n = name.trim();
+  if (!n) return "Enter a name for your organization.";
+  if ([...n].length < 2) return "Use at least 2 characters.";
+  return null;
+}
+
+/** "93 / 100" from 80 characters on (O16); null below. */
+export function nameCounter(name: string): string | null {
+  const n = [...name].length;
+  return n >= NAME_COUNTER_FROM ? `${n} / ${ORG_NAME_MAX}` : null;
+}
+
+/**
+ * What is wrong with an address that cannot be checked: one character (O14), or a name with no
+ * letters a link can use (東京チーム, O17), which asks for an address instead of an empty box.
+ */
+export function addressProblem(address: string, name: string): string | null {
+  if (address.length === 1) return "Use at least 2 characters.";
+  if (!address && name.trim().length > 1 && !orgAddress(name)) return "This name has no letters we can use in a link. Pick an address:";
+  return null;
+}
+
+/** Mailbox providers whose domain says nothing about the user's company. */
+const PUBLIC_MAIL = new Set(["gmail", "googlemail", "outlook", "hotmail", "live", "msn", "yahoo", "ymail", "icloud", "me", "mac", "aol", "proton", "protonmail", "pm", "gmx", "yandex", "zoho", "fastmail", "hey", "mail", "qq", "163", "126"]);
+
+/**
+ * O17: addresses made from the user's email and name when the organization name gives none: the
+ * company of their email domain, then their first name with "team", then the email's local part
+ * with "org".
+ */
+export function scriptSuggestions(email: string, fullName: string): string[] {
+  const at = email.lastIndexOf("@");
+  const local = orgAddress(at > 0 ? email.slice(0, at) : "");
+  const label = at >= 0 ? (email.slice(at + 1).split(".")[0] ?? "").toLowerCase() : "";
+  const company = PUBLIC_MAIL.has(label) ? "" : orgAddress(label);
+  const first = orgAddress(fullName.trim().split(/\s+/)[0] ?? "");
+  const out: string[] = [];
+  for (const c of [company, first && `${first}-team`, local && `${local}-org`]) {
+    if (c && c.length > 1 && !out.includes(c)) out.push(c);
+  }
+  return out.slice(0, 3);
+}
+
+/** O20: creating failed; nothing typed is lost and the same button retries. */
+export function createFailure(name: string, code: string): string {
+  const what = name.trim() || "your organization";
+  switch (code) {
+    case "network_error":
+    case "timeout":
+    case "unavailable":
+      return `We couldn’t create ${what}. Check your connection and try again.`;
+    case "rate_limited":
+      return "Too many attempts in a row. Wait a moment and try again.";
+    case "invalid_request":
+    case "validation_failed":
+    case "bad_request":
+      return "That name or address isn’t allowed. Check them and try again.";
+    default:
+      return `We couldn’t create ${what}. Try again in a moment.`;
+  }
+}

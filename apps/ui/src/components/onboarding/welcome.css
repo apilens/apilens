@@ -28,3 +28,5 @@
 .wc-sugg-l { margin: 0 0 var(--sx-gap-helper); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .wc-badge { font: 400 12.5px/20px var(--font-mono); cursor: pointer; }
 .wc-badge .ob-ic { width: 12px; height: 12px; color: var(--ok); }
+/* The name's countdown from 80 characters (O16), on the right under the field. */
+.wc-count { text-align: right; font-variant-numeric: tabular-nums; }

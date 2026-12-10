@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ORG_ADDRESS_MAX, addressHelp, cleanedNote, deletedNotice, finalAddress, orgAddress, sameDomainCallout, suggestionsLabel, takenMessage, typedAddress } from "./org-step";
+import { ORG_ADDRESS_MAX, addressHelp, addressProblem, createFailure, nameCounter, nameProblem, scriptSuggestions, cleanedNote, deletedNotice, finalAddress, orgAddress, sameDomainCallout, suggestionsLabel, takenMessage, typedAddress } from "./org-step";
 
 describe("orgAddress", () => {
   it.each([
@@ -70,5 +70,35 @@ describe("taken, reserved and restore copy", () => {
     expect(deletedNotice({ name: "Acme", deleted_at: "2026-12-10T10:00:00Z", restore_before: "2026-12-10T20:00:00Z" }, now)).toBe(
       "You deleted Acme today. You can restore it with its projects for 1 more day.",
     );
+  });
+});
+
+describe("name, script and error states", () => {
+  it("O15, O18: too short or only spaces", () => {
+    expect(nameProblem("A")).toBe("Use at least 2 characters.");
+    expect(nameProblem("   ")).toBe("Enter a name for your organization.");
+    expect(nameProblem("Acme")).toBeNull();
+    expect(nameProblem("東京")).toBeNull();
+  });
+
+  it("O16: counts from 80", () => {
+    expect(nameCounter("a".repeat(79))).toBeNull();
+    expect(nameCounter("a".repeat(100))).toBe("100 / 100");
+  });
+
+  it("O14, O17: address too short, or none from the name", () => {
+    expect(addressProblem("a", "Acme")).toBe("Use at least 2 characters.");
+    expect(addressProblem("", "東京チーム")).toBe("This name has no letters we can use in a link. Pick an address:");
+    expect(addressProblem("acme", "Acme")).toBeNull();
+  });
+
+  it("O17: offers addresses from the email and the name", () => {
+    expect(scriptSuggestions("neel@acme.dev", "Neel Bhatt")).toEqual(["acme", "neel-team", "neel-org"]);
+    expect(scriptSuggestions("neel@gmail.com", "東京")).toEqual(["neel-org"]);
+  });
+
+  it("O20: one sentence that keeps what was typed", () => {
+    expect(createFailure("Acme", "network_error")).toBe("We couldn’t create Acme. Check your connection and try again.");
+    expect(createFailure("Acme", "server_error")).toBe("We couldn’t create Acme. Try again in a moment.");
   });
 });
