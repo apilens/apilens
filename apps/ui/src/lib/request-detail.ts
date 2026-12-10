@@ -121,6 +121,21 @@ export function contentTypeOf(headersText: string): string {
   return pair ? pair[1].split(";")[0].trim().toLowerCase() : "";
 }
 
+/** The byte count a stored headers text declares (`content-length`); undefined when none. */
+export function declaredSize(headersText: string): number | undefined {
+  const pair = parseHeaders(headersText)?.find(([k]) => k.toLowerCase() === "content-length");
+  const n = pair ? Number.parseInt(pair[1], 10) : Number.NaN;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** Media types read as text; a body of any other named type is binary, which capture never keeps. */
+const TEXTUAL = /^(text\/|application\/(json|xml|javascript|graphql|x-www-form-urlencoded|x-ndjson)$)|[+/](json|xml)$/;
+
+/** True when the stored headers name a content type that is not text (protobuf, an image, a file). */
+export function isBinaryType(contentType: string): boolean {
+  return contentType !== "" && !TEXTUAL.test(contentType);
+}
+
 /**
  * Reads a stored body: JSON objects and arrays become a tree; a form body (by `contentType`) its
  * fields; anything else (an event stream, a truncated JSON body) stays text, as stored.

@@ -24,10 +24,12 @@ import {
   bodyCut,
   contentTypeOf,
   curlCommand,
+  declaredSize,
   defaultExpanded,
   detailRead,
   formatExact,
   formatPartialJson,
+  isBinaryType,
   jsonLines,
   looksLikeJson,
   markerSegments,
@@ -591,7 +593,7 @@ function RequestTab({ data, project, api }: { data: RequestDetailRead; project: 
           <Field label="Time" copy={r.timestamp} actions={timeActions}>
             <code>{formatExact(r.timestamp, tz)}</code>
           </Field>
-          <Field label="Body">{r.request_size || contentTypeOf(r.request_headers) ? <code>{[r.request_size ? formatBytes(r.request_size) : null, contentTypeOf(r.request_headers) || null].filter(Boolean).join(" · ")}</code> : null}</Field>
+          <Field label="Body">{bodySummary(r.request_size, r.request_headers, r.request_body)}</Field>
           <Field label="Client IP" copy={r.ip_address} actions={fa("ip", r.ip_address ?? "")}>
             {r.ip_address ? <code>{r.ip_address}</code> : null}
           </Field>
@@ -648,7 +650,7 @@ function ResponseTab({ data, project, api }: { data: RequestDetailRead; project:
           <Field label="Latency" copy={String(r.response_time_ms)}>
             <span className={`exl-lat--${latencyTone(r.response_time_ms)}`}>{formatLatency(r.response_time_ms)}</span>
           </Field>
-          <Field label="Body">{r.response_size || contentTypeOf(r.response_headers) ? <code>{[r.response_size ? formatBytes(r.response_size) : null, contentTypeOf(r.response_headers) || null].filter(Boolean).join(" · ")}</code> : null}</Field>
+          <Field label="Body">{bodySummary(r.response_size, r.response_headers, r.response_body)}</Field>
         </dl>
       </Block>
       {summary ? (
@@ -833,7 +835,7 @@ function HeadersBodyTabs({
             {sse && !raw ? (
               <SseEvents parse={sse} renderJson={(v) => <JsonView value={v} />} />
             ) : (
-              <BodyView text={body} body={parsed} size={size} what={what} raw={raw} partial={partial} />
+              <BodyView text={body} body={parsed} size={size || declaredSize(headersText)} contentType={contentTypeOf(headersText)} what={what} raw={raw} partial={partial} />
             )}
           </div>
         )}
@@ -1207,6 +1209,14 @@ function RawText({ text, what }: { text: string; what: string }) {
   );
 }
 
+/** The Overview's Body line: size (the stored one, else the declared content-length) and type, "binary" marked. */
+function bodySummary(size: number | undefined, headersText: string, body: string) {
+  const bytes = size || declaredSize(headersText);
+  const type = contentTypeOf(headersText);
+  const parts = [bytes ? formatBytes(bytes) : null, type || null, !body && isBinaryType(type) ? "binary, not captured" : null].filter(Boolean);
+  return parts.length ? <code>{parts.join(" · ")}</code> : null;
+}
+
 /** How a body can be shown besides as stored ("Raw"): its parsed view's name, or null for plain text. */
 const bodyViewName = (kind: Body["kind"]) => (kind === "json" ? "Pretty" : kind === "form" ? "Fields" : null);
 
@@ -1215,8 +1225,12 @@ const bodyViewName = (kind: Body["kind"]) => (kind === "json" ? "Pretty" : kind 
  * event stream too) as stored text; `raw` shows a JSON or form body as stored instead. Its size,
  * type and Copy live elsewhere (the Overview, the tab row). "No request body" when there was none.
  */
-function BodyView({ text, body, size, what, raw, partial }: { text: string; body: Body; size: number | undefined; what: "request" | "response"; raw: boolean; partial: boolean }) {
-  if (body.kind === "empty") return <Empty>{size ? `The ${what} body (${formatBytes(size)}) was not captured.` : `No ${what} body.`}</Empty>;
+function BodyView({ text, body, size, contentType, what, raw, partial }: { text: string; body: Body; size: number | undefined; contentType: string; what: "request" | "response"; raw: boolean; partial: boolean }) {
+  if (body.kind === "empty") {
+    // Capture keeps text bodies only; a binary one (protobuf, a file) is never stored, so say so.
+    if (isBinaryType(contentType)) return <Empty>{`The ${what} body${size ? ` (${formatBytes(size)})` : ""} is binary (${contentType}), so it was not captured. Only text bodies are kept.`}</Empty>;
+    return <Empty>{size ? `The ${what} body (${formatBytes(size)}) was not captured.` : `No ${what} body.`}</Empty>;
+  }
   return (
     <div className="rd-bare">
       {partial && !raw ? (
