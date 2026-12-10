@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestNormalizeScopes(t *testing.T) {
@@ -28,6 +29,18 @@ func TestNormalizeScopes(t *testing.T) {
 		}
 		if err != nil || !slices.Equal(got, tc.want) {
 			t.Errorf("NormalizeScopes(%q) = %q, %v; want %q", tc.in, got, err, tc.want)
+		}
+	}
+}
+
+func TestDaysLeft(t *testing.T) {
+	now := time.Date(2026, 12, 10, 14, 58, 0, 0, time.UTC)
+	for d, want := range map[time.Duration]string{
+		7 * 24 * time.Hour: "7 days", 6*24*time.Hour + time.Hour: "7 days", 30 * time.Hour: "2 days",
+		20 * time.Hour: "1 day", -time.Hour: "1 day",
+	} {
+		if got := daysLeft(now, now.Add(d)); got != want {
+			t.Errorf("daysLeft(+%v) = %q, want %q", d, got, want)
 		}
 	}
 }

@@ -1,15 +1,19 @@
-Subject: Your APILens account recovery is ready
+Subject: You can finish recovering your APILens account
 
 APILens
 
-The waiting period for your account recovery has ended. You can now turn off two-factor authentication and sign in:
-https://app.example.com/auth/recovery/status?token=rec_1a2b3c
+Security
 
-Completing recovery signs out every other session. Set up two-factor authentication again afterwards.
+You can finish recovering your account
 
-If you did not ask for this, cancel the request now:
-https://app.example.com/auth/recovery/cancel?token=rec_1a2b3c
+The waiting period is over. Finishing turns off two-step verification and signs out every other session.
+
+Finish recovery: https://app.example.com/auth/recovery/status?token=rec_1a2b3c
+
+Wasn't you? Cancel the request: https://app.example.com/auth/recovery/cancel?token=rec_1a2b3c
+
+This link works until you finish or cancel. A newer request replaces it.
 
 --
-You're getting this because of a recovery request for your APILens account.
+You're getting this because of an account recovery request for your APILens account.
 APILens · API observability for teams · apilens.ai

@@ -21,8 +21,27 @@ var sampleData = Samples()
 
 // projectChangeDetail is the detail each project_change variant is sent with.
 var projectChangeDetail = map[string]string{
-	ProjectChangeKeyCreated: "checkout <prod>", ProjectChangeKeyRotated: "checkout <prod>",
-	ProjectChangeKeyRevoked: "checkout <prod>", ProjectChangeDefaultAccessChanged: "everyone in the organization can view",
+	ProjectChangeKeyCreated: "production <ingest>", ProjectChangeKeyRotated: "production <ingest>",
+	ProjectChangeKeyRevoked: "production <ingest>", ProjectChangeDefaultAccessChanged: "everyone in the organization can view",
+}
+
+// optionalData are the job data keys a template renders without: keys added
+// with the redesign (jobs queued before it lack them) and facts that are
+// not always known. Every other key is required.
+var optionalData = map[string][]string{
+	TemplateAuthCode:       {"email", "device", "location", "time"},
+	TemplateEmailChange:    {"current"},
+	TemplateNewSignin:      {"method", "location"},
+	TemplateInvitation:     {"email", "inviter_email", "projects"},
+	TemplateSecurityChange: {"detail"},
+	TemplateAlertTriggered: {"rule_id", "unsubscribe"},
+	// The resolved email does not repeat the environment and window.
+	TemplateAlertResolved: {"rule_id", "unsubscribe", "duration", "environment", "window"},
+	// ended_at and duration are shown once the incident is resolved.
+	TemplateIncident:       {"breakdown", "throttled", "unsubscribe", "ended_at", "duration"},
+	TemplateProjectChange:  {"prefix"},
+	TemplateAPIKeyExpiring: {"expires_in"},
+	TemplateWelcome:        {"name"},
 }
 
 func defaultRenderer(t *testing.T) *Renderer {
@@ -124,7 +143,8 @@ func TestTemplatesCopyAndLinks(t *testing.T) {
 		}
 		subjects[msg.Subject] = true
 		// Sentence case: first letter upper, no Title Case Words beyond names.
-		if s := msg.Subject; s == "" || strings.ToUpper(s[:1]) != s[:1] || strings.HasSuffix(s, ".") {
+		// A subject may start with a name ("payments-api will be deleted").
+		if s := msg.Subject; s == "" || (strings.ToUpper(s[:1]) != s[:1] && !startsWithName(s, c.data)) || strings.HasSuffix(s, ".") {
 			t.Errorf("%s: subject %q not in sentence case", label, s)
 		}
 		html := stripDoctypeAndCSS(msg.HTML)
@@ -149,6 +169,17 @@ func TestTemplatesCopyAndLinks(t *testing.T) {
 	if len(subjects) != len(cases) {
 		t.Errorf("%d subjects for %d emails; each should be distinct", len(subjects), len(cases))
 	}
+}
+
+// startsWithName reports whether subject starts with one of data's string
+// values, a name the copy cannot capitalize.
+func startsWithName(subject string, data map[string]any) bool {
+	for _, v := range data {
+		if s, ok := v.(string); ok && s != "" && strings.HasPrefix(subject, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // stripDoctypeAndCSS drops the parts of the HTML that legitimately contain
@@ -178,18 +209,20 @@ func TestProjectChangeUnknown(t *testing.T) {
 }
 
 // TestProjectChangeVariants renders every project_change value: each names
-// the project and the actor, and links into the project.
+// the project and the actor, links into the project, and escapes names in
+// HTML.
 func TestProjectChangeVariants(t *testing.T) {
 	r := defaultRenderer(t)
 	for _, change := range ProjectChanges {
 		data := maps.Clone(sampleData["project_change"])
 		data["change"] = change
+		data["project"] = "Shop <EU>"
 		data["detail"] = projectChangeDetail[change]
 		msg, err := r.Render("project_change", "admin@example.com", data)
 		if err != nil {
 			t.Fatalf("%s: %v", change, err)
 		}
-		for _, want := range []string{"Shop <EU>", "Ada Lovelace", testUIURL + "/shop-eu/", testUIURL + "/settings"} {
+		for _, want := range []string{"Shop <EU>", "Amit Shah", testUIURL + "/project/payments-api/", testUIURL + "/settings/preferences"} {
 			if !strings.Contains(msg.Text, want) {
 				t.Errorf("%s: text lacks %q", change, want)
 			}
@@ -200,65 +233,74 @@ func TestProjectChangeVariants(t *testing.T) {
 		if strings.Contains(msg.HTML, "<EU>") || !strings.Contains(msg.HTML, "Shop &lt;EU&gt;") {
 			t.Errorf("%s: HTML does not escape the project name", change)
 		}
+		if c, _ := projectChangeCopy(change, "p", "a", "d"); c.Key != strings.Contains(msg.Text, "Key: ") {
+			t.Errorf("%s: Key row = %v, want %v", change, !c.Key, c.Key)
+		}
 	}
 }
 
 // TestAPIKeyExpiring checks the expiry reminder names the key, its prefix,
 // the project and the expiry, links to the project's API keys and escapes
-// names in HTML.
+// names in HTML; without expires_in it gives the date.
 func TestAPIKeyExpiring(t *testing.T) {
-	msg, err := defaultRenderer(t).Render(TemplateAPIKeyExpiring, "admin@example.com", sampleData["api_key_expiring"])
+	r := defaultRenderer(t)
+	msg, err := r.Render(TemplateAPIKeyExpiring, "admin@example.com", sampleData["api_key_expiring"])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "An API key in Shop <EU> expires on 11 November 2026"; msg.Subject != want {
+	if want := "An API key in payments-api expires in 7 days"; msg.Subject != want {
 		t.Errorf("subject = %q; want %q", msg.Subject, want)
 	}
-	for _, want := range []string{
-		`"checkout <prod>"`, "apl_live_a1b2", "Shop <EU>", "Wed, 11 Nov 2026 09:30 UTC",
-		testUIURL + "/shop-eu/access", testUIURL + "/settings",
-	} {
-		if !strings.Contains(msg.Text, want) {
-			t.Errorf("text lacks %q", want)
-		}
+	assertContains(t, "text", msg.Text,
+		"“production <ingest>”", "Key: production <ingest> · apl_live_7Kx", "Expires: 17 Dec 2026, 00:00 UTC",
+		testUIURL+"/project/payments-api/access", "Turn off project emails: "+testUIURL+"/settings/preferences")
+	if strings.Contains(msg.HTML, "<ingest>") || !strings.Contains(msg.HTML, "production &lt;ingest&gt;") {
+		t.Error("HTML does not escape the key name")
 	}
-	if strings.Contains(msg.HTML, "<prod>") || !strings.Contains(msg.HTML, "checkout &lt;prod&gt;") ||
-		!strings.Contains(msg.HTML, "Shop &lt;EU&gt;") {
-		t.Error("HTML does not escape the key and project names")
+	data := maps.Clone(sampleData["api_key_expiring"])
+	delete(data, "expires_in")
+	if msg, err = r.Render(TemplateAPIKeyExpiring, "admin@example.com", data); err != nil {
+		t.Fatal(err)
+	}
+	if want := "An API key in payments-api expires on 17 Dec 2026"; msg.Subject != want {
+		t.Errorf("subject without expires_in = %q; want %q", msg.Subject, want)
 	}
 }
 
-// TestInvitationProject renders the invitation with one project role (the
-// project is named, escaped in HTML) and without one (only the
-// organization is named).
-func TestInvitationProject(t *testing.T) {
+// TestInvitationProjects renders the invitation with one project (named in
+// the subject), several (listed, not in the subject) and none, and the
+// shape a job queued before the redesign carried.
+func TestInvitationProjects(t *testing.T) {
 	r := defaultRenderer(t)
-	msg, err := r.Render("invitation", "new@example.com", sampleData["invitation"])
+	msg, err := r.Render("invitation", "neel@acme.dev", sampleData["invitation"])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "Ada Lovelace invited you to Shop <EU> in Acme <Labs> on APILens"; msg.Subject != want {
+	if want := "Amit Shah invited you to payments-api in Acme <Labs> on APILens"; msg.Subject != want {
 		t.Errorf("subject = %q, want %q", msg.Subject, want)
 	}
-	if want := "with the member role, and the Shop <EU> project with the editor role."; !strings.Contains(msg.Text, want) {
-		t.Errorf("text lacks %q:\n%s", want, msg.Text)
-	}
-	if strings.Contains(msg.HTML, "<EU>") || !strings.Contains(msg.HTML, "<strong>Shop &lt;EU&gt;</strong> project with the editor role") {
-		t.Errorf("HTML does not name the escaped project:\n%s", msg.HTML)
+	assertContains(t, "text", msg.Text,
+		"Amit Shah (amit@acme.dev) invited you to join Acme <Labs> as a Member, with Editor access to payments-api.",
+		"Project: payments-api · Editor", "Expires: 17 Dec 2026", "sent to neel@acme.dev")
+	if strings.Contains(msg.HTML, "<Labs>") || !strings.Contains(msg.HTML, "Acme &lt;Labs&gt;") {
+		t.Errorf("HTML does not escape the organization:\n%s", msg.HTML)
 	}
 
-	data := maps.Clone(sampleData["invitation"])
-	data["project"], data["project_role"] = "", ""
-	msg, err = r.Render("invitation", "new@example.com", data)
-	if err != nil {
+	several := Variants()["invitation-several"].Data
+	if msg, err = r.Render("invitation", "neel@acme.dev", several); err != nil {
 		t.Fatal(err)
 	}
-	if want := "Ada Lovelace invited you to join Acme <Labs> on APILens"; msg.Subject != want {
-		t.Errorf("subject without a project = %q, want %q", msg.Subject, want)
+	if want := "Amit Shah invited you to join Acme <Labs> on APILens"; msg.Subject != want {
+		t.Errorf("subject with several projects = %q, want %q", msg.Subject, want)
 	}
-	if !strings.Contains(msg.Text, "with the member role.\n") || strings.Contains(msg.Text, "project") || strings.Contains(msg.HTML, "project") {
-		t.Errorf("email without a project mentions one:\n%s", msg.Text)
+	assertContains(t, "text", msg.Text, "with access to 3 projects.", "payments-api: Editor\ncheckout-web: Viewer\nledger: Editor\n", "It expires on 17 Dec 2026.")
+
+	old := map[string]any{"org": "Acme", "inviter": "Amit Shah", "role": "admin", "token": "inv_1",
+		"expires_at": "2026-12-17T14:58:00Z", "project": "", "project_role": ""}
+	if msg, err = r.Render("invitation", "neel@acme.dev", old); err != nil {
+		t.Fatalf("a job queued before the redesign: %v", err)
 	}
+	assertContains(t, "text", msg.Text, "invited you to join Acme as an Admin.", "Expires: 17 Dec 2026")
 }
 
 func TestTemplatesMissingData(t *testing.T) {
@@ -271,7 +313,10 @@ func TestTemplatesMissingData(t *testing.T) {
 					partial[k] = v
 				}
 			}
-			if _, err := r.Render(name, "a@example.com", partial); err == nil {
+			_, err := r.Render(name, "a@example.com", partial)
+			if optional := slices.Contains(optionalData[name], key); optional && err != nil {
+				t.Errorf("%s without the optional %s: %v", name, key, err)
+			} else if !optional && err == nil {
 				t.Errorf("%s without %s rendered", name, key)
 			}
 		}
@@ -313,11 +358,16 @@ func TestLink(t *testing.T) {
 func TestFormatTime(t *testing.T) {
 	ts := time.Date(2026, 11, 4, 15, 30, 0, 0, time.FixedZone("IST", 5*3600+1800))
 	for _, v := range []any{ts, ts.Format(time.RFC3339)} {
-		if got, err := formatTime(v, "Mon, 2 Jan 2006 15:04 MST"); err != nil || got != "Wed, 4 Nov 2026 10:00 UTC" {
+		if got, err := formatTime(v, "2 Jan 2006, 15:04 MST"); err != nil || got != "4 Nov 2026, 10:00 UTC" {
 			t.Errorf("formatTime(%v) = %q, %v", v, got, err)
 		}
 	}
-	for _, bad := range []any{"yesterday", 42.0, nil} {
+	for _, missing := range []any{nil, ""} {
+		if got, err := formatTime(missing, time.RFC3339); err != nil || got != "" {
+			t.Errorf("formatTime(%#v) = %q, %v; want empty", missing, got, err)
+		}
+	}
+	for _, bad := range []any{"yesterday", 42.0} {
 		if _, err := formatTime(bad, time.RFC3339); err == nil {
 			t.Errorf("formatTime(%v) succeeded", bad)
 		}

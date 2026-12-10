@@ -1,15 +1,15 @@
+{{- /* Data: device, ip, time; optional method, location. Figma E5 (180:194). */ -}}
 {{template "layout" .}}
 {{- define "content" -}}
-<p style="margin:0 0 16px 0;">Your APILens account was signed in to from a device we have not seen before.</p>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
-<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Device</td><td style="padding:2px 0;">{{.device}}</td></tr>
-<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">IP address</td><td style="padding:2px 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">{{.ip}}</td></tr>
-<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Time</td><td style="padding:2px 0;">{{datetime .time}}</td></tr>
-</table>
-<p style="margin:0 0 16px 0;">If this was you, there is nothing to do.</p>
-<p style="margin:0 0 24px 0;"><strong>Not you?</strong> Sign out that session and check your security settings.</p>
-<p style="margin:0;"><a class="button" href="{{link "/settings/sessions"}}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Review sessions</a></p>
+{{template "tag" (dict "label" "Security" "tone" "warning")}}
+{{template "heading" (print "New sign-in from " .device)}}
+{{template "para" "Your account was just signed in from a device or network we haven't seen recently."}}
+{{template "details" (rows "Device" .device "Signed in with" (index . "method") "Location" (approx (index . "location")) "IP address" .ip "Time" (datetime .time))}}
+{{template "para" "Was this you? You don't need to do anything."}}
+{{template "callout" (dict "text" "Wasn't you? Sign that session out now and turn on two-step verification." "tone" "danger")}}
+{{template "button" (dict "href" (link "/settings/sessions") "label" "Review sessions" "kind" "danger")}}
 {{- end}}
 
-{{define "preheader"}}{{.device}} · {{datetime .time}}{{end}}
-{{define "reason"}}You're getting this because your APILens account was signed in from a device or network we haven't seen recently.{{end}}
+{{define "reason"}}You're getting this because of a sign-in to your APILens account from a new device.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/security") "label" "Security settings") help)}}{{end}}
+{{define "preheader"}}{{dot .device (index . "location") (daytime .time)}}{{end}}

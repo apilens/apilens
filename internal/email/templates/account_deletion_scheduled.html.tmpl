@@ -1,0 +1,15 @@
+{{- /* Data: email, delete_after. Figma E28 (182:893). Always sent. */ -}}
+{{template "layout" .}}
+{{- define "content" -}}
+{{template "tag" (dict "label" "Account" "tone" "danger")}}
+{{template "heading" (print "Your account will be deleted on " (date .delete_after))}}
+{{template "para" (print "You deleted your APILens account and were signed out everywhere. It's removed for good on " (date .delete_after) ".")}}
+{{template "para" "Changed your mind? Sign in before then and choose to restore it."}}
+{{template "button" (dict "href" (link "/sign-in" "email" .email) "label" "Restore my account" "kind" "primary")}}
+{{template "callout" (dict "text" "Didn't delete your account? Restore it now, secure your email inbox, then turn on two-step verification." "tone" "danger")}}
+{{- end}}
+
+{{define "reason"}}You're getting this because the account {{.email}} was deleted. This email is always sent.{{end}}
+{{define "footer_links"}}{{template "links" (list help)}}{{end}}
+{{define "preheader"}}Sign in before then to keep it{{end}}
+{{define "strip"}}{{template "strip_bar" "danger"}}{{end}}

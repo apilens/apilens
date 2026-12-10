@@ -153,6 +153,7 @@ Keys whose value is empty are left out so the binary defaults apply. */}}
   "APILENS_EMAIL__LOGO_URL" $email.logoUrl
   "APILENS_EMAIL__LOGO_DARK_URL" $email.logoDarkUrl
   "APILENS_EMAIL__SUPPORT_EMAIL" $email.supportEmail
+  "APILENS_EMAIL__ALERTS_FROM" $email.alertsFrom
   "APILENS_EMAIL__TLS" $email.tls
   "APILENS_EMAIL__TIMEOUT" (toString $email.timeout) }}
 {{- $out := dict }}

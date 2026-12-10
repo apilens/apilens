@@ -29,18 +29,31 @@ import (
 func setupInvitations(t *testing.T) *orgsFixture {
 	t.Helper()
 	f := setupOrgs(t, ratelimit.Rate{})
+	NewInvitations(orgs.NewInvitations(f.pool, audit.New(f.pool), f.emailJobs(t)), testutil.Logger(t)).Register(f.api)
+	return f
+}
+
+// emailJobs returns an insert-only River client: its email.send jobs land
+// in river_job and are never sent.
+func (f *orgsFixture) emailJobs(t *testing.T) *jobs.Client {
+	t.Helper()
 	reg := jobs.NewRegistry()
 	jobs.Register(reg, river.WorkFunc(func(context.Context, *river.Job[email.SendArgs]) error { return nil }))
 	jc, err := jobs.New(f.pool, config.JobsConfig{}, reg, time.Second, testutil.Logger(t), prometheus.NewRegistry())
 	if err != nil {
 		t.Fatal(err)
 	}
-	NewInvitations(orgs.NewInvitations(f.pool, audit.New(f.pool), jc), testutil.Logger(t)).Register(f.api)
-	return f
+	return jc
 }
 
 // invitationEmails returns the enqueued invitation emails, oldest first.
 func (f *orgsFixture) invitationEmails(t *testing.T) []email.SendArgs {
+	t.Helper()
+	return f.emails(t, email.TemplateInvitation)
+}
+
+// emails returns the queued email.send jobs of template, oldest first.
+func (f *orgsFixture) emails(t *testing.T, template string) []email.SendArgs {
 	t.Helper()
 	rows, err := f.pool.Query(f.ctx, `SELECT args FROM river_job WHERE kind = 'email.send' ORDER BY id`)
 	if err != nil {
@@ -57,7 +70,7 @@ func (f *orgsFixture) invitationEmails(t *testing.T) []email.SendArgs {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			t.Fatal(err)
 		}
-		if a.Template == email.TemplateInvitation {
+		if a.Template == template {
 			out = append(out, a)
 		}
 	}

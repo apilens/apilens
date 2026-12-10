@@ -301,6 +301,14 @@ type DetectorState struct {
 	EvaluatedAt time.Time
 }
 
+type EmailUnsubscribe struct {
+	Token          string
+	ChannelID      uuid.UUID
+	Address        string
+	CreatedAt      time.Time
+	UnsubscribedAt *time.Time
+}
+
 type EndpointSetting struct {
 	AppID               uuid.UUID
 	Method              string
@@ -804,6 +812,7 @@ type User struct {
 	UpdatedAt       time.Time
 	DeletedAt       *time.Time
 	DeleteAfter     *time.Time
+	WelcomeSentAt   *time.Time
 }
 
 type UserTotp struct {

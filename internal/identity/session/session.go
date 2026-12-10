@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -279,15 +280,48 @@ func (s *Service) alertNewSignIn(ctx context.Context, user db.User, sess db.Sess
 	if sess.Ip != nil {
 		ip = sess.Ip.String()
 	}
-	job := email.SendArgs{To: user.Email, Template: email.TemplateNewSignin, Data: map[string]any{
+	data := map[string]any{
 		"device": sess.DeviceLabel,
 		"ip":     ip,
 		"time":   sess.CreatedAt,
-	}}
+	}
+	if m := MethodLabel(sess.Amr); m != "" {
+		data["method"] = m
+	}
+	job := email.SendArgs{To: user.Email, Template: email.TemplateNewSignin, Data: data}
 	if _, err := s.opts.Jobs.Insert(ctx, job, nil); err != nil {
 		s.logger.ErrorContext(ctx, "session: enqueue new sign-in alert",
 			"user_id", user.ID, "session_id", sess.ID, "error", err)
 	}
+}
+
+// methodLabels name the first factor of a sign-in for people.
+var methodLabels = map[string]string{
+	token.AMREmail: "Email code", token.AMRPasskey: "Passkey", token.AMRGoogle: "Google",
+	token.AMRGitHub: "GitHub", token.AMRSSO: "SSO",
+}
+
+// MethodLabel names how a session signed in ("Passkey"), from its amr: the
+// first factor, plus "and an authenticator app" or "and a backup code" for
+// a second one. "" when amr names no known first factor.
+func MethodLabel(amr []string) string {
+	first := ""
+	for _, m := range amr {
+		if l, ok := methodLabels[m]; ok {
+			first = l
+			break
+		}
+	}
+	if first == "" {
+		return ""
+	}
+	switch {
+	case slices.Contains(amr, token.AMRTOTP):
+		return first + " and an authenticator app"
+	case slices.Contains(amr, token.AMRBackupCode):
+		return first + " and a backup code"
+	}
+	return first
 }
 
 // NetworkPrefix returns the network a sign-in from ip is compared by: its

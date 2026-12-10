@@ -30,14 +30,15 @@ func main() {
 	ui := flag.String("ui", "http://localhost:3000", "public UI URL the email links point at")
 	logo := flag.String("logo", "", "hosted lockup URL (email.logo_url); empty shows the text wordmark")
 	logoDark := flag.String("logo-dark", "", "dark-mode lockup URL (email.logo_dark_url)")
+	support := flag.String("support", "help@example.com", "support address (email.support_email); empty leaves the Get help link out")
 	flag.Parse()
-	if err := run(*out, *ui, *logo, *logoDark); err != nil {
+	if err := run(*out, *ui, *logo, *logoDark, *support); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(out, ui, logo, logoDark string) error {
-	r, err := email.DefaultRenderer(email.WithPublicUIURL(ui), email.WithLogo(logo, logoDark))
+func run(out, ui, logo, logoDark, support string) error {
+	r, err := email.DefaultRenderer(email.WithPublicUIURL(ui), email.WithLogo(logo, logoDark), email.WithSupport(support))
 	if err != nil {
 		return err
 	}

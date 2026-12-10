@@ -1,15 +1,22 @@
-Subject: Your APILens sign-in code is 482913
+Subject: Your APILens sign-in code
 
 APILens
 
-Use this code to sign in to APILens:
+Sign-in
 
-    482913
+Your sign-in code
 
-The code expires in 15 minutes and works once.
+Enter this code on the APILens sign-in page. It works once, for the next 15 minutes.
 
-If you did not try to sign in, ignore this email. Nobody can sign in without the code.
+    482 913
+
+Requested from: Chrome on macOS
+Location: Mumbai, India (approximate)
+Time: 10 Dec 2026, 14:58 UTC
+
+Didn't ask for this? Ignore this email. Nobody can sign in without the code.
 
 --
-You're getting this because someone asked to sign in to APILens with this address.
+You're getting this because someone used neel@acme.dev to sign in to APILens.
+Security settings: https://app.example.com/settings/security
 APILens · API observability for teams · apilens.ai

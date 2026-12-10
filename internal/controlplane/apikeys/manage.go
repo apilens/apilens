@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/apilens/apilens/internal/controlplane/notify"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/identity/audit"
 )
@@ -214,6 +215,30 @@ type Service struct {
 	// maxKeys caps the active keys of a project (ingest.max_keys_per_project);
 	// 0: no cap.
 	maxKeys int
+	// notifier emails the project admins about key changes; nil: none.
+	notifier Notifier
+}
+
+// Notifier emails a project's admins about a change, in the change's
+// transaction; *notify.Notifier satisfies it.
+type Notifier interface {
+	ProjectAdmins(ctx context.Context, tx pgx.Tx, project uuid.UUID, ev notify.Event) (int, error)
+}
+
+// WithNotifier emails the project admins (except the actor) when a key is
+// created, rotated or revoked.
+func (s *Service) WithNotifier(n Notifier) *Service {
+	s.notifier = n
+	return s
+}
+
+// notify emails the admins of project about a key change, in tx.
+func (s *Service) notify(ctx context.Context, tx pgx.Tx, project, user uuid.UUID, change, name, prefix string) error {
+	if s.notifier == nil {
+		return nil
+	}
+	_, err := s.notifier.ProjectAdmins(ctx, tx, project, notify.Event{Change: change, Actor: user, Detail: name, Prefix: prefix})
+	return err
 }
 
 // NewService returns a Service over pool. invalidate may be nil, in which
@@ -479,6 +504,9 @@ func (s *Service) CreateKey(ctx context.Context, user, projectID uuid.UUID, k Ne
 	}); err != nil {
 		return Created{}, err
 	}
+	if err := s.notify(ctx, tx, p.ID, user, notify.KeyCreated, row.Name, row.Prefix); err != nil {
+		return Created{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Created{}, fmt.Errorf("apikeys: commit: %w", err)
 	}
@@ -674,6 +702,9 @@ func (s *Service) Revoke(ctx context.Context, user, projectID, id uuid.UUID) err
 	}); err != nil {
 		return err
 	}
+	if err := s.notify(ctx, tx, p.ID, user, notify.KeyRevoked, k.Name, k.Prefix); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("apikeys: commit: %w", err)
 	}
@@ -800,6 +831,9 @@ func (s *Service) Rotate(ctx context.Context, user, projectID, id uuid.UUID, ove
 		},
 		Meta: meta,
 	}); err != nil {
+		return Rotated{}, err
+	}
+	if err := s.notify(ctx, tx, p.ID, user, notify.KeyRotated, k.Name, row.Prefix); err != nil {
 		return Rotated{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {

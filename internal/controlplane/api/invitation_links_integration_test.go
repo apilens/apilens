@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/controlplane/orgs"
+	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity/audit"
 	identitydb "github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/platform/cache"
@@ -41,8 +42,8 @@ func setupInvitationLinks(t *testing.T, perIP ratelimit.Rate) (*orgsFixture, *or
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Lookup and accept never send email.
-	svc := orgs.NewInvitations(f.pool, audit.New(f.pool), nil)
+	// Accepting emails the inviter (invitation_accepted).
+	svc := orgs.NewInvitations(f.pool, audit.New(f.pool), f.emailJobs(t))
 	NewInvitationLinks(svc, limiter, perIP, testutil.Logger(t)).Register(f.api)
 	return f, svc
 }
@@ -295,6 +296,12 @@ func TestAcceptInvitation(t *testing.T) {
 	if n := f.count(t, `SELECT count(*) FROM audit_events WHERE event = 'invitation.accepted'`); n != 1 {
 		t.Fatalf("audit events after second accept = %d", n)
 	}
+	// The inviter heard once that Bob joined.
+	joined := f.emails(t, email.TemplateInvitationAccepted)
+	if len(joined) != 1 || joined[0].To != "ai-owner@example.com" || joined[0].Data["email"] != "ai-bob@example.com" ||
+		joined[0].Data["org"] != "Acme" || joined[0].Data["org_slug"] != "acme" || joined[0].Data["role"] != "viewer" {
+		t.Fatalf("invitation accepted emails = %+v", joined)
+	}
 	// Others still cannot replay it, and the public page shows it as used.
 	f.problemCode(t, accept, other, true, http.StatusForbidden, "invite_email_mismatch")
 	f.problemCode(t, invitationLinkPath(token), uuid.Nil, false, http.StatusGone, "invite_accepted")
@@ -382,5 +389,21 @@ func TestAcceptInvitationConcurrently(t *testing.T) {
 	}
 	if c := f.count(t, `SELECT count(*) FROM outbox WHERE topic = 'membership.upserted' AND payload->>'user_id' = $1`, invitee.String()); c != 1 {
 		t.Fatalf("outbox rows = %d", c)
+	}
+}
+
+// An inviter who turned off team emails hears nothing when someone joins.
+func TestAcceptInvitationTeamEmailsOff(t *testing.T) {
+	f, _ := setupInvitationLinks(t, ratelimit.Rate{})
+	owner := f.user(t, "te-owner@example.com")
+	invitee := f.user(t, "te-dan@example.com")
+	f.mustCreate(t, owner, "Acme", "acme-te")
+	f.exec(t, `UPDATE users SET preferences = '{"team_emails": false}' WHERE id = $1`, owner)
+	token := f.inviteToken(t, owner, "acme-te", "te-dan@example.com", "member")
+	if resp := f.api.Post(invitationLinkPath(token)+acceptSuffix, as(invitee), map[string]any{}); resp.Code != http.StatusOK {
+		t.Fatalf("accept: %d %s", resp.Code, resp.Body)
+	}
+	if joined := f.emails(t, email.TemplateInvitationAccepted); len(joined) != 0 {
+		t.Fatalf("invitation accepted emails = %+v", joined)
 	}
 }

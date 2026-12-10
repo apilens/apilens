@@ -36,11 +36,6 @@
     .ap-strip-info { background: #9198a8 !important; }
     .ap-logo-light { display: none !important; }
     .ap-logo-dark { display: inline-block !important; }
-     
-    .muted { color: #999999 !important; }
-    .code { background: #1f1f1f !important; color: #eeeeee !important; }
-    .button { background: #5f5fc1 !important; color: #eeeeee !important; }
-    a { color: #a4aaf0 !important; }
   }
 </style>
 </head>
@@ -52,16 +47,18 @@
 <tr><td align="left" style="padding:0 0 16px 0;"><span class="ap-ink" style="font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.3px;color:#0d1117;">APILens</span></td></tr>
 <tr><td class="ap-card" style="background:#ffffff;border:1px solid #dde2e9;border-radius:12px;overflow:hidden;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
-<tr><td class="ap-ink" style="padding:32px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:20px;color:#0d1117;">
-<p style="margin:0 0 24px 0;">The waiting period for your account recovery has ended. You can now turn off two-factor authentication and sign in.</p>
-<p style="margin:0 0 24px 0;"><a class="button" href="https://app.example.com/auth/recovery/status?token=rec_1a2b3c" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Finish recovery</a></p>
-<p class="muted" style="margin:0 0 16px 0;color:#556070;">Completing recovery signs out every other session. Set up two-factor authentication again afterwards.</p>
-<p style="margin:0;"><strong>Did not ask for this?</strong> <a href="https://app.example.com/auth/recovery/cancel?token=rec_1a2b3c" style="color:#4a3ae6;">Cancel the request</a>.</p>
+<tr><td class="ap-ink" style="padding:32px 32px 8px 32px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:20px;color:#0d1117;">
+<p style="margin:0 0 16px 0;"><span class="ap-tone-warning" style="display:inline-block;padding:3px 8px;border-radius:999px;background:#fbf0d9;color:#8a5a00;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:16px;font-weight:500;">Security</span></p>
+<h1 class="ap-ink" style="margin:0 0 12px 0;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.5px;color:#0d1117;">You can finish recovering your account</h1>
+<p class="ap-ink-soft" style="margin:0 0 24px 0;color:#3d4451;">The waiting period is over. Finishing turns off two-step verification and signs out every other session.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;"><tr><td class="ap-btn-primary" style="border-radius:8px;background:#5b4bff;border:1px solid #5b4bff;"><a class="ap-btn-primary" href="https://app.example.com/auth/recovery/status?token=rec_1a2b3c" style="display:inline-block;padding:10px 20px;border-radius:8px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:16px;font-weight:500;color:#ffffff;text-decoration:none;">Finish recovery</a></td></tr></table>
+<p class="ap-ink-muted" style="margin:0 0 16px 0;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#556070;">Wasn&#39;t you? <a class="ap-link" href="https://app.example.com/auth/recovery/cancel?token=rec_1a2b3c" style="color:#4a3ae6;text-decoration:none;font-weight:500;">Cancel the request</a></p>
+<p class="ap-ink-muted" style="margin:0 0 16px 0;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#556070;">This link works until you finish or cancel. A newer request replaces it.</p>
 </td></tr>
 </table>
 </td></tr>
 <tr><td class="ap-ink-muted" style="padding:16px 4px 0 4px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:16px;color:#556070;">
-<p style="margin:0 0 6px 0;">You're getting this because of a recovery request for your APILens account.</p>
+<p style="margin:0 0 6px 0;">You're getting this because of an account recovery request for your APILens account.</p><p style="margin:0 0 6px 0;"></p>
 <p style="margin:0;">APILens · API observability for teams · apilens.ai</p>
 </td></tr>
 </table>

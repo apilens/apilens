@@ -62,12 +62,22 @@ line; Render folds runs of blank lines into one.
 {{end}}
 
 {{- define "steps" -}}
-{{range $i, $s := .}}{{add $i 1}}. {{$s}}
+{{range $i, $s := steps_of .}}{{add $i 1}}. {{$s.Title}}
+{{with $s.Detail}}   {{.}}
+{{end}}{{with $s.Code}}   {{.}}
+{{end}}{{end}}
 {{end}}
+
+{{- define "note"}}{{.}}
+
+{{end}}
+
+{{- define "textlink"}}{{with .text}}{{.}} {{end}}{{.label}}: {{.href}}
+
 {{end}}
 
 {{- /* links: footer links, a list of dict "href" "label", one "Label: URL" line each. */ -}}
 {{define "links" -}}
-{{range .}}
-{{.label}}: {{.href}}{{end -}}
+{{range compact .}}
+{{.label}}: {{or (index . "text") .href}}{{end -}}
 {{- end}}

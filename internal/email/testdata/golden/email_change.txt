@@ -1,14 +1,18 @@
-Subject: Confirm your new APILens email address with 073518
+Subject: Confirm your new email address
 
 APILens
 
-Enter this code in APILens to make this your account's email address:
+Account
 
-    073518
+Confirm this address
 
-The code expires in 15 minutes and works once.
+Enter this code in APILens to move your account from neel@acme.dev to this address.
 
-If you did not ask to change your APILens email address, ignore this email. The address is not added without the code.
+    905 118
+
+The code expires in 15 minutes. Until you enter it, nothing changes.
+
+Not expecting this? Ignore it. The account stays on its current address.
 
 --
 You're getting this because someone asked to use this address for an APILens account.

@@ -1,14 +1,14 @@
-{{- /* Data: token. */ -}}
-{{define "subject"}}Your APILens account recovery is ready{{end -}}
+{{- /* Data: token (for the status and cancel links). Figma E15 (181:584). */ -}}
+{{define "subject"}}You can finish recovering your APILens account{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
-The waiting period for your account recovery has ended. You can now turn off two-factor authentication and sign in:
-{{link "/auth/recovery/status" "token" .token}}
-
-Completing recovery signs out every other session. Set up two-factor authentication again afterwards.
-
-If you did not ask for this, cancel the request now:
-{{link "/auth/recovery/cancel" "token" .token}}
+{{template "tag" (dict "label" "Security" "tone" "warning")}}
+{{template "heading" "You can finish recovering your account"}}
+{{template "para" "The waiting period is over. Finishing turns off two-step verification and signs out every other session."}}
+{{template "button" (dict "href" (link "/auth/recovery/status" "token" .token) "label" "Finish recovery" "kind" "primary")}}
+{{template "textlink" (dict "text" "Wasn't you?" "label" "Cancel the request" "href" (link "/auth/recovery/cancel" "token" .token))}}
+{{template "note" "This link works until you finish or cancel. A newer request replaces it."}}
 {{- end}}
 
-{{define "reason"}}You're getting this because of a recovery request for your APILens account.{{end}}
+{{define "reason"}}You're getting this because of an account recovery request for your APILens account.{{end}}
+{{define "footer_links"}}{{template "links" (list help)}}{{end}}

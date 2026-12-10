@@ -13,6 +13,7 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity/audit"
 )
 
@@ -521,6 +522,11 @@ func (s *InvitationService) completeAccept(ctx context.Context, tx pgx.Tx, q *db
 	if err != nil {
 		return AcceptedInvitation{}, err
 	}
+	if joined {
+		if err := s.tellInviter(ctx, tx, q, org, inv, user, userEmail, granted); err != nil {
+			return AcceptedInvitation{}, err
+		}
+	}
 	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
 		User:   &user,
 		Actor:  &user,
@@ -542,6 +548,53 @@ func (s *InvitationService) completeAccept(ctx context.Context, tx pgx.Tx, q *db
 		Org: org, Joined: joined, AlreadyMember: !joined, InvitedRole: inv.Role, MemberSince: m.CreatedAt,
 		Projects: granted, Skipped: skipped,
 	}, nil
+}
+
+// tellInviter enqueues the invitation_accepted email to the inviter of inv,
+// whom user just joined org through, in tx. Nothing is sent when the
+// inviter is gone, is the user, or turned off the team_emails preference,
+// or by a service without jobs.
+func (s *InvitationService) tellInviter(ctx context.Context, tx pgx.Tx, q *db.Queries, org Org, inv invitationRef, user uuid.UUID, userEmail string, granted []InvitationProject) error {
+	if s.jobs == nil || inv.InvitedBy == nil || *inv.InvitedBy == user {
+		return nil
+	}
+	inviter, err := q.GetInviter(ctx, *inv.InvitedBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("orgs: get inviter: %w", err)
+	}
+	if !inviter.TeamEmails {
+		return nil
+	}
+	member, _, err := inviterOf(ctx, q, &user)
+	if err != nil {
+		return err
+	}
+	if member == "" {
+		member = userEmail
+	}
+	projects := make([]any, len(granted))
+	for i, p := range granted {
+		projects[i] = map[string]any{"name": p.Name, "role": p.Role}
+	}
+	if _, err := s.jobs.InsertTx(ctx, tx, email.SendArgs{
+		To:       inviter.Email,
+		Template: email.TemplateInvitationAccepted,
+		Data: map[string]any{
+			"org":      org.Name,
+			"org_slug": org.Slug,
+			"member":   member,
+			"email":    userEmail,
+			"role":     inv.Role,
+			"projects": projects,
+			"time":     s.now().UTC().Format(time.RFC3339),
+		},
+	}, nil); err != nil {
+		return fmt.Errorf("orgs: enqueue invitation accepted email: %w", err)
+	}
+	return nil
 }
 
 // applyProjectGrants gives user, now a member of org, the project roles the

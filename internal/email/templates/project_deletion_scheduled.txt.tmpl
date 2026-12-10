@@ -1,18 +1,13 @@
-{{- /* Data: project, slug, actor, time, purge_at. */ -}}
-{{define "subject"}}The project {{.project}} is scheduled for deletion{{end -}}
+{{- /* Data: project, slug, actor, time, purge_at. Figma E21 (182:498). */ -}}
+{{define "subject"}}{{.project}} will be deleted on {{date .purge_at}}{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
-{{.actor}} deleted the project {{.project}}. Ingest for it is rejected from now on, and its data is removed for good on {{datetime .purge_at}}.
-
-Project: {{.project}}
-Deleted by: {{.actor}}
-Time: {{datetime .time}}
-Removed for good: {{datetime .purge_at}}
-
-Until then, any admin of the project can restore it from Project settings, Danger zone:
-{{link (print "/" (seg .slug) "/settings/danger")}}
-
-You get this email because you are an admin of {{.project}}. Deletion emails are always sent.
+{{template "tag" (dict "label" "Project" "tone" "danger")}}
+{{template "heading" (print .project " will be deleted on " (date .purge_at))}}
+{{template "para" (print .actor " scheduled the project for deletion. Its data is removed for good on " (date .purge_at) ". Until then, any admin can restore it.")}}
+{{template "details" (rows "Project" .project "By" .actor "Scheduled" (datetime .time) "Removed for good" (date .purge_at))}}
+{{template "button" (dict "href" (link (print "/project/" (seg .slug) "/settings/danger")) "label" "Restore project" "kind" "primary")}}
 {{- end}}
 
 {{define "reason"}}You're getting this because you're an admin of {{.project}}. Deletion emails are always sent.{{end}}
+{{define "footer_links"}}{{template "links" (list help)}}{{end}}

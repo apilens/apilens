@@ -293,21 +293,25 @@ func (q *Queries) GetInvitationByTokenHash(ctx context.Context, tokenHash string
 }
 
 const getInviter = `-- name: GetInviter :one
-SELECT email, name FROM users
+SELECT email, name,
+       (COALESCE(preferences->>'team_emails', 'true') <> 'false')::bool AS team_emails
+FROM users
 WHERE id = $1 AND deleted_at IS NULL
 `
 
 type GetInviterRow struct {
-	Email string
-	Name  string
+	Email      string
+	Name       string
+	TeamEmails bool
 }
 
 // The email and name of an invitation's inviting user; no row once their
-// account is deleted.
+// account is deleted. team_emails is their preference for the "someone
+// joined" email, on unless turned off.
 func (q *Queries) GetInviter(ctx context.Context, id uuid.UUID) (GetInviterRow, error) {
 	row := q.db.QueryRow(ctx, getInviter, id)
 	var i GetInviterRow
-	err := row.Scan(&i.Email, &i.Name)
+	err := row.Scan(&i.Email, &i.Name, &i.TeamEmails)
 	return i, err
 }
 

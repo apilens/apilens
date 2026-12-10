@@ -23,7 +23,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
+	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/identity/session"
 	"github.com/apilens/apilens/internal/identity/store/db"
@@ -54,6 +57,10 @@ const (
 	// project admins (internal/controlplane/notify) on or off. A missing
 	// key means on; deletion emails ignore it.
 	PreferenceSecurityEmails = "security_emails"
+	// PreferenceTeamEmails turns the invitation_accepted email (someone the
+	// user invited joined an organization) on or off. A missing key means
+	// on.
+	PreferenceTeamEmails = "team_emails"
 	// PreferenceTimeZone is the IANA time zone the dashboard shows times
 	// in. Empty clears it, and the dashboard falls back to UTC.
 	PreferenceTimeZone = "timezone"
@@ -101,7 +108,20 @@ type Service struct {
 	q      *db.Queries
 	audit  *audit.Recorder
 	owners OwnershipChecker
+	jobs   JobInserter
 	now    func() time.Time
+}
+
+// JobInserter enqueues jobs in a transaction; *jobs.Client satisfies it.
+type JobInserter interface {
+	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+}
+
+// WithJobs makes Delete email the account_deletion_scheduled confirmation
+// through jobs. Without it no email is sent (the CLI, tests).
+func (s *Service) WithJobs(jobs JobInserter) *Service {
+	s.jobs = jobs
+	return s
 }
 
 // New returns a Service over pool. owners decides whether a deletion must
@@ -155,7 +175,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, p Patch) (db.User, e
 	slices.Sort(fields)
 
 	var user db.User
-	err := s.inTx(ctx, func(ctx context.Context, q *db.Queries) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx, q *db.Queries) error {
 		var err error
 		if p.Name != nil || p.AvatarURL != nil {
 			user, err = q.UpdateUserProfile(ctx, db.UpdateUserProfileParams{ID: id, Name: p.Name, AvatarUrl: p.AvatarURL})
@@ -195,7 +215,9 @@ type Deletion struct {
 }
 
 // Delete soft-deletes user id with a Grace period, revokes all of its
-// sessions and audits user.deleted, in one transaction. It refuses with
+// sessions, audits user.deleted and enqueues the account_deletion_scheduled
+// email, in one transaction. The email goes out whatever the user's
+// preferences: it is the only notice an owner gets if someone else did it. It refuses with
 // ErrOwnerTransferRequired while the user is the only owner of an
 // organization.
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) (Deletion, error) {
@@ -207,7 +229,7 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) (Deletion, error) {
 		return Deletion{}, ErrOwnerTransferRequired
 	}
 	var out Deletion
-	err = s.inTx(ctx, func(ctx context.Context, q *db.Queries) error {
+	err = s.inTx(ctx, func(ctx context.Context, tx pgx.Tx, q *db.Queries) error {
 		u, err := q.SoftDeleteUser(ctx, db.SoftDeleteUserParams{ID: id, DeleteAfter: s.now().Add(Grace)})
 		if err != nil {
 			return notFound(err, "soft delete")
@@ -217,12 +239,22 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) (Deletion, error) {
 			return fmt.Errorf("account: revoke sessions: %w", err)
 		}
 		out = Deletion{DeleteAfter: *u.DeleteAfter, SessionsRevoked: n}
-		return s.audit.Record(ctx, audit.Event{
+		if err := s.audit.Record(ctx, audit.Event{
 			User:  &id,
 			Actor: &id,
 			Kind:  audit.UserDeleted,
 			Meta:  map[string]any{"delete_after": out.DeleteAfter.UTC().Format(time.RFC3339), "sessions_revoked": n},
-		})
+		}); err != nil {
+			return err
+		}
+		if s.jobs == nil {
+			return nil
+		}
+		data := map[string]any{"email": u.Email, "delete_after": out.DeleteAfter.UTC().Format(time.RFC3339)}
+		if _, err := s.jobs.InsertTx(ctx, tx, email.SendArgs{To: u.Email, Template: email.TemplateAccountDeletionScheduled, Data: data}, nil); err != nil {
+			return fmt.Errorf("account: enqueue deletion email: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return Deletion{}, err
@@ -250,7 +282,7 @@ func (s *Service) PendingDeletion(ctx context.Context, email string) (db.User, e
 // grace period has passed, or the address belongs to an active account.
 func (s *Service) Restore(ctx context.Context, email string) (db.User, error) {
 	var user db.User
-	err := s.inTx(ctx, func(ctx context.Context, q *db.Queries) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx, q *db.Queries) error {
 		pending, err := q.GetPendingDeletionUserByEmail(ctx, email)
 		if err != nil {
 			return notFound(err, "pending deletion")
@@ -277,8 +309,8 @@ func (s *Service) Restore(ctx context.Context, email string) (db.User, error) {
 }
 
 // ValidatePreferences checks the known preference keys of a patch: `home`
-// must be one of Homes, `last_project_slug` a project slug or empty, and
-// `security_emails` a boolean and `timezone` an IANA zone name or empty.
+// must be one of Homes, `last_project_slug` a project slug or empty,
+// `security_emails` and `team_emails` booleans and `timezone` an IANA zone name or empty.
 // Unknown keys are the caller's schema's concern.
 func ValidatePreferences(p map[string]any) error {
 	if v, ok := p[PreferenceLastProject]; ok {
@@ -287,9 +319,11 @@ func ValidatePreferences(p map[string]any) error {
 			return fmt.Errorf("%w: last_project_slug must be a project slug or empty", ErrInvalidPreference)
 		}
 	}
-	if v, ok := p[PreferenceSecurityEmails]; ok {
-		if _, isBool := v.(bool); !isBool {
-			return fmt.Errorf("%w: security_emails must be true or false", ErrInvalidPreference)
+	for _, key := range []string{PreferenceSecurityEmails, PreferenceTeamEmails} {
+		if v, ok := p[key]; ok {
+			if _, isBool := v.(bool); !isBool {
+				return fmt.Errorf("%w: %s must be true or false", ErrInvalidPreference, key)
+			}
 		}
 	}
 	if v, ok := p[PreferenceTimeZone]; ok {
@@ -321,13 +355,13 @@ func ValidTimeZone(tz string) bool {
 }
 
 // inTx runs fn in a transaction whose audit events commit with it.
-func (s *Service) inTx(ctx context.Context, fn func(context.Context, *db.Queries) error) error {
+func (s *Service) inTx(ctx context.Context, fn func(context.Context, pgx.Tx, *db.Queries) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("account: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := fn(audit.WithTx(ctx, tx), s.q.WithTx(tx)); err != nil {
+	if err := fn(audit.WithTx(ctx, tx), tx, s.q.WithTx(tx)); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

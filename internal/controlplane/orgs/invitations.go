@@ -607,33 +607,30 @@ func (s *InvitationService) Revoke(ctx context.Context, user uuid.UUID, slug str
 }
 
 // send enqueues the invitation email in tx and audits invitation.sent. The
-// email names the project when the invitation carries exactly one project
-// role.
+// email lists every project role the invitation grants.
 func (s *InvitationService) send(ctx context.Context, tx pgx.Tx, actor uuid.UUID, org db.LockMemberOrganizationRow, inviter db.GetOrgMemberRow, id uuid.UUID, to, role, token string, expires time.Time, projects []InvitationProject, resent bool) error {
 	name := inviter.Name
 	if strings.TrimSpace(name) == "" {
 		name = inviter.Email
 	}
-	var project, projectRole string
-	if len(projects) == 1 {
-		project, projectRole = projects[0].Name, projects[0].Role
-	}
 	grants := make([]map[string]any, len(projects))
+	listed := make([]any, len(projects))
 	for i, p := range projects {
 		grants[i] = map[string]any{"project_id": p.ID.String(), "slug": p.Slug, "role": p.Role}
+		listed[i] = map[string]any{"name": p.Name, "role": p.Role}
 	}
 	if _, err := s.jobs.InsertTx(ctx, tx, email.SendArgs{
 		To:       to,
 		Template: email.TemplateInvitation,
 		Data: map[string]any{
-			"org":        org.Name,
-			"inviter":    name,
-			"role":       role,
-			"token":      token,
-			"expires_at": expires.UTC().Format(time.RFC3339),
-			// Empty unless the invitation carries exactly one project role.
-			"project":      project,
-			"project_role": projectRole,
+			"org":           org.Name,
+			"inviter":       name,
+			"inviter_email": inviter.Email,
+			"role":          role,
+			"token":         token,
+			"expires_at":    expires.UTC().Format(time.RFC3339),
+			"email":         to,
+			"projects":      listed,
 		},
 	}, nil); err != nil {
 		return fmt.Errorf("orgs: enqueue invitation email: %w", err)

@@ -1,0 +1,13 @@
+{{- /* Data: org, org_slug, member, email, role, projects [{name, role}], time. Figma E18 (182:354). */ -}}
+{{template "layout" .}}
+{{- define "content" -}}
+{{template "tag" (dict "label" "Team" "tone" "success")}}
+{{template "heading" (print .member " joined " .org)}}
+{{template "para" (print (who .member .email) " accepted your invitation and joined " .org " as " (a .role) " " (cap .role) ".")}}
+{{template "details" (rows "Projects" (projects .projects) "Joined" (datetime .time))}}
+{{template "button" (dict "href" (link (print "/org/" (seg .org_slug) "/team")) "label" "Open Team" "kind" "secondary")}}
+{{- end}}
+
+{{define "reason"}}You're getting this because you invited {{.member}}. Turn these off in your email preferences.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/preferences") "label" "Email preferences"))}}{{end}}
+{{define "preheader"}}They accepted your invitation · {{cap .role}}{{end}}

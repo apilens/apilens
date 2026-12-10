@@ -229,8 +229,10 @@ email:
   # Hosted PNG lockup above every email (light, and optional dark). Empty: text wordmark.
   logoUrl: ""
   logoDarkUrl: ""
-  # Human support address; the welcome email's Reply-To.
+  # Human support address: the welcome email's Reply-To and footers' "Get help" link.
   supportEmail: ""
+  # Sender of alert and incident emails; empty uses `from`.
+  alertsFrom: ""
   # starttls (587) | tls (implicit, 465) | none (local relays only)
   tls: starttls
   timeout: 10s

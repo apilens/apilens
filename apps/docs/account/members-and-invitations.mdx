@@ -68,6 +68,8 @@ Right after you create an organization, onboarding offers the same thing as **In
 
 An invitation also shows up after signing in, on the screen where new people pick their organization, so ignoring the email loses nothing.
 
+When someone joins through your invitation, you get a short email saying so. Turn these off under **Account settings → Preferences → Emails → Team emails**.
+
 ### Pending invitations
 
 **Organization settings → Invitations** lists invitations that have not been accepted. You can:
@@ -89,4 +91,4 @@ People can't join an organization by email domain: an invitation is the only way
 
 ## Requiring two-factor authentication
 
-Owners and admins can require every member to use two-factor authentication (an authenticator app or a passkey). Members without it are asked to set it up the next time they sign in, before they can do anything else, and can't turn it off while the requirement is on. There is no switch for this in Organization settings yet; turn it on through the API with `PATCH /api/v1/orgs/{slug}` and `{"require_two_factor": true}`. See [When your organization requires two-factor](/account/sign-in-and-2fa#when-your-organization-requires-two-factor).
+Owners and admins can require every member to use two-factor authentication (an authenticator app or a passkey). Turning it on emails each member who has neither yet, so they can set one up first. Members without it are asked to set it up the next time they sign in, before they can do anything else, and can't turn it off while the requirement is on. There is no switch for this in Organization settings yet; turn it on through the API with `PATCH /api/v1/orgs/{slug}` and `{"require_two_factor": true}`. See [When your organization requires two-factor](/account/sign-in-and-2fa#when-your-organization-requires-two-factor).

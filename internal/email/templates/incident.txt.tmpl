@@ -1,34 +1,27 @@
-{{- /* Data: reference, event (opened|resolved|reopened), title, severity, state, environment, apps, impact (empty until computed), breakdown, throttled (empty unless computed and a 429 burst), duration, started_at, ended_at (empty until resolved), project (slug), ref. */ -}}
-{{define "subject"}}{{.reference}} {{.event}}: {{.title}}{{end -}}
+{{- /* Data: reference, event (opened|resolved|reopened), title, severity, state, environment, apps, impact, duration, started_at, ended_at, project, ref; optional breakdown, throttled, unsubscribe. Figma E25 (182:713), E26 (182:770). */ -}}
+{{define "subject"}}[{{.reference}} {{.event}}] {{.title}}{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
-Incident {{.reference}} {{.event}}: {{.title}}
-
-Severity: {{.severity}}
-State: {{.state}}
-Environment: {{.environment}}
-{{- if .apps}}
-Apps: {{.apps}}
+{{- $open := link (print "/project/" (seg .project) "/incidents/" (seg .ref)) -}}
+{{- if eq .event "resolved"}}
+{{template "tag" (dict "label" (print .reference " · resolved") "tone" "success")}}
+{{template "heading" (print .reference " is resolved")}}
+{{template "para" (print .title ". The incident lasted " .duration ".")}}
+{{template "details" (rows "Severity" (cap .severity) "Lasted" .duration "Started" (datetime .started_at) "Ended" (datetime .ended_at))}}
+{{template "button" (dict "href" $open "label" (print "Open " .reference) "kind" "secondary")}}
+{{- else}}
+{{- $i := impact .impact}}
+{{template "tag" (dict "label" (print .reference " · " .event) "tone" "danger")}}
+{{template "heading" (print .reference ": " .title)}}
+{{- if $i.Value}}
+{{template "metric" (dict "value" $i.Value "caption" $i.Caption "tone" "danger")}}
 {{- end}}
-{{- if .impact}}
-Impact: {{.impact}}
+{{template "details" (rows "Severity" (cap .severity) "State" (cap .state) "Environment" .environment "Apps" .apps "Impact" (and (not $i.Value) .impact) "Biggest change" (index . "breakdown") "Throttled consumers" (index . "throttled") "Started" (datetime .started_at))}}
+{{template "button" (dict "href" $open "label" (print "Open " .reference) "kind" "primary")}}
 {{- end}}
-{{- if .breakdown}}
-Biggest change: {{.breakdown}}
-{{- end}}
-{{- if .throttled}}
-Throttled consumers: {{.throttled}}
-{{- end}}
-Duration: {{.duration}}
-Started: {{datetime .started_at}}
-{{- if .ended_at}}
-Resolved: {{datetime .ended_at}}
-{{- end}}
-
-View the incident:
-{{link (print "/project/" (seg .project) "/incidents/" .ref)}}
-
-You get this email because this address is on a notification channel of an alert rule behind the incident.
 {{- end}}
 
 {{define "reason"}}You're getting this because incidents in {{.project}} notify this address.{{end}}
+{{define "footer_links"}}{{- $l := list (dict "href" (link (print "/project/" (seg .project) "/settings/alerts")) "label" "Incident settings") -}}
+{{- with index . "unsubscribe"}}{{$l = append $l (dict "href" (link (print "/unsubscribe/" (seg .))) "label" "Stop these emails")}}{{end -}}
+{{template "links" $l}}{{end}}

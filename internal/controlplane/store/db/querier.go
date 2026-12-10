@@ -27,6 +27,9 @@ type Querier interface {
 	// The relay's batch: the oldest unprocessed rows, locked until its
 	// transaction ends.
 	ClaimPendingOutbox(ctx context.Context, batchSize int32) ([]ClaimPendingOutboxRow, error)
+	// Marks user as welcomed and returns their address and name, or no row when
+	// they already were (or are deleted): the welcome email goes out once.
+	ClaimWelcomeEmail(ctx context.Context, id uuid.UUID) (ClaimWelcomeEmailRow, error)
 	// Marks accepted the pending invitations to @user_id's verified address
 	// from organizations they already belong to (they joined some other way),
 	// optionally only @org_id's, so the links say "You're already in".
@@ -200,6 +203,9 @@ type Querier interface {
 	GetDefaultApp(ctx context.Context, projectID uuid.UUID) (GetDefaultAppRow, error)
 	// A scope's state; pgx.ErrNoRows when it is ok.
 	GetDetectorState(ctx context.Context, arg GetDetectorStateParams) (DetectorState, error)
+	// An unsubscribe token with its channel and project, for the confirmation
+	// page. No row for an unknown token or a deleted project.
+	GetEmailUnsubscribe(ctx context.Context, token string) (GetEmailUnsubscribeRow, error)
 	// The settings row of one endpoint of an app; no row means the defaults.
 	GetEndpointSettings(ctx context.Context, arg GetEndpointSettingsParams) (EndpointSetting, error)
 	GetHealthCheck(ctx context.Context, arg GetHealthCheckParams) (HealthCheck, error)
@@ -234,7 +240,8 @@ type Querier interface {
 	// gone.
 	GetInvitationByTokenHash(ctx context.Context, tokenHash string) (GetInvitationByTokenHashRow, error)
 	// The email and name of an invitation's inviting user; no row once their
-	// account is deleted.
+	// account is deleted. team_emails is their preference for the "someone
+	// joined" email, on unless turned off.
 	GetInviter(ctx context.Context, id uuid.UUID) (GetInviterRow, error)
 	// An Issue of the project: what a person picks as an Incident's Cause.
 	GetIssueForCause(ctx context.Context, arg GetIssueForCauseParams) (GetIssueForCauseRow, error)
@@ -402,6 +409,10 @@ type Querier interface {
 	// The Apps page: active, archived and recently deleted apps with their
 	// origin.
 	ListManagedApps(ctx context.Context, arg ListManagedAppsParams) ([]ListManagedAppsRow, error)
+	// The active members of an organization with no second factor (a
+	// confirmed authenticator app or a passkey), the ones its two-factor rule
+	// will stop at sign-in.
+	ListMembersWithoutSecondFactor(ctx context.Context, orgID uuid.UUID) ([]ListMembersWithoutSecondFactorRow, error)
 	// A project's Mutes that have not ended.
 	ListMutes(ctx context.Context, arg ListMutesParams) ([]Mute, error)
 	ListNotificationChannels(ctx context.Context, projectID uuid.UUID) ([]NotificationChannel, error)
@@ -785,6 +796,8 @@ type Querier interface {
 	SetChosenIncidentCause(ctx context.Context, arg SetChosenIncidentCauseParams) (Incident, error)
 	// Sets the Cause the Fingerprint Breakdown found. A person's choice stays.
 	SetDetectedIncidentCause(ctx context.Context, arg SetDetectedIncidentCauseParams) error
+	// Opts the token's address out (keeping the first time) or back in.
+	SetEmailUnsubscribed(ctx context.Context, arg SetEmailUnsubscribedParams) (int64, error)
 	// Gives each named environment its index in names as its position.
 	SetEnvironmentPositions(ctx context.Context, arg SetEnvironmentPositionsParams) error
 	// Replaces a generated title. Returns pgx.ErrNoRows when a person edited it.
@@ -886,6 +899,9 @@ type Querier interface {
 	UpsertDetectorAppSetting(ctx context.Context, arg UpsertDetectorAppSettingParams) (DetectorAppSetting, error)
 	UpsertDetectorSetting(ctx context.Context, arg UpsertDetectorSettingParams) (DetectorSetting, error)
 	UpsertDetectorState(ctx context.Context, arg UpsertDetectorStateParams) error
+	// The unsubscribe token of address on channel, creating it with token the
+	// first time; unsubscribed_at says whether the address opted out.
+	UpsertEmailUnsubscribe(ctx context.Context, arg UpsertEmailUnsubscribeParams) (UpsertEmailUnsubscribeRow, error)
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)
 	UpsertEnvironment(ctx context.Context, arg UpsertEnvironmentParams) (UpsertEnvironmentRow, error)
 	// Creates or replaces an organization's OIDC connection. created_at and

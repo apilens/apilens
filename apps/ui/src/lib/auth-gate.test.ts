@@ -18,12 +18,12 @@ function req(pathname: string, over: Partial<GateRequest> = {}): GateRequest {
 }
 
 describe("isPublicPath", () => {
-  it.each(["/sign-in", "/sign-up", "/verify", "/auth", "/auth/callback", "/invite/abc", "/api/auth/login"])(
+  it.each(["/sign-in", "/sign-up", "/verify", "/auth", "/auth/callback", "/invite/abc", "/api/auth/login", "/unsubscribe/t0k", "/api/unsubscribe/t0k"])(
     "%s is public",
     (path) => expect(isPublicPath(path, false)).toBe(true),
   );
 
-  it.each(["/", "/acme/incidents", "/onboarding/welcome", "/sign-in/x", "/verify/x", "/authx", "/invites", "/api/v1"])(
+  it.each(["/", "/acme/incidents", "/onboarding/welcome", "/sign-in/x", "/verify/x", "/authx", "/invites", "/api/v1", "/unsubscribed"])(
     "%s needs a session",
     (path) => expect(isPublicPath(path, false)).toBe(false),
   );

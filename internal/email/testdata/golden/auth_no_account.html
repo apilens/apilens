@@ -36,11 +36,6 @@
     .ap-strip-info { background: #9198a8 !important; }
     .ap-logo-light { display: none !important; }
     .ap-logo-dark { display: inline-block !important; }
-     
-    .muted { color: #999999 !important; }
-    .code { background: #1f1f1f !important; color: #eeeeee !important; }
-    .button { background: #5f5fc1 !important; color: #eeeeee !important; }
-    a { color: #a4aaf0 !important; }
   }
 </style>
 </head>
@@ -52,16 +47,18 @@
 <tr><td align="left" style="padding:0 0 16px 0;"><span class="ap-ink" style="font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.3px;color:#0d1117;">APILens</span></td></tr>
 <tr><td class="ap-card" style="background:#ffffff;border:1px solid #dde2e9;border-radius:12px;overflow:hidden;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
-<tr><td class="ap-ink" style="padding:32px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:20px;color:#0d1117;">
-<p style="margin:0 0 16px 0;">Someone asked to sign in to APILens with <strong>ada&#43;test@example.com</strong>, but no APILens account uses this address.</p>
-<p style="margin:0 0 24px 0;"><a class="button" href="https://app.example.com/sign-up?email=ada%2Btest%40example.com" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Create an account</a></p>
-<p class="muted" style="margin:0 0 8px 0;color:#556070;">If you have an account under a different address, sign in with that one instead.</p>
-<p class="muted" style="margin:0;color:#556070;">If you did not try to sign in, ignore this email. No account was created.</p>
+<tr><td class="ap-ink" style="padding:32px 32px 8px 32px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:20px;color:#0d1117;">
+<p style="margin:0 0 16px 0;"><span class="ap-tone-neutral" style="display:inline-block;padding:3px 8px;border-radius:999px;background:#eef1f5;color:#3d4451;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:16px;font-weight:500;">Sign-in</span></p>
+<h1 class="ap-ink" style="margin:0 0 12px 0;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.5px;color:#0d1117;">There&#39;s no account for this address</h1>
+<p class="ap-ink-soft" style="margin:0 0 24px 0;color:#3d4451;">Someone, hopefully you, tried to sign in to APILens with neel@acme.dev. There&#39;s no account for it yet.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;"><tr><td class="ap-btn-primary" style="border-radius:8px;background:#5b4bff;border:1px solid #5b4bff;"><a class="ap-btn-primary" href="https://app.example.com/sign-up?email=neel%40acme.dev" style="display:inline-block;padding:10px 20px;border-radius:8px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:16px;font-weight:500;color:#ffffff;text-decoration:none;">Create an account</a></td></tr></table>
+<p class="ap-ink-muted" style="margin:0 0 16px 0;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#556070;">Signed up with a different address? Sign in with that one instead.</p>
+<p class="ap-ink-muted" style="margin:0 0 16px 0;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#556070;">Didn&#39;t try to sign in? You can ignore this email.</p>
 </td></tr>
 </table>
 </td></tr>
 <tr><td class="ap-ink-muted" style="padding:16px 4px 0 4px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:16px;color:#556070;">
-<p style="margin:0 0 6px 0;">You're getting this because someone used ada&#43;test@example.com to sign in to APILens.</p>
+<p style="margin:0 0 6px 0;">You're getting this because someone used neel@acme.dev to sign in to APILens.</p><p style="margin:0 0 6px 0;"></p>
 <p style="margin:0;">APILens · API observability for teams · apilens.ai</p>
 </td></tr>
 </table>

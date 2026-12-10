@@ -1,14 +1,18 @@
-{{- /* Data: code (6 digits), expires_in ("15 minutes"). */ -}}
-{{define "subject"}}Confirm your new APILens email address with {{.code}}{{end -}}
+{{- /* Data: code (6 digits), expires_in; optional current (the address the account moves from). Figma E4 (180:153). */ -}}
+{{define "subject"}}Confirm your new email address{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
-Enter this code in APILens to make this your account's email address:
-
-    {{.code}}
-
-The code expires in {{.expires_in}} and works once.
-
-If you did not ask to change your APILens email address, ignore this email. The address is not added without the code.
+{{template "tag" (dict "label" "Account" "tone" "accent")}}
+{{template "heading" "Confirm this address"}}
+{{- with index . "current"}}
+{{template "para" (print "Enter this code in APILens to move your account from " . " to this address.")}}
+{{- else}}
+{{template "para" "Enter this code in APILens to move your account to this address."}}
+{{- end}}
+{{template "code" .code}}
+{{template "note" (print "The code expires in " .expires_in ". Until you enter it, nothing changes.")}}
+{{template "callout" (dict "text" "Not expecting this? Ignore it. The account stays on its current address." "tone" "info")}}
 {{- end}}
 
 {{define "reason"}}You're getting this because someone asked to use this address for an APILens account.{{end}}
+{{define "footer_links"}}{{template "links" (list help)}}{{end}}

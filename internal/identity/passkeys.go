@@ -277,7 +277,7 @@ func (p *Passkeys) verify(ctx context.Context, in *PasskeyVerifyInput) (*Passkey
 	}
 
 	// The passkey is stored; a failed alert is logged, not returned.
-	p.alert(ctx, u, email.SecurityChangePasskeyAdded)
+	p.alert(ctx, u, email.SecurityChangePasskeyAdded, cred.Name)
 	return &PasskeyVerifyOutput{Body: NewPasskey(cred)}, nil
 }
 
@@ -333,7 +333,8 @@ func (p *Passkeys) remove(ctx context.Context, in *PasskeyIDInput) (*struct{}, e
 	if err != nil {
 		return nil, Err(CodePasskeyGone)
 	}
-	switch _, err := p.deps.Manager.Delete(ctx, u.ID, id); {
+	removed, err := p.deps.Manager.Delete(ctx, u.ID, id)
+	switch {
 	case err == nil:
 	case errors.Is(err, passkey.ErrNotFound):
 		return nil, Err(CodePasskeyGone)
@@ -344,13 +345,13 @@ func (p *Passkeys) remove(ctx context.Context, in *PasskeyIDInput) (*struct{}, e
 		return nil, Err(CodeInternal)
 	}
 	// The passkey is removed; a failed alert is logged, not returned.
-	p.alert(ctx, u, email.SecurityChangePasskeyRemoved)
+	p.alert(ctx, u, email.SecurityChangePasskeyRemoved, removed.Name)
 	return nil, nil
 }
 
-// alert enqueues a security_change email of change to u. A failure is
-// logged: the change it reports is already committed.
-func (p *Passkeys) alert(ctx context.Context, u db.User, change string) {
+// alert enqueues a security_change email of change to u, naming the
+// passkey. A failure is logged: the change it reports is already committed.
+func (p *Passkeys) alert(ctx context.Context, u db.User, change, name string) {
 	req := audit.RequestFrom(ctx)
 	ip := "unknown"
 	if req.IP.IsValid() {
@@ -358,6 +359,7 @@ func (p *Passkeys) alert(ctx context.Context, u db.User, change string) {
 	}
 	job := email.SendArgs{To: u.Email, Template: email.TemplateSecurityChange, Data: map[string]any{
 		"change": change,
+		"detail": name,
 		"device": session.DeviceLabel(req.UserAgent),
 		"ip":     ip,
 		"time":   p.now().UTC(),

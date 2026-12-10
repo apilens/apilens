@@ -1,16 +1,15 @@
-{{- /* Data: token, ip, time, ready_at. */ -}}
-{{define "subject"}}Account recovery was requested for your APILens account{{end -}}
+{{- /* Data: token (for the cancel link), ip, time, ready_at. Figma E14 (181:531). */ -}}
+{{define "subject"}}Someone asked to turn off two-step verification{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
-Someone asked to recover your APILens account because they lost access to their two-factor device.
-
-IP address: {{.ip}}
-Time: {{datetime .time}}
-
-For your safety, recovery waits until {{datetime .ready_at}}. After that, we will email you a link to turn off two-factor authentication and sign in.
-
-If you did not ask for this, cancel the request now:
-{{link "/auth/recovery/cancel" "token" .token}}
+{{template "tag" (dict "label" "Security" "tone" "danger")}}
+{{template "heading" "Someone asked to turn off two-step verification"}}
+{{template "para" (print "A request to recover your account was made. For your safety, nothing changes until " (datetime .ready_at) ".")}}
+{{template "details" (rows "Requested" (datetime .time) "IP address" .ip "Turns off" (datetime .ready_at))}}
+{{template "callout" (dict "text" "Wasn't you? Cancel now. Your two-step verification stays on and the request is thrown away." "tone" "danger")}}
+{{template "button" (dict "href" (link "/auth/recovery/cancel" "token" .token) "label" "Cancel this request" "kind" "danger")}}
+{{template "note" "Was it you? Wait. We'll email you again when you can finish."}}
 {{- end}}
 
-{{define "reason"}}You're getting this because of a recovery request for your APILens account.{{end}}
+{{define "reason"}}You're getting this because of an account recovery request for your APILens account.{{end}}
+{{define "footer_links"}}{{template "links" (list help)}}{{end}}

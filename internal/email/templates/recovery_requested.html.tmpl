@@ -1,14 +1,16 @@
+{{- /* Data: token (for the cancel link), ip, time, ready_at. Figma E14 (181:531). */ -}}
 {{template "layout" .}}
 {{- define "content" -}}
-<p style="margin:0 0 16px 0;">Someone asked to recover your APILens account because they lost access to their two-factor device.</p>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
-<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">IP address</td><td style="padding:2px 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">{{.ip}}</td></tr>
-<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Time</td><td style="padding:2px 0;">{{datetime .time}}</td></tr>
-</table>
-<p style="margin:0 0 16px 0;">For your safety, recovery waits until <strong>{{datetime .ready_at}}</strong>. After that, we will email you a link to turn off two-factor authentication and sign in.</p>
-<p style="margin:0 0 24px 0;"><strong>Did not ask for this?</strong> Cancel the request now.</p>
-<p style="margin:0;"><a class="button" href="{{link "/auth/recovery/cancel" "token" .token}}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Cancel recovery</a></p>
+{{template "tag" (dict "label" "Security" "tone" "danger")}}
+{{template "heading" "Someone asked to turn off two-step verification"}}
+{{template "para" (print "A request to recover your account was made. For your safety, nothing changes until " (datetime .ready_at) ".")}}
+{{template "details" (rows "Requested" (datetime .time) "IP address" .ip "Turns off" (datetime .ready_at))}}
+{{template "callout" (dict "text" "Wasn't you? Cancel now. Your two-step verification stays on and the request is thrown away." "tone" "danger")}}
+{{template "button" (dict "href" (link "/auth/recovery/cancel" "token" .token) "label" "Cancel this request" "kind" "danger")}}
+{{template "note" "Was it you? Wait. We'll email you again when you can finish."}}
 {{- end}}
 
-{{define "preheader"}}It turns off on {{datetime .ready_at}} unless you cancel{{end}}
-{{define "reason"}}You're getting this because of a recovery request for your APILens account.{{end}}
+{{define "reason"}}You're getting this because of an account recovery request for your APILens account.{{end}}
+{{define "footer_links"}}{{template "links" (list help)}}{{end}}
+{{define "preheader"}}It turns off on {{daytime .ready_at}} unless you cancel{{end}}
+{{define "strip"}}{{template "strip_bar" "danger"}}{{end}}

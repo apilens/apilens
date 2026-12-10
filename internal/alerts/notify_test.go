@@ -436,7 +436,9 @@ type fakeStore struct {
 	incidents map[uuid.UUID]db.GetIncidentNotificationRow
 	timeline  []db.AddIncidentTimelineEntryParams
 	channels  map[uuid.UUID]db.NotificationChannel
-	err       error
+	// unsubscribed are the "channel/address" pairs that opted out.
+	unsubscribed map[string]bool
+	err          error
 }
 
 func newFakeStore() *fakeStore {
@@ -495,6 +497,20 @@ func (s *fakeStore) ListNotificationChannelsByIDs(_ context.Context, arg db.List
 		}
 	}
 	return out, nil
+}
+
+// UpsertEmailUnsubscribe answers a token made of the channel and address,
+// so job args stay the same from run to run.
+func (s *fakeStore) UpsertEmailUnsubscribe(_ context.Context, arg db.UpsertEmailUnsubscribeParams) (db.UpsertEmailUnsubscribeRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := arg.ChannelID.String() + "/" + strings.ToLower(arg.Address)
+	row := db.UpsertEmailUnsubscribeRow{Token: "uns-" + key}
+	if s.unsubscribed[key] {
+		at := testNow
+		row.UnsubscribedAt = &at
+	}
+	return row, s.err
 }
 
 func (s *fakeStore) GetNotificationChannel(_ context.Context, arg db.GetNotificationChannelParams) (db.NotificationChannel, error) {
@@ -780,6 +796,26 @@ func TestDeliverSecretsNeverLogged(t *testing.T) {
 			t.Errorf("args = %s", b)
 		}
 	})
+}
+
+// An address that unsubscribed from a channel gets no more of its emails;
+// the others get theirs with their own unsubscribe token.
+func TestDeliverSkipsUnsubscribed(t *testing.T) {
+	h := newHarness(t, nil)
+	ch := h.addChannel(t, ChannelEmail, `{"addresses":["oncall@example.com","ops@example.com"]}`)
+	h.store.incidents[testEventID] = incidentRow(ch)
+	h.store.unsubscribed = map[string]bool{ch.String() + "/ops@example.com": true}
+	if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyOpened, At: testNow}, 1); err != nil {
+		t.Fatal(err)
+	}
+	jobs := h.jobs.inserted()
+	if len(jobs) != 1 {
+		t.Fatalf("jobs = %d, want 1", len(jobs))
+	}
+	a := jobs[0].(email.SendArgs)
+	if a.To != "oncall@example.com" || a.Data[email.UnsubscribeKey] != "uns-"+ch.String()+"/oncall@example.com" {
+		t.Errorf("job = %+v", a)
+	}
 }
 
 func TestDeliverSkipsWhatIsGone(t *testing.T) {

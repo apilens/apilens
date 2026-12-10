@@ -1,24 +1,25 @@
-Subject: INC-42 opened: Checkout <5xx> rate on storefront · production
+Subject: [INC-42 opened] Checkout requests failing
 
 APILens
 
-Incident INC-42 opened: Checkout <5xx> rate on storefront · production
+INC-42 · opened
 
-Severity: High
-State: Open
+INC-42: Checkout requests failing
+
+41% failing
+38 consumers · 4 endpoints affected
+
+Severity: Critical
+State: Investigating
 Environment: production
-Apps: storefront, billing
-Impact: 38 consumers · 4 endpoints · 41% failing
+Apps: checkout-api, payments-api
 Biggest change: release v2: 83% of failures, 10% of traffic
-Throttled consumers: Acme, Globex
-Duration: 2 minutes
-Started: Wed, 4 Nov 2026 09:30 UTC
+Started: 10 Dec 2026, 14:58 UTC
 
-View the incident:
-https://app.example.com/project/shop/incidents/42
-
-You get this email because this address is on a notification channel of an alert rule behind the incident.
+Open INC-42: https://app.example.com/project/payments-api/incidents/42
 
 --
-You're getting this because incidents in shop notify this address.
+You're getting this because incidents in payments-api notify this address.
+Incident settings: https://app.example.com/project/payments-api/settings/alerts
+Stop these emails: https://app.example.com/unsubscribe/uns_8Hq1zR
 APILens · API observability for teams · apilens.ai

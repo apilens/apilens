@@ -1,0 +1,20 @@
+{{- /* Data: org, org_slug; optional name (first name). Figma E27 (182:833). Replies go to email.support_email. */ -}}
+{{define "subject"}}Welcome to APILens{{with index . "name"}}, {{.}}{{end}}{{end -}}
+{{template "layout" .}}
+{{- define "content" -}}
+{{template "tag" (dict "label" "Welcome" "tone" "accent")}}
+{{- with index . "name"}}
+{{template "heading" (print "Welcome to APILens, " .)}}
+{{- else}}
+{{template "heading" "Welcome to APILens"}}
+{{- end}}
+{{template "para" (print .org " is ready. Create a project and send your first request. It takes about 5 minutes.")}}
+{{template "steps" (list (dict "title" "Create a project" "detail" "One per API or service you want to watch.") (dict "title" "Add the SDK to your app" "code" "pip install 'apilenss[fastapi]'") (dict "title" "Watch the first request arrive" "detail" "Traffic, errors and traces show up live."))}}
+{{template "button" (dict "href" (link (print "/org/" (seg .org_slug) "/projects/new")) "label" "Create your first project" "kind" "primary")}}
+{{- if support}}
+{{template "note" "Questions? Reply to this email. A person reads these."}}
+{{- end}}
+{{- end}}
+
+{{define "reason"}}You're getting this because you created an APILens account. We send this once.{{end}}
+{{define "footer_links"}}{{template "links" (list help)}}{{end}}

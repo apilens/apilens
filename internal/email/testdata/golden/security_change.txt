@@ -2,17 +2,22 @@ Subject: A passkey was added to your APILens account
 
 APILens
 
-A new passkey was added to your APILens account. It can now be used to sign in.
+Security
 
-Device: Safari on iOS
-IP address: 2001:db8::1
-Time: Wed, 4 Nov 2026 09:30 UTC
+A passkey was added
 
-If you made this change, there is nothing to do.
+A new passkey, “MacBook Pro”, can now be used to sign in to your account.
 
-Not you? Sign out every session and review your security settings now:
-https://app.example.com/settings/security
+Change: Passkey added · MacBook Pro
+Device: Chrome on macOS
+IP address: 203.0.113.24
+Time: 10 Dec 2026, 14:58 UTC
+
+Wasn't you? Someone may have access to your account. Review your sessions and security settings now.
+
+Open security settings: https://app.example.com/settings/security
 
 --
 You're getting this because a security setting changed on your APILens account. These emails can't be turned off.
+Security settings: https://app.example.com/settings/security
 APILens · API observability for teams · apilens.ai
