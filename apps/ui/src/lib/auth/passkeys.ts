@@ -20,7 +20,7 @@ export type PasskeyMediation = "optional" | "conditional";
  * (`passkey_account_mismatch`, `sso_required`); `startUrl` where SSO starts (`sso_required`).
  */
 export type PasskeyResult =
-  | { ok: true; next: string; email?: string }
+  | { ok: true; next: string; email?: string; onDevice?: boolean }
   | { ok: false; code: string; email?: string; startUrl?: string };
 
 /** `code` of a passkey that verified for another account than the typed one (K6). */
@@ -230,7 +230,8 @@ export async function signInWithPasskey(
     if (typed) body.email = typed;
     const verified = await post(env, input.verifyPath ?? "/api/auth/passkeys/login/verify", body, signal);
     const done = signedInAnswer(verified.status, verified.data);
-    if (done) return done;
+    // "platform": the passkey is stored on this device; a phone (QR) or a security key is not.
+    if (done) return { ...done, onDevice: credential.authenticatorAttachment === "platform" };
     const result = failed(verified.status, verified.data);
     // A passkey the server no longer knows (deleted from the account) still sits on the device:
     // ask the provider to drop it so it stops being offered. Best effort, never awaited.

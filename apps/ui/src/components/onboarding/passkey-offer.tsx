@@ -5,7 +5,7 @@ import { addPasskey } from "@/lib/auth/passkey-register";
 import type { User } from "@/lib/identity";
 import { leaveFlow } from "@/lib/leave-flow";
 import { markOfferShown } from "@/lib/passkey-offer";
-import { rememberAccount } from "@/lib/remembered-account";
+import { rememberPasskeySignIn } from "@/lib/remembered-account";
 import { BusyButton, QuietAction } from "./auth-primitives";
 import { ObIcon, ObShell } from "./ob";
 
@@ -14,8 +14,8 @@ type Step = "offer" | "saved" | "skipped";
 /**
  * After an email-code sign-in (Figma K10 `176:11337`): save a passkey on this device and skip the
  * code next time. "Add a passkey" runs the browser's create sheet (K11) with the Security
- * settings ceremony; saved (K12) this device remembers the account as a passkey one, so Continue
- * opens it next time. Cancelled, already there or refused (K13) is never a blocker: carry on.
+ * settings ceremony; saved on this device (K12) it remembers the account as a passkey one, so
+ * Continue opens it next time. Cancelled, already there or refused (K13) is never a blocker: carry on.
  */
 export function PasskeyOffer({ user, next, continueLabel }: { user: Pick<User, "name" | "email">; next: string; continueLabel: string }) {
   const [step, setStep] = useState<Step>("offer");
@@ -28,7 +28,8 @@ export function PasskeyOffer({ user, next, continueLabel }: { user: Pick<User, "
     const res = await addPasskey({});
     setBusy(false);
     if (res.ok) {
-      rememberAccount(user.email, "passkey");
+      // Saved on a phone or a security key: Continue keeps emailing a code on this device.
+      if (res.onDevice) rememberPasskeySignIn(user.email, true);
       setStep("saved");
       return;
     }

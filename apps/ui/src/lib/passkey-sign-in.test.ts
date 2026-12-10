@@ -91,8 +91,9 @@ describe("afterPasskey from the button", () => {
 
 describe("passkeyFirst", () => {
   const device = [
-    { email: "neel@acme.dev", at: 1, method: "passkey" as const },
+    { email: "neel@acme.dev", at: 1, method: "passkey" as const, onDevice: true as const },
     { email: "amit@acme.dev", at: 2, method: "email" as const },
+    { email: "phone@acme.dev", at: 3, method: "passkey" as const },
   ];
 
   it("K4: Continue opens the passkey of an account this device signed in to with one", () => {
@@ -102,6 +103,10 @@ describe("passkeyFirst", () => {
   it("privacy: any other address gets the code, whatever the server knows", () => {
     expect(passkeyFirst("amit@acme.dev", device, { supported: true, failed: false })).toBeNull();
     expect(passkeyFirst("new@acme.dev", device, { supported: true, failed: false })).toBeNull();
+  });
+
+  it("a passkey on a phone or a security key, or remembered before that was known, gets the code", () => {
+    expect(passkeyFirst("phone@acme.dev", device, { supported: true, failed: false })).toBeNull();
   });
 
   it("not without WebAuthn, nor right after the passkey failed", () => {

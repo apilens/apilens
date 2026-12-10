@@ -87,12 +87,23 @@ describe("attestationToJSON", () => {
 });
 
 describe("addPasskey", () => {
+  it("a passkey saved to a phone or a security key is not on this device", async () => {
+    const { env: e } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 200, body: { ok: true, passkey: PASSKEY } },
+      ],
+      async () => ({ ...fakeAttestation(), authenticatorAttachment: "cross-platform" }) as unknown as Credential,
+    );
+    expect(await addPasskey({}, e)).toEqual({ ok: true, passkey: PASSKEY, onDevice: false });
+  });
+
   it("runs options → create → verify and returns the stored passkey", async () => {
     const { env: e, calls, createMock } = env([
       { status: 200, body: OPTIONS },
       { status: 200, body: { ok: true, next: "/settings/security", passkey: PASSKEY } },
     ]);
-    expect(await addPasskey({ name: "  Laptop " }, e)).toEqual({ ok: true, passkey: PASSKEY });
+    expect(await addPasskey({ name: "  Laptop " }, e)).toEqual({ ok: true, passkey: PASSKEY, onDevice: true });
     expect(calls.map((c) => c.url)).toEqual(["/api/auth/passkeys/register/options", "/api/auth/passkeys/register/verify"]);
     expect(createMock).toHaveBeenCalledTimes(1);
     expect(calls[1].body).toMatchObject({ challenge_id: "ch_1", name: "Laptop", credential: { id: "AQI", response: { attestationObject: "BA" } } });

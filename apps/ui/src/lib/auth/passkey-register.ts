@@ -7,7 +7,8 @@
 import type { Passkey } from "../identity";
 import { PASSKEY_CANCELLED, fromBase64Url, toBase64Url } from "./passkeys";
 
-export type AddPasskeyResult = { ok: true; passkey: Passkey } | { ok: false; code: string };
+/** `onDevice`: the new passkey is stored on this device, not on a phone or a security key. */
+export type AddPasskeyResult = { ok: true; passkey: Passkey; onDevice: boolean } | { ok: false; code: string };
 
 /** The static side of `PublicKeyCredential` this module touches (optional: older browsers). */
 export interface CreationStatics {
@@ -149,7 +150,7 @@ export async function addPasskey(input: { name?: string }, env: RegisterEnv = br
     if (name) body.name = name;
     const verified = await post(env, "/api/auth/passkeys/register/verify", body);
     if (verified.status < 300 && verified.data.ok === true && isObject(verified.data.passkey)) {
-      return { ok: true, passkey: verified.data.passkey as unknown as Passkey };
+      return { ok: true, passkey: verified.data.passkey as unknown as Passkey, onDevice: credential.authenticatorAttachment === "platform" };
     }
     return failed(verified.status, verified.data);
   } catch (err) {
