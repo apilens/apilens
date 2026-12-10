@@ -51,7 +51,7 @@ func TestShellLayout(t *testing.T) {
 	msg := renderPage(t, `{{define "content"}}<p>Body</p>{{end}}`, `{{define "content"}}Body{{end}}`, nil)
 	assertContains(t, "html", msg.HTML,
 		`max-width:600px`, `border-radius:12px`, `border:1px solid #dde2e9`, `padding:32px;`,
-		`background:#eef1f5`, // the grey page
+		`background:#eef1f5`,                     // the grey page
 		`opacity:0;mso-hide:all`, "The key fact", // hidden preheader
 		"You're getting this because of a test.",
 		"APILens · API observability for teams · apilens.ai",

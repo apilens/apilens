@@ -16,59 +16,8 @@ var update = flag.Bool("update", false, "rewrite testdata/golden from the built-
 
 const testUIURL = "https://app.example.com"
 
-// sampleData is the job data for each built-in template. Times are strings,
-// as they arrive after the job's JSON round trip.
-var sampleData = map[string]map[string]any{
-	"auth_code":       {"code": "482913", "expires_in": "15 minutes"},
-	"auth_no_account": {"email": "ada+test@example.com"},
-	"email_change":    {"code": "073518", "expires_in": "15 minutes"},
-	"reauth_code":     {"code": "590214", "expires_in": "15 minutes"},
-	"new_signin": {
-		"device": "Firefox on macOS", "ip": "203.0.113.7", "time": "2026-11-04T09:30:00Z",
-	},
-	"invitation": {
-		"org": "Acme <Labs>", "inviter": "Ada Lovelace", "role": "member",
-		"token": "inv_9f8e7d", "expires_at": "2026-11-11T09:30:00Z",
-		"project": "Shop <EU>", "project_role": "editor",
-	},
-	"security_change": {
-		"change": "passkey_added", "device": "Safari on iOS", "ip": "2001:db8::1", "time": "2026-11-04T09:30:00Z",
-	},
-	"recovery_requested": {
-		"token": "rec_1a2b3c", "ip": "198.51.100.4", "time": "2026-11-04T09:30:00Z", "ready_at": "2026-11-05T09:30:00Z",
-	},
-	"recovery_ready": {"token": "rec_1a2b3c"},
-	"alert_triggered": {
-		"rule": "Checkout <5xx> rate", "app": "storefront", "environment": "production", "metric": "Error rate",
-		"value": "12.5%", "threshold": "> 5%", "window": "5 minutes", "started_at": "2026-11-04T09:30:00Z",
-		"project": "shop", "event": "0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41",
-	},
-	"alert_resolved": {
-		"rule": "Checkout <5xx> rate", "app": "storefront", "environment": "production", "metric": "Error rate",
-		"value": "1.2%", "threshold": "> 5%", "window": "5 minutes", "started_at": "2026-11-04T09:30:00Z",
-		"ended_at": "2026-11-04T10:05:00Z", "project": "shop", "event": "0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41",
-	},
-	"incident": {
-		"reference": "INC-42", "event": "opened", "title": "Checkout <5xx> rate on storefront · production",
-		"severity": "High", "state": "Open", "environment": "production", "apps": "storefront, billing",
-		"impact":    "38 consumers · 4 endpoints · 41% failing",
-		"breakdown": "release v2: 83% of failures, 10% of traffic",
-		"throttled": "Acme, Globex",
-		"duration":  "2 minutes", "started_at": "2026-11-04T09:30:00Z", "ended_at": "", "project": "shop", "ref": "42",
-	},
-	"project_change": {
-		"change": "api_key_created", "project": "Shop <EU>", "slug": "shop-eu", "actor": "Ada Lovelace",
-		"detail": "checkout <prod>", "time": "2026-11-04T09:30:00Z",
-	},
-	"project_deletion_scheduled": {
-		"project": "Shop <EU>", "slug": "shop-eu", "actor": "Ada Lovelace",
-		"time": "2026-11-04T09:30:00Z", "purge_at": "2026-11-11T09:30:00Z",
-	},
-	"api_key_expiring": {
-		"project": "Shop <EU>", "slug": "shop-eu", "key": "checkout <prod>", "prefix": "apl_live_a1b2",
-		"expires_at": "2026-11-11T09:30:00Z",
-	},
-}
+// sampleData is the job data for each built-in template (samples.go).
+var sampleData = Samples()
 
 // projectChangeDetail is the detail each project_change variant is sent with.
 var projectChangeDetail = map[string]string{
