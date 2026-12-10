@@ -37,7 +37,6 @@ import {
   type PasskeyNotice,
   accountMismatch,
   afterPasskey,
-  mismatchCopy,
   passkeyFirst,
   pickStatus,
   ssoPasskeyNotice,
@@ -46,6 +45,7 @@ import { showsOr, signInLayout } from "@/lib/sign-in-layout";
 import { checkNames } from "@/lib/sign-up-names";
 import { BusyButton, Notice, QuietAction } from "./auth-primitives";
 import { ObIcon, ObShell, describedBy } from "./ob";
+import { PasskeyMismatch } from "./passkey-mismatch";
 import { SignInNoticeBanner } from "./sign-in-notice";
 import { useSSOLookup } from "./sso";
 
@@ -483,23 +483,14 @@ export function SignIn({
   // a notice sits above the list (E3) and a problem or the 429 countdown under it (C6, E4).
   // K6: never switch accounts silently.
   if (mismatch) {
-    const copy = mismatchCopy(mismatch.typed, mismatch.account);
     return (
-      <ObShell
-        busy={busy}
-        title={copy.title}
-        lead={copy.lead}
-        account={{ email: mismatch.account, onChange: () => setMismatch(null) }}
-        actions={
-          <>
-            <BusyButton busy={busy && pending !== "code"} disabled={busy} onClick={confirmOther}>
-              {copy.confirm}
-            </BusyButton>
-            <button type="button" className="ah-btn ah-btn--secondary au-btn-full sx-provider" onClick={codeInstead} disabled={busy}>
-              {copy.code}
-            </button>
-          </>
-        }
+      <PasskeyMismatch
+        typed={mismatch.typed}
+        account={mismatch.account}
+        busy={busy ? (pending === "code" ? "code" : "confirm") : null}
+        onConfirm={confirmOther}
+        onCode={codeInstead}
+        onBack={() => setMismatch(null)}
       />
     );
   }

@@ -129,6 +129,20 @@ describe("account mismatch (K6)", () => {
   });
 });
 
+describe("afterPasskey on the code page (K8, K9)", () => {
+  it("K9: a cancelled passkey keeps the code and says so", () => {
+    expect(afterPasskey(PASSKEY_CANCELLED, "verify")).toEqual({ message: null, rearm: false, notice: "verify_cancelled" });
+    expect(PASSKEY_NOTICES.verify_cancelled).toBe("No passkey was used. The code we emailed still works.");
+  });
+
+  it("says why any other passkey failure did not sign in", () => {
+    expect(afterPasskey("passkey_failed", "verify")).toEqual({
+      message: "That passkey didn’t work. Try again or use your email instead.",
+      rearm: false,
+    });
+  });
+});
+
 describe("SSO-enforced domain (K7)", () => {
   it("names the organization and the account the passkey was refused for", () => {
     expect(ssoPasskeyNotice("Acme", "neel@acme.dev")).toBe("Acme requires single sign-on, so passkeys can’t be used for neel@acme.dev.");

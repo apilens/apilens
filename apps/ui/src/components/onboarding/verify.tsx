@@ -12,7 +12,8 @@ import {
   startEmail,
 } from "@/lib/email-start";
 import { MAX_CODE_ATTEMPTS, VERIFY_LEAD, countdown, verifyEmailCode, verifyNext } from "@/lib/email-verify";
-import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
+import { confirmPasskeyAccount, passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
+import { PASSKEY_NOTICES, accountMismatch, afterPasskey } from "@/lib/passkey-sign-in";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
 import { STALE_MESSAGE, codeStale, signedInElsewhere } from "@/lib/verify-tabs";
@@ -36,6 +37,7 @@ import { namePath } from "@/lib/onboarding-invite";
 import { accountHasName } from "@/app/(auth)/verify/actions";
 import { BusyButton, Notice, QuietAction } from "./auth-primitives";
 import { CodeBoxes } from "./code-boxes";
+import { PasskeyMismatch } from "./passkey-mismatch";
 import { ObIcon, ObShell, ObWay, ObWays } from "./ob";
 
 /**
@@ -76,6 +78,10 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
   // A passkey is the way out when the email is slow (read after mount: SSR has none).
   const [passkeys, setPasskeys] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
+  // K9: the passkey sheet was closed; the code still works. A key shows the notice afresh.
+  const [passkeyCancelled, setPasskeyCancelled] = useState(0);
+  // K6: the passkey picked is another account's; nobody is signed in until the person chooses.
+  const [mismatch, setMismatch] = useState<string | null>(null);
   useEffect(() => setPasskeys(passkeysSupported()), []);
   // The box as it was left in this browser (a reload, or back from another step).
   useEffect(() => setRemember(rememberFromCookies(document.cookie)), []);
@@ -209,22 +215,43 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
     }
   };
 
+  const passkeyDone = (res: { next: string; email?: string }) => {
+    rememberAccount(res.email ?? email, "passkey");
+    rememberSignIn("passkey", res.email ?? email);
+    leaveFlow(res.next);
+  };
+
+  /**
+   * "Use a passkey instead" (K8), also Try another way's passkey row: the account's passkey (the
+   * address narrows the browser's list). Cancelled (K9), the emailed code keeps working.
+   */
   const passkey = async () => {
     if (passkeyBusy || sending) return;
     setWays(null);
     setPasskeyBusy(true);
     setProblem(null);
-    const res = await signInWithPasskey({ mediation: "optional", email, next: asked });
-    if (res.ok) {
-      rememberAccount(res.email ?? email, "passkey");
-      rememberSignIn("passkey", res.email ?? email);
-      leaveFlow(res.next);
-      return; // keep the loading state until the next page replaces this one
-    }
+    setPasskeyCancelled(0);
+    const res = await signInWithPasskey({ mediation: "optional", email, typed: email, next: asked, remember });
+    if (res.ok) return passkeyDone(res); // keep the loading state until the next page replaces this one
     setPasskeyBusy(false);
+    const other = accountMismatch(res, email);
+    if (other) return setMismatch(other.account);
+    const step = afterPasskey(res.code, "verify");
+    if (step.notice) setPasskeyCancelled((n) => n + 1);
+    if (step.message) setProblem({ kind: "passkey", message: step.message });
+    input.current?.focus();
+  };
+
+  /** K6 "Continue as …": the passkey's account instead of the typed one. */
+  const confirmOther = async () => {
+    if (passkeyBusy) return;
+    setPasskeyBusy(true);
+    const res = await confirmPasskeyAccount();
+    if (res.ok) return passkeyDone(res);
+    setPasskeyBusy(false);
+    setMismatch(null);
     const message = passkeyError(res.code);
     if (message) setProblem({ kind: "passkey", message });
-    input.current?.focus();
   };
 
   const problemText = view.message;
@@ -257,6 +284,23 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
             Continue to APILens
           </a>
         }
+      />
+    );
+  }
+
+  // K6: the code for the typed address is already on its way, so "instead" just goes back to it.
+  if (mismatch) {
+    return (
+      <PasskeyMismatch
+        typed={email}
+        account={mismatch}
+        busy={passkeyBusy ? "confirm" : null}
+        onConfirm={confirmOther}
+        onCode={() => {
+          setMismatch(null);
+          setTimeout(() => input.current?.focus(), 0);
+        }}
+        onBack={() => setMismatch(null)}
       />
     );
   }
@@ -328,6 +372,19 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
               )}
             </BusyButton>
           )}
+          {passkeys ? (
+            // K8: one visible way to the account's passkey on another device or this one.
+            <button
+              type="button"
+              className={`ah-btn ah-btn--secondary au-btn-full sx-provider${passkeyBusy ? " is-busy" : ""}`}
+              onClick={passkey}
+              disabled={passkeyBusy || sending || done}
+              aria-busy={passkeyBusy || undefined}
+            >
+              {passkeyBusy ? <span className="sx-spin" aria-hidden="true" /> : <ObIcon name="key" />}
+              Use a passkey instead
+            </button>
+          ) : null}
           {view.resendRow ? (
             resent ? (
               // After one resend, the next step is help rather than a third email (V8).
@@ -345,6 +402,11 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
       }
     >
       {invite ? <Notice dismissible>{inviteJoinNotice(invite)}</Notice> : null}
+      {passkeyCancelled > 0 ? (
+        <Notice key={`pk-${passkeyCancelled}`} code="verify_cancelled" onDismiss={() => setPasskeyCancelled(0)}>
+          {PASSKEY_NOTICES.verify_cancelled}
+        </Notice>
+      ) : null}
       {problem?.kind === "stale" ? (
         <Notice tone="warn" code="stale" dismissible>
           {STALE_MESSAGE}

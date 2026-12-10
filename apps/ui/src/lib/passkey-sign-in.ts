@@ -9,14 +9,18 @@ import { PASSKEY_ACCOUNT_MISMATCH, PASSKEY_CANCELLED, passkeyError } from "./aut
 import type { RememberedAccount } from "./remembered-account";
 import { sameAddress } from "./sso";
 
-export type PasskeyVia = "autofill" | "button" | "prompt";
+export type PasskeyVia = "autofill" | "button" | "prompt" | "verify";
 
-/** The notice over the field after a cancelled sheet: K3 after the button, K5 after Continue. */
-export type PasskeyNotice = "button_cancelled" | "prompt_cancelled";
+/**
+ * The notice over the field after a cancelled sheet: K3 after the button, K5 after Continue, K9
+ * on the code page.
+ */
+export type PasskeyNotice = "button_cancelled" | "prompt_cancelled" | "verify_cancelled";
 
 export const PASSKEY_NOTICES: Record<PasskeyNotice, string> = {
   button_cancelled: "No passkey was used. Enter your email to get a code, or try the passkey again.",
   prompt_cancelled: "Passkey cancelled. We haven’t sent a code yet.",
+  verify_cancelled: "No passkey was used. The code we emailed still works.",
 };
 
 /**
@@ -51,11 +55,17 @@ export interface PasskeyStep {
  *   with why. Unknown (C4): the passkey is gone from the account, so forget the shortcut and offer
  *   the code (trying that passkey again would only fail again).
  * - prompt, offline or throttled (C6): not the passkey's fault; say so and keep the passkey route.
+ * - verify, "Use a passkey instead" on the code page (K8): cancelled (K9), nothing is lost and
+ *   the emailed code still works, so say exactly that; any other failure says why.
  */
 export function afterPasskey(code: string, via: PasskeyVia): PasskeyStep {
   if (via === "autofill") {
     if (code === "passkey_unknown" || code === "passkey_failed") return { message: passkeyError(code), rearm: true };
     return { message: null, rearm: false };
+  }
+  if (via === "verify") {
+    if (code === PASSKEY_CANCELLED) return { message: null, rearm: false, notice: "verify_cancelled" };
+    return { message: passkeyError(code), rearm: false };
   }
   if (via === "button") {
     if (code === PASSKEY_CANCELLED) return { message: null, rearm: true, notice: "button_cancelled" };
