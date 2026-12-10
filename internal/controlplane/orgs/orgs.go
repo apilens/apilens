@@ -26,6 +26,7 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/audit"
 )
@@ -103,7 +104,10 @@ type Service struct {
 	// restoreWindow is how long after a delete its owner can restore an
 	// organization (project.deletion_grace: its projects purge after it).
 	restoreWindow time.Duration
-	now           func() time.Time
+	// jobs enqueues the emails a change sends (the two-factor rule's);
+	// nil sends none.
+	jobs Enqueuer
+	now  func() time.Time
 }
 
 // DefaultRestoreWindow is the restore window when WithRestoreWindow is not
@@ -118,6 +122,13 @@ func New(pool *pgxpool.Pool, auditor Auditor) *Service {
 // WithRestoreWindow sets how long after a delete an owner can restore an
 // organization: the deletion grace after which its projects are purged.
 // 0 turns restoring off.
+// WithJobs makes Update email the members a newly required second factor
+// affects.
+func (s *Service) WithJobs(jobs Enqueuer) *Service {
+	s.jobs = jobs
+	return s
+}
+
 func (s *Service) WithRestoreWindow(d time.Duration) *Service {
 	s.restoreWindow = max(0, d)
 	return s
@@ -173,10 +184,37 @@ func (s *Service) create(ctx context.Context, owner uuid.UUID, name, slug string
 	}); err != nil {
 		return Org{}, err
 	}
+	if err := s.welcome(ctx, tx, q, owner, o.Name, o.Slug); err != nil {
+		return Org{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Org{}, fmt.Errorf("orgs: commit: %w", err)
 	}
 	return Org{ID: o.ID, Slug: o.Slug, Name: o.Name, Role: RoleOwner, CreatedAt: o.CreatedAt}, nil
+}
+
+// welcome enqueues the welcome email to owner, in tx, the first time they
+// create an organization (users.welcome_sent_at). Nothing without jobs
+// (WithJobs).
+func (s *Service) welcome(ctx context.Context, tx pgx.Tx, q *db.Queries, owner uuid.UUID, org, slug string) error {
+	if s.jobs == nil {
+		return nil
+	}
+	u, err := q.ClaimWelcomeEmail(ctx, owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("orgs: claim welcome email: %w", err)
+	}
+	data := map[string]any{"org": org, "org_slug": slug}
+	if first, _, _ := strings.Cut(strings.TrimSpace(u.Name), " "); first != "" {
+		data["name"] = first
+	}
+	if _, err := s.jobs.InsertTx(ctx, tx, email.SendArgs{To: u.Email, Template: email.TemplateWelcome, Data: data}, nil); err != nil {
+		return fmt.Errorf("orgs: enqueue welcome email: %w", err)
+	}
+	return nil
 }
 
 // taken builds the SlugTakenError for slug.
