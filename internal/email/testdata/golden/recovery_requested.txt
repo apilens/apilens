@@ -1,17 +1,23 @@
-Subject: Account recovery was requested for your APILens account
+Subject: Someone asked to turn off two-step verification
 
 APILens
 
-Someone asked to recover your APILens account because they lost access to their two-factor device.
+Security
 
-IP address: 198.51.100.4
-Time: Wed, 4 Nov 2026 09:30 UTC
+Someone asked to turn off two-step verification
 
-For your safety, recovery waits until Thu, 5 Nov 2026 09:30 UTC. After that, we will email you a link to turn off two-factor authentication and sign in.
+A request to recover your account was made. For your safety, nothing changes until 11 Dec 2026, 14:58 UTC.
 
-If you did not ask for this, cancel the request now:
-https://app.example.com/auth/recovery/cancel?token=rec_1a2b3c
+Requested: 10 Dec 2026, 14:58 UTC
+IP address: 203.0.113.24
+Turns off: 11 Dec 2026, 14:58 UTC
+
+Wasn't you? Cancel now. Your two-step verification stays on and the request is thrown away.
+
+Cancel this request: https://app.example.com/auth/recovery/cancel?token=rec_1a2b3c
+
+Was it you? Wait. We'll email you again when you can finish.
 
 --
-You're getting this because of a recovery request for your APILens account.
+You're getting this because of an account recovery request for your APILens account.
 APILens · API observability for teams · apilens.ai

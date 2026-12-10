@@ -1,10 +1,14 @@
+{{- /* Data: token (for the status and cancel links). Figma E15 (181:584). */ -}}
 {{template "layout" .}}
 {{- define "content" -}}
-<p style="margin:0 0 24px 0;">The waiting period for your account recovery has ended. You can now turn off two-factor authentication and sign in.</p>
-<p style="margin:0 0 24px 0;"><a class="button" href="{{link "/auth/recovery/status" "token" .token}}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Finish recovery</a></p>
-<p class="muted" style="margin:0 0 16px 0;color:#556070;">Completing recovery signs out every other session. Set up two-factor authentication again afterwards.</p>
-<p style="margin:0;"><strong>Did not ask for this?</strong> <a href="{{link "/auth/recovery/cancel" "token" .token}}" style="color:#4a3ae6;">Cancel the request</a>.</p>
+{{template "tag" (dict "label" "Security" "tone" "warning")}}
+{{template "heading" "You can finish recovering your account"}}
+{{template "para" "The waiting period is over. Finishing turns off two-step verification and signs out every other session."}}
+{{template "button" (dict "href" (link "/auth/recovery/status" "token" .token) "label" "Finish recovery" "kind" "primary")}}
+{{template "textlink" (dict "text" "Wasn't you?" "label" "Cancel the request" "href" (link "/auth/recovery/cancel" "token" .token))}}
+{{template "note" "This link works until you finish or cancel. A newer request replaces it."}}
 {{- end}}
 
+{{define "reason"}}You're getting this because of an account recovery request for your APILens account.{{end}}
+{{define "footer_links"}}{{template "links" (list help)}}{{end}}
 {{define "preheader"}}The waiting period is over{{end}}
-{{define "reason"}}You're getting this because of a recovery request for your APILens account.{{end}}
