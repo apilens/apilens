@@ -8,30 +8,49 @@
 <title>APILens</title>
 <style>
   :root { color-scheme: light dark; supported-color-schemes: light dark; }
-  body, .wrap { margin: 0; padding: 0; background: #ffffff; color: #0d1117; }
-  .card { border: 1px solid #dde2e9; }
-  .muted { color: #556070; }
-  .mark { color: #0d1117; }
-  a { color: #4a3ae6; }
-  .button { background: #5b4bff; color: #ffffff !important; }
-  .code { background: #f2f2f5; color: #0d1117; }
+  body { margin: 0; padding: 0; }
+  .ap-logo-dark { display: none; }
   @media (prefers-color-scheme: dark) {
-    body, .wrap { background: #0b0b0d !important; color: #f2f2f5 !important; }
-    .card { background: #131316 !important; border-color: #2a2a31 !important; }
-    .muted { color: #a3abb8 !important; }
-    .mark { color: #f2f2f5 !important; }
-    a { color: #8d82ff !important; }
-    .button { background: #5b4bff !important; color: #ffffff !important; }
-    .code { background: #0b0b0d !important; color: #f2f2f5 !important; }
+    body, .ap-page { background: #1f1f1f !important; }
+    .ap-card { background: #191919 !important; border-color: #242424 !important; }
+    .ap-ink { color: #eeeeee !important; }
+    .ap-ink-soft { color: #bcbdbc !important; }
+    .ap-ink-muted { color: #999999 !important; }
+    .ap-rule { border-color: #242424 !important; }
+    .ap-link { color: #a4aaf0 !important; }
+    .ap-btn-primary { background: #5f5fc1 !important; border-color: #5f5fc1 !important; color: #eeeeee !important; }
+    .ap-btn-secondary { background: #191919 !important; border-color: #242424 !important; color: #eeeeee !important; }
+    .ap-btn-danger { background: #af4d48 !important; border-color: #af4d48 !important; color: #eeeeee !important; }
+    .ap-code { background: #1f1f1f !important; border-color: #242424 !important; color: #eeeeee !important; }
+    .ap-tone-neutral { background: #1f1f1f !important; color: #bcbdbc !important; border-color: #242424 !important; }
+    .ap-tone-accent { background: #202030 !important; color: #a4aaf0 !important; border-color: #202030 !important; }
+    .ap-tone-success { background: #1e2621 !important; color: #78c598 !important; border-color: #1e2621 !important; }
+    .ap-tone-warning { background: #29241d !important; color: #e4b572 !important; border-color: #e4b572 !important; }
+    .ap-tone-danger { background: #2a201f !important; color: #df7f78 !important; border-color: #af4d48 !important; }
+    .ap-tone-info { background: #012134 !important; color: #9198a8 !important; border-color: #00496d !important; }
+    .ap-strip-accent { background: #5f5fc1 !important; }
+    .ap-strip-success { background: #78c598 !important; }
+    .ap-strip-warning { background: #e4b572 !important; }
+    .ap-strip-danger { background: #af4d48 !important; }
+    .ap-logo-light { display: none !important; }
+    .ap-logo-dark { display: inline-block !important; }
+     
+    .muted { color: #999999 !important; }
+    .code { background: #1f1f1f !important; color: #eeeeee !important; }
+    .button { background: #5f5fc1 !important; color: #eeeeee !important; }
+    a { color: #a4aaf0 !important; }
   }
 </style>
 </head>
-<body style="margin:0;padding:0;">
-<table role="presentation" class="wrap" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
-<tr><td align="center" style="padding:32px 16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;width:100%;">
-<tr><td class="mark" style="padding:0 4px 16px 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;font-weight:700;color:#0d1117;">APILens</td></tr>
-<tr><td class="card" style="border:1px solid #dde2e9;border-radius:8px;padding:28px 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<body class="ap-page" style="margin:0;padding:0;background:#eef1f5;">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#eef1f5;">Ada Lovelace created the API key &#34;checkout &lt;prod&gt;&#34; in the project Shop &lt;EU&gt;.&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<table role="presentation" class="ap-page" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#eef1f5;">
+<tr><td align="center" style="padding:28px 20px 32px 20px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">
+<tr><td align="left" style="padding:0 0 16px 0;"><span class="ap-ink" style="font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.3px;color:#0d1117;">APILens</span></td></tr>
+<tr><td class="ap-card" style="background:#ffffff;border:1px solid #dde2e9;border-radius:12px;overflow:hidden;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
+<tr><td class="ap-ink" style="padding:32px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:20px;color:#0d1117;">
 <p style="margin:0 0 16px 0;">Ada Lovelace created the API key &#34;checkout &lt;prod&gt;&#34; in the project Shop &lt;EU&gt;.</p>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
 <tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Project</td><td style="padding:2px 0;">Shop &lt;EU&gt;</td></tr>
@@ -42,8 +61,11 @@
 <p style="margin:0 0 24px 0;"><a class="button" href="https://app.example.com/shop-eu/access" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Review API keys</a></p>
 <p class="muted" style="margin:0;color:#556070;">You get this email because you are an admin of Shop &lt;EU&gt;. You can turn off these emails in your <a href="https://app.example.com/settings">account settings</a>.</p>
 </td></tr>
-<tr><td class="muted" style="padding:16px 4px 0 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;color:#556070;">
-This is an automated message from <a href="https://app.example.com/" style="color:#4a3ae6;">APILens</a>. Replies are not read.
+</table>
+</td></tr>
+<tr><td class="ap-ink-muted" style="padding:16px 4px 0 4px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:16px;color:#556070;">
+<p style="margin:0 0 6px 0;">You're getting this because you're an admin of Shop &lt;EU&gt;.</p>
+<p style="margin:0;">APILens · API observability for teams · apilens.ai</p>
 </td></tr>
 </table>
 </td></tr>

@@ -12,4 +12,5 @@ If you have an account under a different address, sign in with that one instead.
 If you did not try to sign in, ignore this email. No account was created.
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because someone used ada+test@example.com to sign in to APILens.
+APILens · API observability for teams · apilens.ai

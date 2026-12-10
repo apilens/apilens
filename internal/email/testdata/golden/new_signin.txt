@@ -14,4 +14,5 @@ Not you? Sign out that session and check your security settings:
 https://app.example.com/settings/sessions
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because your APILens account was signed in from a device or network we haven't seen recently.
+APILens · API observability for teams · apilens.ai

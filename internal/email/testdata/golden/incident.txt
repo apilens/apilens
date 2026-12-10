@@ -20,4 +20,5 @@ https://app.example.com/project/shop/incidents/42
 You get this email because this address is on a notification channel of an alert rule behind the incident.
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because incidents in shop notify this address.
+APILens · API observability for teams · apilens.ai
