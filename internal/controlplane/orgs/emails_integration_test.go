@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/riverqueue/river"
 
 	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity/audit"
@@ -26,7 +27,10 @@ import (
 func TestOrgEmailsIntegration(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
-	jc, err := jobs.New(pool, config.JobsConfig{}, jobs.NewRegistry(), time.Second, testutil.Logger(t), prometheus.NewRegistry())
+	reg := jobs.NewRegistry()
+	// Insert-only: the jobs are checked in river_job, never worked.
+	jobs.Register(reg, river.WorkFunc(func(context.Context, *river.Job[email.SendArgs]) error { return nil }))
+	jc, err := jobs.New(pool, config.JobsConfig{}, reg, time.Second, testutil.Logger(t), prometheus.NewRegistry())
 	if err != nil {
 		t.Fatal(err)
 	}
