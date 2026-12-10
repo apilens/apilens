@@ -70,11 +70,11 @@ Effort scale: **S** = up to half a day, **M** = 1–2 days, **L** = 3+ days, **�
 | # | Task | UI | Backend | Needs |
 |---|---|---|---|---|
 | 01 | Shared auth primitives | M | — | — |
-| 02 | Sign in: identifier-first + passkey badge | M | — | 01 |
+| 02 | Sign in: identifier-first + passkey button | M | — | 01 |
 | 03 | Sign up with names | M | S | 01 |
 | 04 | Entry error states (email, rate limit, offline) | S | — | 02, 03 |
 | 05 | SSO states | S | — | 02 |
-| 06 | Passkey sign-in states | S | — | 02 |
+| 06 | Passkey flows (every account, every device) | M | S | 02, 12 |
 | 07 | Provider errors + sign-in notices | S | S | 02 |
 | 08 | Account chooser: several accounts | M | — | 02, D5 |
 | 09 | Sign up: existing address | S | S | 03, D1 |
@@ -141,7 +141,7 @@ Effort scale: **S** = up to half a day, **M** = 1–2 days, **L** = 3+ days, **�
 - **PR:** `feat(ui): shared primitives for the auth screens`
   > Adds the building blocks the redesigned auth flow uses everywhere: code boxes with paste, auto-submit, error shake and locked state; a retry-after countdown; notices; busy buttons; quiet actions; and one spacing scale. Verify and two-factor now share the code boxes. No visible flow change beyond spacing.
 
-## 02 · Sign in: identifier-first with passkey badge
+## 02 · Sign in: identifier-first with passkey button
 
 - **Screens:**
   - `78:557` Sign in
@@ -155,17 +155,18 @@ Effort scale: **S** = up to half a day, **M** = 1–2 days, **L** = 3+ days, **�
   - `components/onboarding/sso.tsx` (350 ms domain lookup)
 - **Effort:** UI M · Backend —
 - **Do:**
-  - **Layout:** heading "Sign in to APILens" → Work email with a **Passkey** badge inside the field (shown only when WebAuthn conditional mediation is available) → primary **Continue** → "or" → **Continue with Google** (hidden when Google is not configured) → "New to APILens? Create an account".
+  - **Layout:** heading "Sign in to APILens" → Work email (passkeys still offered in its autofill) → primary **Continue** → "or" → secondary **Sign in with a passkey** (key icon; hidden without WebAuthn) → **Continue with Google** (hidden when Google is not configured) → "New to APILens? Create an account".
+  - **No badge:** the old in-field "Passkey" badge is gone; people found it unclear.
   - **SSO:** no SSO button. When the domain lookup finds SSO, switch to the `76:86` layout: note + "Continue with SSO" + "Email me a code instead".
   - **Never** ask for a name on sign in.
 - **Tests:** render with and without Google; with and without WebAuthn; SSO domain switch.
 - **Branch:** `feat/auth-t02-sign-in`
 - **Commits:**
   1. `feat(ui): identifier-first sign in with Google below "or"`
-  2. `feat(ui): passkey badge in the email field when autofill is available`
+  2. `feat(ui): sign in with a passkey button below "or"`
   3. `feat(ui): switch to the SSO layout when the domain enforces it`
 - **PR:** `feat(ui): identifier-first sign in`
-  > Sign in now starts with the email field (with a Passkey badge when the browser can offer passkeys), then Continue, then Google below "or". SSO appears only when the typed domain has it. Matches Figma 78:557 and 76:86.
+  > Sign in now starts with the email field, then Continue, then "Sign in with a passkey" and Google below "or". SSO appears only when the typed domain has it. Matches Figma 78:557 and 76:86.
 
 ## 03 · Sign up with first and last name
 
@@ -241,26 +242,61 @@ Effort scale: **S** = up to half a day, **M** = 1–2 days, **L** = 3+ days, **�
 - **PR:** `feat(ui): single sign-on states`
   > Covers enforced SSO (found by lookup or refused on send), a failed provider return, and the four /sign-in-sso states. Figma B1–B7.
 
-## 06 · Passkey sign-in states
+## 06 · Passkey flows (every account, every device)
 
-- **Screens:**
-  - `115:5997` C2 browser sheet
-  - `115:6066` C3 cancelled → code
-  - `115:6122` C4 not recognised
-  - `115:6189` C5 didn't verify
-  - `115:6256` C6 offline/throttled
+- **Screens:** section **1c · Passkeys — every flow**, plus cases table "Passkey cases":
+  - `176:10681` K1 button → pick an account (sheet lists every account's passkeys)
+  - `176:10769` K2 phone / security key (QR)
+  - `176:10842` K3 cancelled from the button
+  - `176:10906` K4 remembered passkey: Continue opens it, no code sent
+  - `176:10982` K5 cancelled after Continue: "We haven't sent a code yet"
+  - `176:11050` K6 typed one account, picked another's passkey
+  - `176:11101` K7 SSO-enforced domain
+  - `176:11175` K8 "Use a passkey instead" on Verify
+  - `176:11264` K9 cancelled on Verify
+  - `176:11337`–`176:11440` K10–K13 offer a passkey after a code sign-in
+  - existing `115:5997` C2, `115:6122` C4, `115:6189` C5, `115:6256` C6, `115:6310` C7
 - **Code:**
-  - `sign-in.tsx:163-189, 257-277`
-  - `lib/auth/passkeys.ts:204-241`
-- **Effort:** UI S · Backend —
+  - `sign-in.tsx:119-189, 233-277` (passkey-first only for a remembered passkey account; cancel sends a code today)
+  - `lib/auth/passkeys.ts:48-50, 204-241`
+  - `components/onboarding/verify.tsx` (no passkey button today; only via Try another way)
+  - `internal/identity/passkey_login.go:51, 114-129, 138-159` (email hint narrows allowCredentials; passkey skips 2FA; **no SSO check**)
+  - `lib/auth/passkey-register.ts` (reuse for the post-sign-in offer)
+- **Effort:** UI M · Backend S
 - **Do:**
-  - Cancelled → send the email code at once (C3).
-  - Unknown → Signal API forget + autofill offered again (C4).
-- **Branch:** `feat/auth-t06-passkey-states`
+  - **Button:** "Sign in with a passkey" starts a discoverable (no email) WebAuthn get over the Sign in page. The browser lists every account's passkeys on this device.
+  - **Continue:** only for an account this browser remembers signing in with a passkey, open that account's passkey (email hint) instead of sending a code. **Never** send the code while a passkey prompt is open.
+  - **Cancel:**
+    - After the button: notice, nothing sent (K3).
+    - After Continue: "Passkey cancelled. We haven't sent a code yet." with Email me a code / Try the passkey again (K5). This replaces today's auto-send.
+  - **Account mismatch:** if a typed email differs from the account the passkey signed in, show K6 and let the person choose.
+    - **Backend:** when verify's account ≠ the email hint, return `passkey_account_mismatch` with a short-lived pending token instead of a session. `confirm` issues the session.
+  - **Verify page:** show "Use a passkey instead" when WebAuthn exists (K8). Cancel keeps the code (K9). Point Try another way's passkey row at the same action.
+  - **SSO:** **backend:** passkey verify refuses accounts on SSO-enforced domains with `sso_required` (K7).
+  - **Offer a passkey:** after an email-code sign-in, show K10 once per device when WebAuthn exists and the account has no passkey here. "Not now" is remembered for 30 days in localStorage. Register with the existing ceremony (K11–K13).
+  - **Keep:** C4 (forget unknown via Signal API), C5, C6, C7.
+  - **Privacy:** Continue must never reveal whether an address has passkeys (passkey-first only from device memory).
+- **Tests:**
+  - UI: cancel never sends a code; mismatch path; button hidden without WebAuthn; offer shown once.
+  - Go: mismatch pending token; SSO refusal.
+- **Branch:** `feat/auth-t06-passkeys`
 - **Commits:**
-  1. `feat(ui): passkey cancelled, unknown, failed and offline states on sign in`
-- **PR:** `feat(ui): passkey sign-in states`
-  > When a passkey is cancelled the code is sent straight away. An unknown passkey is forgotten by the browser, and failures fall back to the code. Figma C2–C6.
+  1. `feat(ui): sign in with a passkey button for any account on the device`
+  2. `fix(ui): cancelling a passkey no longer sends a code by itself`
+  3. `feat(identity): confirm before signing in a different account's passkey`
+  4. `fix(identity): passkeys respect SSO-enforced domains`
+  5. `feat(ui): use a passkey from the code page`
+  6. `feat(ui): offer a passkey after an email-code sign-in`
+- **PR:** `feat: clear passkey sign-in for every account`
+  > Passkeys were hard to find: an unclear badge, then a code page, then Try another way. Now:
+  > - Sign in has a clear "Sign in with a passkey" button that lists every account's passkeys on the device.
+  > - A remembered passkey account opens its passkey straight from Continue, and no code is sent while a prompt is open.
+  > - The code page offers the passkey directly.
+  > - Picking another account's passkey asks first.
+  > - SSO-enforced domains can't be bypassed with a passkey.
+  > - People without a passkey are offered one once.
+  >
+  > Figma 1c K1–K13.
 
 ## 07 · Provider errors and sign-in notices
 
