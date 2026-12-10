@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/apilens/apilens/internal/identity/audit"
@@ -363,6 +364,47 @@ func TestTwoFactorTrustedBrowserFlow(t *testing.T) {
 		pre := f.emailSignIn(t, addr)
 		if status, _, code := f.trusted(t, pre.PreAuthToken, browser); status != http.StatusBadRequest || code != CodeInvalidCode {
 			t.Fatalf("after sign out everywhere: %d %s", status, code)
+		}
+	})
+
+	// A live session of u, from the latest sign-in.
+	liveSession := func(t *testing.T) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		if err := f.pool.QueryRow(f.ctx, `SELECT id FROM sessions WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`, u.ID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	trustedLeft := func(t *testing.T) int {
+		t.Helper()
+		var n int
+		if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM trusted_browsers WHERE user_id = $1`, u.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	t.Run("signing out other sessions forgets it", func(t *testing.T) {
+		browser := trust(t)
+		if _, err := f.sessions.RevokeOthers(f.ctx, u.ID, liveSession(t)); err != nil {
+			t.Fatal(err)
+		}
+		if n := trustedLeft(t); n != 0 {
+			t.Fatalf("trusted browsers left = %d", n)
+		}
+		if _, ok, err := f.svc.BrowserTrusted(f.ctx, u.ID, browser); err != nil || ok {
+			t.Fatalf("trusted after signing out others = %v (%v)", ok, err)
+		}
+	})
+
+	t.Run("ending one session from the list forgets it", func(t *testing.T) {
+		trust(t)
+		if err := f.sessions.Revoke(f.ctx, u.ID, liveSession(t)); err != nil {
+			t.Fatal(err)
+		}
+		if n := trustedLeft(t); n != 0 {
+			t.Fatalf("trusted browsers left = %d", n)
 		}
 	})
 

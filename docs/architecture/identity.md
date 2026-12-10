@@ -212,11 +212,16 @@ sign-in answers `2fa_required`, sends it with the pre-auth token to
 `second_factor: trusted_browser`). An unknown, expired or other account's
 token answers `invalid_code` and leaves the pending sign-in, with all its
 attempts, to `/exchange`. Trust rows reference `user_totp`, so turning 2FA
-off and account recovery drop them by cascade; "sign out everywhere"
-deletes them too. `TwoFactor.TrustAllowed` is the single hook for a policy
-that requires the second factor every time (an organization setting, not
-built yet): when it says no, `/pending` leaves out `trust_allowed`, the
-exchange issues no token and `/trusted` refuses.
+off and account recovery drop them by cascade. Replacing the authenticator
+updates that row in place, so `ConfirmReplace` deletes them itself.
+Signing out of sessions from elsewhere deletes them as well: "sign out
+everywhere", "sign out other sessions" and ending one session from the
+list. A trusted browser is not tied to a session, so these forget every
+trusted browser of the user (signing out of the current session keeps
+them). `TwoFactor.TrustAllowed` decides whether trust is allowed at all: a
+member of an organization with `require_two_factor` is asked for the second
+factor every time, so `/pending` leaves out `trust_allowed`, the exchange
+issues no token and `/trusted` refuses.
 
 **Enabling** (`internal/identity/twofactor.go`, `internal/identity/twofactor`)
 is two session-authenticated calls. `POST /api/v1/auth/2fa/enable` needs a
@@ -583,7 +588,8 @@ SHA-256 is stored. Lifetime is `identity.refresh_token_ttl` (30 days) with
   `POST /api/v1/auth/logout-all` revokes all of the user's sessions.
   `DELETE /api/v1/users/me/sessions/{id}` signs out one session (idempotent,
   204) and `POST /api/v1/users/me/sessions/revoke-others` every session but
-  the caller's (`{"revoked": n}`). Each audits `session.revoked`.
+  the caller's (`{"revoked": n}`). Each audits `session.revoked`. All three,
+  and logout-all, also forget the user's trusted browsers.
 - Revoking a session pushes its `sid` into a Valkey denylist for one access
   token TTL, so its access token stops working within seconds (verifiers
   cache the denylist for 5 s and fall back to TTL-only if Valkey is down).

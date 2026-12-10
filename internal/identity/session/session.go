@@ -396,8 +396,9 @@ func (s *Service) Logout(ctx context.Context, raw string) error {
 
 // Revoke ends the session family of id, a session of user (any row of the
 // family, e.g. an id from the sessions list), audits session.revoked and
-// denylists its access tokens. An unknown id, another user's session or an
-// already ended one is not an error, so revoking is idempotent.
+// denylists its access tokens. It also forgets the browsers trusted to skip
+// the second factor (see revokeFamily). An unknown id, another user's
+// session or an already ended one is not an error, so revoking is idempotent.
 func (s *Service) Revoke(ctx context.Context, user, id uuid.UUID) error {
 	sess, err := s.q.GetSessionForUser(ctx, db.GetSessionForUserParams{ID: id, UserID: user})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -411,7 +412,8 @@ func (s *Service) Revoke(ctx context.Context, user, id uuid.UUID) error {
 
 // RevokeOthers ends every session of user except the family of currentSID
 // (the access token's sid), audits session.revoked and denylists their
-// access tokens. It returns how many sessions it ended, and ErrExpired when
+// access tokens. It also forgets every browser trusted to skip the second
+// factor. It returns how many sessions it ended, and ErrExpired when
 // currentSID is not a session of user.
 func (s *Service) RevokeOthers(ctx context.Context, user, currentSID uuid.UUID) (int64, error) {
 	cur, err := s.q.GetSessionForUser(ctx, db.GetSessionForUserParams{ID: currentSID, UserID: user})
@@ -423,6 +425,11 @@ func (s *Service) RevokeOthers(ctx context.Context, user, currentSID uuid.UUID) 
 	}
 	keep := cur.FamilyID
 	return s.revokeMany(ctx, user, ReasonRevoked, &keep, func(ctx context.Context, q *db.Queries) (int64, error) {
+		// Trusted browsers are not tied to sessions, so ending the others
+		// forgets all of them (this one asks for the second factor again too).
+		if _, err := q.DeleteTrustedBrowsersForUser(ctx, user); err != nil {
+			return 0, fmt.Errorf("session: forget trusted browsers: %w", err)
+		}
 		return q.RevokeOthersForUser(ctx, db.RevokeOthersForUserParams{Reason: ReasonRevoked, UserID: user, KeepFamilyID: keep})
 	})
 }
@@ -495,6 +502,14 @@ func (s *Service) revokeFamily(ctx context.Context, sess db.Session, reason stri
 		n, err := q.RevokeFamily(ctx, db.RevokeFamilyParams{Reason: reason, FamilyID: sess.FamilyID})
 		if err != nil {
 			return fmt.Errorf("session: revoke family: %w", err)
+		}
+		// Ending a session from another one (a lost laptop) also forgets the
+		// browsers trusted to skip the second factor: a trusted browser is not
+		// tied to a session, so all of them go. Signing out of this one keeps them.
+		if reason == ReasonRevoked && n > 0 {
+			if _, err := q.DeleteTrustedBrowsersForUser(ctx, sess.UserID); err != nil {
+				return fmt.Errorf("session: forget trusted browsers: %w", err)
+			}
 		}
 		if n == 0 {
 			return nil
