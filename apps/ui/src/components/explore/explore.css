@@ -1,10 +1,10 @@
 /* Explore (#585; revamped in #1052 and #1061 after Supabase Unified Logs). Tokens from tokens.css
    only. Colour carries meaning: 4xx is --warn, 5xx --error, everything under 400 neutral (also
    said in text: the status code, its reason phrase in the title). The facets sit in the shell's
-   secondary sidebar; the page fills the content pane with one toolbar row, the 60px chart and the
-   table, which scrolls itself under a sticky header, and a request opens in a drawer over it. Rows
-   are 30px (ROW_H in log-table.tsx), two lines (52px) under 640px; only the rows in view are in
-   the DOM. Sizes cite supabase/supabase master (file:line). */
+   secondary sidebar; the page fills the content pane with the title row, the filter row, the
+   status timeline and the table, which scrolls itself under a sticky header, and a request opens
+   in a drawer over it (Figma "APILens — Foundations", page 5.1 Explore, Final). Rows are 32px
+   (ROW_H in log-table.tsx), two lines (52px) under 640px; only the rows in view are in the DOM. */
 .exr { display: flex; height: 100%; min-height: 0; background: var(--bg); }
 .exr-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; }
 
@@ -283,42 +283,45 @@
   .exr-data, .exf-facet__title .cp-ic, .exf-item, .exf-check input { transition: none; }
 }
 
-/* The table. */
-.exl { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+/* The table (Figma 5.1 Final · Explore, Log row 54:293): rows 32px (36px header) with 12px sides
+   and 12px between columns, a hairline under each. Time, status, method, path and numbers are
+   mono 12/16; app, env and consumer sans 13/20. Hover is surface-2 at 50% (120 ms), the open
+   request accent-soft, a multi-selected row accent-soft with a 2px accent edge; rows from before
+   Live started dim to 55%. */
+.exl { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .exl-grid { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; color: var(--ink); }
 .exl-grid:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .exl-head { position: sticky; top: 0; z-index: 2; background: var(--bg); }
-.exl-row { display: grid; align-items: center; box-sizing: border-box; }
-.exl-row--head { height: 36px; box-shadow: inset 0 -1px 0 var(--border); font: 500 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exl-row { display: grid; align-items: center; column-gap: 12px; padding: 0 12px; box-sizing: border-box; }
+.exl-row--head { height: 36px; box-shadow: inset 0 -1px 0 var(--border); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exl-body { position: relative; }
-.exl-body > .exl-row { position: absolute; top: 0; left: 0; right: 0; contain: layout paint; font: 400 12px/16px var(--font-mono); }
+.exl-body > .exl-row { position: absolute; top: 0; left: 0; right: 0; contain: layout paint; border-bottom: 1px solid var(--border); font: 400 12px/16px var(--font-mono); transition: background-color .12s; }
 .exl-body > .exl-row.is-openable { cursor: pointer; }
-.exl-body > .exl-row:hover { background: var(--surface-2); }
+.exl-body > .exl-row:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .exl-body > .exl-row:focus { outline: none; }
-.exl-body > .exl-row:focus-visible { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent-ink); }
-.exl-body > .exl-row.is-4xx { background: color-mix(in srgb, var(--warn) 5%, transparent); }
-.exl-body > .exl-row.is-4xx:hover { background: color-mix(in srgb, var(--warn) 10%, transparent); }
-.exl-body > .exl-row.is-4xx:focus-visible, .exl-body > .exl-row.is-4xx[aria-selected="true"] { background: color-mix(in srgb, var(--warn) 20%, transparent); }
-.exl-body > .exl-row.is-5xx { background: color-mix(in srgb, var(--error) 5%, transparent); }
-.exl-body > .exl-row.is-5xx:hover { background: color-mix(in srgb, var(--error) 10%, transparent); }
-.exl-body > .exl-row.is-5xx:focus-visible, .exl-body > .exl-row.is-5xx[aria-selected="true"] { background: color-mix(in srgb, var(--error) 20%, transparent); }
-.exl-body > .exl-row.is-old { opacity: .5; }
-.exl-cell { min-width: 0; padding: 0 var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.exl-body > .exl-row:focus-visible { background: color-mix(in srgb, var(--surface-2) 50%, transparent); box-shadow: inset 2px 0 0 var(--accent-ink); }
+.exl-body > .exl-row[aria-selected="true"] { background: var(--accent-soft); }
+.exl-body > .exl-row.is-checked { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.exl-body > .exl-row.is-old { opacity: .55; }
+.exl-cell { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .exl-cell--latency, .exl-cell--size, .exl-cell--db_ms, .exl-cell--http_ms { text-align: right; font-variant-numeric: tabular-nums; }
-.exl-cell--time { font-variant-numeric: tabular-nums; }
-.exl-cell--app, .exl-cell--env, .exl-cell--consumer { font-family: var(--font-sans); }
-.exl-row--head .exl-cell { font: inherit; }
-.exl-cell--dot { display: flex; justify-content: center; padding: 0; }
-.exl-cell--method { color: var(--ink-muted); }
+.exl-cell--time { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.exl-cell--size { color: var(--ink-soft); }
+.exl-body .exl-cell--app, .exl-body .exl-cell--env, .exl-body .exl-cell--consumer { font: 400 13px/20px var(--font-sans); }
+.exl-row--head .exl-cell { font: inherit; color: inherit; }
+.exl-cell--dot { display: flex; justify-content: center; }
 .exl-cell--path { display: flex; align-items: center; gap: 6px; }
-.exl-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
+/* The level dot: 2xx/3xx in the accent, 4xx warning, 5xx error. */
+.exl-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--chart-accent); }
 .exl-dot--4xx { background: var(--chart-warn); }
 .exl-dot--5xx { background: var(--chart-error); }
 .exl-faint { color: var(--ink-muted); }
-.exl-status--4xx { color: var(--warn); }
-.exl-status--5xx { color: var(--error); }
+/* Status badge (Figma 54:144): mono 12/20 pill; 2xx/3xx grey, 4xx warn-soft, 5xx error-soft. */
+.exl-status { display: inline-block; padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink-muted); font: 400 12px/20px var(--font-mono); }
+.exl-status--4xx { background: var(--warn-soft); color: var(--warn); }
+.exl-status--5xx { background: var(--error-soft); color: var(--error); }
 .exl-lat--slow { color: var(--warn); }
-.exl-lat--frustrated { color: var(--error); font-weight: 500; }
+.exl-lat--frustrated { color: var(--error); }
 /* Clipped from the left: the last path segment stays in view. */
 .exl-clip { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .exl-clip bdi { direction: ltr; unicode-bidi: isolate; }
@@ -329,7 +332,8 @@
 .exl-bone--dot { width: 7px; height: 7px; border-radius: 50%; }
 @keyframes exl-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 .exl-grid.is-loading .exl-body { -webkit-mask-image: linear-gradient(to bottom, var(--ink) 20%, transparent 95%); mask-image: linear-gradient(to bottom, var(--ink) 20%, transparent 95%); }
-.exl-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 33px; padding: 0 var(--space-4); border-top: 1px solid var(--border); font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+/* The footer (Figma 219:13379): 36px under a hairline, 16px sides; the count, then Load more. */
+.exl-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box; height: 36px; padding: 0 16px; border-top: 1px solid var(--border); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exl-foot p { margin: 0; }
 .exr-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); border-top: 1px solid var(--border); text-align: center; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .exr-empty p { margin: 0; }
@@ -688,9 +692,6 @@ span.rd-j-tog { cursor: default; }
 .exl-check input:checked + .cp-ic { opacity: 1; }
 .exl-row:hover .exl-check, .exl-row.is-selecting .exl-check, .exl-row.is-checked .exl-check { display: grid; }
 .exl-row:hover .exl-dot, .exl-row.is-selecting .exl-dot { display: none; }
-.exl-body > .exl-row[aria-selected="true"] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
-.exl-body > .exl-row.is-4xx[aria-selected="true"] { background: color-mix(in srgb, var(--warn) 20%, transparent); }
-.exl-body > .exl-row.is-5xx[aria-selected="true"] { background: color-mix(in srgb, var(--error) 20%, transparent); }
 /* Timeline rail. */
 .exd-rail { margin: 0; padding: 0; list-style: none; }
 .exd-step__row { position: relative; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: 4px 4px 4px 0; border: 0; border-radius: 4px; background: none; color: var(--ink); font: 400 12px/18px var(--font-sans); text-align: left; cursor: pointer; }

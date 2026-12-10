@@ -15,7 +15,7 @@ import { useAppName } from "./app-names";
 import { TimeHover } from "./time-hover";
 
 /** Row heights in px: one line on wide tables, two on phones (path, then time · status · latency). */
-export const ROW_H = 30;
+export const ROW_H = 32;
 /** The sticky header row: 35px and its hairline, as Supabase's (time_range_default.png). */
 export const HEAD_H = 36;
 export const ROW_H_PHONE = 52;
@@ -278,7 +278,8 @@ export function LogTable({
             {caption ? <> · {caption}</> : null}
           </p>
           {hasMore ? (
-            <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" disabled={loadingMore} onClick={onLoadMore}>
+            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn" disabled={loadingMore} onClick={onLoadMore}>
+              <Icon name="chevronDown" />
               {loadingMore ? "Loading…" : "Load more"}
             </button>
           ) : null}
@@ -352,7 +353,7 @@ const LogRow = memo(function LogRow({
   };
   return (
     <div
-      className={`exl-row${openable ? " is-openable" : ""}${cls === "4xx" || cls === "5xx" ? ` is-${cls}` : ""}${dim ? " is-old" : ""}${phone ? " is-phone" : ""}${checked ? " is-checked" : ""}${selecting ? " is-selecting" : ""}`}
+      className={`exl-row${openable ? " is-openable" : ""}${dim ? " is-old" : ""}${phone ? " is-phone" : ""}${checked ? " is-checked" : ""}${selecting ? " is-selecting" : ""}`}
       role="row"
       aria-rowindex={index + 2}
       aria-selected={open || checked || undefined}

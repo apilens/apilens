@@ -14,17 +14,17 @@ export interface ColumnDef {
   align?: "end";
 }
 
-/** Every column in the default order, with Supabase-like widths. Path takes the rest. */
+/** Every column in the default order, at the Figma's widths (5.1 Final · Explore, Log row 54:293; 12px gaps between). Path takes the rest. */
 export const COLUMNS: readonly ColumnDef[] = [
   { id: "time", label: "Time", width: "150px" },
-  { id: "status", label: "Status", width: "70px" },
+  { id: "status", label: "Status", width: "64px" },
   { id: "method", label: "Method", width: "64px" },
-  { id: "path", label: "Endpoint", width: "minmax(250px, 1fr)" },
-  { id: "app", label: "App", width: "140px" },
-  { id: "env", label: "Env", width: "100px" },
+  { id: "path", label: "Endpoint", width: "minmax(140px, 1fr)" },
+  { id: "app", label: "App", width: "120px" },
+  { id: "env", label: "Env", width: "96px" },
   { id: "latency", label: "Latency", width: "80px", align: "end" },
-  { id: "consumer", label: "Consumer", width: "160px" },
-  { id: "size", label: "Size", width: "80px", align: "end" },
+  { id: "consumer", label: "Consumer", width: "140px" },
+  { id: "size", label: "Size", width: "72px", align: "end" },
   { id: "db_ms", label: "DB time", width: "90px", align: "end" },
   { id: "http_ms", label: "Outbound time", width: "120px", align: "end" },
 ];
@@ -88,8 +88,8 @@ export function visibleColumns(prefs: ColumnPrefs, auto: ReadonlySet<ColumnId>, 
   return prefs.order.filter((id) => id === "path" || id === "time" || (isShown(prefs, auto, id) && !dropped.has(id)));
 }
 
-/** The grid tracks of a row: the status dot, then each column. */
-export const gridTemplate = (cols: readonly ColumnId[]) => ["40px", ...cols.map((id) => columnDef(id).width)].join(" ");
+/** The grid tracks of a row: the 28px status dot, then each column. */
+export const gridTemplate = (cols: readonly ColumnId[]) => ["28px", ...cols.map((id) => columnDef(id).width)].join(" ");
 
 /** `order` with `id` moved to `to` (an index, clamped). */
 export function moveColumn(order: readonly ColumnId[], id: ColumnId, to: number): ColumnId[] {

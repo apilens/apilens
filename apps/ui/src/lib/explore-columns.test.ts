@@ -53,6 +53,6 @@ describe("moveColumn and gridTemplate", () => {
   it("moves a column and builds the tracks", () => {
     expect(moveColumn(["time", "status", "path"], "path", 0)).toEqual(["path", "time", "status"]);
     expect(moveColumn(["time", "status", "path"], "time", 9)).toEqual(["status", "path", "time"]);
-    expect(gridTemplate(["time", "path"])).toBe("40px 150px minmax(250px, 1fr)");
+    expect(gridTemplate(["time", "path"])).toBe("28px 150px minmax(140px, 1fr)");
   });
 });
