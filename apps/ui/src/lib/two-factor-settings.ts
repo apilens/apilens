@@ -59,12 +59,16 @@ export function authenticatorLine(enabled: boolean, confirmedAt: string | null, 
 
 const SINCE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 
-/** "since 4 Nov 2026" for the card, the day in `tz`, in the viewer's locale; empty for a missing or bad date. */
-export function enabledSince(iso: string | null, tz: string, locale?: string): string {
+/**
+ * "since 4 Nov 2026" for the card, the day in `tz`; empty for a missing or bad date. One fixed
+ * locale by default, so the server render and the browser agree (the runtime's own locale made
+ * them differ: "10 Dec 2026" against "Dec 10, 2026", a hydration error).
+ */
+export function enabledSince(iso: string | null, tz: string, locale = "en-GB"): string {
   if (!iso) return "";
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return "";
-  return `since ${zoned(locale ?? new Intl.DateTimeFormat().resolvedOptions().locale, SINCE, tz).format(t)}`;
+  return `since ${zoned(locale, SINCE, tz).format(t)}`;
 }
 
 /**

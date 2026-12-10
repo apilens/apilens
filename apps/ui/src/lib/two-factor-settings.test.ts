@@ -31,6 +31,9 @@ describe("enabledSince", () => {
     expect(enabledSince(null, "UTC")).toBe("");
     expect(enabledSince("nope", "UTC")).toBe("");
   });
+  it("uses one locale by default, so the server render and the browser agree", () => {
+    expect(enabledSince("2026-12-10T10:00:00Z", "UTC")).toBe("since 10 Dec 2026");
+  });
 });
 
 describe("backupCodesText", () => {
