@@ -15,6 +15,7 @@ import { MAX_CODE_ATTEMPTS, VERIFY_LEAD, countdown, verifyEmailCode, verifyNext 
 import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
+import { STALE_MESSAGE, codeStale } from "@/lib/verify-tabs";
 import { SHORT_SESSION_HINT, rememberCookie, rememberFromCookies } from "@/lib/remember-choice";
 import { useRetryAfter } from "@/lib/retry-after";
 import {
@@ -60,6 +61,8 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
   const [attempts, setAttempts] = useState<number | null>(null);
   // This tab asked for a newer code: a used code is then most likely the older one (V7).
   const [resent, setResent] = useState(false);
+  // When the code on screen was sent: the page load, then each resend (V20 counts from it).
+  const sentAt = useRef(Date.now());
   // "Didn't get the email?" (V10) or "Try another way" (94:1042) over the code step, or null.
   const [ways, setWays] = useState<VerifyWaysScreen | null>(null);
   // Signed in: the button says so while the next page loads.
@@ -84,6 +87,17 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
   useEffect(() => {
     if (problem?.kind === "rate_limited" && wait <= 0) setProblem(null);
   }, [problem, wait]);
+
+  // A tab that comes back after the code's 15 minutes says so up front (V20).
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState !== "visible" || !codeStale(sentAt.current, Date.now())) return;
+      setCode("");
+      setProblem((p) => (p?.kind === "too_many_attempts" ? p : { kind: "stale" }));
+    };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
 
   if (!email) return null;
 
@@ -161,6 +175,7 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
         setProblem(null);
         setAttempts(MAX_CODE_ATTEMPTS);
         setResent(true);
+        sentAt.current = Date.now();
         setSent(true);
         input.current?.focus();
         break;
@@ -300,6 +315,11 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
       }
     >
       {invite ? <Notice dismissible>{inviteJoinNotice(invite)}</Notice> : null}
+      {problem?.kind === "stale" ? (
+        <Notice tone="warn" code="stale" dismissible>
+          {STALE_MESSAGE}
+        </Notice>
+      ) : null}
       <CodeBoxes
         inputRef={input}
         value={code}

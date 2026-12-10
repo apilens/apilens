@@ -64,6 +64,12 @@ describe("verifyView", () => {
   });
 });
 
+describe("verifyView for a tab left open", () => {
+  it("locks the boxes and offers a new code, the warning sitting above them (V20)", () => {
+    expect(verifyView({ kind: "stale" })).toMatchObject({ message: null, primary: "new_code", locked: true, resendRow: false, enabled: true });
+  });
+});
+
 describe("verifyView when the check itself failed", () => {
   it("keeps the digits and offers Try again when offline (V17)", () => {
     expect(verifyView({ kind: "network" })).toMatchObject({

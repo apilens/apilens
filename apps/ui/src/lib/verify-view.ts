@@ -19,6 +19,8 @@ export type VerifyProblem =
   /** `resent`: this tab asked for a newer code, so the typed one is most likely the older one. */
   | { kind: "code_used"; resent: boolean; left: number | null }
   | { kind: "code_expired" }
+  /** The tab came back after the code's 15 minutes (V20): said up front, before anything is typed. */
+  | { kind: "stale" }
   | { kind: "too_many_attempts" }
   | { kind: "rate_limited" }
   | { kind: "network" }
@@ -63,6 +65,9 @@ export function verifyView(problem: VerifyProblem | null, wait = 0): VerifyView 
     case "code_expired":
       // V6: the digits stay, red; the way on is a new code.
       return { ...base, message: EXPIRED_MESSAGE, primary: "new_code", invalid: true, resendRow: false, enabled: true };
+    case "stale":
+      // V20: the warning is a notice above the boxes (the page shows it); the way on is a new code.
+      return { ...base, primary: "new_code", locked: true, clear: true, resendRow: false, enabled: true };
     case "too_many_attempts":
       // V5: locked and emptied; the way on is a new code.
       return { ...base, message: LOCKED_MESSAGE, primary: "new_code", locked: true, clear: true, resendRow: false, enabled: true };
