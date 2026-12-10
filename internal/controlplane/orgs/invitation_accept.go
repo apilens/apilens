@@ -377,7 +377,20 @@ func (s *InvitationService) acceptedBy(ctx context.Context, q *db.Queries, inv i
 	if err != nil {
 		return err
 	}
-	g.AcceptedByYou, g.Role, g.Projects = true, m.Role, projects[inv.ID]
+	// Only the roles they hold: one skipped because the project was full is not theirs.
+	held := []InvitationProject{}
+	for _, p := range projects[inv.ID] {
+		pm, err := q.GetProjectMember(ctx, db.GetProjectMemberParams{ProjectID: p.ID, UserID: viewer})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("orgs: get project grant: %w", err)
+		}
+		p.Role = pm.Role
+		held = append(held, p)
+	}
+	g.AcceptedByYou, g.Role, g.Projects = true, m.Role, held
 	return nil
 }
 

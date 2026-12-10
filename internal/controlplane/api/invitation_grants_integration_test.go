@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -257,5 +258,20 @@ func TestInvitationProjectGrantOverMemberLimit(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT count(*) FROM memberships WHERE user_id = $1`, f.users["invitee"]); n != 1 {
 		t.Fatalf("memberships = %d, want 1", n)
+	}
+	// Back on the link, the skipped project is not listed as theirs.
+	resp = f.api.Get(invitationLinkPath(token), as(f.users["invitee"]))
+	var p struct {
+		Code       string `json:"code"`
+		Invitation struct {
+			AcceptedByYou bool              `json:"accepted_by_you"`
+			Projects      []json.RawMessage `json:"projects"`
+		} `json:"invitation"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Code != "invite_accepted" || !p.Invitation.AcceptedByYou || len(p.Invitation.Projects) != 0 {
+		t.Fatalf("lookup after skip = %s", resp.Body)
 	}
 }
