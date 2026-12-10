@@ -37,6 +37,8 @@ import (
 //   - date T      T as "4 November 2026".
 //   - security CHANGE  the copy (.Subject, .Summary) for a security_change
 //     value; unknown values fail the render.
+//   - logo        the configured lockup (WithLogo), or nil for the text
+//     wordmark; used by the HTML layout.
 
 //go:embed templates
 var embedded embed.FS
@@ -59,6 +61,15 @@ type compiled struct {
 type Renderer struct {
 	templates map[string]compiled
 	uiURL     *url.URL // nil: link fails
+	logo      *Logo    // nil: the text wordmark
+}
+
+// Logo is the hosted lockup image shown above every email (email.logo_url,
+// email.logo_dark_url). Dark is optional: without it the light image is
+// shown in dark mode too.
+type Logo struct {
+	Light string
+	Dark  string
 }
 
 // Option configures a Renderer.
@@ -75,6 +86,31 @@ func WithPublicUIURL(raw string) Option {
 		u.Path = strings.TrimSuffix(u.Path, "/")
 		u.RawPath, u.RawQuery, u.Fragment = "", "", ""
 		r.uiURL = u
+		return nil
+	}
+}
+
+// WithLogo shows the lockup at light (and dark, when set) above every email
+// instead of the text wordmark. Both must be absolute http(s) URLs. An empty
+// light URL keeps the text wordmark.
+func WithLogo(light, dark string) Option {
+	return func(r *Renderer) error {
+		if light == "" {
+			if dark != "" {
+				return errors.New("email: a dark logo needs a light logo")
+			}
+			return nil
+		}
+		for _, raw := range []string{light, dark} {
+			if raw == "" {
+				continue
+			}
+			u, err := url.Parse(raw)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("email: logo URL %q: want an absolute http(s) URL", raw)
+			}
+		}
+		r.logo = &Logo{Light: light, Dark: dark}
 		return nil
 	}
 }
@@ -202,6 +238,7 @@ func (r *Renderer) funcs() map[string]any {
 		"date":     func(v any) (string, error) { return formatTime(v, "2 January 2006") },
 		"security": securityChangeCopy,
 		"project":  projectChangeCopy,
+		"logo":     func() *Logo { return r.logo },
 	}
 }
 

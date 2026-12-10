@@ -682,6 +682,10 @@ func TestEmailValidation(t *testing.T) {
 		{"zero timeout", with("APILENS_EMAIL__TIMEOUT=0s"), "email.timeout"},
 		{"bad from", []string{"APILENS_EMAIL__PROVIDER=smtp", "APILENS_EMAIL__HOST=h", "APILENS_EMAIL__FROM=not an address"}, "email.from"},
 		{"bad reply_to", with("APILENS_EMAIL__REPLY_TO=nope"), "email.reply_to"},
+		{"logos and support", with("APILENS_EMAIL__LOGO_URL=https://cdn.example.com/lockup.png", "APILENS_EMAIL__LOGO_DARK_URL=https://cdn.example.com/lockup-dark.png", "APILENS_EMAIL__SUPPORT_EMAIL=Support <help@example.com>"), ""},
+		{"relative logo", with("APILENS_EMAIL__LOGO_URL=/lockup.png"), "email.logo_url"},
+		{"dark logo alone", with("APILENS_EMAIL__LOGO_DARK_URL=https://cdn.example.com/lockup-dark.png"), "email.logo_dark_url"},
+		{"bad support_email", with("APILENS_EMAIL__SUPPORT_EMAIL=help"), "email.support_email"},
 		{"password without username", with("APILENS_EMAIL__PASSWORD=x"), "email.password"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

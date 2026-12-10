@@ -1,9 +1,15 @@
-{{- /* Shared plain-text layout. Pages define "content". */ -}}
+{{- /*
+Shared plain-text layout. Pages define "content" and "reason" (the footer's
+"You're getting this because ..."), and may define "footer_links" as
+"Label: URL" lines.
+*/ -}}
 {{define "layout" -}}
 APILens
 
 {{template "content" .}}
 
 --
-This is an automated message from APILens ({{link "/"}}). Replies are not read.
+{{template "reason" .}}
+{{- block "footer_links" .}}{{end}}
+APILens · API observability for teams · apilens.ai
 {{- end}}

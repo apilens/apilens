@@ -478,6 +478,14 @@ type EmailConfig struct {
 	// TLS is starttls, tls (implicit) or none.
 	TLS     string        `koanf:"tls"`
 	Timeout time.Duration `koanf:"timeout"`
+	// LogoURL is a hosted PNG of the APILens lockup shown above every
+	// email; LogoDarkURL its dark-mode variant. Without LogoURL the
+	// wordmark is text (self-hosted installs need no image host).
+	LogoURL     string `koanf:"logo_url"`
+	LogoDarkURL string `koanf:"logo_dark_url"`
+	// SupportEmail is a human address people can write to; the welcome
+	// email uses it as Reply-To. Empty: no Reply-To.
+	SupportEmail string `koanf:"support_email"`
 }
 
 // LogOnly reports whether email is written to the log instead of delivered.
@@ -624,6 +632,9 @@ func Defaults() map[string]any {
 		"email.reply_to":      "",
 		"email.tls":           EmailTLSStartTLS,
 		"email.timeout":       "10s",
+		"email.logo_url":      "",
+		"email.logo_dark_url": "",
+		"email.support_email": "",
 	}
 	retentionDefaults(m)
 	auditDefaults(m)
@@ -961,6 +972,19 @@ func (c *Config) validateEmail() []error {
 	if e.ReplyTo != "" {
 		if _, err := mail.ParseAddress(e.ReplyTo); err != nil {
 			errs = append(errs, fmt.Errorf("email.reply_to %q: not a valid address: %w", e.ReplyTo, err))
+		}
+	}
+	for _, logo := range []struct{ key, v string }{{"email.logo_url", e.LogoURL}, {"email.logo_dark_url", e.LogoDarkURL}} {
+		if logo.v != "" && !isHTTPURL(logo.v) {
+			errs = append(errs, fmt.Errorf("%s %q: want an absolute http(s) URL", logo.key, logo.v))
+		}
+	}
+	if e.LogoDarkURL != "" && e.LogoURL == "" {
+		errs = append(errs, errors.New("email.logo_dark_url is set without email.logo_url"))
+	}
+	if e.SupportEmail != "" {
+		if _, err := mail.ParseAddress(e.SupportEmail); err != nil {
+			errs = append(errs, fmt.Errorf("email.support_email %q: not a valid address: %w", e.SupportEmail, err))
 		}
 	}
 	if e.Password != "" && e.Username == "" {
