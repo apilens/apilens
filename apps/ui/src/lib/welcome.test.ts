@@ -65,7 +65,7 @@ describe("welcomeCards", () => {
 
   it("never offers an invitation to an organization the user already belongs to", () => {
     const cards = welcomeCards(ctx([org("globex", "Globex")]), [invitation()]);
-    expect(cards).toEqual([{ kind: "member", slug: "globex", name: "Globex" }]);
+    expect(cards).toEqual([{ kind: "member", slug: "globex", name: "Globex", role: "member" }]);
   });
 
   it("shows one card per organization when two invitations share it", () => {
