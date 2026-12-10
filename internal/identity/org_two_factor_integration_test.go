@@ -14,6 +14,7 @@ import (
 	"github.com/apilens/apilens/internal/identity/session"
 	"github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/identity/token"
+	"github.com/apilens/apilens/internal/identity/twofactor"
 )
 
 // setupClaim reports whether the access token raw carries setup_2fa.
@@ -71,7 +72,14 @@ func TestOrgTwoFactorEnforcementIntegration(t *testing.T) {
 	if tok := f.newSession(t, u); setupClaim(t, tok.AccessToken) {
 		t.Fatal("no organization requires 2FA: the session must not be restricted")
 	}
+	policy := twofactor.NewPolicy(f.pool)
+	if req, err := policy.RequiredByOrg(f.ctx, u.ID); err != nil || req {
+		t.Fatalf("RequiredByOrg before joining = %v, %v", req, err)
+	}
 	require := f.requiringOrg(t, u.ID, "acme-2fa")
+	if req, err := policy.RequiredByOrg(f.ctx, u.ID); err != nil || !req {
+		t.Fatalf("RequiredByOrg in a requiring org = %v, %v", req, err)
+	}
 
 	// Without a second factor every token is restricted, refreshed ones too.
 	tok := f.newSession(t, u)

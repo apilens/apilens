@@ -106,3 +106,14 @@ func TestPendingID(t *testing.T) {
 		t.Fatal("PendingID must not contain the secret")
 	}
 }
+
+func TestFactorsAny(t *testing.T) {
+	for _, tc := range []struct {
+		f    Factors
+		want bool
+	}{{Factors{}, false}, {Factors{TOTP: true}, true}, {Factors{Passkeys: 2}, true}} {
+		if got := tc.f.Any(); got != tc.want {
+			t.Errorf("%+v.Any() = %v, want %v", tc.f, got, tc.want)
+		}
+	}
+}

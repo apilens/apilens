@@ -73,6 +73,15 @@ func (p *Policy) Factors(ctx context.Context, user uuid.UUID) (Factors, error) {
 	return Factors{TOTP: r.Totp > 0, Passkeys: int(r.Passkeys)}, nil
 }
 
+// RequiredByOrg reports whether an active organization of user requires
+// two-factor authentication. Such a requirement means a second factor on
+// every sign-in, so "trust this browser" must not be offered or accepted
+// for the user.
+func (p *Policy) RequiredByOrg(ctx context.Context, user uuid.UUID) (bool, error) {
+	orgs, err := p.Orgs(ctx, user)
+	return len(orgs) > 0, err
+}
+
 // SetupRequired reports whether an organization of user requires
 // two-factor authentication and user has no second factor yet: their
 // session may then only set one up.
