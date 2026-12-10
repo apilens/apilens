@@ -3,9 +3,13 @@ import {
   REMEMBERED_ACCOUNT_KEY,
   emailInitials,
   fitsMaskedEmail,
+  MAX_REMEMBERED_ACCOUNTS,
+  canRemoveAccounts,
   forgetAccount,
   readRememberedAccount,
+  readRememberedAccounts,
   relativeDay,
+  renameRememberedAccount,
   rememberAccount,
 } from "./remembered-account";
 
@@ -37,7 +41,7 @@ describe("remembered account storage", () => {
     expect(readRememberedAccount(s)).toBeNull();
     rememberAccount("  ada@example.com ", undefined, 1_700_000_000_000, s);
     expect(readRememberedAccount(s)).toEqual({ email: "ada@example.com", at: 1_700_000_000_000 });
-    forgetAccount(s);
+    forgetAccount(undefined, s);
     expect(readRememberedAccount(s)).toBeNull();
   });
 
@@ -55,10 +59,74 @@ describe("remembered account storage", () => {
     expect(readRememberedAccount(s)).toEqual({ email: "ada@example.com", at: 1 });
   });
 
+  it("remembers up to three accounts, newest first (D5)", () => {
+    const s = memory();
+    rememberAccount("a@example.com", "email", 1, s);
+    rememberAccount("b@example.com", "passkey", 2, s);
+    rememberAccount("c@example.com", "email", 3, s);
+    expect(readRememberedAccounts(s).map((a) => a.email)).toEqual(["c@example.com", "b@example.com", "a@example.com"]);
+    rememberAccount("d@example.com", "email", 4, s);
+    expect(readRememberedAccounts(s).map((a) => a.email)).toEqual(["d@example.com", "c@example.com", "b@example.com"]);
+    expect(MAX_REMEMBERED_ACCOUNTS).toBe(3);
+  });
+
+  it("moves an account signing in again to the front, once", () => {
+    const s = memory();
+    rememberAccount("a@example.com", "email", 1, s);
+    rememberAccount("b@example.com", "email", 2, s);
+    rememberAccount("A@Example.com", "passkey", 3, s);
+    expect(readRememberedAccounts(s)).toEqual([
+      { email: "A@Example.com", at: 3, method: "passkey" },
+      { email: "b@example.com", at: 2, method: "email" },
+    ]);
+  });
+
+  it("reads an older build's single account as a list of one, and skips bad entries", () => {
+    const s = memory();
+    s.m.set(REMEMBERED_ACCOUNT_KEY, '{"email":"ada@example.com","at":1}');
+    expect(readRememberedAccounts(s)).toEqual([{ email: "ada@example.com", at: 1 }]);
+    s.m.set(REMEMBERED_ACCOUNT_KEY, '[{"email":"ada@example.com","at":1},{"email":"junk"},7]');
+    expect(readRememberedAccounts(s)).toEqual([{ email: "ada@example.com", at: 1 }]);
+  });
+
+  it("removes one account from this device and keeps the rest in order (E2)", () => {
+    const s = memory();
+    rememberAccount("a@example.com", "email", 1, s);
+    rememberAccount("b@example.com", "email", 2, s);
+    rememberAccount("c@example.com", "email", 3, s);
+    forgetAccount("B@example.com", s);
+    expect(readRememberedAccounts(s).map((a) => a.email)).toEqual(["c@example.com", "a@example.com"]);
+    forgetAccount("c@example.com", s);
+    forgetAccount("a@example.com", s);
+    expect(readRememberedAccounts(s)).toEqual([]);
+    expect(s.m.has(REMEMBERED_ACCOUNT_KEY)).toBe(false);
+  });
+
+  it("offers removal only with several accounts (76:134 vs E1)", () => {
+    const one = [{ email: "a@example.com", at: 1 }];
+    expect(canRemoveAccounts([])).toBe(false);
+    expect(canRemoveAccounts(one)).toBe(false);
+    expect(canRemoveAccounts([...one, { email: "b@example.com", at: 2 }])).toBe(true);
+  });
+
+  it("follows an email change in place", () => {
+    const s = memory();
+    rememberAccount("a@example.com", "passkey", 1, s);
+    rememberAccount("b@example.com", "email", 2, s);
+    renameRememberedAccount("A@example.com", "new@example.com", s);
+    expect(readRememberedAccounts(s)).toEqual([
+      { email: "b@example.com", at: 2, method: "email" },
+      { email: "new@example.com", at: 1, method: "passkey" },
+    ]);
+    renameRememberedAccount("nobody@example.com", "x@example.com", s);
+    expect(readRememberedAccounts(s)).toHaveLength(2);
+  });
+
   it("falls back to nothing when storage is blocked", () => {
     expect(() => rememberAccount("ada@example.com", "email", 1, blocked)).not.toThrow();
     expect(readRememberedAccount(blocked)).toBeNull();
-    expect(() => forgetAccount(blocked)).not.toThrow();
+    expect(() => forgetAccount(undefined, blocked)).not.toThrow();
+    expect(() => forgetAccount("ada@example.com", blocked)).not.toThrow();
     expect(readRememberedAccount(null)).toBeNull();
   });
 

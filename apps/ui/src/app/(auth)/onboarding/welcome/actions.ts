@@ -12,11 +12,11 @@ import { landingAfterJoin } from "@/lib/landing";
 import { saveError, savedAnswers } from "@/lib/onboarding-save";
 import { type CreateOrgResult, ORG_SLUG } from "@/lib/org-slug";
 import { checkName } from "@/lib/profile";
-import { newProjectHref, projectHref } from "@/lib/routes";
+import { orgHref, projectHref } from "@/lib/routes";
 import { type ServerSession, withActionSession } from "@/lib/server-session";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
-export type JoinResult = { ok: true; href: string } | { ok: false; error: string };
+export type JoinResult = { ok: true; href: string } | { ok: false; error: string; stale?: true };
 export type CreateResult = { ok: true; href: string; org: string } | Extract<CreateOrgResult, { ok: false }>;
 
 /** The step stored once onboarding is finished (`users.OnboardingStepDone`). */
@@ -87,7 +87,7 @@ export async function continueToOrganization(slug: string): Promise<JoinResult> 
 
 /** Accepts the pending invitation `id` and opens the organization it is to. */
 export async function acceptInvitation(id: string): Promise<JoinResult> {
-  if (typeof id !== "string" || !UUID.test(id)) return { ok: false, error: invitationsError("invite_expired") };
+  if (typeof id !== "string" || !UUID.test(id)) return { ok: false, error: invitationsError("invite_expired"), stale: true };
   return withActionSession(async (session) => {
     try {
       const org = await session.call((o) => identity().acceptMyInvitation(id, o));
@@ -96,20 +96,42 @@ export async function acceptInvitation(id: string): Promise<JoinResult> {
       if (!isApiError(err)) throw err;
       // 409 `invitation_not_pending` (already accepted, revoked or expired) and 404 (someone
       // else's, or gone) both mean the card is stale; the screen reloads the list with the message.
-      if (err.code === "invitation_not_pending" || err.status === 404) return { ok: false, error: invitationsError("invite_expired") };
+      if (err.code === "invitation_not_pending" || err.status === 404) return { ok: false, error: invitationsError("invite_expired"), stale: true };
       return { ok: false, error: joinError(err.code, THIS_ORG) };
     }
   });
 }
 
 /**
- * Creates the organization and finishes onboarding. Its first project is the next step, on the
- * organization's own "Create a project" page -- Supabase's /new, then /new/<org> -- so the user
- * names the project there, with its environments, instead of being handed one.
+ * Creates the organization and finishes onboarding. Inviting the team is the next step, then the
+ * organization's home, where its first project is created -- so the user names the project there,
+ * with its environments, instead of being handed one.
  */
 export async function createOrganization(name: string, slug: string): Promise<CreateResult> {
   const org = await createOrg(name, slug, true);
   if (!org.ok) return org;
   await withActionSession((session) => complete(session, { org_slug: org.slug }));
-  return { ok: true, href: newProjectHref(org.slug), org: org.slug };
+  // Next, "Invite your team" (task 36), then the organization's home with its first project to create.
+  return { ok: true, href: `/onboarding/invite?${new URLSearchParams({ org: org.slug, next: orgHref(org.slug) })}`, org: org.slug };
 }
+
+/**
+ * Restores the organization `slug` the user owned and deleted recently (O8), with its members and
+ * projects, finishes onboarding and opens it.
+ */
+export async function restoreOrganization(slug: string): Promise<JoinResult> {
+  if (typeof slug !== "string" || !ORG_SLUG.test(slug)) return { ok: false, error: RESTORE_FAILED };
+  return withActionSession(async (session) => {
+    try {
+      await session.call((o) => identity().restoreOrg(slug, o));
+      return await land(session, await session.call((o) => identity().context(o)), slug);
+    } catch (err) {
+      if (!isApiError(err)) throw err;
+      if (err.code === "not_found") return { ok: false, error: "That organization can no longer be restored." };
+      if (err.code === "slug_taken") return { ok: false, error: "Someone else has taken its address since. Create a new organization instead." };
+      return { ok: false, error: joinError(err.code, THIS_ORG) };
+    }
+  });
+}
+
+const RESTORE_FAILED = "That organization can no longer be restored.";

@@ -1,14 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { type FormEvent, useState } from "react";
-import { SSO_LOOKUP_FAILED, SSO_NEEDS_EMAIL, SSO_NOT_SET_UP, lookupSSO } from "@/lib/sso";
-import { ObShell } from "./ob";
+import { isEntryEmail } from "@/lib/entry-email";
+import { lookupSSO, ssoPageProblem } from "@/lib/sso";
+import { BusyButton, QuietAction } from "./auth-primitives";
+import { ObShell, describedBy } from "./ob";
 
 /**
- * Supabase's /sign-in-sso: one work email, then the organization's identity provider. The lookup
- * (`lookupSSO`) answers where that domain signs in; a domain without SSO says so and points back
- * to the other ways in. Identity still enforces SSO on the email code, so nothing here admits anyone.
+ * Supabase's /sign-in-sso (76:242): one work email, then the organization's identity provider.
+ * The lookup (`lookupSSO`) answers where that domain signs in; an empty address (B4), a domain
+ * without SSO (B5) or a failed lookup (B6) says so under the field and keeps the address, and a
+ * match redirects with Continue spinning (B7). Identity still enforces SSO on the email code, so
+ * nothing here admits anyone.
  */
 export function SignInSSO({ next }: { next?: string }) {
   const [email, setEmail] = useState("");
@@ -20,16 +23,16 @@ export function SignInSSO({ next }: { next?: string }) {
     e.preventDefault();
     if (busy) return;
     const address = email.trim();
-    if (!address) return setProblem(SSO_NEEDS_EMAIL);
+    if (!isEntryEmail(address)) return setProblem(ssoPageProblem("empty"));
     setBusy(true);
     setProblem(null);
     const res = await lookupSSO({ email: address, next });
     if (res.kind === "match") {
       window.location.assign(res.match.startUrl);
-      return; // keep the loading state until the provider's page replaces this one
+      return; // keep the spinner until the provider's page replaces this one
     }
     setBusy(false);
-    setProblem(res.kind === "none" ? SSO_NOT_SET_UP : SSO_LOOKUP_FAILED);
+    setProblem(ssoPageProblem(res));
   };
 
   return (
@@ -39,12 +42,10 @@ export function SignInSSO({ next }: { next?: string }) {
       lead="For organizations that sign in through their company’s identity provider."
       actions={
         <>
-          <button type="submit" form="sso-form" className={`ah-btn ah-btn--primary ah-btn--lg${busy ? " is-loading" : ""}`} disabled={busy} aria-busy={busy || undefined}>
+          <BusyButton type="submit" form="sso-form" busy={busy}>
             Continue
-          </button>
-          <Link className="ah-btn ah-btn--ghost" href={`/sign-in${keepNext}`}>
-            Use another way to sign in
-          </Link>
+          </BusyButton>
+          <QuietAction href={`/sign-in${keepNext}`}>Use another way to sign in</QuietAction>
         </>
       }
     >
@@ -68,7 +69,7 @@ export function SignInSSO({ next }: { next?: string }) {
                 setProblem(null);
               }}
               aria-invalid={problem ? true : undefined}
-              aria-describedby={problem ? "sso-err" : undefined}
+              aria-describedby={describedBy(problem && "sso-err")}
             />
           </div>
           {problem ? (

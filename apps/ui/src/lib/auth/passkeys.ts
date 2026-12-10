@@ -163,11 +163,19 @@ const isAbort = (err: unknown, signal?: AbortSignal) =>
 /**
  * Runs one passkey sign-in. `email` (optional) narrows the browser's choice to that account's
  * passkeys; `next` is where to land; `remember` asks for a session length other than the
- * default. Never throws: a dismissed sheet or an aborted `signal` is
+ * default. `verifyPath` sends the assertion somewhere other than the sign-in route (the
+ * two-factor step's own, which also ends its pending sign-in). Never throws: a dismissed sheet or an aborted `signal` is
  * `{ok: false, code: "cancelled"}`, transport failures are `network_error`.
  */
 export async function signInWithPasskey(
-  input: { mediation: PasskeyMediation; signal?: AbortSignal; email?: string; next?: string; remember?: boolean },
+  input: {
+    mediation: PasskeyMediation;
+    signal?: AbortSignal;
+    email?: string;
+    next?: string;
+    remember?: boolean;
+    verifyPath?: string;
+  },
   env: PasskeyEnv = browserEnv(),
 ): Promise<PasskeyResult> {
   const { mediation, signal } = input;
@@ -193,7 +201,7 @@ export async function signInWithPasskey(
     const body: Json = { challenge_id: challengeId, credential: assertionToJSON(credential) };
     if (input.next) body.next = input.next;
     if (input.remember !== undefined) body.remember = input.remember;
-    const verified = await post(env, "/api/auth/passkeys/login/verify", body, signal);
+    const verified = await post(env, input.verifyPath ?? "/api/auth/passkeys/login/verify", body, signal);
     if (verified.status < 300 && verified.data.ok === true && sameOrigin(verified.data.next)) {
       const signedInAs = verified.data.email;
       return typeof signedInAs === "string" && signedInAs.includes("@")

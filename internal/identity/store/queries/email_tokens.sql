@@ -3,9 +3,10 @@
 -- identity reads or writes auth_email_tokens (ADR 0005); link_token_hash and
 -- code_hash are hashes, never the secrets. next_path must be a relative path
 -- (the table check rejects anything else). Call InvalidateEmailTokensForEmail
--- first so only the newest email works.
-INSERT INTO auth_email_tokens (id, email, intent, user_id, link_token_hash, code_hash, next_path, ip, user_agent, expires_at)
-VALUES (@id, @email, @intent, sqlc.narg('user_id'), @link_token_hash, @code_hash, sqlc.narg('next_path'), sqlc.narg('ip'), @user_agent, @expires_at)
+-- first so only the newest email works. first_name/last_name are the names a
+-- sign-up typed, applied only if the code creates the account.
+INSERT INTO auth_email_tokens (id, email, intent, user_id, link_token_hash, code_hash, next_path, ip, user_agent, expires_at, first_name, last_name)
+VALUES (@id, @email, @intent, sqlc.narg('user_id'), @link_token_hash, @code_hash, sqlc.narg('next_path'), sqlc.narg('ip'), @user_agent, @expires_at, sqlc.narg('first_name'), sqlc.narg('last_name'))
 RETURNING *;
 
 -- name: GetEmailTokenByLinkHash :one
@@ -31,6 +32,15 @@ SELECT * FROM auth_email_tokens
 WHERE email = @email AND consumed_at IS NULL
 ORDER BY created_at DESC, id DESC
 LIMIT 1;
+
+-- name: ListSpentEmailTokensForEmail :many
+-- The newest rows of an address that were consumed before they expired: an
+-- email whose link or code was used, or that a newer email retired. A typed
+-- code matching one of them is told apart as used rather than wrong.
+SELECT id, code_hash FROM auth_email_tokens
+WHERE email = @email AND consumed_at IS NOT NULL AND expires_at > now()
+ORDER BY created_at DESC, id DESC
+LIMIT 5;
 
 -- name: IncrementEmailTokenAttempts :one
 -- Counts one wrong code guess on a live row and returns the new count.

@@ -82,7 +82,7 @@ type MyInvitation struct {
 
 // InviteEntry is one address to invite.
 type InviteEntry struct {
-	Email string `json:"email" format:"email" maxLength:"320" doc:"The address to invite."`
+	Email string `json:"email" minLength:"1" maxLength:"320" doc:"The address to invite. An entry that is not an email address is answered invalid_email in its result; the others are still sent."`
 	Role  string `json:"role" enum:"admin,member,viewer" doc:"The role the invitee joins with."`
 }
 
@@ -105,7 +105,7 @@ type CreateInvitationsInput struct {
 // InviteResult is the outcome for one address.
 type InviteResult struct {
 	Email      string      `json:"email"`
-	Status     string      `json:"status" enum:"invited,replaced,already_member,duplicate" doc:"invited: a new invitation was emailed; replaced: a pending invitation was replaced by a new one and emailed; already_member: the address belongs to a member, nothing sent; duplicate: the address appeared earlier in the request."`
+	Status     string      `json:"status" enum:"invited,replaced,already_member,duplicate,invalid_email" doc:"invited: a new invitation was emailed; replaced: a pending invitation was replaced by a new one and emailed; already_member: the address belongs to a member, nothing sent; duplicate: the address appeared earlier in the request; invalid_email: the entry is not an email address, nothing sent."`
 	Invitation *Invitation `json:"invitation,omitempty" doc:"The invitation, when one was emailed (invited, replaced)."`
 }
 

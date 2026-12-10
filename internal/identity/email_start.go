@@ -10,6 +10,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -27,8 +28,8 @@ import (
 )
 
 // EmailResendCooldown is how long after one sign-in email another one for the
-// same address and intent is not sent. Requests inside it still answer 200,
-// with the remaining wait as retry_after.
+// same address and intent is not sent. Requests inside it answer 429
+// resend_cooldown with the remaining wait as retry_after.
 const EmailResendCooldown = 30 * time.Second
 
 // maxEmailLen is the longest address accepted (RFC 5321 path limit).
@@ -73,9 +74,13 @@ type EmailStartDeps struct {
 // EmailStartBody is the request body of POST /api/v1/auth/email/start.
 type EmailStartBody struct {
 	Email    string `json:"email" format:"email" minLength:"3" maxLength:"254" doc:"Address to email the sign-in code to."`
-	Intent   string `json:"intent" enum:"signin,signup" doc:"signin for an existing account, signup to create one. Either way an existing account is signed in."`
+	Intent   string `json:"intent" enum:"signin,signup" doc:"signin for an existing account, signup to create one. Sign up for an address that already has an account answers 409 account_exists."`
 	Next     string `json:"next,omitempty" maxLength:"512" doc:"Relative path (starting with a single /) to open after sign-in."`
 	Remember bool   `json:"remember,omitempty" doc:"Accepted for symmetry with the UI form; the session lifetime is chosen when the code is verified."`
+	// The names are only kept for intent=signup and only applied if the code
+	// creates the account; an existing account's name is never changed.
+	FirstName string `json:"first_name,omitempty" maxLength:"200" doc:"Sign up only: the first name, trimmed, at most 100 characters. Set on the user when the code creates the account."`
+	LastName  string `json:"last_name,omitempty" maxLength:"200" doc:"Sign up only: the last name, trimmed, at most 100 characters. Set on the user when the code creates the account."`
 }
 
 // EmailStartInput is the request of POST /api/v1/auth/email/start.
@@ -83,10 +88,10 @@ type EmailStartInput struct {
 	Body EmailStartBody
 }
 
-// EmailStartResponse is the body of every successful email-start answer,
-// whether or not the address has an account.
+// EmailStartResponse is the body of every successful email-start answer
+// (sign in answers it whether or not the address has an account).
 type EmailStartResponse struct {
-	Sent       bool `json:"sent" doc:"Always true; the response never reveals whether an account exists."`
+	Sent       bool `json:"sent" doc:"Always true; a sign-in answer never reveals whether an account exists."`
 	RetryAfter int  `json:"retry_after" minimum:"1" doc:"Seconds before another email can be requested."`
 }
 
@@ -126,14 +131,17 @@ func (e *EmailStart) Register(api huma.API) {
 		Path:        AuthPrefix + "/email/start",
 		Summary:     "Email a sign-in code",
 		Description: "Public. Emails a 6-digit code (15 minutes, single use) to the address. " +
-			"Always answers 200 `{sent: true, retry_after}` whether or not the address has an account; " +
-			"for `intent=signin` with no account the email offers sign-up instead. " +
-			"Within 30 seconds of the previous email for the same address and intent no new email is sent and `retry_after` is the remaining wait. " +
+			"Answers 200 `{sent: true, retry_after}` for `intent=signin` whether or not the address has an account " +
+			"(with no account the email offers sign-up instead). " +
+			"For `intent=signup` an address that already has an account gets 409 `account_exists` and no email, so the UI can offer sign in instead; " +
+			"this reveals that the account exists, and is behind the same per-IP and per-email rate limits. " +
+			"Within 30 seconds of the previous email for the same address and intent no new email is sent and the answer is 429 `resend_cooldown` with the remaining wait as `retry_after` (the earlier email still works). " +
+			"Every address gets a row, so the cooldown says nothing about whether an account exists. " +
 			"An address at a domain whose organization enforces single sign-on gets 403 `sso_required` with the organization's `start_url` and no email (decided by the domain alone, so it reveals nothing about the account). " +
 			"Rate-limited per client IP and per email address (429 `rate_limited` with Retry-After).",
 		Tags:        []string{server.TagAuth},
 		Middlewares: huma.Middlewares{e.limiter.Limit(api, "email_start", e.perIP, ratelimit.Key{})},
-	}, CodeInvalidRequest, CodeSSORequired, CodeRateLimited, CodeInternal), e.start)
+	}, CodeInvalidRequest, CodeSSORequired, CodeAccountExists, CodeResendCooldown, CodeRateLimited, CodeInternal), e.start)
 }
 
 func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStartOutput, error) {
@@ -152,6 +160,10 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 			return nil, Err(CodeInvalidRequest)
 		}
 		next = &n
+	}
+	first, last, ok := signUpNames(intent, in.Body.FirstName, in.Body.LastName)
+	if !ok {
+		return nil, Err(CodeInvalidRequest)
 	}
 
 	startURL, required, err := e.deps.SSO.Required(ctx, addr)
@@ -183,7 +195,17 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 		return nil, Err(CodeInternal)
 	}
 
-	// Resend cooldown: the same answer either way, but no second email.
+	// Sign up for an address that already has an account says so (D1) rather
+	// than quietly signing it in: the UI offers sign in with the address kept.
+	// The rate limits above apply first, so it cannot be used to sweep
+	// addresses faster than codes can be requested.
+	if userID != nil && intent == emailauth.IntentSignUp {
+		e.record(ctx, userID, addr, intent, false)
+		return nil, Err(CodeAccountExists)
+	}
+
+	// Resend cooldown: no second email, and say so rather than claim one was
+	// sent. Unknown addresses get rows too, so this reveals no account.
 	latest, found, err := e.deps.Tokens.Latest(ctx, addr)
 	if err != nil {
 		e.logger.ErrorContext(ctx, "email start: latest email", "error", err)
@@ -196,12 +218,12 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 		issuedAt := latest.ExpiresAt.Add(-emailauth.TTL)
 		if wait := min(issuedAt.Add(EmailResendCooldown).Sub(e.now()), EmailResendCooldown); wait > 0 {
 			e.record(ctx, userID, addr, intent, false)
-			return startOutput(wait), nil
+			return nil, ErrRetryAfter(CodeResendCooldown, wait)
 		}
 	}
 
 	req := audit.RequestFrom(ctx)
-	opts := emailauth.IssueOptions{UserID: userID, NextPath: next, UserAgent: req.UserAgent}
+	opts := emailauth.IssueOptions{UserID: userID, NextPath: next, UserAgent: req.UserAgent, FirstName: first, LastName: last}
 	if req.IP.IsValid() {
 		ip := req.IP
 		opts.IP = &ip
@@ -228,6 +250,31 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 	}
 	e.record(ctx, userID, addr, intent, true)
 	return startOutput(EmailResendCooldown), nil
+}
+
+// maxSignUpNameLen is the longest first or last name kept, in characters.
+const maxSignUpNameLen = 100
+
+// signUpNames returns the trimmed names to keep with a sign-up email (nil when
+// blank), and false when one is over maxSignUpNameLen characters. Other
+// intents keep none: sign in never asks for a name.
+func signUpNames(intent emailauth.Intent, first, last string) (*string, *string, bool) {
+	if intent != emailauth.IntentSignUp {
+		return nil, nil, true
+	}
+	keep := func(s string) (*string, bool) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return nil, true
+		}
+		if utf8.RuneCountInString(s) > maxSignUpNameLen {
+			return nil, false
+		}
+		return &s, true
+	}
+	f, okF := keep(first)
+	l, okL := keep(last)
+	return f, l, okF && okL
 }
 
 // record audits login.requested. A failure is logged, not returned: the

@@ -14,7 +14,9 @@
 //  2. The request becomes ready Delay (identity.recovery_delay, 24 h) after
 //     it was made. Until then it can only be cancelled: inbox access alone
 //     is not enough to remove 2FA, and the account owner has a day to
-//     notice the email and cancel.
+//     notice the email and cancel. A job scheduled at ready_at (ready.go)
+//     emails recovery_ready, with the links to finish or cancel, unless the
+//     request ended first.
 //  3. Confirm, once ready, turns 2FA off (deletes the TOTP secret and every
 //     backup code), revokes every session, audits recovery.confirmed and
 //     totp.disabled and enqueues the security_change email
@@ -212,6 +214,9 @@ func (s *Service) Request(ctx context.Context, addr string) error {
 		}, nil); err != nil {
 			return fmt.Errorf("recovery: enqueue email: %w", err)
 		}
+		if _, err := s.jobs.InsertTx(ctx, tx, ReadyArgs{RequestID: row.ID, Token: raw}, &river.InsertOpts{ScheduledAt: row.ReadyAt}); err != nil {
+			return fmt.Errorf("recovery: schedule ready email: %w", err)
+		}
 		return nil
 	})
 }
@@ -234,6 +239,24 @@ func (s *Service) Status(ctx context.Context, token string) (Status, error) {
 		st.State = StateReady
 	}
 	return st, nil
+}
+
+// Pending returns the state of user's newest pending request (pending or
+// ready), and false when they have none. It backs the two-factor step,
+// which tells someone who already asked for recovery where it stands.
+func (s *Service) Pending(ctx context.Context, user uuid.UUID) (Status, bool, error) {
+	row, err := s.q.GetPendingRecoveryRequestForUser(ctx, user)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Status{}, false, nil
+	}
+	if err != nil {
+		return Status{}, false, fmt.Errorf("recovery: get pending request: %w", err)
+	}
+	st := Status{State: StateReady, RequestedAt: row.RequestedAt, ReadyAt: row.ReadyAt}
+	if s.now().Before(row.ReadyAt) {
+		st.State = StatePending
+	}
+	return st, true, nil
 }
 
 // Confirm completes the ready request of token: it turns the user's 2FA

@@ -76,6 +76,9 @@ const (
 	InviteAlreadyMember = "already_member"
 	// InviteDuplicate: the address appeared earlier in the same call.
 	InviteDuplicate = "duplicate"
+	// InviteInvalidEmail: the entry is not an address an invitation can be
+	// sent to; nothing sent, the others still go.
+	InviteInvalidEmail = "invalid_email"
 )
 
 // Enqueuer enqueues background jobs in a transaction; *jobs.Client
@@ -139,11 +142,23 @@ type InvitationService struct {
 	audit Auditor
 	jobs  Enqueuer
 	now   func() time.Time
+	// maxProjectMembers caps the direct grants of a project accepting
+	// adds to (access.max_direct_members_per_project); 0: no cap.
+	maxProjectMembers int
 }
 
 // NewInvitations returns an InvitationService over pool.
 func NewInvitations(pool *pgxpool.Pool, auditor Auditor, jobs Enqueuer) *InvitationService {
 	return &InvitationService{pool: pool, audit: auditor, jobs: jobs, now: time.Now}
+}
+
+// WithMaxProjectMembers caps the people added directly to one project
+// (access.max_direct_members_per_project): accepting an invitation skips a
+// project role on a project already at the cap, and the invitee still
+// joins the organization. 0 disables the cap.
+func (s *InvitationService) WithMaxProjectMembers(n int) *InvitationService {
+	s.maxProjectMembers = max(0, n)
+	return s
 }
 
 // NormalizeInviteEmail trims addr and reports whether it is a bare email
@@ -157,6 +172,11 @@ func NormalizeInviteEmail(addr string) (string, bool) {
 	if err != nil || a.Address != addr || a.Name != "" {
 		return "", false
 	}
+	// A bare host (karan@acme) is a typo of a company address, never a
+	// mailbox an invitation reaches: the domain needs a dot.
+	if dom := addr[strings.LastIndexByte(addr, '@')+1:]; !strings.Contains(strings.Trim(dom, "."), ".") {
+		return "", false
+	}
 	return addr, true
 }
 
@@ -167,9 +187,11 @@ func NormalizeInviteEmail(addr string) (string, bool) {
 // caller has checked user's manage_access on each project), is emailed and
 // audited as invitation.sent. One result is returned per address, in order.
 // More than MaxInvites addresses, more than MaxProjectGrants grants, a
-// project named twice, an invalid address or a role outside InviteRoles or
-// ProjectRoles is ErrInvalid; a project that is not an active project of
-// the organization is ErrForbidden. Either invites nobody.
+// project named twice, or a role outside InviteRoles or ProjectRoles is
+// ErrInvalid; a project that is not an active project of the organization
+// is ErrForbidden. Either invites nobody. An entry that is not an email
+// address is reported as InviteInvalidEmail and skipped, so one typo does
+// not refuse the rest of the list.
 func (s *InvitationService) Invite(ctx context.Context, user uuid.UUID, slug string, invites []Invite, grants []ProjectGrant) ([]InviteResult, error) {
 	if len(invites) == 0 || len(invites) > MaxInvites || len(grants) > MaxProjectGrants {
 		return nil, ErrInvalid
@@ -183,9 +205,13 @@ func (s *InvitationService) Invite(ctx context.Context, user uuid.UUID, slug str
 	}
 	clean := make([]Invite, len(invites))
 	for i, in := range invites {
-		addr, ok := NormalizeInviteEmail(in.Email)
-		if !ok || !slices.Contains(InviteRoles, in.Role) {
+		if !slices.Contains(InviteRoles, in.Role) {
 			return nil, ErrInvalid
+		}
+		addr, ok := NormalizeInviteEmail(in.Email)
+		if !ok {
+			// Kept as typed and answered on its own (InviteInvalidEmail).
+			addr = strings.TrimSpace(in.Email)
 		}
 		clean[i] = Invite{Email: addr, Role: in.Role}
 	}
@@ -213,6 +239,10 @@ func (s *InvitationService) Invite(ctx context.Context, user uuid.UUID, slug str
 	seen := make(map[string]bool, len(clean))
 	out := make([]InviteResult, 0, len(clean))
 	for _, in := range clean {
+		if _, ok := NormalizeInviteEmail(in.Email); !ok {
+			out = append(out, InviteResult{Email: in.Email, Status: InviteInvalidEmail})
+			continue
+		}
 		key := strings.ToLower(in.Email)
 		if seen[key] {
 			out = append(out, InviteResult{Email: in.Email, Status: InviteDuplicate})
@@ -319,7 +349,9 @@ type MyInvitation struct {
 }
 
 // Mine lists the pending, unexpired invitations to user's verified email,
-// newest first. A user without a verified email has none.
+// newest first. A user without a verified email has none. Invitations from
+// organizations user already belongs to are closed (marked accepted) rather
+// than listed: there is nothing left to join.
 func (s *InvitationService) Mine(ctx context.Context, user uuid.UUID) ([]MyInvitation, error) {
 	q := db.New(s.pool)
 	u, err := q.GetUserEmail(ctx, user)
@@ -332,6 +364,9 @@ func (s *InvitationService) Mine(ctx context.Context, user uuid.UUID) ([]MyInvit
 	out := []MyInvitation{}
 	if u.EmailVerifiedAt == nil {
 		return out, nil
+	}
+	if _, err := q.CloseMemberInvitations(ctx, db.CloseMemberInvitationsParams{UserID: user}); err != nil {
+		return nil, fmt.Errorf("orgs: close member invitations: %w", err)
 	}
 	rows, err := q.ListPendingInvitationsForEmail(ctx, u.Email)
 	if err != nil {
@@ -459,6 +494,11 @@ func (s *InvitationService) Resend(ctx context.Context, user uuid.UUID, slug str
 	raw, hash, err := newInvitationToken()
 	if err != nil {
 		return Invitation{}, err
+	}
+	// Keep the link being replaced so it can say a newer one was sent. If
+	// the resend below matches nothing, the transaction is rolled back.
+	if err := q.SaveReplacedInvitationToken(ctx, db.SaveReplacedInvitationTokenParams{ID: id, OrgID: org.ID}); err != nil {
+		return Invitation{}, fmt.Errorf("orgs: keep replaced invitation token: %w", err)
 	}
 	now := s.now()
 	sentBefore := now.Add(-ResendCooldown)

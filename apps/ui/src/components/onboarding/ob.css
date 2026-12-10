@@ -1,7 +1,18 @@
 /* The auth frame (ob.tsx). One axis: a top bar on the page gutters, then a single 384px column
    whose every child shares its left and right edge. One surface (the page background), the
-   product's own controls at their own scale (`.ob-l`, 40px `.ob-in`, `.ah-btn--lg`), and an
-   8px rhythm: 8 inside a group, 16 between controls, 32 between groups. */
+   product's own controls at their own scale (`.ob-l`, 40px `.ob-in`, `.ah-btn--lg`), and the
+   spacing scale below (--sx-gap-*): 8 inside a group, 16 between controls, 32 between groups. */
+
+/* One spacing scale for the column (design rule): heading →8→ lead →32→ first control;
+   field →8→ helper →16→ next control; 32 before the primary button; button →16→ quiet action. */
+.sx {
+  --sx-gap-lead: 8px;
+  --sx-gap-form: 32px;
+  --sx-gap-helper: 8px;
+  --sx-gap-next: 16px;
+  --sx-gap-primary: 32px;
+  --sx-gap-quiet: 16px;
+}
 
 /* A shade deeper than the app's --bg in both themes, so the form's surfaces lift off it. */
 .sx { --sx-bg: color-mix(in srgb, var(--bg) 93%, black); position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100dvh; overflow-x: clip; background: var(--sx-bg); }
@@ -35,11 +46,11 @@
 @keyframes sxIn { from { opacity: 0; transform: translateY(6px); } }
 
 /* ── Heading group ── */
-.sx-head { margin-bottom: 32px; }
+.sx-head { margin-bottom: var(--sx-gap-form); }
 .sx-h { margin: 0; font: 600 24px/32px var(--font-sans); letter-spacing: -0.02em; color: var(--ink); }
-.sx-p { margin: 8px 0 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
+.sx-p { margin: var(--sx-gap-lead) 0 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); }
 .sx-p b { color: var(--ink); font-weight: 500; }
-.sx-acct { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-top: 16px; padding: 4px 12px 4px 4px; border: 1px solid var(--border); border-radius: var(--radius-pill); font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.sx-acct { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-top: var(--sx-gap-next); padding: 4px 12px 4px 4px; border: 1px solid var(--border); border-radius: var(--radius-pill); font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .sx-acct .cp-av { flex: none; }
 .sx-acct-e { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-acct .cp-link { flex: none; margin-left: 4px; font-size: 13px; font-weight: 500; }
@@ -47,27 +58,28 @@
 /* ── Form: the product's controls, edge to edge in the column ── */
 .sx-body > :first-child { margin-top: 0; }
 .sx .ob-f { margin-top: 0; }
-.sx .ob-f + .ob-f { margin-top: 16px; }
+.sx .ob-f + .ob-f { margin-top: var(--sx-gap-next); }
 .sx .ob-in { height: 40px; padding: 0 12px; font-size: 14px; }
 .sx .ob-in input { padding: 0; }
-.sx .ob-err { margin-top: 8px; }
-.sx .ob-hint, .sx .ob-note { margin-top: 8px; }
-.sx .ob-notice { margin: 0 0 16px; }
+.sx .ob-err { margin-top: var(--sx-gap-helper); }
+.sx .ob-hint, .sx .ob-note { margin-top: var(--sx-gap-helper); }
+.sx .ob-keep { margin-top: var(--sx-gap-next); font-size: 13px; }
+.sx .ob-notice { margin: 0 0 var(--sx-gap-next); }
 /* Six boxes that fill the column exactly: both edges line up with the button under them. */
 .sx .ob-code6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 0; }
 .sx .ob-code6 span { width: auto; height: 56px; }
 
 /* ── Actions: the primary button full width, the quiet one as text on the left edge ── */
-.sx-actions { display: flex; flex-direction: column; align-items: stretch; gap: 16px; margin-top: 32px; }
+.sx-actions { display: flex; flex-direction: column; align-items: stretch; gap: var(--sx-gap-quiet); margin-top: var(--sx-gap-primary); }
 .sx-actions .ah-btn--primary { width: 100%; }
 .sx-actions .ah-btn--ghost { align-self: flex-start; height: auto; padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); color: var(--ink-muted); }
 .sx-actions .ah-btn--ghost:hover { background: none; color: var(--ink); }
 .sx-actions .ah-btn--ghost:active { scale: 1; }
 /* A form's own full-width button (recovery, magic-link pages) runs edge to edge too. */
-.sx .sx-body .au-btn-full { display: flex; width: 100%; height: 38px; margin-top: 24px; }
-.sx .sx-body .au-provs { margin-top: 24px; }
+.sx .sx-body .au-btn-full { display: flex; width: 100%; height: 38px; margin-top: var(--sx-gap-primary); }
+.sx .sx-body .au-provs { margin-top: var(--sx-gap-primary); }
 .sx .sx-body .au-provs .au-btn-full { margin-top: 0; }
-.sx-small { margin: 24px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.sx-small { margin: var(--sx-gap-quiet) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 
 /* ── Account chooser and "Try another way": one bordered list, each row is the button ── */
 .sx-choose, .sx-ways { display: grid; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); overflow: hidden; }
@@ -140,7 +152,7 @@
 .sx .sx-actions .ah-btn--primary:hover:not(:disabled), .sx .sx-body .ah-btn--primary.au-btn-full:hover {
   background: color-mix(in srgb, var(--accent) 88%, var(--ink)); border-color: transparent;
 }
-.sx .sx-actions .ah-btn--primary:disabled:not(.is-loading), .sx .sx-actions .ah-btn--primary.is-disabled:not(.is-loading) {
+.sx .sx-actions .ah-btn--primary:disabled:not(.is-loading):not(.is-busy), .sx .sx-actions .ah-btn--primary.is-disabled:not(.is-loading):not(.is-busy) {
   opacity: 1; color: color-mix(in srgb, var(--on-accent) 70%, transparent); box-shadow: none;
   background: color-mix(in srgb, var(--accent) 38%, var(--sx-bg)); border-color: transparent;
 }
@@ -162,7 +174,7 @@
 .sx-pick:hover:not(:disabled), .sx-way:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 /* First and last name side by side, on the column's two edges. */
-.sx-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; margin-bottom: 16px; }
+.sx-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; margin-bottom: var(--sx-gap-next); }
 .sx-row2 > .ob-f { min-width: 0; }
 .sx-row2 .ob-f + .ob-f { margin-top: 0; }
 .sx-row2-err { grid-column: 1 / -1; }
@@ -171,7 +183,7 @@
 .sx .tb--setup { --tb-h: 48px; position: relative; z-index: 1; background: transparent; }
 
 /* Help under a field; and the chip input at the column's control scale. */
-.sx-help { margin: 8px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.sx-help { margin: var(--sx-gap-helper) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .sx .ii { min-height: 40px; border-radius: var(--sx-r); background: color-mix(in srgb, var(--surface-1) 88%, transparent); }
 .sx .ii:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 28px -6px color-mix(in srgb, var(--accent) 60%, transparent); }
 
@@ -179,8 +191,66 @@
    blurred, a cursor promised typing that went nowhere. (Typing anywhere refocuses it: code-keys.ts.) */
 .sx .ob-code6:not(:focus-within) span.cur { border-color: var(--border-strong); box-shadow: none; }
 .sx .ob-code6:not(:focus-within) span.cur::after { display: none; }
-.sx-resend { margin: 16px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
-.sx-resend .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }
-.sx-resend .t { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 
 .sx-row2:last-child { margin-bottom: 0; }
+
+/* ── Code boxes (code-boxes.tsx): red for a wrong code (the digits stay while it shakes, then
+   clear), and a flat tint with no edge while locked. ── */
+.sx .ob-code6.is-error span { border-color: var(--error); }
+.sx .ob-code6.is-error:focus-within span.cur { border-color: var(--error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 20%, transparent); }
+.sx .ob-code6.is-locked span { opacity: 1; border-color: transparent; box-shadow: none; background: color-mix(in srgb, var(--accent) 7%, var(--surface-1)); }
+
+/* ── Busy primary button (auth-primitives.tsx BusyButton): the label stays, a ring turns beside it,
+   and the fill holds while the click is handled. ── */
+.sx .ah-btn--primary.is-busy { gap: 8px; cursor: progress; }
+.sx-spin { flex: none; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: obSpin 0.8s linear infinite; }
+
+/* ── Quiet action (QuietAction): a muted lead and the action in accent on one baseline. ── */
+.sx-quiet { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.sx-quiet .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); color: var(--accent-ink); cursor: pointer; }
+.sx-quiet .cp-link:disabled { cursor: default; opacity: 0.55; }
+.sx-quiet .t { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+/* In the form (verify's "Didn't get a code?") it sits under the field like a helper line's sibling. */
+.sx-body .sx-quiet { margin-top: var(--sx-gap-next); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sx-spin { animation: none; border-right-color: currentColor; opacity: 0.6; }
+}
+
+/* Sign in (78:557): "or" and the provider button sit in the actions, under Continue. */
+.sx-actions .sx-or { margin: 0; }
+.sx-actions .sx-provider { display: flex; width: 100%; height: 38px; border-radius: var(--sx-r); }
+
+/* The Passkey badge inside the sign-in email field (C1): shown when autofill can offer one. */
+.sx-pk { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--accent) 10%, transparent); font: 500 12px/1 var(--font-sans); color: var(--accent-ink); }
+.sx-pk .ob-ic { width: 12px; height: 12px; }
+
+/* The account chooser (76:134, E1): a tinted avatar, the account, a chevron. */
+.sx-pick-av { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-ink); }
+.sx-pick-av .ob-ic { width: 14px; height: 14px; }
+.sx-pick-go { display: grid; place-items: center; flex: none; color: var(--ink-muted); }
+.sx-pick-go .ob-ic { width: 14px; height: 14px; }
+.sx-choose + .ob-err, .sx-choose + .sx-quiet { margin-top: var(--sx-gap-next); }
+/* A screen with only a message and a button: the heading's 32 is the whole gap. */
+.sx-body:empty + .sx-actions { margin-top: 0; }
+
+/* Two-factor step: a notice under the code's error line (T4 last attempt, T5 clock hint). */
+.sx .tf-hint { margin-top: var(--sx-gap-next); }
+.sx .tf-hint .ob-notice { margin: 0; }
+
+/* Two-factor step: "Trust this browser for 30 days" (T12), 16 under the code, its helper 8 under it. */
+.sx .tf-trust { margin-top: var(--sx-gap-next); }
+.tf-trust-l { display: inline-flex; align-items: center; gap: 8px; font: 400 14px/20px var(--font-sans); color: var(--ink); cursor: pointer; }
+.tf-trust-l input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+/* Recovery: the notice under the "two-factor stays on" card (R3). */
+.sx .rc-notice { margin-top: var(--sx-gap-next); }
+.sx .rc-notice .ob-notice { margin: 0; }
+.sx .sx-actions .ah-btn--secondary { display: flex; justify-content: center; width: 100%; }
+/* Invitation states (Figma I7–I16): a status row's icon and hint take its tone; the outlined
+   button (mail the inviter) spans the column like the primary one. */
+.sx .ob-card { margin: 0; background: color-mix(in srgb, var(--surface-1) 88%, transparent); border-radius: var(--sx-r); }
+.ob-row.iv-row--ok > .ob-ic, .ob-row.iv-row--ok small { color: var(--ok); }
+.ob-row.iv-row--warn > .ob-ic, .ob-row.iv-row--warn small { color: var(--warn); }
+.sx-actions .iv-secondary { width: 100%; justify-content: center; gap: 8px; }
+.sx-actions .ah-btn--primary .ob-ic { margin-right: 6px; }

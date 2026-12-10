@@ -65,7 +65,7 @@ func newTestRecovery(t *testing.T, svc *fakeRecovery) (humatest.TestAPI, *fakeRe
 	}
 	sessions := &fakeRecoverySessions{}
 	_, api := humatest.New(t)
-	NewRecovery(config.IdentityConfig{}, svc, sessions, limiter, discardLogger()).Register(api)
+	NewRecovery(config.IdentityConfig{}, svc, nil, sessions, limiter, discardLogger()).Register(api)
 	return api, sessions
 }
 
@@ -133,11 +133,12 @@ func TestRecoveryConfirm(t *testing.T) {
 	if resp.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", resp.Code, resp.Body)
 	}
-	var out TokenResponse
+	var out RecoveryConfirmResponse
 	if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.AccessToken != "at" || out.RefreshToken != "rt" || out.User.ID != u.ID.String() {
+	// 2FA is off now: the UI lands on "set it up again", not the app.
+	if out.AccessToken != "at" || out.RefreshToken != "rt" || out.User.ID != u.ID.String() || out.Landing != RecoveryLandingTwoFactorSetup {
 		t.Fatalf("body = %s", resp.Body)
 	}
 	if len(sessions.created) != 1 || sessions.created[0].ID != u.ID || len(sessions.metas[0].AMR) != 1 || sessions.metas[0].AMR[0] != "email" {
@@ -194,7 +195,7 @@ func TestRecoveryRateLimitedFailsClosed(t *testing.T) {
 	cfg.RateLimits.RecoveryRequestPerEmail = config.RateLimit{Limit: 5, Window: time.Minute}
 	svc := &fakeRecovery{}
 	_, api := humatest.New(t)
-	NewRecovery(cfg, svc, &fakeRecoverySessions{}, limiter, discardLogger()).Register(api)
+	NewRecovery(cfg, svc, nil, &fakeRecoverySessions{}, limiter, discardLogger()).Register(api)
 	for name, code := range map[string]int{
 		"request": api.Post(RecoveryPrefix+"/request", map[string]any{"email": "lost@example.com"}).Code,
 		"status":  api.Get(RecoveryPrefix + "/status?token=abc").Code,
@@ -220,3 +221,37 @@ func problemCodeOf(t *testing.T, body []byte) ErrCode {
 }
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// An address whose organization enforces SSO recovers through its admin:
+// no request is made and the answer points at the SSO start.
+func TestRecoveryRequestRefusedUnderSSO(t *testing.T) {
+	limiter, err := ratelimit.New(nil, discardLogger(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &fakeRecovery{}
+	sso := NewSSOEnforcement(fakeSSOLookup{
+		"acme.dev":  {Slug: "acme", Name: "Acme", Enforce: true},
+		"loose.dev": {Slug: "loose", Name: "Loose", Enforce: false},
+	}, ssoTestIssuer)
+	_, api := humatest.New(t)
+	NewRecovery(config.IdentityConfig{}, svc, sso, &fakeRecoverySessions{}, limiter, discardLogger()).Register(api)
+
+	resp := api.Post(RecoveryPrefix+"/request", map[string]any{"email": "ada@acme.dev"})
+	if resp.Code != http.StatusForbidden || problemCodeOf(t, resp.Body.Bytes()) != CodeSSORequired {
+		t.Fatalf("enforced: %d %s", resp.Code, resp.Body)
+	}
+	var p struct {
+		StartURL string `json:"start_url"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &p); err != nil || p.StartURL != SSOStartURL(ssoTestIssuer, "acme") {
+		t.Fatalf("start_url = %q (%v)", p.StartURL, err)
+	}
+	if len(svc.requested) != 0 {
+		t.Fatalf("requested = %v", svc.requested)
+	}
+	// SSO that is offered but not enforced leaves recovery to the person.
+	if resp := api.Post(RecoveryPrefix+"/request", map[string]any{"email": "ada@loose.dev"}); resp.Code != http.StatusOK {
+		t.Fatalf("not enforced: %d %s", resp.Code, resp.Body)
+	}
+}

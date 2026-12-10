@@ -129,6 +129,7 @@ against the published JWKS; identity uses `token.Issuer.Verify`.
 | payload | `sid` | session id (UUID) the token was issued for; authz uses it to tie a request to a revocable session |
 | payload | `amr` | how the user authenticated (RFC 8176 style), one or more of `email`, `google`, `github`, `passkey`, `totp`, `sso` |
 | payload | `auth_time` | when the user signed in to the session (seconds; unchanged by refreshes); sensitive operations need it within `identity.sensitive_action_max_age` (see identity.md) |
+| payload | `setup_2fa` | present (`true`) only when an organization of the user requires two-factor authentication and they have none: the session may only set it up (see identity.md) |
 
 Tokens carry no email, name or role: authorization looks those up by `sub`.
 Verification tolerates 30 s of clock skew on `exp` and `iat`.
@@ -237,6 +238,7 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `passkey.renamed` | a passkey is renamed (metadata has the old and new name) |
 | `totp.enabled` | TOTP two-factor is turned on |
 | `totp.disabled` | TOTP two-factor is turned off |
+| `totp.replaced` | The authenticator app is replaced (new TOTP secret; 2FA stays on) |
 | `recovery.requested` | account recovery is requested |
 | `recovery.confirmed` | account recovery completes |
 | `recovery.cancelled` | a pending recovery is cancelled |
@@ -245,6 +247,7 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `org.created` | an organization is created |
 | `org.updated` | an organization's name, allowed domains or domain join change (metadata lists the `fields`) |
 | `org.deleted` | an organization is deleted |
+| `org.restored` | an owner restores an organization they deleted, within the deletion grace |
 | `member.added` | an operator adds a user to an organization with `apilens seed` or `apilens user create\|promote` (metadata has `role`) |
 | `member.role_changed` | an organization member's role changes (metadata has `from` and `to`; ownership transfer records one per member) |
 | `member.removed` | a member is removed from an organization, or leaves it (metadata `left`) |

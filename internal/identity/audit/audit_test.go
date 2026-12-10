@@ -162,7 +162,7 @@ func TestRecordRejectsUnknownKind(t *testing.T) {
 func TestCatalogue(t *testing.T) {
 	want := []string{
 		"user.created", "user.updated", "user.deleted", "user.restored", "login.succeeded", "login.failed", "login.requested", "session.revoked", "session.reuse_detected",
-		"email.changed", "passkey.added", "passkey.removed", "passkey.renamed", "totp.enabled", "totp.disabled",
+		"email.changed", "passkey.added", "passkey.removed", "passkey.renamed", "totp.enabled", "totp.disabled", "totp.replaced",
 		"recovery.requested", "recovery.confirmed", "recovery.cancelled", "oauth.linked", "oauth.unlinked",
 		"org.created", "org.updated", "org.deleted", "member.added", "member.role_changed", "member.removed", "member.joined", "invitation.sent", "invitation.accepted",
 		"api_key.created", "api_key.revoked", "sso.updated", "sso.deleted", "capture_policy.updated",
@@ -179,6 +179,7 @@ func TestCatalogue(t *testing.T) {
 		"project.slug_changed",
 		"project.purged",
 		"detector_settings.updated", "detector_exclusion.created", "detector_exclusion.deleted", "mute.created", "mute.deleted",
+		"org.restored",
 	}
 	got := Kinds()
 	if len(got) != len(want) {

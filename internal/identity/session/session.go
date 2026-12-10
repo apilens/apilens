@@ -40,6 +40,7 @@ import (
 	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/identity/store/db"
+	"github.com/apilens/apilens/internal/identity/token"
 )
 
 // Revocation reasons stored in sessions.revoked_reason.
@@ -87,7 +88,13 @@ var (
 
 // AccessIssuer signs access tokens; *token.Issuer satisfies it.
 type AccessIssuer interface {
-	Issue(user db.User, session db.Session, amr []string) (string, time.Time, error)
+	IssueRestricted(user db.User, session db.Session, amr []string, r token.Restrictions) (string, time.Time, error)
+}
+
+// TwoFactorPolicy says whether a user's organizations require two-factor
+// authentication they have not set up yet; *twofactor.Policy satisfies it.
+type TwoFactorPolicy interface {
+	SetupRequired(ctx context.Context, user uuid.UUID) (bool, error)
 }
 
 // KnownDeviceWindow is how long after a session ends (it was revoked or
@@ -131,6 +138,12 @@ type Options struct {
 	Now func() time.Time
 	// Jobs enqueues the new_signin alert email. Nil sends no alerts.
 	Jobs JobEnqueuer
+	// TwoFactor restricts the access tokens of a user who must set up
+	// two-factor authentication to doing that (token.Restrictions). It is
+	// asked on every issue (sign-in, refresh, re-authentication), so the
+	// first refresh after setting up lifts the restriction. Nil restricts
+	// nothing.
+	TwoFactor TwoFactorPolicy
 }
 
 // Service creates, rotates and ends sessions.
@@ -238,7 +251,7 @@ func (s *Service) Create(ctx context.Context, user db.User, remember bool, meta 
 	if alert {
 		s.alertNewSignIn(ctx, user, sess)
 	}
-	return s.tokens(user, sess, raw)
+	return s.tokens(ctx, user, sess, raw)
 }
 
 // newDevice reports whether a sign-in of user from label and ip should send
@@ -355,7 +368,7 @@ func (s *Service) Refresh(ctx context.Context, raw string) (Tokens, error) {
 	if err != nil {
 		return Tokens{}, fmt.Errorf("session: rotate: %w", err)
 	}
-	return s.tokens(user, child, next)
+	return s.tokens(ctx, user, child, next)
 }
 
 // Logout ends the session family of raw and audits session.revoked. An
@@ -383,8 +396,9 @@ func (s *Service) Logout(ctx context.Context, raw string) error {
 
 // Revoke ends the session family of id, a session of user (any row of the
 // family, e.g. an id from the sessions list), audits session.revoked and
-// denylists its access tokens. An unknown id, another user's session or an
-// already ended one is not an error, so revoking is idempotent.
+// denylists its access tokens. It also forgets the browsers trusted to skip
+// the second factor (see revokeFamily). An unknown id, another user's
+// session or an already ended one is not an error, so revoking is idempotent.
 func (s *Service) Revoke(ctx context.Context, user, id uuid.UUID) error {
 	sess, err := s.q.GetSessionForUser(ctx, db.GetSessionForUserParams{ID: id, UserID: user})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -398,7 +412,8 @@ func (s *Service) Revoke(ctx context.Context, user, id uuid.UUID) error {
 
 // RevokeOthers ends every session of user except the family of currentSID
 // (the access token's sid), audits session.revoked and denylists their
-// access tokens. It returns how many sessions it ended, and ErrExpired when
+// access tokens. It also forgets every browser trusted to skip the second
+// factor. It returns how many sessions it ended, and ErrExpired when
 // currentSID is not a session of user.
 func (s *Service) RevokeOthers(ctx context.Context, user, currentSID uuid.UUID) (int64, error) {
 	cur, err := s.q.GetSessionForUser(ctx, db.GetSessionForUserParams{ID: currentSID, UserID: user})
@@ -410,15 +425,24 @@ func (s *Service) RevokeOthers(ctx context.Context, user, currentSID uuid.UUID) 
 	}
 	keep := cur.FamilyID
 	return s.revokeMany(ctx, user, ReasonRevoked, &keep, func(ctx context.Context, q *db.Queries) (int64, error) {
+		// Trusted browsers are not tied to sessions, so ending the others
+		// forgets all of them (this one asks for the second factor again too).
+		if _, err := q.DeleteTrustedBrowsersForUser(ctx, user); err != nil {
+			return 0, fmt.Errorf("session: forget trusted browsers: %w", err)
+		}
 		return q.RevokeOthersForUser(ctx, db.RevokeOthersForUserParams{Reason: ReasonRevoked, UserID: user, KeepFamilyID: keep})
 	})
 }
 
 // LogoutAll ends every session of user ("sign out everywhere"), audits
-// session.revoked and denylists their access tokens. It returns how many
-// sessions it ended.
+// session.revoked and denylists their access tokens. It also forgets every
+// browser trusted to skip the second factor, so signing back in anywhere
+// asks for it again. It returns how many sessions it ended.
 func (s *Service) LogoutAll(ctx context.Context, user uuid.UUID) (int64, error) {
 	return s.revokeMany(ctx, user, ReasonLogoutAll, nil, func(ctx context.Context, q *db.Queries) (int64, error) {
+		if _, err := q.DeleteTrustedBrowsersForUser(ctx, user); err != nil {
+			return 0, fmt.Errorf("session: forget trusted browsers: %w", err)
+		}
 		return q.RevokeAllForUser(ctx, db.RevokeAllForUserParams{Reason: ReasonLogoutAll, UserID: user})
 	})
 }
@@ -456,7 +480,7 @@ func (s *Service) Reauthenticate(ctx context.Context, user, sid uuid.UUID) (Reau
 	if err != nil {
 		return Reauthenticated{}, fmt.Errorf("session: reauthenticate: %w", err)
 	}
-	access, exp, err := s.issuer.Issue(u, sess, sess.Amr)
+	access, exp, err := s.issue(ctx, u, sess)
 	if err != nil {
 		return Reauthenticated{}, fmt.Errorf("session: issue access token: %w", err)
 	}
@@ -478,6 +502,14 @@ func (s *Service) revokeFamily(ctx context.Context, sess db.Session, reason stri
 		n, err := q.RevokeFamily(ctx, db.RevokeFamilyParams{Reason: reason, FamilyID: sess.FamilyID})
 		if err != nil {
 			return fmt.Errorf("session: revoke family: %w", err)
+		}
+		// Ending a session from another one (a lost laptop) also forgets the
+		// browsers trusted to skip the second factor: a trusted browser is not
+		// tied to a session, so all of them go. Signing out of this one keeps them.
+		if reason == ReasonRevoked && n > 0 {
+			if _, err := q.DeleteTrustedBrowsersForUser(ctx, sess.UserID); err != nil {
+				return fmt.Errorf("session: forget trusted browsers: %w", err)
+			}
 		}
 		if n == 0 {
 			return nil
@@ -654,12 +686,28 @@ func (s *Service) lookup(ctx context.Context, raw string) (db.Session, error) {
 }
 
 // tokens issues the access token for sess and assembles the result.
-func (s *Service) tokens(user db.User, sess db.Session, raw string) (Tokens, error) {
-	access, exp, err := s.issuer.Issue(user, sess, sess.Amr)
+func (s *Service) tokens(ctx context.Context, user db.User, sess db.Session, raw string) (Tokens, error) {
+	access, exp, err := s.issue(ctx, user, sess)
 	if err != nil {
 		return Tokens{}, fmt.Errorf("session: issue access token: %w", err)
 	}
 	return Tokens{AccessToken: access, AccessExpiresAt: exp, RefreshToken: raw, Session: sess, User: user}, nil
+}
+
+// issue signs sess's access token, restricted to setting up two-factor
+// authentication when an organization of user requires it and they have not
+// (Options.TwoFactor). A failed policy read fails the issue: a session
+// must not slip past the requirement.
+func (s *Service) issue(ctx context.Context, user db.User, sess db.Session) (string, time.Time, error) {
+	var r token.Restrictions
+	if s.opts.TwoFactor != nil {
+		setup, err := s.opts.TwoFactor.SetupRequired(ctx, user.ID)
+		if err != nil {
+			return "", time.Time{}, fmt.Errorf("session: two-factor policy: %w", err)
+		}
+		r.SetupTwoFactor = setup
+	}
+	return s.issuer.IssueRestricted(user, sess, sess.Amr, r)
 }
 
 // inTx runs fn in a transaction whose audit events commit with it.

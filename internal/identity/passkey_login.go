@@ -37,12 +37,21 @@ type LastLoginToucher interface {
 	TouchLastLogin(ctx context.Context, user uuid.UUID) error
 }
 
+// PreAuthDropper deletes a pending second-factor sign-in;
+// *ValkeyPreAuthStore satisfies it.
+type PreAuthDropper interface {
+	Delete(ctx context.Context, raw string) (bool, error)
+}
+
 // PasskeyLoginDeps are the collaborators of the passkey sign-in endpoints.
 type PasskeyLoginDeps struct {
 	Login    PasskeyAuthenticator
 	Users    LastLoginToucher
 	Sessions SessionCreator
 	Audit    AuditRecorder
+	// PreAuth drops the pending 2FA sign-in a passkey sign-in replaces
+	// (pre_auth_token). Nil: such tokens are left to expire.
+	PreAuth PreAuthDropper
 }
 
 // PasskeyLoginOptionsBody is the optional request body of POST
@@ -75,6 +84,9 @@ type PasskeyLoginVerifyBody struct {
 	Response    json.RawMessage `json:"response" doc:"The PublicKeyCredential from navigator.credentials.get(), JSON-encoded (PublicKeyCredential.toJSON())."`
 	Remember    bool            `json:"remember,omitempty" doc:"Keep the session for identity.refresh_token_ttl (30 days) instead of identity.refresh_token_ttl_short (24 hours)."`
 	Next        string          `json:"next,omitempty" maxLength:"512" doc:"Relative path (starting with a single /) to open after sign-in; echoed back."`
+	// The 2FA step's "use a passkey": the passkey finishes the sign-in, so
+	// the half-done one must not stay usable for its remaining minutes.
+	PreAuthToken string `json:"pre_auth_token,omitempty" maxLength:"128" doc:"When signing in from the two-factor step: the pending sign-in's pre_auth_token, deleted once the passkey signs in."`
 }
 
 // PasskeyLoginVerifyInput is the request of POST …/passkeys/login/verify.
@@ -126,7 +138,8 @@ func (p *PasskeyLogin) Register(api huma.API) {
 		Summary:     "Sign in with a passkey",
 		Description: "Public. Verifies the authenticator's assertion for the options of `challenge_id`, resolving the user from the passkey's user handle, " +
 			"and answers the session bundle (`amr: [\"passkey\"]`; `remember` picks the session lifetime) with `next` echoed. " +
-			"A passkey is phishing-resistant and user-verifying, so two-factor authentication is not asked for. " +
+			"A passkey is phishing-resistant and user-verifying, so two-factor authentication is not asked for; " +
+			"from the two-factor step, send that sign-in's `pre_auth_token` and it is deleted once the passkey signs in. " +
 			"Answers 401 `passkey_unknown` for a passkey that is not registered, and 401 `passkey_failed` when the challenge is unknown, expired or used, " +
 			"the assertion does not verify, or its signature counter went backwards (a possibly cloned authenticator). " +
 			"Rate-limited per IP (429 `rate_limited` with Retry-After).",
@@ -186,6 +199,13 @@ func (p *PasskeyLogin) verify(ctx context.Context, in *PasskeyLoginVerifyInput) 
 	}
 
 	user := res.User
+	if in.Body.PreAuthToken != "" && p.deps.PreAuth != nil {
+		// Whoever's passkey it was, the pending sign-in in this browser is
+		// abandoned. A failure only leaves it to expire.
+		if _, err := p.deps.PreAuth.Delete(ctx, in.Body.PreAuthToken); err != nil {
+			p.logger.ErrorContext(ctx, "passkey login verify: drop pre-auth", "error", err, "user_id", user.ID)
+		}
+	}
 	remember := in.Body.Remember
 	t, err := p.deps.Sessions.Create(ctx, user, remember, session.Meta{AMR: []string{token.AMRPasskey}})
 	if err != nil {

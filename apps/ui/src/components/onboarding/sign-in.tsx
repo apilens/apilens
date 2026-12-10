@@ -6,65 +6,52 @@ import { useEffect, useRef, useState } from "react";
 import {
   type PasskeyResult,
   conditionalMediationAvailable,
-  passkeyError,
   passkeysSupported,
   signInWithPasskey,
 } from "@/lib/auth/passkeys";
 import { LINKS, extLink } from "@/lib/links";
-import { NETWORK_MESSAGE, errorMessage, rateLimitMessage, startEmail } from "@/lib/email-start";
-import { suggestEmail } from "@/lib/email-typo";
+import { rateLimitMessage, startEmail, startProblem } from "@/lib/email-start";
+import { useRetryAfter } from "@/lib/retry-after";
+import { entryEmailError, entryTypo, isEntryEmail } from "@/lib/entry-email";
+import { writeEntryDraft, readEntryDraft } from "@/lib/entry-draft";
+import { entryHref } from "@/lib/entry-links";
 import { googleStartHref } from "@/lib/google-sign-in";
 import {
   type RememberedAccount,
-  emailInitials,
+  canRemoveAccounts,
   fitsMaskedEmail,
   forgetAccount,
-  readRememberedAccount,
+  readRememberedAccounts,
   relativeDay,
   rememberAccount,
 } from "@/lib/remembered-account";
 import { SIGN_IN_NOTICES, type SignInNotice } from "@/lib/sign-in-notice";
-import { clearPending, forgetSignIn, markPending, rememberSignIn } from "@/lib/last-signin";
-import { ssoRequiredMatch } from "@/lib/sso";
+import { clearPending, markPending, rememberSignIn } from "@/lib/last-signin";
+import { sameAddress, ssoOrgName, ssoRequiredMatch } from "@/lib/sso";
 import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
+import { afterPasskey, pickStatus } from "@/lib/passkey-sign-in";
+import { signInLayout } from "@/lib/sign-in-layout";
+import { checkNames } from "@/lib/sign-up-names";
+import { BusyButton, QuietAction } from "./auth-primitives";
 import { ObIcon, ObShell, describedBy } from "./ob";
 import { SignInNoticeBanner } from "./sign-in-notice";
 import { useSSOLookup } from "./sso";
 
-const valid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
-/** The address typed before Continue, so Back from `/verify` returns to it (this tab only). */
-const DRAFT_KEY = "apilens.sign-in-email";
-function readDraft(): string {
-  try {
-    return window.sessionStorage.getItem(DRAFT_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-function writeDraft(email: string) {
-  try {
-    window.sessionStorage.setItem(DRAFT_KEY, email);
-  } catch {
-    // Blocked storage: Back just shows an empty field.
-  }
-}
+const valid = isEntryEmail;
 
 /**
- * Identifier first, Google's way: one email field and Next, and APILens picks the way in, with no
- * list of methods to choose from. `/sign-in` and `/sign-up` both render it (`mode` only changes
- * the heading and the quiet action): the code is always requested with the `signup` intent, which
- * signs an existing account in and creates a new one only once its code is verified, so nobody
- * has to know which page they need.
+ * Identifier first (Figma 78:557): one work email and Continue, and APILens picks the way in,
+ * with no list of methods to choose from. Google sits below "or" when it is configured. `/sign-in`
+ * asks for the code with the `signin` intent (an address with no account is emailed an offer to
+ * sign up instead, so the answer never says which addresses have accounts); `/sign-up` uses
+ * `signup`.
  *
  *   1. A domain with SSO goes to that SSO. Enforced, it is the only way; optional, "Email me a
  *      code instead" stays as the quiet action.
  *   2. An account this device last signed in to with a passkey gets the passkey prompt. Cancelled
  *      or refused, it goes straight on to the email code.
- *   3. Everyone else gets a 6-digit code by email. The answer is the same whether or not the
- *      account exists, so Next never tells anyone which addresses have accounts or passkeys.
+ *   3. Everyone else gets a 6-digit code by email.
  *
  * Any passkey (a phone, a security key) is offered in the email field's autofill (conditional
  * mediation), never as a separate button. A remembered account shows as Google's account chooser
@@ -76,6 +63,7 @@ export function SignIn({
   notice,
   invited,
   googleStart,
+  email: prefill,
 }: {
   mode?: "signin" | "signup";
   next?: string;
@@ -84,42 +72,73 @@ export function SignIn({
   invited?: InvitedHint;
   /** Identity's Google start URL when Google sign-in is configured (lib/google-start.ts). */
   googleStart?: string;
+  /** The address to start with (`?email=`, lib/entry-links.ts): the field shows, filled in (G8). */
+  email?: string;
 }) {
   const router = useRouter();
   // Read after mount: the server render (and a blocked store) shows the email field.
-  const [remembered, setRemembered] = useState<RememberedAccount | null>(null);
+  const [accounts, setAccounts] = useState<RememberedAccount[]>([]);
+  // "Use another account", or an address handed over (G8): the email field instead of the chooser.
+  const [useField, setUseField] = useState(Boolean(prefill));
+  // The chooser row picked last, for its status line.
+  const [picked, setPicked] = useState<string | null>(null);
+  // E2: the chooser in "Remove an account" mode.
+  const [removing, setRemoving] = useState(false);
   // False until the device has been read: the autofill request waits, so a remembered account
   // never starts (and at once cancels) one.
   const [deviceRead, setDeviceRead] = useState(false);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(prefill ?? "");
   useEffect(() => {
     // Landing here means any earlier sign-in ended (finished, failed or abandoned).
     clearPending();
     // Creating an account always shows the form, never the remembered-account chooser.
-    let account = mode === "signup" ? null : readRememberedAccount();
+    let list = mode === "signup" ? [] : readRememberedAccounts();
     // From an invitation, never offer an account the invitation isn't for.
-    if (account && invited && !fitsMaskedEmail(account.email, invited.emailMasked)) account = null;
-    setRemembered(account);
-    if (!account) setEmail((typed) => typed || readDraft());
+    if (invited) list = list.filter((a) => fitsMaskedEmail(a.email, invited.emailMasked));
+    setAccounts(list);
+    // Back from Verify (G8): the address typed before Continue, in the field, over the chooser.
+    const draft = readEntryDraft();
+    if (draft || list.length === 0) setEmail((typed) => typed || draft);
+    if (draft) setUseField(true);
     setDeviceRead(true);
   }, []);
   const [touched, setTouched] = useState(false);
+  // Sign up's names (87:1008); checked when Create account is pressed.
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [namesChecked, setNamesChecked] = useState(false);
+  const firstInput = useRef<HTMLInputElement | null>(null);
+  // G7: the address sign up was told already has an account (D1), while it is in the field.
+  const [existing, setExisting] = useState<string | null>(null);
   // Read by the autofill request, which starts before the box can change.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  // A5: seconds left of a 429; Continue stays disabled until it reaches zero.
+  const [waitLeft, startWait] = useRetryAfter(0);
   const [dismissedTypo, setDismissedTypo] = useState<string | null>(null);
-  const bad = touched && !remembered && !valid(email);
-  // The address every method acts on: the remembered account, else the typed one once it is valid.
-  const address = remembered ? remembered.email : valid(email) ? email.trim() : null;
+  // The chooser (76:134, E1) while the device remembers an account and nobody asked for the field.
+  const chooser = accounts.length > 0 && !useField;
+  const signup = mode === "signup";
+  const emailErr = chooser ? null : entryEmailError(email, touched);
+  const accountExists = signup && existing !== null && sameAddress(existing, email);
+  const bad = emailErr !== null || accountExists;
+  const names = checkNames({ first: firstName, last: lastName });
+  const firstErr = signup && namesChecked ? names.first : null;
+  const lastErr = signup && namesChecked ? names.last : null;
+  // The typed address once it is valid (a chooser row passes its own to submit).
+  const address = !chooser && valid(email) ? email.trim() : null;
   const sso = useSSOLookup(address, next);
-  const enforced = sso.match?.enforced === true;
-  const [ssoNotice, setSsoNotice] = useState(false);
+  // B2: the address identity refused with sso_required. Its notice stays up while that address
+  // is in the field, and goes once the address changes.
+  const [ssoRefused, setSsoRefused] = useState<string | null>(null);
   // Passkeys: assumed until the browser proves it has no WebAuthn (most do, so no layout shift).
   const [passkeys, setPasskeys] = useState(true);
+  // The browser offers passkeys in the field's autofill: the field then carries the Passkey badge.
+  const [autofillReady, setAutofillReady] = useState(false);
   // Set once a passkey attempt the user made did not sign them in: Continue then sends a code.
   const [passkeyFailed, setPasskeyFailed] = useState(false);
+  // What a chooser row is waiting on, for its second line (C2, C3).
+  const [pending, setPending] = useState<"passkey" | "code" | null>(null);
   const emailInput = useRef<HTMLInputElement | null>(null);
   const continueButton = useRef<HTMLButtonElement | null>(null);
   // Focus moves after the re-render that shows (and re-enables) its target.
@@ -133,23 +152,10 @@ export function SignIn({
     autofill.current = null;
   };
 
-  // Continue's passkey step: only for the account this device last signed in to with one.
-  const passkeyFirst = passkeys && !passkeyFailed && remembered?.method === "passkey";
-  const typo = !remembered && valid(email) ? suggestEmail(email) : null;
-  const showTypo = typo !== null && typo !== dismissedTypo && !same(typo, email);
+  const typo = chooser ? null : entryTypo(email, dismissedTypo);
+  const showTypo = typo !== null;
 
-  const waitLeft = limitedUntil ? Math.ceil((limitedUntil - now) / 1000) : 0;
-  const limited = limitedUntil !== null && waitLeft > 0;
-  useEffect(() => {
-    if (limitedUntil === null) return;
-    if (waitLeft <= 0) {
-      setLimitedUntil(null);
-      setError(null);
-      return;
-    }
-    const t = setTimeout(() => setNow(Date.now()), 1000);
-    return () => clearTimeout(t);
-  }, [limitedUntil, waitLeft]);
+  const limited = waitLeft > 0;
 
   const signedIn = (res: Extract<PasskeyResult, { ok: true }>, fallbackEmail?: string) => {
     const who = res.email ?? fallbackEmail;
@@ -166,36 +172,39 @@ export function SignIn({
       setPasskeys(false);
       return;
     }
-    if (!deviceRead || remembered) return;
+    // Sign up offers no passkey: a passkey belongs to an account that already exists.
+    if (!deviceRead || chooser || mode === "signup") return;
     const ctl = new AbortController();
     autofill.current = ctl;
     void (async () => {
       if (!(await conditionalMediationAvailable()) || ctl.signal.aborted) return;
+      setAutofillReady(true);
       const res = await signInWithPasskey({ mediation: "conditional", signal: ctl.signal, next });
       if (ctl.signal.aborted) return;
       if (res.ok) return signedIn(res);
       // Only a passkey the user picked from the autofill (unknown, or it failed) says anything and
-      // is offered again. Any other failure (most likely the options call: offline, rate limited)
-      // is no news to someone who has not done anything yet, Continue works without it, and
-      // re-arming at once would just repeat it; the next failed Continue offers autofill again.
-      if (res.code === "passkey_unknown" || res.code === "passkey_failed") {
-        setError(passkeyError(res.code));
+      // is offered again (C4, C5). Any other failure (most likely the options call: offline, rate
+      // limited) is no news to someone who has not done anything yet, Continue works without it,
+      // and re-arming at once would just repeat it; the next failed Continue offers autofill again.
+      const step = afterPasskey(res.code, "autofill");
+      if (step.kind === "stay" && step.rearm) {
+        setError(step.message);
         setPasskeyFailed(true);
         setAutofillRound((n) => n + 1);
       }
     })();
     return () => ctl.abort();
     // signedIn only closes over the router, so it is not a dependency.
-  }, [deviceRead, remembered, next, autofillRound]);
+  }, [deviceRead, chooser, next, autofillRound]);
 
-  // "Not you?" puts the cursor back in the (now empty) field; a passkey that did not sign in
+  // "Use another account" puts the cursor in the (empty) field; a passkey that did not sign in
   // puts it on Continue, which now sends the code.
   useEffect(() => {
-    if (!remembered && focusEmail.current) {
+    if (!chooser && focusEmail.current) {
       focusEmail.current = false;
       emailInput.current?.focus();
     }
-  }, [remembered]);
+  }, [chooser]);
   useEffect(() => {
     if (!busy && focusContinue.current) {
       focusContinue.current = false;
@@ -205,35 +214,59 @@ export function SignIn({
 
   /** Sends the 6-digit code and goes to `/verify`; shows why when it cannot. */
   const sendCode = async (address: string) => {
-    const res = await startEmail({ email: address, intent: "signup", next });
+    const res = await startEmail(
+      signup
+        ? { email: address, intent: "signup", next, firstName: firstName.trim(), lastName: lastName.trim() }
+        : { email: address, intent: "signin", next },
+    );
     if (res.kind === "sent") {
       router.push(res.next);
       return; // keep the loading state until /verify replaces this page
     }
     setBusy(false);
+    setPending(null);
     if (res.kind === "error" && res.code === "sso_required") {
       const required = ssoRequiredMatch(res.startUrl);
       if (required) {
         sso.remember(address, required);
-        setSsoNotice(true);
+        setSsoRefused(address);
         return;
       }
     }
-    if (res.kind === "rate_limited") {
-      const at = Date.now();
-      setNow(at);
-      setLimitedUntil(at + res.retryAfter * 1000);
-      setError(rateLimitMessage(res.retryAfter));
+    // D1: sign up for an address with an account offers sign in instead, with the address kept.
+    if (res.kind === "error" && res.code === "account_exists") {
+      setExisting(address);
+      setAutofillRound((n) => n + 1);
+      return;
+    }
+    const problem = startProblem(res);
+    if ("wait" in problem) {
+      setError(null);
+      startWait(problem.wait);
     } else {
-      setError(res.kind === "network" ? NETWORK_MESSAGE : res.kind === "error" ? errorMessage(res.code) : null);
+      setError(problem.text);
     }
     setAutofillRound((n) => n + 1);
   };
 
-  /** Next: SSO when the domain has it, else this device's passkey, else an emailed code. */
-  const submit = async (e?: React.FormEvent, opts?: { code?: boolean }) => {
+  /**
+   * Next: SSO when the domain has it, else this device's passkey, else an emailed code. `account`
+   * is the chooser row picked; without it, the typed address.
+   */
+  const submit = async (e?: React.FormEvent, opts?: { code?: boolean; account?: RememberedAccount }) => {
     e?.preventDefault();
     if (busy || limited) return;
+    const remembered = opts?.account ?? null;
+    const address = remembered ? remembered.email : !chooser && valid(email) ? email.trim() : null;
+    // Continue's passkey step: only for an account this device last signed in to with one.
+    const passkeyFirst = passkeys && !passkeyFailed && remembered?.method === "passkey";
+    if (signup) {
+      setNamesChecked(true);
+      if (!names.ok) {
+        if (names.first) firstInput.current?.focus();
+        return;
+      }
+    }
     if (!address) {
       setTouched(true);
       emailInput.current?.focus();
@@ -243,8 +276,7 @@ export function SignIn({
     stopAutofill();
     setBusy(true);
     setError(null);
-    setSsoNotice(false);
-    if (!remembered) writeDraft(address);
+    if (!remembered) writeEntryDraft(address);
     // 1. A domain with SSO goes to it (the lookup may still be pending). An enforced one never
     //    gets a code or a passkey prompt; an optional one can ask for the code instead.
     const found = await sso.resolve(address);
@@ -255,48 +287,65 @@ export function SignIn({
     }
     // 2. The passkey this device last signed in with.
     if (passkeyFirst) {
+      setPending("passkey");
       const res = await signInWithPasskey({ mediation: "optional", email: address, next });
       if (res.ok) return signedIn(res, address);
-      if (res.code === "passkey_unknown") {
-        // Gone from the account: forget the shortcut (no sign-in happened, so keep its "last used")
-        // and send a code straight away.
-        rememberAccount(address, undefined, remembered?.at);
-        setPasskeyFailed(true);
-        return sendCode(address);
-      }
-      // Offline or throttled is not the passkey's fault: say so and keep the passkey route.
-      if (res.code === "network_error" || res.code === "rate_limited") {
+      const step = afterPasskey(res.code, "prompt");
+      // Offline or throttled is not the passkey's fault (C6): say so and keep the passkey route.
+      if (step.kind === "stay") {
         setBusy(false);
-        setError(passkeyError(res.code));
+        setPending(null);
+        setError(step.message);
         focusContinue.current = true;
         return;
       }
-      // Cancelled or refused: the next easiest way in is the emailed code, so go straight to it.
+      // Gone from the account: forget the shortcut (no sign-in happened, so keep its "last used").
+      if (step.forget) rememberAccount(address, undefined, remembered?.at);
+      // Cancelled or refused (C3): the next easiest way in is the emailed code, so go straight to it.
       setPasskeyFailed(true);
-      return sendCode(address);
     }
     // 3. The email code.
+    setPending("code");
     await sendCode(address);
   };
 
-  const notYou = () => {
+  /** "Use another account": the empty field; the remembered accounts stay on this device. */
+  const useAnother = () => {
     stopAutofill();
-    forgetAccount();
-    forgetSignIn();
     focusEmail.current = true;
-    setRemembered(null);
+    setUseField(true);
     setEmail("");
     setTouched(false);
     setError(null);
     setPasskeyFailed(false);
   };
 
+  /** E2: forgets `account` on this device only; the account itself is untouched. */
+  const remove = (account: RememberedAccount) => {
+    forgetAccount(account.email);
+    const left = accounts.filter((a) => !sameAddress(a.email, account.email));
+    setAccounts(left);
+    if (left.length === 0) {
+      // Nothing left to choose: the field, ready to type in.
+      focusEmail.current = true;
+      setRemoving(false);
+    }
+  };
+
+  const pick = (account: RememberedAccount) => {
+    setPicked(account.email);
+    void submit(undefined, { account });
+  };
+
   const errorText = limited ? rateLimitMessage(waitLeft) : error;
-  const signup = mode === "signup";
   const keepNext = next ? `?${new URLSearchParams({ next })}` : "";
   // Arriving from "Accept invitation": the address has to be the one the invitation names.
   const joining = next?.startsWith("/invite/") === true;
-  const ssoName = sso.match?.orgName || "Your organization";
+  const ssoName = sso.match ? ssoOrgName(sso.match) : "";
+  // The address on screen: the picked chooser row, else the typed one.
+  const shown = chooser ? picked : address;
+  const ssoNotice = ssoRefused !== null && shown !== null && sameAddress(ssoRefused, shown);
+  const layout = signInLayout({ mode, google: Boolean(googleStart), passkeyAutofill: autofillReady, sso: sso.match });
 
   const notices = ssoNotice ? (
     <SignInNoticeBanner key="sso_required" notice={{ code: "sso_required", ...SIGN_IN_NOTICES.sso_required }} />
@@ -309,31 +358,72 @@ export function SignIn({
     </p>
   ) : null;
 
-  // A remembered account: Google's chooser. The account is the button; nothing else to pick.
-  if (remembered) {
+  // Remembered accounts: Google's chooser (76:134, E1). Each account is a button, newest first;
+  // a notice sits above the list (E3) and a problem or the 429 countdown under it (C6, E4).
+  if (chooser && removing) {
+    return (
+      <ObShell title="Remove an account" lead="APILens forgets it on this device. The account itself doesn’t change.">
+        <div className="sx-choose">
+          {accounts.map((account) => (
+            <button key={account.email} type="button" className="sx-pick" onClick={() => remove(account)} aria-label={`Remove ${account.email} from this device`}>
+              <span className="sx-pick-av" aria-hidden="true">
+                <ObIcon name="close" />
+              </span>
+              <span className="t">
+                <b>{account.email}</b>
+                <small>Last used {relativeDay(account.at)}</small>
+              </span>
+              <span className="sx-pick-go" aria-hidden="true">
+                <ObIcon name="chev" />
+              </span>
+            </button>
+          ))}
+        </div>
+        <QuietAction onClick={() => setRemoving(false)}>Done</QuietAction>
+      </ObShell>
+    );
+  }
+
+  if (chooser) {
     return (
       <ObShell busy={busy} title="Good to see you" lead="Continue as the account below, or use another.">
         {notices}
         <div className="sx-choose">
-          <button type="button" className="sx-pick" onClick={() => submit()} disabled={busy || limited} aria-busy={busy || undefined} data-testid="remembered-account">
-            <span className="cp-av cp-av--sm" aria-hidden="true">
-              {emailInitials(remembered.email)}
-            </span>
-            <span className="t">
-              <b>{remembered.email}</b>
-              <small>Last used {relativeDay(remembered.at)}</small>
-            </span>
-          </button>
-          <button type="button" className="sx-pick" onClick={notYou} disabled={busy}>
-            <span className="sx-pick-ic" aria-hidden="true">
-              <ObIcon name="user" />
+          {accounts.map((account) => {
+            const mine = picked !== null && sameAddress(picked, account.email);
+            return (
+              <button key={account.email} type="button" className="sx-pick" onClick={() => pick(account)} disabled={busy || limited} aria-busy={(busy && mine) || undefined} data-testid="remembered-account">
+                <span className="sx-pick-av" aria-hidden="true">
+                  <ObIcon name="user" />
+                </span>
+                <span className="t">
+                  <b>{account.email}</b>
+                  <small>{pickStatus(mine ? pending : null, relativeDay(account.at))}</small>
+                </span>
+                <span className="sx-pick-go" aria-hidden="true">
+                  <ObIcon name="chev" />
+                </span>
+              </button>
+            );
+          })}
+          <button type="button" className="sx-pick" onClick={useAnother} disabled={busy}>
+            <span className="sx-pick-av" aria-hidden="true">
+              <ObIcon name="userPlus" />
             </span>
             <span className="t">
               <b>Use another account</b>
             </span>
+            <span className="sx-pick-go" aria-hidden="true">
+              <ObIcon name="chev" />
+            </span>
           </button>
         </div>
         {problem}
+        {canRemoveAccounts(accounts) ? (
+          <QuietAction onClick={() => setRemoving(true)} disabled={busy}>
+            Remove an account from this device
+          </QuietAction>
+        ) : null}
       </ObShell>
     );
   }
@@ -341,7 +431,7 @@ export function SignIn({
   return (
     <ObShell
       busy={busy}
-      title={signup ? "Let’s get you set up" : "Welcome back"}
+      title={signup ? "Create your account" : "Sign in to APILens"}
       lead={
         invited ? (
           <>
@@ -351,7 +441,7 @@ export function SignIn({
         ) : joining ? (
           "Use the email your invitation was sent to. You’ll come straight back to it."
         ) : signup ? (
-          "Your work email. It takes under a minute."
+          "Your name and work email. It takes under a minute."
         ) : (
           "Enter your work email. We’ll find the fastest way to sign in."
         )
@@ -360,55 +450,97 @@ export function SignIn({
         signup ? (
           <>
             By continuing you agree to the <a className="cp-link" {...extLink(LINKS.terms)}>Terms</a> and{" "}
-            <a className="cp-link" {...extLink(LINKS.privacy)}>Privacy policy</a>.
+            <a className="cp-link" {...extLink(LINKS.privacy)}>Privacy Policy</a>.
           </>
         ) : undefined
       }
       actions={
         <>
-          <button ref={continueButton} type="submit" form="si-form" className={`ah-btn ah-btn--primary ah-btn--lg${busy ? " is-loading" : ""}${limited ? " is-disabled" : ""}`} disabled={busy || limited} aria-busy={busy || undefined}>
-            {/* The domain's SSO is where Continue goes once the lookup has answered. */}
-            {sso.match ? "Continue with SSO" : "Continue with email"}
-          </button>
-          {sso.match && !enforced ? (
-            <button type="button" className="ah-btn ah-btn--ghost" onClick={() => submit(undefined, { code: true })} disabled={busy || limited}>
+          {/* Identifier first: the email and Continue, then the provider below "or". */}
+          <BusyButton type="submit" form="si-form" busy={busy} disabled={limited} buttonRef={continueButton}>
+            {layout.primary}
+          </BusyButton>
+          {layout.google && googleStart ? (
+            <>
+              <div className="ob-or sx-or">or</div>
+              <a className="ah-btn ah-btn--secondary au-btn-full sx-provider" href={googleStartHref(googleStart, next)}>
+                <GoogleMark />
+                Continue with Google
+              </a>
+            </>
+          ) : null}
+          {layout.quiet === "email_code" ? (
+            <QuietAction onClick={() => submit(undefined, { code: true })} disabled={busy || limited}>
               Email me a code instead
-            </button>
+            </QuietAction>
+          ) : layout.quiet === "sign_in" ? (
+            <QuietAction lead="Already have an account?" href={`/sign-in${keepNext}`}>
+              Sign in
+            </QuietAction>
           ) : (
-            <Link className="ah-btn ah-btn--ghost" href={`${signup ? "/sign-in" : "/sign-up"}${keepNext}`}>
-              <span className="q">{signup ? "Already have an account?" : "New to APILens?"}</span>
-              {signup ? "Sign in" : "Create an account"}
-            </Link>
+            <QuietAction lead="New to APILens?" href={`/sign-up${keepNext}`}>
+              Create an account
+            </QuietAction>
           )}
         </>
       }
     >
       {notices}
-      {/* Supabase's order: the providers, then "or", then the work email. */}
-      <div className="au-provs">
-        {googleStart ? (
-          <a className="ah-btn ah-btn--secondary au-btn-full" href={googleStartHref(googleStart, next)}>
-            <GoogleMark />
-            Continue with Google
-          </a>
-        ) : null}
-        <Link className="ah-btn ah-btn--secondary au-btn-full" href={`/sign-in-sso${keepNext}`}>
-          <ObIcon name="lock" />
-          Continue with SSO
-        </Link>
-      </div>
-      <div className="ob-or">or</div>
       <form id="si-form" onSubmit={submit} noValidate>
+        {signup ? (
+          <div className="sx-row2">
+            <div className="ob-f">
+              <label className="ob-l" htmlFor="su-first">
+                First name
+              </label>
+              <div className={`ob-in${firstErr ? " bad" : ""}`}>
+                <input ref={firstInput} id="su-first" name="given-name" autoComplete="given-name" autoFocus value={firstName} onChange={(e) => setFirstName(e.target.value)} aria-invalid={Boolean(firstErr)} aria-describedby={describedBy(firstErr && "su-first-err")} />
+              </div>
+              {firstErr ? (
+                <p id="su-first-err" className="ob-err">
+                  {firstErr}
+                </p>
+              ) : null}
+            </div>
+            <div className="ob-f">
+              <label className="ob-l" htmlFor="su-last">
+                Last name
+              </label>
+              <div className={`ob-in${lastErr ? " bad" : ""}`}>
+                <input id="su-last" name="family-name" autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} aria-invalid={Boolean(lastErr)} aria-describedby={describedBy(lastErr && "su-last-err")} />
+              </div>
+              {lastErr ? (
+                <p id="su-last-err" className="ob-err">
+                  {lastErr}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         <div className="ob-f">
           <label className="ob-l" htmlFor="si-email">
             Work email
           </label>
           <div className={`ob-in${bad ? " bad" : ""}`}>
-            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} autoFocus placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
+            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete={signup ? "email" : "username webauthn"} autoCapitalize="none" spellCheck={false} autoFocus={!signup} placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
+            {layout.passkeyBadge ? (
+              // Says the field's autofill offers passkeys; the browser lists them as you focus it.
+              <span className="sx-pk" title="Your passkeys appear as you type">
+                <ObIcon name="key" />
+                Passkey
+              </span>
+            ) : null}
           </div>
-          {bad ? (
+          {emailErr ? (
             <p id="si-err" className="ob-err">
-              Enter a work email like you@company.com.
+              {emailErr}
+            </p>
+          ) : accountExists ? (
+            <p id="si-err" className="ob-err">
+              You already have an account.{" "}
+              <Link className="cp-link" href={entryHref("/sign-in", { email: email.trim(), next })}>
+                Sign in instead
+              </Link>
             </p>
           ) : null}
           {showTypo ? (
@@ -419,6 +551,7 @@ export function SignIn({
                   type="button"
                   className="cp-link"
                   onClick={() => {
+                    if (!typo) return;
                     setEmail(typo);
                     setDismissedTypo(typo);
                     emailInput.current?.focus();

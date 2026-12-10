@@ -52,6 +52,7 @@ const (
 	PasskeyRenamed       Kind = "passkey.renamed"
 	TOTPEnabled          Kind = "totp.enabled"
 	TOTPDisabled         Kind = "totp.disabled"
+	TOTPReplaced         Kind = "totp.replaced"
 	RecoveryRequested    Kind = "recovery.requested"
 	RecoveryConfirmed    Kind = "recovery.confirmed"
 	RecoveryCancelled    Kind = "recovery.cancelled"
@@ -149,11 +150,13 @@ const (
 	DetectorExclusionDeleted Kind = "detector_exclusion.deleted"
 	MuteCreated              Kind = "mute.created"
 	MuteDeleted              Kind = "mute.deleted"
+	// OrgRestored: an owner brought back an organization they deleted.
+	OrgRestored Kind = "org.restored"
 )
 
 var kinds = []Kind{
 	UserCreated, UserUpdated, UserDeleted, UserRestored, LoginSucceeded, LoginFailed, LoginRequested, SessionRevoked, SessionReuseDetected,
-	EmailChanged, PasskeyAdded, PasskeyRemoved, PasskeyRenamed, TOTPEnabled, TOTPDisabled,
+	EmailChanged, PasskeyAdded, PasskeyRemoved, PasskeyRenamed, TOTPEnabled, TOTPDisabled, TOTPReplaced,
 	RecoveryRequested, RecoveryConfirmed, RecoveryCancelled, OAuthLinked, OAuthUnlinked,
 	OrgCreated, OrgUpdated, OrgDeleted, MemberAdded, MemberRoleChanged, MemberRemoved, MemberJoined, InvitationSent, InvitationAccepted,
 	APIKeyCreated, APIKeyRevoked, SSOUpdated, SSODeleted, CapturePolicyUpdated,
@@ -170,6 +173,7 @@ var kinds = []Kind{
 	ProjectSlugChanged,
 	ProjectPurged,
 	DetectorSettingsUpdated, DetectorExclusionCreated, DetectorExclusionDeleted, MuteCreated, MuteDeleted,
+	OrgRestored,
 }
 
 // Kinds returns every known event kind, in catalogue order.

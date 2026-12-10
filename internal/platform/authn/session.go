@@ -36,6 +36,9 @@ type claims struct {
 	ClientID  string   `json:"client_id"`
 	// AuthTime is when the user signed in to the session (`auth_time`).
 	AuthTime *jwt.NumericDate `json:"auth_time"`
+	// SetupTwoFactor (`setup_2fa`) restricts the session to setting up
+	// two-factor authentication.
+	SetupTwoFactor bool `json:"setup_2fa"`
 	jwt.RegisteredClaims
 }
 
@@ -122,7 +125,7 @@ func (v *SessionVerifier) Verify(ctx context.Context, raw string) (Principal, er
 	if c.AuthTime != nil {
 		authTime = c.AuthTime.Time
 	}
-	return Principal{Kind: KindUser, UserID: user, SessionID: session, AMR: slices.Clone(c.AMR), AuthTime: authTime}, nil
+	return Principal{Kind: KindUser, UserID: user, SessionID: session, AMR: slices.Clone(c.AMR), AuthTime: authTime, SetupTwoFactor: c.SetupTwoFactor}, nil
 }
 
 // bearer returns the token of an `Authorization: Bearer` header, or "".

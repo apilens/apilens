@@ -44,21 +44,38 @@ Owners and admins invite people from **Organization settings → Members → Inv
     Add up to 50 email addresses, each with a role: admin, member or viewer. Nobody can be invited as owner.
   </Step>
   <Step title="Send">
-    Each address gets an email with a link. Existing members are skipped and listed as such. Inviting an address that already has a pending invitation replaces it.
+    Each address gets an email with a link. You get a result for every address: existing members and entries that aren't email addresses are skipped and listed as such, and the rest still go. Inviting an address that already has a pending invitation replaces it.
   </Step>
   <Step title="They accept">
-    The link opens a page showing the organization, who invited them and the role. They sign in (or sign up) **with the invited email address** and accept. Signing in with a different address shows *This invitation was sent to a different email address*.
+    The link opens **Join Acme on APILens**, showing who invited them, the role, any project roles and the invited address (partly hidden). **Accept invitation** takes someone who is signed out to sign up, or to sign in on a device that remembers an account, and back: once they verify their email they join without seeing the page again. They have to use **the invited email address**. Signed in as someone else, the page says *This invitation is for a different address* and offers to sign in with the invited one. Signed in with the invited address but not yet verified, it sends them a code to confirm the address first.
   </Step>
 </Steps>
+
+Right after you create an organization, onboarding offers the same thing as **Invite your team**: type or paste addresses, give each person a role (or **Set all to** one role), and send. Addresses that aren't valid are marked in red and people already in the organization in amber, before anything is sent. **Skip for now** leaves it for later.
+
+### What the invitation page says
+
+| What they see | What happened |
+|---|---|
+| *You're in Acme* | They already joined with this invitation, for example after going Back. If a project the invitation named had reached its member limit, it is listed as not added; they still joined the organization. |
+| *You're already in Acme* | They were already a member. Their role stays as it was. |
+| *This invitation was already used* | Someone accepted it. Each invitation works once. |
+| *This invitation was withdrawn* | An admin revoked it. |
+| *There's a newer invitation* | It was resent or the address was invited again. Use the newest email. |
+| *This invitation expired* | Invitations are valid for 7 days. Ask for a new one. |
+| *Acme no longer exists* | The organization was deleted. |
+| *This link is incomplete* or *Invitation not found* | Part of the link is missing or it isn't valid. Open the email again and use the button. |
+
+An invitation also shows up after signing in, on the screen where new people pick their organization, so ignoring the email loses nothing.
 
 ### Pending invitations
 
 **Organization settings → Invitations** lists invitations that have not been accepted. You can:
 
-- **Resend** the email (once every 5 minutes per invitation).
-- **Revoke** the invitation; its link stops working.
+- **Resend** the email (once every 5 minutes per invitation). Resending gives the invitation a new link and another 7 days; the old link then says *There's a newer invitation*.
+- **Revoke** the invitation; its link then says *This invitation was withdrawn*.
 
-An expired invitation shows *This invitation has expired. Ask for a new one.* Send a new invitation.
+Expired invitations stay in the list so you can resend them.
 
 ## Change a role or remove a member
 
@@ -66,10 +83,10 @@ On **Organization settings → Members**, owners and admins can change a member'
 
 Members can leave an organization themselves. The last owner cannot leave or be removed; transfer ownership first.
 
-## Join by email domain
+## Email domains
 
-An organization can allow anyone with a verified email address on its domains (for example `example.com`) to find and join it without an invitation. Admins turn this on in **Organization settings → General** under allowed domains.
+People can't join an organization by email domain: an invitation is the only way in for someone who isn't a member. The domains in **Organization settings → General** are the ones your organization claims for [single sign-on](/self-host/sso-oidc). With SSO, people from those domains join automatically the first time they sign in.
 
-A domain can only be added by a member whose own verified email address is at it, and only one organization can allow a given domain. Public email domains such as gmail.com never qualify.
+## Requiring two-factor authentication
 
-With [SSO](/self-host/sso-oidc), people from the SSO domains join automatically the first time they sign in.
+Owners and admins can require every member to use two-factor authentication (an authenticator app or a passkey). Members without it are asked to set it up the next time they sign in, before they can do anything else, and can't turn it off while the requirement is on. There is no switch for this in Organization settings yet; turn it on through the API with `PATCH /api/v1/orgs/{slug}` and `{"require_two_factor": true}`. See [When your organization requires two-factor](/account/sign-in-and-2fa#when-your-organization-requires-two-factor).

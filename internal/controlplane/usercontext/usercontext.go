@@ -119,6 +119,9 @@ type Org struct {
 	Name     string
 	Role     string
 	Projects []Project // the ones the user can view, by name, never nil
+	// RequireTwoFactor: the organization requires two-factor authentication
+	// of its members.
+	RequireTwoFactor bool
 }
 
 // Context is the signed-in user's context.
@@ -193,7 +196,7 @@ func (s *Service) Get(ctx context.Context, user uuid.UUID) (Context, error) {
 	index := make(map[uuid.UUID]int, len(orgRows))
 	for _, o := range orgRows {
 		index[o.ID] = len(out.Orgs)
-		out.Orgs = append(out.Orgs, Org{ID: o.ID, Slug: o.Slug, Name: o.Name, Role: o.Role, Projects: []Project{}})
+		out.Orgs = append(out.Orgs, Org{ID: o.ID, Slug: o.Slug, Name: o.Name, Role: o.Role, Projects: []Project{}, RequireTwoFactor: o.RequireTwoFactor})
 	}
 	for _, p := range projectRows {
 		i, ok := index[p.OrgID]

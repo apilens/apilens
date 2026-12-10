@@ -13,23 +13,38 @@ import {
   passkeySettingsError,
   passkeyVendor,
 } from "@/lib/passkey-settings";
+import { Notice } from "../onboarding/auth-primitives";
 import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
+import { passkeyRemovalBlocked } from "@/lib/two-factor-required";
 import "../org-settings/org-settings.css";
 import "./security.css";
 
-type Status = { tone: "ok" | "err"; text: string } | null;
+type Status = { tone: "ok"; text: string } | null;
 
 /**
- * Security → Passkeys (#341): the signed-in user's passkeys with their authenticator, when each
- * was added and last used, and whether it is synced. "Add a passkey" runs the WebAuthn
- * registration through the Route Handlers, then opens the new row's name for editing so it can
- * be named. Names are edited in place; removing asks first. `initial` is null when the list
- * could not be loaded.
+ * Security → Passkeys (#341, Figma 116:9697–12971): the signed-in user's passkeys with their
+ * authenticator, when each was added and last used, and whether it is synced. "Add a passkey"
+ * runs the WebAuthn registration through the Route Handlers (the button waits for the browser),
+ * then opens the new passkey's name under its row so it can be named. Renaming and removing open
+ * under their row too; removing asks first. What went right is said under the list; what went
+ * wrong (already on this device, unsupported browser, network) is a notice above it. `initial` is
+ * null when the list could not be loaded.
  */
-export function PasskeysCard({ initial }: { initial: Passkey[] | null }) {
+export function PasskeysCard({
+  initial,
+  requiredBy = null,
+  totpOn = false,
+}: {
+  initial: Passkey[] | null;
+  /** The organizations that require two-factor authentication ("Acme Inc"), or null. */
+  requiredBy?: string | null;
+  /** Whether the authenticator app is on: then no passkey is the last second factor. */
+  totpOn?: boolean;
+}) {
   const [passkeys, setPasskeys] = useState<Passkey[]>(initial ?? []);
   const [status, setStatus] = useState<Status>(null);
+  const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -41,6 +56,7 @@ export function PasskeysCard({ initial }: { initial: Passkey[] | null }) {
     if (adding) return;
     setAdding(true);
     setStatus(null);
+    setError(null);
     setRemoving(null);
     const result = await addPasskey({});
     setAdding(false);
@@ -50,8 +66,7 @@ export function PasskeysCard({ initial }: { initial: Passkey[] | null }) {
       setStatus({ tone: "ok", text: "Passkey added. Give it a name you’ll recognise." });
       return;
     }
-    const text = passkeySettingsError(result.code);
-    setStatus(text ? { tone: "err", text } : null);
+    setError(passkeySettingsError(result.code));
   };
 
   const renamed = (p: Passkey) => {
@@ -69,12 +84,19 @@ export function PasskeysCard({ initial }: { initial: Passkey[] | null }) {
   const addButton = (primary: boolean) => (
     <button
       type="button"
-      className={`ah-btn ah-btn--sm ${primary ? "ah-btn--primary" : "ah-btn--ghost pk-add"}${adding ? " is-loading" : ""}`}
+      className={`ah-btn ah-btn--sm ${primary || adding ? "ah-btn--primary" : "ah-btn--secondary"}`}
       onClick={add}
       disabled={adding}
+      aria-busy={adding || undefined}
     >
-      <ObIcon name="finger" />
-      Add a passkey
+      {adding ? (
+        <>
+          <span className="sx-spin" aria-hidden="true" />
+          Waiting for your browser…
+        </>
+      ) : (
+        "Add a passkey"
+      )}
     </button>
   );
 
@@ -88,6 +110,11 @@ export function PasskeysCard({ initial }: { initial: Passkey[] | null }) {
         {initial !== null && passkeys.length > 0 ? addButton(false) : null}
       </div>
       <div className="os-card__body pk-body">
+        {error ? (
+          <Notice tone="error" key={error} onDismiss={() => setError(null)}>
+            {error}
+          </Notice>
+        ) : null}
         {initial === null ? (
           <p className="pk-load-err" role="alert">
             Couldn’t load your passkeys. Reload the page to try again.
@@ -129,6 +156,7 @@ export function PasskeysCard({ initial }: { initial: Passkey[] | null }) {
                     setEditing(p.id);
                     setRemoving(null);
                     setStatus(null);
+                    setError(null);
                   }}
                   onCancelEdit={() => setEditing(null)}
                   onRenamed={renamed}
@@ -136,16 +164,18 @@ export function PasskeysCard({ initial }: { initial: Passkey[] | null }) {
                     setRemoving(p.id);
                     setEditing(null);
                     setStatus(null);
+                    setError(null);
                   }}
                   onCancelConfirm={() => setRemoving(null)}
                   onRemoved={() => removed(p)}
+                  blockedBy={passkeyRemovalBlocked(requiredBy, totpOn, passkeys.length) ? (requiredBy ?? "Your organization") : null}
                 />
               ))}
             </tbody>
           </table>
         )}
       </div>
-      <p className={`pk-status${status ? ` ${status.tone}` : ""}`} role="status" aria-live="polite">
+      <p className={`pk-status${status ? " ok" : ""}`} role="status" aria-live="polite">
         {status?.text ?? ""}
       </p>
     </section>
@@ -163,6 +193,8 @@ interface RowProps {
   onConfirm: () => void;
   onCancelConfirm: () => void;
   onRemoved: () => void;
+  /** Removing would leave no second factor that this organization requires (116:12349). */
+  blockedBy: string | null;
 }
 
 function PasskeyRow(props: RowProps) {
@@ -181,20 +213,16 @@ function PasskeyRow(props: RowProps) {
 
   return (
     <>
-      <tr className={confirming ? "pk-row is-confirming" : "pk-row"}>
+      <tr className={confirming || editing ? "pk-row is-confirming" : "pk-row"}>
         <td className="pk-name" data-label="Name">
-          {editing ? (
-            <RenameForm passkey={p} onCancel={props.onCancelEdit} onRenamed={props.onRenamed} />
-          ) : (
-            <span className="pk-name__v">
-              <b>{p.name}</b>
-              {p.backup_state ? (
-                <span className="pk-badge" title="Synced across your devices by your password manager or platform">
-                  Synced
-                </span>
-              ) : null}
-            </span>
-          )}
+          <span className="pk-name__v">
+            <b>{p.name}</b>
+            {p.backup_state ? (
+              <span className="pk-badge" title="Synced across your devices by your password manager or platform">
+                Synced
+              </span>
+            ) : null}
+          </span>
         </td>
         <td data-label="Authenticator">{vendor}</td>
         <td data-label="Added">
@@ -212,26 +240,43 @@ function PasskeyRow(props: RowProps) {
           )}
         </td>
         <td className="pk-actions">
-          {editing ? null : (
-            <>
-              <button ref={renameButton} type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={props.onEdit} aria-label={`Rename ${p.name}`}>
-                Rename
-              </button>
-              <button
-                type="button"
-                className="ah-btn ah-btn--ghost ah-btn--sm pk-remove"
-                onClick={props.onConfirm}
-                aria-label={`Remove ${p.name}`}
-                aria-expanded={confirming}
-                disabled={confirming}
-              >
-                Remove
-              </button>
-            </>
-          )}
+          <button
+            ref={renameButton}
+            type="button"
+            className="ah-btn ah-btn--ghost ah-btn--sm"
+            onClick={props.onEdit}
+            aria-label={`Rename ${p.name}`}
+            aria-expanded={editing}
+            disabled={editing}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            className="ah-btn ah-btn--ghost ah-btn--sm pk-remove"
+            onClick={props.onConfirm}
+            aria-label={`Remove ${p.name}`}
+            aria-expanded={confirming}
+            disabled={confirming}
+          >
+            Remove
+          </button>
         </td>
       </tr>
-      {confirming ? <RemoveConfirm passkey={p} onCancel={props.onCancelConfirm} onRemoved={props.onRemoved} /> : null}
+      {editing ? (
+        <tr className="pk-confirm-row">
+          <td colSpan={5}>
+            <RenameForm passkey={p} onCancel={props.onCancelEdit} onRenamed={props.onRenamed} />
+          </td>
+        </tr>
+      ) : null}
+      {confirming ? (
+        props.blockedBy ? (
+          <RemoveBlocked by={props.blockedBy} onClose={props.onCancelConfirm} />
+        ) : (
+          <RemoveConfirm passkey={p} onCancel={props.onCancelConfirm} onRemoved={props.onRemoved} />
+        )
+      ) : null}
     </>
   );
 }
@@ -275,15 +320,18 @@ function RenameForm({ passkey, onCancel, onRenamed }: { passkey: Passkey; onCanc
   };
 
   return (
-    <form className="pk-rename" onSubmit={submit}>
+    <form className="pk-panel pk-rename" onSubmit={submit}>
+      <label className="ob-l" htmlFor={`pk-name-${passkey.id}`}>
+        Passkey name
+      </label>
       <div className={`ob-in${error ? " bad" : ""}`}>
         <input
+          id={`pk-name-${passkey.id}`}
           ref={input}
           value={name}
           maxLength={MAX_PASSKEY_NAME + 20}
           autoComplete="off"
           spellCheck={false}
-          aria-label="Passkey name"
           aria-invalid={error !== null}
           aria-describedby={error ? errId : undefined}
           onChange={(e) => {
@@ -297,7 +345,7 @@ function RenameForm({ passkey, onCancel, onRenamed }: { passkey: Passkey; onCanc
         <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending}>
           Save
         </button>
-        <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onCancel} disabled={pending}>
+        <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onCancel} disabled={pending}>
           Cancel
         </button>
       </div>
@@ -307,6 +355,34 @@ function RenameForm({ passkey, onCancel, onRenamed }: { passkey: Passkey; onCanc
         </p>
       ) : null}
     </form>
+  );
+}
+
+/** Why the only passkey of an account an organization requires two-step sign-in of can't go. */
+function RemoveBlocked({ by, onClose }: { by: string; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus();
+  }, []);
+  return (
+    <tr className="pk-confirm-row">
+      <td colSpan={5}>
+        <div className="pk-panel pk-panel--warn pk-confirm" role="group" aria-label="Can’t remove this passkey">
+          <p>
+            You can’t remove your only passkey. {by} requires two-step sign-in and this passkey is your second step. Set up an authenticator
+            app or add another passkey first.
+          </p>
+          <div className="row">
+            <button ref={close} type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
+              Close
+            </button>
+            <a className="ah-btn ah-btn--primary ah-btn--sm" href="#two-factor" onClick={onClose}>
+              Set up authenticator app
+            </a>
+          </div>
+        </div>
+      </td>
+    </tr>
   );
 }
 
@@ -333,7 +409,7 @@ function RemoveConfirm({ passkey, onCancel, onRemoved }: { passkey: Passkey; onC
     <tr className="pk-confirm-row">
       <td colSpan={5}>
         <div
-          className="os-confirm pk-confirm"
+          className="pk-panel pk-confirm"
           role="group"
           aria-labelledby={titleId}
           onKeyDown={(e) => {
@@ -341,7 +417,7 @@ function RemoveConfirm({ passkey, onCancel, onRemoved }: { passkey: Passkey; onC
           }}
         >
           <p id={titleId}>
-            <b>Remove {passkey.name}?</b> You won’t be able to sign in with it any more. The passkey stays on the device until you delete it
+            Remove {passkey.name}? You won’t be able to sign in with it any more. The passkey stays on the device until you delete it
             there too.
           </p>
           {error ? (
@@ -350,7 +426,7 @@ function RemoveConfirm({ passkey, onCancel, onRemoved }: { passkey: Passkey; onC
             </p>
           ) : null}
           <div className="row">
-            <button ref={cancel} type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onCancel} disabled={pending}>
+            <button ref={cancel} type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onCancel} disabled={pending}>
               Cancel
             </button>
             <button type="button" className={`ah-btn ah-btn--sm os-btn-danger${pending ? " is-loading" : ""}`} onClick={confirm} disabled={pending}>

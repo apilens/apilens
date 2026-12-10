@@ -29,10 +29,27 @@ export function checkableSlug(slug: string): boolean {
 export type SlugStatus =
   | { kind: "idle" }
   | { kind: "checking" }
-  | { kind: "available" }
-  | { kind: "taken"; suggestions: string[]; raced?: boolean }
+  /** `yoursDeleted`: the user's own recently deleted organization had it, and can be restored (O8). */
+  | { kind: "available"; yoursDeleted?: YoursDeleted }
+  /** `reason`: another organization uses it, or it is reserved (O13); `sameDomain`: colleagues use it (O7). */
+  | { kind: "taken"; suggestions: string[]; raced?: boolean; reason?: "taken" | "reserved"; sameDomain?: boolean }
   /** The check failed (network, rate limit): Create stays allowed and the API decides. */
   | { kind: "unknown" };
+
+/** The user's own organization that had an address and was deleted recently (`yours_deleted`). */
+export interface YoursDeleted {
+  name: string;
+  deleted_at: string;
+  restore_before: string;
+}
+
+function yoursDeleted(value: unknown): YoursDeleted | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const v = value as Record<string, unknown>;
+  return typeof v.name === "string" && typeof v.deleted_at === "string" && typeof v.restore_before === "string"
+    ? { name: v.name, deleted_at: v.deleted_at, restore_before: v.restore_before }
+    : undefined;
+}
 
 /** Up to three valid suggestions out of whatever the server answered. */
 export function cleanSuggestions(value: unknown): string[] {
@@ -49,12 +66,19 @@ export function offeredSuggestions(last: string[], address: string, status: Slug
   return last.includes(address) ? last : [];
 }
 
-/** Reads the Route Handler's answer: `{ok: true, available, suggestions}`. */
+/** Reads the Route Handler's answer: `{ok: true, available, suggestions, reason?, same_domain?, yours_deleted?}`. */
 export function parseAvailability(body: unknown): SlugStatus {
   if (typeof body !== "object" || body === null) return { kind: "unknown" };
   const b = body as Record<string, unknown>;
   if (b.ok !== true || typeof b.available !== "boolean") return { kind: "unknown" };
-  return b.available ? { kind: "available" } : { kind: "taken", suggestions: cleanSuggestions(b.suggestions) };
+  if (b.available) {
+    const mine = yoursDeleted(b.yours_deleted);
+    return mine ? { kind: "available", yoursDeleted: mine } : { kind: "available" };
+  }
+  const taken: SlugStatus = { kind: "taken", suggestions: cleanSuggestions(b.suggestions) };
+  if (b.reason === "taken" || b.reason === "reserved") taken.reason = b.reason;
+  if (b.same_domain === true) taken.sameDomain = true;
+  return taken;
 }
 
 /** Milliseconds of quiet typing before the address is checked. */

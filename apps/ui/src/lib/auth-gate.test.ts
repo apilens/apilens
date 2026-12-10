@@ -55,6 +55,16 @@ describe("decide: signed out", () => {
         location: `/sign-up?next=${encodeURIComponent("/onboarding/welcome")}`,
       });
     }
+    // The name step on the way to an invitation keeps where it was going (routing 105:1640).
+    expect(decide(req("/onboarding/name", { search: `?next=${encodeURIComponent("/invite/t0k")}` }))).toEqual({
+      action: "redirect",
+      location: `/sign-up?next=${encodeURIComponent("/invite/t0k")}`,
+    });
+    // An outside next is dropped.
+    expect(decide(req("/onboarding/name", { search: "?next=%2F%2Fevil.example" }))).toEqual({
+      action: "redirect",
+      location: `/sign-up?next=${encodeURIComponent("/onboarding/welcome")}`,
+    });
     expect(decide(req("/onboardingx"))).toEqual({
       action: "redirect",
       location: `/sign-in?next=${encodeURIComponent("/onboardingx")}`,
@@ -150,7 +160,7 @@ describe("decide: signed in", () => {
 
   it("an ?error= on /sign-in keeps the usual bounce for a signed-in user", () => {
     // Account linking is gone, so no error code sends a signed-in user anywhere but their app.
-    for (const error of ["oauth_identity_taken", "oauth_denied", "sso_required"]) {
+    for (const error of ["account_deleting", "oauth_denied", "sso_required"]) {
       expect(decide(signedIn("/sign-in", { search: `?${new URLSearchParams({ error })}` }))).toEqual({ action: "redirect", location: "/" });
     }
   });

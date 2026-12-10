@@ -20,10 +20,11 @@ import (
 
 // fakeGoogleUsers is the user store behind the Google sign-in tests.
 type fakeGoogleUsers struct {
-	byEmail map[string]db.User
-	totp    map[uuid.UUID]bool
-	names   map[uuid.UUID]string
-	touched []uuid.UUID
+	byEmail  map[string]db.User
+	deleting map[string]bool
+	totp     map[uuid.UUID]bool
+	names    map[uuid.UUID]string
+	touched  []uuid.UUID
 }
 
 func (f *fakeGoogleUsers) FindOrCreateGoogle(_ context.Context, email string) (db.User, bool, error) {
@@ -33,6 +34,10 @@ func (f *fakeGoogleUsers) FindOrCreateGoogle(_ context.Context, email string) (d
 		f.byEmail[email] = u
 	}
 	return u, !ok, nil
+}
+
+func (f *fakeGoogleUsers) DeletionPending(_ context.Context, email string) (bool, error) {
+	return f.deleting[email], nil
 }
 
 func (f *fakeGoogleUsers) SetNameIfEmpty(_ context.Context, id uuid.UUID, name string) error {
@@ -228,6 +233,11 @@ func TestGoogleRefuses(t *testing.T) {
 		{"unknown state", func(h *googleHarness, f startedFlow) url.Values {
 			return url.Values{"code": {"c1"}, "state": {"nope"}}
 		}, "oauth_state_mismatch"},
+		{"account in its deletion grace period", func(h *googleHarness, f startedFlow) url.Values {
+			h.users.deleting = map[string]bool{"ada@example.com": true}
+			h.idp.Grant("c1", googleGrant(f, "ada@example.com", true))
+			return url.Values{"code": {"c1"}, "state": {f.state}}
+		}, "account_deleting"},
 		{"declined", func(h *googleHarness, f startedFlow) url.Values {
 			return url.Values{"error": {"access_denied"}, "state": {f.state}}
 		}, "oauth_denied"},

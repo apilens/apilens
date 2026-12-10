@@ -82,6 +82,7 @@ export const TOP_LEVEL_ROUTES: ReadonlySet<string> = new Set([
   "sign-in-sso",
   "sign-up",
   "verify",
+  "two-factor-required",
   "_next",
 ]);
 

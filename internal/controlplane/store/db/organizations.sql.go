@@ -15,7 +15,7 @@ import (
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organizations (id, slug, name, created_by)
 VALUES ($1, $2, $3, $4)
-RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by
+RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, require_two_factor
 `
 
 type CreateOrganizationParams struct {
@@ -43,12 +43,13 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
 
 const getMemberOrganization = `-- name: GetMemberOrganization :one
-SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role
+SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role, o.require_two_factor
 FROM organizations o
 JOIN memberships m ON m.org_id = o.id AND m.user_id = $1
 WHERE o.slug = $2 AND o.deleted_at IS NULL
@@ -60,13 +61,14 @@ type GetMemberOrganizationParams struct {
 }
 
 type GetMemberOrganizationRow struct {
-	ID             uuid.UUID
-	Slug           string
-	Name           string
-	CreatedAt      time.Time
-	AllowedDomains []string
-	DomainJoin     bool
-	Role           string
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	AllowedDomains   []string
+	DomainJoin       bool
+	Role             string
+	RequireTwoFactor bool
 }
 
 // An active organization by slug together with the user's role in it; no
@@ -82,12 +84,13 @@ func (q *Queries) GetMemberOrganization(ctx context.Context, arg GetMemberOrgani
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.Role,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
 
 const getOrganizationBySlug = `-- name: GetOrganizationBySlug :one
-SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by FROM organizations
+SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, require_two_factor FROM organizations
 WHERE slug = $1 AND deleted_at IS NULL
 `
 
@@ -103,6 +106,49 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Organ
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
+		&i.RequireTwoFactor,
+	)
+	return i, err
+}
+
+const getRestorableOrganization = `-- name: GetRestorableOrganization :one
+SELECT o.id, o.slug, o.name, o.created_at, o.deleted_at
+FROM organizations o
+JOIN memberships m ON m.org_id = o.id AND m.user_id = $1 AND m.role = 'owner'
+WHERE o.slug = $2 AND o.deleted_at IS NOT NULL AND o.deleted_at > $3::timestamptz
+  AND NOT EXISTS (
+      SELECT 1 FROM project_purges pp JOIN projects p ON p.id = pp.project_id
+      WHERE p.org_id = o.id)
+ORDER BY o.deleted_at DESC
+LIMIT 1
+`
+
+type GetRestorableOrganizationParams struct {
+	UserID       uuid.UUID
+	Slug         string
+	DeletedAfter time.Time
+}
+
+type GetRestorableOrganizationRow struct {
+	ID        uuid.UUID
+	Slug      string
+	Name      string
+	CreatedAt time.Time
+	DeletedAt *time.Time
+}
+
+// The organization slug that @user_id owns and deleted after @deleted_after,
+// most recent first, while none of its projects has started purging, so it
+// can still be brought back whole.
+func (q *Queries) GetRestorableOrganization(ctx context.Context, arg GetRestorableOrganizationParams) (GetRestorableOrganizationRow, error) {
+	row := q.db.QueryRow(ctx, getRestorableOrganization, arg.UserID, arg.Slug, arg.DeletedAfter)
+	var i GetRestorableOrganizationRow
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.CreatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -125,8 +171,41 @@ func (q *Queries) GetUserEmail(ctx context.Context, id uuid.UUID) (GetUserEmailR
 	return i, err
 }
 
+const listOrgMembershipRoles = `-- name: ListOrgMembershipRoles :many
+SELECT user_id, role FROM memberships
+WHERE org_id = $1
+ORDER BY created_at, user_id
+`
+
+type ListOrgMembershipRolesRow struct {
+	UserID uuid.UUID
+	Role   string
+}
+
+// Every membership of an organization, deleted or not (restore re-emits
+// them all).
+func (q *Queries) ListOrgMembershipRoles(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembershipRolesRow, error) {
+	rows, err := q.db.Query(ctx, listOrgMembershipRoles, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrgMembershipRolesRow{}
+	for rows.Next() {
+		var i ListOrgMembershipRolesRow
+		if err := rows.Scan(&i.UserID, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserOrganizations = `-- name: ListUserOrganizations :many
-SELECT o.id, o.slug, o.name, o.created_at, m.role
+SELECT o.id, o.slug, o.name, o.created_at, m.role, o.require_two_factor
 FROM memberships m
 JOIN organizations o ON o.id = m.org_id
 WHERE m.user_id = $1 AND o.deleted_at IS NULL
@@ -134,11 +213,12 @@ ORDER BY o.name, o.slug
 `
 
 type ListUserOrganizationsRow struct {
-	ID        uuid.UUID
-	Slug      string
-	Name      string
-	CreatedAt time.Time
-	Role      string
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	Role             string
+	RequireTwoFactor bool
 }
 
 // The active organizations a user belongs to, with their role.
@@ -157,6 +237,7 @@ func (q *Queries) ListUserOrganizations(ctx context.Context, userID uuid.UUID) (
 			&i.Name,
 			&i.CreatedAt,
 			&i.Role,
+			&i.RequireTwoFactor,
 		); err != nil {
 			return nil, err
 		}
@@ -222,7 +303,7 @@ func (q *Queries) ListUserOrganizationsWithCounts(ctx context.Context, userID uu
 }
 
 const lockMemberOrganization = `-- name: LockMemberOrganization :one
-SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role
+SELECT o.id, o.slug, o.name, o.created_at, o.allowed_domains, o.domain_join, m.role, o.require_two_factor
 FROM organizations o
 JOIN memberships m ON m.org_id = o.id AND m.user_id = $1
 WHERE o.slug = $2 AND o.deleted_at IS NULL
@@ -235,13 +316,14 @@ type LockMemberOrganizationParams struct {
 }
 
 type LockMemberOrganizationRow struct {
-	ID             uuid.UUID
-	Slug           string
-	Name           string
-	CreatedAt      time.Time
-	AllowedDomains []string
-	DomainJoin     bool
-	Role           string
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	AllowedDomains   []string
+	DomainJoin       bool
+	Role             string
+	RequireTwoFactor bool
 }
 
 // GetMemberOrganization, row-locking the organization (not the membership)
@@ -257,6 +339,7 @@ func (q *Queries) LockMemberOrganization(ctx context.Context, arg LockMemberOrga
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.Role,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
@@ -278,7 +361,7 @@ func (q *Queries) LockOrganization(ctx context.Context, id uuid.UUID) (uuid.UUID
 }
 
 const lockOrganizationBySlug = `-- name: LockOrganizationBySlug :one
-SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by FROM organizations
+SELECT id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, require_two_factor FROM organizations
 WHERE slug = $1 AND deleted_at IS NULL
 FOR UPDATE
 `
@@ -297,6 +380,7 @@ func (q *Queries) LockOrganizationBySlug(ctx context.Context, slug string) (Orga
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
@@ -323,6 +407,31 @@ func (q *Queries) OrganizationClaimingDomain(ctx context.Context, arg Organizati
 	return id, err
 }
 
+const organizationHasMemberAtDomain = `-- name: OrganizationHasMemberAtDomain :one
+SELECT EXISTS (
+    SELECT 1 FROM organizations o
+    JOIN memberships m ON m.org_id = o.id
+    JOIN users u ON u.id = m.user_id
+    WHERE o.slug = $1 AND o.deleted_at IS NULL
+      AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+      AND lower(split_part(u.email::text, '@', 2)) = $2::text
+)
+`
+
+type OrganizationHasMemberAtDomainParams struct {
+	Slug   string
+	Domain string
+}
+
+// Whether the active organization slug has a member whose verified email is
+// at @domain (lower-case, no "@"): a colleague of someone at that domain.
+func (q *Queries) OrganizationHasMemberAtDomain(ctx context.Context, arg OrganizationHasMemberAtDomainParams) (bool, error) {
+	row := q.db.QueryRow(ctx, organizationHasMemberAtDomain, arg.Slug, arg.Domain)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const organizationSlugTaken = `-- name: OrganizationSlugTaken :one
 SELECT EXISTS (
     SELECT 1 FROM organizations WHERE slug = $1 AND deleted_at IS NULL
@@ -334,6 +443,19 @@ func (q *Queries) OrganizationSlugTaken(ctx context.Context, slug string) (bool,
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const restoreOrganization = `-- name: RestoreOrganization :execrows
+UPDATE organizations SET deleted_at = NULL
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+func (q *Queries) RestoreOrganization(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreOrganization, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const softDeleteOrganization = `-- name: SoftDeleteOrganization :execrows
@@ -379,16 +501,18 @@ const updateOrganization = `-- name: UpdateOrganization :one
 UPDATE organizations
 SET name            = coalesce($1, name),
     allowed_domains = coalesce($2::text[], allowed_domains),
-    domain_join     = coalesce($3, domain_join)
-WHERE id = $4 AND deleted_at IS NULL
-RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by
+    domain_join     = coalesce($3, domain_join),
+    require_two_factor = coalesce($4, require_two_factor)
+WHERE id = $5 AND deleted_at IS NULL
+RETURNING id, slug, name, created_at, deleted_at, allowed_domains, domain_join, created_by, require_two_factor
 `
 
 type UpdateOrganizationParams struct {
-	Name           *string
-	AllowedDomains []string
-	DomainJoin     *bool
-	ID             uuid.UUID
+	Name             *string
+	AllowedDomains   []string
+	DomainJoin       *bool
+	RequireTwoFactor *bool
+	ID               uuid.UUID
 }
 
 // NULL arguments leave the column unchanged. allowed_domains must be
@@ -398,6 +522,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		arg.Name,
 		arg.AllowedDomains,
 		arg.DomainJoin,
+		arg.RequireTwoFactor,
 		arg.ID,
 	)
 	var i Organization
@@ -410,6 +535,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		&i.AllowedDomains,
 		&i.DomainJoin,
 		&i.CreatedBy,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }

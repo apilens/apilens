@@ -14,6 +14,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 
 	"github.com/apilens/apilens/internal/identity/audit"
@@ -38,6 +39,9 @@ var googleScopes = []string{oidc.ScopeOpenID, "email", "profile"}
 // satisfies it.
 type GoogleUsers interface {
 	FindOrCreateGoogle(ctx context.Context, email string) (db.User, bool, error)
+	// DeletionPending reports whether email's only account is deleted and
+	// still inside its grace period (an active account wins).
+	DeletionPending(ctx context.Context, email string) (bool, error)
 	SetNameIfEmpty(ctx context.Context, user uuid.UUID, name string) error
 	TOTPConfirmed(ctx context.Context, user uuid.UUID) (bool, error)
 	TouchLastLogin(ctx context.Context, user uuid.UUID) error
@@ -138,7 +142,7 @@ func (g *Google) Register(api huma.API) {
 		Description: "Public browser navigation; Google redirects here. Takes the sign-in state (single use), exchanges the code with the PKCE verifier and verifies the `id_token` (signature, issuer, audience, expiry, nonce); its email must be verified. " +
 			"An address whose organization enforces single sign-on is refused. The user is found by email or created (a new user starts onboarding, named from Google). " +
 			"The session bundle, or the `2fa_required` answer, is kept for 60 seconds under a one-time code and the browser is redirected (302) to `{public_ui_url}/auth/callback?code=…`. " +
-			"Failures redirect to `{public_ui_url}/sign-in?error=<code>`: `oauth_state_mismatch`, `oauth_email_unverified`, `oauth_denied`, `sso_required`, `invalid_request` or `internal_error`.",
+			"Failures redirect to `{public_ui_url}/sign-in?error=<code>`: `oauth_state_mismatch`, `oauth_email_unverified`, `oauth_denied`, `sso_required`, `account_deleting` (the address's account is deleted and inside its grace period), `invalid_request` or `internal_error`.",
 		Tags:          []string{server.TagAuth},
 		DefaultStatus: http.StatusFound,
 	}), g.callback)
@@ -305,6 +309,14 @@ func (g *Google) signIn(ctx context.Context, addr, name string, st OAuthState) (
 	} else if required {
 		return nil, failure(CodeSSORequired, "sso_required", nil)
 	}
+	// An account deleted within its grace period is not replaced by a fresh
+	// one behind the user's back: Google refuses it, as the email code does,
+	// and the account can still be restored.
+	if pending, err := d.Users.DeletionPending(ctx, addr); err != nil {
+		return nil, failure(CodeInternal, "deletion_pending", err)
+	} else if pending {
+		return nil, failure(CodeAccountDeleting, "account_deleting", nil)
+	}
 	user, created, err := d.Users.FindOrCreateGoogle(ctx, addr)
 	if err != nil {
 		return nil, failure(CodeInternal, "find_or_create_user", err)
@@ -377,6 +389,18 @@ func (g *Google) fail(ctx context.Context, f *callbackFailure) *OAuthCallbackOut
 
 func (g *Google) to(path string) *OAuthCallbackOutput {
 	return &OAuthCallbackOutput{Status: http.StatusFound, Location: g.uiURL + path, CacheControl: "no-store", Referrer: "no-referrer"}
+}
+
+// DeletionPending implements GoogleUsers.
+func (s *PGSignInUsers) DeletionPending(ctx context.Context, email string) (bool, error) {
+	_, err := s.q.GetPendingDeletionUserByEmail(ctx, email)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("identity: pending deletion: %w", err)
+	}
+	return true, nil
 }
 
 // FindOrCreateGoogle implements GoogleUsers.

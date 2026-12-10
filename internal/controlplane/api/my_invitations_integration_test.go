@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/apilens/apilens/internal/platform/ratelimit"
 )
 
 func acceptMyInvitationPath(id string) string {
@@ -13,7 +15,7 @@ func acceptMyInvitationPath(id string) string {
 }
 
 func TestMyInvitationsIntegration(t *testing.T) {
-	f := setupInvitations(t)
+	f, _ := setupInvitationLinks(t, ratelimit.Rate{})
 	owner := f.namedUser(t, "mi-owner@example.com", "Ada Lovelace")
 	bob := f.user(t, "mi-bob@example.com")
 	carol := f.user(t, "mi-carol@example.com")
@@ -67,7 +69,7 @@ func TestMyInvitationsIntegration(t *testing.T) {
 	}
 
 	// Newest first.
-	f.inviteToken(t, owner, "hooli", "mi-bob@example.com", "viewer")
+	hooli := f.inviteToken(t, owner, "hooli", "mi-bob@example.com", "viewer")
 	if l := list(as(bob)); len(l) != 2 || l[0].OrgSlug != "hooli" || l[1].OrgSlug != "acme" {
 		t.Fatalf("bob's invitations = %+v", l)
 	}
@@ -91,5 +93,18 @@ func TestMyInvitationsIntegration(t *testing.T) {
 	}
 	if l := list(as(bob)); len(l) != 1 || l[0].OrgSlug != "hooli" {
 		t.Fatalf("bob's invitations after accept = %+v", l)
+	}
+
+	// Bob joins Hooli some other way: the pending invitation is closed, not
+	// listed, and its link says it was used by him.
+	f.join(t, "hooli", bob, "viewer")
+	if l := list(as(bob)); len(l) != 0 {
+		t.Fatalf("bob's invitations after joining = %+v", l)
+	}
+	if n := f.count(t, `SELECT count(*) FROM invitations i JOIN organizations o ON o.id = i.org_id WHERE o.slug = 'hooli' AND i.accepted_at IS NOT NULL`); n != 1 {
+		t.Fatal("hooli invitation not closed")
+	}
+	if p := f.gone(t, invitationLinkPath(hooli), bob, "invite_accepted"); !p.Invitation.AcceptedByYou || p.Invitation.Role != "viewer" {
+		t.Fatalf("closed invitation = %+v", p.Invitation)
 	}
 }

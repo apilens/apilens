@@ -3,6 +3,10 @@
 // sign-in that failed (OAuth callback, SSO enforcement). The codes and their copy are documented
 // in docs/architecture/identity.md, next to the error catalogue.
 //
+// `oauth_identity_taken` has no copy on purpose: Google and SSO match accounts by verified email
+// and there is no account linking, so identity never sends it; an old link falls back to the
+// generic line.
+//
 // The query value is never shown: it only selects one of the fixed sentences below, so a crafted
 // link cannot put its own words on the sign-in page.
 //
@@ -32,10 +36,6 @@ export const SIGN_IN_NOTICES: Record<string, Omit<SignInNotice, "code">> = {
     text: "That provider account has no verified email. Verify it with the provider, or sign in with an email code.",
   },
   oauth_denied: { tone: "info", text: "Google sign-in was cancelled. Try again, or use another way to sign in." },
-  oauth_identity_taken: {
-    tone: "error",
-    text: "That provider account is already linked to a different APILens account. Sign in to that account instead.",
-  },
   account_deleting: {
     tone: "warn",
     text: "This account is scheduled for deletion, so it can’t sign in. Contact support to restore it.",

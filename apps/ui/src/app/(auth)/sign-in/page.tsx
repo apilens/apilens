@@ -7,15 +7,16 @@ import { getContext, getSession } from "@/lib/auth/server";
 import { landingFor } from "@/lib/landing";
 import { googleStart } from "@/lib/google-start";
 import { invitedHint } from "@/lib/invited-hint";
+import { prefillEmail } from "@/lib/entry-links";
 import { safeNext } from "@/lib/safe-next";
 import { signInNotice } from "@/lib/sign-in-notice";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-type Query = { next?: string | string[]; error?: string | string[]; reason?: string | string[] };
+type Query = { next?: string | string[]; error?: string | string[]; reason?: string | string[]; email?: string | string[] };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Query> }) {
-  const { next, error, reason } = await searchParams;
+  const { next, error, reason, email } = await searchParams;
   const target = safeNext(next, "") || undefined;
   // Already signed in? Don't show the form again — go on to where they were headed.
   const session = await getSession();
@@ -25,5 +26,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
   }
   const h = await headers();
   const [invited, google] = await Promise.all([invitedHint(target, h), googleStart(h)]);
-  return <SignIn next={target} invited={invited} googleStart={google} notice={signInNotice({ error, reason })} />;
+  return <SignIn next={target} invited={invited} googleStart={google} notice={signInNotice({ error, reason })} email={prefillEmail(email)} />;
 }

@@ -205,23 +205,56 @@ func TestEmailStartSameAnswerForKnownAndUnknown(t *testing.T) {
 
 func TestEmailStartSignUpSendsCode(t *testing.T) {
 	h := newEmailStartHarness(t)
-	for _, addr := range []string{"new@example.com", "ada@example.com"} {
-		if code, body := h.start(t, map[string]any{"email": addr, "intent": "signup", "next": "/projects/x"}); code != http.StatusOK || body["sent"] != true {
-			t.Fatalf("%s: %d %v", addr, code, body)
-		}
+	if code, body := h.start(t, map[string]any{"email": "new@example.com", "intent": "signup", "next": "/projects/x"}); code != http.StatusOK || body["sent"] != true {
+		t.Fatalf("%d %v", code, body)
 	}
-	for i, j := range h.jobs.jobs {
-		if j.Template != email.TemplateAuthCode {
-			t.Errorf("job %d template = %s, want auth_code", i, j.Template)
-		}
+	if len(h.jobs.jobs) != 1 || h.jobs.jobs[0].Template != email.TemplateAuthCode {
+		t.Fatalf("jobs = %+v, want one auth_code", h.jobs.jobs)
 	}
-	for i, o := range h.tokens.issued {
-		if o.NextPath == nil || *o.NextPath != "/projects/x" {
-			t.Errorf("issue %d next = %v", i, o.NextPath)
-		}
+	if o := h.tokens.issued[0]; o.NextPath == nil || *o.NextPath != "/projects/x" {
+		t.Errorf("issue next = %v", o.NextPath)
 	}
 	if ev := h.audit.events[0]; ev.Meta["intent"] != "signup" || ev.User != nil {
 		t.Errorf("event = %+v", ev)
+	}
+}
+
+func TestEmailStartSignUpReportsAnExistingAccount(t *testing.T) {
+	h := newEmailStartHarness(t)
+	code, body := h.start(t, map[string]any{"email": "Ada@Example.com", "intent": "signup"})
+	if code != http.StatusConflict || body["code"] != string(CodeAccountExists) {
+		t.Fatalf("%d %v, want 409 account_exists", code, body)
+	}
+	if len(h.jobs.jobs) != 0 || len(h.tokens.issued) != 0 {
+		t.Fatalf("sent %d emails, issued %d codes for an existing account", len(h.jobs.jobs), len(h.tokens.issued))
+	}
+	if ev := h.audit.events[0]; ev.Meta["email_sent"] != false || ev.User == nil || *ev.User != knownUser.ID {
+		t.Errorf("event = %+v", ev)
+	}
+	// Sign in for the same address still answers the same as for anyone.
+	if code, body := h.start(t, map[string]any{"email": "ada@example.com", "intent": "signin"}); code != http.StatusOK || body["sent"] != true {
+		t.Fatalf("signin: %d %v", code, body)
+	}
+}
+
+func TestEmailStartKeepsSignUpNames(t *testing.T) {
+	h := newEmailStartHarness(t)
+	if code, body := h.start(t, map[string]any{"email": "new@example.com", "intent": "signup", "first_name": " Neel ", "last_name": "Bhatt"}); code != http.StatusOK {
+		t.Fatalf("signup: %d %v", code, body)
+	}
+	if o := h.tokens.issued[0]; o.FirstName == nil || *o.FirstName != "Neel" || o.LastName == nil || *o.LastName != "Bhatt" {
+		t.Fatalf("issued names = %v %v", o.FirstName, o.LastName)
+	}
+	// Sign in never carries names, even when sent.
+	if code, body := h.start(t, map[string]any{"email": "ada@example.com", "intent": "signin", "first_name": "Eve"}); code != http.StatusOK {
+		t.Fatalf("signin: %d %v", code, body)
+	}
+	if o := h.tokens.issued[1]; o.FirstName != nil || o.LastName != nil {
+		t.Fatalf("signin kept names %v %v", o.FirstName, o.LastName)
+	}
+	// Over 100 characters after trimming is refused.
+	if code, _ := h.start(t, map[string]any{"email": "new2@example.com", "intent": "signup", "first_name": strings.Repeat("é", 101)}); code != http.StatusBadRequest {
+		t.Fatalf("long name: %d, want 400", code)
 	}
 }
 
@@ -234,8 +267,8 @@ func TestEmailStartCooldown(t *testing.T) {
 
 	*h.clock = h.clock.Add(12 * time.Second)
 	code, body := h.start(t, req)
-	if code != http.StatusOK || body["sent"] != true || body["retry_after"] != float64(18) {
-		t.Fatalf("inside cooldown: %d %v, want 200 retry_after 18", code, body)
+	if code != http.StatusTooManyRequests || body["code"] != string(CodeResendCooldown) || body["retry_after"] != float64(18) {
+		t.Fatalf("inside cooldown: %d %v, want 429 resend_cooldown retry_after 18", code, body)
 	}
 	if len(h.jobs.jobs) != 1 || len(h.tokens.rows) != 1 {
 		t.Fatalf("inside cooldown: jobs %d, rows %d; want no new email", len(h.jobs.jobs), len(h.tokens.rows))
@@ -245,13 +278,16 @@ func TestEmailStartCooldown(t *testing.T) {
 	}
 
 	// A different intent is not held back (sign-up right after "no account").
-	if code, _ := h.start(t, map[string]any{"email": "ada@example.com", "intent": "signup"}); code != http.StatusOK || len(h.jobs.jobs) != 2 {
+	if code, _ := h.start(t, map[string]any{"email": "new@example.com", "intent": "signin"}); code != http.StatusOK || len(h.jobs.jobs) != 2 {
+		t.Fatalf("signin, no account: %d, jobs %d", code, len(h.jobs.jobs))
+	}
+	if code, _ := h.start(t, map[string]any{"email": "new@example.com", "intent": "signup"}); code != http.StatusOK || len(h.jobs.jobs) != 3 {
 		t.Fatalf("other intent: %d, jobs %d", code, len(h.jobs.jobs))
 	}
 
 	*h.clock = h.clock.Add(EmailResendCooldown)
 	code, body = h.start(t, req)
-	if code != http.StatusOK || body["retry_after"] != float64(30) || len(h.jobs.jobs) != 3 {
+	if code != http.StatusOK || body["retry_after"] != float64(30) || len(h.jobs.jobs) != 4 {
 		t.Fatalf("after cooldown: %d %v, jobs %d", code, body, len(h.jobs.jobs))
 	}
 }

@@ -37,6 +37,33 @@ export interface Problem {
   start_url?: string;
   /** `slug_taken` only: up to three free alternative slugs. */
   suggestions?: string[];
+  /** `invalid_code` from email sign-in only: wrong guesses the code still tolerates (counted by identity). */
+  attempts_left?: number;
+  /** An invitation link that no longer works: what happened to it (task 31). */
+  invitation?: InvitationGone;
+}
+
+/**
+ * What happened to an invitation link that no longer works (`invite_accepted`, `invite_revoked`,
+ * `invite_replaced`, `org_deleted`, `invite_expired`).
+ */
+export interface InvitationGone {
+  org_name: string;
+  org_slug: string;
+  inviter_name: string;
+  email_masked: string;
+  /** When it was accepted, revoked or replaced, the organization deleted, or the link expired. */
+  at: string;
+  /** `invite_accepted`: the signed-in user accepted it and is still a member. */
+  accepted_by_you?: boolean;
+  /** `accepted_by_you`: their role in the organization now. */
+  role?: OrgRole;
+  /** `accepted_by_you`: the project roles the invitation carried. */
+  projects?: { name: string; role: ProjectRole }[];
+  /** `invite_replaced`: when the newer link expires. */
+  expires_at?: string;
+  /** `invite_expired`, `invite_replaced`: where to ask for a new one. */
+  inviter_email?: string;
 }
 
 /**
@@ -147,8 +174,31 @@ function asProblem(body: unknown): Problem | null {
   if (typeof body.retry_after === "number" && Number.isFinite(body.retry_after)) {
     p.retry_after = Math.max(0, Math.ceil(body.retry_after));
   }
+  if (typeof body.attempts_left === "number" && Number.isFinite(body.attempts_left)) {
+    p.attempts_left = Math.max(0, Math.floor(body.attempts_left));
+  }
   if (Array.isArray(body.errors)) p.errors = body.errors.filter(isRecord) as Problem["errors"];
   if (Array.isArray(body.suggestions)) p.suggestions = body.suggestions.filter((s): s is string => typeof s === "string");
+  const inv = body.invitation;
+  if (isRecord(inv) && typeof inv.org_name === "string" && typeof inv.at === "string") {
+    p.invitation = {
+      org_name: inv.org_name,
+      org_slug: typeof inv.org_slug === "string" ? inv.org_slug : "",
+      inviter_name: typeof inv.inviter_name === "string" ? inv.inviter_name : "",
+      email_masked: typeof inv.email_masked === "string" ? inv.email_masked : "",
+      at: inv.at,
+    };
+    if (inv.accepted_by_you === true) p.invitation.accepted_by_you = true;
+    if (typeof inv.role === "string") p.invitation.role = inv.role as OrgRole;
+    if (typeof inv.expires_at === "string") p.invitation.expires_at = inv.expires_at;
+    if (typeof inv.inviter_email === "string") p.invitation.inviter_email = inv.inviter_email;
+    if (Array.isArray(inv.projects)) {
+      p.invitation.projects = inv.projects
+        .filter(isRecord)
+        .filter((x) => typeof x.name === "string" && typeof x.role === "string")
+        .map((x) => ({ name: x.name as string, role: x.role as ProjectRole }));
+    }
+  }
   return p;
 }
 
@@ -331,6 +381,9 @@ export interface EmailStartRequest {
   intent: EmailIntent;
   next?: string;
   remember?: boolean;
+  /** Sign up only: applied to the user when the code creates the account. */
+  first_name?: string;
+  last_name?: string;
 }
 
 /** Always returned by `POST /auth/email/start` (#250), whether or not the account exists. */
@@ -439,9 +492,36 @@ export function isTwoFactorRequired(result: SignInResult): result is TwoFactorRe
   return (result as TwoFactorRequired).status === "2fa_required";
 }
 
-export type TwoFactorExchangeRequest =
+export type TwoFactorExchangeRequest = (
   | { pre_auth_token: string; code: string }
-  | { pre_auth_token: string; backup_code: string };
+  | { pre_auth_token: string; backup_code: string }
+) & {
+  /** Skip the second factor on this browser for 30 days (T12). */
+  trust_browser?: boolean;
+};
+
+/** `POST /auth/2fa/exchange`: the session bundle, plus what is left after spending a backup code. */
+export interface TwoFactorExchangeResult extends SessionBundle {
+  /** Only after a backup code: unused backup codes left (0 after the last one). */
+  backup_codes_remaining?: number;
+  /** Only with `trust_browser`: lets this browser skip the second factor (`POST /auth/2fa/trusted`). */
+  trusted_browser_token?: string;
+  /** When `trusted_browser_token` stops working (RFC 3339). */
+  trusted_browser_expires_at?: string;
+}
+
+/** `POST /auth/2fa/pending`: whether a pending second-factor sign-in can still finish. */
+export interface TwoFactorPending {
+  status: "active" | "expired";
+  /** Only when active: seconds until it expires. */
+  expires_in?: number;
+  /** Only when active: second factors identity still accepts. */
+  attempts_left?: number;
+  /** Only when active: whether "trust this browser" may be offered (policy can require 2FA every time). */
+  trust_allowed?: boolean;
+  /** Only when active: an account recovery the user already asked for (R5). */
+  recovery?: { status: "pending" | "ready"; ready_at: string };
+}
 
 /** `POST /auth/2fa/enable`: a pending TOTP secret, confirmed by `POST /auth/2fa/verify`. */
 export interface TwoFactorEnrollment {
@@ -449,6 +529,8 @@ export interface TwoFactorEnrollment {
   secret: string;
   /** `otpauth://totp/...` key URI, for a QR code. */
   otpauth_uri: string;
+  /** Names this pending secret; sent back with verify so a setup restarted elsewhere answers `pending_replaced`. */
+  pending_id?: string;
 }
 
 /** `GET /auth/2fa/status`. */
@@ -463,7 +545,7 @@ export interface BackupCodes {
   backup_codes: string[];
 }
 
-/** `POST /auth/2fa/disable`: exactly one of an authenticator code or a backup code. */
+/** `POST /auth/2fa/disable` and `/auth/2fa/backup-codes/regenerate`: exactly one of an authenticator code or a backup code. */
 export type TwoFactorDisableRequest = { code: string } | { backup_code: string };
 
 /** `POST /auth/passkeys/login/options` (#264). `options` is WebAuthn `PublicKeyCredentialRequestOptions` JSON. */
@@ -477,6 +559,8 @@ export interface PasskeyLoginVerifyRequest {
   /** The browser's `PublicKeyCredential` serialised with `toJSON()` (`PasskeyLoginVerifyBody.response`). */
   response: Record<string, unknown>;
   remember?: boolean;
+  /** From the two-factor step: the pending sign-in the passkey replaces, deleted once it signs in. */
+  pre_auth_token?: string;
 }
 
 /** How a signed-in user can confirm who they are again (#797), strongest first. */
@@ -551,6 +635,12 @@ export interface OidcRequest {
   callback_url: string;
 }
 
+/** `POST /auth/recovery/confirm`: the new session, and where to land now that 2FA is off. */
+export interface RecoveryConfirmed extends SessionBundle {
+  /** `two_factor_setup`: offer to set two-factor up again (R9). Absent from an older identity. */
+  landing?: string;
+}
+
 /** `GET /auth/recovery/status` (#270): where a lost-device recovery request stands. */
 export interface RecoveryStatus {
   /** `cancelled` also covers a request replaced by a newer one. */
@@ -576,6 +666,11 @@ export interface InvitationPreview {
   expires_at: string;
   /** The project roles the invitee gets on accepting, by project name (#809); empty when none. */
   projects?: { name: string; role: ProjectRole }[] | null;
+  /**
+   * With a session: `invitee` when its verified email is the invited address, `unverified` when it
+   * is but isn't verified yet, `other` for another address. Absent when signed out.
+   */
+  viewer?: "invitee" | "unverified" | "other";
 }
 
 /** `POST /auth/invitations/{token}/accept` (#282). */
@@ -584,6 +679,16 @@ export interface InvitationAccepted {
   org: Org;
   /** False when the invitation was already accepted or the user already belonged to the org. */
   joined: boolean;
+  /** The user belonged to the org before accepting, so they kept `org.role` (task 31). */
+  already_member?: boolean;
+  /** The role the invitation would have given. */
+  invited_role?: OrgRole;
+  /** When the user joined the organization. */
+  member_since?: string;
+  /** The project roles this accept granted. */
+  projects?: { name: string; slug: string; role: ProjectRole }[];
+  /** Project roles it could not grant; the user still joined the organization. */
+  skipped_projects?: { name: string; slug: string; role: ProjectRole; reason: "member_limit"; limit?: number }[];
 }
 
 export interface ContextProject {
@@ -606,6 +711,8 @@ export interface ContextOrg {
   name: string;
   role: OrgRole;
   projects: ContextProject[];
+  /** The organization requires two-factor authentication of its members. Absent from older servers. */
+  require_two_factor?: boolean;
 }
 
 /**
@@ -633,6 +740,11 @@ export interface UserContext {
   capabilities: Record<string, string[]>;
   /** Absent from a server that predates the switches: then no section is released. */
   sections?: Sections;
+  /**
+   * An organization requires two-factor authentication and the user has none: the session can
+   * only set it up (everything else answers 403 `two_factor_required`) until it is refreshed after.
+   */
+  two_factor_setup_required?: boolean;
 }
 
 /** `GET /users/me/sessions` item (SessionInfo in the spec): one live sign-in of the user. */
@@ -773,7 +885,7 @@ export interface ProjectGrantEntry {
 /** `POST /orgs/{slug}/invitations` result, one per requested address in request order. */
 export interface InviteResult {
   email: string;
-  status: "invited" | "replaced" | "already_member" | "duplicate";
+  status: "invited" | "replaced" | "already_member" | "duplicate" | "invalid_email";
   /** The invitation, when one was emailed (invited, replaced). */
   invitation?: Invitation;
 }
@@ -798,6 +910,12 @@ export interface CreateOrgRequest {
 export interface SlugAvailability {
   available: boolean;
   suggestions: string[];
+  /** Organizations only: why it is not available. */
+  reason?: "taken" | "reserved";
+  /** Organizations only: colleagues at the user's company domain use it. */
+  same_domain?: boolean;
+  /** Organizations only: the user's own recently deleted organization had it; restorable. */
+  yours_deleted?: { name: string; deleted_at: string; restore_before: string };
 }
 
 /** `GET /projects/{slug}` and list items (#284). */
@@ -4106,7 +4224,11 @@ export function createClient(config: ClientConfig) {
     handoff: (body: { code: string }, o?: CallOptions) =>
       request<SignInResult>("POST", "/auth/handoff", { ...o, body }),
     twoFactorExchange: (body: TwoFactorExchangeRequest, o?: CallOptions) =>
-      request<SessionBundle>("POST", "/auth/2fa/exchange", { ...o, body }),
+      request<TwoFactorExchangeResult>("POST", "/auth/2fa/exchange", { ...o, body }),
+    twoFactorPending: (body: { pre_auth_token: string }, o?: CallOptions) =>
+      request<TwoFactorPending>("POST", "/auth/2fa/pending", { ...o, body }),
+    twoFactorTrusted: (body: { pre_auth_token: string; trusted_browser_token: string }, o?: CallOptions) =>
+      request<SessionBundle>("POST", "/auth/2fa/trusted", { ...o, body }),
     passkeyLoginOptions: (body: { email?: string } = {}, o?: CallOptions) =>
       request<PasskeyLoginOptions>("POST", "/auth/passkeys/login/options", { ...o, body }),
     passkeyLoginVerify: (body: PasskeyLoginVerifyRequest, o?: CallOptions) =>
@@ -4131,18 +4253,21 @@ export function createClient(config: ClientConfig) {
     recoveryStatus: (token: string, o?: CallOptions) =>
       request<RecoveryStatus>("GET", "/auth/recovery/status", { ...o, query: { token } }),
     recoveryConfirm: (body: { token: string }, o?: CallOptions) =>
-      request<SessionBundle>("POST", "/auth/recovery/confirm", { ...o, body }),
+      request<RecoveryConfirmed>("POST", "/auth/recovery/confirm", { ...o, body }),
     recoveryCancel: (body: { token: string }, o?: CallOptions) =>
       request<void>("POST", "/auth/recovery/cancel", { ...o, body }),
 
     // identity: two-factor settings (#342) ------------------------------------------------
     twoFactorStatus: (o: Authed) => request<TwoFactorStatus>("GET", "/auth/2fa/status", o),
     twoFactorEnable: (o: Authed) => request<TwoFactorEnrollment>("POST", "/auth/2fa/enable", o),
-    twoFactorVerify: (body: { code: string }, o: Authed) =>
+    twoFactorVerify: (body: { code: string; pending_id?: string }, o: Authed) =>
       request<BackupCodes>("POST", "/auth/2fa/verify", { ...o, body }),
+    twoFactorReplace: (o: Authed) => request<TwoFactorEnrollment>("POST", "/auth/2fa/replace", o),
+    twoFactorReplaceVerify: (body: { code: string; pending_id?: string }, o: Authed) =>
+      request<void>("POST", "/auth/2fa/replace/verify", { ...o, body }),
     twoFactorDisable: (body: TwoFactorDisableRequest, o: Authed) =>
       request<void>("POST", "/auth/2fa/disable", { ...o, body }),
-    twoFactorRegenerate: (body: { code: string }, o: Authed) =>
+    twoFactorRegenerate: (body: TwoFactorDisableRequest, o: Authed) =>
       request<BackupCodes>("POST", "/auth/2fa/backup-codes/regenerate", { ...o, body }),
 
     // identity: sessions ------------------------------------------------------------------
@@ -4188,6 +4313,7 @@ export function createClient(config: ClientConfig) {
     deleteOrg: (slug: string, o: Authed) => request<void>("DELETE", `/orgs/${seg(slug)}`, o),
     createOrg: (body: CreateOrgRequest, o: Authed) =>
       request<Org>("POST", "/orgs", { ...o, body }),
+    restoreOrg: (slug: string, o: Authed) => request<Org>("POST", `/orgs/${seg(slug)}/restore`, o),
     orgSlugAvailable: (slug: string, o: Authed) =>
       request<SlugAvailability>("GET", "/orgs/slug-available", { ...o, query: { slug } }),
     // Invitations to my address: `not_found` for someone else's, `invitation_not_pending` when already used.

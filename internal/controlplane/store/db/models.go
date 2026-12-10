@@ -231,6 +231,8 @@ type AuthEmailToken struct {
 	CreatedAt     time.Time
 	ExpiresAt     time.Time
 	ConsumedAt    *time.Time
+	FirstName     *string
+	LastName      *string
 }
 
 type BackupCode struct {
@@ -450,6 +452,12 @@ type InvitationProjectGrant struct {
 	Role         string
 }
 
+type InvitationReplacedToken struct {
+	TokenHash    string
+	InvitationID uuid.UUID
+	ReplacedAt   time.Time
+}
+
 type Issue struct {
 	ID                 uuid.UUID
 	ProjectID          uuid.UUID
@@ -593,14 +601,15 @@ type OrgSsoConnection struct {
 }
 
 type Organization struct {
-	ID             uuid.UUID
-	Slug           string
-	Name           string
-	CreatedAt      time.Time
-	DeletedAt      *time.Time
-	AllowedDomains []string
-	DomainJoin     bool
-	CreatedBy      *uuid.UUID
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	DeletedAt        *time.Time
+	AllowedDomains   []string
+	DomainJoin       bool
+	CreatedBy        *uuid.UUID
+	RequireTwoFactor bool
 }
 
 type Outbox struct {
@@ -759,6 +768,17 @@ type SigningKey struct {
 	RetiredAt     *time.Time
 }
 
+type TrustedBrowser struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	TokenHash  string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	LastUsedAt *time.Time
+	Ip         *netip.Addr
+	UserAgent  string
+}
+
 type UptimeMonitor struct {
 	AppID       uuid.UUID
 	Environment string
@@ -787,8 +807,11 @@ type User struct {
 }
 
 type UserTotp struct {
-	UserID      uuid.UUID
-	SecretEnc   []byte
-	ConfirmedAt *time.Time
-	CreatedAt   time.Time
+	UserID           uuid.UUID
+	SecretEnc        []byte
+	ConfirmedAt      *time.Time
+	CreatedAt        time.Time
+	LastUsedStep     *int64
+	PendingSecretEnc []byte
+	PendingCreatedAt *time.Time
 }

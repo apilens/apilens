@@ -97,9 +97,11 @@ or, when the user has confirmed TOTP and the method was not a passkey, in
 ### Email code and magic link
 
 1. `POST /api/v1/auth/email/start` `{email, intent: signin|signup, next?, remember?}`
-   always answers `200 {sent: true, retry_after}`, whether or not the account
+   answers `200 {sent: true, retry_after}` whether or not the account
    exists. Within the 30 s cooldown (per address and intent) no new email is
-   sent and `retry_after` is the remaining wait. Otherwise identity
+   sent and the answer is `429 resend_cooldown` with the remaining wait as
+   `retry_after` (and `Retry-After`); the earlier email still works. Unknown
+   addresses get a row too, so the cooldown reveals no account. Otherwise identity
    issues a 6-digit code and a 256-bit link token (both stored as SHA-256,
    15 min, single use; a new issue invalidates older ones) and enqueues the
    `auth_code` email. For `intent=signin` with no account, the email says so
@@ -113,12 +115,18 @@ or, when the user has confirmed TOTP and the method was not a passkey, in
    the email (its code stops working too); a used, superseded or unknown link
    answers `invalid_token`, an expired one `code_expired`. The link token is
    never logged or audited.
-3. Five wrong codes lock the token (`too_many_attempts`). On success the user
+3. Five wrong codes lock the token (`too_many_attempts`). Each counted wrong
+   guess answers `invalid_code` with `attempts_left` (4, 3, 2, 1); the count
+   lives on the row, so reloading `/verify` does not reset it. An uncounted
+   `invalid_code` (no outstanding email, or an expired one) has no
+   `attempts_left`. A code whose email was already used (by its link or its
+   code) or superseded by a resend answers `code_used` while that email would
+   still have been live, and counts no attempt. On success the user
    is found or created (`email_verified_at` set, `user.created` audited on
    first sign-in) and gets a session with `amr: ["email"]` (`remember` picks
    the 30-day or 24-hour lifetime), or `2fa_required` when TOTP is confirmed.
-   Either answer carries the `next` stored with the email. A wrong, expired or
-   unknown code is audited as `login.failed`; a session as `login.succeeded`.
+   Either answer carries the `next` stored with the email. A wrong, used,
+   expired or unknown code is audited as `login.failed`; a session as `login.succeeded`.
    Code checks are rate-limited per address
    (`identity.rate_limits.code_verify_per_email`).
 
@@ -167,29 +175,64 @@ unknown or already removed one.
 
 When TOTP is confirmed, email, social and SSO sign-ins answer `2fa_required`
 with a `pre_auth_token`: 32 random bytes in Valkey for
-`identity.pre_auth_ttl` (5 min), at most 5 attempts. It is not a JWT and is
-accepted by one endpoint only: `POST /api/v1/auth/2fa/exchange`
+`identity.pre_auth_ttl` (5 min), at most 5 attempts. It is not a JWT and
+signs in at one endpoint only: `POST /api/v1/auth/2fa/exchange`
 `{pre_auth_token, code | backup_code}`, which returns the session bundle with
-`totp` (or `backup_code`) appended to `amr`. Enabling TOTP returns 10 single-use
+`totp` (or `backup_code`) appended to `amr`. `POST /api/v1/auth/2fa/pending`
+`{pre_auth_token}` answers `active` (with `expires_in` and `attempts_left`) or
+`expired` without counting an attempt, so the 2FA page can check its sign-in
+on load instead of showing a dead form. An active answer also carries `recovery`
+(`pending` or `ready`, with `ready_at`) when the user already has an account
+recovery request open, so the step can say so rather than offer a new one. Enabling TOTP returns 10 single-use
 backup codes once. TOTP secrets are encrypted with the KEK.
 
 **Exchanging** (`internal/identity/twofactor_exchange.go`) counts the attempt
 atomically in Valkey (a Lua script) before the factor is checked, so parallel
-guesses cannot exceed the cap. A wrong code (or a wrong or spent backup code)
-answers `invalid_code`; the fifth wrong one answers `too_many_attempts` and
+guesses cannot exceed the cap. A wrong code or backup code answers
+`invalid_code`; a backup code of the user's that was already spent answers
+`backup_code_used`. An authenticator code signs in once: the 30-second
+step of the last accepted code is kept in `user_totp.last_used_step`, and a
+code of that step or an earlier one answers `code_used` (a replay). Every
+refusal counts as an attempt; the fifth one answers `too_many_attempts` and
 deletes the token, so the sign-in starts over. An unknown, expired or used
-token answers `invalid_token`. A used backup code gets `used_at`; on success
+token answers `invalid_token`. A used backup code gets `used_at`, and the answer then carries
+`backup_codes_remaining` so the UI can remind people to make new ones; on success
 the token is deleted (single use), the session keeps the first step's
 `remember` and `next`, and `login.succeeded` records `method` (the first
 factor), `second_factor` and `amr`.
+
+**Trusted browsers** (`internal/identity/twofactor/trusted.go`,
+`internal/identity/twofactor_trusted.go`). An exchange with `trust_browser`
+also answers `trusted_browser_token` (32 random bytes) and
+`trusted_browser_expires_at` (30 days); `trusted_browsers` stores only the
+token's SHA-256. The UI keeps it in an httpOnly cookie and, when a later
+sign-in answers `2fa_required`, sends it with the pre-auth token to
+`POST /api/v1/auth/2fa/trusted`, which signs in without a second factor
+(`amr` is the first factor's only; `login.succeeded` records
+`second_factor: trusted_browser`). An unknown, expired or other account's
+token answers `invalid_code` and leaves the pending sign-in, with all its
+attempts, to `/exchange`. Trust rows reference `user_totp`, so turning 2FA
+off and account recovery drop them by cascade. Replacing the authenticator
+updates that row in place, so `ConfirmReplace` deletes them itself.
+Signing out of sessions from elsewhere deletes them as well: "sign out
+everywhere", "sign out other sessions" and ending one session from the
+list. A trusted browser is not tied to a session, so these forget every
+trusted browser of the user (signing out of the current session keeps
+them). `TwoFactor.TrustAllowed` decides whether trust is allowed at all: a
+member of an organization with `require_two_factor` is asked for the second
+factor every time, so `/pending` leaves out `trust_allowed`, the exchange
+issues no token and `/trusted` refuses.
 
 **Enabling** (`internal/identity/twofactor.go`, `internal/identity/twofactor`)
 is two session-authenticated calls. `POST /api/v1/auth/2fa/enable` needs a
 sign-in less than 10 minutes old (`reauth_required` otherwise), generates a
 secret (issuer `APILens`, account the user's email), stores it unconfirmed
 (AES-256-GCM under the KEK, bound to the user id) and returns
-`{secret, otpauth_uri}`; calling it again before confirming replaces the
-pending secret. `POST /api/v1/auth/2fa/verify` `{code}` checks the code with
+`{secret, otpauth_uri, pending_id}`; calling it again before confirming
+replaces the pending secret. `POST /api/v1/auth/2fa/verify`
+`{code, pending_id?}` answers `pending_replaced` when `pending_id` (a short
+fingerprint of the secret) no longer names the pending one, because setup
+was started again in another tab; otherwise it checks the code with
 one period of skew, confirms the secret and returns `{backup_codes}`: 10
 `xxxx-xxxx` codes, stored only as SHA-256 hashes salted with the user id. It
 audits `totp.enabled` and enqueues the `security_change` email in the same
@@ -204,25 +247,64 @@ need a fresh one in the request, so a stolen session alone cannot touch 2FA:
 `POST /api/v1/auth/2fa/disable` `{code | backup_code}` (exactly one) deletes
 the secret and every backup code, audits `totp.disabled` (metadata `method`)
 and enqueues the `security_change` email (`totp_disabled`);
-`POST /api/v1/auth/2fa/backup-codes/regenerate` `{code}` replaces the backup
+`POST /api/v1/auth/2fa/backup-codes/regenerate` `{code | backup_code}`
+(exactly one; someone without their phone can use a backup code) replaces the backup
 codes with 10 new ones, returned once, and enqueues the `security_change`
 email (`backup_codes_regenerated`). Each runs in one transaction that locks
 the confirmed `user_totp` row. A wrong code or a wrong or spent backup code
 answers `invalid_totp`; `not_enabled` when 2FA is off.
 
+**Replacing the authenticator app** (`internal/identity/twofactor/replace.go`)
+keeps 2FA on. `POST /api/v1/auth/2fa/replace` needs a sign-in less than 10
+minutes old, generates a new secret and stores it in
+`user_totp.pending_secret_enc` beside the confirmed one, returning
+`{secret, otpauth_uri, pending_id}`; sign-in keeps using the old secret.
+`POST /api/v1/auth/2fa/replace/verify` `{code, pending_id?}` checks a code
+from the new app and swaps the secret in, so the old app stops working at
+once; backup codes are kept. It audits `totp.replaced` and enqueues the
+`security_change` email (`totp_replaced`). Verify, replace verify, disable and
+regenerate share one per-user rate limit
+(`identity.rate_limits.second_factor_per_user`).
+
+**Organizations requiring 2FA.** Owners and admins set
+`require_two_factor` on an organization (`PATCH /api/v1/orgs/{slug}`,
+audited as `org.updated`). A second factor is a confirmed authenticator app
+or a passkey. Every access token identity issues (sign-in, refresh,
+re-authentication) asks `twofactor.Policy`: when an organization of the user
+requires 2FA and they have no second factor, the token carries
+`setup_2fa: true`, and `identity.TwoFactorSetupGate` (right after
+`authn.Middleware`) answers 403 `two_factor_required` to every operation
+outside `/api/v1/auth` and `/api/v1/users/me`. The first token issued after
+they set one up (the UI refreshes) is unrestricted. `GET
+/api/v1/users/me/context` reports `two_factor_setup_required` and each
+organization's `require_two_factor`. While an organization requires it,
+turning the authenticator app off without a passkey, or removing the last
+passkey without the app, answers 403 `two_factor_required`; both take a
+per-user advisory lock first so two concurrent removals cannot leave the
+user without a factor. Account recovery still turns 2FA off: the next
+sign-in is then restricted to setting it up again.
+
 **Lost device.** `POST /api/v1/auth/recovery/request` `{email}` always answers
-200 `{sent: true}`. When the address has an active account with TOTP on, it
+200 `{sent: true}`, except for an address whose organization enforces single
+sign-on: that answers `sso_required` with `start_url`, because such accounts
+recover through their identity provider and admin (it reveals the domain's
+policy, as email sign-in does, never an account). When the address has an active account with TOTP on, it
 stores a request (`recovery_requests`, token stored as SHA-256 only), cancels
 the user's older pending ones, audits `recovery.requested` and emails
 `recovery_requested` with a cancel link. The request is ready
-`identity.recovery_delay` (24 h) later. `GET …/recovery/status?token=` answers
+`identity.recovery_delay` (24 h) later; a `recovery.ready` job scheduled at
+`ready_at` then emails `recovery_ready` with the links to finish or cancel,
+unless the request was cancelled, replaced or confirmed first (the job
+carries the raw token, as the first email's job does, since only its hash is
+stored). `GET …/recovery/status?token=` answers
 `{status: pending|ready|confirmed|cancelled, requested_at, ready_at}`.
 `POST …/recovery/confirm` `{token}` before `ready_at` answers
 `recovery_not_ready` (409, `retry_after`); after it, in one transaction, it
 deletes the TOTP secret and backup codes, revokes every session
 (`account_recovered`), audits `recovery.confirmed` and `totp.disabled`
 (metadata `method: recovery`) and enqueues the `security_change` email
-(`recovery_completed`), then answers a fresh session (`amr: ["email"]`).
+(`recovery_completed`), then answers a fresh session (`amr: ["email"]`) with
+`landing: "two_factor_setup"`, so the UI lands on "set it up again".
 `POST …/recovery/cancel` `{token}` stops a pending request (audited
 `recovery.cancelled`; repeating it is a no-op). An unknown, used or cancelled
 token answers `invalid_token`. All four are rate-limited per IP
@@ -375,7 +457,8 @@ never `owner`). The invitation email links to `{public_ui_url}/invite/{token}`.
 The control-plane `api` role manages them under `/api/v1/orgs/{slug}/invitations`
 (owners and admins only): `POST` invites up to 50 addresses in one call and
 answers one result per address (`invited`, `replaced` when a pending
-invitation was swapped for a new one, `already_member`, `duplicate`); `GET`
+invitation was swapped for a new one, `already_member`, `duplicate`,
+`invalid_email` for an entry that is not an address: the rest still go); `GET`
 lists pending ones (expired ones included, so they can be resent);
 `POST …/{id}/resend` rotates the token and restarts the 7-day expiry, at most
 once every 5 minutes (`rate_limited` with `retry_after`); `DELETE …/{id}`
@@ -383,15 +466,31 @@ revokes. Only the SHA-256 of a token is stored. Every email sent is audited
 as `invitation.sent`; the email job is enqueued in the same transaction.
 `GET /api/v1/auth/invitations/{token}` is public and shows the org, inviter,
 masked email, role and expiry (`{org: {name, slug}, inviter_name,
-email_masked, role, expires_at}`); an unknown token answers `invalid_token`,
-an expired, revoked or used one `invite_expired`. It is rate-limited per IP
+email_masked, role, expires_at}`). A link that cannot be one APILens issued
+(cut short, too long) answers `invite_malformed`, an unknown token
+`invalid_token`. An invitation that can no longer be used says why, with an
+`invitation` member (org, inviter, masked email, `at`; the inviter's email
+for an expired or replaced one, to ask for a new link): `invite_accepted`
+(with `accepted_by_you` and the role now when the optional session's user
+accepted it and is still a member), `invite_revoked`, `invite_replaced` (a
+resend rotated the link, kept in `invitation_replaced_tokens`, or the address
+was invited again), `org_deleted` or `invite_expired`. With a session, a
+pending one says whether it is for that user (`viewer`: `invitee`,
+`unverified` or `other`), so the page can say so before Accept is clicked.
+It is rate-limited per IP
 (`identity.rate_limits.invitation_lookup_per_ip`, 60 / 15 min). Accepting
 (`POST /api/v1/auth/invitations/{token}/accept`) needs a session whose
-verified email equals the invited one (`invite_email_mismatch` otherwise),
+email equals the invited one (`invite_email_mismatch` otherwise) and is
+verified (`invite_email_unverified`: verify it, then accept again),
 marks the invitation accepted, creates the membership through the outbox and
 audits `invitation.accepted`, in one transaction; a user who already belongs
-to the org keeps their role. It is idempotent: accepting a used invitation
-again answers the org with `joined: false` while the user is still a member.
+to the org keeps their role (`already_member: true`, with `invited_role`
+and `member_since`). The answer lists the project roles granted
+(`projects`) and the ones skipped (`skipped_projects`, e.g. `member_limit`
+when the project already has `access.max_direct_members_per_project` people
+added directly: the user still joins the org). It is idempotent: accepting a
+used invitation again answers the org with `joined: false` while the user is
+still a member; once they left it answers `invite_accepted`.
 Both live under `/api/v1/auth`, so the identity role serves them.
 
 An invitation can also carry project roles (D4 in #753):
@@ -490,7 +589,8 @@ SHA-256 is stored. Lifetime is `identity.refresh_token_ttl` (30 days) with
   `POST /api/v1/auth/logout-all` revokes all of the user's sessions.
   `DELETE /api/v1/users/me/sessions/{id}` signs out one session (idempotent,
   204) and `POST /api/v1/users/me/sessions/revoke-others` every session but
-  the caller's (`{"revoked": n}`). Each audits `session.revoked`.
+  the caller's (`{"revoked": n}`). Each audits `session.revoked`. All three,
+  and logout-all, also forget the user's trusted browsers.
 - Revoking a session pushes its `sid` into a Valkey denylist for one access
   token TTL, so its access token stops working within seconds (verifiers
   cache the denylist for 5 s and fall back to TTL-only if Valkey is down).
@@ -842,12 +942,15 @@ Rules:
 | `invalid_request` | 400 Bad Request | Something about this request isn't right. Please try again. |
 | `invalid_code` | 400 Bad Request | That code isn't right. Check it and try again. |
 | `code_expired` | 400 Bad Request | That code has expired. We'll send you a new one. |
+| `code_used` | 400 Bad Request | That code was already used: an emailed code spent by its link or replaced by a newer email (use the newest email), or an authenticator code that already signed in (wait for the next one). |
+| `backup_code_used` | 400 Bad Request | That code was already used. Each code works once. |
 | `too_many_attempts` | 429 Too Many Requests | Too many incorrect attempts. Request a new code. |
+| `resend_cooldown` | 429 Too Many Requests | We just sent you a code. You can ask for another in {retry_after} seconds. |
 | `rate_limited` | 429 Too Many Requests | Too many requests. Try again in {retry_after} seconds. |
 | `unauthenticated` | 401 Unauthorized | Sign in to continue. |
 | `invalid_token` | 401 Unauthorized | This link is invalid or has already been used. |
 | `session_expired` | 401 Unauthorized | Your session has expired. Sign in again. |
-| `two_factor_required` | 401 Unauthorized | Enter the code from your authenticator app or use a passkey. |
+| `two_factor_required` | 401 Unauthorized (sign-in step); 403 Forbidden when an organization's requirement refuses the request | Enter the code from your authenticator app or use a passkey; or: your organization requires two-factor authentication, set it up first. |
 | `invalid_totp` | 401 Unauthorized | That authentication code isn't right. |
 | `passkey_unknown` | 401 Unauthorized | This passkey isn't registered with APILens. Sign in another way. |
 | `passkey_failed` | 401 Unauthorized | We couldn't verify your passkey. Try again. |
@@ -858,12 +961,20 @@ Rules:
 | `oauth_identity_gone` | 410 Gone | This account was already disconnected. Refresh the page. |
 | `invite_expired` | 410 Gone | This invitation has expired. Ask for a new one. |
 | `invite_email_mismatch` | 403 Forbidden | This invitation was sent to a different email address. Sign in with that address. |
+| `invite_email_unverified` | 403 Forbidden | Confirm your address: verify it with a code, then join. |
+| `invite_malformed` | 400 Bad Request | This link is incomplete. Open the invitation email again and click the button, or copy the whole link. |
+| `invite_accepted` | 410 Gone | This invitation was already used (`invitation.accepted_by_you`: you joined with it). |
+| `invite_revoked` | 410 Gone | This invitation was withdrawn. Ask an admin for a new one. |
+| `invite_replaced` | 410 Gone | There's a newer invitation. Use the newest email from APILens. |
+| `org_deleted` | 410 Gone | This organization no longer exists. |
 | `invitation_not_pending` | 409 Conflict | This invitation was already accepted, revoked or has expired. |
 | `owner_transfer_required` | 409 Conflict | You're the only owner of an organization. Transfer ownership or delete it before deleting your account. |
 | `already_enabled` | 409 Conflict | Two-factor authentication is already on. |
+| `pending_replaced` | 409 Conflict | Setup was started again in another tab, so this QR code no longer works. |
 | `not_enabled` | 409 Conflict | Two-factor authentication is off. |
 | `reauth_required` | 403 Forbidden | For your security, sign in again to continue. |
 | `email_taken` | 409 Conflict | Another account already uses this email address. |
+| `account_exists` | 409 Conflict | You already have an account. Sign in instead. |
 | `account_deleting` | 409 Conflict | This account is scheduled for deletion on {delete_after}. Restore it to keep using it. |
 | `slug_taken` | 409 Conflict | That URL is taken. Try one of the suggestions. |
 | `recovery_not_ready` | 409 Conflict | Account recovery is still in its waiting period. Try again in {retry_after} seconds, or cancel it if you didn't ask for it. |

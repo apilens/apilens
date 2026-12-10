@@ -135,6 +135,19 @@ describe("signInWithPasskey", () => {
     expect(verify).toMatchObject({ challenge_id: "ch_1", next: "/acme/requests", credential: { id: "AQI", type: "public-key" } });
   });
 
+  it("sends the assertion to another route when asked (the two-factor step's)", async () => {
+    const { e, fetchMock } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 200, body: { ok: true, next: "/acme" } },
+      ],
+      async () => fakeAssertion(),
+    );
+    expect(await signInWithPasskey({ mediation: "optional", verifyPath: "/api/auth/2fa/passkey" }, e)).toEqual({ ok: true, next: "/acme" });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/passkeys/login/options");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/2fa/passkey");
+  });
+
   it("asks for fully discoverable options without an email, passing conditional mediation and the signal", async () => {
     const ctl = new AbortController();
     const { e, fetchMock, get } = env(
