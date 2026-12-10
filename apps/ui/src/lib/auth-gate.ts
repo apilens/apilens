@@ -23,8 +23,11 @@ export const REFRESH_WINDOW_SECONDS = 2 * 60;
 
 /** Pages that never need a session. */
 const PUBLIC_EXACT = new Set(["/sign-in", "/sign-up", "/sign-in-sso", "/verify"]);
-/** Path prefixes (whole segments) that never need a session. */
-const PUBLIC_PREFIXES = ["/auth", "/invite", "/api/auth"];
+/**
+ * Path prefixes (whole segments) that never need a session. `/unsubscribe` and `/api/unsubscribe`
+ * are the alert emails' unsubscribe page and their one-click (RFC 8058) endpoint.
+ */
+const PUBLIC_PREFIXES = ["/auth", "/invite", "/api/auth", "/unsubscribe", "/api/unsubscribe"];
 /**
  * Steps of a sign-in in progress. A signed-in user has nothing left to do there, so a refresh or
  * Back after finishing one goes on to `next` (or `/`) instead of showing the step again: the

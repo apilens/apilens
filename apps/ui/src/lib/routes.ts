@@ -77,6 +77,7 @@ export const TOP_LEVEL_ROUTES: ReadonlySet<string> = new Set([
   "api",
   "auth",
   "invite",
+  "unsubscribe",
   "onboarding",
   "sign-in",
   "sign-in-sso",

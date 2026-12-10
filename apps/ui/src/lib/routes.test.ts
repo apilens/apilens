@@ -101,6 +101,7 @@ describe("legacyRedirect", () => {
       "/auth/callback",
       "/auth/2fa",
       "/invite/tok",
+      "/unsubscribe/tok",
       "/onboarding/welcome",
       "/sign-in",
       "/sign-up",

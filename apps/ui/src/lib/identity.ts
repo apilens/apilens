@@ -412,6 +412,8 @@ export interface User {
     home?: HomeScreen;
     last_project_slug?: string;
     security_emails?: boolean;
+    /** The "someone you invited joined" email; absent means on. */
+    team_emails?: boolean;
     /** IANA zone the dashboard shows times in; absent means UTC (#1046). */
     timezone?: string;
   } & Record<string, unknown>;
@@ -661,6 +663,17 @@ export type OrgRole = "owner" | "admin" | "member" | "viewer";
 export interface OrgRef {
   name: string;
   slug: string;
+}
+
+/** Public `GET /auth/email-unsubscribe/{token}`: what an alert email's unsubscribe link is for. */
+export interface EmailSubscription {
+  /** The address, most of its local part hidden (n***@example.com). */
+  address_masked: string;
+  /** The notification channel the address is on. */
+  channel: string;
+  project: string;
+  unsubscribed: boolean;
+  unsubscribed_at?: string;
 }
 
 /** Public `GET /auth/invitations/{token}` (#282). */
@@ -4312,6 +4325,14 @@ export function createClient(config: ClientConfig) {
       request<InvitationPreview>("GET", `/auth/invitations/${seg(token)}`, o),
     invitationAccept: (token: string, o: Authed) =>
       request<InvitationAccepted>("POST", `/auth/invitations/${seg(token)}/accept`, o),
+
+    // api: alert email unsubscribe links (public) -----------------------------------------
+    emailSubscription: (token: string, o?: CallOptions) =>
+      request<EmailSubscription>("GET", `/auth/email-unsubscribe/${seg(token)}`, o),
+    unsubscribeEmail: (token: string, o?: CallOptions) =>
+      request<EmailSubscription>("POST", `/auth/email-unsubscribe/${seg(token)}`, o),
+    resubscribeEmail: (token: string, o?: CallOptions) =>
+      request<EmailSubscription>("POST", `/auth/email-unsubscribe/${seg(token)}/resubscribe`, o),
 
     // api: organizations ------------------------------------------------------------------
     listOrgs: (o: Authed) => request<Org[]>("GET", "/orgs", o),
