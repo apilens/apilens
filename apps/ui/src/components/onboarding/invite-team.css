@@ -28,3 +28,16 @@
 .it-setall-role { color: var(--accent-ink); font-size: 13px; }
 @keyframes itOpen { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .it-list { animation: none; } }
+/* Flagged before sending (108:1666): not an address red, already a member amber. */
+.it-chip .ob-ic { width: 13px; height: 13px; margin-right: 4px; }
+.it-chip.is-invalid { border-color: var(--error); background: var(--error-soft); color: var(--error); }
+.it-chip.is-member { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.it-row.is-invalid .it-email, .it-row.is-invalid .it-why { color: var(--error); }
+.it-row.is-member .it-why { color: var(--warn); }
+.it-av--flag { background: var(--warn-soft); color: var(--warn); }
+.it-row.is-invalid .it-av--flag { background: var(--error-soft); color: var(--error); }
+.it-av--flag .ob-ic { width: 13px; height: 13px; }
+.it-why { flex: none; font: 500 12px/1 var(--font-sans); }
+.it-attn { display: inline-flex; align-items: center; gap: 4px; color: var(--warn); }
+.it-attn .ob-ic { width: 13px; height: 13px; }
+.it-count .cp-link { padding: 0; border: 0; background: none; font: 500 13px/20px var(--font-sans); cursor: pointer; }

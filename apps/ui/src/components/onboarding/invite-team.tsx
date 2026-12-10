@@ -4,7 +4,7 @@ import { type ClipboardEvent, type KeyboardEvent, useRef, useState } from "react
 import { inviteMembers } from "@/app/org/[org]/team/member-actions";
 import type { InviteRole, User } from "@/lib/identity";
 import { INVITE_ROLES, type InviteChip, addInviteChips, inviteEntries } from "@/lib/invite-input";
-import { COMPACT_CHIPS, commonRole, readyChips, sendLabel, sendProblem, setAllRoles, teamSummary } from "@/lib/invite-team";
+import { COMPACT_CHIPS, attentionLabel, chipReason, chipState, commonRole, readyChips, refusedChips, sendLabel, sendProblem, setAllRoles, teamSummary } from "@/lib/invite-team";
 import { leaveFlow } from "@/lib/leave-flow";
 import { roleLabel } from "@/lib/scope";
 import { BusyButton, Notice, QuietAction } from "./auth-primitives";
@@ -37,6 +37,8 @@ export function InviteTeam({ org, user, members = [], next }: { org: { slug: str
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // After sending, what went out while the refused ones stay flagged in the field.
+  const [sent, setSent] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const memberSet = new Set(members.map((m) => m.toLowerCase()));
 
@@ -90,7 +92,17 @@ export function InviteTeam({ org, user, members = [], next }: { org: { slug: str
     setError(null);
     const result = await inviteMembers(org.slug, inviteEntries(readyChips(all, memberSet))).catch(() => ({ ok: false as const, error: FAILED }));
     if (result.ok) {
-      leaveFlow(next);
+      // The server has the last word: anyone it refused stays, flagged with why, so nothing is
+      // silently dropped. Everyone sent: go on.
+      const refused = "results" in result && result.results ? refusedChips(all, result.results, org.name) : [];
+      if (refused.length === 0) {
+        leaveFlow(next);
+        return;
+      }
+      setChips(refused);
+      setSent(result.message);
+      setExpanded(true);
+      setBusy(false);
       return;
     }
     setError(result.error);
@@ -141,6 +153,10 @@ export function InviteTeam({ org, user, members = [], next }: { org: { slug: str
         <Notice tone="error" code="invite_failed">
           {error}
         </Notice>
+      ) : sent ? (
+        <Notice tone="info" code="invite_sent" dismissible>
+          {sent} Fix or remove the flagged ones, or skip.
+        </Notice>
       ) : null}
       <div className="ob-f">
         <div className="it-lrow">
@@ -161,18 +177,28 @@ export function InviteTeam({ org, user, members = [], next }: { org: { slug: str
               {entry}
             </div>
             <ul className="it-rows" aria-label="People to invite">
-              {chips.map((c, i) => (
-                <li key={c.email} className="it-row">
-                  <span className="it-av" aria-hidden="true">
-                    {c.email[0]?.toUpperCase()}
-                  </span>
+              {chips.map((c, i) => {
+                const state = chipState(c, memberSet);
+                const why = chipReason(c, memberSet, org.name);
+                return (
+                <li key={c.email} className={`it-row is-${state}`}>
+                  {why ? (
+                    <span className="it-av it-av--flag" aria-hidden="true">
+                      <ObIcon name="warn" />
+                    </span>
+                  ) : (
+                    <span className="it-av" aria-hidden="true">
+                      {c.email[0]?.toUpperCase()}
+                    </span>
+                  )}
                   <span className="it-email">{c.email}</span>
-                  <RoleSelect value={c.role} onChange={(r) => setRole(i, r)} label={`Role for ${c.email}`} disabled={busy} />
+                  {why ? <span className="it-why">{why}</span> : <RoleSelect value={c.role} onChange={(r) => setRole(i, r)} label={`Role for ${c.email}`} disabled={busy} />}
                   <button type="button" className="it-x" aria-label={`Remove ${c.email}`} disabled={busy} onClick={() => remove(i)}>
                     ×
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
             {chips.length > 6 ? <p className="it-more-note">{chips.length - 6} more people · scroll</p> : null}
           </div>
@@ -180,10 +206,14 @@ export function InviteTeam({ org, user, members = [], next }: { org: { slug: str
           // Compact (78:742): the first few chips, then "+N more".
           <div className="it-field" onClick={() => input.current?.focus()}>
             <ul className="it-chips" aria-label="People to invite">
-              {shown.map((c, i) => (
-                <li key={c.email} className="it-chip">
+              {shown.map((c, i) => {
+                const state = chipState(c, memberSet);
+                const why = chipReason(c, memberSet, org.name);
+                return (
+                <li key={c.email} className={`it-chip is-${state}`} title={why ?? undefined}>
+                  {why ? <ObIcon name="warn" /> : null}
                   <span className="it-email">{c.email}</span>
-                  <RoleSelect value={c.role} onChange={(r) => setRole(i, r)} label={`Role for ${c.email}`} disabled={busy} />
+                  {why ? <span className="sx-sr">{why}</span> : <RoleSelect value={c.role} onChange={(r) => setRole(i, r)} label={`Role for ${c.email}`} disabled={busy} />}
                   <button
                     type="button"
                     className="it-x"
@@ -197,7 +227,8 @@ export function InviteTeam({ org, user, members = [], next }: { org: { slug: str
                     ×
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
             {more > 0 ? (
               <button
@@ -219,8 +250,21 @@ export function InviteTeam({ org, user, members = [], next }: { org: { slug: str
         </p>
         {chips.length > 0 ? (
           <div className="it-summary">
-            <span>
+            <span className="it-count">
               {summary.people} · {summary.detail}
+              {summary.attention > 0 ? (
+                // 108:1666: who can't be invited is flagged before anything is sent.
+                <>
+                  {" · "}
+                  <span className="it-attn">
+                    <ObIcon name="warn" />
+                    {attentionLabel(summary.attention)}
+                  </span>{" "}
+                  <button type="button" className="cp-link" onClick={() => setExpanded(true)}>
+                    Review
+                  </button>
+                </>
+              ) : null}
             </span>
             <span className="it-setall">
               Set all to{" "}
