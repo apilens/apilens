@@ -608,11 +608,6 @@
 .exm-cols__label { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; font: 400 13px/1 var(--font-sans); color: var(--ink); }
 .exm-cols__label input { margin: 0; accent-color: var(--accent); }
 .exm-cols__note { font: 400 11px/1 var(--font-sans); color: var(--ink-muted); }
-.exm-cols__move { display: flex; gap: 2px; opacity: 0; }
-.exm-cols__item:hover .exm-cols__move, .exm-cols__item:focus-within .exm-cols__move { opacity: 1; }
-.exm-cols__move button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-muted); font: 400 12px/1 var(--font-sans); cursor: pointer; }
-.exm-cols__move button:hover:not(:disabled) { background: var(--surface-1); color: var(--ink); }
-.exm-cols__move button:disabled { opacity: .35; cursor: default; }
 
 .ex-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 

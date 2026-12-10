@@ -1,0 +1,38 @@
+/* Explore columns popover (Figma 5.1 Explore, dropdowns board). Loaded after explore.css. */
+/* Popover/Explore/Columns (63:3978): 260px; a 32px find field, 12px group labels, 30px rows (a
+   grip, a 14px accent checkbox greyed for the fixed Time and Endpoint, the name at 13/20, "always
+   on"), the Density segmented control, then Reset columns with its key cap. */
+.exm-cols { display: flex; flex-direction: column; gap: 0; padding: 0; }
+.exm-cols__find { display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 32px; margin-bottom: 6px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: 6px; }
+.exm-cols__find:focus-within { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--ring); }
+.exm-cols__find .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-muted); }
+.exm-cols__find input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.exm-cols__find input::placeholder { color: var(--ink-muted); }
+.exm-cols__find input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.exm-cols__head { margin: 0; padding: 4px 8px 2px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exm-cols__list { max-height: 320px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.exm-cols__item { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 6px; }
+.exm-cols__item:hover, .exm-cols__item:focus-within { background: var(--surface-2); }
+.exm-cols__item.is-dragging { opacity: .4; }
+.exm-cols__grip { flex: none; color: color-mix(in srgb, var(--ink-muted) 60%, transparent); font: 400 12px/16px var(--font-mono); letter-spacing: 0; cursor: grab; }
+.exm-cols__item.is-fixed .exm-cols__grip { cursor: grab; }
+.exm-cols__label { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; font: 400 13px/20px var(--font-sans); color: var(--ink); cursor: pointer; }
+.exm-cols__item.is-fixed .exm-cols__label { cursor: default; }
+.exm-cols__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exm-cols__check { position: relative; flex: none; display: grid; width: 14px; height: 14px; }
+.exm-cols__check input { grid-area: 1 / 1; appearance: none; -webkit-appearance: none; box-sizing: border-box; width: 14px; height: 14px; margin: 0; border: 1px solid var(--control-border); border-radius: 3px; background: transparent; cursor: inherit; }
+.exm-cols__check input:checked { border-color: var(--accent); background: var(--accent); }
+.exm-cols__check input:disabled:checked { border-color: color-mix(in srgb, var(--ink-muted) 60%, transparent); background: color-mix(in srgb, var(--ink-muted) 60%, transparent); }
+.exm-cols__check input:focus-visible { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--ring); }
+.exm-cols__check .cp-ic { grid-area: 1 / 1; place-self: center; width: 10px; height: 10px; stroke: var(--on-accent); stroke-width: 3; opacity: 0; pointer-events: none; }
+.exm-cols__check input:checked + .cp-ic { opacity: 1; }
+.exm-cols__note { flex: none; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); white-space: nowrap; }
+.exm-cols hr { width: auto; margin: 6px 4px; border: 0; border-top: 1px solid var(--border); }
+/* Density: a 2px-padded subtle track, the picked option raised on the surface with a hairline. */
+.exm-density { display: flex; padding: 2px; border-radius: 6px; background: var(--surface-2); }
+.exm-density__opt { flex: 1; padding: 4px 0; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exm-density__opt[aria-checked="true"] { border-color: var(--border); background: var(--surface-1); color: var(--ink); }
+.exm-density__opt:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.exm-cols__reset { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 500 13px/16px var(--font-sans); text-align: left; cursor: pointer; }
+.exm-cols__reset:hover, .exm-cols__reset:focus-visible { outline: none; background: var(--surface-2); }
+.exm-cols__reset kbd { margin-left: auto; padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--ink-soft); font: 400 12px/16px var(--font-mono); }

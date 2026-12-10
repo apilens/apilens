@@ -2,7 +2,7 @@
 
 import { type KeyboardEvent, type MouseEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, moveFocus, rowKey, statusClass, visibleWindow } from "@/lib/explore";
-import { type ColumnId, type ColumnPrefs, autoHidden, columnDef, gridTemplate, visibleColumns } from "@/lib/explore-columns";
+import { type ColumnId, type ColumnPrefs, autoHidden, columnDef, densityRowH, gridTemplate, visibleColumns } from "@/lib/explore-columns";
 import { formatCount } from "@/lib/consumers";
 import { shownPath } from "@/lib/first-data";
 import { statusText } from "@/lib/http-status";
@@ -14,10 +14,10 @@ import { Icon } from "../icons";
 import { useAppName } from "./app-names";
 import { TimeHover } from "./time-hover";
 
-/** Row heights in px: one line on wide tables, two on phones (path, then time · status · latency). */
-export const ROW_H = 32;
 /** The sticky header row: 35px and its hairline, as Supabase's (time_range_default.png). */
 export const HEAD_H = 36;
+/** Row heights in px: one line on wide tables at the chosen density (densityRowH: 32 compact, 40
+ *  comfortable), two on phones (path, then time · status · latency). */
 export const ROW_H_PHONE = 52;
 /** Under this width the table reads as a phone's: two-line rows. */
 export const PHONE_W = 640;
@@ -91,7 +91,7 @@ export function LogTable({
   const anchor = useRef<{ key: string; index: number } | null>(null);
 
   const phone = size.w > 0 && size.w < PHONE_W;
-  const rowH = phone ? ROW_H_PHONE : ROW_H;
+  const rowH = phone ? ROW_H_PHONE : densityRowH(prefs.density);
   const count = rows?.length ?? SKELETON_ROWS;
   const keys = rows?.map(rowKey) ?? [];
   const focusIndex = Math.max(0, focusKey === null ? 0 : keys.indexOf(focusKey));

@@ -5,6 +5,7 @@ import { SidePanel } from "../shell/side-panel";
 import { ExploreApp } from "./explore-app";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
 import "./explore.css";
+import "./explore-columns.css";
 
 /**
  * `/project/<project>/explore` (#585; revamped after Supabase Unified Logs in #1052, #1061): every
