@@ -513,9 +513,8 @@ export function ExploreApp({
               </Tip>
             </div>
           </div>
-          {/* The toolbar row (search_bar_panel): the sidebar toggle in its own cell, the filter box,
-              then tiny 26px buttons 8px apart (RefreshButton, DataTableViewOptions,
-              DownloadLogsButton) and Live (LiveButton.tsx:68-77). */}
+          {/* The filter row (Figma 219:6911): the sidebar toggle, a hairline, then the filter bar:
+              the time pill, the condition pills, "Add filter…" and Clear. */}
           <div className="exr-tools" role="toolbar" aria-label="Explore">
             <div className="exr-side">
               <Tip label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}>
@@ -532,6 +531,7 @@ export function ExploreApp({
                 </button>
               </Tip>
             </div>
+            <span className="exr-divider" aria-hidden="true" />
             <div className="exr-filter">
               <PillBar project={project} query={q} conds={q.conds} onChange={setConds} onRange={setRange} inputRef={filterInput} />
             </div>

@@ -36,22 +36,17 @@
 @media (prefers-reduced-motion: reduce) { .exr-live.is-on .exr-live__dot { animation: none; } }
 @media (max-width: 640px) { .exr-summary { display: none; } }
 
-/* The toolbar row (search_bar_panel.png; UnifiedLogs.tsx:688): as tall as the sidebar's header
-   (the shell's --tb-h, 48px with its hairline), so both bottom borders sit on one line. A 42px
-   sidebar-toggle cell with a hairline after it, the filter box filling the row, then tiny buttons
-   8px apart (measured: 26px squares at a 34px pitch) and Live, 8px from the edge. */
-.exr-tools { flex: none; display: flex; align-items: stretch; gap: 8px; box-sizing: border-box; height: var(--tb-h, 48px); padding: 0 8px 0 0; border-bottom: 1px solid var(--border); }
-.exr-side { flex: none; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 42px; border-right: 1px solid var(--border); }
-.exr-sidebtn { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
+/* The filter row (Figma 5.1 Final · Explore, 219:6911): 48px under a hairline, 16px sides, 8px
+   gaps: the 26px sidebar toggle (16px panel icon), a 20px hairline, then the filter bar. */
+.exr-tools { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.exr-side { flex: none; display: flex; align-items: center; }
+.exr-divider { flex: none; width: 1px; height: 20px; background: var(--border); }
+.exr-sidebtn { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-soft); cursor: pointer; }
 .exr-sidebtn:hover { background: var(--surface-2); color: var(--ink); }
 .exr-sidebtn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-.exr-sidebtn .cp-ic { width: 14px; height: 14px; stroke-width: 2; }
+.exr-sidebtn .cp-ic { width: 16px; height: 16px; stroke-width: 1.5; }
 .exr-sidebtn__n { position: absolute; top: -2px; right: -4px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font: 500 10px/14px var(--font-mono); }
-.exr-filter { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
-.exr-tools__end { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
-/* The row holds 47px above its hairline; the filter box and the buttons centre in 46 so the 26px
-   buttons land on whole pixels (10px above and below). */
-.exr-filter, .exr-tools__end { margin-bottom: 1px; }
+.exr-filter { flex: 1 1 0; min-width: 0; display: flex; align-items: center; height: 100%; }
 
 /* Toolbar buttons: the shared tiny button (`.ah-btn.ah-btn--sm`, #1062) at Supabase's `size="tiny"`:
    26px, 12px text, 14px icons; `secondary` = Supabase `default`, with its control border.
@@ -66,29 +61,30 @@
 
 .exr-banner { flex: none; margin: 4px 8px; padding: 4px 8px; border-radius: 6px; background: var(--warn-soft); color: var(--ink); font: 400 12px/16px var(--font-sans); }
 
-/* The filter box (DataTableFilterCommand in the toolbar row): no box of its own, a 16px search icon
-   15px from the toggle's hairline, the text 12px and starting at 94px (measured), pills when there
-   are conditions. */
-.exp { position: relative; flex: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; height: 100%; }
-.exp-lead { flex: none; display: flex; align-items: center; padding: 0 11px 0 8px; cursor: text; }
-.exp-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--ink-muted); stroke-width: 1.5; stroke-linecap: round; }
-.exp-pills { display: flex; flex-wrap: nowrap; flex: 0 1 auto; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+/* The filter bar (Figma 219:6816): no box of its own; the time pill, the condition pills and
+   "Add filter…" 6px apart, Clear at the end. */
+.exp { position: relative; flex: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; height: 100%; }
+.exp-pills { display: flex; flex-wrap: nowrap; flex: 0 1 auto; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .exp-pill { flex: none; display: inline-flex; align-items: stretch; max-width: 320px; height: 26px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); box-sizing: border-box; }
-.exp-pill__body { display: inline-flex; align-items: center; min-width: 0; height: 100%; padding: 0 4px 0 0; border: 0; background: none; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exp-pill__body { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 100%; padding: 0 6px 0 8px; border: 0; background: none; color: var(--ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exp-pill__body:focus-visible, .exp-pill__x:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: 3px; }
-.exp-pill__field { padding: 0 4px 0 8px; color: var(--ink-muted); }
-.exp-pill__op { padding: 0 4px; font-family: var(--font-mono); color: var(--ink-muted); }
+.exp-pill__field { color: var(--ink-muted); }
+.exp-pill__op { font-family: var(--font-mono); color: var(--ink-muted); }
 .exp-pill.is-not .exp-pill__op { color: var(--error); }
-.exp-pill__value { min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-pill__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exp-pill__value.is-mono { font-family: var(--font-mono); }
-/* The remove button (FilterCondition.tsx:482): 18px square, 3px margin, 12px icon. */
-.exp-pill__x { display: grid; place-items: center; align-self: center; width: 18px; height: 18px; margin: 3px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-muted); cursor: pointer; }
+/* The time pill (Figma 219:6817): a 12px clock and the range, 6px apart, ink. */
+.exp-pill--time .exp-pill__body { gap: 6px; padding: 0 8px; }
+.exp-pill--time .cp-ic { width: 12px; height: 12px; flex: none; stroke-width: 1.5; color: var(--ink-soft); }
+.exp-pill--time:has(.exp-pill__x) .exp-pill__body { padding-right: 6px; }
+/* The remove cell (Figma 54:157): 22px wide, a hairline before it, a 12px x. */
+.exp-pill__x { display: grid; place-items: center; flex: none; width: 22px; height: 100%; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0 3px 3px 0; background: none; color: var(--ink-muted); cursor: pointer; }
 .exp-pill__x:hover { background: var(--border); color: var(--ink); }
 .exp-pill__x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .exp-field { position: relative; flex: 1 1 140px; min-width: 120px; }
-.exp-input { width: 100%; height: 26px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); font: 400 12px/16px var(--font-sans); outline: none; }
+.exp-input { width: 100%; height: 26px; padding: 0; border: 0; background: transparent; color: var(--ink); font: 400 12px/16px var(--font-sans); outline: none; }
 .exp-input::placeholder { color: var(--ink-muted); }
-.exp-clear { flex: none; height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-muted); font: 500 12px/16px var(--font-sans); cursor: pointer; }
+.exp-clear { flex: none; margin-left: auto; height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; }
 .exp-clear:hover { background: var(--surface-2); color: var(--ink); }
 .exp-menu { position: absolute; top: calc(100% + 8px); left: -8px; z-index: 40; min-width: 220px; max-height: 320px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); box-shadow: var(--shadow-frame); }
 .exp-menu li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 4px; font: 400 12px/16px var(--font-sans); color: var(--ink); cursor: pointer; }
@@ -97,7 +93,8 @@
 /* Keyboard filter bar (pill-bar.tsx), after Supabase's FilterBar: a highlighted pill takes a ring
    (Backspace/←/→), the draft pill holds the field and operator being built, the list rows are 28px
    with the value's count on the right, and a footer names the keys. */
-.exp-pill.is-hl { border-color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-ink); }
+/* Selected for removal (⌫ in the empty input): the danger outline. */
+.exp-pill.is-hl { border-color: var(--error); box-shadow: inset 0 0 0 1px var(--error); }
 .exp-pill.is-draft { border-style: dashed; background: none; }
 .exp-pill__seg { display: inline-flex; align-items: center; height: 100%; border: 0; background: none; font: inherit; font-size: 12px; cursor: pointer; }
 .exp-pill__seg:hover:not(:disabled) { color: var(--ink); }

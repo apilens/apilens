@@ -118,7 +118,6 @@ export function TimeRangePill({ query: q, onRange }: { query: ExploreQuery; onRa
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  if (!rangeIsSet(q)) return null;
   const text = rangeText(q, tz);
   const close = () => {
     setOpen(false);
@@ -137,17 +136,18 @@ export function TimeRangePill({ query: q, onRange }: { query: ExploreQuery; onRa
         title={text}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="exp-pill__field">Time range</span>
-        <span className="exp-pill__op">=</span>
+        <Icon name="clock" />
         <span className="exp-pill__value">{text}</span>
       </button>
-      <Tip label="Reset to the last 24 hours">
-        <button type="button" className="exp-pill__x" aria-label="Reset time range to the last 24 hours" onClick={() => onRange({ range: DEFAULT_RANGE })}>
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-          </svg>
-        </button>
-      </Tip>
+      {rangeIsSet(q) ? (
+        <Tip label="Reset to the last 24 hours">
+          <button type="button" className="exp-pill__x" aria-label="Reset time range to the last 24 hours" onClick={() => onRange({ range: DEFAULT_RANGE })}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+            </svg>
+          </button>
+        </Tip>
+      ) : null}
       {open ? (
         <Popover id={`${id}-pop`} anchor={trigger} onClose={close}>
           <DatePicker
