@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ContextOrg, InvitationAccepted, InvitationGone, OnboardingState, UserContext } from "./identity";
-import { RESEND_COOLDOWN_MS, acceptInvitation, acceptOutcomeView, ago, firstName, inviteGoneView, isGone, joinedWhen, shortDay, acceptPath, expiresIn, formatDay, formatWait, invitationsError, inviteAuthPath, invitePath, inviteProblem, inviteTokenFromNext, invitedLanding, invitedProjectName, inviterName, isExpired, lastSentAt, resendWait } from "./invitations";
+import { RESEND_COOLDOWN_MS, acceptInvitation, acceptOutcomeView, ago, firstName, inviteBrokenView, inviteGoneView, isGone, joinedWhen, shortDay, acceptPath, expiresIn, formatDay, formatWait, invitationsError, inviteAuthPath, invitePath, inviteProblem, inviteTokenFromNext, invitedLanding, invitedProjectName, inviterName, isExpired, lastSentAt, resendWait } from "./invitations";
 
 const created = "2026-11-04T10:00:00Z";
 const at = (iso: string) => Date.parse(iso);
@@ -362,6 +362,18 @@ describe("inviteGoneView", () => {
   it("copes without the invitation member", () => {
     expect(inviteGoneView("invite_expired", null, opts).title).toBe("This invitation expired");
     expect(inviteGoneView("invite_replaced", null, opts).quiet).toBeUndefined();
+  });
+});
+
+describe("inviteBrokenView", () => {
+  it("I13: an incomplete link never offers a retry", () => {
+    const v = inviteBrokenView("invite_malformed");
+    expect(v.title).toBe("This link is incomplete");
+    expect(v.primary).toBeUndefined();
+  });
+
+  it("I15: the server failed", () => {
+    expect(inviteBrokenView("error").title).toBe("We couldn’t open this invitation");
   });
 });
 

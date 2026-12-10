@@ -8,6 +8,7 @@
 // Also the invitation landing (`/invite/{token}`, #337): who signs in where, what accepting does
 // and how an invited user's Welcome screen starts from the saved organization.
 import type { ContextOrg, ContextProject, Invitation, InvitationAccepted, InvitationGone, InvitationPreview, UpdateOnboardingRequest, UserContext } from "./identity";
+import { LINKS } from "./links";
 import { homeView } from "./landing";
 import { orgHome } from "./scope";
 import { zoned } from "./time-zone";
@@ -298,6 +299,29 @@ export function inviteGoneView(
           : undefined,
         primary: mail ? { label: `Email ${inviter || gone?.inviter_email}`, href: mail, icon: "mail", secondary: true } : undefined,
         quiet: opts.signedIn ? ORGANIZATIONS : undefined,
+      };
+  }
+}
+
+/** What the page shows for an unusable link that says nothing more (I13, unknown, I15). */
+export function inviteBrokenView(problem: "invite_malformed" | "invalid_token" | "error"): InviteStateView {
+  switch (problem) {
+    case "invite_malformed":
+      return {
+        title: "This link is incomplete",
+        lead: "Part of it got lost on the way. Open the invitation email again and click the button, or copy the whole link.",
+        quiet: { lead: "Still stuck?", label: "Ask for a new invitation", href: LINKS.help },
+      };
+    case "invalid_token":
+      return {
+        title: "Invitation not found",
+        lead: "This invitation link isn’t valid. Check that you opened the whole link from the email, or ask for a new invitation.",
+        quiet: { lead: "Already a member?", label: "Sign in", href: "/sign-in" },
+      };
+    case "error":
+      return {
+        title: "We couldn’t open this invitation",
+        lead: "Something went wrong on our side. Your invitation is safe; try again in a moment.",
       };
   }
 }

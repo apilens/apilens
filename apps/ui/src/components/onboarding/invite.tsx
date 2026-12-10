@@ -114,24 +114,38 @@ export function InviteState({ view, user, primaryHref, action }: { view: InviteS
   );
 }
 
-/** An invitation that cannot be used: expired, revoked or accepted, or an unknown link. */
-export function InviteUnavailable({ problem }: { problem: InviteProblem }) {
-  const broken = problem === "error";
-  const expired = isGone(problem);
+/** I14: identity paused lookups from this network; the button counts down, then reloads. */
+export function InviteRateLimited({ retryAfter }: { retryAfter: number }) {
+  const [left] = useRetryAfter(retryAfter);
+  const wait = countdown(left);
   return (
-    <ObShell
-      title={broken ? "We couldn’t open this invitation" : expired ? "Invitation expired" : "Invitation not found"}
-      lead={
-        broken
-          ? "Something went wrong looking up this invitation. Try again in a moment."
-          : expired
-            ? "This invitation has expired, was revoked or was already used. Ask whoever invited you to send a new one."
-            : "This invitation link isn’t valid. Check that you opened the whole link from the email, or ask for a new invitation."
+    <InviteState
+      view={{
+        title: "Too many tries",
+        lead:
+          left > 0
+            ? `For your safety we paused invitation lookups from this network. Try again in ${wait}.`
+            : "For your safety we paused invitation lookups from this network. You can try again now.",
+      }}
+      action={
+        <BusyButton disabled={left > 0} onClick={() => window.location.reload()}>
+          {left > 0 ? `Try again in ${wait}` : "Try again"}
+        </BusyButton>
       }
-      below={
-        <>
-          Already a member? <Link className="cp-link" href="/sign-in">Sign in</Link>
-        </>
+    />
+  );
+}
+
+/** I15: the lookup failed on our side; the invitation is untouched, so trying again is safe. */
+export function InviteRetry({ view }: { view: InviteStateView }) {
+  return (
+    <InviteState
+      view={view}
+      action={
+        <button type="button" className="ah-btn ah-btn--primary ah-btn--lg" onClick={() => window.location.reload()}>
+          <ObIcon name="redo" />
+          Try again
+        </button>
       }
     />
   );

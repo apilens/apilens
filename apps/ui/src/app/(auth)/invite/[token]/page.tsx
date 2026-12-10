@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { namePath } from "@/lib/onboarding-invite";
-import { InviteLanding, InviteState, InviteUnavailable } from "@/components/onboarding/invite";
+import { InviteLanding, InviteRateLimited, InviteRetry, InviteState } from "@/components/onboarding/invite";
 import { getContext, getSession } from "@/lib/auth/server";
 import { isSessionExpired } from "@/lib/server-session";
 import { type InvitationPreview, contextFromHeaders, identity, isApiError } from "@/lib/identity";
-import { expiresIn, inviteGoneView, invitePath, inviteProblem } from "@/lib/invitations";
+import { expiresIn, inviteBrokenView, inviteGoneView, invitePath, inviteProblem, isGone } from "@/lib/invitations";
 import { ROLE_LABELS } from "@/lib/project-access";
 import { roleLabel } from "@/lib/scope";
 
@@ -37,13 +37,17 @@ export default async function Page({ params }: { params: Promise<Params> }) {
       : await identity().invitationLookup(token, ctx);
   } catch (err) {
     if (!isApiError(err)) throw err;
-    const gone = err.problem?.invitation;
+    const problem = inviteProblem(err.code);
+    const signedIn = Boolean(session.payload);
     // Back, a refresh or another tab after joining: the used link recognises you (I8).
-    if (err.code === "invite_accepted" && gone?.accepted_by_you) {
-      const me = (await getContext(invitePath(token))).user;
-      return <InviteState user={me} view={inviteGoneView("invite_accepted", gone, { token, signedIn: true })} />;
+    const user = signedIn ? (await getContext(invitePath(token))).user : undefined;
+    // Expired, withdrawn, replaced, deleted or used (I8–I12): say exactly what happened.
+    if (isGone(problem)) {
+      return <InviteState user={user} view={inviteGoneView(problem, err.problem?.invitation ?? null, { token, signedIn })} />;
     }
-    return <InviteUnavailable problem={inviteProblem(err.code)} />;
+    if (problem === "rate_limited") return <InviteRateLimited retryAfter={err.retryAfter ?? 60} />;
+    if (problem === "invite_malformed" || problem === "invalid_token") return <InviteState view={inviteBrokenView(problem)} />;
+    return <InviteRetry view={inviteBrokenView("error")} />;
   }
 
   const me = session.payload ? (await getContext(invitePath(token))).user : undefined;
