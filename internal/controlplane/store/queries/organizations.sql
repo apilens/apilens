@@ -38,7 +38,7 @@ WHERE id = @id AND deleted_at IS NULL;
 
 -- name: ListUserOrganizations :many
 -- The active organizations a user belongs to, with their role.
-SELECT o.id, o.slug, o.name, o.created_at, m.role
+SELECT o.id, o.slug, o.name, o.created_at, m.role, o.require_two_factor
 FROM memberships m
 JOIN organizations o ON o.id = m.org_id
 WHERE m.user_id = @user_id AND o.deleted_at IS NULL

@@ -3734,6 +3734,10 @@
               "null"
             ]
           },
+          "require_two_factor": {
+            "description": "Whether the organization requires two-factor authentication of its members.",
+            "type": "boolean"
+          },
           "role": {
             "description": "The signed-in user's role in the organization.",
             "enum": [
@@ -3753,7 +3757,8 @@
           "slug",
           "name",
           "role",
-          "projects"
+          "projects",
+          "require_two_factor"
         ],
         "type": "object"
       },
@@ -21578,6 +21583,10 @@
             "$ref": "#/components/schemas/Sections",
             "description": "The console sections this install has released; the same for every user."
           },
+          "two_factor_setup_required": {
+            "description": "True when an organization of the user requires two-factor authentication and they have no second factor: the session can only set one up (everything outside /auth and /users/me answers 403 two_factor_required) until a token issued after setup.",
+            "type": "boolean"
+          },
           "user": {
             "$ref": "#/components/schemas/Me"
           }
@@ -21588,6 +21597,7 @@
           "last_project_slug",
           "onboarding",
           "sections",
+          "two_factor_setup_required",
           "capabilities"
         ],
         "type": "object"

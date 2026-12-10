@@ -130,7 +130,7 @@ func (q *Queries) GetUserEmail(ctx context.Context, id uuid.UUID) (GetUserEmailR
 }
 
 const listUserOrganizations = `-- name: ListUserOrganizations :many
-SELECT o.id, o.slug, o.name, o.created_at, m.role
+SELECT o.id, o.slug, o.name, o.created_at, m.role, o.require_two_factor
 FROM memberships m
 JOIN organizations o ON o.id = m.org_id
 WHERE m.user_id = $1 AND o.deleted_at IS NULL
@@ -138,11 +138,12 @@ ORDER BY o.name, o.slug
 `
 
 type ListUserOrganizationsRow struct {
-	ID        uuid.UUID
-	Slug      string
-	Name      string
-	CreatedAt time.Time
-	Role      string
+	ID               uuid.UUID
+	Slug             string
+	Name             string
+	CreatedAt        time.Time
+	Role             string
+	RequireTwoFactor bool
 }
 
 // The active organizations a user belongs to, with their role.
@@ -161,6 +162,7 @@ func (q *Queries) ListUserOrganizations(ctx context.Context, userID uuid.UUID) (
 			&i.Name,
 			&i.CreatedAt,
 			&i.Role,
+			&i.RequireTwoFactor,
 		); err != nil {
 			return nil, err
 		}

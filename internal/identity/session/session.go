@@ -40,6 +40,7 @@ import (
 	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/identity/store/db"
+	"github.com/apilens/apilens/internal/identity/token"
 )
 
 // Revocation reasons stored in sessions.revoked_reason.
@@ -87,7 +88,13 @@ var (
 
 // AccessIssuer signs access tokens; *token.Issuer satisfies it.
 type AccessIssuer interface {
-	Issue(user db.User, session db.Session, amr []string) (string, time.Time, error)
+	IssueRestricted(user db.User, session db.Session, amr []string, r token.Restrictions) (string, time.Time, error)
+}
+
+// TwoFactorPolicy says whether a user's organizations require two-factor
+// authentication they have not set up yet; *twofactor.Policy satisfies it.
+type TwoFactorPolicy interface {
+	SetupRequired(ctx context.Context, user uuid.UUID) (bool, error)
 }
 
 // KnownDeviceWindow is how long after a session ends (it was revoked or
@@ -131,6 +138,12 @@ type Options struct {
 	Now func() time.Time
 	// Jobs enqueues the new_signin alert email. Nil sends no alerts.
 	Jobs JobEnqueuer
+	// TwoFactor restricts the access tokens of a user who must set up
+	// two-factor authentication to doing that (token.Restrictions). It is
+	// asked on every issue (sign-in, refresh, re-authentication), so the
+	// first refresh after setting up lifts the restriction. Nil restricts
+	// nothing.
+	TwoFactor TwoFactorPolicy
 }
 
 // Service creates, rotates and ends sessions.
@@ -238,7 +251,7 @@ func (s *Service) Create(ctx context.Context, user db.User, remember bool, meta 
 	if alert {
 		s.alertNewSignIn(ctx, user, sess)
 	}
-	return s.tokens(user, sess, raw)
+	return s.tokens(ctx, user, sess, raw)
 }
 
 // newDevice reports whether a sign-in of user from label and ip should send
@@ -355,7 +368,7 @@ func (s *Service) Refresh(ctx context.Context, raw string) (Tokens, error) {
 	if err != nil {
 		return Tokens{}, fmt.Errorf("session: rotate: %w", err)
 	}
-	return s.tokens(user, child, next)
+	return s.tokens(ctx, user, child, next)
 }
 
 // Logout ends the session family of raw and audits session.revoked. An
@@ -456,7 +469,7 @@ func (s *Service) Reauthenticate(ctx context.Context, user, sid uuid.UUID) (Reau
 	if err != nil {
 		return Reauthenticated{}, fmt.Errorf("session: reauthenticate: %w", err)
 	}
-	access, exp, err := s.issuer.Issue(u, sess, sess.Amr)
+	access, exp, err := s.issue(ctx, u, sess)
 	if err != nil {
 		return Reauthenticated{}, fmt.Errorf("session: issue access token: %w", err)
 	}
@@ -654,12 +667,28 @@ func (s *Service) lookup(ctx context.Context, raw string) (db.Session, error) {
 }
 
 // tokens issues the access token for sess and assembles the result.
-func (s *Service) tokens(user db.User, sess db.Session, raw string) (Tokens, error) {
-	access, exp, err := s.issuer.Issue(user, sess, sess.Amr)
+func (s *Service) tokens(ctx context.Context, user db.User, sess db.Session, raw string) (Tokens, error) {
+	access, exp, err := s.issue(ctx, user, sess)
 	if err != nil {
 		return Tokens{}, fmt.Errorf("session: issue access token: %w", err)
 	}
 	return Tokens{AccessToken: access, AccessExpiresAt: exp, RefreshToken: raw, Session: sess, User: user}, nil
+}
+
+// issue signs sess's access token, restricted to setting up two-factor
+// authentication when an organization of user requires it and they have not
+// (Options.TwoFactor). A failed policy read fails the issue: a session
+// must not slip past the requirement.
+func (s *Service) issue(ctx context.Context, user db.User, sess db.Session) (string, time.Time, error) {
+	var r token.Restrictions
+	if s.opts.TwoFactor != nil {
+		setup, err := s.opts.TwoFactor.SetupRequired(ctx, user.ID)
+		if err != nil {
+			return "", time.Time{}, fmt.Errorf("session: two-factor policy: %w", err)
+		}
+		r.SetupTwoFactor = setup
+	}
+	return s.issuer.IssueRestricted(user, sess, sess.Amr, r)
 }
 
 // inTx runs fn in a transaction whose audit events commit with it.

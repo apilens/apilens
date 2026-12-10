@@ -46,6 +46,10 @@ type Principal struct {
 	// AuthTime is the token's `auth_time`: when the user signed in to the
 	// session. Zero for a token issued before the claim existed.
 	AuthTime time.Time
+	// SetupTwoFactor is the token's `setup_2fa`: an organization of the user
+	// requires two-factor authentication they have not set up, so the
+	// session may only set it up (identity.TwoFactorSetupGate enforces it).
+	SetupTwoFactor bool
 
 	// OAuth client fields (KindClient): the token's `client_id` (= `sub`).
 	ClientID string

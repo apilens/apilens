@@ -225,6 +225,19 @@ once; backup codes are kept. It audits `totp.replaced` and enqueues the
 regenerate share one per-user rate limit
 (`identity.rate_limits.second_factor_per_user`).
 
+**Organizations requiring 2FA.** Owners and admins set
+`require_two_factor` on an organization (`PATCH /api/v1/orgs/{slug}`,
+audited as `org.updated`). A second factor is a confirmed authenticator app
+or a passkey. Every access token identity issues (sign-in, refresh,
+re-authentication) asks `twofactor.Policy`: when an organization of the user
+requires 2FA and they have no second factor, the token carries
+`setup_2fa: true`, and `identity.TwoFactorSetupGate` (right after
+`authn.Middleware`) answers 403 `two_factor_required` to every operation
+outside `/api/v1/auth` and `/api/v1/users/me`. The first token issued after
+they set one up (the UI refreshes) is unrestricted. `GET
+/api/v1/users/me/context` reports `two_factor_setup_required` and each
+organization's `require_two_factor`.
+
 **Lost device.** `POST /api/v1/auth/recovery/request` `{email}` always answers
 200 `{sent: true}`. When the address has an active account with TOTP on, it
 stores a request (`recovery_requests`, token stored as SHA-256 only), cancels
@@ -862,7 +875,7 @@ Rules:
 | `unauthenticated` | 401 Unauthorized | Sign in to continue. |
 | `invalid_token` | 401 Unauthorized | This link is invalid or has already been used. |
 | `session_expired` | 401 Unauthorized | Your session has expired. Sign in again. |
-| `two_factor_required` | 401 Unauthorized | Enter the code from your authenticator app or use a passkey. |
+| `two_factor_required` | 401 Unauthorized (sign-in step); 403 Forbidden when an organization's requirement refuses the request | Enter the code from your authenticator app or use a passkey; or: your organization requires two-factor authentication, set it up first. |
 | `invalid_totp` | 401 Unauthorized | That authentication code isn't right. |
 | `passkey_unknown` | 401 Unauthorized | This passkey isn't registered with APILens. Sign in another way. |
 | `passkey_failed` | 401 Unauthorized | We couldn't verify your passkey. Try again. |

@@ -58,6 +58,9 @@ type Querier interface {
 	CountAuditEventsForProject(ctx context.Context, arg CountAuditEventsForProjectParams) (int64, error)
 	// Number of passkeys registered to a user.
 	CountPasskeyCredentialsForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	// A user's second factors: a confirmed authenticator app (0 or 1) and their
+	// passkeys.
+	CountSecondFactorsForUser(ctx context.Context, userID uuid.UUID) (CountSecondFactorsForUserRow, error)
 	// Number of backup codes a user can still spend (2FA status).
 	CountUnusedBackupCodesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	// Stores a fresh set of backup codes for a user: ids[i] pairs with
@@ -255,6 +258,9 @@ type Querier interface {
 	// @completed (when not null) finishes onboarding (stamps `completed_at`
 	// once) or reopens it (drops `completed` and `completed_at`).
 	MergeUserOnboarding(ctx context.Context, arg MergeUserOnboardingParams) (User, error)
+	// The active organizations user belongs to that require two-factor
+	// authentication (organizations.require_two_factor), by name.
+	OrgsRequiringTwoFactorForUser(ctx context.Context, userID uuid.UUID) ([]OrgsRequiringTwoFactorForUserRow, error)
 	// Hard-deletes soft-deleted users whose grace period has passed. Sessions,
 	// email tokens, OAuth identities, passkeys and TOTP rows cascade.
 	PurgeUsers(ctx context.Context, ids []uuid.UUID) (int64, error)
