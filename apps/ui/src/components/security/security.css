@@ -4,7 +4,6 @@
 .pk-head > div { flex: 1; min-width: 0; }
 .pk .ob-ic { width: 16px; height: 16px; }
 .pk .ah-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
-.pk-add { border: 1px solid var(--border); color: var(--ink); }
 .pk-body { padding-top: var(--space-4); }
 
 /* Empty state: what a passkey is, and the one thing to do about it. */
@@ -34,16 +33,19 @@
 .pk-remove:hover { background: var(--error-soft); color: var(--error); }
 .pk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* Inline rename */
-.pk-rename { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.pk-rename .ob-in { flex: 1; min-width: 160px; height: 32px; padding: 0 10px; font-size: 13px; }
-.pk-rename__row { display: flex; gap: var(--space-1); }
-.pk-rename .ob-err { flex-basis: 100%; margin: 0; }
-
-/* Remove confirmation, under its row */
+/* Rename and remove open in a panel under their row. */
 .pk-confirm-row td { padding-top: 0; }
-.pk-confirm { margin-top: 0; }
-.pk-confirm p b { font-weight: 600; }
+.pk-panel { padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
+.pk-rename { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.pk-rename .ob-l { flex-basis: 100%; margin: 0; }
+.pk-rename .ob-in { flex: 1; min-width: 160px; height: 32px; padding: 0 10px; font-size: 13px; }
+.pk-rename__row { display: flex; gap: var(--space-2); }
+.pk-rename .ob-err { flex-basis: 100%; margin: 0; }
+.pk-confirm p { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.pk-confirm .ob-err { margin-top: var(--space-2); }
+.pk-confirm .row { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+.pk-body > .ob-notice { margin: 0 0 var(--space-4); }
+.pk .sx-spin { margin-right: var(--space-2); }
 
 .pk-status { margin: 0; padding: 0 var(--space-6) var(--space-4); font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
 .pk-status:empty { padding: 0; }
