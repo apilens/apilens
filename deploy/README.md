@@ -57,7 +57,7 @@ Published ports: the API on 8080 and the dashboard on 3000. Postgres, ClickHouse
 
 ### Services and URLs
 
-`apilens` runs `-target=all`: every role in one process on port 8080, namely `edge` (ingest: `/v1`, `/otlp`), `query` and `api` (the dashboard API under `/api/v1`) and `identity` (`/api/v1/auth/*`). It also runs the background jobs over ClickHouse that only `all` runs today: alerts, exports, project purge and the AI call reconcile job. `web` is the dashboard; it calls `apilens` server-side over the compose network, so browsers only ever talk to port 3000 for the UI.
+`apilens` runs `-target=all`: every role in one process on port 8080, namely `edge` (ingest: `/v1`, `/otlp`), `query` and `api` (the dashboard API under `/api/v1`) and `identity` (`/api/v1/auth/*`). It also runs the background jobs over ClickHouse that only `all` runs today: alerts, exports, project purge and trace attribution. `web` is the dashboard; it calls `apilens` server-side over the compose network, so browsers only ever talk to port 3000 for the UI.
 
 | Variable | Default | Used by | Meaning |
 |---|---|---|---|
@@ -91,6 +91,9 @@ APILens sends sign-in codes, invitations and security alerts by email. Configure
 | `APILENS_EMAIL__USERNAME` / `APILENS_EMAIL__PASSWORD` | | SMTP credentials. Leave both empty for an unauthenticated relay |
 | `APILENS_EMAIL__FROM` | | Sender, e.g. `APILens <no-reply@example.com>`. Required for `smtp` |
 | `APILENS_EMAIL__REPLY_TO` | | Optional Reply-To address |
+| `APILENS_EMAIL__LOGO_URL` | | Hosted PNG of the lockup shown above every email; empty shows a text wordmark |
+| `APILENS_EMAIL__LOGO_DARK_URL` | | Dark-mode variant of the lockup (needs `LOGO_URL`) |
+| `APILENS_EMAIL__SUPPORT_EMAIL` | | Human support address; the welcome email's Reply-To |
 | `APILENS_EMAIL__TLS` | `starttls` | `starttls` (587), `tls` (implicit, 465) or `none` (local relays only) |
 | `APILENS_EMAIL__TIMEOUT` | `10s` | Connect and send timeout |
 
@@ -118,15 +121,46 @@ Limits and windows for project access, API keys, project deletion, the audit log
 | `APILENS_RETENTION__ROLLUPS_1H` | `retention.rollups_1h` | `400` | Days per-hour rollups are kept (30 to 3650) |
 | `APILENS_RETENTION__RESOURCES` | `retention.resources` | `30` | Days per-heartbeat runtime resources (CPU, memory) are kept (7 to 400) |
 | `APILENS_RETENTION__RESOURCES_1H` | `retention.resources_1h` | `400` | Days hourly runtime resource rollups are kept (30 to 3650) |
-| `APILENS_RETENTION__LLM_CALLS` | `retention.llm_calls` | `90` | Days individual LLM calls (tokens, model, latency) are kept (1 to 3650) |
-| `APILENS_RETENTION__LLM_ROLLUPS_1M` | `retention.llm_rollups_1m` | `30` | Days per-minute AI rollups are kept (1 to 400) |
-| `APILENS_RETENTION__LLM_ROLLUPS_1H` | `retention.llm_rollups_1h` | `400` | Days hourly AI rollups are kept (30 to 3650) |
-| `APILENS_RETENTION__LLM_CONSUMER_ROLLUPS_1H` | `retention.llm_consumer_rollups_1h` | `400` | Days hourly AI rollups per consumer are kept (30 to 3650) |
-| `APILENS_RETENTION__LLM_CONTENT` | `retention.llm_content` | `14` | Days the prompts and replies of LLM calls are kept (stored only when an SDK captures them and the project allows it) (1 to 3650) |
+| `APILENS_RETENTION__RUM_EVENTS` | `retention.rum_events` | `30` | Days browser events (page views, web vitals, fetch calls, errors) are kept (1 to 3650) |
+| `APILENS_RETENTION__RUM_REPLAYS` | `retention.rum_replays` | `30` | Days session replay recordings are kept (stored only when an app turns session replay on in the browser SDK) (1 to 3650) |
 | `APILENS_RETENTION__BODIES` | `retention.bodies` | `0` | Days request and response bodies, headers and their searchable fields are kept (1 to 3650); the request row stays for `retention.requests`. `0` keeps them as long as the request |
 
 A value out of range stops APILens at start-up with a message naming the key. Retention is per install: every project shares it. `migrate` applies the `retention.*` periods to the ClickHouse table TTLs. Shortening one deletes the older data, so `migrate` refuses until you run it once with `-confirm-retention-change` (`docker compose run --rm migrate migrate -confirm-retention-change`).
 Logs and spans default to 90 days since ClickHouse migration 00005; an install that sets `APILENS_RETENTION__LOGS` or `__SPANS` to the old 30 days explicitly must confirm that once.
+
+### Session replay scrubbing
+
+A recording is masked in the browser, by the options of the app that records. The ingest role adds a second pass that no app can turn off: before it stores a segment it replaces secrets with a fixed shape inside the recording's text with asterisks. Built in are card numbers (13 to 19 digits that pass the Luhn check), JWTs, the token after `Bearer`, and AWS access key ids.
+
+| Variable | Config key | Default | Meaning |
+|---|---|---|---|
+| `APILENS_REPLAY__SCRUB__ENABLED` | `replay.scrub.enabled` | `true` | `false` stores segments as the browser sent them |
+| `APILENS_REPLAY__SCRUB__PATTERNS` | `replay.scrub.patterns` | | More patterns to replace, as RE2 regular expressions separated by white space: `cust_[0-9]{8} tok-[A-Za-z0-9]{24}`. A pattern that needs a space writes `\s`. At most 20 patterns of 500 characters |
+
+A pattern that does not compile, or that matches the empty string, stops APILens at start-up with a message naming it. Only the ingest role reads these settings. Scrubbing applies to segments stored from then on: recordings already stored keep what they have. `apilens_ingest_replay_scrubbed_total{rule}` counts what was replaced (`card`, `jwt`, `bearer`, `aws_key`, `custom`); a rule that fires all the time points at an app that should mask that field in the browser.
+
+Custom patterns run over every string of every segment, so keep them specific. This is a net for secrets, not a way to hide personal data: names, emails and addresses have no fixed shape and are what the SDK's masking options are for.
+
+### Session replay storage
+
+Session replay recordings are kept in ClickHouse by default, which needs nothing more than the install already has. A site that records a large share of its sessions can keep the recorded events in a bucket instead: ClickHouse then holds one small row per segment, and the events are compressed objects in the bucket. Any store that speaks the S3 API works (AWS S3, Google Cloud Storage with HMAC keys, Cloudflare R2, MinIO).
+
+| Variable | Config key | Default | Meaning |
+|---|---|---|---|
+| `APILENS_REPLAY__STORAGE__BACKEND` | `replay.storage.backend` | `clickhouse` | `clickhouse` or `s3`: where new recordings go |
+| `APILENS_REPLAY__STORAGE__S3__ENDPOINT` | `replay.storage.s3.endpoint` | | Host of the store, without a scheme: `s3.eu-west-1.amazonaws.com`, `storage.googleapis.com`, `minio:9000` |
+| `APILENS_REPLAY__STORAGE__S3__REGION` | `replay.storage.s3.region` | | Region of the bucket, where the store has regions |
+| `APILENS_REPLAY__STORAGE__S3__BUCKET` | `replay.storage.s3.bucket` | | The bucket. It must exist; APILens does not create it |
+| `APILENS_REPLAY__STORAGE__S3__PREFIX` | `replay.storage.s3.prefix` | `replays` | Folder inside the bucket, so the bucket can be shared |
+| `APILENS_REPLAY__STORAGE__S3__ACCESS_KEY_ID` / `__SECRET_ACCESS_KEY` | `replay.storage.s3.access_key_id` / `secret_access_key` | | A static access key. Leave both empty to use the credentials of the environment (the `AWS_*` variables, an instance or pod role) |
+| `APILENS_REPLAY__STORAGE__S3__PATH_STYLE` | `replay.storage.s3.path_style` | `false` | Address the bucket in the path, not the host name. MinIO usually needs it |
+| `APILENS_REPLAY__STORAGE__S3__INSECURE` | `replay.storage.s3.insecure` | `false` | Plain HTTP, for a store on the same private network only |
+
+The key needs to read, write, list and delete objects under the prefix. APILens checks the bucket at start-up and stops with a message when it cannot reach it. Give every role the same settings: the ingest role writes the objects, the query role reads them, and the jobs role deletes them.
+
+- **Retention.** A daily job deletes objects older than `retention.rum_replays`, one day after ClickHouse drops their rows. Purging a project deletes its objects with the rest of its data. A lifecycle rule on the bucket is not needed; if you add one, keep it longer than the retention period.
+- **Changing the backend.** Recordings stay where they were written and are not moved. After a change from `s3` back to `clickhouse`, keep the `S3__*` settings until the recordings in the bucket have expired, so they stay playable and are still deleted on time.
+- **Privacy.** Objects hold what the browser SDK recorded after masking. Keep the bucket private; the console reads recordings through the API, never from the bucket.
 
 ### Token signing keys
 

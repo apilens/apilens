@@ -18,3 +18,5 @@ View the incident:
 
 You get this email because this address is on a notification channel of the rule.
 {{- end}}
+
+{{define "reason"}}You're getting this because you're on the “{{.rule}}” alert rule in {{.project}}.{{end}}

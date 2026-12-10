@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import type { IncidentSummary, TimelineEntry } from "./identity";
+import { actorText, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, breakdownServerCausedActions, curveShape, evidenceLinks, incidentDuration, incidentRef, timelineText } from "./incidents";
+
+const entry = (over: Partial<TimelineEntry>): TimelineEntry => ({
+  id: 1,
+  at: "2026-12-01T09:00:00Z",
+  kind: "opened",
+  actor: { kind: "rule", user_id: null, label: "Checkout 5xx" },
+  payload: {},
+  ...over,
+});
+
+describe("incidents", () => {
+  it("reads the number out of a route segment", () => {
+    expect(incidentRef("42")).toBe(42);
+    expect(incidentRef("INC-42")).toBeNull();
+    expect(incidentRef("0")).toBeNull();
+    expect(incidentRef("4.5")).toBeNull();
+    expect(incidentRef(undefined)).toBeNull();
+  });
+
+  it("describes each timeline entry", () => {
+    expect(timelineText(entry({ kind: "opened" }))).toBe("Incident opened");
+    expect(timelineText(entry({ kind: "alert_joined", payload: { alert_id: "a", source: { kind: "rule", id: "r", name: "Checkout 5xx" } } }))).toBe("Alert joined: Checkout 5xx");
+    expect(timelineText(entry({ kind: "alert_resolved", payload: { source: { name: "Checkout 5xx" } } }))).toBe("Alert resolved: Checkout 5xx");
+    expect(timelineText(entry({ kind: "alert_joined", payload: {} }))).toBe("Alert joined");
+    expect(timelineText(entry({ kind: "resolved" }))).toBe("Incident resolved");
+    expect(timelineText(entry({ kind: "cause_changed", payload: { fingerprint: "bbbbbbbbbbbbbbbb", title: "429 Slow down", previous_fingerprint: "aaaaaaaaaaaaaaaa" } }))).toBe("Cause changed to 429 Slow down");
+    expect(timelineText(entry({ kind: "notification_sent", payload: { channel_name: "#ops", notification: "opened" } }))).toBe("Notified #ops");
+    expect(timelineText(entry({ kind: "notification_failed", payload: { channel_name: "#ops", error: "alerts: delivery failed: HTTP 502" } }))).toBe("Notification to #ops failed");
+    expect(timelineText(entry({ kind: "not_notified", payload: { reason: "non_production", notification: "opened" } }))).toBe("Not notified: non-production");
+  });
+
+  it("describes what people did", () => {
+    expect(timelineText(entry({ kind: "acknowledged" }))).toBe("Incident acknowledged");
+    expect(timelineText(entry({ kind: "reopened" }))).toBe("Incident reopened");
+    expect(timelineText(entry({ kind: "assigned", payload: { assignee: { user_id: "u", label: "Grace" } } }))).toBe("Assigned to Grace");
+    expect(timelineText(entry({ kind: "assigned", payload: { assignee: null } }))).toBe("Unassigned");
+    expect(timelineText(entry({ kind: "commented", payload: { body: "rolling back" } }))).toBe("rolling back");
+    expect(timelineText(entry({ kind: "title_edited", payload: { title: "Checkout is down" } }))).toBe("Title changed to Checkout is down");
+    expect(timelineText(entry({ kind: "severity_changed", payload: { from: "medium", to: "high", by: "system" } }))).toBe("Severity raised from Medium to High");
+    expect(timelineText(entry({ kind: "severity_changed", payload: { from: "high", to: "low", by: "user" } }))).toBe("Severity set from High to Low");
+    expect(timelineText(entry({ kind: "link_added", payload: { url: "https://github.com/acme/shop/issues/1", title: "Fix the cart" } }))).toBe("Linked Fix the cart");
+    expect(timelineText(entry({ kind: "link_added", payload: { url: "https://example.com/t", title: "" } }))).toBe("Linked https://example.com/t");
+    expect(timelineText(entry({ kind: "link_removed", payload: { url: "https://example.com/t", title: "" } }))).toBe("Removed link https://example.com/t");
+    expect(timelineText(entry({ kind: "resolved", payload: { firing_alerts: [{ alert_id: "a", name: "x" }] } }))).toBe("Incident resolved with 1 alert still firing");
+  });
+
+  it("names who did it", () => {
+    expect(actorText(entry({}))).toBe("Rule: Checkout 5xx");
+    expect(actorText(entry({ actor: { kind: "system", user_id: null, label: "" } }))).toBe("APILens");
+    expect(actorText(entry({ actor: { kind: "user", user_id: "u", label: "Ada" } }))).toBe("Ada");
+    expect(actorText(entry({ actor: { kind: "health_check", user_id: null, label: "shop.example.com/healthz" } }))).toBe("Health check: shop.example.com/healthz");
+    expect(actorText(entry({ actor: { kind: "uptime", user_id: null, label: "No heartbeats" } }))).toBe("Uptime monitor: No heartbeats");
+  });
+
+  it("measures how long an incident lasted or has lasted so far", () => {
+    const open = { started_at: "2026-12-01T09:00:00Z", resolved_at: null } as IncidentSummary;
+    const done = { started_at: "2026-12-01T09:00:00Z", resolved_at: "2026-12-01T09:10:00Z" } as IncidentSummary;
+    expect(incidentDuration(open, Date.parse("2026-12-01T09:05:00Z"))).toBe(300);
+    expect(incidentDuration(done, Date.parse("2026-12-02T00:00:00Z"))).toBe(600);
+    expect(incidentDuration(open, Date.parse("2026-12-01T08:00:00Z"))).toBe(0);
+  });
+
+  it("names each Alert's source kind and links to the rule, the check or the monitored app", () => {
+    expect(alertSourceLabel("rule")).toBe("Alert rule");
+    expect(alertSourceLabel("health_check")).toBe("Health check");
+    expect(alertSourceLabel("uptime")).toBe("Uptime monitor");
+    expect(alertSourceLabel("detector")).toBe("Detector");
+    expect(alertSourceHref("shop", { kind: "detector", id: null, detector: "latency_regression", name: "Latency regression" })).toBeNull();
+    expect(alertSourceHref("shop", { kind: "rule", id: "r 1", name: "x" })).toBe("/project/shop/incidents/rules/r%201");
+    expect(alertSourceHref("shop", { kind: "health_check", id: "c1", name: "x" })).toBe("/project/shop/settings/health-checks");
+    expect(alertSourceHref("shop", { kind: "uptime", id: "app-1", name: "x" })).toBe("/project/shop/apps/app-1");
+    expect(alertSourceHref("shop", { kind: "rule", id: null, name: "x" })).toBeNull();
+  });
+
+  it("shows a latency Alert's p95 against its Baseline", () => {
+    const alert = {
+      id: "a1",
+      source: { kind: "detector", id: null, detector: "latency_regression", name: "Latency regression" },
+      scope: { app_id: null, environment: "production", endpoint: "GET /orders" },
+      state: "triggered",
+      value: 400.4,
+      baseline: 120.2,
+      started_at: "2026-12-01T09:00:00Z",
+      ended_at: null,
+    } as const;
+    expect(alertObserved(alert)).toBe("p95 400 ms vs Baseline 120 ms");
+    expect(alertObserved({ ...alert, source: { ...alert.source, detector: "error_burn" } })).toBeNull();
+  });
+});
+
+describe("impact", () => {
+  it("nudges to report Consumers when half the failures or more were anonymous", () => {
+    expect(anonymousNudge({ requests: 10, failures: 6, share: 0.6 })).toBe("60% of the failures came from requests with no Consumer. Report Consumers from your SDK to see who was hurt.");
+    expect(anonymousNudge({ requests: 10, failures: 5, share: 0.5 })).not.toBeNull();
+    expect(anonymousNudge({ requests: 10, failures: 2, share: 0.2 })).toBeNull();
+    expect(anonymousNudge({ requests: 0, failures: 0, share: 0 })).toBeNull();
+  });
+});
+
+describe("breakdowns", () => {
+  const message = { value: "ab", label: "Disk full", failures: 5, failure_share: 1, traffic_share: 0.1, lift: 10, highlighted: true, app_id: "a", fingerprint: "ab", status_code: 412 };
+  it("offers confirm and reject for a 4xx message with no server-caused choice yet", () => {
+    expect(breakdownServerCausedActions(message).map((a) => a.to)).toEqual(["confirmed", "rejected"]);
+    expect(breakdownServerCausedActions({ ...message, server_caused: "confirmed" }).map((a) => a.to)).toEqual(["rejected"]);
+  });
+  it("offers nothing for a 5xx message or a value that is not a response message", () => {
+    expect(breakdownServerCausedActions({ ...message, status_code: 500 })).toEqual([]);
+    expect(breakdownServerCausedActions({ ...message, fingerprint: undefined, app_id: undefined })).toEqual([]);
+  });
+});
+
+describe("evidence", () => {
+  const started = Date.parse("2026-12-01T09:00:00Z");
+  const incident = { environment: "production", started_at: "2026-12-01T09:00:00Z", resolved_at: "2026-12-01T09:40:00Z", apps: [{ id: "app-1", name: "Storefront" }] };
+  const samples = [{ role: "worst" as const, request: { method: "POST", path: "/pay" } as never, trace: [] }];
+
+  it("links to Explore, Errors, the endpoint and the app over the incident's window", () => {
+    const links = evidenceLinks("shop", incident, { samples }, [{ id: "app-1", slug: "storefront" }], started + 3_600_000);
+    expect(links.map((l) => l.label)).toEqual(["See the requests in Explore", "Open in Errors", "Endpoint POST /pay", "Open the app"]);
+    const explore = new URL(links[0].href, "http://x");
+    expect(explore.pathname).toBe("/project/shop/explore");
+    expect(explore.searchParams.get("from")).toBe("2026-12-01T09:00:00Z");
+    expect(explore.searchParams.get("to")).toBe("2026-12-01T09:40:00Z");
+    expect(explore.searchParams.get("env")).toBe("production");
+    expect(links[2].href).toContain("path=%2Fpay");
+    expect(links[3].href).toBe("/project/shop/apps/storefront");
+  });
+
+  it("leaves out the endpoint without a worst sample and the app when it is not the project's", () => {
+    const links = evidenceLinks("shop", { ...incident, apps: [] }, { samples: [] }, [], started + 3_600_000);
+    expect(links.map((l) => l.label)).toEqual(["See the requests in Explore", "Open in Errors"]);
+  });
+
+  it("draws the curve and the Alert bands that overlap its window", () => {
+    const w = {
+      from: "2026-12-01T09:00:00Z",
+      to: "2026-12-01T09:10:00Z",
+      points: [
+        { t: "2026-12-01T09:00:00Z", requests: 10, failures: 0, p95_ms: 5 },
+        { t: "2026-12-01T09:05:00Z", requests: 20, failures: 10, p95_ms: 5 },
+      ],
+    };
+    const shape = curveShape(w, [{ alert_id: "a", name: "5xx", start: "2026-12-01T09:05:00Z", end: null }, { alert_id: "b", name: "old", start: "2026-12-01T07:00:00Z", end: "2026-12-01T07:10:00Z" }], 100, 40);
+    expect(shape.max).toBe(20);
+    expect(shape.requests).toBe("0.0,20.0 50.0,0.0");
+    expect(shape.failures).toBe("0.0,40.0 50.0,20.0");
+    expect(shape.bands).toEqual([{ x: 50, width: 50, alertId: "a", name: "5xx" }]);
+  });
+});

@@ -11,4 +11,5 @@ The code expires in 15 minutes and works once.
 If you did not ask to change your APILens email address, ignore this email. The address is not added without the code.
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because someone asked to use this address for an APILens account.
+APILens · API observability for teams · apilens.ai

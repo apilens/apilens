@@ -54,15 +54,15 @@ const (
 	OrgView          Permission = "view"
 
 	// project
-	ProjectDelete        Permission = "delete"
-	ProjectManageKeys    Permission = "manage_keys"
-	ProjectManageCapture Permission = "manage_capture"
-	ProjectManageAlerts  Permission = "manage_alerts"
-	ProjectManageAccess  Permission = "manage_access"
-	ProjectViewAudit     Permission = "view_audit"
-	ProjectReadAIContent Permission = "read_ai_content"
-	ProjectEdit          Permission = "edit"
-	ProjectView          Permission = "view"
+	ProjectDelete           Permission = "delete"
+	ProjectManageKeys       Permission = "manage_keys"
+	ProjectManageCapture    Permission = "manage_capture"
+	ProjectManageAlerts     Permission = "manage_alerts"
+	ProjectRespondIncidents Permission = "respond_incidents"
+	ProjectManageAccess     Permission = "manage_access"
+	ProjectViewAudit        Permission = "view_audit"
+	ProjectEdit             Permission = "edit"
+	ProjectView             Permission = "view"
 )
 
 // Object identifies a SpiceDB object.

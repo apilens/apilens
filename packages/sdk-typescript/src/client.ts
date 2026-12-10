@@ -9,8 +9,9 @@ import {
 } from "./utils.js";
 import { detectCommit, detectRelease } from "./release.js";
 import { resolveConfig } from "./env.js";
-import { exceptionContent, truncateHeadTail } from "./exception.js";
-import { releaseRecorder } from "./llm/context.js";
+import { shared } from "./shared.js";
+import { exceptionContent, markReported, truncateHeadTail } from "./exception.js";
+import { installConsoleCapture, normalizeCaptureLogs, quietLogger, registerLogClient } from "./logs.js";
 import { SpanRecorder } from "./spans.js";
 import { currentTraceContext, runWithoutTrace } from "./trace.js";
 import { gzipText, processEnv, processObject, randomUUID, runtimeName } from "./runtime.js";
@@ -27,12 +28,12 @@ import type {
   ApiLensDropReason,
   CaptureExceptionOptions,
   ApiLensFlushMode,
-  ApiLensLlmCallRecord,
   ApiLensLogRecord,
   ApiLensRecord,
   ApiLensRecordInput,
   ApiLensSignal,
   ApiLensSpanRecord,
+  CaptureLogs,
   Logger,
 } from "./types.js";
 
@@ -67,9 +68,6 @@ const DROP_SERVER_REJECTED = "server_rejected";
 // Not a drop: an oversized record was shortened (payloads first) to fit
 // maxBatchBytes and still sent. Excluded from `droppedCount`.
 const DROP_TRUNCATED = "truncated";
-// Not a drop of a record: an LLM call went without its content, past the
-// 1 MiB a request holds while it waits to be recorded (P8.2).
-const DROP_LLM_CONTENT_OVERFLOW = "llm_content_overflow";
 const DROP_REASONS: readonly ApiLensDropReason[] = [
   DROP_QUEUE_FULL,
   DROP_QUEUE_BYTES,
@@ -79,14 +77,11 @@ const DROP_REASONS: readonly ApiLensDropReason[] = [
   DROP_SPAN_CAP,
   DROP_SERVER_REJECTED,
   DROP_TRUNCATED,
-  DROP_LLM_CONTENT_OVERFLOW,
 ];
 /** Reasons not reported as SDK drops in the heartbeat's `dropped`. */
 const UNREPORTED_REASONS: ReadonlySet<ApiLensDropReason> = new Set([DROP_TRUNCATED, DROP_SERVER_REJECTED]);
-const SIGNALS: readonly ApiLensSignal[] = ["requests", "spans", "logs", "llm_calls"];
+const SIGNALS: readonly ApiLensSignal[] = ["requests", "spans", "logs"];
 
-/** How long LLM calls are paused after ingest answered `/llm-calls` with 404. */
-const LLM_NOT_FOUND_PAUSE_MS = 10 * 60_000;
 /** Default retry window of one batch (D7 of #897). */
 const MAX_RETRY_SECONDS = 300;
 /** Default bound on the flush at shutdown or process exit. */
@@ -138,7 +133,6 @@ type RequiredConfig = {
   ingestPath: string;
   tracesPath: string;
   logsPath: string;
-  llmCallsPath: string;
   heartbeatPath: string;
   metadataPath: string;
   sendHeartbeat: boolean;
@@ -147,10 +141,6 @@ type RequiredConfig = {
   captureResources: boolean;
   resourcesIntervalMs: number;
   captureProcessList: boolean;
-  captureLlmCalls: boolean;
-  llmHosts: Record<string, string>;
-  injectStreamUsage: boolean;
-  captureLlmContent: boolean;
   environment: string;
   release: string;
   commit: string;
@@ -167,6 +157,10 @@ type RequiredConfig = {
   flushOnShutdown: boolean;
   shutdownTimeoutMs: number;
   captureUnhandled: boolean;
+  /** The lowest level of app logs shipped (`"off"` ships none). */
+  captureLogs: CaptureLogs;
+  /** Whether `console.*` calls are shipped as app logs. */
+  captureConsole: boolean;
   retryBackoffBaseMs: number;
   retryBackoffMaxMs: number;
   enabled: boolean;
@@ -184,7 +178,7 @@ type PreparedBatch = {
 type DropTally = Record<ApiLensSignal, Partial<Record<ApiLensDropReason, number>>>;
 
 function emptyTally(): DropTally {
-  return { requests: {}, spans: {}, logs: {}, llm_calls: {} };
+  return { requests: {}, spans: {}, logs: {} };
 }
 
 type EncodedBody = {
@@ -270,29 +264,6 @@ function estimateRecordBytes(record: ApiLensRecord): number {
     + String(record.raw_path || "").length
     + String(record.user_agent || "").length
   );
-}
-
-/**
- * An LLM call as sent: empty optional fields are left out (ingest reads a
- * missing field as empty), `commit` is not part of the record.
- */
-function llmWire(item: object): object {
-  const record = item as ApiLensLlmCallRecord;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(record)) {
-    if (key === "commit" || value === "" || value === null || value === undefined) {
-      continue;
-    }
-    if (Array.isArray(value) && value.length === 0) {
-      continue;
-    }
-    out[key] = value;
-  }
-  if (!record.units) {
-    delete out.units;
-    delete out.unit_kind;
-  }
-  return out;
 }
 
 /**
@@ -773,11 +744,22 @@ function normalizeRecord(
     trace_id: hexId(payload.trace_id, 32),
     span_id: hexId(payload.span_id, 16),
     sampled,
+    // Counted, not detail: sent for a sampled-out request too.
+    ...(Array.isArray(payload.deps) && payload.deps.length > 0 ? { deps: payload.deps } : {}),
   };
 }
 
+// The live client, shared by every entry point.
+const live = shared<{ client?: ApiLensClient }>("client", () => ({}));
+
 class ApiLensClient {
-  private static instance?: ApiLensClient;
+  private static get instance(): ApiLensClient | undefined {
+    return live.client;
+  }
+
+  private static set instance(client: ApiLensClient | undefined) {
+    live.client = client;
+  }
 
   public static getInstance(): ApiLensClient {
     if (!ApiLensClient.instance) {
@@ -803,16 +785,6 @@ class ApiLensClient {
   public spanQueue: ApiLensSpanRecord[] = [];
   /** Logs waiting for `POST /v1/logs` (bounded by `maxQueueSize` and `maxQueueBytes`). */
   public logQueue: ApiLensLogRecord[] = [];
-  /** LLM calls waiting for `POST /v1/llm-calls` (bounded like the others; never sampled). */
-  public llmQueue: ApiLensLlmCallRecord[] = [];
-  /**
-   * Until when (`nowFn` ms) LLM calls are not queued: ingest answered
-   * `/llm-calls` with 404 (a server older than ADR 0011, or one being
-   * upgraded). The next batch after the pause probes again.
-   */
-  private llmPausedUntil = 0;
-  /** How many times ingest answered `/llm-calls` with 404. */
-  public llmNotFoundCount = 0;
   /** Overridable in tests: the wait between retries, its jitter source and the clock. */
   public sleepFn: (ms: number) => Promise<void> = sleep;
   public randomFn: () => number = Math.random;
@@ -823,7 +795,6 @@ class ApiLensClient {
   private signalSizes = new Map<unknown[], { sizes: number[]; bytes: number }>([
     [this.spanQueue, { sizes: [], bytes: 0 }],
     [this.logQueue, { sizes: [], bytes: 0 }],
-    [this.llmQueue, { sizes: [], bytes: 0 }],
   ]);
   private drops = Object.fromEntries(
     DROP_REASONS.map((reason) => [reason, 0]),
@@ -884,7 +855,6 @@ class ApiLensClient {
       ingestPath: String(config.ingestPath || config.ingest_path || "requests"),
       tracesPath: String(config.tracesPath || "traces"),
       logsPath: String(config.logsPath || "logs"),
-      llmCallsPath: String(config.llmCallsPath || "llm-calls"),
       heartbeatPath: String(config.heartbeatPath || "heartbeat"),
       metadataPath: String(config.metadataPath || "metadata"),
       sendHeartbeat: config.sendHeartbeat !== false,
@@ -897,10 +867,6 @@ class ApiLensClient {
         RESOURCES_MIN_INTERVAL_MS,
       ),
       captureProcessList: config.captureProcessList !== false,
-      captureLlmCalls: config.captureLlmCalls !== false,
-      llmHosts: { ...(config.llmHosts || {}) },
-      injectStreamUsage: config.injectStreamUsage === true,
-      captureLlmContent: config.captureLlmContent === true,
       environment: String(config.environment || "production"),
       release: String(config.release || "").trim() || detectRelease(),
       commit: String(config.commit || "").trim() || detectCommit(),
@@ -927,6 +893,8 @@ class ApiLensClient {
       flushOnShutdown: config.flushOnShutdown !== false && envFlagEnabled(ENV_FLUSH_ON_SHUTDOWN),
       shutdownTimeoutMs: Math.max(toNonNegativeInt(config.shutdownTimeoutMs, SHUTDOWN_TIMEOUT_MS), 0),
       captureUnhandled: config.captureUnhandled !== false,
+      captureLogs: normalizeCaptureLogs(config.captureLogs),
+      captureConsole: config.captureConsole === true,
       retryBackoffBaseMs: Math.max(
         toNonNegativeInt(config.retryBackoffBaseMs, 250),
         1,
@@ -938,7 +906,8 @@ class ApiLensClient {
       enabled: config.enabled !== false,
       userAgent: String(config.userAgent || `apilens-js-sdk/${SDK_VERSION}`),
       fetchImpl: resolveFetch(config.fetchImpl),
-      logger: config.logger || console,
+      // Marked as the SDK's own, so app log capture never ships it.
+      logger: quietLogger(config.logger || console),
       onStats: typeof config.onStats === "function" ? config.onStats : undefined,
     };
 
@@ -969,20 +938,20 @@ class ApiLensClient {
     });
 
     ApiLensClient.instance = this;
+    if (this.config.captureConsole && this.config.captureLogs !== "off") {
+      installConsoleCapture();
+    }
 
     if (this.config.enabled) {
       this.start();
     }
   }
 
-  /**
-   * Total records dropped for any reason (truncated records, and LLM calls
-   * sent without their content, were still sent).
-   */
+  /** Total records dropped for any reason (truncated records were still sent). */
   public get droppedCount(): number {
     let total = 0;
     for (const reason of DROP_REASONS) {
-      if (reason !== DROP_TRUNCATED && reason !== DROP_LLM_CONTENT_OVERFLOW) {
+      if (reason !== DROP_TRUNCATED) {
         total += this.drops[reason];
       }
     }
@@ -1003,7 +972,6 @@ class ApiLensClient {
       requests: { ...this.signalDrops.requests },
       spans: { ...this.signalDrops.spans },
       logs: { ...this.signalDrops.logs },
-      llm_calls: { ...this.signalDrops.llm_calls },
     };
   }
 
@@ -1025,7 +993,7 @@ class ApiLensClient {
   /** True while anything is queued or a batch is being sent. */
   public hasPending(): boolean {
     return this.queue.length > 0 || this.spanQueue.length > 0 || this.logQueue.length > 0
-      || this.llmQueue.length > 0 || this.inFlight.size > 0;
+      || this.inFlight.size > 0;
   }
 
   /**
@@ -1114,6 +1082,21 @@ class ApiLensClient {
     return this.remotePolicyState ? { ...this.remotePolicyState } : null;
   }
 
+  /** The remote policy's sample rate (1 before the first heartbeat). */
+  public remoteSampleRate(): number {
+    return this.remotePolicyState?.sampleRate ?? 1;
+  }
+
+  /** False when the remote policy turned slow traces off. */
+  public remoteKeepSlowTraces(): boolean {
+    return this.remotePolicyState?.keepSlowTraces !== false;
+  }
+
+  /** The remote policy's slow floor in milliseconds, or null when it sets none. */
+  public remoteSlowTraceMs(): number | null {
+    return this.remotePolicyState?.slowTraceMs ?? null;
+  }
+
   /** `localMaxBytes` narrowed by the remote policy's `max_payload_bytes`. */
   public payloadLimit(localMaxBytes: number): number {
     return narrowPayloadBytes(localMaxBytes, this.remotePolicyState);
@@ -1167,9 +1150,14 @@ class ApiLensClient {
   /**
    * Queue one request record; true when it was queued with its detail
    * (sampled in). `options.keep` marks a failed request, which the remote
-   * policy's sample rate never samples out.
+   * policy's sample rate never samples out. `options.sampleDecided` says the
+   * record's `sampled` already includes the remote rate (the middleware
+   * decides once, at request start), so it is not applied again.
    */
-  public capture(payload: ApiLensRecordInput, options: { keep?: boolean } = {}): boolean {
+  public capture(
+    payload: ApiLensRecordInput,
+    options: { keep?: boolean; sampleDecided?: boolean } = {},
+  ): boolean {
     return this.captureRecord(
       normalizeRecord(
         payload,
@@ -1182,7 +1170,10 @@ class ApiLensClient {
   }
 
   /** Queue one request record; true when it was queued with its detail (sampled in). */
-  public captureRecord(record: ApiLensRecord, options: { keep?: boolean } = {}): boolean {
+  public captureRecord(
+    record: ApiLensRecord,
+    options: { keep?: boolean; sampleDecided?: boolean } = {},
+  ): boolean {
     if (!this.isEnabled()) {
       return false;
     }
@@ -1194,8 +1185,10 @@ class ApiLensClient {
     record.instance_id = this.instanceId;
 
     // The remote policy only narrows: it can drop the record, sample it out
-    // or strip detail, never add any back.
-    if (this.remotePolicyState && !applyRemotePolicy(record, this.remotePolicyState, this.randomFn, options.keep === true)) {
+    // or strip detail, never add any back. Its rate is decided from the
+    // record's trace id, like every sampling decision (ADR 0018).
+    const rateDone = options.keep === true || options.sampleDecided === true;
+    if (this.remotePolicyState && !applyRemotePolicy(record, this.remotePolicyState, this.randomFn, rateDone)) {
       return false;
     }
 
@@ -1239,19 +1232,6 @@ class ApiLensClient {
   }
 
   /**
-   * Queue one LLM call for `POST /v1/llm-calls`. Never sampled (ADR 0011);
-   * dropped while not capturing, and for good once ingest has answered 404.
-   */
-  public captureLlmCall(record: ApiLensLlmCallRecord): void {
-    if (this.nowFn() < this.llmPausedUntil) {
-      // Discarded, not counted: ingest cannot take them (see pauseLlmCalls).
-      return;
-    }
-    record.sdk = record.sdk || `${SDK_NAME}/${SDK_VERSION}`;
-    this.captureSignal(this.llmQueue, record, "llm_calls");
-  }
-
-  /**
    * Queue `error` as an exception log (`apilens.exception`: the full
    * exception, causes and AggregateError members included; ERROR unless
    * `options.level` says WARN). Inside a request it carries that request's
@@ -1262,6 +1242,7 @@ class ApiLensClient {
       return;
     }
     const content = exceptionContent(error);
+    markReported(error);
     const recorder = new SpanRecorder(this, this.config.appId, this.config.environment, this.config.appId);
     recorder.errorLog(currentTraceContext(), {
       level: options.level === "WARN" ? "WARN" : "ERROR",
@@ -1272,6 +1253,7 @@ class ApiLensClient {
         ...content.attributes,
         "exception.mechanism": options.mechanism || "captureException",
       },
+      origin: options.mechanism ? "auto.process" : "manual.capture_exception",
       method: "",
       path: "",
       statusCode: 0,
@@ -1408,16 +1390,12 @@ class ApiLensClient {
     if (logs.count) {
       batches.push({ batch: logs, path: this.config.logsPath, label: "logs", signal: "logs" });
     }
-    const llmCalls = this.takeSignalBatch(this.llmQueue, "llm_calls", llmWire);
-    if (llmCalls.count) {
-      batches.push({ batch: llmCalls, path: this.config.llmCallsPath, label: "LLM calls", signal: "llm_calls" });
-    }
 
     let total = 0;
     for (const { batch, path, label, signal } of batches) {
       if (await this.sendBatchWithRetry(batch, signal, path)) {
         total += batch.count;
-      } else if (!(signal === "llm_calls" && this.nowFn() < this.llmPausedUntil)) {
+      } else {
         this.config.logger.warn?.(
           `API Lens ingest failed; dropping batch of ${batch.count} ${label}`,
         );
@@ -1430,7 +1408,7 @@ class ApiLensClient {
   public async flushAll(): Promise<number> {
     let total = 0;
     while (
-      this.queue.length > 0 || this.spanQueue.length > 0 || this.logQueue.length > 0 || this.llmQueue.length > 0
+      this.queue.length > 0 || this.spanQueue.length > 0 || this.logQueue.length > 0
     ) {
       const sent = await this.flushOnce();
       if (sent <= 0) {
@@ -1506,8 +1484,6 @@ class ApiLensClient {
       // A second shutdown (exit hook plus the app's own) finds no instance.
       ApiLensClient.instance = undefined;
     }
-    // LLM calls outside a request no longer go here; the client can be collected.
-    releaseRecorder(this);
     const sendFinal = this.heartbeatsStarted && this.heartbeatsEnabled();
     const timeoutMs = this.config.shutdownTimeoutMs;
     const startedAt = this.nowFn();
@@ -1547,7 +1523,6 @@ class ApiLensClient {
     for (const [queue, signal] of [
       [this.spanQueue, "spans"],
       [this.logQueue, "logs"],
-      [this.llmQueue, "llm_calls"],
     ] as const) {
       this.recordDrop(signal, reason, queue.length);
       queue.length = 0;
@@ -1910,18 +1885,14 @@ class ApiLensClient {
    * `batchSize` and `maxBatchBytes`. An item larger than the limit is
    * truncated (payload, message, then attributes) rather than dropped.
    */
-  private takeSignalBatch(
-    queue: unknown[],
-    key: ApiLensSignal,
-    wire: (item: object) => object = (item) => item,
-  ): PreparedBatch {
+  private takeSignalBatch(queue: unknown[], key: ApiLensSignal): PreparedBatch {
     const prefix = `{"${key}":[`;
     const limit = this.config.maxBatchBytes - prefix.length - BATCH_SUFFIX.length;
     const parts: string[] = [];
     let total = 0;
 
     while (queue.length > 0 && parts.length < this.config.batchSize) {
-      const item = wire(queue[0] as object);
+      const item = queue[0] as object;
       let json = JSON.stringify(item);
       let bytes = Buffer.byteLength(json);
       const separator = parts.length > 0 ? 1 : 0;
@@ -1983,10 +1954,6 @@ class ApiLensClient {
       } catch (error) {
         lastError = error;
         if (error instanceof IngestError && !error.retryable) {
-          if (signal === "llm_calls" && error.status === 404) {
-            this.pauseLlmCalls(batch.count);
-            return false;
-          }
           reason = DROP_NON_RETRYABLE;
           this.logNonRetryable(error);
           break;
@@ -2013,26 +1980,6 @@ class ApiLensClient {
       );
     }
     return false;
-  }
-
-  /**
-   * Ingest has no `/llm-calls` (an older self-hosted server, or one being
-   * upgraded): stop queueing LLM calls for `LLM_NOT_FOUND_PAUSE_MS` rather
-   * than failing a batch every flush, then probe again with the next batch.
-   */
-  private pauseLlmCalls(count: number): void {
-    this.llmNotFoundCount += 1;
-    this.llmPausedUntil = this.nowFn() + LLM_NOT_FOUND_PAUSE_MS;
-    this.recordDrop("llm_calls", DROP_NON_RETRYABLE, count + this.llmQueue.length);
-    this.llmQueue.length = 0;
-    const entry = this.sizesOf(this.llmQueue);
-    entry.sizes = [];
-    entry.bytes = 0;
-    // Once per pause: the calls discarded during it are not logged or counted.
-    this.config.logger.info?.(
-      `API Lens: this ingest server does not accept LLM calls (POST ${this.config.llmCallsPath} returned 404); `
-      + `LLM calls are paused for ${LLM_NOT_FOUND_PAUSE_MS / 60_000} minutes, then tried again`,
-    );
   }
 
   private async encodeBody(body: string): Promise<EncodedBody> {
@@ -2191,6 +2138,9 @@ class ApiLensClient {
     );
   }
 }
+
+// App logs (`logger`, `logStream`, `console`) go to the live client.
+registerLogClient(() => ApiLensClient.current());
 
 export {
   ApiLensClient,

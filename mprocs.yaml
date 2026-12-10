@@ -23,6 +23,17 @@ procs:
       APILENS_EMAIL__PORT: "1025"
       APILENS_EMAIL__TLS: none
       APILENS_EMAIL__FROM: APILens <no-reply@apilens.local>
+      # Incidents, Errors, channels and Detectors are behind section switches.
+      APILENS_SECTIONS__INCIDENTS: "true"
+      APILENS_SECTIONS__ERRORS: "true"
+      APILENS_SECTIONS__NOTIFICATION_CHANNELS: "true"
+      APILENS_SECTIONS__DETECTORS: "true"
+      APILENS_SECTIONS__RUM: "true"
+      APILENS_SECTIONS__LOGS: "true"
+      # Development only: lets health checks and Slack, Teams and webhook
+      # channels reach receivers on localhost (channel URLs stay https-only).
+      APILENS_ALERTS__HEALTH_CHECKS_ALLOW_PRIVATE: "true"
+      APILENS_ALERTS__WEBHOOKS_ALLOW_PRIVATE: "true"
   web:
     shell: pnpm --filter ui dev
     env:
@@ -30,5 +41,3 @@ procs:
       # Development-only key; never reuse it anywhere else.
       SESSION_SECRET: dev-only-session-secret-0123456789abcdef
       APILENS_PUBLIC_URL: http://localhost:3200
-  ai:
-    shell: uv run --package apilens-ai uvicorn apilens_ai.main:app --reload --port 8000

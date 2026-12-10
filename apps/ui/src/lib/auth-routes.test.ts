@@ -11,7 +11,8 @@ const SECRET = "x".repeat(48);
 const ACCESS = "eyJhbGciOiJSUzI1NiJ9.ACCESS-TOKEN-SECRET.sig";
 const REFRESH = "rt_REFRESH-TOKEN-SECRET";
 const PRE_AUTH = "pat_PRE-AUTH-TOKEN-SECRET";
-const TOKENS = [ACCESS, REFRESH, PRE_AUTH];
+const PENDING_PASSKEY = "ppt_PASSKEY-CONFIRM-SECRET";
+const TOKENS = [ACCESS, REFRESH, PRE_AUTH, PENDING_PASSKEY];
 
 interface Seen {
   method: string;
@@ -81,8 +82,11 @@ beforeAll(async () => {
     "email/verify-link": (await import("@/app/api/auth/email/verify-link/route")).POST,
     handoff: (await import("@/app/api/auth/handoff/route")).POST,
     "2fa/exchange": (await import("@/app/api/auth/2fa/exchange/route")).POST,
+    "2fa/status": (await import("@/app/api/auth/2fa/status/route")).GET,
+    "2fa/passkey": (await import("@/app/api/auth/2fa/passkey/route")).POST,
     "passkeys/login/options": (await import("@/app/api/auth/passkeys/login/options/route")).POST,
     "passkeys/login/verify": (await import("@/app/api/auth/passkeys/login/verify/route")).POST,
+    "passkeys/login/confirm": (await import("@/app/api/auth/passkeys/login/confirm/route")).POST,
     logout: (await import("@/app/api/auth/logout/route")).POST,
   };
 });
@@ -104,6 +108,7 @@ const BROWSER_HEADERS = {
 };
 
 interface CallInit {
+  method?: string;
   body?: unknown;
   headers?: Record<string, string>;
   cookies?: Record<string, string>;
@@ -120,7 +125,7 @@ async function call(route: string, init: CallInit = {}) {
     );
   }
   const req = new NextRequest(`${PUBLIC_URL}/api/auth/${route}`, {
-    method: "POST",
+    method: init.method ?? "POST",
     headers,
     body: init.body === undefined ? undefined : typeof init.body === "string" ? init.body : JSON.stringify(init.body),
   });
@@ -161,6 +166,24 @@ describe("POST /api/auth/email/start", () => {
     expect(seen[0].headers["x-forwarded-for"]).toBe("203.0.113.7, 10.0.0.1");
     expect(seen[0].headers["user-agent"]).toBe("Mozilla/5.0 (Test) Firefox/140");
     expect(seen[0].headers["x-request-id"]).toBeTruthy();
+  });
+
+  it("forwards sign up's names, and drops them for sign in", async () => {
+    replies["POST /api/v1/auth/email/start"] = () => ({ status: 200, body: { sent: true, retry_after: 30 } });
+    await call("email/start", { body: { email: "ada@example.com", intent: "signup", first_name: " Ada ", last_name: "Lovelace" } });
+    expect(seen[0].body).toEqual({ email: "ada@example.com", intent: "signup", first_name: "Ada", last_name: "Lovelace", remember: false });
+    await call("email/start", { body: { email: "ada@example.com", intent: "signin", first_name: "Ada" } });
+    expect(seen[1].body).toEqual({ email: "ada@example.com", intent: "signin", remember: false });
+  });
+
+  it("passes identity's 409 account_exists through for sign up", async () => {
+    replies["POST /api/v1/auth/email/start"] = () => ({
+      status: 409,
+      body: { title: "Account exists", status: 409, code: "account_exists" },
+    });
+    const { res, json } = await call("email/start", { body: { email: "ada@example.com", intent: "signup" } });
+    expect(res.status).toBe(409);
+    expect(json).toEqual({ ok: false, code: "account_exists" });
   });
 
   it("drops an off-origin next instead of forwarding it", async () => {
@@ -351,6 +374,97 @@ describe("2FA", () => {
   });
 });
 
+describe("2FA status, passkey and trusted browsers", () => {
+  const PENDING = Buffer.from(JSON.stringify({ t: PRE_AUTH, r: true, n: "/acme" })).toString("base64url");
+  const BROWSER = "tb_TRUSTED-BROWSER";
+  const status = (cookies: Record<string, string> = {}) =>
+    call("2fa/status", { method: "GET", headers: { "content-type": "" }, cookies });
+
+  it("answers expired without asking identity when there is no pending sign-in", async () => {
+    const { json } = await status();
+    expect(json).toEqual({ ok: true, next: "/sign-in", status: "expired" });
+    expect(seen).toHaveLength(0);
+  });
+
+  it("passes on an active sign-in and drops the cookie of an expired one", async () => {
+    replies["POST /api/v1/auth/2fa/pending"] = () => ({
+      status: 200,
+      body: { status: "active", expires_in: 200, attempts_left: 4, trust_allowed: true },
+    });
+    const active = await status({ [lib.PRE_AUTH_COOKIE_NAME]: PENDING });
+    expect(active.json).toEqual({ ok: true, next: "/acme", status: "active", attempts_left: 4, expires_in: 200, trust_allowed: true });
+    expect(seen[0].body).toEqual({ pre_auth_token: PRE_AUTH });
+    expectNoTokens(active.text);
+
+    replies["POST /api/v1/auth/2fa/pending"] = () => ({ status: 200, body: { status: "expired" } });
+    const expired = await status({ [lib.PRE_AUTH_COOKIE_NAME]: PENDING });
+    expect(expired.json).toEqual({ ok: true, next: "/acme", status: "expired" });
+    expect(cookieLine(expired.setCookies, lib.PRE_AUTH_COOKIE_NAME)).toMatch(/Max-Age=0/);
+  });
+
+  it("asks to trust the browser and keeps its token in an httpOnly cookie for 30 days", async () => {
+    const expires = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    replies["POST /api/v1/auth/2fa/exchange"] = () => ({
+      status: 200,
+      body: { ...BUNDLE, trusted_browser_token: BROWSER, trusted_browser_expires_at: expires },
+    });
+    const { json, text, setCookies } = await call("2fa/exchange", {
+      body: { code: "654321", trust_browser: true },
+      cookies: { [lib.PRE_AUTH_COOKIE_NAME]: PENDING },
+    });
+    expect(json).toEqual({ ok: true, next: "/acme" });
+    expect(text).not.toContain(BROWSER);
+    expect(seen[0].body).toEqual({ pre_auth_token: PRE_AUTH, code: "654321", trust_browser: true });
+    const line = cookieLine(setCookies, lib.TRUSTED_BROWSER_COOKIE_NAME);
+    expect(line).toMatch(/HttpOnly/i);
+    expect(line).toMatch(/Path=\/api\/auth\/2fa/);
+    expect(Number(/Max-Age=(\d+)/.exec(line)?.[1])).toBeGreaterThan(29 * 86_400);
+  });
+
+  it("passes on how many backup codes are left", async () => {
+    replies["POST /api/v1/auth/2fa/exchange"] = () => ({ status: 200, body: { ...BUNDLE, backup_codes_remaining: 2 } });
+    const { json } = await call("2fa/exchange", { body: { backup_code: "abcd-efgh" }, cookies: { [lib.PRE_AUTH_COOKIE_NAME]: PENDING } });
+    expect(json).toEqual({ ok: true, next: "/acme", backup_codes_remaining: 2 });
+  });
+
+  it("signs a trusted browser straight in", async () => {
+    replies["POST /api/v1/auth/2fa/pending"] = () => ({ status: 200, body: { status: "active", expires_in: 200, attempts_left: 5, trust_allowed: true } });
+    replies["POST /api/v1/auth/2fa/trusted"] = () => ({ status: 200, body: BUNDLE });
+    const { json, text, setCookies } = await status({ [lib.PRE_AUTH_COOKIE_NAME]: PENDING, [lib.TRUSTED_BROWSER_COOKIE_NAME]: BROWSER });
+    expect(json).toEqual({ ok: true, next: "/acme", status: "signed_in" });
+    expectNoTokens(text);
+    expect(seen[1].body).toEqual({ pre_auth_token: PRE_AUTH, trusted_browser_token: BROWSER });
+    const opened = await session.open(cookieValue(setCookies, session.SESSION_COOKIE_NAME), SECRET);
+    expect(opened).toMatchObject({ access: ACCESS, remember: true });
+    expect(cookieLine(setCookies, lib.PRE_AUTH_COOKIE_NAME)).toMatch(/Max-Age=0/);
+  });
+
+  it("forgets a trust identity no longer honours, and never uses one against policy", async () => {
+    replies["POST /api/v1/auth/2fa/pending"] = () => ({ status: 200, body: { status: "active", expires_in: 200, attempts_left: 5, trust_allowed: true } });
+    replies["POST /api/v1/auth/2fa/trusted"] = () => ({ status: 400, body: { status: 400, title: "Invalid code", code: "invalid_code" } });
+    const cleared = await status({ [lib.PRE_AUTH_COOKIE_NAME]: PENDING, [lib.TRUSTED_BROWSER_COOKIE_NAME]: BROWSER });
+    expect(cleared.json).toMatchObject({ ok: true, status: "active" });
+    expect(cookieLine(cleared.setCookies, lib.TRUSTED_BROWSER_COOKIE_NAME)).toMatch(/Max-Age=0/);
+
+    seen = [];
+    replies["POST /api/v1/auth/2fa/pending"] = () => ({ status: 200, body: { status: "active", expires_in: 200, attempts_left: 5 } });
+    const policy = await status({ [lib.PRE_AUTH_COOKIE_NAME]: PENDING, [lib.TRUSTED_BROWSER_COOKIE_NAME]: BROWSER });
+    expect(policy.json).toMatchObject({ status: "active", trust_allowed: false });
+    expect(seen.map((s) => s.path)).toEqual(["/api/v1/auth/2fa/pending"]);
+  });
+
+  it("finishes the pending sign-in with a passkey and drops it", async () => {
+    replies["POST /api/v1/auth/passkeys/login/verify"] = () => ({ status: 200, body: BUNDLE });
+    const { json, setCookies } = await call("2fa/passkey", {
+      body: { challenge_id: "ch_1", credential: { id: "x" } },
+      cookies: { [lib.PRE_AUTH_COOKIE_NAME]: PENDING },
+    });
+    expect(json).toEqual({ ok: true, next: "/acme", email: "ada@example.com" });
+    expect(seen[0].body).toEqual({ challenge_id: "ch_1", response: { id: "x" }, remember: true, pre_auth_token: PRE_AUTH });
+    expect(cookieLine(setCookies, lib.PRE_AUTH_COOKIE_NAME)).toMatch(/Max-Age=0/);
+  });
+});
+
 describe("POST /api/auth/handoff", () => {
   it("redeems the OAuth handoff code", async () => {
     replies["POST /api/v1/auth/handoff"] = () => ({ status: 200, body: BUNDLE });
@@ -386,6 +500,59 @@ describe("passkeys", () => {
     expect(await session.open(cookieValue(setCookies, session.SESSION_COOKIE_NAME), SECRET)).toMatchObject({
       uid: "usr_1",
     });
+  });
+
+  it("K6: parks another account's passkey sign-in in a cookie until confirmed", async () => {
+    replies["POST /api/v1/auth/passkeys/login/verify"] = () => ({
+      status: 409,
+      body: { status: 409, title: "Passkey for another account", code: "passkey_account_mismatch", email: "amit@gmail.com", pending_token: PENDING_PASSKEY },
+    });
+    const credential = { id: "cred", type: "public-key" };
+    const first = await call("passkeys/login/verify", {
+      body: { challenge_id: "ch_1", credential, remember: true, next: "/acme", email: "neel@acme.dev" },
+    });
+    expect(first.res.status).toBe(409);
+    expect(first.json).toEqual({ ok: false, code: "passkey_account_mismatch", email: "amit@gmail.com" });
+    expectNoTokens(first.text);
+    expect(seen[0].body).toEqual({ challenge_id: "ch_1", response: credential, remember: true, email: "neel@acme.dev" });
+    expect(cookieValue(first.setCookies, session.SESSION_COOKIE_NAME)).toBeUndefined();
+    const line = cookieLine(first.setCookies, lib.PASSKEY_CONFIRM_COOKIE_NAME);
+    expect(line).toMatch(/HttpOnly/i);
+    expect(line).toMatch(/Path=\/api\/auth\/passkeys\/login/);
+
+    seen = [];
+    replies["POST /api/v1/auth/passkeys/login/confirm"] = () => ({ status: 200, body: { ...BUNDLE, user: { ...USER, email: "amit@gmail.com" } } });
+    const second = await call("passkeys/login/confirm", {
+      body: {},
+      cookies: { [lib.PASSKEY_CONFIRM_COOKIE_NAME]: cookieValue(first.setCookies, lib.PASSKEY_CONFIRM_COOKIE_NAME) as string },
+    });
+    expect(second.json).toEqual({ ok: true, next: "/acme", email: "amit@gmail.com" });
+    expectNoTokens(second.text);
+    expect(seen[0].body).toEqual({ pending_token: PENDING_PASSKEY });
+    expect(cookieValue(second.setCookies, session.SESSION_COOKIE_NAME)).toBeTruthy();
+    expect(cookieLine(second.setCookies, lib.PASSKEY_CONFIRM_COOKIE_NAME)).toMatch(/Max-Age=0/);
+  });
+
+  it("K7: an SSO-enforced account gets where SSO starts, for that account", async () => {
+    replies["POST /api/v1/auth/passkeys/login/verify"] = () => ({
+      status: 403,
+      body: { status: 403, code: "sso_required", start_url: "https://id.example.com/api/v1/auth/sso/acme/start", email: "neel@acme.dev" },
+    });
+    const { res, json, setCookies } = await call("passkeys/login/verify", { body: { challenge_id: "ch_1", credential: { id: "x" }, next: "/acme" } });
+    expect(res.status).toBe(403);
+    expect(json).toMatchObject({ ok: false, code: "sso_required", email: "neel@acme.dev" });
+    const start = new URL(json.start_url as string);
+    expect(start.pathname).toBe("/api/v1/auth/sso/acme/start");
+    expect(start.searchParams.get("login_hint")).toBe("neel@acme.dev");
+    expect(start.searchParams.get("next")).toBe("/acme");
+    expect(cookieValue(setCookies, session.SESSION_COOKIE_NAME)).toBeUndefined();
+  });
+
+  it("K6: confirming without a parked sign-in starts over", async () => {
+    const { res, json } = await call("passkeys/login/confirm", { body: {} });
+    expect(res.status).toBe(401);
+    expect(json).toEqual({ ok: false, code: "invalid_token" });
+    expect(seen).toHaveLength(0);
   });
 
   it("rejects a missing credential", async () => {
@@ -435,6 +602,16 @@ describe("POST /api/auth/logout", () => {
   it("rejects a cross-origin logout", async () => {
     const { res } = await call("logout", { headers: { origin: "https://evil.example" } });
     expect(res.status).toBe(403);
+  });
+});
+
+describe("fromError", () => {
+  it("passes identity's attempts_left through", async () => {
+    const { ApiError } = await import("./identity");
+    const err = new ApiError({ status: 400, code: "invalid_code", message: "wrong", problem: { code: "invalid_code", attempts_left: 2 } });
+    const res = lib.fromError(err);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, code: "invalid_code", attempts_left: 2 });
   });
 });
 

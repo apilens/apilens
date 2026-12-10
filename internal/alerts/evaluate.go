@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/incidents"
 )
 
 // EvaluateInterval is how often the evaluation job runs. Each run evaluates
@@ -38,8 +39,6 @@ type Store interface {
 	ListProjectEndpointLatencyThresholds(ctx context.Context, projectID uuid.UUID) ([]db.ListProjectEndpointLatencyThresholdsRow, error)
 	ListProjectAppLatencyThresholds(ctx context.Context, projectID uuid.UUID) ([]db.ListProjectAppLatencyThresholdsRow, error)
 	CountAppInstanceRestarts(ctx context.Context, arg db.CountAppInstanceRestartsParams) (int64, error)
-	// ListLlmPriceOverrides prices ai_spend_usd as the dashboard does.
-	ListLlmPriceOverrides(ctx context.Context, projectID uuid.UUID) ([]db.LlmPriceOverride, error)
 }
 
 // Pool is the Postgres pool the evaluator reads rules from and records
@@ -155,13 +154,7 @@ type Result struct {
 	// Requests is how many requests the value is over; for a resource
 	// metric, how many resource rows (heartbeats) measured it.
 	Requests uint64
-	// Unpriced is, for ai_spend_usd, how many of the calls had no known
-	// price and are left out of the value (all of them: no value).
-	Unpriced uint64
-	// PricingDegraded is, for ai_spend_usd, whether a price override of the
-	// project could not be read and was skipped.
-	PricingDegraded bool
-	Breached        bool
+	Breached bool
 }
 
 // Evaluator evaluates alert rules over ClickHouse, steps their
@@ -178,6 +171,11 @@ type Evaluator struct {
 	// jobs enqueues the alerts.notify job of each event change; nil sends
 	// no notifications.
 	jobs Enqueuer
+	// detectors is whether RunDue evaluates the built-in Detectors.
+	detectors bool
+	// ingest holds back Traffic drop for projects whose ingest is in
+	// trouble; nil holds nothing back.
+	ingest IngestHealth
 }
 
 // NewEvaluator returns an Evaluator. reg may be nil.
@@ -229,29 +227,14 @@ func (e *Evaluator) Evaluate(ctx context.Context, r Rule, now time.Time) (Result
 		n     uint64
 		value float64
 	)
-	var (
-		unpriced uint64
-		degraded bool
-	)
-	if r.Metric == MetricAISpendUSD {
-		var err error
-		if n, value, unpriced, degraded, err = e.aiSpend(ctx, scope); err != nil {
-			return Result{}, err
-		}
-	} else {
-		q, err := buildQuery(r.Metric, scope)
-		if err != nil {
-			return Result{}, err
-		}
-		qctx := ctx
-		if r.Metric.IsAI() {
-			qctx = aiQueryCtx(ctx)
-		}
-		if err := e.ch.QueryRow(qctx, q.sql, q.args...).Scan(&n, &value); err != nil {
-			return Result{}, fmt.Errorf("alerts: evaluate %s: %w", r.Metric, err)
-		}
+	q, err := buildQuery(r.Metric, scope)
+	if err != nil {
+		return Result{}, err
 	}
-	res := Result{Window: scope.window, Requests: n, Unpriced: unpriced, PricingDegraded: degraded}
+	if err := e.ch.QueryRow(ctx, q.sql, q.args...).Scan(&n, &value); err != nil {
+		return Result{}, fmt.Errorf("alerts: evaluate %s: %w", r.Metric, err)
+	}
+	res := Result{Window: scope.window, Requests: n}
 	switch {
 	case r.Metric == MetricRestarts:
 		restarts, err := e.store.CountAppInstanceRestarts(ctx, db.CountAppInstanceRestartsParams{
@@ -301,6 +284,48 @@ func (e *Evaluator) apdexThresholds(ctx context.Context, project, app uuid.UUID)
 	return t, nil
 }
 
+// record writes the result of evaluating r at now and the Incident
+// notification it causes in one transaction.
+func (e *Evaluator) record(ctx context.Context, r Rule, res Result, now time.Time) (Transition, error) {
+	var t Transition
+	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		var err error
+		t, err = recordEvaluation(ctx, db.New(tx), r, res, now)
+		if err != nil || t.Incident == nil || e.jobs == nil {
+			return err
+		}
+		return notifyIncident(ctx, db.New(tx), e.jobs, tx, *t.Incident)
+	})
+	if err == nil && t.Event != nil {
+		e.events.WithLabelValues(t.Action.String()).Inc()
+	}
+	return t, err
+}
+
+// ResolveQuietIncidents resolves the Incidents whose Alerts have all been
+// clear for incidents.AutoResolveAfter at now, each with its "resolved"
+// notification, and returns how many it resolved.
+func (e *Evaluator) ResolveQuietIncidents(ctx context.Context, now time.Time) (int, error) {
+	n := 0
+	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		resolved, err := incidents.ResolveQuiet(ctx, db.New(tx), now)
+		if err != nil {
+			return err
+		}
+		n = len(resolved)
+		if e.jobs == nil {
+			return nil
+		}
+		for _, inc := range resolved {
+			if err := notifyIncident(ctx, db.New(tx), e.jobs, tx, IncidentChange{ID: inc.ID, Kind: NotifyResolved, At: now}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return n, err
+}
+
 // EvaluateAndRecord evaluates r at now, steps its trigger/resolve state
 // and records the result, the new state and any event it opens or resolves
 // in one transaction (see Step and recordEvaluation). Recording the same
@@ -310,24 +335,7 @@ func (e *Evaluator) EvaluateAndRecord(ctx context.Context, r Rule, now time.Time
 	var t Transition
 	res, err := e.Evaluate(ctx, r, now)
 	if err == nil {
-		err = pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-			var err error
-			t, err = recordEvaluation(ctx, db.New(tx), r, res, now)
-			if err != nil || t.Event == nil || e.jobs == nil {
-				return err
-			}
-			kind := NotifyTriggered
-			if t.Action == ActionResolve {
-				kind = NotifyResolved
-			}
-			if _, err := e.jobs.InsertTx(ctx, tx, NotifyArgs{EventID: t.Event.ID, Notification: kind}, nil); err != nil {
-				return fmt.Errorf("alerts: enqueue notification: %w", err)
-			}
-			return nil
-		})
-		if err == nil && t.Event != nil {
-			e.events.WithLabelValues(t.Action.String()).Inc()
-		}
+		t, err = e.record(ctx, r, res, now)
 	}
 	e.duration.WithLabelValues(string(r.Metric)).Observe(time.Since(start).Seconds())
 	switch {
@@ -387,6 +395,16 @@ func (e *Evaluator) RunDue(ctx context.Context, now time.Time) (int, error) {
 	}
 	err = g.Wait()
 	close(evaluated)
+	if err == nil && e.detectors {
+		if derr := e.RunDetectors(ctx, now); derr != nil {
+			e.logger.WarnContext(ctx, "alerts: detectors failed", "error", derr)
+		}
+	}
+	if err == nil {
+		if _, sweepErr := e.ResolveQuietIncidents(ctx, now); sweepErr != nil {
+			e.logger.WarnContext(ctx, "alerts: resolving quiet incidents failed", "error", sweepErr)
+		}
+	}
 	if err != nil && errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		err = nil
 	}

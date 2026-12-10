@@ -18,7 +18,11 @@
 //   POST /api/v1/auth/logout                       204
 //   GET  /api/v1/users/me/context                  one org (acme) with one project (shop); the
 //                                                  role and capabilities follow the fake user's role,
-//                                                  or the `capabilities` seeded for them
+//                                                  or the `capabilities` seeded for them; `sections`
+//                                                  as /__fake/sections set them (all off by default)
+//   POST /__fake/sections {incidents?, errors?, notification_channels?, detectors?}
+//                                                  test hook: the released sections every context
+//                                                  reports; an omitted one is off, so {} resets
 //   GET  /api/v1/users/me/sessions                 the signed-in user's sessions: this one + two seeded
 //   DELETE /api/v1/users/me/sessions/{id}          204 (also for an unknown id)
 //   POST /api/v1/users/me/sessions/revoke-others   {revoked}
@@ -174,6 +178,13 @@
 //                                                  clears the app thresholds
 //   GET|PUT /api/v1/apps/{id}/settings             an app's response time threshold (#595): null until
 //                                                  saved; PUT answers 403 without capture.manage
+//   PUT  /api/v1/projects/shop/issues/{id}/status  {status}: resolve, ignore or unresolve an Issue (ticket 12); 403
+//                                                  without incidents.respond; reset by /__fake/sections
+//   GET  /api/v1/issues?project=, /api/v1/issues/{id}  two fixed Issues of shop (Incidents ticket 11) and the
+//                                                  detail of either, with sample events and stack traces;
+//                                                  with source=response, the one 412 response Issue (ticket 13)
+//   PUT  /api/v1/projects/shop/issues/server-caused  {app_id, fingerprint, state}: confirm or reject the 412 response
+//                                                  Issue (403 without incidents.respond); reset by /__fake/sections
 //   GET  /api/v1/deploys/changes?project=          deploys with before/after numbers (#597), as seeded
 //   POST /__fake/deploys {project, deploys}        test hook: what that answers for `project`
 //   GET  /api/v1/consumers?project=&group=&search=&sort=&limit=&offset=  consumers of shop (#596) as seeded,
@@ -182,17 +193,7 @@
 //   GET  /api/v1/consumer-groups?project=          the seeded consumers rolled up by consumer_group
 //   GET  /api/v1/anonymous-callers?project=&limit= requests without a consumer and their top callers (#989), as
 //                                                  seeded by /__fake/consumers {anonymous}; zero when not seeded
-//   GET  /api/v1/ai/presence?project=              whether /__fake/ai seeded the project (ADR 0011)
-//   GET  /api/v1/ai/overview?project=              the overview /__fake/ai seeded, else one without calls
-//   GET  /api/v1/ai/calls?project=&...            the seeded calls, narrowed by model, status, consumer and path, paged
-//   GET  /api/v1/ai/calls/{id}?project=            one seeded call, with its seeded request id ("" when none) and content (a row's `content`, else state none)
-//   GET  /api/v1/ai/models?project=                the seeded models
-//   GET  /api/v1/ai/sessions?project=             the seeded sessions, narrowed by agent and tool, paged
-//   GET  /api/v1/ai/sessions/{key}?project=       one seeded session thread (404 when not seeded)
-//   GET  /api/v1/ai/tools-agents?project=         the seeded agents and tools (P7.7)
-//   POST /__fake/ai {project, overview, calls?, models?, sessions?, threads?, agents?, tools?}  test hook: what those answer, seeded by hand for screenshots
-//   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?, ai_totals?}
-//     (ai_totals: the AI spend column, seeded by hand for screenshots of the Consumers page)
+//   POST /__fake/consumers {project, summary, points, consumers, details, anonymous?}
 //                                                  test hook: what those answer
 //   POST /__fake/requests {project, rows}          test hook: `GET /api/v1/requests` answers `rows` for
 //                                                  `project` (narrowed by method, path, consumer_id,
@@ -200,7 +201,7 @@
 //                                                  edge stored (#585); rows null forgets it;
 //                                                  `environments` sets shop's in the context (#975)
 //   GET  /api/v1/requests/{id}?project=            one request (#588): the seeded row with that `id`, merged with
-//                                                  its `detail` ({request?, spans?, logs?, llm_calls?, llm_summary?}); 404 for any other id
+//                                                  its `detail` ({request?, spans?, logs?}); 404 for any other id
 //   POST /__fake/query-down {project, down}        test hook: those reads answer 503 for `project`
 //   GET  /api/v1/requests/timeline?project=        the Explore timeline (#587): the seeded request rows in the
 //                                                  window counted per bucket by status class; the log's seed
@@ -216,18 +217,35 @@
 //   GET  /api/v1/apps/{id}/metadata                what the app's SDKs reported, per environment (#598)
 //   GET|POST /api/v1/projects/shop/alerts/rules    shop's alert rules (#610): list (by name) and create; an app
 //   GET|PUT|DELETE /api/v1/projects/shop/alerts/rules/{id}  that is not shop's answers 422
-//   GET|POST /api/v1/projects/shop/alerts/channels shop's alert channels (#610), configs never returned; a name
+//   GET|POST /api/v1/projects/shop/alerts/channels shop's notification channels (#610), configs never returned; a name
 //   PUT|DELETE /api/v1/projects/shop/alerts/channels/{id}   taken ignoring case answers 409
 //   POST /api/v1/projects/shop/alerts/channels/{id}/test    a test send: 200 {sent}, or 502 for a channel
 //                                                  whose config URL contains "gone" (HTTP 410 in the detail)
 //   GET  /api/v1/projects/shop/alerts/events?rule_id=&limit=&cursor=  events newest first, paged
-//   GET  /api/v1/projects/{slug}/incidents         events grouped by rule, open first (empty for created projects);
+//   GET  /api/v1/projects/{slug}/incidents         (?rule= the rule's own) Incidents, one per alert event (INC-n), unresolved first,
+//                                                  ?state=&environment=&app= (empty for created projects);
 //                                                  alert writes answer 403 without alerts.manage
-//   POST /__fake/alerts {trigger?: {rule, value}, resolve?: rule, reset?}
-//                                                  test hook: the evaluator's part: open an event for the rule
-//                                                  named `rule` (notified only when it has a channel),
-//                                                  resolve its open one, or forget every rule,
-//                                                  channel and event
+//   GET  /api/v1/projects/{slug}/incidents/open-count   {open}
+//   GET  /api/v1/projects/{slug}/incidents/{ref}   the Incident with its Alerts and Timeline; 404 for another number
+//   POST .../incidents/{ref}/(acknowledge|resolve|reopen|comments), PUT .../(assignee|title|severity)   respond actions (ticket 09):
+//                                                  403 without incidents.respond, 409 for a state that does not allow it
+//   GET  .../incidents/{ref}/impact                 the Impact /__fake/alerts {impact: {rule, value}} seeded (empty when unseeded)
+//   GET  .../incidents/{ref}/breakdowns             the Breakdowns /__fake/alerts {breakdowns: {rule, value}} seeded (not computed when unseeded)
+//   GET  .../incidents/{ref}/evidence               the Evidence /__fake/alerts {evidence: {rule, value}} seeded (not captured when unseeded)
+//   GET  .../incidents/assignees                   {members} the assignee picker lists
+//   GET /api/v1/projects/shop/detectors, PUT .../detectors/error_burn {enabled}
+//                                                  shop's Error burn switch (on by default); writes answer 403
+//                                                  without alerts.manage
+//   GET|POST .../incidents/{ref}/links, DELETE .../links/{id}   and the same under .../issues/{id}/links (ticket 24): {links}; writes need
+//                                                  incidents.respond; an Incident's add and remove land in its Timeline
+//   POST /__fake/alerts {ingest_degraded?: boolean} makes the Incidents list report APILens's own ingest as degraded (ticket 18)
+//   PUT  .../incidents/{ref}/cause {issue_id}      makes an Issue the Cause (ticket 15; needs a Cause seeded by /__fake/alerts {cause: rule}: the 412
+//                                                  response Issue at 70%, the KeyError Issue related at 30%); Issue detail lists its incidents with the role
+//   POST /__fake/alerts {rule?: {name, metric?, environment?, app_id?}, trigger?: {rule, value, severity?}, cause?: rule, resolve?: rule, reset?}
+//                                                  test hook: the evaluator's part: add a rule, open an event
+//                                                  (and its Incident) for the rule named `rule` (notified only
+//                                                  when it has a channel), resolve its open one, or forget every
+//                                                  rule, channel and event
 //   GET  /api/v1/apps/{id}/ingest-stats?project=shop&days=
 //                                                  the app's ingest-edge counters per UTC day (#602):
 //                                                  all zero unless seeded; 503 when seeded `ingest: "off"`
@@ -258,12 +276,7 @@
 //                                                  any ManagedApp field), plus {rejections?}
 //   POST /__fake/ingested {project?, last_at}      test hook (#817): when the edge last stored data for a
 //                                                  project (default shop); null forgets it
-//   GET|POST /api/v1/projects/shop/ai/price-overrides, PUT|DELETE .../{id}   shop's AI prices (P9.1);
-//                                                  writes answer 403 without capture.manage
-//   GET  /api/v1/projects/shop/ai/price-catalog?q= a few list prices matching every word of q
-//   POST /__fake/price-overrides {overrides}       test hook: shop's AI prices, seeded by hand for screenshots
 //   GET|PUT /api/v1/projects/shop/privacy-policy   shop's server-side deny list (#599): only the defaults
-//   GET|PUT /api/v1/projects/shop/ai-content       whether shop stores LLM call prompts and replies (P8.3): on, the org allows it
 //                                                  until saved; PUT answers 403 without project.update and
 //                                                  invalid_request naming a pattern JavaScript cannot compile
 //   POST /__fake/privacy {}                        test hook: forgets shop's saved deny list
@@ -310,14 +323,12 @@
 //   POST /api/v1/auth/invitations/{token}/accept   joins globex (project storefront) as a member, plus
 //                                                  checkout as a viewer for inv_checkout;
 //                                                  invite_email_mismatch for inv_other
-//   GET  /api/v1/users/me/joinable-orgs            the organizations seeded as `joinable` for the user (#329),
 //                                                  minus those joined; none unless seeded
 //   GET  /api/v1/users/me/invitations              the invitations seeded as `invitations` for the user, minus
 //                                                  the accepted ones; none unless seeded
 //   POST /api/v1/users/me/invitations/{id}/accept  joins that invitation's organization with its projects
 //                                                  (it then shows in the context); 404 not_found for an
 //                                                  unknown id, 409 invitation_not_pending once accepted
-//   POST /api/v1/orgs/{slug}/join                  joins a seeded joinable org as a member (it then shows in
 //                                                  the context with its projects); 403 forbidden otherwise
 //   GET|PATCH|DELETE /api/v1/projects/shop         project settings (#805): the project; PATCH {name,
 //                                                  description, repository_url} needs project.update
@@ -675,10 +686,10 @@ const roleOf = (id: string): Role => membersByUser.get(id)?.find((m) => m.user.i
 
 /** What `users/me/context` lists for the shop project, as SpiceDB would answer for `role`. */
 function capabilitiesFor(role: Role): string[] {
-  const all = ["project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "access.manage", "audit.read", "ai.content.read", "members.invite", "members.remove", "billing.manage"];
+  const all = ["project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "incidents.respond", "access.manage", "audit.read", "members.invite", "members.remove", "billing.manage"];
   if (role === "owner") return all;
   if (role === "admin") return all.filter((a) => a !== "project.delete" && a !== "billing.manage");
-  if (role === "member") return ["project.read", "project.update", "api_keys.create", "api_keys.revoke"];
+  if (role === "member") return ["project.read", "project.update", "api_keys.create", "api_keys.revoke", "incidents.respond"];
   return ["project.read"];
 }
 
@@ -740,6 +751,61 @@ const ingestedRows = new Map<
 >();
 /** Projects whose query reads answer 503, set by `/__fake/query-down` (#335). */
 const queryDown = new Set<string>();
+/** An Issue as triaged so far: its status, who and when, and no Regression once someone acted. */
+function triaged(i: { id: string } & Record<string, unknown>): { id: string } & Record<string, unknown> {
+  const t = issueTriage.get(i.id);
+  if (!t) return i;
+  const { regressed_at: _gone, ...rest } = i;
+  return { ...rest, status: t.status, regressed: false, ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}), ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}) };
+}
+/** The 412 response Issue's server-caused state, as `PUT /projects/shop/issues/server-caused` set it (ticket 13); reset by `/__fake/sections`. */
+let responseServerCaused: "suggested" | "confirmed" | "rejected" = "suggested";
+/** Issue id → its triage, as `PUT /projects/shop/issues/{id}/status` set it (Incidents ticket 12); reset by `/__fake/sections`. */
+const issueTriage = new Map<string, { status: string; by: string; at: string }>();
+/** Target ("incident:<ref>" or "issue:<id>") → its external links (Incidents ticket 24); reset by `/__fake/sections`. */
+const externalLinks = new Map<string, Record<string, unknown>[]>();
+/** One link as the API stores it: GitHub issues and pull requests are recognised, other http(s) URLs are generic; null when the URL is neither. */
+function newExternalLink(rawUrl: unknown, title: unknown): Record<string, unknown> | null {
+  const raw = typeof rawUrl === "string" ? rawUrl.trim() : "";
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return null;
+  const gh = /^\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)\/?$/.exec(u.pathname);
+  const github = (u.hostname === "github.com" || u.hostname === "www.github.com") && gh !== null;
+  return {
+    id: randomUUID(), provider: github ? "github" : "generic", external_id: github ? `${gh[1]}/${gh[2]}#${gh[3]}` : "", url: raw, title: String(title ?? "").trim(),
+    remote_state: null, remote_state_reason: null, sync_state: null, last_synced_at: null, created_at: new Date().toISOString(),
+  };
+}
+/** The external links API of one target: list, add and remove, with the API's access rules (anyone reads, respond_incidents changes). */
+async function fakeExternalLinks(req: IncomingMessage, res: ServerResponse, user: string, target: string, link: string | undefined, onChange?: (kind: "link_added" | "link_removed", l: Record<string, unknown>) => void) {
+  const list = externalLinks.get(target) ?? [];
+  if (req.method === "GET" && link === undefined) return send(res, 200, { links: list });
+  if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden");
+  if (req.method === "POST" && link === undefined) {
+    const body = await readBody(req);
+    const added = newExternalLink(body.url, body.title);
+    if (!added) return problem(res, 422, "invalid_request");
+    externalLinks.set(target, [...list, added]);
+    onChange?.("link_added", added);
+    return send(res, 200, { links: externalLinks.get(target) });
+  }
+  if (req.method === "DELETE" && link !== undefined) {
+    const found = list.find((l) => l.id === link);
+    if (!found) return problem(res, 404, "not_found");
+    externalLinks.set(target, list.filter((l) => l !== found));
+    onChange?.("link_removed", found);
+    return send(res, 200, { links: externalLinks.get(target) });
+  }
+  return problem(res, 405, "method_not_allowed");
+}
+/** The released sections (`sections.*` on a real server), as `/__fake/sections` set them. */
+const SECTION_NAMES = ["incidents", "errors", "notification_channels", "detectors"] as const;
+let sections: Record<(typeof SECTION_NAMES)[number], boolean> = { incidents: false, errors: false, notification_channels: false, detectors: false };
 /** Projects whose `GET /requests/facets` alone answers 503, set by `/__fake/facets-down` (#1052). */
 const facetsDown = new Set<string>();
 /** Projects whose `GET /requests/timeline` alone answers 503, set by `/__fake/timeline-down` (#587). */
@@ -959,34 +1025,8 @@ const consumersSeed = new Map<
     details: Record<string, Record<string, unknown>>;
     /** `GET /anonymous-callers` (#989): {totals, callers}. */
     anonymous?: { totals: Record<string, number>; callers: unknown[] };
-    /** The list's AI spend total (ADR 0011); rows carry their own `ai`. */
-    ai_totals?: unknown;
   }
 >();
-/** shop's AI price overrides (P9.1), as saved or seeded by `/__fake/price-overrides`. */
-// biome-ignore lint/suspicious/noExplicitAny: the fake keeps overrides as the API answers them.
-let priceOverrides: Record<string, any>[] = [];
-/** A few list prices for `GET /projects/shop/ai/price-catalog` (USD per million tokens). */
-const PRICE_CATALOG = [
-  { provider: "anthropic", model: "claude-sonnet-4-5", operation: "chat", standard: { input: 3, cache_read: 0.3, cache_write_5m: 3.75, output: 15 }, service_tiers: ["batch"], context_tiers: ["above_200k"] },
-  { provider: "anthropic", model: "claude-haiku-4-5", operation: "chat", standard: { input: 1, cache_read: 0.1, output: 5 }, service_tiers: ["batch"], context_tiers: [] },
-  { provider: "openai", model: "gpt-4o", operation: "chat", standard: { input: 2.5, cache_read: 1.25, output: 10 }, service_tiers: ["batch", "priority"], context_tiers: [] },
-  { provider: "openai", model: "gpt-4o-mini", operation: "chat", standard: { input: 0.15, cache_read: 0.075, output: 0.6 }, service_tiers: ["batch"], context_tiers: [] },
-  { provider: "openai", model: "text-embedding-3-small", operation: "embeddings", standard: { input: 0.02 }, service_tiers: [], context_tiers: [] },
-  { provider: "gemini", model: "gemini-2.5-flash", operation: "chat", standard: { input: 0.3, output: 2.5 }, service_tiers: [], context_tiers: [] },
-];
-/** Project slug → `GET /ai/overview`'s answer (ADR 0011), as seeded by `/__fake/ai`. */
-const aiSeed = new Map<string, Record<string, unknown>>();
-/** Project slug → `GET /ai/calls` rows (each may carry `request_id` for its detail) and `GET /ai/models` rows. */
-const aiCallsSeed = new Map<string, Record<string, unknown>[]>();
-const aiModelsSeed = new Map<string, unknown[]>();
-/** Project slug → `GET /ai/tools-agents`'s agents and tools. */
-const aiToolsAgentsSeed = new Map<string, { agents: unknown[]; tools: unknown[] }>();
-/** Project slug → `GET /ai/sessions` rows, and `GET /ai/sessions/{key}` threads by key. */
-const aiSessionsSeed = new Map<string, Record<string, unknown>[]>();
-const aiThreadsSeed = new Map<string, Record<string, unknown>>();
-/** Whether shop stores LLM call prompts and replies (`/projects/shop/ai-content`, P8.3). */
-let shopStoresAiContent = true;
 /** shop's apps (#598), their saved capture policies and what their SDKs reported, by app id. */
 const DEFAULT_APP: FakeApp = { id: "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d", slug: PROJECT, name: "Shop" };
 /** An app of shop; the lifecycle fields (`GET /projects/shop/apps`) default to an active app a person added. */
@@ -1579,6 +1619,8 @@ function capturePolicyOf(app: { id: string; slug: string }): Record<string, unkn
     capture_response_body: true,
     max_payload_bytes: null,
     resources: { enabled: true, min_interval_s: 15, disabled_collectors: [] },
+    keep_slow_traces: true,
+    slow_trace_ms: null,
     updated_at: null,
     updated_by: null,
     ...capturePolicies.get(app.id),
@@ -1970,6 +2012,7 @@ function context(id: string) {
       ...Object.fromEntries(joinedOrgs(id).flatMap((o) => o.projects.map((p) => [p.slug, capabilitiesFor("member")]))),
       ...Object.fromEntries(invitedOrgsOf(id).flatMap((o) => o.projects.map((p) => [p.slug, capabilitiesFor("member")]))),
     },
+    sections,
   };
 }
 
@@ -2325,25 +2368,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       });
     }
   }
-  if (req.method === "GET" && path === "/api/v1/users/me/joinable-orgs") {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const joined = joinedByUser.get(user) ?? new Set<string>();
-    return send(
-      res,
-      200,
-      (joinableByUser.get(user) ?? [])
-        .filter((o) => !joined.has(o.slug))
-        .map((o) => ({
-          id: o.id,
-          slug: o.slug,
-          name: o.name,
-          member_count: o.member_count,
-          project_count: o.projects.length,
-          member_initials: o.member_initials,
-        })),
-    );
-  }
   if (req.method === "GET" && path === "/api/v1/users/me/invitations") {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
@@ -2365,17 +2389,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (inv.accepted) return problem(res, 409, "invitation_not_pending");
     inv.accepted = true;
     return send(res, 200, { id: `org_${inv.org_slug}`, slug: inv.org_slug, name: inv.org_name, role: inv.role, created_at: new Date().toISOString() });
-  }
-  const joinPath = path.match(/^\/api\/v1\/orgs\/([^/]+)\/join$/);
-  if (req.method === "POST" && joinPath) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const org = (joinableByUser.get(user) ?? []).find((o) => o.slug === decodeURIComponent(joinPath[1]));
-    if (!org) return problem(res, 403, "forbidden");
-    const joined = joinedByUser.get(user) ?? new Set<string>();
-    joined.add(org.slug);
-    joinedByUser.set(user, joined);
-    return send(res, 200, { id: org.id, slug: org.slug, name: org.name, role: "member", created_at: new Date().toISOString() });
   }
   if (req.method === "PATCH" && path === "/api/v1/users/me/onboarding") {
     const user = signedInUser(req);
@@ -2545,20 +2558,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   // shop's deny list (#599). Like the API: another project answers forbidden, saving needs
   // `project.update`, and a pattern that does not compile answers invalid_request naming it.
-  // shop's LLM content switch (P8.3): saving needs `project.update`, like the API.
-  const aiContentPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/ai-content$/);
-  if (aiContentPath) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    if (decodeURIComponent(aiContentPath[1]) !== PROJECT) return problem(res, 404, "not_found");
-    if (req.method === "PUT") {
-      if (!capabilitiesOf(user).includes("project.update")) return problem(res, 403, "forbidden");
-      const body = await readBody(req);
-      if (typeof body.store !== "boolean") return problem(res, 422, "validation_failed");
-      shopStoresAiContent = body.store;
-    } else if (req.method !== "GET") return problem(res, 404, "not_found");
-    return send(res, 200, { store: shopStoresAiContent, org_store: true, stored: shopStoresAiContent });
-  }
   const privacyPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/privacy-policy$/);
   if (privacyPath) {
     const user = signedInUser(req);
@@ -2585,58 +2584,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     privacyPolicy = saved;
     return send(res, 200, privacyPolicyOf());
-  }
-  // shop's AI price overrides (P9.1). Like the API: another project answers not_found, writes
-  // need capture.manage, the same provider/model/operation/day twice answers conflict.
-  const pricePath = path.match(/^\/api\/v1\/projects\/([^/]+)\/ai\/(price-overrides|price-catalog)(?:\/([^/]+))?$/);
-  if (pricePath) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    if (decodeURIComponent(pricePath[1]) !== PROJECT) return problem(res, 404, "not_found");
-    if (pricePath[2] === "price-catalog") {
-      const words = (url.searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const hits = PRICE_CATALOG.filter((m) => words.every((w) => `${m.provider} ${m.model} ${m.operation}`.includes(w)));
-      return send(res, 200, { source: "litellm@fake", generated: "2026-12-01", matches: hits.length, models: hits.slice(0, Number(url.searchParams.get("limit") ?? 25)) });
-    }
-    const id = pricePath[3];
-    if (req.method === "GET" && !id) return send(res, 200, { overrides: [...priceOverrides].sort((a, b) => `${a.provider}/${a.model}`.localeCompare(`${b.provider}/${b.model}`)) });
-    if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
-    const at = priceOverrides.findIndex((o) => o.id === id);
-    if (req.method === "DELETE" && id) {
-      if (at < 0) return problem(res, 404, "not_found");
-      priceOverrides.splice(at, 1);
-      return send(res, 204);
-    }
-    if ((req.method === "POST" && !id) || (req.method === "PUT" && id)) {
-      if (id && at < 0) return problem(res, 404, "not_found");
-      const body = await readBody(req);
-      const row = {
-        id: id ?? randomUUID(),
-        provider: String(body.provider ?? "").trim().toLowerCase(),
-        model: String(body.model ?? "").trim().toLowerCase(),
-        operation: String(body.operation ?? ""),
-        kind: body.kind === "price" ? "price" : "discount",
-        discount_pct: body.kind === "price" ? null : Number(body.discount_pct),
-        ...(body.kind === "price" ? { rates: body.rates } : {}),
-        effective_from: (body.effective_from as string | undefined) || null,
-        note: String(body.note ?? ""),
-        created_by: user,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      if (priceOverrides.some((o, i) => i !== at && o.provider === row.provider && o.model === row.model && o.operation === row.operation && o.effective_from === row.effective_from)) {
-        return problem(res, 409, "conflict");
-      }
-      if (id) priceOverrides[at] = row;
-      else priceOverrides.push(row);
-      return send(res, id ? 200 : 201, row);
-    }
-    return problem(res, 404, "not_found");
-  }
-  if (req.method === "POST" && path === "/__fake/price-overrides") {
-    const body = await readBody(req);
-    priceOverrides = (body.overrides as Record<string, unknown>[] | undefined) ?? [];
-    return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/health-checks") {
     const body = await readBody(req);
@@ -2913,7 +2860,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const flags = ["enabled", "capture_headers", "capture_request_body", "capture_response_body"];
       const rate = body.sample_rate;
       const cap = body.max_payload_bytes ?? null;
+      const slowMs = body.slow_trace_ms ?? null;
       const valid =
+        (body.keep_slow_traces === undefined || typeof body.keep_slow_traces === "boolean") &&
+        (slowMs === null || (typeof slowMs === "number" && Number.isInteger(slowMs) && slowMs >= 1000 && slowMs <= 600_000)) &&
         flags.every((f) => typeof body[f] === "boolean") &&
         typeof rate === "number" &&
         rate >= 0 &&
@@ -2927,6 +2877,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         max_payload_bytes: cap,
         // Omitted keeps the stored resources, like the server.
         ...(body.resources ? { resources: body.resources } : {}),
+        // With neither slow-trace field the stored pair is kept; with either, a missing threshold clears it.
+        ...(body.keep_slow_traces === undefined && slowMs === null
+          ? { keep_slow_traces: capturePolicyOf(app).keep_slow_traces, slow_trace_ms: capturePolicyOf(app).slow_trace_ms }
+          : { keep_slow_traces: body.keep_slow_traces ?? capturePolicyOf(app).keep_slow_traces, slow_trace_ms: slowMs }),
         updated_at: new Date().toISOString(),
         updated_by: user,
       });
@@ -3124,8 +3078,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (queryDown.has(PROJECT)) return problem(res, 503, "unavailable");
     const range = url.searchParams.get("range") ?? "24h";
     const none = { requests: 0, client_errors: 0, server_errors: 0, error_rate: 0, p50_ms: 0, p95_ms: 0, p99_ms: 0, requests_per_minute: 0, apdex: null };
+    // The worst Severity of each app's open Incidents (in env when given), as the query service reads it (ticket 32).
+    const env = url.searchParams.get("env");
+    const openIncidents = alertEvents.filter((e) => alertRules.some((r) => r.id === e.rule_id)).map(incidentOut).filter((i) => i.state !== "resolved" && (!env || i.environment === env));
     const apps = shopApps.map((app) => {
       const seed = appTraffic.get(app.id);
+      const worst = SEVERITY_RANK.find((s) => openIncidents.some((i) => i.severity === s && i.apps.some((a) => a.id === app.id))) ?? null;
       const st = appStatuses.get(app.id) as Record<string, unknown> | undefined;
       const live = appSdkStats.has(app.id);
       const { range: _r, from: _f, to: _t, current_per_minute: _c, ...summary } = (seed?.summary ?? {}) as Record<string, unknown>;
@@ -3136,6 +3094,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         ...none,
         ...summary,
         points: seed?.points ?? [],
+        open_incident_severity: worst,
         reporting: {
           status: live ? "reporting" : "never",
           last_seen_at: live ? new Date().toISOString() : null,
@@ -3428,7 +3387,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const found = (requestsSeed.get(slug) ?? []).find((r) => r.id === id);
     if (!found) return problem(res, 404, "not_found");
     const { detail, ...row } = found as Record<string, unknown> & {
-      detail?: { request?: Record<string, unknown>; spans?: unknown[]; logs?: unknown[]; llm_calls?: unknown[]; llm_summary?: unknown };
+      detail?: { request?: Record<string, unknown>; spans?: unknown[]; logs?: unknown[] };
     };
     const request = {
       span_id: "",
@@ -3449,8 +3408,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       request,
       spans: detail?.spans ?? [],
       logs: detail?.logs ?? [],
-      llm_calls: detail?.llm_calls ?? [],
-      ...(detail?.llm_summary ? { llm_summary: detail.llm_summary } : {}),
     });
   }
   // The errors dashboard (#594) over the seeded rows; same access rules as the traffic reads.
@@ -3717,6 +3674,75 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       requests_per_minute: rows.length / (7 * 24 * 60),
     });
   }
+  // Issues of the Errors page (Incidents ticket 11): two fixed Issues of shop, same access rules as above.
+  const issueMatch = /^\/api\/v1\/issues(?:\/([^/]+))?$/.exec(path);
+  if (req.method === "GET" && issueMatch) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if ((url.searchParams.get("project") ?? "") !== PROJECT) return problem(res, 404, "not_found");
+    const buckets = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(2026, 10, 5, 10 + i)).toISOString());
+    const issue = (id: string, title: string, culprit: string, series: number[], envs: [string, number][], regressed = false) => ({
+      id, app_id: "11111111-1111-4111-8111-111111111111", app: "storefront", app_name: "storefront", source: "exception", title, culprit,
+      fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved", regressed, ...(regressed ? { regressed_at: "2026-11-05T14:00:00Z" } : {}),
+      first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z",
+      occurrences: series.reduce((a, b) => a + b, 0), affected_consumers: 3, series,
+      environments: envs.map(([name, n]) => ({ name, occurrences: n, range_occurrences: n, first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z" })),
+    });
+    const responseIssue = {
+      ...issue("0a1b2c3d-0000-4000-8000-000000000003", "412 Insufficient disk space", "POST /uploads", [0, 0, 1, 3, 2, 0], [["production", 6]]),
+      source: "response", fingerprint: "aaaaaaaaaaaaaaaa", status_code: 412, example: "Insufficient disk space", server_caused: responseServerCaused,
+      status: responseServerCaused === "rejected" ? "ignored" : "unresolved",
+    };
+    const wantedSource = url.searchParams.get("source") ?? "";
+    const issues = [
+      ...(wantedSource === "response" || issueMatch[1] ? [responseIssue] : []),
+      ...(wantedSource === "response" ? [] : [issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
+      issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]], true)]),
+    ].map((i) => triaged(i));
+    if (!issueMatch[1]) {
+      const wanted = url.searchParams.get("status") ?? "";
+      const shown = issues.filter((i) => (wanted ? i.status === wanted : i.status !== "ignored"));
+      return send(res, 200, { range: "7d", from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, issues: shown });
+    }
+    const found = issues.find((i) => i.id === issueMatch[1]);
+    if (!found) return problem(res, 404, "not_found");
+    const sample = (message: string, environment: string) => ({
+      timestamp: "2026-11-05T15:00:00Z", environment, message, trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", release: "1.4.0",
+      stack_trace: 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)',
+      request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
+    });
+    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+  }
+  const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
+  if (issueLinksMatch) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const id = issueLinksMatch[1] ?? "";
+    if (!id.startsWith("0a1b2c3d-0000-4000-8000-00000000000")) return problem(res, 404, "not_found");
+    return fakeExternalLinks(req, res, user, `issue:${id}`, issueLinksMatch[2]);
+  }
+  if (req.method === "PUT" && path === "/api/v1/projects/shop/issues/server-caused") {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden");
+    const { fingerprint, state } = await readBody(req);
+    if (fingerprint !== "aaaaaaaaaaaaaaaa") return problem(res, 404, "not_found");
+    if (state !== "confirmed" && state !== "rejected") return problem(res, 422, "invalid_request");
+    responseServerCaused = state;
+    return send(res, 200, { id: "0a1b2c3d-0000-4000-8000-000000000003", server_caused: state, status: state === "rejected" ? "ignored" : "unresolved" });
+  }
+  const triageMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/status$/.exec(path);
+  if (req.method === "PUT" && triageMatch) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden");
+    const id = triageMatch[1] ?? "";
+    if (!id.startsWith("0a1b2c3d-0000-4000-8000-00000000000")) return problem(res, 404, "not_found");
+    const { status } = await readBody(req);
+    if (status !== "unresolved" && status !== "resolved" && status !== "ignored") return problem(res, 422, "invalid_request");
+    issueTriage.set(id, { status, by: "You", at: new Date().toISOString() });
+    return send(res, 200, triaged({ id, status: "unresolved", regressed: false }));
+  }
   // Deploys with their before/after numbers (#597), as seeded; same access rules as above.
   if (req.method === "GET" && path === "/api/v1/deploys/changes") {
     const user = signedInUser(req);
@@ -3732,104 +3758,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 200, { window_minutes: 60, total: all.length, deploys: all.slice(offset, offset + limit) });
   }
   // Requests without a consumer and their top callers (#989), as seeded; same access rules as above.
-  if (req.method === "GET" && (path === "/api/v1/ai/presence" || path === "/api/v1/ai/overview")) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const slug = url.searchParams.get("project") ?? "";
-    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
-    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
-    const seeded = aiSeed.get(slug);
-    if (path === "/api/v1/ai/presence") return send(res, 200, { has_calls: Boolean(seeded) });
-    const none = { calls: 0, cost_nusd: 0, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 };
-    return send(res, 200, {
-      range: url.searchParams.get("range") ?? "24h",
-      from: "2026-11-05T10:00:00Z",
-      to: "2026-11-06T10:00:00Z",
-      totals: none,
-      errors: 0,
-      duration_p50_ms: null,
-      duration_p95_ms: null,
-      ttft_p95_ms: null,
-      models: [],
-      endpoints: [],
-      unlinked: none,
-      consumers: [],
-      unpriced: [],
-      pending: 0,
-      ...seeded,
-    });
-  }
-  if (req.method === "GET" && (path === "/api/v1/ai/calls" || path.startsWith("/api/v1/ai/calls/") || path === "/api/v1/ai/models")) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const slug = url.searchParams.get("project") ?? "";
-    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
-    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
-    const window = { range: url.searchParams.get("range") ?? "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z" };
-    if (path === "/api/v1/ai/models") return send(res, 200, { ...window, models: aiModelsSeed.get(slug) ?? [], more: 0 });
-    const rows = aiCallsSeed.get(slug) ?? [];
-    if (path !== "/api/v1/ai/calls") {
-      const id = decodeURIComponent(path.slice("/api/v1/ai/calls/".length));
-      const found = rows.find((r) => r.id === id);
-      if (!found) return problem(res, 404, "not_found");
-      const { request_id, content, ...call } = found;
-      return send(res, 200, {
-        call,
-        request_id: typeof request_id === "string" ? request_id : "",
-        content: content ?? { state: "none", messages: [], reply: null, truncated: false, expired: 0 },
-      });
-    }
-    const f = (k: string) => url.searchParams.get(k) ?? "";
-    const matched = rows.filter(
-      (r) =>
-        (!f("model") || (r.response_model || r.request_model) === f("model")) &&
-        (!f("status") || r.status === f("status")) &&
-        (!f("consumer") || r.consumer_id === f("consumer")) &&
-        (!f("path") || r.path === f("path")) &&
-        (!f("attribution") || r.attribution === f("attribution")),
-    );
-    const offset = Number(f("offset") || 0);
-    const limit = Number(f("limit") || 50);
-    return send(res, 200, { ...window, total: matched.length, calls: matched.slice(offset, offset + limit).map(({ request_id: _, content: __, ...r }) => r) });
-  }
-  if (req.method === "GET" && path === "/api/v1/ai/tools-agents") {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const slug = url.searchParams.get("project") ?? "";
-    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
-    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
-    const seeded = aiToolsAgentsSeed.get(slug) ?? { agents: [], tools: [] };
-    return send(res, 200, { range: url.searchParams.get("range") ?? "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z", ...seeded });
-  }
-  if (req.method === "GET" && (path === "/api/v1/ai/sessions" || path.startsWith("/api/v1/ai/sessions/"))) {
-    const user = signedInUser(req);
-    if (!user) return problem(res, 401, "unauthenticated");
-    const slug = url.searchParams.get("project") ?? "";
-    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
-    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
-    if (path !== "/api/v1/ai/sessions") {
-      const thread = aiThreadsSeed.get(`${slug}\n${decodeURIComponent(path.slice("/api/v1/ai/sessions/".length))}`);
-      return thread ? send(res, 200, thread) : problem(res, 404, "not_found");
-    }
-    const f = (k: string) => url.searchParams.get(k) ?? "";
-    const rows = (aiSessionsSeed.get(slug) ?? []).filter(
-      (r) => (!f("agent") || r.agent === f("agent")) && (!f("tool") || (r.tools as string[] | undefined)?.includes(f("tool"))),
-    );
-    const offset = Number(f("offset") || 0);
-    const limit = Number(f("limit") || 50);
-    return send(res, 200, { range: f("range") || "24h", from: "2026-11-05T10:00:00Z", to: "2026-11-06T10:00:00Z", total: rows.length, sessions: rows.slice(offset, offset + limit) });
-  }
-  if (req.method === "POST" && path === "/__fake/ai") {
-    const b = await readBody(req);
-    aiSessionsSeed.set(String(b.project), Array.isArray(b.sessions) ? (b.sessions as Record<string, unknown>[]) : []);
-    for (const [key, thread] of Object.entries((b.threads as Record<string, Record<string, unknown>>) ?? {})) aiThreadsSeed.set(`${String(b.project)}\n${key}`, thread);
-    aiCallsSeed.set(String(b.project), Array.isArray(b.calls) ? (b.calls as Record<string, unknown>[]) : []);
-    aiModelsSeed.set(String(b.project), Array.isArray(b.models) ? b.models : []);
-    aiToolsAgentsSeed.set(String(b.project), { agents: Array.isArray(b.agents) ? b.agents : [], tools: Array.isArray(b.tools) ? b.tools : [] });
-    if (typeof b.overview === "object" && b.overview !== null) aiSeed.set(String(b.project), b.overview as Record<string, unknown>);
-    else aiSeed.delete(String(b.project));
-    return send(res, 204);
-  }
   if (req.method === "GET" && path === "/api/v1/anonymous-callers") {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
@@ -3967,7 +3895,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       points,
       total: matched.length,
       consumers: page(matched),
-      ...(seed.ai_totals ? { ai_totals: seed.ai_totals } : {}),
     });
   }
   if (req.method === "POST" && path === "/__fake/consumers") {
@@ -3979,7 +3906,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       consumers: Array.isArray(b.consumers) ? (b.consumers as Record<string, unknown>[]) : [],
       details: (b.details as Record<string, Record<string, unknown>>) ?? {},
       anonymous: typeof b.anonymous === "object" && b.anonymous !== null ? (b.anonymous as { totals: Record<string, number>; callers: unknown[] }) : undefined,
-      ai_totals: typeof b.ai_totals === "object" && b.ai_totals !== null ? b.ai_totals : undefined,
     });
     return send(res, 204);
   }
@@ -3987,6 +3913,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     // Test hook: replaces what `GET /deploys/changes` answers for `project`.
     const { project, deploys } = await readBody(req);
     deployChanges.set(String(project), Array.isArray(deploys) ? deploys : []);
+    return send(res, 204);
+  }
+  if (req.method === "POST" && path === "/__fake/sections") {
+    const body = await readBody(req);
+    sections = Object.fromEntries(SECTION_NAMES.map((name) => [name, body[name] === true])) as typeof sections;
+    issueTriage.clear();
+    responseServerCaused = "suggested";
+    externalLinks.clear();
     return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/query-down") {
@@ -4552,15 +4486,64 @@ async function orgSSO(req: IncomingMessage, res: ServerResponse, slug: string, t
   return problem(res, 404, "not_found");
 }
 
+/** Whether APILens's own ingest is degraded for shop (the Incidents list says so); `/__fake/alerts` {ingest_degraded}, reset by {reset}. */
+let ingestDegraded = false;
+
+/** Whether shop's Error burn Detector is on (the default); reset by `/__fake/alerts` {reset}. */
+let detectorEnabled = true;
+let detectorLearning = false;
+/** The Tuning of the Detectors (ticket 19): Sensitivity, per-app overrides, Exclusions and Mutes. */
+let detectorSensitivity = "medium";
+let detectorOverrides: { app_id: string; app: string; enabled: boolean | null; sensitivity: string | null }[] = [];
+let detectorExclusions: { id: string; detector: string; kind: string; app_id: string | null; app: string | null; value: string; created_at: string }[] = [];
+let detectorMutes: { id: string; detector: string | null; rule_id: string | null; app_id: string | null; app: string | null; endpoint: string | null; starts_at: string; ends_at: string; active: boolean }[] = [];
+const DETECTOR_APP = { id: "0190a1b2-0000-7000-8000-00000000a001", name: "Storefront" };
+let detectorSeq = 0;
+
 /** Shop's alert rules, channels and events (#610), as the alerts API (#609) keeps them. */
 type FakeRule = Record<string, unknown> & { id: string; name: string; app_id: string; metric: string; condition: string; threshold: number; enabled: boolean };
 type FakeChannel = { id: string; type: string; name: string; config: Record<string, unknown>; created_by: null; created_at: string; updated_at: string };
-type FakeEvent = { id: string; rule_id: string; state: "triggered" | "resolved"; value: number; started_at: string; ended_at: string | null; notified_at: string | null };
+type FakeEvent = {
+  id: string;
+  ref: number;
+  rule_id: string;
+  state: "triggered" | "resolved";
+  value: number;
+  started_at: string;
+  ended_at: string | null;
+  notified_at: string | null;
+  /** The Impact `/__fake/alerts {impact}` seeded, as the API reads it from raw requests. */
+  impact?: { consumers: unknown[]; anonymous: unknown; endpoints: unknown[]; peak_failing_share: number };
+  /** The Breakdowns `/__fake/alerts {breakdowns}` seeded, as the refresh job caches them (ticket 21). */
+  breakdowns?: { dimensions: { dimension: string; values: Record<string, unknown>[] }[] };
+  /** The Evidence `/__fake/alerts {evidence}` seeded, as the capture job stores it (ticket 22). */
+  evidence?: Record<string, unknown>;
+  /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
+  /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */
+  cause?: { issue: string; edited: boolean };
+  response?: { state?: "open" | "acknowledged" | "resolved"; resolved_at?: string | null; title?: string; severity?: string; assignee?: { user_id: string; name: string } | null; entries: Record<string, unknown>[] };
+};
+const SEVERITY_RANK = ["critical", "high", "medium", "low"];
+/** The Issues an Incident's Cause can be: id, how the Issue reads, and the share of the failures it is behind when seeded. */
+const CAUSE_ISSUES = [
+  { id: "0a1b2c3d-0000-4000-8000-000000000003", fingerprint: "aaaaaaaaaaaaaaaa", title: "412 Insufficient disk space", source: "response", status_code: 412, share: 0.7 },
+  { id: "0a1b2c3d-0000-4000-8000-000000000001", fingerprint: "9f86d081884c7d65", title: "KeyError: order not found", source: "exception", status_code: null, share: 0.3 },
+];
+const causeIssue = (c: (typeof CAUSE_ISSUES)[number], share: number | null) => ({
+  id: c.id, app_id: "11111111-1111-4111-8111-111111111111", fingerprint: c.fingerprint, title: c.title, source: c.source, status_code: c.status_code, share,
+});
+/** The project's members the assignee picker lists. */
+const INCIDENT_MEMBERS = [
+  { user_id: "00000000-0000-4000-8000-0000000000a1", name: "Ada Admin" },
+  { user_id: "00000000-0000-4000-8000-0000000000b2", name: "Grace Hopper" },
+];
 let alertRules: FakeRule[] = [];
 let alertChannels: FakeChannel[] = [];
 let alertEvents: FakeEvent[] = [];
+/** The last Incident number handed out: every alert opens its own Incident (INC-1, INC-2, ...). */
+let incidentRef = 0;
 
-const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate"]);
+const ALERT_RATE_METRICS = new Set(["error_rate", "server_error_rate", "client_error_rate", "cpu_throttled_ratio", "ai_error_rate", "dependency_error_rate"]);
 const ALERT_METRICS = new Set([
   "traffic",
   "errors",
@@ -4574,12 +4557,80 @@ const ALERT_METRICS = new Set([
   "p95",
   "apdex",
   "unique_consumers",
+  "cpu_pct_of_limit",
+  "memory_pct_of_limit",
+  "cpu_throttled_ratio",
+  "event_loop_p99_ms",
+  "gc_pause_pct",
+  "oom_kills",
+  "restarts",
+  "dependency_p95",
+  "dependency_error_rate",
+  "db_time_per_request",
 ]);
 const ALERT_CONDITIONS = new Set(["gt", "gte", "lt", "lte"]);
 
 function eventOut(e: FakeEvent) {
   const r = alertRules.find((x) => x.id === e.rule_id);
   return { ...e, rule_name: r?.name ?? "", app_id: r?.app_id ?? "", environment: r?.environment ?? "", metric: r?.metric ?? "" };
+}
+
+/** An Alert as an Incident's summary: its Incident, one per Alert. */
+function incidentOut(e: FakeEvent) {
+  const r = alertRules.find((x) => x.id === e.rule_id);
+  const app = shopApps.find((a) => a.id === r?.app_id);
+  const env = String(r?.environment ?? "");
+  const state = e.response?.state ?? (e.state === "triggered" ? "open" : "resolved");
+  return {
+    id: e.id,
+    ref: e.ref,
+    reference: `INC-${e.ref}`,
+    title: e.response?.title ?? `${r?.name ?? ""} on ${app?.name ?? ""} · ${env}`,
+    state,
+    severity: e.response?.severity ?? "medium",
+    environment: env,
+    apps: app ? [{ id: app.id, name: app.name }] : [],
+    started_at: e.started_at,
+    resolved_at: state === "resolved" ? (e.response?.resolved_at ?? e.ended_at) : null,
+    impact: e.impact ? { affected_consumers: e.impact.consumers.length, anonymous_share: (e.impact.anonymous as { share: number }).share, endpoint_count: e.impact.endpoints.length, peak_failing_share: e.impact.peak_failing_share } : null,
+  };
+}
+
+/** The Incidents an Issue caused (role cause) or contributed to (related), as Issue detail lists them. */
+function issueIncidents(issue: string) {
+  return alertEvents
+    .filter((e) => e.cause && CAUSE_ISSUES.some((c) => c.id === issue))
+    .map((e) => ({ ...incidentOut(e), role: e.cause!.issue === issue ? "cause" : "related" }))
+    .map(({ id, ref, reference, title, state, severity, started_at, role }) => ({ id, ref, reference, title, state, severity, started_at, role }));
+}
+
+function incidentDetailOut(e: FakeEvent) {
+  const r = alertRules.find((x) => x.id === e.rule_id);
+  const source = { kind: "rule", id: e.rule_id, name: r?.name ?? "" };
+  const entry = (id: number, at: string, kind: string, actor: { kind: string; label: string }, payload: Record<string, unknown> = {}) => ({
+    id: e.ref * 10 + id,
+    at,
+    kind,
+    actor: { ...actor, user_id: null },
+    payload,
+  });
+  const rule = { kind: "rule", label: source.name };
+  return {
+    ...incidentOut(e),
+    assignee: e.response?.assignee ?? null,
+    cause: e.cause ? { ...causeIssue(CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!, e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share), edited: e.cause.edited } : null,
+    related_issues: e.cause ? CAUSE_ISSUES.filter((c) => c.id !== e.cause!.issue).map((c) => causeIssue(c, c.share)) : [],
+    links: externalLinks.get(`incident:${e.ref}`) ?? [],
+    alerts: [
+      { id: e.id, source, scope: { app_id: r?.app_id ?? null, environment: String(r?.environment ?? "") }, state: e.state, value: e.value, started_at: e.started_at, ended_at: e.ended_at },
+    ],
+    timeline: [
+      entry(1, e.started_at, "opened", rule),
+      entry(2, e.started_at, "alert_joined", rule, { alert_id: e.id, source }),
+      ...(e.ended_at ? [entry(3, e.ended_at, "alert_resolved", rule, { alert_id: e.id, source }), entry(4, e.ended_at, "resolved", { kind: "system", label: "" })] : []),
+      ...(e.response?.entries ?? []),
+    ],
+  };
 }
 
 function ruleOut(r: FakeRule) {
@@ -4625,6 +4676,54 @@ function checkRule(b: Record<string, unknown>, create: boolean): { ok: true; rul
   };
 }
 
+/** One respond action on an Incident (ticket 09), as the API applies it; "conflict" or "invalid" when it refuses. */
+function respondToFakeIncident(e: FakeEvent, action: string, user: string, body: Record<string, unknown>): "ok" | "conflict" | "invalid" {
+  const response = (e.response ??= { entries: [] });
+  const state = incidentOut(e).state;
+  const at = new Date().toISOString();
+  const add = (kind: string, payload: Record<string, unknown> = {}) =>
+    response.entries.push({ id: e.ref * 10 + 10 + response.entries.length, at, kind, actor: { kind: "user", user_id: user, label: "Fake User" }, payload });
+  if (action === "acknowledge") {
+    if (state !== "open") return "conflict";
+    response.state = "acknowledged";
+    add("acknowledged");
+  } else if (action === "resolve") {
+    if (state === "resolved") return "conflict";
+    response.state = "resolved";
+    response.resolved_at = at;
+    add("resolved", { firing_alerts: e.state === "triggered" ? [{ alert_id: e.id, name: alertRules.find((r) => r.id === e.rule_id)?.name ?? "" }] : [] });
+  } else if (action === "reopen") {
+    if (state !== "resolved") return "conflict";
+    response.state = "open";
+    add("reopened");
+  } else if (action === "assignee") {
+    const member = body.user_id === null ? null : INCIDENT_MEMBERS.find((m) => m.user_id === body.user_id);
+    if (member === undefined) return "invalid";
+    response.assignee = member;
+    add("assigned", { assignee: member ? { user_id: member.user_id, label: member.name } : null });
+  } else if (action === "severity") {
+    const to = String(body.severity ?? "");
+    if (!["critical", "high", "medium", "low"].includes(to)) return "invalid";
+    add("severity_changed", { from: response.severity ?? "medium", to, by: "user" });
+    response.severity = to;
+  } else if (action === "cause") {
+    const chosen = CAUSE_ISSUES.find((c) => c.id === body.issue_id);
+    if (!chosen || !e.cause) return "invalid";
+    add("cause_changed", { fingerprint: chosen.fingerprint, title: chosen.title, previous_fingerprint: CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)?.fingerprint ?? null });
+    e.cause = { issue: chosen.id, edited: true };
+  } else if (action === "comments") {
+    const text = String(body.body ?? "").trim();
+    if (!text) return "invalid";
+    add("commented", { body: text });
+  } else {
+    const title = String(body.title ?? "").trim();
+    if (!title) return "invalid";
+    response.title = title;
+    add("title_edited", { title });
+  }
+  return "ok";
+}
+
 /** The alerts API (#609) for shop, plus the `/__fake/alerts` hook. True when it answered. */
 async function alerts(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<boolean> {
   if (req.method === "POST" && path === "/__fake/alerts") {
@@ -4633,14 +4732,60 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       alertRules = [];
       alertChannels = [];
       alertEvents = [];
+      incidentRef = 0;
+      detectorEnabled = true;
+      detectorLearning = false;
+      ingestDegraded = false;
+      detectorSensitivity = "medium";
+      detectorOverrides = [];
+      detectorExclusions = [];
+      detectorMutes = [];
+      externalLinks.clear();
     }
-    const trigger = b.trigger as { rule?: string; value?: number; minutes_ago?: number } | undefined;
+    if (typeof b.ingest_degraded === "boolean") ingestDegraded = b.ingest_degraded;
+    if (b.detector_learning === true) detectorLearning = true;
+    const seedRule = b.rule as { name?: string; metric?: string; environment?: string; app_id?: string } | undefined;
+    if (seedRule) {
+      const now = new Date().toISOString();
+      alertRules.push({
+        id: randomUUID(), name: String(seedRule.name), app_id: seedRule.app_id ?? shopApps[0].id, environment: seedRule.environment ?? "production", metric: seedRule.metric ?? "errors",
+        condition: "gt", threshold: 1, window_s: 300, every_s: 60, cron: null, notify_after_s: 0, resolve_after_s: 0, filters: {}, channel_ids: [], enabled: true, description: "", created_by: null, created_at: now, updated_at: now,
+      } as FakeRule);
+    }
+    const trigger = b.trigger as { rule?: string; value?: number; minutes_ago?: number; severity?: string } | undefined;
     if (trigger) {
       const r = alertRules.find((x) => x.name === trigger.rule);
       if (!r) return problem(res, 404, "not_found"), true;
       const at = new Date(Date.now() - (trigger.minutes_ago ?? 0) * 60_000).toISOString();
       // A rule with no channel notifies nobody (#978).
-      alertEvents.unshift({ id: randomUUID(), rule_id: r.id, state: "triggered", value: Number(trigger.value ?? 0), started_at: at, ended_at: null, notified_at: ((r.channel_ids as string[]) ?? []).length ? at : null });
+      alertEvents.unshift({ id: randomUUID(), ref: ++incidentRef, rule_id: r.id, state: "triggered", value: Number(trigger.value ?? 0), started_at: at, ended_at: null, notified_at: ((r.channel_ids as string[]) ?? []).length ? at : null, ...(trigger.severity ? { response: { severity: trigger.severity, entries: [] } } : {}) });
+    }
+    const seededImpact = b.impact as { rule?: string; value?: FakeEvent["impact"] } | undefined;
+    if (seededImpact) {
+      const r = alertRules.find((x) => x.name === seededImpact.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.impact = seededImpact.value;
+    }
+    if (typeof b.cause === "string") {
+      const r = alertRules.find((x) => x.name === b.cause);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.cause = { issue: CAUSE_ISSUES[0].id, edited: false };
+    }
+    const seededBreakdowns = b.breakdowns as { rule?: string; value?: FakeEvent["breakdowns"] } | undefined;
+    if (seededBreakdowns) {
+      const r = alertRules.find((x) => x.name === seededBreakdowns.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.breakdowns = seededBreakdowns.value;
+    }
+    const seededEvidence = b.evidence as { rule?: string; value?: FakeEvent["evidence"] } | undefined;
+    if (seededEvidence) {
+      const r = alertRules.find((x) => x.name === seededEvidence.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.evidence = seededEvidence.value;
     }
     if (typeof b.resolve === "string") {
       const r = alertRules.find((x) => x.name === b.resolve);
@@ -4652,45 +4797,186 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
     return send(res, 204), true;
   }
 
-  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
+  const exclusionDelete = path.match(/^\/api\/v1\/projects\/([^/]+)\/detectors\/exclusions\/([0-9a-f-]{36})$/);
+  if (exclusionDelete && req.method === "DELETE") {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated"), true;
+    if (!capabilitiesOf(user).includes("alerts.manage")) return problem(res, 403, "forbidden"), true;
+    detectorExclusions = detectorExclusions.filter((x) => x.id !== exclusionDelete[2]);
+    return send(res, 204), true;
+  }
+  const det = path.match(/^\/api\/v1\/projects\/([^/]+)\/(detectors|mutes)(?:\/(error_burn|client_error_burst|latency_regression|new_issue|issue_escalation|traffic_drop|exclusions|[0-9a-f-]{36}))?(?:\/(apps|exclusions)(?:\/([0-9a-f-]{36}))?)?$/);
+  if (det) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated"), true;
+    if (decodeURIComponent(det[1]) !== PROJECT) return problem(res, 404, "not_found"), true;
+    const kind = det[2];
+    const target = det[3];
+    const sub = det[4];
+    const subId = det[5];
+    const out = () => ({
+      key: "error_burn",
+      name: "Error burn",
+      description: "Server failures (5xx) burning through a 99.5% success target, per app, environment and endpoint.",
+      enabled: detectorEnabled,
+      sensitivity: "medium",
+      has_sensitivity: false,
+      apps: [],
+    });
+    const burst = () => ({
+      key: "client_error_burst",
+      name: "Client error burst",
+      description: "A burst of client errors (4xx) well above an endpoint's normal rate, once its app has 24 hours of traffic to learn that rate from.",
+      enabled: true,
+      sensitivity: detectorSensitivity,
+      has_sensitivity: true,
+      apps: detectorOverrides,
+    });
+    const others = [
+      { key: "latency_regression", name: "Latency regression", description: "An endpoint's p95 latency well above its learned Baseline for three evaluations in a row." },
+      { key: "new_issue", name: "New issue", description: "An error group seen for the first time in an app and environment." },
+      { key: "issue_escalation", name: "Issue escalation", description: "An existing error group whose volume has jumped well above its usual rate." },
+      { key: "traffic_drop", name: "Traffic drop", description: "An endpoint or app whose requests fall far below its learned Baseline." },
+    ].map((x) => ({ ...x, enabled: true, sensitivity: "medium", has_sensitivity: x.key === "latency_regression" || x.key === "traffic_drop", apps: [] }));
+    const learning = detectorLearning ? [{ app: "Storefront", environment: "production", until: "2026-12-05T10:00:00Z" }] : [];
+    const manage = capabilitiesOf(user).includes("alerts.manage");
+    if (kind === "detectors" && req.method === "GET" && !target) {
+      return send(res, 200, { detectors: [out(), burst(), ...others], learning, apps: [DETECTOR_APP], exclusions: detectorExclusions, mutes: detectorMutes }), true;
+    }
+    if (req.method !== "GET" && !manage) return problem(res, 403, "forbidden"), true;
+    if (kind === "mutes") {
+      if (req.method === "POST" && !target) {
+        const b = await readBody(req);
+        if ((b.detector === undefined) === (b.rule_id === undefined)) return problem(res, 422, "invalid_request"), true;
+        const starts = typeof b.starts_at === "string" ? b.starts_at : new Date().toISOString();
+        const ends = typeof b.ends_at === "string" ? b.ends_at : new Date(Date.parse(starts) + Number(b.duration_minutes) * 60_000).toISOString();
+        const mute = {
+          id: `0190a1b2-0000-7000-8000-${String(++detectorSeq).padStart(12, "0")}`,
+          detector: (b.detector as string | undefined) ?? null,
+          rule_id: (b.rule_id as string | undefined) ?? null,
+          app_id: (b.app_id as string | undefined) ?? null,
+          app: b.app_id === DETECTOR_APP.id ? DETECTOR_APP.name : null,
+          endpoint: (b.endpoint as string | undefined) ?? null,
+          starts_at: starts,
+          ends_at: ends,
+          active: Date.parse(starts) <= Date.now() && Date.parse(ends) > Date.now(),
+        };
+        detectorMutes.push(mute);
+        return send(res, 201, mute), true;
+      }
+      if (req.method === "DELETE" && target) {
+        detectorMutes = detectorMutes.filter((m) => m.id !== target);
+        return send(res, 204), true;
+      }
+      return problem(res, 405, "method_not_allowed"), true;
+    }
+    if (sub === "exclusions" && req.method === "POST" && target) {
+      const b = await readBody(req);
+      if (typeof b.kind !== "string") return problem(res, 422, "invalid_request"), true;
+      const row = {
+        id: `0190a1b2-0000-7000-8000-${String(++detectorSeq).padStart(12, "0")}`,
+        detector: target,
+        kind: b.kind,
+        app_id: (b.app_id as string | undefined) ?? null,
+        app: b.app_id === DETECTOR_APP.id ? DETECTOR_APP.name : null,
+        value: typeof b.value === "string" ? b.value : "",
+        created_at: new Date().toISOString(),
+      };
+      detectorExclusions.push(row);
+      return send(res, 201, row), true;
+    }
+    if (sub === "apps" && req.method === "PUT" && target === "client_error_burst" && subId === DETECTOR_APP.id) {
+      const b = await readBody(req);
+      detectorOverrides = detectorOverrides.filter((o) => o.app_id !== subId);
+      const row = { app_id: subId, app: DETECTOR_APP.name, enabled: (b.enabled as boolean | null) ?? null, sensitivity: (b.sensitivity as string | null) ?? null };
+      if (row.enabled !== null || row.sensitivity !== null) detectorOverrides.push(row);
+      return send(res, 200, row), true;
+    }
+    if (req.method !== "PUT" || !target || sub) return problem(res, 405, "method_not_allowed"), true;
+    const b = await readBody(req);
+    if (target === "client_error_burst") {
+      if (typeof b.sensitivity === "string") detectorSensitivity = b.sensitivity;
+      return send(res, 200, burst()), true;
+    }
+    if (typeof b.enabled !== "boolean") return problem(res, 422, "invalid_request"), true;
+    detectorEnabled = b.enabled;
+    return send(res, 200, out()), true;
+  }
+
+  const linksMatch = /^\/api\/v1\/projects\/shop\/incidents\/(\d+)\/links(?:\/([^/]+))?$/.exec(path);
+  if (linksMatch) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated"), true;
+    const found = alertEvents.find((e) => e.ref === Number(linksMatch[1]) && alertRules.some((r) => r.id === e.rule_id));
+    if (!found) return problem(res, 404, "not_found"), true;
+    await fakeExternalLinks(req, res, user, `incident:${found.ref}`, linksMatch[2], (kind, l) => {
+      const response = (found.response ??= { entries: [] });
+      response.entries.push({
+        id: found.ref * 10 + 10 + response.entries.length, at: new Date().toISOString(), kind, actor: { kind: "user", user_id: user, label: "Fake User" },
+        payload: { link_id: l.id, provider: l.provider, url: l.url, title: l.title },
+      });
+    });
+    return true;
+  }
+  const m = path.match(/^\/api\/v1\/projects\/([^/]+)\/(incidents(?:\/(?:open-count|assignees|(\d+)(?:\/(acknowledge|resolve|reopen|assignee|comments|title|severity|cause|impact|breakdowns|evidence))?))?|alerts\/(rules|channels|events)(?:\/([^/]+)(\/test)?)?)$/);
   if (!m) return false;
   const user = signedInUser(req);
   if (!user) return problem(res, 401, "unauthenticated"), true;
   const slug = decodeURIComponent(m[1]);
-  const [, , what, kind, id, test] = m;
+  const [, , rawWhat, incidentRefPath, incidentAction, kind, id, test] = m;
+  const what = rawWhat.startsWith("incidents") ? (incidentRefPath ? "incidents/ref" : rawWhat) : rawWhat;
   if (slug !== PROJECT) {
     // A project made in onboarding has no alerts yet.
     if (createdProjects.get(slug)?.owner === user && req.method === "GET") {
-      return send(res, 200, what === "incidents" ? { range: url.searchParams.get("range") ?? "7d", incidents: [] } : { rules: [], channels: [], events: [], next_cursor: "" }), true;
+      if (what === "incidents/open-count") return send(res, 200, { open: 0 }), true;
+      return send(res, 200, what === "incidents" ? { incidents: [], next_cursor: "", ingest_degraded: false } : { rules: [], channels: [], events: [], next_cursor: "" }), true;
     }
     return problem(res, 404, "not_found"), true;
   }
   if (queryDown.has(slug) && req.method === "GET") return problem(res, 503, "unavailable"), true;
 
-  if (what === "incidents") {
+  if (what === "incidents/assignees") {
     if (req.method !== "GET") return problem(res, 405, "method_not_allowed"), true;
-    const incidents = alertRules
-      .filter((r) => alertEvents.some((e) => e.rule_id === r.id))
-      .map((r) => {
-        const evs = alertEvents.filter((e) => e.rule_id === r.id);
-        const latest = evs[0];
-        return {
-          rule_id: r.id,
-          rule_name: r.name,
-          app_id: r.app_id,
-          environment: r.environment,
-          metric: r.metric,
-          condition: r.condition,
-          threshold: r.threshold,
-          status: latest.state === "triggered" ? "triggered" : "ok",
-          open: latest.state === "triggered",
-          events: evs.length,
-          first_started_at: evs[evs.length - 1].started_at,
-          latest: eventOut(latest),
-        };
-      })
-      .sort((a, b) => Number(b.open) - Number(a.open) || b.latest.started_at.localeCompare(a.latest.started_at));
-    return send(res, 200, { range: url.searchParams.get("range") ?? "7d", incidents }), true;
+    if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
+    return send(res, 200, { members: INCIDENT_MEMBERS }), true;
+  }
+  if (incidentAction && incidentAction !== "impact" && incidentAction !== "breakdowns" && incidentAction !== "evidence") {
+    if (req.method !== (incidentAction === "assignee" || incidentAction === "title" || incidentAction === "severity" || incidentAction === "cause" ? "PUT" : "POST")) return problem(res, 405, "method_not_allowed"), true;
+    if (!capabilitiesOf(user).includes("incidents.respond")) return problem(res, 403, "forbidden"), true;
+    const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
+    if (!found) return problem(res, 404, "not_found"), true;
+    const out = respondToFakeIncident(found, incidentAction, user, await readBody(req));
+    return out === "conflict" || out === "invalid" ? problem(res, out === "conflict" ? 409 : 422, out === "conflict" ? "conflict" : "invalid_request") : send(res, 200, incidentDetailOut(found)), true;
+  }
+  if (what === "incidents" || what === "incidents/open-count" || incidentRefPath) {
+    if (req.method !== "GET") return problem(res, 405, "method_not_allowed"), true;
+    // Every Alert opened its own Incident, as the engine does (ticket 03): ref = the Alert's number.
+    const incidents = alertEvents.filter((e) => alertRules.some((r) => r.id === e.rule_id)).map(incidentOut);
+    if (what === "incidents/open-count") return send(res, 200, { open: incidents.filter((i) => i.state !== "resolved").length }), true;
+    if (incidentRefPath) {
+      const found = alertEvents.find((e) => e.ref === Number(incidentRefPath) && alertRules.some((r) => r.id === e.rule_id));
+      if (incidentAction === "impact") return found ? send(res, 200, found.impact ?? { consumers: [], anonymous: { requests: 0, failures: 0, share: 0 }, endpoints: [], peak_failing_share: 0 }) : problem(res, 404, "not_found"), true;
+      if (incidentAction === "evidence") {
+        if (!found) return problem(res, 404, "not_found"), true;
+        return send(res, 200, found.evidence ?? { captured: false, version: 0, versions: [], samples: [], issues: [] }), true;
+      }
+      if (incidentAction === "breakdowns") {
+        if (!found) return problem(res, 404, "not_found"), true;
+        const seeded = found.breakdowns;
+        const withState = seeded?.dimensions.map((d) => ({ ...d, values: d.values.map((v) => (v.fingerprint === "aaaaaaaaaaaaaaaa" ? { ...v, server_caused: responseServerCaused } : v)) }));
+        return send(res, 200, seeded ? { computed: true, dimensions: withState } : { computed: false, dimensions: [] }), true;
+      }
+      return found ? send(res, 200, incidentDetailOut(found)) : problem(res, 404, "not_found"), true;
+    }
+    const states = url.searchParams.getAll("state");
+    const env = url.searchParams.get("environment");
+    const app = url.searchParams.get("app");
+    const rule = url.searchParams.get("rule");
+    const ofRule = new Set(alertEvents.filter((e) => e.rule_id === rule).map((e) => e.id));
+    const listed = incidents
+      .filter((i) => (!states.length || states.includes(i.state)) && (!env || i.environment === env) && (!app || i.apps.some((a) => a.id === app)) && (!rule || ofRule.has(i.id)))
+      .sort((a, b) => Number(a.state === "resolved") - Number(b.state === "resolved") || SEVERITY_RANK.indexOf(a.severity) - SEVERITY_RANK.indexOf(b.severity) || b.started_at.localeCompare(a.started_at));
+    return send(res, 200, { incidents: listed, next_cursor: "", ingest_degraded: ingestDegraded }), true;
   }
 
   if (kind === "events") {
@@ -4912,7 +5198,7 @@ const AUDIT_ACTIONS: [string, string][] = [
   ["environment.added", "Environment added"], ["environment.updated", "Environment updated"], ["environment.removed", "Environment removed"],
   ["privacy_policy.updated", "Privacy policy updated"], ["invitation.revoked", "Invitation revoked"],
   ["alert_rule.created", "Alert rule created"], ["alert_rule.updated", "Alert rule updated"], ["alert_rule.deleted", "Alert rule deleted"],
-  ["alert_channel.created", "Alert channel created"], ["alert_channel.updated", "Alert channel updated"], ["alert_channel.deleted", "Alert channel deleted"],
+  ["alert_channel.created", "Notification channel created"], ["alert_channel.updated", "Notification channel updated"], ["alert_channel.deleted", "Notification channel deleted"],
   ["health_check.created", "Health check created"], ["health_check.deleted", "Health check deleted"],
   ["app_settings.updated", "App settings updated"], ["endpoint_settings.updated", "Endpoint settings updated"],
   ["project_member.added", "Project member added"], ["project_member.role_changed", "Project member role changed"],
@@ -5215,13 +5501,6 @@ function measuredRetention(): Record<string, unknown>[] {
     { key: "rollups_1h", label: "Hourly metrics", period_days: 400, configurable: true, covers: "Hourly traffic, error and latency aggregates behind long-range charts." },
     { key: "resources", label: "Runtime resources", period_days: 30, configurable: true, covers: "Per-minute CPU, memory and runtime health of each SDK process and its container." },
     { key: "resources_1h", label: "Hourly runtime resources", period_days: 400, configurable: true, covers: "Hourly CPU, memory and runtime aggregates behind long-range resource charts." },
-    { key: "llm_calls", label: "AI calls", period_days: 90, configurable: true, covers: "Individual LLM calls: tokens, model, latency and the request, endpoint and consumer that made them." },
-    { key: "llm_rollups_1m", label: "Per-minute AI metrics", period_days: 30, configurable: true, covers: "Per-minute AI tokens, cost and latency per endpoint and model behind short-range charts." },
-    { key: "llm_rollups_1h", label: "Hourly AI metrics", period_days: 400, configurable: true, covers: "Hourly AI tokens, cost and latency per endpoint and model behind long-range charts." },
-    { key: "llm_consumer_rollups_1h", label: "Hourly AI metrics by consumer", period_days: 400, configurable: true, covers: "Hourly AI tokens and cost per consumer behind AI spend by consumer." },
-    { key: "llm_calls_pending", label: "AI calls being linked", period_days: 9, configurable: false, covers: "AI calls reported by framework spans, held until they are linked to their request (normally within minutes)." },
-    { key: "llm_calls_dead", label: "AI calls that could not be stored", period_days: 30, configurable: false, covers: "AI calls from framework spans that could not be stored on their own, kept with the error for an operator." },
-    { key: "llm_content", label: "AI prompts and replies", period_days: 14, configurable: true, covers: "The messages and replies of LLM calls, stored only when an SDK captures content and the project allows it." },
     { key: "instance_rollups_1m", label: "Per-instance request metrics", period_days: 30, configurable: false, covers: "Per-minute traffic, error and latency of each SDK process, next to its runtime resources." },
     { key: "deploys", label: "Deploys", period_days: 400, configurable: false, covers: "Deploy markers on charts and the deploy comparison." },
   ];

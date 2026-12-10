@@ -55,7 +55,7 @@ type SavedViewStore interface {
 type SavedView struct {
 	ID        string         `json:"id" format:"uuid" doc:"The view's id."`
 	Name      string         `json:"name" doc:"Display name."`
-	Surface   string         `json:"surface" enum:"explore,endpoints,errors,performance,consumers,apps" doc:"The dashboard surface the view belongs to."`
+	Surface   string         `json:"surface" enum:"explore,endpoints,errors,performance,consumers,apps,logs" doc:"The dashboard surface the view belongs to."`
 	Filter    map[string]any `json:"filter" doc:"The surface's filter state, as saved. The server stores it as is."`
 	Shared    bool           `json:"shared" doc:"Whether everyone who can view the project sees the view; false means only its creator does."`
 	CreatedBy *string        `json:"created_by" required:"true" nullable:"true" format:"uuid" doc:"The user who created the view; null once that user is gone."`
@@ -75,7 +75,7 @@ type savedViewsOutput struct {
 
 type listSavedViewsInput struct {
 	Project string `path:"project" maxLength:"63" doc:"Project slug."`
-	Surface string `query:"surface" enum:"explore,endpoints,errors,performance,consumers,apps" doc:"Only the views of this surface; omitted means every surface."`
+	Surface string `query:"surface" enum:"explore,endpoints,errors,performance,consumers,apps,logs" doc:"Only the views of this surface; omitted means every surface."`
 }
 
 type savedViewInput struct {
@@ -87,7 +87,7 @@ type createSavedViewInput struct {
 	Project string `path:"project" maxLength:"63" doc:"Project slug."`
 	Body    struct {
 		Name    string         `json:"name" minLength:"1" maxLength:"128" doc:"Display name, 1 to 128 characters; surrounding spaces are dropped. Unique among the caller's views of the surface."`
-		Surface string         `json:"surface" enum:"explore,endpoints,errors,performance,consumers,apps" doc:"The dashboard surface the view belongs to."`
+		Surface string         `json:"surface" enum:"explore,endpoints,errors,performance,consumers,apps,logs" doc:"The dashboard surface the view belongs to."`
 		Filter  map[string]any `json:"filter,omitempty" doc:"The surface's filter state, a JSON object of at most 16 KiB; omitted means no filter."`
 		Shared  bool           `json:"shared,omitempty" doc:"Show the view to everyone who can view the project; omitted means private."`
 	}

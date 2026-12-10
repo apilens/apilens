@@ -22,7 +22,7 @@ func (r RequestRow) Event() *eventv1.RequestEvent {
 		ResponsePayload: r.ResponsePayload, RequestHeaders: r.RequestHeaders, ResponseHeaders: r.ResponseHeaders,
 		BaseUrl: r.BaseURL, TraceId: r.TraceID, SpanId: r.SpanID, Release: r.Release, Commit: r.Commit,
 		Sampled: proto.Bool(r.Sampled), Attributes: r.Attributes, ValidationErrors: validationErrorEvents(r.ValidationErrors),
-		InstanceId: r.InstanceID,
+		InstanceId: r.InstanceID, Deps: dependencyEvents(r.Deps),
 	}
 }
 
@@ -43,7 +43,36 @@ func RequestRowFromEvent(e *eventv1.RequestEvent) (RequestRow, error) {
 		// Unset (older producers) means sampled.
 		Sampled: e.Sampled == nil || e.GetSampled(), Attributes: e.GetAttributes(),
 		ValidationErrors: validationErrorRows(e.GetValidationErrors()), InstanceID: e.GetInstanceId(),
+		Deps: dependencyRows(e.GetDeps()),
 	}, nil
+}
+
+func dependencyEvents(in []Dependency) []*eventv1.Dependency {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]*eventv1.Dependency, len(in))
+	for i, d := range in {
+		out[i] = &eventv1.Dependency{
+			Kind: d.Kind, System: d.System, Target: d.Target, Operation: d.Operation,
+			Calls: d.Calls, TotalMs: d.TotalMs, MaxMs: d.MaxMs, Errors: d.Errors,
+		}
+	}
+	return out
+}
+
+func dependencyRows(in []*eventv1.Dependency) []Dependency {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]Dependency, len(in))
+	for i, d := range in {
+		out[i] = Dependency{
+			Kind: d.GetKind(), System: d.GetSystem(), Target: d.GetTarget(), Operation: d.GetOperation(),
+			Calls: d.GetCalls(), TotalMs: d.GetTotalMs(), MaxMs: d.GetMaxMs(), Errors: d.GetErrors(),
+		}
+	}
+	return out
 }
 
 func validationErrorEvents(in []ValidationError) []*eventv1.ValidationError {
@@ -88,6 +117,9 @@ func (r SpanRow) Event() *eventv1.SpanEvent {
 		Name: r.Name, Kind: r.Kind, ServiceName: r.ServiceName, DurationMs: r.DurationMs, Status: r.Status,
 		StatusCode: uint32(r.StatusCode), Attributes: r.Attributes, Release: r.Release, Commit: r.Commit,
 		StatusMessage: r.StatusMessage, Events: spanEventEntries(r.Events), Links: spanLinkEvents(r.Links),
+		RootMethod: r.RootMethod, RootPath: r.RootPath, ConsumerId: r.ConsumerID, ConsumerGroup: r.ConsumerGroup,
+		Attribution: r.Attribution, DepKind: r.DepKind, DepSystem: r.DepSystem, DepTarget: r.DepTarget,
+		DepOperation: r.DepOperation, SamplingWeight: StoredSamplingWeight(r.SamplingWeight),
 	}
 }
 

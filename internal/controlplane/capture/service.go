@@ -88,7 +88,7 @@ func (s *Service) Get(ctx context.Context, app App) (Stored, error) {
 	}
 	return Stored{
 		App:       app,
-		Policy:    withResources(fromRow(row.Enabled, row.SampleRate, row.CaptureHeaders, row.CaptureRequestBody, row.CaptureResponseBody, row.MaxPayloadBytes), row.ResourcesEnabled, row.ResourcesMinIntervalS, row.ResourcesDisabled),
+		Policy:    withSlowTraces(withResources(fromRow(row.Enabled, row.SampleRate, row.CaptureHeaders, row.CaptureRequestBody, row.CaptureResponseBody, row.MaxPayloadBytes), row.ResourcesEnabled, row.ResourcesMinIntervalS, row.ResourcesDisabled), row.KeepSlowTraces, row.SlowTraceMs),
 		UpdatedAt: &row.UpdatedAt,
 		UpdatedBy: row.UpdatedBy,
 	}, nil
@@ -117,11 +117,16 @@ func (s *Service) Put(ctx context.Context, actor uuid.UUID, app App, pol Policy)
 		v := int32(*pol.MaxPayloadBytes) //nolint:gosec // Validate bounds it to s.limit; config bounds that to ingest.max_body_bytes.
 		maxBytes = &v
 	}
+	var slowMs *int32
+	if pol.SlowTraceMs != nil {
+		v := int32(*pol.SlowTraceMs) //nolint:gosec // Validate bounds it to 1000..600000.
+		slowMs = &v
+	}
 	prev, err := q.GetCapturePolicy(ctx, app.ID)
 	var previous any
 	switch {
 	case err == nil:
-		previous = policyValues(withResources(fromRow(prev.Enabled, prev.SampleRate, prev.CaptureHeaders, prev.CaptureRequestBody, prev.CaptureResponseBody, prev.MaxPayloadBytes), prev.ResourcesEnabled, prev.ResourcesMinIntervalS, prev.ResourcesDisabled))
+		previous = policyValues(withSlowTraces(withResources(fromRow(prev.Enabled, prev.SampleRate, prev.CaptureHeaders, prev.CaptureRequestBody, prev.CaptureResponseBody, prev.MaxPayloadBytes), prev.ResourcesEnabled, prev.ResourcesMinIntervalS, prev.ResourcesDisabled), prev.KeepSlowTraces, prev.SlowTraceMs))
 	case errors.Is(err, pgx.ErrNoRows):
 		previous = policyValues(Default())
 	default:
@@ -139,11 +144,13 @@ func (s *Service) Put(ctx context.Context, actor uuid.UUID, app App, pol Policy)
 		ResourcesEnabled:      pol.Resources.Enabled,
 		ResourcesMinIntervalS: int32(max(pol.Resources.MinIntervalS, ResourcesMinIntervalS)), //nolint:gosec // Validate bounds it to 15..600.
 		ResourcesDisabled:     pol.Resources.Disabled.Names(),
+		KeepSlowTraces:        pol.KeepSlowTraces,
+		SlowTraceMs:           slowMs,
 	})
 	if err != nil {
 		return Stored{}, fmt.Errorf("capture: upsert policy: %w", err)
 	}
-	saved := withResources(fromRow(row.Enabled, row.SampleRate, row.CaptureHeaders, row.CaptureRequestBody, row.CaptureResponseBody, row.MaxPayloadBytes), row.ResourcesEnabled, row.ResourcesMinIntervalS, row.ResourcesDisabled)
+	saved := withSlowTraces(withResources(fromRow(row.Enabled, row.SampleRate, row.CaptureHeaders, row.CaptureRequestBody, row.CaptureResponseBody, row.MaxPayloadBytes), row.ResourcesEnabled, row.ResourcesMinIntervalS, row.ResourcesDisabled), row.KeepSlowTraces, row.SlowTraceMs)
 	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
 		User:    &actor,
 		Actor:   &actor,
@@ -242,6 +249,16 @@ func withResources(p Policy, enabled bool, minInterval int32, disabled []string)
 	return p
 }
 
+// withSlowTraces sets the slow-trace part of a stored policy.
+func withSlowTraces(p Policy, keep bool, ms *int32) Policy {
+	p.KeepSlowTraces = keep
+	if ms != nil {
+		v := int(*ms)
+		p.SlowTraceMs = &v
+	}
+	return p
+}
+
 // policyValues is a policy as audit changes record it.
 func policyValues(p Policy) map[string]any {
 	m := map[string]any{
@@ -256,9 +273,14 @@ func policyValues(p Policy) map[string]any {
 			"min_interval_s":      p.Resources.MinIntervalS,
 			"disabled_collectors": p.Resources.Disabled.Names(),
 		},
+		"keep_slow_traces": p.KeepSlowTraces,
+		"slow_trace_ms":    nil,
 	}
 	if p.MaxPayloadBytes != nil {
 		m["max_payload_bytes"] = *p.MaxPayloadBytes
+	}
+	if p.SlowTraceMs != nil {
+		m["slow_trace_ms"] = *p.SlowTraceMs
 	}
 	return m
 }

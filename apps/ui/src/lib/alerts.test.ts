@@ -11,17 +11,16 @@ import {
   formatMetric,
   formatSpan,
   incidentCount,
+  incidentHref,
   incidentsHref,
-  incidentsRange,
   isCron,
   isHookUrl,
-  isAiMetric,
+  isDependencyMetric,
   isResourceMetric,
   METRICS,
   metricGroup,
   newChannelDraft,
   newRuleDraft,
-  openCount,
   ruleDraftOf,
   ruleSummary,
   scheduleText,
@@ -57,20 +56,15 @@ const RULE: AlertRule = {
 };
 
 describe("incidents", () => {
-  it("counts open incidents for the badge", () => {
-    expect(openCount([{ open: true }, { open: false }, { open: true }])).toBe(2);
-    expect(openCount(null)).toBe(0);
+  it("shows the open count as the badge", () => {
     expect(badgeText(0)).toBe("");
     expect(badgeText(3)).toBe("3");
     expect(badgeText(250)).toBe("99+");
   });
 
-  it("reads the range from the URL", () => {
-    expect(incidentsRange("24h")).toBe("24h");
-    expect(incidentsRange("1y")).toBe("7d");
-    expect(incidentsRange(undefined)).toBe("7d");
+  it("links to the list and to an incident by its number", () => {
     expect(incidentsHref("shop")).toBe("/project/shop/incidents");
-    expect(incidentsHref("shop", "30d")).toBe("/project/shop/incidents?range=30d");
+    expect(incidentHref("shop", 42)).toBe("/project/shop/incidents/42");
   });
 
   it("formats spans and durations", () => {
@@ -155,36 +149,42 @@ describe("metrics", () => {
     expect(p95.ok && p95.body.filters).toEqual({ consumer: "alice", endpoint: "GET /a" });
   });
 
-  it("labels, formats and checks the AI metrics (P9.3), which keep their filters", () => {
+  it("labels, formats and checks the dependency metrics (ADR 0012, P10.1), which keep their filters", () => {
     const label = (v: string) => METRICS.find((m) => m.value === v)?.label;
-    expect(label("ai_spend_usd")).toBe("AI spend");
-    expect(label("ai_calls_per_request")).toBe("AI calls per request");
-    expect(label("ai_error_rate")).toBe("AI error rate");
-    expect(label("ai_ttft_p95")).toBe("AI time to first token p95");
-    expect(formatMetric("ai_spend_usd", 1234.5)).toBe("$1,234.50");
-    expect(formatMetric("ai_calls_per_request", 501)).toBe("501");
-    expect(formatMetric("ai_error_rate", 0.125)).toBe("12.5%");
-    expect(formatMetric("ai_ttft_p95", 1840)).toBe("1.84 s");
-    expect(thresholdUnit("ai_spend_usd")).toBe("USD");
-    expect(thresholdUnit("ai_calls_per_request")).toBe("calls");
-    expect(thresholdUnit("ai_error_rate")).toBe("%");
-    expect(thresholdUnit("ai_ttft_p95")).toBe("ms");
-    expect(isAiMetric("ai_spend_usd") && !isResourceMetric("ai_spend_usd")).toBe(true);
-    expect(isAiMetric("p95")).toBe(false);
-    expect(metricGroup("ai_error_rate")).toBe("AI calls");
+    expect(label("dependency_p95")).toBe("Dependency time per request p95");
+    expect(label("dependency_error_rate")).toBe("Dependency error rate");
+    expect(label("db_time_per_request")).toBe("DB time per request");
+    expect(formatMetric("dependency_p95", 412.4)).toBe("412 ms");
+    expect(formatMetric("dependency_p95", 1840)).toBe("1.84 s");
+    expect(formatMetric("dependency_error_rate", 0.125)).toBe("12.5%");
+    expect(formatMetric("db_time_per_request", 41.6)).toBe("42 ms");
+    expect(formatMetric("db_time_per_request", 0)).toBe("0 ms");
+    // No data (no request carried a dependency summary) is never shown as 0.
+    expect(formatMetric("db_time_per_request", null)).toBe("–");
+    expect(formatMetric("dependency_error_rate", null)).toBe("–");
+    expect(thresholdUnit("dependency_p95")).toBe("ms");
+    expect(thresholdUnit("dependency_error_rate")).toBe("%");
+    expect(thresholdUnit("db_time_per_request")).toBe("ms");
+    for (const m of ["dependency_p95", "dependency_error_rate", "db_time_per_request"] as const) {
+      expect(isDependencyMetric(m) && !isResourceMetric(m)).toBe(true);
+      expect(metricGroup(m)).toBe("Dependencies");
+    }
+    expect(isDependencyMetric("p95")).toBe(false);
+    expect(metricGroup("p95")).toBe("Requests");
     expect(metricGroup("restarts")).toBe("Runtime resources");
     expect(metricGroup("traffic")).toBe("Requests");
-    expect(conditionText("ai_spend_usd", "gt", 50)).toBe("> $50.00");
+    expect(conditionText("db_time_per_request", "gt", 200)).toBe("> 200 ms");
+    expect(conditionText("dependency_error_rate", "gt", 0.05)).toBe("> 5.0%");
 
-    const base = { ...newRuleDraft("app1", "production"), name: "ai", endpoint: "POST /agent", consumer: "acme" };
-    const spend = checkRuleDraft({ ...withMetric(base, "ai_spend_usd", false) });
-    expect(spend.ok && spend.body.threshold).toBe(50);
-    expect(spend.ok && spend.body.filters).toEqual({ consumer: "acme", endpoint: "POST /agent" });
-    const rate = checkRuleDraft({ ...base, metric: "ai_error_rate", threshold: "5" });
+    const base = { ...newRuleDraft("app1", "production"), name: "deps", endpoint: "GET /orders/{id}", consumer: "acme" };
+    const db = checkRuleDraft({ ...withMetric(base, "db_time_per_request", false) });
+    expect(db.ok && db.body.threshold).toBe(200);
+    expect(db.ok && db.body.filters).toEqual({ consumer: "acme", endpoint: "GET /orders/{id}" });
+    const rate = checkRuleDraft({ ...base, metric: "dependency_error_rate", threshold: "5" });
     expect(rate.ok && rate.body.threshold).toBe(0.05);
-    expect(checkRuleDraft({ ...base, metric: "ai_error_rate", threshold: "150" }).ok).toBe(false);
-    const loop = checkRuleDraft({ ...base, metric: "ai_calls_per_request", threshold: "100" });
-    expect(loop.ok && loop.body.threshold).toBe(100);
+    expect(checkRuleDraft({ ...base, metric: "dependency_error_rate", threshold: "150" }).ok).toBe(false);
+    const p95 = checkRuleDraft({ ...withMetric(base, "dependency_p95", false) });
+    expect(p95.ok && p95.body.threshold).toBe(500);
   });
 
   it("summarizes rules", () => {
@@ -353,5 +353,16 @@ describe("copy", () => {
       "The channel didn’t accept the test notification (HTTP 404). Check its settings.",
     );
     expect(testError(503, "unavailable")).toBe("We couldn’t reach APILens. Check your connection and try again.");
+  });
+});
+
+describe("log metrics", () => {
+  it("are grouped as Logs, start a new rule from a link, and default to any error log", async () => {
+    const { metricGroup, startMetric, newRuleHref, METRICS } = await import("./alerts");
+    expect(metricGroup("log_errors")).toBe("Logs");
+    expect(startMetric("log_errors")).toBe("log_errors");
+    expect(startMetric(["nope"])).toBeNull();
+    expect(newRuleHref("shop", "log_errors")).toBe("/project/shop/incidents/rules/new?metric=log_errors");
+    expect(METRICS.find((m) => m.value === "log_errors")).toMatchObject({ defaultCondition: "gt", defaultThreshold: 0, unit: "count" });
   });
 });

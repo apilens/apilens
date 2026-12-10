@@ -1,0 +1,39 @@
+# Nightly incident acceptance replay (`task test:acceptance`).
+#
+# TestDiskFullAcceptanceReplay replays about 60 hours of a disk-full outage
+# (412 "Insufficient disk space" on four endpoints) minute by minute through
+# every Detector and asserts exactly one Incident, its Cause, auto-resolve and
+# one opened plus one resolved notification. It takes over ten minutes, so the
+# per-PR integration suite leaves it out (build tag `acceptance`).
+name: Incident acceptance
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * *'
+
+permissions: {}
+
+concurrency:
+  group: acceptance-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  replay:
+    name: Disk-full acceptance replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Acceptance replay
+        run: go test -count=1 -timeout 30m -tags=integration,acceptance -run '^TestDiskFullAcceptanceReplay$' -v ./internal/alerts/

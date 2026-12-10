@@ -10,14 +10,14 @@
       {
         "text": {
           "emoji": true,
-          "text": "Resolved: Checkout <5xx> rate & more",
+          "text": "INC-42 resolved: Checkout <5xx> rate & more on storefront · production",
           "type": "plain_text"
         },
         "type": "header"
       },
       {
         "text": {
-          "text": ":white_check_mark: Error rate (4xx + 5xx) on storefront (production) is no longer &gt; 5% over the last 5 minutes.",
+          "text": ":white_check_mark: High severity in production on storefront. It lasted 35 minutes.",
           "type": "mrkdwn"
         },
         "type": "section"
@@ -25,7 +25,11 @@
       {
         "fields": [
           {
-            "text": "*App*\nstorefront",
+            "text": "*Severity*\nHigh",
+            "type": "mrkdwn"
+          },
+          {
+            "text": "*State*\nResolved",
             "type": "mrkdwn"
           },
           {
@@ -33,19 +37,15 @@
             "type": "mrkdwn"
           },
           {
-            "text": "*Metric*\nError rate (4xx + 5xx)",
+            "text": "*Apps*\nstorefront",
             "type": "mrkdwn"
           },
           {
-            "text": "*Latest value*\n1.2%",
+            "text": "*Impact*\n38 consumers · 4 endpoints · 41% failing",
             "type": "mrkdwn"
           },
           {
-            "text": "*Threshold*\n&gt; 5%",
-            "type": "mrkdwn"
-          },
-          {
-            "text": "*Window*\n5 minutes",
+            "text": "*Duration*\n35 minutes",
             "type": "mrkdwn"
           }
         ],
@@ -69,12 +69,12 @@
               "type": "plain_text"
             },
             "type": "button",
-            "url": "https://app.example.com/shop/incidents?event=0b9c3a52-6a3e-4f0e-9d0b-6c2f1e7d8a41"
+            "url": "https://app.example.com/project/shop/incidents/42"
           }
         ],
         "type": "actions"
       }
     ],
-    "text": "Resolved: Checkout &lt;5xx&gt; rate &amp; more — Error rate (4xx + 5xx) on storefront (production) is no longer &gt; 5% over the last 5 minutes."
+    "text": "INC-42 resolved: Checkout &lt;5xx&gt; rate &amp; more on storefront · production — High severity in production on storefront. It lasted 35 minutes."
   }
 }

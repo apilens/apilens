@@ -21,13 +21,17 @@ export async function ComingSoonPage({ project, view, title, blurb }: { project:
   );
 }
 
-/** The Coming soon card alone, for a page or a settings section: the tag, the name, what it will hold. */
-export function ComingSoonCard({ project, title, blurb, heading = "h1" }: { project: string; title: string; blurb: string; heading?: "h1" | "h2" }) {
-  const H = heading;
+/**
+ * The Coming soon card alone, for a page or a settings section: the tag, the name, what it will
+ * hold. `heading` is "none" where the page already names the section in its own header, so the
+ * card does not say the same words twice; the card is then labelled by `title` directly.
+ */
+export function ComingSoonCard({ project, title, blurb, heading = "h1" }: { project: string; title: string; blurb: string; heading?: "h1" | "h2" | "none" }) {
+  const H = heading === "none" ? null : heading;
   return (
-    <section className="cs-soon__card" aria-labelledby="cs-soon-title">
+    <section className="cs-soon__card" {...(H ? { "aria-labelledby": "cs-soon-title" } : { "aria-label": title })}>
       <span className="cs-soon__tag">Coming soon</span>
-      <H id="cs-soon-title">{title}</H>
+      {H ? <H id="cs-soon-title">{title}</H> : null}
       <p>{blurb}</p>
       <p className="cs-soon__meanwhile">
         Meanwhile, <a href={projectHref(project, "traffic")}>Traffic</a> and <a href={projectHref(project, "explore")}>Explore</a> show every request, its status and

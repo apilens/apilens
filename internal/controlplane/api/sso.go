@@ -174,6 +174,7 @@ func (s *SSOConnections) Register(api huma.API) {
 func (s *SSOConnections) problem(ctx context.Context, op string, err error) error {
 	var notAllowed *orgs.DomainNotAllowedError
 	var taken *orgs.SSODomainTakenError
+	var unverified *orgs.DomainNotVerifiedError
 	switch {
 	case errors.Is(err, orgs.ErrNotFound):
 		return identity.Err(identity.CodeNotFound)
@@ -187,6 +188,8 @@ func (s *SSOConnections) problem(ctx context.Context, op string, err error) erro
 		return identity.Err(identity.CodeSSODomainTaken)
 	case errors.As(err, &notAllowed):
 		return identity.Err(identity.CodeDomainNotAllowed)
+	case errors.As(err, &unverified):
+		return identity.Err(identity.CodeDomainNotVerified)
 	case errors.Is(err, orgs.ErrInvalid), errors.Is(err, orgs.ErrSSOSecretRequired):
 		return identity.Err(identity.CodeInvalidRequest)
 	default:

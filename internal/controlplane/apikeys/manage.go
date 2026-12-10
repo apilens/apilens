@@ -28,10 +28,14 @@ const (
 	// data carries that the project does not have yet. It needs ingest and
 	// has no effect on a key limited to some apps.
 	ScopeAppsCreate = "apps:create"
+	// ScopeRUM makes a key a browser key (ADR 0019): it may send browser
+	// events for one app from its allowed origins, and nothing else. It is
+	// exclusive: a key with rum carries no other scope.
+	ScopeRUM = "rum"
 )
 
 // Scopes are the scopes a key can carry, in storage order.
-var Scopes = []string{ScopeIngest, ScopeAppsCreate, ScopeRead}
+var Scopes = []string{ScopeIngest, ScopeAppsCreate, ScopeRead, ScopeRUM}
 
 // MaxKeyApps bounds the apps a key can be limited to.
 const MaxKeyApps = 100
@@ -47,7 +51,7 @@ const MaxRateLimitPerMinute = 100_000_000
 
 // Errors returned by Service.
 var (
-	// ErrInvalid: the name, scopes or expiry are unusable.
+	// ErrInvalid: the name, scopes, expiry, apps or origins are unusable.
 	ErrInvalid = errors.New("apikeys: invalid name, scopes or expiry")
 	// ErrNotFound: no active project has the id (it was deleted after the
 	// caller authorized the request).
@@ -97,6 +101,9 @@ type Key struct {
 	// RotatedTo is the key that replaced this one in a rotation; nil if
 	// none.
 	RotatedTo *uuid.UUID
+	// AllowedOrigins are the origins a browser key (scope rum) accepts
+	// events from; nil for other keys.
+	AllowedOrigins []string
 }
 
 // Creator is the user who created a key.
@@ -150,6 +157,10 @@ type NewKey struct {
 	// Environments pins the key to these environments of the project; nil
 	// allows every environment.
 	Environments []string
+	// AllowedOrigins are the origins of a browser key (scope rum): required
+	// for one, refused for any other key. A browser key also needs exactly
+	// one app in AppIDs.
+	AllowedOrigins []string
 }
 
 // Access is what an existing key may do with apps and environments, and
@@ -165,6 +176,11 @@ type Access struct {
 	// environment) when SetEnvironments is true; otherwise they are kept.
 	Environments    []string
 	SetEnvironments bool
+	// AllowedOrigins replaces the origins of a browser key when
+	// SetAllowedOrigins is true; otherwise they are kept. A browser key
+	// keeps exactly one app and at least one origin; any other key has none.
+	AllowedOrigins    []string
+	SetAllowedOrigins bool
 }
 
 // Created is a newly created key with its raw value, which is shown once.
@@ -272,7 +288,26 @@ func NormalizeScopes(in []string) ([]string, error) {
 	if slices.Contains(out, ScopeAppsCreate) && !slices.Contains(out, ScopeIngest) {
 		return nil, ErrInvalid
 	}
+	if slices.Contains(out, ScopeRUM) && len(out) != 1 {
+		return nil, ErrInvalid
+	}
 	return out, nil
+}
+
+// browserAccess validates what a browser key needs and other keys must not
+// have: exactly one app and at least one origin for scope rum, no origins
+// otherwise. It returns the normalised origins (nil for other keys).
+func browserAccess(scopes []string, appIDs []uuid.UUID, origins []string) ([]string, error) {
+	if !IsBrowser(scopes) {
+		if len(origins) > 0 {
+			return nil, ErrInvalid
+		}
+		return nil, nil
+	}
+	if len(appIDs) != 1 {
+		return nil, ErrInvalid
+	}
+	return NormalizeOrigins(origins)
 }
 
 // withAppsCreate returns scopes with apps:create added or removed; it only
@@ -386,7 +421,11 @@ func (s *Service) CreateKey(ctx context.Context, user, projectID uuid.UUID, k Ne
 	if err != nil {
 		return Created{}, err
 	}
-	raw, prefix, hash, err := Generate()
+	origins, err := browserAccess(scopes, k.AppIDs, k.AllowedOrigins)
+	if err != nil {
+		return Created{}, err
+	}
+	raw, prefix, hash, err := generateFor(scopes)
 	if err != nil {
 		return Created{}, err
 	}
@@ -414,7 +453,7 @@ func (s *Service) CreateKey(ctx context.Context, user, projectID uuid.UUID, k Ne
 	}
 	row, err := q.CreateAPIKey(ctx, db.CreateAPIKeyParams{
 		ID: uuid.New(), ProjectID: p.ID, Name: name, Prefix: prefix, KeyHash: hash, Scopes: scopes, ExpiresAt: expiresAt, AppIds: appIDs,
-		CreatedBy: &user, RateLimitPerMinute: limit, Environments: envs,
+		CreatedBy: &user, RateLimitPerMinute: limit, Environments: envs, AllowedOrigins: origins,
 	})
 	if err != nil {
 		return Created{}, fmt.Errorf("apikeys: create: %w", err)
@@ -423,6 +462,9 @@ func (s *Service) CreateKey(ctx context.Context, user, projectID uuid.UUID, k Ne
 	meta["app_ids"] = idStrings(row.AppIds)
 	meta["rate_limit_per_minute"] = intPtr(row.RateLimitPerMinute)
 	meta["environments"] = row.Environments
+	if row.AllowedOrigins != nil {
+		meta["allowed_origins"] = row.AllowedOrigins
+	}
 	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
 		User:    &user,
 		Actor:   &user,
@@ -444,7 +486,7 @@ func (s *Service) CreateKey(ctx context.Context, user, projectID uuid.UUID, k Ne
 		Key: Key{
 			ID: row.ID, ProjectID: row.ProjectID, Name: row.Name, Prefix: row.Prefix, Scopes: row.Scopes, AppIDs: row.AppIds,
 			RateLimitPerMinute: intPtr(row.RateLimitPerMinute), Environments: row.Environments, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt,
-			CreatedBy: creator(row.CreatorID, row.CreatorName, row.CreatorEmail),
+			CreatedBy: creator(row.CreatorID, row.CreatorName, row.CreatorEmail), AllowedOrigins: row.AllowedOrigins,
 		},
 		Raw: raw,
 	}, nil
@@ -484,6 +526,13 @@ func (s *Service) UpdateAccess(ctx context.Context, user, projectID, id uuid.UUI
 		}
 	}
 	scopes := withAppsCreate(k.Scopes, a.CanCreateApps)
+	origins := k.AllowedOrigins
+	if a.SetAllowedOrigins {
+		origins = a.AllowedOrigins
+	}
+	if origins, err = browserAccess(scopes, appIDs, origins); err != nil {
+		return Key{}, err
+	}
 	limit := k.RateLimitPerMinute
 	if a.RateLimitPerMinute != nil {
 		limit = nil
@@ -493,7 +542,7 @@ func (s *Service) UpdateAccess(ctx context.Context, user, projectID, id uuid.UUI
 			}
 		}
 	}
-	if err := q.UpdateAPIKeyAccess(ctx, db.UpdateAPIKeyAccessParams{ID: k.ID, Scopes: scopes, AppIds: appIDs, RateLimitPerMinute: limit, Environments: envs}); err != nil {
+	if err := q.UpdateAPIKeyAccess(ctx, db.UpdateAPIKeyAccessParams{ID: k.ID, Scopes: scopes, AppIds: appIDs, RateLimitPerMinute: limit, Environments: envs, AllowedOrigins: origins}); err != nil {
 		return Key{}, fmt.Errorf("apikeys: update: %w", err)
 	}
 	meta := keyMeta(p, k.ID, k.Name, k.Prefix, scopes)
@@ -501,6 +550,9 @@ func (s *Service) UpdateAccess(ctx context.Context, user, projectID, id uuid.UUI
 	meta["app_ids"] = idStrings(appIDs)
 	meta["rate_limit_per_minute"] = intPtr(limit)
 	meta["environments"] = envs
+	if origins != nil {
+		meta["allowed_origins"] = origins
+	}
 	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
 		User: &user, Actor: &user, Kind: audit.APIKeyUpdated,
 		Org: &p.OrgID, Project: &p.ID, Target: keyTarget(k.ID, k.Name),
@@ -531,7 +583,7 @@ func (s *Service) UpdateAccess(ctx context.Context, user, projectID, id uuid.UUI
 		ID: k.ID, ProjectID: p.ID, Name: k.Name, Prefix: k.Prefix, Scopes: scopes, AppIDs: appIDs, Environments: envs,
 		RateLimitPerMinute: intPtr(limit), CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt,
 		LastUsedSDK: k.LastUsedSdk, LastUsedIP: k.LastUsedIp, CreatedBy: creator(k.CreatorID, k.CreatorName, k.CreatorEmail),
-		RotatedFrom: k.RotatedFrom, RotatedTo: k.RotatedTo,
+		RotatedFrom: k.RotatedFrom, RotatedTo: k.RotatedTo, AllowedOrigins: origins,
 	}, nil
 }
 
@@ -576,7 +628,7 @@ func (s *Service) List(ctx context.Context, projectID uuid.UUID) ([]Key, error) 
 			ID: r.ID, ProjectID: p.ID, Name: r.Name, Prefix: r.Prefix, Scopes: r.Scopes, AppIDs: r.AppIds, Environments: r.Environments,
 			RateLimitPerMinute: intPtr(r.RateLimitPerMinute), CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, RevokedAt: r.RevokedAt, LastUsedAt: r.LastUsedAt,
 			LastUsedSDK: r.LastUsedSdk, LastUsedIP: r.LastUsedIp, CreatedBy: creator(r.CreatorID, r.CreatorName, r.CreatorEmail),
-			AppsSeen: byKey[r.ID], RotatedFrom: r.RotatedFrom, RotatedTo: r.RotatedTo,
+			AppsSeen: byKey[r.ID], RotatedFrom: r.RotatedFrom, RotatedTo: r.RotatedTo, AllowedOrigins: r.AllowedOrigins,
 		})
 	}
 	return out, nil
@@ -686,11 +738,6 @@ func (s *Service) Rotate(ctx context.Context, user, projectID, id uuid.UUID, ove
 	if err != nil {
 		return Rotated{}, err
 	}
-	raw, prefix, hash, err := Generate()
-	if err != nil {
-		return Rotated{}, err
-	}
-
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Rotated{}, fmt.Errorf("apikeys: begin: %w", err)
@@ -723,9 +770,15 @@ func (s *Service) Rotate(ctx context.Context, user, projectID, id uuid.UUID, ove
 	if k.ExpiresAt != nil && k.ExpiresAt.Before(oldExpires) {
 		oldExpires = k.ExpiresAt.UTC()
 	}
+	// The successor is a key of the same kind: a browser key stays one.
+	raw, prefix, hash, err := generateFor(k.Scopes)
+	if err != nil {
+		return Rotated{}, err
+	}
 	row, err := q.CreateAPIKey(ctx, db.CreateAPIKeyParams{
 		ID: uuid.New(), ProjectID: p.ID, Name: k.Name, Prefix: prefix, KeyHash: hash, Scopes: k.Scopes, AppIds: k.AppIds,
 		CreatedBy: &user, RateLimitPerMinute: k.RateLimitPerMinute, Environments: k.Environments, RotatedFrom: &k.ID,
+		AllowedOrigins: k.AllowedOrigins,
 	})
 	if err != nil {
 		return Rotated{}, fmt.Errorf("apikeys: create successor: %w", err)
@@ -767,6 +820,7 @@ func (s *Service) Rotate(ctx context.Context, user, projectID, id uuid.UUID, ove
 				ID: row.ID, ProjectID: row.ProjectID, Name: row.Name, Prefix: row.Prefix, Scopes: row.Scopes, AppIDs: row.AppIds,
 				RateLimitPerMinute: intPtr(row.RateLimitPerMinute), Environments: row.Environments, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt,
 				CreatedBy: creator(row.CreatorID, row.CreatorName, row.CreatorEmail), RotatedFrom: row.RotatedFrom,
+				AllowedOrigins: row.AllowedOrigins,
 			},
 			Raw: raw,
 		},
@@ -774,6 +828,7 @@ func (s *Service) Rotate(ctx context.Context, user, projectID, id uuid.UUID, ove
 			ID: k.ID, ProjectID: p.ID, Name: k.Name, Prefix: k.Prefix, Scopes: k.Scopes, AppIDs: k.AppIds, Environments: k.Environments,
 			RateLimitPerMinute: intPtr(k.RateLimitPerMinute), CreatedAt: k.CreatedAt, ExpiresAt: &oldExpires, LastUsedAt: k.LastUsedAt,
 			LastUsedSDK: k.LastUsedSdk, LastUsedIP: k.LastUsedIp, CreatedBy: creatorOf, RotatedFrom: k.RotatedFrom, RotatedTo: &row.ID,
+			AllowedOrigins: k.AllowedOrigins,
 		},
 	}, nil
 }

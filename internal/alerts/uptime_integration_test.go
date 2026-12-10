@@ -15,6 +15,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/email"
+	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/jobs"
 	"github.com/apilens/apilens/internal/testutil"
@@ -26,10 +27,14 @@ import (
 // uptime event and a notify job, and comes back up. A muted environment
 // records the same events with no notify job.
 func TestUptimePostgres(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)
 	seed, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE environments SET is_production = true WHERE project_id = $1 AND name = 'production'`, seed.ProjectID); err != nil {
 		t.Fatal(err)
 	}
 	reg := jobs.NewRegistry()
@@ -62,13 +67,21 @@ func TestUptimePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	notifyJobs := func(event uuid.UUID) int {
+	notifyJobs := func(id uuid.UUID, kind string) int {
 		t.Helper()
 		var n int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind = 'alerts.notify' AND args->>'event_id' = $1`, event.String()).Scan(&n); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind = 'alerts.notify' AND args->>'event_id' = $1 AND args->>'kind' = $2`, id.String(), kind).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
+	}
+	incident := func(env string) (id uuid.UUID, title, state string) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT i.id, i.title, i.state FROM alert_events e JOIN incidents i ON i.id = e.incident_id
+			WHERE e.kind = 'uptime' AND e.monitor_environment = $1`, env).Scan(&id, &title, &state); err != nil {
+			t.Fatalf("no Incident for the %s uptime event: %v", env, err)
+		}
+		return id, title, state
 	}
 	uptimeEvents := func(env string) []db.AlertEvent {
 		t.Helper()
@@ -129,8 +142,15 @@ func TestUptimePostgres(t *testing.T) {
 		ev.MonitorAppID == nil || *ev.MonitorAppID != seed.AppID {
 		t.Errorf("event = %+v", ev)
 	}
-	if n := notifyJobs(ev.ID); n != 1 {
-		t.Errorf("notify jobs for production = %d, want 1", n)
+	prodIncident, title, state := incident("production")
+	if title != "No heartbeats on Storefront · production" || state != "open" {
+		t.Errorf("production incident = %q %q", title, state)
+	}
+	if n := notifyJobs(prodIncident, "opened"); n != 1 {
+		t.Errorf("incident.opened notify jobs for production = %d, want 1", n)
+	}
+	if n := notifyJobs(ev.ID, "triggered"); n != 0 {
+		t.Errorf("uptime notify jobs = %d, want none", n)
 	}
 	m, err := q.GetUptimeMonitor(ctx, db.GetUptimeMonitorParams{AppID: seed.AppID, Environment: "production"})
 	if err != nil || m.Status != "down" || !m.StatusSince.Equal(stopped) || m.Muted {
@@ -142,24 +162,22 @@ func TestUptimePostgres(t *testing.T) {
 	if len(staging) != 1 || staging[0].State != "triggered" {
 		t.Fatalf("staging events = %+v, want one open", staging)
 	}
-	if n := notifyJobs(staging[0].ID); n != 0 {
+	stagingIncident, _, stagingState := incident("staging")
+	if stagingState != "open" {
+		t.Errorf("muted staging incident = %q, want open", stagingState)
+	}
+	if n := notifyJobs(stagingIncident, "opened"); n != 0 {
 		t.Errorf("notify jobs for muted staging = %d, want 0", n)
 	}
 
-	// The notifier sees the event: its project's channels, and the mute.
+	// The notifier sends the Incident to the project's channels, and
+	// nothing while the environment is muted.
 	notifier := NewNotifier(pool, jc, NotifierOptions{PublicUIURL: "https://app.example.com", Sealer: sealer}, testutil.Logger(t), nil)
-	if got, err := notifier.FanOut(ctx, NotifyArgs{EventID: ev.ID, Notification: NotifyTriggered}); err != nil || got != 1 {
+	if got, err := notifier.FanOut(ctx, NotifyArgs{EventID: prodIncident, Notification: NotifyOpened, At: stopped}); err != nil || got != 1 {
 		t.Errorf("FanOut production = %d, %v; want 1", got, err)
 	}
-	if got, err := notifier.FanOut(ctx, NotifyArgs{EventID: staging[0].ID, Notification: NotifyTriggered}); err != nil || got != 0 {
-		t.Errorf("FanOut muted staging = %d, %v; want 0", got, err)
-	}
-	if sent, err := notifier.Deliver(ctx, DeliverArgs{EventID: ev.ID, ChannelID: chID, Notification: NotifyTriggered}); err != nil || !sent {
+	if sent, err := notifier.Deliver(ctx, DeliverArgs{EventID: prodIncident, ChannelID: chID, Notification: NotifyOpened, At: stopped}); err != nil || !sent {
 		t.Fatalf("Deliver = %v, %v", sent, err)
-	}
-	row, err := q.GetUptimeEventNotification(ctx, ev.ID)
-	if err != nil || row.NotifiedAt == nil || row.AppName == "" || row.ProjectSlug != "shop" {
-		t.Errorf("notification row = %+v, %v", row, err)
 	}
 
 	// Production reports again: the event resolves at that heartbeat.
@@ -172,20 +190,29 @@ func TestUptimePostgres(t *testing.T) {
 	if len(prod) != 1 || prod[0].State != "resolved" || prod[0].EndedAt == nil || !prod[0].EndedAt.Equal(back) {
 		t.Fatalf("production after recovery = %+v", prod)
 	}
-	if n := notifyJobs(ev.ID); n != 2 {
-		t.Errorf("notify jobs for production = %d, want 2 (down, up)", n)
+	// The Incident resolves once its Alerts have been clear for a while.
+	if _, _, state := incident("production"); state != "open" {
+		t.Errorf("incident right after recovery = %q, want open", state)
+	}
+	sweeper := NewEvaluator(nil, pool, testutil.Logger(t), prometheus.NewRegistry()).WithNotifications(jc)
+	if n, err := sweeper.ResolveQuietIncidents(ctx, back.Add(incidents.AutoResolveAfter)); err != nil || n != 1 {
+		t.Fatalf("sweep = %d, %v; want 1", n, err)
+	}
+	if _, _, state := incident("production"); state != "resolved" {
+		t.Errorf("production incident after recovery = %q, want resolved", state)
+	}
+	if n := notifyJobs(prodIncident, "opened") + notifyJobs(prodIncident, "resolved"); n != 2 {
+		t.Errorf("incident notify jobs for production = %d, want 2 (opened, resolved)", n)
+	}
+	if n := notifyJobs(prodIncident, "resolved"); n != 1 {
+		t.Errorf("incident.resolved notify jobs for production = %d, want 1", n)
 	}
 
 	// Unmuting does not notify the past; a new gap would.
 	if m, err := SetUptimeMuted(ctx, q, seed.ProjectID, seed.AppID, "staging", false); err != nil || m.Muted || m.Status != "down" {
 		t.Errorf("unmute = %+v, %v", m, err)
 	}
-	if n := notifyJobs(staging[0].ID); n != 0 {
+	if n := notifyJobs(stagingIncident, "opened"); n != 0 {
 		t.Errorf("notify jobs for staging after unmute = %d, want 0", n)
-	}
-
-	// A threshold event's notification is unaffected by the uptime path.
-	if _, err := q.GetAlertEventNotification(ctx, ev.ID); err == nil {
-		t.Error("uptime event returned as a rule's event")
 	}
 }

@@ -120,6 +120,8 @@ func RegisterOpenAPI(api huma.API) {
 		},
 	})
 	addHeartbeatOperation(oapi, errBody)
+	addRumOperation(oapi, errBody)
+	addRumReplayOperation(oapi, errBody)
 }
 
 func (e *Edge) handleMetadata(w http.ResponseWriter, r *http.Request) {
@@ -215,7 +217,7 @@ func metadataRoutes(in []AppMetadataRoute) ([]AppMetadataRoute, bool) {
 	out := make([]AppMetadataRoute, 0, min(len(in), maxMetadataRoutes))
 	seen := make(map[AppMetadataRoute]bool, len(out))
 	for _, rt := range in {
-		rt = AppMetadataRoute{Method: truncate(strings.ToUpper(strings.TrimSpace(rt.Method)), 16), Path: short(rt.Path)}
+		rt = AppMetadataRoute{Method: truncate(strings.ToUpper(strings.TrimSpace(rt.Method)), 16), Path: short(canonicalRoute(rt.Path))}
 		if rt.Method == "" || rt.Path == "" || seen[rt] {
 			continue
 		}

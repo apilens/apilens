@@ -103,7 +103,7 @@ func TestGetOrg(t *testing.T) {
 		t.Fatalf("status = %d: %s", resp.Code, resp.Body)
 	}
 	d := decode[OrgDetail](t, resp)
-	if d.ID != created.ID || d.Slug != "acme" || d.Name != "Acme" || d.Role != "member" || d.DomainJoin || d.AllowedDomains == nil || len(d.AllowedDomains) != 0 {
+	if d.ID != created.ID || d.Slug != "acme" || d.Name != "Acme" || d.Role != "member" || d.AllowedDomains == nil || len(d.AllowedDomains) != 0 {
 		t.Fatalf("detail = %+v", d)
 	}
 
@@ -116,8 +116,8 @@ func TestGetOrg(t *testing.T) {
 
 func TestUpdateOrg(t *testing.T) {
 	f := setupOrgs(t, ratelimit.Rate{})
-	owner := f.user(t, "upd-owner@example.com")
-	admin := f.user(t, "upd-admin@example.com")
+	owner := f.user(t, "upd-owner@acme.io")
+	admin := f.user(t, "upd-admin@acme.com")
 	member := f.user(t, "upd-member@example.com")
 	viewer := f.user(t, "upd-viewer@example.com")
 	stranger := f.user(t, "upd-stranger@example.com")
@@ -129,22 +129,31 @@ func TestUpdateOrg(t *testing.T) {
 		return f.api.Patch(OrgsPath+"/acme", as(u), body)
 	}
 
-	resp := patch(admin, map[string]any{"name": "  Acme Corp ", "allowed_domains": []string{"acme.com", "acme.io", "acme.com"}, "domain_join": true})
+	// A domain can only be added by someone whose own verified email is at it.
+	resp := patch(admin, map[string]any{"allowed_domains": []string{"acme.com", "acme.io"}})
+	if resp.Code != http.StatusUnprocessableEntity || decode[problem](t, resp).Code != "domain_not_verified" {
+		t.Fatalf("admin adds a domain they are not at: %d %s", resp.Code, resp.Body)
+	}
+	if resp := patch(owner, map[string]any{"allowed_domains": []string{"acme.io"}}); resp.Code != http.StatusOK {
+		t.Fatalf("owner adds own domain: %d %s", resp.Code, resp.Body)
+	}
+
+	resp = patch(admin, map[string]any{"name": "  Acme Corp ", "allowed_domains": []string{"acme.com", "acme.io", "acme.com"}})
 	if resp.Code != http.StatusOK {
 		t.Fatalf("admin patch: %d %s", resp.Code, resp.Body)
 	}
 	d := decode[OrgDetail](t, resp)
-	if d.Name != "Acme Corp" || !slices.Equal(d.AllowedDomains, []string{"acme.com", "acme.io"}) || !d.DomainJoin || d.Role != "admin" || d.Slug != "acme" {
+	if d.Name != "Acme Corp" || !slices.Equal(d.AllowedDomains, []string{"acme.com", "acme.io"}) || d.Role != "admin" || d.Slug != "acme" {
 		t.Fatalf("patched = %+v", d)
 	}
 
 	// Omitted fields are unchanged; the current slug is accepted.
-	resp = patch(owner, map[string]any{"slug": "acme", "domain_join": false})
-	if d := decode[OrgDetail](t, resp); resp.Code != http.StatusOK || d.Name != "Acme Corp" || len(d.AllowedDomains) != 2 || d.DomainJoin || d.Role != "owner" {
+	resp = patch(owner, map[string]any{"slug": "acme"})
+	if d := decode[OrgDetail](t, resp); resp.Code != http.StatusOK || d.Name != "Acme Corp" || len(d.AllowedDomains) != 2 || d.Role != "owner" {
 		t.Fatalf("owner patch: %d %s", resp.Code, resp.Body)
 	}
 	got := decode[OrgDetail](t, f.api.Get(OrgsPath+"/acme", as(member)))
-	if got.Name != "Acme Corp" || len(got.AllowedDomains) != 2 || got.DomainJoin {
+	if got.Name != "Acme Corp" || len(got.AllowedDomains) != 2 {
 		t.Fatalf("persisted = %+v", got)
 	}
 
@@ -184,14 +193,14 @@ func TestUpdateOrg(t *testing.T) {
 		t.Fatalf("rejected patches changed the org: %+v", got)
 	}
 
-	if n := f.count(t, `SELECT count(*) FROM audit_events WHERE event = 'org.updated'`); n != 3 {
-		t.Fatalf("org.updated audit events = %d, want 3", n)
+	if n := f.count(t, `SELECT count(*) FROM audit_events WHERE event = 'org.updated'`); n != 4 {
+		t.Fatalf("org.updated audit events = %d, want 4", n)
 	}
 	var meta map[string]any
 	if err := f.pool.QueryRow(f.ctx, `SELECT metadata FROM audit_events WHERE event = 'org.updated' AND actor_user_id = $1`, admin).Scan(&meta); err != nil {
 		t.Fatal(err)
 	}
-	if fields, _ := meta["fields"].([]any); len(fields) != 3 || meta["slug"] != "acme" {
+	if fields, _ := meta["fields"].([]any); len(fields) != 2 || meta["slug"] != "acme" {
 		t.Fatalf("audit meta = %v", meta)
 	}
 }

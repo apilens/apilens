@@ -63,7 +63,6 @@ It runs through the same services as the dashboard, so outbox rows and audit eve
 | `proto/` | Protobuf contracts (source of truth for event schemas) |
 | `api/openapi/` | Committed OpenAPI spec generated from the Go API |
 | `apps/ui` | Next.js web UI |
-| `apps/ai` | Python AI/ML service |
 | `apps/docs` | Documentation site |
 | `packages/sdk-*` | Published SDKs (Python, TypeScript, Java), versioned independently |
 | `deploy/` | Dockerfiles, docker compose (self-host and dev) and the Helm chart |

@@ -42,6 +42,33 @@ func (q *Queries) AcceptInvitation(ctx context.Context, id uuid.UUID) (Invitatio
 	return i, err
 }
 
+const closeMemberInvitations = `-- name: CloseMemberInvitations :execrows
+UPDATE invitations i SET accepted_at = now()
+FROM memberships m
+JOIN users u ON u.id = m.user_id
+WHERE m.user_id = $1 AND i.org_id = m.org_id
+  AND ($2::uuid IS NULL OR m.org_id = $2::uuid)
+  AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+  AND i.email = u.email
+  AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+`
+
+type CloseMemberInvitationsParams struct {
+	UserID uuid.UUID
+	OrgID  *uuid.UUID
+}
+
+// Marks accepted the pending invitations to @user_id's verified address
+// from organizations they already belong to (they joined some other way),
+// optionally only @org_id's, so the links say "You're already in".
+func (q *Queries) CloseMemberInvitations(ctx context.Context, arg CloseMemberInvitationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, closeMemberInvitations, arg.UserID, arg.OrgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createInvitation = `-- name: CreateInvitation :one
 
 INSERT INTO invitations (id, org_id, email, role, token_hash, invited_by, expires_at)
@@ -163,31 +190,87 @@ func (q *Queries) GetInvitationByID(ctx context.Context, id uuid.UUID) (GetInvit
 	return i, err
 }
 
+const getInvitationByReplacedToken = `-- name: GetInvitationByReplacedToken :one
+SELECT i.id, i.org_id, i.email, i.role, i.invited_by, i.created_at, i.expires_at,
+       i.accepted_at, i.revoked_at, i.resent_at, o.slug AS org_slug, o.name AS org_name,
+       o.deleted_at AS org_deleted_at, r.replaced_at
+FROM invitation_replaced_tokens r
+JOIN invitations i ON i.id = r.invitation_id
+JOIN organizations o ON o.id = i.org_id
+WHERE r.token_hash = $1
+`
+
+type GetInvitationByReplacedTokenRow struct {
+	ID           uuid.UUID
+	OrgID        uuid.UUID
+	Email        string
+	Role         string
+	InvitedBy    *uuid.UUID
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	AcceptedAt   *time.Time
+	RevokedAt    *time.Time
+	ResentAt     *time.Time
+	OrgSlug      string
+	OrgName      string
+	OrgDeletedAt *time.Time
+	ReplacedAt   time.Time
+}
+
+// The invitation whose earlier token (rotated by a resend) hashes to
+// @token_hash, as GetInvitationByTokenHash returns it, with when the token
+// was replaced.
+func (q *Queries) GetInvitationByReplacedToken(ctx context.Context, tokenHash string) (GetInvitationByReplacedTokenRow, error) {
+	row := q.db.QueryRow(ctx, getInvitationByReplacedToken, tokenHash)
+	var i GetInvitationByReplacedTokenRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Email,
+		&i.Role,
+		&i.InvitedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.AcceptedAt,
+		&i.RevokedAt,
+		&i.ResentAt,
+		&i.OrgSlug,
+		&i.OrgName,
+		&i.OrgDeletedAt,
+		&i.ReplacedAt,
+	)
+	return i, err
+}
+
 const getInvitationByTokenHash = `-- name: GetInvitationByTokenHash :one
 SELECT i.id, i.org_id, i.email, i.role, i.invited_by, i.created_at, i.expires_at,
-       i.accepted_at, i.revoked_at, i.resent_at, o.slug AS org_slug, o.name AS org_name
+       i.accepted_at, i.revoked_at, i.resent_at, o.slug AS org_slug, o.name AS org_name,
+       o.deleted_at AS org_deleted_at
 FROM invitations i
 JOIN organizations o ON o.id = i.org_id
-WHERE i.token_hash = $1 AND o.deleted_at IS NULL
+WHERE i.token_hash = $1
 `
 
 type GetInvitationByTokenHashRow struct {
-	ID         uuid.UUID
-	OrgID      uuid.UUID
-	Email      string
-	Role       string
-	InvitedBy  *uuid.UUID
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	AcceptedAt *time.Time
-	RevokedAt  *time.Time
-	ResentAt   *time.Time
-	OrgSlug    string
-	OrgName    string
+	ID           uuid.UUID
+	OrgID        uuid.UUID
+	Email        string
+	Role         string
+	InvitedBy    *uuid.UUID
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	AcceptedAt   *time.Time
+	RevokedAt    *time.Time
+	ResentAt     *time.Time
+	OrgSlug      string
+	OrgName      string
+	OrgDeletedAt *time.Time
 }
 
-// Returns the row whatever its state, with its organization, so the caller
-// can tell a pending invitation from an accepted, revoked or expired one.
+// Returns the row whatever its state, with its organization (deleted ones
+// too, with org_deleted_at set), so the caller can tell a pending invitation
+// from an accepted, revoked or expired one, or one whose organization is
+// gone.
 func (q *Queries) GetInvitationByTokenHash(ctx context.Context, tokenHash string) (GetInvitationByTokenHashRow, error) {
 	row := q.db.QueryRow(ctx, getInvitationByTokenHash, tokenHash)
 	var i GetInvitationByTokenHashRow
@@ -204,6 +287,7 @@ func (q *Queries) GetInvitationByTokenHash(ctx context.Context, tokenHash string
 		&i.ResentAt,
 		&i.OrgSlug,
 		&i.OrgName,
+		&i.OrgDeletedAt,
 	)
 	return i, err
 }
@@ -224,6 +308,44 @@ func (q *Queries) GetInviter(ctx context.Context, id uuid.UUID) (GetInviterRow, 
 	row := q.db.QueryRow(ctx, getInviter, id)
 	var i GetInviterRow
 	err := row.Scan(&i.Email, &i.Name)
+	return i, err
+}
+
+const getNewerInvitation = `-- name: GetNewerInvitation :one
+SELECT id, created_at, expires_at, accepted_at, revoked_at, invited_by FROM invitations
+WHERE org_id = $1 AND email = $2 AND created_at > $3
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type GetNewerInvitationParams struct {
+	OrgID     uuid.UUID
+	Email     string
+	CreatedAt time.Time
+}
+
+type GetNewerInvitationRow struct {
+	ID         uuid.UUID
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	AcceptedAt *time.Time
+	RevokedAt  *time.Time
+	InvitedBy  *uuid.UUID
+}
+
+// The newest invitation to the same address and organization created after
+// @created_at (one that replaced a revoked invitation), whatever its state.
+func (q *Queries) GetNewerInvitation(ctx context.Context, arg GetNewerInvitationParams) (GetNewerInvitationRow, error) {
+	row := q.db.QueryRow(ctx, getNewerInvitation, arg.OrgID, arg.Email, arg.CreatedAt)
+	var i GetNewerInvitationRow
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.AcceptedAt,
+		&i.RevokedAt,
+		&i.InvitedBy,
+	)
 	return i, err
 }
 
@@ -468,4 +590,24 @@ func (q *Queries) RevokePendingInvitationByEmail(ctx context.Context, arg Revoke
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const saveReplacedInvitationToken = `-- name: SaveReplacedInvitationToken :exec
+INSERT INTO invitation_replaced_tokens (token_hash, invitation_id)
+SELECT token_hash, id FROM invitations
+WHERE id = $1 AND org_id = $2
+  AND accepted_at IS NULL AND revoked_at IS NULL
+ON CONFLICT (token_hash) DO NOTHING
+`
+
+type SaveReplacedInvitationTokenParams struct {
+	ID    uuid.UUID
+	OrgID uuid.UUID
+}
+
+// Keeps the current token hash of a pending invitation before a resend
+// rotates it, so the old link can say a newer one was sent.
+func (q *Queries) SaveReplacedInvitationToken(ctx context.Context, arg SaveReplacedInvitationTokenParams) error {
+	_, err := q.db.Exec(ctx, saveReplacedInvitationToken, arg.ID, arg.OrgID)
+	return err
 }

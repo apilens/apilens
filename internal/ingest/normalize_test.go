@@ -92,7 +92,7 @@ func TestHexID(t *testing.T) {
 }
 
 func TestLogLevel(t *testing.T) {
-	for in, want := range map[string]string{"warn": "WARNING", "error": "ERROR", "": "INFO", "weird": "INFO", "fatal": "CRITICAL", "trace": "DEBUG"} {
+	for in, want := range map[string]string{"warn": "WARNING", "error": "ERROR", "": "INFO", "weird": "INFO", "fatal": "CRITICAL", "trace": "TRACE"} {
 		if got := logLevel(in); got != want {
 			t.Errorf("logLevel(%q) = %q, want %q", in, got, want)
 		}

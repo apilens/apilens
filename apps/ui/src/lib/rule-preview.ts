@@ -1,7 +1,7 @@
 // The rule editor's preview (#982): the rule's metric over the last 24 hours of its app and
 // environment (`GET /traffic/timeseries`), checked against the threshold being typed, and the
 // environment typo check. Pure helpers, unit-tested in rule-preview.test.ts.
-import type { AlertCondition, AlertMetric, QueryRange, TrafficPoint } from "./identity";
+import type { AlertCondition, AlertMetric, InstanceEvent, InstanceEventKind, QueryRange, ResourceMetric, ResourcePoint, TrafficPoint } from "./identity";
 import { hasSeries, metricValues } from "./incident-metric";
 
 /** How far back the preview looks. */
@@ -9,13 +9,84 @@ export const PREVIEW_RANGE: QueryRange = "24h";
 /** How long the editor waits after the app or environment changes before it loads the preview. */
 export const PREVIEW_DEBOUNCE_MS = 400;
 
-/** Whether the preview can chart `metric`: p50, p75, Apdex and unique consumers have no series. */
-export const hasPreview = (metric: AlertMetric): boolean => hasSeries(metric);
+/** Where the preview reads `metric` from: the traffic series, a resources series, instance events or the logs timeline. */
+export type PreviewSource =
+  | { kind: "traffic" }
+  | { kind: "resource"; metric: ResourceMetric }
+  | { kind: "events"; events: InstanceEventKind[] }
+  | { kind: "logs"; level: "error" | "warning" };
 
-const COUNTS = new Set<AlertMetric>(["traffic", "errors", "server_errors", "client_errors"]);
+const RESOURCE_SERIES: Partial<Record<AlertMetric, ResourceMetric>> = {
+  cpu_pct_of_limit: "cpu_pct",
+  memory_pct_of_limit: "mem_pct",
+  cpu_throttled_ratio: "throttled_ratio",
+  event_loop_p99_ms: "event_loop_p99",
+};
+const EVENT_SERIES: Partial<Record<AlertMetric, InstanceEventKind[]>> = {
+  restarts: ["restart", "oom", "suspected_oom"],
+  oom_kills: ["oom_kill"],
+};
+/** The log metrics (ADR 0025) read the logs timeline at or above their level. */
+const LOG_SERIES: Partial<Record<AlertMetric, "error" | "warning">> = { log_errors: "error", log_warnings: "warning" };
+
+/** The series the preview reads `metric` from; null for p50, p75, Apdex, unique consumers and GC pause, which have none. */
+export function previewSource(metric: AlertMetric): PreviewSource | null {
+  if (hasSeries(metric)) return { kind: "traffic" };
+  const resource = RESOURCE_SERIES[metric];
+  if (resource) return { kind: "resource", metric: resource };
+  const events = EVENT_SERIES[metric];
+  if (events) return { kind: "events", events };
+  const level = LOG_SERIES[metric];
+  return level ? { kind: "logs", level } : null;
+}
+
+/** Whether the preview can chart `metric`. */
+export const hasPreview = (metric: AlertMetric): boolean => previewSource(metric) !== null;
+
+const COUNTS = new Set<AlertMetric>(["traffic", "errors", "server_errors", "client_errors", "restarts", "oom_kills", "log_errors", "log_warnings"]);
 
 /** Whether a count metric is scaled from the bucket to the rule's window. */
 export const isScaledCount = (metric: AlertMetric): boolean => COUNTS.has(metric);
+
+/** One bucket of a preview series that is not the traffic series; null is a gap. */
+export interface PreviewPoint {
+  ts: string;
+  value: number | null;
+}
+
+/** What the preview loads: the traffic series as the API returns it, or one value per bucket. */
+export type PreviewData = { kind: "traffic"; bucket_seconds: number; points: TrafficPoint[] } | { kind: "values"; bucket_seconds: number; points: PreviewPoint[] };
+
+/** A resources series as preview points; a bucket without heartbeats stays a gap. */
+export const resourcePoints = (points: readonly ResourcePoint[]): PreviewPoint[] => points.map((p) => ({ ts: p.t, value: p.avg }));
+
+/** Instance events of `kinds` counted per `bucketSeconds` bucket from `from` (inclusive) to `to` (exclusive). */
+export function eventBuckets(events: readonly InstanceEvent[], kinds: readonly InstanceEventKind[], from: string, to: string, bucketSeconds: number): PreviewPoint[] {
+  const start = Date.parse(from);
+  const end = Date.parse(to);
+  const width = bucketSeconds * 1000;
+  if (!(end > start) || !(width > 0)) return [];
+  const counts = new Array<number>(Math.ceil((end - start) / width)).fill(0);
+  for (const e of events) {
+    const k = Math.floor((Date.parse(e.at) - start) / width);
+    if (kinds.includes(e.kind) && k >= 0 && k < counts.length) counts[k]++;
+  }
+  return counts.map((value, k) => ({ ts: new Date(start + k * width).toISOString(), value }));
+}
+
+/**
+ * The metric per bucket, oldest first, comparable with the rule's threshold: the traffic series
+ * as `previewValues` reads it; any other series as it came, with counts scaled from the bucket to
+ * the rule's window. Empty when the metric has no series.
+ */
+export function previewSeries(metric: AlertMetric, data: PreviewData, windowSeconds: number): PreviewPoint[] {
+  if (data.kind === "traffic") {
+    const values = previewValues(metric, data.points, data.bucket_seconds, windowSeconds);
+    return values.map((value, i) => ({ ts: data.points[i].ts, value }));
+  }
+  const scale = COUNTS.has(metric) && data.bucket_seconds > 0 ? windowSeconds / data.bucket_seconds : 1;
+  return data.points.map((p) => ({ ts: p.ts, value: p.value === null ? null : p.value * scale }));
+}
 
 /**
  * The metric per bucket, oldest first, as the incident chart reads it (`metricValues`, #980):

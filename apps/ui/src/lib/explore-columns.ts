@@ -4,7 +4,7 @@
 // explore-columns.test.ts.
 import type { RequestRow } from "./identity";
 
-export type ColumnId = "time" | "status" | "method" | "path" | "app" | "env" | "latency" | "consumer" | "size";
+export type ColumnId = "time" | "status" | "method" | "path" | "app" | "env" | "latency" | "consumer" | "size" | "db_ms" | "http_ms";
 
 export interface ColumnDef {
   id: ColumnId;
@@ -25,7 +25,12 @@ export const COLUMNS: readonly ColumnDef[] = [
   { id: "latency", label: "Latency", width: "80px", align: "end" },
   { id: "consumer", label: "Consumer", width: "160px" },
   { id: "size", label: "Size", width: "80px", align: "end" },
+  { id: "db_ms", label: "DB time", width: "90px", align: "end" },
+  { id: "http_ms", label: "Outbound time", width: "120px", align: "end" },
 ];
+
+/** The columns that are off until the viewer turns them on: a request's database and outbound HTTP time (its dependency summary). */
+export const OPT_IN: ReadonlySet<ColumnId> = new Set<ColumnId>(["db_ms", "http_ms"]);
 
 export const columnDef = (id: ColumnId): ColumnDef => COLUMNS.find((c) => c.id === id) ?? COLUMNS[0];
 const isColumn = (v: unknown): v is ColumnId => COLUMNS.some((c) => c.id === v);
@@ -66,13 +71,13 @@ export function autoHidden(rows: readonly Pick<RequestRow, "app_id" | "environme
   return out;
 }
 
-/** Whether a column is on: as the viewer set it, else on unless it hides itself. */
-export const isShown = (prefs: ColumnPrefs, auto: ReadonlySet<ColumnId>, id: ColumnId) => prefs.shown[id] ?? !auto.has(id);
+/** Whether a column is on: as the viewer set it, else on unless it hides itself or is one the viewer has to turn on. */
+export const isShown = (prefs: ColumnPrefs, auto: ReadonlySet<ColumnId>, id: ColumnId) => prefs.shown[id] ?? (!auto.has(id) && !OPT_IN.has(id));
 
-/** The columns narrow tables drop: App, Env and Size under 860px, Method too under 640px. */
+/** The columns narrow tables drop: App, Env, Size, DB time and Outbound time under 860px, Method too under 640px. */
 export function droppedAt(width: number): Set<ColumnId> {
   const out = new Set<ColumnId>();
-  if (width > 0 && width < 860) for (const id of ["app", "env", "size"] as const) out.add(id);
+  if (width > 0 && width < 860) for (const id of ["app", "env", "size", "db_ms", "http_ms"] as const) out.add(id);
   if (width > 0 && width < 640) out.add("method");
   return out;
 }

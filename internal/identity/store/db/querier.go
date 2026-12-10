@@ -25,6 +25,9 @@ type Querier interface {
 	// The database's current time: an export ends there, on the clock that
 	// stamps created_at, so a skewed app clock cannot cut or extend it.
 	AuditClock(ctx context.Context) (time.Time, error)
+	// Whether a user's backup code with this hash exists and was already used,
+	// so a spent code can be told from a wrong one.
+	BackupCodeSpent(ctx context.Context, arg BackupCodeSpentParams) (bool, error)
 	// Cancels every pending request of a user, e.g. before a new request or
 	// once 2FA has been turned off another way.
 	CancelPendingRecoveryRequestsForUser(ctx context.Context, arg CancelPendingRecoveryRequestsForUserParams) (int64, error)
@@ -58,6 +61,9 @@ type Querier interface {
 	CountAuditEventsForProject(ctx context.Context, arg CountAuditEventsForProjectParams) (int64, error)
 	// Number of passkeys registered to a user.
 	CountPasskeyCredentialsForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	// The second factors of a user: a confirmed authenticator app (0 or 1) and their
+	// passkeys.
+	CountSecondFactorsForUser(ctx context.Context, userID uuid.UUID) (CountSecondFactorsForUserRow, error)
 	// Number of backup codes a user can still spend (2FA status).
 	CountUnusedBackupCodesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	// Stores a fresh set of backup codes for a user: ids[i] pairs with
@@ -69,7 +75,8 @@ type Querier interface {
 	// identity reads or writes auth_email_tokens (ADR 0005); link_token_hash and
 	// code_hash are hashes, never the secrets. next_path must be a relative path
 	// (the table check rejects anything else). Call InvalidateEmailTokensForEmail
-	// first so only the newest email works.
+	// first so only the newest email works. first_name/last_name are the names a
+	// sign-up typed, applied only if the code creates the account.
 	CreateEmailToken(ctx context.Context, arg CreateEmailTokenParams) (AuthEmailToken, error)
 	// The first sign-in of a verified address (users.FindOrCreateByVerifiedEmail):
 	// the user starts verified, signed in, and with the default preferences and
@@ -94,6 +101,11 @@ type Querier interface {
 	// reads or writes sessions (ADR 0005); token_hash is the SHA-256 of the
 	// refresh token, never the token itself.
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	// Trusts a browser to skip the second factor of user until expires_at. Only
+	// identity reads or writes trusted_browsers (ADR 0005); token_hash is the
+	// SHA-256 of the cookie's token, never the token itself. Fails with a
+	// foreign key violation when the user's 2FA is not on (no user_totp row).
+	CreateTrustedBrowser(ctx context.Context, arg CreateTrustedBrowserParams) (TrustedBrowser, error)
 	// Only the identity module reads or writes users (ADR 0005); every lookup
 	// and update below ignores soft-deleted rows.
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
@@ -104,6 +116,9 @@ type Querier interface {
 	DeleteAuditEventsBefore(ctx context.Context, arg DeleteAuditEventsBeforeParams) (int64, error)
 	// Removes all of a user's backup codes, used or not (regenerate, disable).
 	DeleteBackupCodesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	// Drops a user's trust that ran out before now (the lookup ignores it
+	// anyway), each time they trust another browser, so rows do not pile up.
+	DeleteExpiredTrustedBrowsersForUser(ctx context.Context, arg DeleteExpiredTrustedBrowsersForUserParams) (int64, error)
 	DeleteOAuthAuthRequest(ctx context.Context, id uuid.UUID) error
 	// Removes one passkey of a user; scoped by user_id so a caller cannot remove
 	// another user's passkey. Returns 0 when nothing matched.
@@ -115,6 +130,8 @@ type Querier interface {
 	// Turns 2FA off for a user (disable, recovery). Delete the user's backup
 	// codes in the same transaction. Returns 0 when the user had no secret.
 	DeleteTOTP(ctx context.Context, userID uuid.UUID) (int64, error)
+	// Forgets every browser a user trusted (sign out everywhere).
+	DeleteTrustedBrowsersForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	// An access token that is neither revoked nor expired. Returns pgx.ErrNoRows
 	// otherwise.
 	GetActiveOAuthToken(ctx context.Context, id uuid.UUID) (OauthToken, error)
@@ -169,6 +186,12 @@ type Querier interface {
 	// address that has since signed up again has an active account, which wins:
 	// no row is returned for it.
 	GetPendingDeletionUserByEmail(ctx context.Context, email string) (User, error)
+	// A user's newest pending request (not confirmed or cancelled), whether or
+	// not it is ready yet. Returns pgx.ErrNoRows when there is none.
+	GetPendingRecoveryRequestForUser(ctx context.Context, userID uuid.UUID) (RecoveryRequest, error)
+	// Returns the row whatever its state (the recovery_ready job checks it is
+	// still pending before emailing).
+	GetRecoveryRequestByID(ctx context.Context, id uuid.UUID) (RecoveryRequest, error)
 	// Returns the row whatever its state, so the caller can tell a pending
 	// request from a confirmed or cancelled one (status page).
 	GetRecoveryRequestByTokenHash(ctx context.Context, tokenHash string) (RecoveryRequest, error)
@@ -227,6 +250,10 @@ type Querier interface {
 	// Soft-deleted users whose grace period has passed, oldest first, locked so
 	// concurrent purges skip each other's rows. Served by users_delete_after.
 	ListPurgeableUsers(ctx context.Context, batchSize int32) ([]uuid.UUID, error)
+	// The newest rows of an address that were consumed before they expired: an
+	// email whose link or code was used, or that a newer email retired. A typed
+	// code matching one of them is told apart as used rather than wrong.
+	ListSpentEmailTokensForEmail(ctx context.Context, email string) ([]ListSpentEmailTokensForEmailRow, error)
 	// The rows of a user whose access tokens may not have expired yet: an access
 	// token's sid is the row it was issued with, so these are the rows still
 	// live or ended after @since (now minus the access-token TTL), excluding
@@ -241,6 +268,11 @@ type Querier interface {
 	// disabling 2FA and regenerating backup codes do not interleave. Returns
 	// pgx.ErrNoRows when 2FA is not on (no row, or only a pending secret).
 	LockConfirmedTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, error)
+	// Serialises changes to the second factors of a user (turning the
+	// authenticator app off, removing a passkey) until the transaction ends, so
+	// two concurrent removals cannot both count the other factor as left.
+	// lock_id is derived from the user id (twofactor.Policy.LockFactors).
+	LockSecondFactors(ctx context.Context, lockID int64) error
 	// What the public SSO lookup at sign-in may reveal about the active
 	// organization that uses SSO for an email domain (lower-case, no "@"): its
 	// slug (for the start URL), display name and whether SSO is enforced. Same
@@ -255,6 +287,9 @@ type Querier interface {
 	// @completed (when not null) finishes onboarding (stamps `completed_at`
 	// once) or reopens it (drops `completed` and `completed_at`).
 	MergeUserOnboarding(ctx context.Context, arg MergeUserOnboardingParams) (User, error)
+	// The active organizations user belongs to that require two-factor
+	// authentication (organizations.require_two_factor), by name.
+	OrgsRequiringTwoFactorForUser(ctx context.Context, userID uuid.UUID) ([]OrgsRequiringTwoFactorForUserRow, error)
 	// Hard-deletes soft-deleted users whose grace period has passed. Sessions,
 	// email tokens, OAuth identities, passkeys and TOTP rows cascade.
 	PurgeUsers(ctx context.Context, ids []uuid.UUID) (int64, error)
@@ -301,6 +336,10 @@ type Querier interface {
 	// second callback for the same request matches no row. The code expires
 	// with the request, which is shortened to code_expires_at.
 	SaveOAuthAuthCode(ctx context.Context, arg SaveOAuthAuthCodeParams) (int64, error)
+	// Stores a new secret beside a user's confirmed one (replacing the
+	// authenticator app, step 1). Starting again replaces the pending
+	// replacement. Returns pgx.ErrNoRows when 2FA is not on.
+	SetReplacementTOTP(ctx context.Context, arg SetReplacementTOTPParams) (UserTotp, error)
 	// Fills a missing name only; a name the user already has is never replaced.
 	SetUserNameIfEmpty(ctx context.Context, arg SetUserNameIfEmptyParams) (int64, error)
 	// Run before a sign-in creates its session. has_sessions is false for the
@@ -313,6 +352,13 @@ type Querier interface {
 	// Hides the user and schedules the hard delete; the purge job removes the
 	// row once delete_after has passed.
 	SoftDeleteUser(ctx context.Context, arg SoftDeleteUserParams) (User, error)
+	// Makes the pending replacement the user's secret and clears it (replacing
+	// the authenticator app, step 2): the old app stops working. Run it on the
+	// row LockConfirmedTOTP locked. Returns pgx.ErrNoRows when no replacement
+	// is pending. The replay marker resets with the secret: no code of the old
+	// secret is valid for the new one, and the new app's first code may share
+	// the time step of the old app's last sign-in.
+	SwapReplacementTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, error)
 	TouchLastLogin(ctx context.Context, id uuid.UUID) error
 	// Records a successful sign-in through an organization's connection.
 	TouchOrgSSOLastLogin(ctx context.Context, orgID uuid.UUID) error
@@ -340,6 +386,15 @@ type Querier interface {
 	// Spends one unused backup code of a user. Returns pgx.ErrNoRows when the
 	// code is wrong or already used; of two concurrent uses only one succeeds.
 	UseBackupCode(ctx context.Context, arg UseBackupCodeParams) (BackupCode, error)
+	// Records that a code of time step `step` signed the user in, when no code of
+	// that step or a later one has (the replay check). Returns pgx.ErrNoRows when
+	// the step was already used, or 2FA is not on; of two concurrent sign-ins
+	// with one code only one succeeds.
+	UseTOTPStep(ctx context.Context, arg UseTOTPStepParams) (UserTotp, error)
+	// The user's unexpired trusted browser with this token hash, its use
+	// recorded. Returns pgx.ErrNoRows for an unknown, expired or other user's
+	// token.
+	UseTrustedBrowser(ctx context.Context, arg UseTrustedBrowserParams) (TrustedBrowser, error)
 }
 
 var _ Querier = (*Queries)(nil)

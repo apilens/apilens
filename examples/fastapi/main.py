@@ -17,9 +17,12 @@ e2e, failure-drill and benchmark tasks can drive all three SDKs alike:
     GET  /leak?mb=N       keep N MiB (default 16, at most 64 per call) allocated
                           in this process for good: drives memory and OOM kills
     GET  /burn?ms=N       spin one core for N ms (default 200, at most 5000)
-    POST /summarize       an LLM call (OpenAI chat completions) answered by an
-                          in-process fake provider: AI tokens and cost per
-                          endpoint and consumer with no provider key
+    GET  /reports/orders  an N+1 query: one SELECT for 25 orders, then one
+                          SELECT per order for its items (SQLAlchemy on an
+                          in-memory SQLite database)
+    GET  /slow?ms=N       sleeps N ms (default 1200, at most 5000)
+    GET  /outbound/slow   a slow outbound HTTP call: this app calling its own
+                          /slow at EXAMPLE_SELF_URL
 
 Configuration is environment only:
 
@@ -27,6 +30,9 @@ Configuration is environment only:
                       `off` does not install the middleware at all (the
                       benchmark baseline); the others are the SDK
                       capture_profile presets.
+    EXAMPLE_SELF_URL  where this app reaches itself, for /outbound/slow
+                      (default http://127.0.0.1:8000, the port it listens on
+                      in its container).
     APILENS_*         read by the SDK itself (APILENS_API_KEY, APILENS_APP_ID,
                       APILENS_BASE_URL, APILENS_ENVIRONMENT, APILENS_SAMPLE_RATE,
                       APILENS_REDACT_*, APILENS_EXCLUDE_*, ...).
@@ -34,8 +40,10 @@ Configuration is environment only:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import threading
 import time
 from typing import Annotated
 
@@ -43,6 +51,8 @@ import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import StaticPool
 
 POSTURES = ("off", "metadata", "redacted", "full")
 
@@ -53,6 +63,7 @@ if posture not in POSTURES:
     )
 
 outbound_url = os.environ.get("EXAMPLE_OUTBOUND_URL", "").strip()
+self_url = (os.environ.get("EXAMPLE_SELF_URL", "").strip() or "http://127.0.0.1:8000").rstrip("/")
 
 app = FastAPI(title="APILens FastAPI example")
 logger = logging.getLogger("example")
@@ -222,44 +233,6 @@ async def outbound() -> dict[str, object]:
     return {"url": outbound_url, "status": resp.status_code}
 
 
-# AI calls (ADR 0011): the SDK reads calls to LLM providers on the HTTP client.
-# The "provider" here is an in-process fake behind httpx.MockTransport, so the
-# call goes to https://api.openai.com/v1/chat/completions without a key or a
-# network: the SDK records its model, tokens and latency against
-# POST /summarize and the calling consumer, as it would a real one.
-def _fake_openai(request: httpx.Request) -> httpx.Response:
-    import json
-
-    body = json.loads(request.content or b"{}")
-    words = sum(len(str(m.get("content", "")).split()) for m in body.get("messages", []))
-    prompt = 40 + words * 2
-    completion = 60
-    return httpx.Response(200, json={
-        "id": f"chatcmpl-example-{time.time_ns()}",
-        "object": "chat.completion",
-        "model": "gpt-4o-mini-2024-07-18",
-        "choices": [{"index": 0, "finish_reason": "stop",
-                     "message": {"role": "assistant", "content": "A short summary."}}],
-        "usage": {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion,
-                  "prompt_tokens_details": {"cached_tokens": 32 if prompt > 64 else 0}},
-    })
-
-
-class SummarizeIn(BaseModel):
-    text: str = Field(min_length=1, max_length=20_000)
-
-
-@app.post("/summarize")
-async def summarize(payload: SummarizeIn) -> dict[str, object]:
-    async with httpx.AsyncClient(transport=httpx.MockTransport(_fake_openai)) as llm:
-        resp = await llm.post(
-            "https://api.openai.com/v1/chat/completions",
-            json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": payload.text}]},
-        )
-    data = resp.json()
-    return {"summary": data["choices"][0]["message"]["content"], "model": data["model"]}
-
-
 # Runtime-resources drivers (M7): memory that is never freed and CPU spent on
 # purpose, so the resource charts, the OOM-kill and restart detection and the
 # limits have something to show (examples/README.md, test/kind).
@@ -286,3 +259,69 @@ def burn(ms: Annotated[int, Query(ge=1, le=5000)] = 200) -> dict[str, object]:
     while time.perf_counter() < end:
         spins += 1
     return {"burned_ms": ms, "spins": spins, "pid": os.getpid()}
+
+
+# Dependencies (ADR 0012): the SDK counts every database statement and outbound
+# HTTP call a request makes and sends the counts on the request record, which
+# is never sampled. These two endpoints give the Traces view's Dependencies tab
+# something worth reading: a query in a loop, and a slow call to another
+# service.
+#
+# The database is SQLite in memory, through SQLAlchemy (one of the drivers the
+# SDK reads statements from). One connection is shared by the threadpool, so
+# the lock keeps one request's statements together.
+ORDER_COUNT = 25
+_db = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+_db_lock = threading.Lock()
+
+with _db.begin() as _conn:
+    _conn.execute(text("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT NOT NULL)"))
+    _conn.execute(text("CREATE TABLE order_items (order_id INTEGER NOT NULL, sku TEXT NOT NULL, quantity INTEGER NOT NULL)"))
+    _conn.execute(
+        text("INSERT INTO orders (id, customer) VALUES (:id, :customer)"),
+        [{"id": i, "customer": f"customer-{i % 5}"} for i in range(1, ORDER_COUNT + 1)],
+    )
+    _conn.execute(
+        text("INSERT INTO order_items (order_id, sku, quantity) VALUES (:order_id, :sku, :quantity)"),
+        [
+            {"order_id": i, "sku": f"sku-{n}", "quantity": n + 1}
+            for i in range(1, ORDER_COUNT + 1)
+            for n in range(i % 3 + 1)
+        ],
+    )
+
+
+@app.get("/reports/orders")
+def orders_report() -> dict[str, object]:
+    # The N+1: 1 statement for the orders, then 1 per order for its items, 26
+    # in all. APILens shows it as `SELECT sqlite` at 26 calls per request. The
+    # fix is one statement with a JOIN (or `WHERE order_id IN (...)`).
+    with _db_lock, _db.connect() as conn:
+        orders = conn.execute(text("SELECT id, customer FROM orders ORDER BY id")).all()
+        report = []
+        for order_id, customer in orders:
+            items = conn.execute(
+                text("SELECT sku, quantity FROM order_items WHERE order_id = :order_id"),
+                {"order_id": order_id},
+            ).all()
+            report.append({"id": order_id, "customer": customer, "items": sum(q for _sku, q in items)})
+    return {"orders": report, "queries": 1 + len(orders)}
+
+
+@app.get("/slow")
+async def slow(ms: Annotated[int, Query(ge=1, le=5000)] = 1200) -> dict[str, object]:
+    await asyncio.sleep(ms / 1000)
+    return {"slept_ms": ms}
+
+
+@app.get("/outbound/slow")
+async def outbound_slow(ms: Annotated[int, Query(ge=1, le=5000)] = 1200) -> dict[str, object]:
+    # A slow dependency: nearly all of this request's time is one outbound GET.
+    # The call goes to this same app, never to another host, and carries the
+    # trace on `traceparent`, so /slow shows as a second request of the trace.
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(f"{self_url}/slow", params={"ms": ms})
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"outbound call failed: {exc}") from exc
+    return {"url": f"{self_url}/slow", "status": resp.status_code, "slept_ms": ms}

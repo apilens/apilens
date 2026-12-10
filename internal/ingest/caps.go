@@ -30,7 +30,7 @@ const (
 	FieldResponseHeaders = "response_headers"
 )
 
-var truncatedFields = []string{FieldRequestPayload, FieldResponsePayload, FieldRequestHeaders, FieldResponseHeaders, FieldSpanEvents}
+var truncatedFields = []string{FieldRequestPayload, FieldResponsePayload, FieldRequestHeaders, FieldResponseHeaders, FieldSpanEvents, FieldDeps}
 
 // CaptureSource returns the capture policy of an app; *capture.Resolver
 // satisfies it.

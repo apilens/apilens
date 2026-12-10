@@ -54,7 +54,9 @@ test("lists a deleted project with relative and exact dates, and restores it wit
 
   await row.getByRole("button", { name: "Restore Legacy checkout" }).click();
   await expect(restoredStatus(page)).toContainText("Legacy checkout is restored.");
-  await expect(c.getByRole("link", { name: "Open Legacy checkout" })).toHaveAttribute("href", "/project/legacy-checkout/incidents");
+  // A project opens on the default home view (landing.ts HOME_VIEW), or the one the account's
+  // home-screen preference maps to (#994). Both are Traffic for this user.
+  await expect(c.getByRole("link", { name: "Open Legacy checkout" })).toHaveAttribute("href", "/project/legacy-checkout/traffic");
   await expect(c.getByRole("listitem")).toHaveCount(0);
   await expect(c).toContainText("No other deleted projects.");
 });
@@ -79,7 +81,7 @@ test("delete a project, restore it, and it is back in the switcher", async ({ pa
   await expect.poll(() => projectsInOrgMenu(page)).toContain("1 project");
 
   await c.getByRole("link", { name: "Open Shop" }).click();
-  await page.waitForURL((url) => url.pathname === "/project/shop/incidents");
+  await page.waitForURL((url) => url.pathname === "/project/shop/traffic");
 });
 
 test("a stale sign-in confirms who it is before the restore goes through", async ({ page }) => {

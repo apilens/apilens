@@ -14,4 +14,5 @@ Not you? Sign out every session and review your security settings now:
 https://app.example.com/settings/security
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because a security setting changed on your APILens account. These emails can't be turned off.
+APILens · API observability for teams · apilens.ai

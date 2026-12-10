@@ -1,5 +1,7 @@
 # 0011 — LLM call observability: never-sampled call rows, priced at query time
 
+**Status.** Withdrawn (2026-12-09). The AI module (LLM-call ingest, storage, pricing, the AI view, alerts and SDK capture) was removed from the codebase so AI can be redesigned from scratch. This record is kept as history; nothing below describes current behaviour.
+
 **Context.** More endpoints call an LLM, and for those endpoints the slowest and most expensive work is a call to OpenAI, Anthropic, Gemini or Bedrock. APILens can show that `POST /summarize` takes 8 s, but not why or what it cost. LLM-ops tools (Langfuse, LangSmith, Helicone, Arize) are organised around prompts and sessions. None of them is organised around the API's endpoints and consumers. The design is in `docs/superpowers/specs/2026-12-01-ai-call-observability-design.md` (D1–D10) and the plan in `docs/superpowers/plans/2026-12-01-ai-call-observability.md`. This ADR records the architecture of the data plane.
 
 **Decision.**

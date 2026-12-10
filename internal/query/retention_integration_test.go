@@ -117,7 +117,7 @@ func TestRetention(t *testing.T) {
 		out := map[string]int{}
 		for _, s := range r.Signals {
 			out[s.Key] = s.PeriodDays
-			if s.Label == "" || s.Covers == "" || s.Configurable != (s.Key != "deploys" && s.Key != "instance_rollups_1m" && s.Key != "llm_calls_pending" && s.Key != "llm_calls_dead") {
+			if s.Label == "" || s.Covers == "" || s.Configurable != (s.Key != "deploys" && s.Key != "instance_rollups_1m") {
 				t.Errorf("signal %+v: want label, covers, configurable unless deploys", s)
 			}
 		}
@@ -126,8 +126,7 @@ func TestRetention(t *testing.T) {
 
 	// Defaults: the periods the schema was created with.
 	want := map[string]int{"requests": 90, "logs": 90, "spans": 90, "rollups_1m": 30, "rollups_1h": 400,
-		"resources": 30, "resources_1h": 400, "llm_calls": 90, "llm_rollups_1m": 30, "llm_rollups_1h": 400,
-		"llm_consumer_rollups_1h": 400, "llm_calls_pending": 9, "llm_calls_dead": 30, "llm_content": 14, "instance_rollups_1m": 30, "deploys": 400, "bodies": 90}
+		"resources": 30, "resources_1h": 400, "rum_events": 30, "rum_replays": 30, "instance_rollups_1m": 30, "deploys": 400, "bodies": 90}
 	if got := periods(); !maps.Equal(got, want) {
 		t.Fatalf("default retention = %v, want %v", got, want)
 	}
@@ -144,7 +143,7 @@ func TestRetention(t *testing.T) {
 
 	// Shortening without the flag fails, names the table and the flag, and
 	// changes nothing (not even the lengthening in the same run).
-	shorten := []string{"APILENS_RETENTION__REQUESTS=120", "APILENS_RETENTION__ROLLUPS_1H=730", "APILENS_RETENTION__LOGS=7", "APILENS_RETENTION__SPANS=60", "APILENS_RETENTION__BODIES=14", "APILENS_RETENTION__LLM_CONTENT=7"}
+	shorten := []string{"APILENS_RETENTION__REQUESTS=120", "APILENS_RETENTION__ROLLUPS_1H=730", "APILENS_RETENTION__LOGS=7", "APILENS_RETENTION__SPANS=60", "APILENS_RETENTION__BODIES=14"}
 	code, out := migrate(shorten)
 	if code == 0 || !strings.Contains(out, "retention.logs 90 -> 7 days (table api_logs)") || !strings.Contains(out, "-confirm-retention-change") {
 		t.Fatalf("shorten without flag: exit %d: %s", code, out)
@@ -159,33 +158,33 @@ func TestRetention(t *testing.T) {
 		t.Fatalf("shorten with flag: exit %d: %s", code, out)
 	}
 	// Bodies get a column TTL of their own; the requests keep theirs.
-	want["logs"], want["spans"], want["bodies"], want["llm_content"] = 7, 60, 14, 7
+	want["logs"], want["spans"], want["bodies"] = 7, 60, 14
 	if got := periods(); !maps.Equal(got, want) {
 		t.Fatalf("after shortening = %v, want %v", got, want)
 	}
-	// LLM content lives in two tables: the message blobs follow the mapping.
-	blobDays := func() int {
+	// The hourly rollup lives in two tables: the dependency rollup follows the request rollup.
+	depsDays := func() int {
 		t.Helper()
 		var stmt string
-		if err := conn.QueryRow(ctx, `SELECT create_table_query FROM system.tables WHERE database = currentDatabase() AND name = 'api_llm_content_blobs'`).Scan(&stmt); err != nil {
+		if err := conn.QueryRow(ctx, `SELECT create_table_query FROM system.tables WHERE database = currentDatabase() AND name = 'api_deps_1h'`).Scan(&stmt); err != nil {
 			t.Fatal(err)
 		}
 		d, _ := retention.ParseDays(stmt)
 		return d
 	}
-	if d := blobDays(); d != 7 {
-		t.Fatalf("api_llm_content_blobs TTL = %d days, want 7 like api_llm_content", d)
+	if d := depsDays(); d != 730 {
+		t.Fatalf("api_deps_1h TTL = %d days, want 730 like api_requests_1h", d)
 	}
-	// A blob table left behind (a run that stopped between the two ALTERs) is
-	// brought in line by the next run, though the mapping already matches.
-	if err := conn.Exec(ctx, `ALTER TABLE api_llm_content_blobs MODIFY TTL toDateTime(timestamp) + INTERVAL 30 DAY`); err != nil {
+	// A table left behind (a run that stopped between the two ALTERs) is
+	// brought in line by the next run, though the request rollup already matches.
+	if err := conn.Exec(ctx, `ALTER TABLE api_deps_1h MODIFY TTL bucket + INTERVAL 30 DAY`); err != nil {
 		t.Fatal(err)
 	}
 	if code, out := migrate(shorten, "--confirm-retention-change"); code != 0 {
 		t.Fatalf("re-run: exit %d: %s", code, out)
 	}
-	if d := blobDays(); d != 7 {
-		t.Fatalf("after a drifted blob table, api_llm_content_blobs TTL = %d days, want 7", d)
+	if d := depsDays(); d != 730 {
+		t.Fatalf("after a drifted dependency rollup, api_deps_1h TTL = %d days, want 730", d)
 	}
 
 	// Retention is per install, but reading it still needs view on the project.

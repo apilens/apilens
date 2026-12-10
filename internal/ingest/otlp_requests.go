@@ -96,8 +96,8 @@ func serverRequest(sp pipeline.SpanRow, pl spanPayload) (pipeline.RequestRow, bo
 		RawPath:         truncate(raw, maxPayloadChars),
 		StatusCode:      sp.StatusCode,
 		ResponseTimeMs:  nonNegative(sp.DurationMs),
-		RequestSize:     bodySize(attrs, pl.requestHeaders, "http.request.body.size", "http.request_content_length"),
-		ResponseSize:    bodySize(attrs, pl.responseHeaders, "http.response.body.size", "http.response_content_length"),
+		RequestSize:     sizeOrBody(bodySize(attrs, pl.requestHeaders, "http.request.body.size", "http.request_content_length"), pl.requestBody),
+		ResponseSize:    sizeOrBody(bodySize(attrs, pl.responseHeaders, "http.response.body.size", "http.response_content_length"), pl.responseBody),
 		IPAddress:       truncate(strings.TrimSpace(firstNonEmpty(attrs["client.address"], attrs["http.client_ip"], attrs["network.peer.address"])), 64),
 		UserAgent:       short(firstNonEmpty(attrs["user_agent.original"], attrs["http.user_agent"])),
 		BaseURL:         short(baseURL(attrs)),
@@ -120,7 +120,7 @@ func serverRequest(sp pipeline.SpanRow, pl spanPayload) (pipeline.RequestRow, bo
 // mount point of a sub-router ("/api/v1" for "/api/v1/users/42") says too
 // little, so then the raw path is used with its id-like segments templated.
 func requestPath(route, raw string) string {
-	route = cleanPath(route)
+	route = canonicalRoute(cleanPath(route))
 	switch {
 	case route != "" && (raw == "" || !strings.HasPrefix(raw, strings.TrimSuffix(route, "/")+"/")):
 		return route
@@ -128,6 +128,32 @@ func requestPath(route, raw string) string {
 		return templatePath(raw)
 	}
 	return ""
+}
+
+// canonicalRoute rewrites ":name" placeholder segments to "{name}", so the
+// same endpoint reported by different frameworks has one identity. Rows
+// stored before this normalisation keep their old path until retention
+// expires them; nothing rewrites history.
+func canonicalRoute(p string) string {
+	if !strings.Contains(p, ":") {
+		return p
+	}
+	segs := strings.Split(p, "/")
+	for i, s := range segs {
+		if len(s) > 1 && s[0] == ':' && isParamName(s[1:]) {
+			segs[i] = "{" + s[1:] + "}"
+		}
+	}
+	return strings.Join(segs, "/")
+}
+
+func isParamName(s string) bool {
+	for _, r := range s {
+		if r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return false
+		}
+	}
+	return true
 }
 
 // cleanPath drops the query and fragment and collapses repeated slashes.
@@ -165,6 +191,15 @@ func templatePath(p string) string {
 		}
 	}
 	return strings.Join(segs, "/")
+}
+
+// sizeOrBody falls back to the captured body's length for instrumentations
+// (OpenTelemetry Java) that capture a body but report no size attribute.
+func sizeOrBody(reported uint64, body string) uint64 {
+	if reported > 0 {
+		return reported
+	}
+	return uint64(len(body))
 }
 
 func attrSize(attrs map[string]string, keys ...string) uint64 {

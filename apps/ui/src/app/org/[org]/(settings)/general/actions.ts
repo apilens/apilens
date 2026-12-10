@@ -45,23 +45,24 @@ export async function saveOrgName(slug: string, name: string): Promise<OrgAction
 }
 
 /** Replaces the allowed email domains and sets whether people with them join automatically. */
-export async function saveOrgDomains(slug: string, domains: string[], domainJoin: boolean): Promise<OrgActionResult> {
+export async function saveOrgDomains(slug: string, domains: string[]): Promise<OrgActionResult> {
   if (typeof slug !== "string" || !SLUG.test(slug)) return { ok: false, error: orgSettingsError("not_found") };
   const checked = checkDomains(domains);
   if (!checked.ok) return { ok: false, error: checked.error };
-  if (typeof domainJoin !== "boolean") return { ok: false, error: orgSettingsError("invalid_request") };
   // Joining by domain needs at least one domain to match.
-  return patch(slug, { allowed_domains: checked.domains, domain_join: checked.domains.length > 0 && domainJoin });
+  return patch(slug, { allowed_domains: checked.domains });
 }
 
 async function landingAfterDelete(session: ServerSession, deleted: string): Promise<string> {
+  // `?deleted=<slug>` so the landing says what happened (DeletedOrgNotice).
+  const notice = `?${new URLSearchParams({ deleted })}`;
   try {
     const context = await session.call((o) => identity().context(o));
     const next = context.orgs.find((org) => org.slug !== deleted);
-    return next ? orgHref(next.slug) : NO_ORG_PATH;
+    return `${next ? orgHref(next.slug) : NO_ORG_PATH}${notice}`;
   } catch (err) {
     if (!isApiError(err)) throw err;
-    return NO_ORG_PATH;
+    return `${NO_ORG_PATH}${notice}`;
   }
 }
 

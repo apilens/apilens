@@ -5,11 +5,14 @@
 //
 // Tokens never reach the browser: neither the access/refresh pair nor a 2FA `pre_auth_token`
 // is ever written to a response body. The pre-auth token waits in its own short-lived httpOnly
-// cookie, scoped to `/api/auth/2fa`, until `POST /api/auth/2fa/exchange` spends it.
+// cookie, scoped to `/api/auth/2fa`, until `POST /api/auth/2fa/exchange` spends it. A passkey
+// sign-in waiting for its account to be confirmed (`passkey_account_mismatch`) waits the same way,
+// scoped to `/api/auth/passkeys/login`, until `POST /api/auth/passkeys/login/confirm`.
 //
 // Cookies are set with `res.cookies.set()` on the returned NextResponse: `cookies().set()` from
 // `next/headers` does not attach to a NextResponse built here (v1 lesson).
 import "server-only";
+import { headers as requestHeaders } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { SIGN_IN_PATH } from "./auth-gate";
 import { SIGNED_IN_COOKIE } from "./last-signin";
@@ -23,6 +26,8 @@ import {
   isApiError,
   isTwoFactorRequired,
 } from "./identity";
+import { acceptedLanding } from "./invite-accept";
+import { inviteTokenFromNext } from "./invitations";
 import { safeNext } from "./safe-next";
 import { SESSION_COOKIE_NAME, seal, sessionCookieOptions } from "./session";
 import { fromBase64Url, toBase64Url } from "./session-format";
@@ -33,6 +38,12 @@ export const PRE_AUTH_COOKIE_NAME = "apilens_preauth";
 export const PRE_AUTH_COOKIE_PATH = "/api/auth/2fa";
 /** Seconds a pending 2FA sign-in stays usable in this browser. */
 export const PRE_AUTH_MAX_AGE = 5 * 60;
+
+/**
+ * httpOnly cookie holding a trusted-browser token (T12): this browser skips the second factor
+ * until it expires. Scoped like the pre-auth cookie: only the 2FA routes read it.
+ */
+export const TRUSTED_BROWSER_COOKIE_NAME = "apilens_trusted";
 
 /** `code` of a first-factor success that still needs a second factor. */
 export const TWO_FACTOR_REQUIRED = "2fa_required";
@@ -57,11 +68,14 @@ const MAX_BODY_BYTES = 64 * 1024;
 
 export type AuthRouteBody =
   | { ok: true; next: string; [extra: string]: unknown }
-  | { ok: false; code: string; next?: string; retry_after?: number; start_url?: string };
+  | { ok: false; code: string; next?: string; retry_after?: number; start_url?: string; attempts_left?: number };
 
-/** A failure answer: `{ok: false, code}` with the HTTP status (and `Retry-After` when known). */
-export function failure(status: number, code: string, retryAfter?: number | null): NextResponse {
-  const body: AuthRouteBody = { ok: false, code };
+/**
+ * A failure answer: `{ok: false, code}` with the HTTP status (and `Retry-After` when known).
+ * `attemptsLeft` passes identity's count of wrong guesses a code still tolerates.
+ */
+export function failure(status: number, code: string, retryAfter?: number | null, attemptsLeft?: number): NextResponse {
+  const body: AuthRouteBody = { ok: false, code, ...(attemptsLeft != null ? { attempts_left: attemptsLeft } : {}) };
   const headers = new Headers({ "Cache-Control": "no-store" });
   if (retryAfter != null) {
     body.retry_after = retryAfter;
@@ -85,7 +99,7 @@ export function fromError(err: unknown): NextResponse {
       const timedOut = err.code === CLIENT_ERROR_CODES.timeout;
       return failure(timedOut ? 504 : 502, err.code);
     }
-    return failure(err.status, err.code, err.retryAfter);
+    return failure(err.status, err.code, err.retryAfter, err.problem?.attempts_left);
   }
   console.error("auth route failed", err);
   return failure(500, ROUTE_ERROR_CODES.server);
@@ -246,8 +260,49 @@ interface PreAuth {
   next: string;
 }
 
+function encodePending(pre: PreAuth): string {
+  return toBase64Url(new TextEncoder().encode(JSON.stringify({ t: pre.token, r: pre.remember, n: pre.next })));
+}
+
+function decodePending(raw: string | undefined): PreAuth | null {
+  if (!raw) return null;
+  const bytes = fromBase64Url(raw);
+  if (!bytes) return null;
+  try {
+    const v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as Record<string, unknown>;
+    if (typeof v.t !== "string" || v.t === "" || typeof v.r !== "boolean") return null;
+    return { token: v.t, remember: v.r, next: safeNext(v.n) };
+  } catch {
+    return null;
+  }
+}
+
+/** httpOnly cookie holding a passkey sign-in waiting for the person to confirm its account (K6). */
+export const PASSKEY_CONFIRM_COOKIE_NAME = "apilens_passkey_confirm";
+/** Only the passkey sign-in routes read it. */
+export const PASSKEY_CONFIRM_COOKIE_PATH = "/api/auth/passkeys/login";
+
+/** Parks identity's `pending_token` of a `passkey_account_mismatch` with `remember` and `next`. */
+export function setPasskeyConfirmCookie(res: NextResponse, pre: PreAuth): void {
+  res.cookies.set(PASSKEY_CONFIRM_COOKIE_NAME, encodePending(pre), {
+    ...sessionCookieOptions(pre.remember),
+    path: PASSKEY_CONFIRM_COOKIE_PATH,
+    maxAge: PRE_AUTH_MAX_AGE,
+  });
+}
+
+/** The passkey sign-in waiting for confirmation, or null when missing or malformed. */
+export function readPasskeyConfirm(req: NextRequest): PreAuth | null {
+  return decodePending(req.cookies.get(PASSKEY_CONFIRM_COOKIE_NAME)?.value);
+}
+
+/** Expires the passkey confirmation cookie on `res`. */
+export function clearPasskeyConfirmCookie(res: NextResponse): void {
+  res.cookies.set(PASSKEY_CONFIRM_COOKIE_NAME, "", { ...sessionCookieOptions(false), path: PASSKEY_CONFIRM_COOKIE_PATH, maxAge: 0 });
+}
+
 export function setPreAuthCookie(res: NextResponse, pre: PreAuth): void {
-  const value = toBase64Url(new TextEncoder().encode(JSON.stringify({ t: pre.token, r: pre.remember, n: pre.next })));
+  const value = encodePending(pre);
   res.cookies.set(PRE_AUTH_COOKIE_NAME, value, {
     ...sessionCookieOptions(pre.remember),
     path: PRE_AUTH_COOKIE_PATH,
@@ -264,19 +319,34 @@ export function clearPreAuthCookie(res: NextResponse): void {
   });
 }
 
+/**
+ * Sets the trusted-browser cookie until `expiresAt` (identity's 30 days), whatever the session's
+ * `remember`: trusting the browser is its own choice.
+ */
+export function setTrustedBrowserCookie(res: NextResponse, token: string, expiresAt: string, now = Date.now()): void {
+  const maxAge = Math.floor((Date.parse(expiresAt) - now) / 1000);
+  if (!Number.isFinite(maxAge) || maxAge <= 0) return;
+  res.cookies.set(TRUSTED_BROWSER_COOKIE_NAME, token, {
+    ...sessionCookieOptions(true),
+    path: PRE_AUTH_COOKIE_PATH,
+    maxAge,
+  });
+}
+
+/** Expires the trusted-browser cookie on `res` (identity no longer honours it). */
+export function clearTrustedBrowserCookie(res: NextResponse): void {
+  res.cookies.set(TRUSTED_BROWSER_COOKIE_NAME, "", { ...sessionCookieOptions(false), path: PRE_AUTH_COOKIE_PATH, maxAge: 0 });
+}
+
+/** The trusted-browser token of this request, or null. */
+export function readTrustedBrowser(req: NextRequest): string | null {
+  const raw = req.cookies.get(TRUSTED_BROWSER_COOKIE_NAME)?.value;
+  return raw && raw.length <= 128 ? raw : null;
+}
+
 /** Reads the pending 2FA sign-in from the request, or null when missing or malformed. */
 export function readPreAuth(req: NextRequest): PreAuth | null {
-  const raw = req.cookies.get(PRE_AUTH_COOKIE_NAME)?.value;
-  if (!raw) return null;
-  const bytes = fromBase64Url(raw);
-  if (!bytes) return null;
-  try {
-    const v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as Record<string, unknown>;
-    if (typeof v.t !== "string" || v.t === "" || typeof v.r !== "boolean") return null;
-    return { token: v.t, remember: v.r, next: safeNext(v.n) };
-  } catch {
-    return null;
-  }
+  return decodePending(req.cookies.get(PRE_AUTH_COOKIE_NAME)?.value);
 }
 
 /**
@@ -302,7 +372,11 @@ export async function signedIn(
   next: string | undefined,
   extra: Record<string, unknown> = {},
 ): Promise<NextResponse> {
-  const res = success(next ?? safeNext(bundle.next), extra);
+  const target = next ?? safeNext(bundle.next);
+  // Every way in (code, magic link, passkey, second factor, recovery) accepts the invitation the
+  // visitor came from, so the landing isn't shown again (routing 105:1640). A refusal lands there.
+  const joined = inviteTokenFromNext(target) ? await acceptedLanding(await requestHeaders(), target, bundle.access_token) : undefined;
+  const res = success(joined ?? target, extra);
   await setSessionCookie(res, bundle, remember);
   clearPreAuthCookie(res);
   return res;

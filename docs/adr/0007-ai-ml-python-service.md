@@ -1,5 +1,7 @@
 # 0007 — AI/ML as a separate Python service with bring-your-own LLM
 
+**Status.** Withdrawn on 2026-12-09. The `apps/ai` placeholder was removed with the rest of the AI module so AI can be redesigned from scratch. This record stays as history.
+
 **Context.** Forecasting and anomaly libraries (statsforecast, Prophet, PyOD) exist essentially only in Python. LLM calls are I/O-bound, so language performance is irrelevant there. Sentry's Seer is a separate Python service; every major competitor keeps its AI closed or cloud-only.
 
 **Decision (M4).**

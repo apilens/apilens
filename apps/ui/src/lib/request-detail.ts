@@ -527,10 +527,6 @@ export function detailRead(status: number, body: unknown): DetailRead {
           spans: d.spans ?? [],
           logs: d.logs ?? [],
           trace_truncated: d.trace_truncated === true,
-          llm_calls: Array.isArray(d.llm_calls) ? d.llm_calls : [],
-          ...(d.llm_summary && typeof d.llm_summary === "object" ? { llm_summary: d.llm_summary } : {}),
-          ...(d.llm_truncated === true ? { llm_truncated: true } : {}),
-          ...(d.llm_unavailable === true ? { llm_unavailable: true } : {}),
         },
       };
     }

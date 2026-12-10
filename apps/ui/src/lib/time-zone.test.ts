@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_TIME_ZONE, gmtOffset, isTimeZone, matchesZone, resolveTimeZone, sameDay, timeZoneOptions, zoneLabel, zoneOffsetMinutes, zoned, zonedParts } from "./time-zone";
 
 const T = Date.parse("2026-11-05T22:40:12.345Z");
@@ -24,6 +24,23 @@ describe("time zones", () => {
     expect(zoned("en-US", opts, "UTC").format(T)).toBe("22:40");
     expect(zoned("en-US", opts, "Asia/Kolkata").format(T)).toBe("04:10");
     expect(zoned("en-US", opts, "Asia/Kolkata")).toBe(zoned("en-US", opts, "Asia/Kolkata"));
+  });
+
+  it("joins a date and a time the same way whatever the runtime's locale data says", () => {
+    const opts = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" } as const;
+    expect(zoned("en-US", opts, "Asia/Kolkata").format(T)).toBe("Nov 6, 04:10:12");
+    // What a runtime with newer locale data returns for the same options.
+    const parts = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts").mockReturnValue([
+      { type: "month", value: "Nov" },
+      { type: "literal", value: " " },
+      { type: "day", value: "6" },
+      { type: "literal", value: " at " },
+      { type: "hour", value: "04" },
+      { type: "literal", value: ":" },
+      { type: "minute", value: "10" },
+    ]);
+    expect(zoned("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, "Asia/Kolkata").format(T)).toBe("Nov 6, 04:10");
+    parts.mockRestore();
   });
 
   it("splits an instant into wall-clock parts", () => {

@@ -53,6 +53,30 @@ type Config struct {
 	// Integrations configures links to outside tools.
 	Integrations IntegrationsConfig `koanf:"integrations"`
 	Project      ProjectConfig      `koanf:"project"`
+	// Sections releases console sections that are still being built.
+	Sections SectionsConfig `koanf:"sections"`
+	// Replay configures session replay (ADR 0020, 0021, 0023).
+	Replay ReplayConfig `koanf:"replay"`
+}
+
+// SectionsConfig releases the sections of the incidents work
+// (docs/specs/incidents.md) one at a time, so each can ship before the
+// whole feature is ready. A section that is off shows "Coming soon"; every
+// switch is off by default.
+type SectionsConfig struct {
+	// Incidents shows the Incidents pages and the open-incident badge.
+	Incidents bool `koanf:"incidents"`
+	// Errors shows the Errors page (Issues).
+	Errors bool `koanf:"errors"`
+	// NotificationChannels shows the Notification channels settings.
+	NotificationChannels bool `koanf:"notification_channels"`
+	// Detectors shows the Detector settings and lets the built-in
+	// Detectors evaluate and notify.
+	Detectors bool `koanf:"detectors"`
+	// Rum shows Session replay of the browser app (ADR 0020).
+	Rum bool `koanf:"rum"`
+	// Logs shows the Logs page (ADR 0025).
+	Logs bool `koanf:"logs"`
 }
 
 // AccessConfig configures project access management.
@@ -198,12 +222,15 @@ type ExportsConfig struct {
 }
 
 // AlertsConfig configures alerting. HealthChecksAllowPrivate lets active
-// HTTP health checks reach loopback, private and link-local addresses: off
-// by default, since the probes run from the APILens server (server-side
-// request forgery); a self-hosted install checking services on its own
-// network turns it on.
+// HTTP health checks reach loopback, private and link-local addresses, and
+// WebhooksAllowPrivate lets Slack, Teams and webhook notifications (and their
+// test sends) post to them. Both are off by default, since the requests run
+// from the APILens server (server-side request forgery); a self-hosted install
+// whose services or on-call router sit on its own network, or a local demo
+// with a receiver on localhost, turns them on. Channel URLs stay https-only.
 type AlertsConfig struct {
 	HealthChecksAllowPrivate bool `koanf:"health_checks_allow_private"`
+	WebhooksAllowPrivate     bool `koanf:"webhooks_allow_private"`
 }
 
 // JobsConfig configures the River background-job client. Roles that run
@@ -269,6 +296,26 @@ type IdentityConfig struct {
 	// OAuth 2.0 authorization server for MCP clients, agents and service
 	// accounts (ADR 0005).
 	OIDCProvider OIDCProviderConfig `koanf:"oidc_provider"`
+	// Google is the optional "Continue with Google" sign-in, enabled when
+	// its client ID and secret are set.
+	Google GoogleConfig `koanf:"google"`
+}
+
+// GoogleConfig holds the Google OAuth client's credentials.
+type GoogleConfig struct {
+	ClientID     string `koanf:"client_id"`
+	ClientSecret string `koanf:"client_secret"`
+}
+
+// Enabled reports whether Google sign-in is configured.
+func (g GoogleConfig) Enabled() bool { return g.ClientID != "" && g.ClientSecret != "" }
+
+// GoogleCallbackPath is where Google redirects back to, under identity.issuer.
+const GoogleCallbackPath = "/api/v1/auth/google/callback"
+
+// GoogleRedirectURI is the callback URL to register in the Google OAuth client.
+func (i IdentityConfig) GoogleRedirectURI() string {
+	return strings.TrimRight(i.Issuer, "/") + GoogleCallbackPath
 }
 
 // OIDCProviderConfig configures the built-in OpenID Connect provider.
@@ -289,7 +336,7 @@ type RateLimitsConfig struct {
 	EmailStartPerIP     RateLimit `koanf:"email_start_per_ip"`
 	CodeVerifyPerEmail  RateLimit `koanf:"code_verify_per_email"`
 	RefreshPerIP        RateLimit `koanf:"refresh_per_ip"`
-	SecondFactorPerUser RateLimit `koanf:"second_factor_per_user"` // passkey and 2FA verify
+	SecondFactorPerUser RateLimit `koanf:"second_factor_per_user"` // passkey and 2FA verify, 2FA settings code checks
 	OAuthStartPerIP     RateLimit `koanf:"oauth_start_per_ip"`
 	HandoffPerIP        RateLimit `koanf:"handoff_per_ip"` // one-time handoff code redemptions
 	SSOLookupPerIP      RateLimit `koanf:"sso_lookup_per_ip"`
@@ -431,6 +478,14 @@ type EmailConfig struct {
 	// TLS is starttls, tls (implicit) or none.
 	TLS     string        `koanf:"tls"`
 	Timeout time.Duration `koanf:"timeout"`
+	// LogoURL is a hosted PNG of the APILens lockup shown above every
+	// email; LogoDarkURL its dark-mode variant. Without LogoURL the
+	// wordmark is text (self-hosted installs need no image host).
+	LogoURL     string `koanf:"logo_url"`
+	LogoDarkURL string `koanf:"logo_dark_url"`
+	// SupportEmail is a human address people can write to; the welcome
+	// email uses it as Reply-To. Empty: no Reply-To.
+	SupportEmail string `koanf:"support_email"`
 }
 
 // LogOnly reports whether email is written to the log instead of delivered.
@@ -499,6 +554,8 @@ func Defaults() map[string]any {
 		"identity.recovery_delay":          "24h",
 		"identity.key_encryption_key":      "",
 		"identity.webauthn.rp_id":          "localhost",
+		"identity.google.client_id":        "",
+		"identity.google.client_secret":    "",
 		"identity.webauthn.rp_name":        "APILens",
 		"identity.webauthn.origins":        []string{"http://localhost:3000"},
 		"identity.cors_origins":            []string{},
@@ -508,6 +565,18 @@ func Defaults() map[string]any {
 		"jobs.metrics_interval":            "15s",
 		"exports.dir":                      "",
 
+		"replay.storage.backend":              ReplayBackendClickHouse,
+		"replay.storage.s3.endpoint":          "",
+		"replay.storage.s3.region":            "",
+		"replay.storage.s3.bucket":            "",
+		"replay.storage.s3.prefix":            "replays",
+		"replay.storage.s3.access_key_id":     "",
+		"replay.storage.s3.secret_access_key": "",
+		"replay.storage.s3.insecure":          false,
+		"replay.storage.s3.path_style":        false,
+		"replay.scrub.enabled":                true,
+		"replay.scrub.patterns":               "",
+
 		"alerts.health_checks_allow_private": false,
 
 		"identity.sensitive_action_max_age": "10m",
@@ -515,6 +584,13 @@ func Defaults() map[string]any {
 		"access.max_direct_members_per_project": 500,
 
 		"integrations.allow_any_repository_host": false,
+
+		"sections.incidents":             false,
+		"sections.errors":                false,
+		"sections.notification_channels": false,
+		"sections.detectors":             false,
+		"sections.rum":                   false,
+		"sections.logs":                  false,
 
 		"identity.rate_limits.trusted_proxies":                   []string{},
 		"identity.rate_limits.email_start_per_email.limit":       5,
@@ -556,6 +632,9 @@ func Defaults() map[string]any {
 		"email.reply_to":      "",
 		"email.tls":           EmailTLSStartTLS,
 		"email.timeout":       "10s",
+		"email.logo_url":      "",
+		"email.logo_dark_url": "",
+		"email.support_email": "",
 	}
 	retentionDefaults(m)
 	auditDefaults(m)
@@ -721,6 +800,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateRetention()...)
 	errs = append(errs, c.validateAudit()...)
 	errs = append(errs, c.validateProject()...)
+	errs = append(errs, c.validateReplay()...)
 	if len(errs) > 0 {
 		return fmt.Errorf("config: %w", errors.Join(errs...))
 	}
@@ -798,6 +878,12 @@ func (c *Config) validateIdentity() []error {
 	}
 	if id.EmailCodeMaxAttempts <= 0 {
 		errs = append(errs, errors.New("identity.email_code_max_attempts must be > 0"))
+	}
+	switch g := id.Google; {
+	case g.ClientID != "" && g.ClientSecret == "":
+		errs = append(errs, errors.New("identity.google.client_secret is required when client_id is set (set APILENS_IDENTITY__GOOGLE__CLIENT_SECRET)"))
+	case g.ClientID == "" && g.ClientSecret != "":
+		errs = append(errs, errors.New("identity.google.client_id is required when client_secret is set (set APILENS_IDENTITY__GOOGLE__CLIENT_ID)"))
 	}
 	return append(errs, id.RateLimits.validate()...)
 }
@@ -886,6 +972,19 @@ func (c *Config) validateEmail() []error {
 	if e.ReplyTo != "" {
 		if _, err := mail.ParseAddress(e.ReplyTo); err != nil {
 			errs = append(errs, fmt.Errorf("email.reply_to %q: not a valid address: %w", e.ReplyTo, err))
+		}
+	}
+	for _, logo := range []struct{ key, v string }{{"email.logo_url", e.LogoURL}, {"email.logo_dark_url", e.LogoDarkURL}} {
+		if logo.v != "" && !isHTTPURL(logo.v) {
+			errs = append(errs, fmt.Errorf("%s %q: want an absolute http(s) URL", logo.key, logo.v))
+		}
+	}
+	if e.LogoDarkURL != "" && e.LogoURL == "" {
+		errs = append(errs, errors.New("email.logo_dark_url is set without email.logo_url"))
+	}
+	if e.SupportEmail != "" {
+		if _, err := mail.ParseAddress(e.SupportEmail); err != nil {
+			errs = append(errs, fmt.Errorf("email.support_email %q: not a valid address: %w", e.SupportEmail, err))
 		}
 	}
 	if e.Password != "" && e.Username == "" {

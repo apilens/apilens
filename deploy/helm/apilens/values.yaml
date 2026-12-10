@@ -25,7 +25,7 @@ imagePullSecrets: []
 # identity, api. `all` already runs every implemented role; enable `identity`
 # and `api` to scale sign-in and the control-plane API separately from `edge`.
 # Keep at least one `all` replica even then: the ClickHouse background jobs
-# (alerts, exports, project purge, AI call reconcile `llm.reconcile`) and the
+# (alerts, exports, project purge, trace attribution `trace.attribution`) and the
 # dashboard read path run only in `all` until the worker role ships (README:
 # Splitting roles).
 roles:
@@ -143,14 +143,25 @@ config:
   # Runtime resources: 7 to 400 days, and their hourly rollup: 30 to 3650.
   APILENS_RETENTION__RESOURCES: 30
   APILENS_RETENTION__RESOURCES_1H: 400
-  # AI calls: per call 1 to 3650 days, per-minute 1 to 400, hourly 30 to 3650.
-  APILENS_RETENTION__LLM_CALLS: 90
-  APILENS_RETENTION__LLM_ROLLUPS_1M: 30
-  APILENS_RETENTION__LLM_ROLLUPS_1H: 400
-  APILENS_RETENTION__LLM_CONSUMER_ROLLUPS_1H: 400
-  # AI prompts and replies (stored only when an SDK captures them and the
-  # project allows it): 1 to 3650 days.
-  APILENS_RETENTION__LLM_CONTENT: 14
+  # Browser events sent by the browser SDK (page views, web vitals, fetch
+  # calls, errors): 1 to 3650 days.
+  APILENS_RETENTION__RUM_EVENTS: 30
+  # Session replay recordings (stored only when an app turns session replay on
+  # in the browser SDK): 1 to 3650 days.
+  APILENS_RETENTION__RUM_REPLAYS: 30
+  # Where session replay payloads are kept (ADR 0021): clickhouse, or s3 for a
+  # bucket on any S3-compatible store. For s3 also set
+  # APILENS_REPLAY__STORAGE__S3__ENDPOINT, __REGION, __BUCKET and, when wanted,
+  # __PREFIX, __PATH_STYLE and __INSECURE here. The access key comes from the
+  # secret keys `replay-s3-access-key-id` and `replay-s3-secret-access-key`;
+  # leave both out to use the pod's own identity (IRSA, workload identity).
+  APILENS_REPLAY__STORAGE__BACKEND: clickhouse
+  # The ingest role replaces card numbers, JWTs, bearer tokens and AWS access
+  # key ids with asterisks in every replay segment before storing it
+  # (ADR 0023). Add your own token formats in
+  # APILENS_REPLAY__SCRUB__PATTERNS: RE2 regular expressions separated by
+  # white space.
+  APILENS_REPLAY__SCRUB__ENABLED: true
 
 # Connection settings for externally operated datastores.
 externalPostgres:
@@ -215,6 +226,11 @@ email:
   # Sender, e.g. `APILens <no-reply@example.com>`. Required for smtp.
   from: ""
   replyTo: ""
+  # Hosted PNG lockup above every email (light, and optional dark). Empty: text wordmark.
+  logoUrl: ""
+  logoDarkUrl: ""
+  # Human support address; the welcome email's Reply-To.
+  supportEmail: ""
   # starttls (587) | tls (implicit, 465) | none (local relays only)
   tls: starttls
   timeout: 10s
@@ -259,6 +275,8 @@ secrets:
   # valkey-password (optional), session-secret (required when web is enabled),
   # identity-key-encryption-key (required when the all or identity role runs),
   # smtp-password (optional),
+  # replay-s3-access-key-id and replay-s3-secret-access-key (optional: session
+  # replay in a bucket with a static access key),
   # spicedb-preshared-key (required when authz is enabled),
   # spicedb-datastore-uri (required when spicedb.enabled).
   existingSecret: ""
@@ -274,6 +292,10 @@ secrets:
   identityKeyEncryptionKey: ""
   # SMTP password (email.provider=smtp).
   smtpPassword: ""
+  # Access key of the session replay bucket (APILENS_REPLAY__STORAGE__BACKEND
+  # s3); both empty uses the pod's own identity.
+  replayS3AccessKeyId: ""
+  replayS3SecretAccessKey: ""
   # SpiceDB preshared key (openssl rand -hex 32).
   spicedbPresharedKey: ""
   # Postgres URI of SpiceDB's own database (spicedb.enabled only).
@@ -318,24 +340,6 @@ web:
   # APILENS_PUBLIC_URL: origin users open the dashboard at. Empty = derived
   # from `ingress.webHost` (https when `ingress.tls` is set).
   publicUrl: ""
-  extraEnv: []
-
-# AI/ML service (Python). Disabled until it ships real features (M4).
-ai:
-  enabled: false
-  replicas: 1
-  image:
-    repository: ghcr.io/apilens/ai
-    tag: ""
-    digest: ""
-    pullPolicy: IfNotPresent
-  port: 8000
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      memory: 1Gi
   extraEnv: []
 
 service:

@@ -553,6 +553,41 @@ func TestAuthzEnv(t *testing.T) {
 	}
 }
 
+func TestAlertsPrivateNetworks(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Alerts != (AlertsConfig{}) {
+		t.Errorf("default alerts = %+v, want private networks refused", cfg.Alerts)
+	}
+	cfg, err = Load("", []string{kekEnv, "APILENS_ALERTS__HEALTH_CHECKS_ALLOW_PRIVATE=true", "APILENS_ALERTS__WEBHOOKS_ALLOW_PRIVATE=true"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (AlertsConfig{HealthChecksAllowPrivate: true, WebhooksAllowPrivate: true}); cfg.Alerts != want {
+		t.Errorf("alerts = %+v, want %+v", cfg.Alerts, want)
+	}
+}
+
+func TestSections(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sections != (SectionsConfig{}) {
+		t.Errorf("sections = %+v, want every section off by default", cfg.Sections)
+	}
+	env := []string{kekEnv, "APILENS_SECTIONS__INCIDENTS=true", "APILENS_SECTIONS__NOTIFICATION_CHANNELS=true"}
+	if cfg, err = Load("", env, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := SectionsConfig{Incidents: true, NotificationChannels: true}
+	if cfg.Sections != want {
+		t.Errorf("sections = %+v, want %+v", cfg.Sections, want)
+	}
+}
+
 func TestAuthzValidation(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -647,6 +682,10 @@ func TestEmailValidation(t *testing.T) {
 		{"zero timeout", with("APILENS_EMAIL__TIMEOUT=0s"), "email.timeout"},
 		{"bad from", []string{"APILENS_EMAIL__PROVIDER=smtp", "APILENS_EMAIL__HOST=h", "APILENS_EMAIL__FROM=not an address"}, "email.from"},
 		{"bad reply_to", with("APILENS_EMAIL__REPLY_TO=nope"), "email.reply_to"},
+		{"logos and support", with("APILENS_EMAIL__LOGO_URL=https://cdn.example.com/lockup.png", "APILENS_EMAIL__LOGO_DARK_URL=https://cdn.example.com/lockup-dark.png", "APILENS_EMAIL__SUPPORT_EMAIL=Support <help@example.com>"), ""},
+		{"relative logo", with("APILENS_EMAIL__LOGO_URL=/lockup.png"), "email.logo_url"},
+		{"dark logo alone", with("APILENS_EMAIL__LOGO_DARK_URL=https://cdn.example.com/lockup-dark.png"), "email.logo_dark_url"},
+		{"bad support_email", with("APILENS_EMAIL__SUPPORT_EMAIL=help"), "email.support_email"},
 		{"password without username", with("APILENS_EMAIL__PASSWORD=x"), "email.password"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -660,5 +699,38 @@ func TestEmailValidation(t *testing.T) {
 				t.Fatalf("error %q does not mention %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestIdentityGoogle(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Identity.Google.Enabled() {
+		t.Error("google enabled by default")
+	}
+	cfg, err = Load("", []string{kekEnv, "APILENS_IDENTITY__ISSUER=https://api.example.com", "APILENS_IDENTITY__GOOGLE__CLIENT_ID=cid", "APILENS_IDENTITY__GOOGLE__CLIENT_SECRET=sec"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := cfg.Identity.Google
+	if !g.Enabled() || g.ClientID != "cid" || g.ClientSecret != "sec" {
+		t.Errorf("google = %+v", g)
+	}
+	if got := cfg.Identity.GoogleRedirectURI(); got != "https://api.example.com/api/v1/auth/google/callback" {
+		t.Errorf("redirect = %q", got)
+	}
+	for _, tt := range []struct {
+		env     string
+		wantErr string
+	}{
+		{"APILENS_IDENTITY__GOOGLE__CLIENT_ID=cid", "identity.google.client_secret is required"},
+		{"APILENS_IDENTITY__GOOGLE__CLIENT_SECRET=sec", "identity.google.client_id is required"},
+	} {
+		_, err := Load("", []string{kekEnv, tt.env}, nil)
+		if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			t.Errorf("%s: err = %v, want %q", tt.env, err, tt.wantErr)
+		}
 	}
 }

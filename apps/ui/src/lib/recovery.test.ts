@@ -237,6 +237,22 @@ describe("POST /api/auth/recovery/request", () => {
     expect(seen).toHaveLength(0);
   });
 
+  it("sso_required: an SSO-managed address recovers through its admin, named from the lookup (R14)", async () => {
+    replies["POST /api/v1/auth/recovery/request"] = problem(403, "sso_required");
+    replies["GET /api/v1/auth/sso/lookup"] = (r) => ({
+      status: r.path.includes("email=neel%40acme.dev") ? 200 : 404,
+      body: { sso: true, enforced: true, org_name: "Acme", start_url: "https://id.example/sso/acme/start" },
+    });
+    const { res, json } = await post("request", { email: "neel@acme.dev" });
+    expect(res.status).toBe(403);
+    expect(json).toEqual({ ok: false, code: "sso_required", org_name: "Acme" });
+
+    // Without the name the answer still stands.
+    delete replies["GET /api/v1/auth/sso/lookup"];
+    const bare = await post("request", { email: "neel@acme.dev" });
+    expect(bare.json).toEqual({ ok: false, code: "sso_required" });
+  });
+
   it("rate_limited: passes the wait through", async () => {
     replies["POST /api/v1/auth/recovery/request"] = problem(429, "rate_limited", 300);
     const { res, json } = await post("request", { email: "ada@example.com" });
@@ -267,6 +283,12 @@ describe("POST /api/auth/recovery/confirm", () => {
     // A pending 2FA sign-in from before is dropped.
     expect(cookieValue(setCookies, routes.PRE_AUTH_COOKIE_NAME)).toBe("");
     for (const secret of [ACCESS, REFRESH]) expect(text).not.toContain(secret);
+  });
+
+  it("lands on set-it-up-again when identity says two-factor is now off (R9)", async () => {
+    replies["POST /api/v1/auth/recovery/confirm"] = () => ({ status: 200, body: { ...BUNDLE, landing: "two_factor_setup" } });
+    const { json } = await post("confirm", { token: TOKEN });
+    expect(json).toEqual({ ok: true, next: "/auth/recovery/done" });
   });
 
   it("pending: recovery_not_ready with the seconds left", async () => {

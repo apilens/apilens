@@ -88,8 +88,8 @@ test("a saved repository URL turns a commit on Changes into a link", async ({ pa
   const results = await new AxeBuilder({ page }).include("main").analyze();
   expect(results.violations).toEqual([]);
 
-  // Notifications point at Alert channels.
-  await page.getByRole("link", { name: "Go to Alert channels" }).click();
+  // Notifications point at Notification channels.
+  await page.getByRole("link", { name: "Go to Notification channels" }).click();
   await page.waitForURL((url) => url.pathname === "/project/shop/settings/alerts");
 
   await page.goto("/project/shop/changes");

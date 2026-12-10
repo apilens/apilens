@@ -4,7 +4,6 @@ import ai.apilens.internal.ApiLensHttpException;
 import ai.apilens.internal.Delivery;
 import ai.apilens.internal.HttpClients;
 import ai.apilens.internal.Strings;
-import ai.apilens.llm.LlmCallRecord;
 import ai.apilens.resources.DataSourcePools;
 import ai.apilens.resources.DefaultCollectors;
 import ai.apilens.resources.Fs;
@@ -55,7 +54,7 @@ import java.util.logging.Logger;
 /**
  * Asynchronous API Lens ingest client.
  *
- * <p>Capture only enqueues. The request, span, log and LLM call queues are bounded by record count
+ * <p>Capture only enqueues. The request, span and log queues are bounded by record count
  * ({@code maxQueueSize}, per queue) and by estimated bytes ({@code maxQueueBytes}, shared);
  * either limit drops the oldest records first. A background thread cuts batches at {@code
  * batchSize} records or {@code maxBatchBytes}, gzips them, and retries 408/429/5xx/network
@@ -100,15 +99,10 @@ public class ApiLensClient implements AutoCloseable {
   public static final String DROP_TRUNCATED = "truncated";
   /** A kept request had more than {@link TraceContext#MAX_CHILD_SPANS} child spans. */
   public static final String DROP_SPAN_CAP = "span_cap";
-  /**
-   * Not a record drop: an LLM call went out without its prompt and reply because its request
-   * already held {@code LlmContext.MAX_HELD_CONTENT_BYTES} of content.
-   */
-  public static final String DROP_LLM_CONTENT_OVERFLOW = "llm_content_overflow";
   /** Every key of {@link ClientStats#dropCounts()}. */
   public static final List<String> DROP_REASONS = List.of(
       DROP_QUEUE_FULL, DROP_QUEUE_BYTES, DROP_NON_RETRYABLE, DROP_RETRIES_EXHAUSTED, DROP_INVALID,
-      DROP_APP_REJECTED, DROP_SHUTDOWN, DROP_TRUNCATED, DROP_SPAN_CAP, DROP_LLM_CONTENT_OVERFLOW);
+      DROP_APP_REJECTED, DROP_SHUTDOWN, DROP_TRUNCATED, DROP_SPAN_CAP);
 
   /** {@code sdk_name} in heartbeats. */
   public static final String SDK_NAME = "apilens-java-sdk";
@@ -143,15 +137,6 @@ public class ApiLensClient implements AutoCloseable {
   private final RecordQueue<RequestRecord> requestQueue;
   private final RecordQueue<SpanRecord> spanQueue;
   private final RecordQueue<LogRecord> logQueue;
-  private final RecordQueue<LlmCallRecord> llmQueue;
-  /**
-   * {@link #nanoClock} time until which LLM calls are not queued, set when ingest answers {@code
-   * /llm-calls} with 404 (a server older than ADR 0011); 0 while it accepts them. After it the
-   * next calls are queued again, which re-probes the server (it may have been upgraded).
-   */
-  private volatile long llmPausedUntil;
-  /** How long a 404 on {@code /llm-calls} pauses LLM calls before the next probe. */
-  static final Duration LLM_UNSUPPORTED_BACKOFF = Duration.ofMinutes(10);
   private final List<RecordQueue<?>> queues;
   private long queuedBytes;
   private final Map<String, AtomicLong> drops = new LinkedHashMap<>();
@@ -235,9 +220,7 @@ public class ApiLensClient implements AutoCloseable {
         "spans", config::spansPath, record -> record.toWire(config), SpanRecord::estimatedBytes);
     logQueue = new RecordQueue<>(
         "logs", config::logsPath, record -> record.toWire(config), LogRecord::estimatedBytes);
-    llmQueue = new RecordQueue<>(
-        "llm_calls", config::llmCallsPath, record -> record.toWire(config), LlmCallRecord::estimatedBytes);
-    queues = List.of(requestQueue, spanQueue, logQueue, llmQueue);
+    queues = List.of(requestQueue, spanQueue, logQueue);
     primaryApp = appKey(config.appId(), config.environment());
     registerApp(config.appId(), config.environment());
 
@@ -265,7 +248,7 @@ public class ApiLensClient implements AutoCloseable {
   public long droppedCount() {
     long total = 0;
     for (Map.Entry<String, AtomicLong> entry : drops.entrySet()) {
-      if (!DROP_TRUNCATED.equals(entry.getKey()) && !DROP_LLM_CONTENT_OVERFLOW.equals(entry.getKey())) {
+      if (!DROP_TRUNCATED.equals(entry.getKey())) {
         total += entry.getValue().get();
       }
     }
@@ -285,7 +268,7 @@ public class ApiLensClient implements AutoCloseable {
     }
   }
 
-  /** Estimated bytes held by the queues (bounded by {@code maxQueueBytes}). */
+  /** Estimated bytes held by the three queues (bounded by {@code maxQueueBytes}). */
   public long queuedBytes() {
     synchronized (queueLock) {
       return queuedBytes;
@@ -297,7 +280,7 @@ public class ApiLensClient implements AutoCloseable {
     int records;
     long bytes;
     synchronized (queueLock) {
-      records = requestQueue.size() + spanQueue.size() + logQueue.size() + llmQueue.size();
+      records = requestQueue.size() + spanQueue.size() + logQueue.size();
       bytes = queuedBytes;
     }
     return new ClientStats(
@@ -532,51 +515,12 @@ public class ApiLensClient implements AutoCloseable {
     }
   }
 
-  /**
-   * Counts {@code count} LLM calls sent without their content because their request already
-   * held the per-request content bound, as {@code llm_content_overflow} (in {@link #dropCounts()}
-   * and the next heartbeat's {@code dropped}; not in {@link #droppedCount()}: the calls were sent).
-   */
-  public void countLlmContentOverflow(long count) {
-    if (count > 0) {
-      drop("llm_calls", DROP_LLM_CONTENT_OVERFLOW, count);
-    }
-  }
-
   /** Enqueues {@code record}; does nothing while the remote policy has capture disabled. */
   public void captureLog(LogRecord record) {
     if (!config.enabled() || record == null || !remotePolicy.enabled()) {
       return;
     }
     capture(logQueue, record);
-  }
-
-  /**
-   * Enqueues one LLM call (ADR 0011). Never sampled: every call is sent whatever the sample rate,
-   * so tokens and cost per endpoint stay exact. Does nothing while capture is off (locally or by
-   * the remote policy) or for 10 minutes after ingest answered {@code /llm-calls} with 404.
-   */
-  public void captureLlmCall(LlmCallRecord record) {
-    if (!config.enabled() || record == null || !llmCallsSupported() || !remotePolicy.enabled()) {
-      return;
-    }
-    capture(llmQueue, record);
-  }
-
-  /** LLM calls waiting to be sent. */
-  public int queuedLlmCallCount() {
-    synchronized (queueLock) {
-      return llmQueue.size();
-    }
-  }
-
-  /**
-   * False for 10 minutes after ingest answered {@code /llm-calls} with 404: LLM calls are not
-   * queued meanwhile. Then the next batch probes the server again.
-   */
-  public boolean llmCallsSupported() {
-    long until = llmPausedUntil;
-    return until == 0 || nanoClock.getAsLong() - until >= 0;
   }
 
   // ---- heartbeat --------------------------------------------------------
@@ -1033,10 +977,12 @@ public class ApiLensClient implements AutoCloseable {
     }
   }
 
-  static int attributesLength(Map<String, String> attributes) {
+  static int attributesLength(Map<String, ?> attributes) {
     int total = 0;
-    for (Map.Entry<String, String> entry : attributes.entrySet()) {
-      total += Strings.clean(entry.getKey()).length() + Strings.clean(entry.getValue()).length();
+    for (Map.Entry<String, ?> entry : attributes.entrySet()) {
+      Object value = entry.getValue();
+      total += Strings.clean(entry.getKey()).length()
+          + (value instanceof String text ? text.length() : String.valueOf(value).length());
     }
     return total;
   }
@@ -1084,12 +1030,10 @@ public class ApiLensClient implements AutoCloseable {
   }
 
   private RecordQueue<?> largestQueue() {
-    // LLM calls are small and carry cost: under memory pressure the other queues give way first.
-    RecordQueue<?> largest = queues.stream()
-        .filter(q -> q != llmQueue && q.size() > 0)
+    return queues.stream()
+        .filter(q -> q.size() > 0)
         .max(Comparator.comparingLong(q -> q.bytes))
         .orElse(null);
-    return largest != null ? largest : (llmQueue.size() > 0 ? llmQueue : null);
   }
 
   private void drop(String signal, String reason, long count) {
@@ -1245,11 +1189,6 @@ public class ApiLensClient implements AutoCloseable {
 
     try {
       byte[] json = MAPPER.writeValueAsBytes(copy);
-      if (json.length > limit && copy.get("content") instanceof Map) {
-        // An LLM call's prompt and reply go first: the call itself is never lost to them.
-        copy.remove("content");
-        json = MAPPER.writeValueAsBytes(copy);
-      }
       for (String field : fields) {
         while (json.length > limit) {
           String value = (String) copy.get(field);
@@ -1298,20 +1237,12 @@ public class ApiLensClient implements AutoCloseable {
       try {
         byte[] answer = post(queue.path.get(), body, gzipped, true);
         accepted(queue, batch.count, answer);
-        if (queue == llmQueue && llmPausedUntil != 0) {
-          llmPausedUntil = 0;
-          LOGGER.info("API Lens: ingest accepts LLM calls again");
-        }
         return true;
       } catch (ApiLensHttpException ex) {
         lastFailure = ex;
         if (!ex.retryable()) {
           reason = DROP_NON_RETRYABLE;
-          if (queue == llmQueue && ex.status() == 404) {
-            disableLlmCalls();
-          } else {
-            logNonRetryable(ex, batch.count);
-          }
+          logNonRetryable(ex, batch.count);
           break;
         }
         retryAfter = ex.retryAfter();
@@ -1362,29 +1293,6 @@ public class ApiLensClient implements AutoCloseable {
     // Logged at WARNING by logDrops (rate-limited), not once per batch.
     LOGGER.fine("API Lens ingest failed (" + reason + "); dropped batch of " + batch.count + " " + queue.key);
     return false;
-  }
-
-  /**
-   * Ingest has no {@code /llm-calls} (an older self-hosted server): pause LLM calls for {@link
-   * #LLM_UNSUPPORTED_BACKOFF} rather than failing a batch every flush, then probe again. The calls
-   * still queued are dropped.
-   */
-  private void disableLlmCalls() {
-    boolean first = llmPausedUntil == 0;
-    long until = nanoClock.getAsLong() + LLM_UNSUPPORTED_BACKOFF.toNanos();
-    llmPausedUntil = until == 0 ? 1 : until;
-    synchronized (queueLock) {
-      if (llmQueue.size() > 0) {
-        drop(llmQueue.key, DROP_NON_RETRYABLE, llmQueue.size());
-        llmQueue.items.clear();
-        queuedBytes -= llmQueue.bytes;
-        llmQueue.bytes = 0;
-      }
-    }
-    if (first) {
-      LOGGER.info("API Lens: this ingest server does not accept LLM calls (POST " + config.llmCallsPath()
-          + " returned 404); LLM calls are paused and the server is asked again every 10 minutes");
-    }
   }
 
   /**
@@ -1562,7 +1470,7 @@ public class ApiLensClient implements AutoCloseable {
 
   private record PreparedBatch(int count, byte[] body) {}
 
-  /** One of the request/span/log/LLM call queues. Mutated only under {@code queueLock}. */
+  /** One of the request/span/log queues. Mutated only under {@code queueLock}. */
   private static final class RecordQueue<T> {
     final String key;
     final Supplier<String> path;

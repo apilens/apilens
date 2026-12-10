@@ -7,7 +7,7 @@
 
 export type SignInMethod = "email" | "google" | "github" | "sso" | "passkey";
 
-import { forgetAccount, rememberAccount } from "./remembered-account";
+import { rememberAccount } from "./remembered-account";
 
 const KEY = "apilens.last-signin";
 const PENDING_KEY = "apilens.signin-pending";
@@ -137,7 +137,8 @@ export function settlePending(): void {
 
 /**
  * After the email code: a completed sign-in is remembered (account and hint). One that goes on
- * to a second factor records nothing yet and clears both so neither names someone else; it is
+ * to a second factor records nothing yet and clears the hint so it does not name someone else
+ * (the device's other remembered accounts stay: each is a real account of this device); it is
  * recorded as `email` when the factor completes (the exchange sets the cookie, `settlePending`
  * reads it), and stays unrecorded if the factor is abandoned.
  */
@@ -147,7 +148,6 @@ export function recordEmailSignIn(kind: "signed_in" | "2fa_required", email: str
     rememberSignIn("email", email);
     return;
   }
-  forgetAccount();
   forgetSignIn();
   markPending("email", email);
 }

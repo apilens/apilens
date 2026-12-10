@@ -65,8 +65,7 @@ def test_fresh_client_stats_are_zero():
     assert (stats.queued_records, stats.queued_bytes) == (0, 0)
     assert (stats.sent_batches, stats.sent_records, stats.failed_batches) == (0, 0, 0)
     assert stats.dropped == 0
-    assert set(stats.drop_counts) == {*client_mod.DROP_REASONS, client_mod.DROP_TRUNCATED,
-                                      client_mod.DROP_LLM_CONTENT_OVERFLOW}
+    assert set(stats.drop_counts) == {*client_mod.DROP_REASONS, client_mod.DROP_TRUNCATED}
     assert stats.last_error == ""
     assert stats.last_success_at is None
 

@@ -10,8 +10,6 @@ import type {
   AlertStatus,
   ChannelConfig,
   ChannelType,
-  Incident,
-  IncidentsRange,
 } from "./identity";
 import type { PageOptions } from "./pagination";
 import { formatAgo } from "./first-data";
@@ -24,11 +22,10 @@ import { projectHref } from "./routes";
 export const CHANNELS_SECTION = "alerts";
 
 const base = (project: string) => projectHref(project);
-export const incidentsHref = (project: string, range?: IncidentsRange) =>
-  `${base(project)}/incidents${range && range !== INCIDENTS_RANGE ? `?range=${range}` : ""}`;
-export const incidentHref = (project: string, ruleId: string) => `${base(project)}/incidents/${encodeURIComponent(ruleId)}`;
+export const incidentsHref = (project: string) => `${base(project)}/incidents`;
+export const incidentHref = (project: string, ref: number) => `${base(project)}/incidents/${ref}`;
 export const rulesHref = (project: string) => `${base(project)}/incidents/rules`;
-export const newRuleHref = (project: string) => `${base(project)}/incidents/rules/new`;
+export const newRuleHref = (project: string, metric?: AlertMetric) => `${base(project)}/incidents/rules/new${metric ? `?metric=${metric}` : ""}`;
 export const ruleHref = (project: string, id: string) => `${base(project)}/incidents/rules/${encodeURIComponent(id)}`;
 export const channelsHref = (project: string) => `${base(project)}/settings/${CHANNELS_SECTION}`;
 
@@ -43,23 +40,6 @@ export const OPEN_PAGING: PageOptions = { keys: { page: "opage", per: "oper" } }
 export const RESOLVED_PAGING: PageOptions = {};
 /** How many of a rule's incidents one page of its timeline shows. */
 export const EVENTS_PAGE = 25;
-
-export const INCIDENTS_RANGE: IncidentsRange = "7d";
-export const INCIDENTS_RANGES: { value: IncidentsRange; label: string }[] = [
-  { value: "24h", label: "24 hours" },
-  { value: "7d", label: "7 days" },
-  { value: "30d", label: "30 days" },
-];
-
-/** The `?range=` of the incidents page, or the default. */
-export function incidentsRange(value: unknown): IncidentsRange {
-  return INCIDENTS_RANGES.some((r) => r.value === value) ? (value as IncidentsRange) : INCIDENTS_RANGE;
-}
-
-/** How many incidents are open: the sidebar's badge. */
-export function openCount(incidents: readonly Pick<Incident, "open">[] | null | undefined): number {
-  return (incidents ?? []).filter((i) => i.open).length;
-}
 
 /** The badge text: nothing at zero, `99+` past 99. */
 export function badgeText(open: number): string {
@@ -137,13 +117,14 @@ export function unnotifiedText(e: Pick<AlertEvent, "ended_at" | "notified_at">, 
 
 // ---------------------------------------------------------------- metrics
 
-/** `rate` is stored 0..1 and entered in percent; `pct` is a percent 0..100 as stored; `usd` is dollars. */
-type Unit = "count" | "rate" | "pct" | "ms" | "score" | "usd";
+/** `rate` is stored 0..1 and entered in percent; `pct` is a percent 0..100 as stored. */
+type Unit = "count" | "rate" | "pct" | "ms" | "score";
 
 /**
  * The alert metrics in the editor's order: the request metrics, then the runtime resources (M7,
- * #1135), which read the SDK heartbeats and take no filters, then the AI metrics (ADR 0011, P9.3),
- * which read the app's LLM calls and take the same filters as requests. `defaultCondition` and
+ * #1135), which read the SDK heartbeats and take no filters, then the dependency metrics
+ * (ADR 0012, P10.1), which read the dependency summary every request carries (database and outbound
+ * HTTP calls, never sampled) and take the same filters too. `defaultCondition` and
  * `defaultThreshold` (API units: rates 0..1, percents 0..100, times in ms) are what a rule starts
  * at when its metric is picked (#982), so a switch never carries `p95 > 5 ms` or `Apdex above 5`
  * over from the last metric.
@@ -168,24 +149,44 @@ export const METRICS: { value: AlertMetric; label: string; unit: Unit; defaultCo
   { value: "gc_pause_pct", label: "GC pause time", unit: "pct", defaultCondition: "gt", defaultThreshold: 10 },
   { value: "oom_kills", label: "OOM kills", unit: "count", defaultCondition: "gt", defaultThreshold: 0 },
   { value: "restarts", label: "Restarts", unit: "count", defaultCondition: "gt", defaultThreshold: 0 },
-  { value: "ai_spend_usd", label: "AI spend", unit: "usd", defaultCondition: "gt", defaultThreshold: 50 },
-  { value: "ai_calls_per_request", label: "AI calls per request", unit: "count", defaultCondition: "gt", defaultThreshold: 50 },
-  { value: "ai_error_rate", label: "AI error rate", unit: "rate", defaultCondition: "gt", defaultThreshold: 0.05 },
-  { value: "ai_ttft_p95", label: "AI time to first token p95", unit: "ms", defaultCondition: "gt", defaultThreshold: 2000 },
+  { value: "dependency_p95", label: "Dependency time per request p95", unit: "ms", defaultCondition: "gt", defaultThreshold: 500 },
+  { value: "dependency_error_rate", label: "Dependency error rate", unit: "rate", defaultCondition: "gt", defaultThreshold: 0.05 },
+  { value: "db_time_per_request", label: "DB time per request", unit: "ms", defaultCondition: "gt", defaultThreshold: 200 },
+  { value: "log_errors", label: "Error logs", unit: "count", defaultCondition: "gt", defaultThreshold: 0 },
+  { value: "log_warnings", label: "Warning logs", unit: "count", defaultCondition: "gt", defaultThreshold: 10 },
 ];
 
 /** The metrics over runtime resources, not requests: filters do not apply to them. */
 const RESOURCE_METRICS = new Set<AlertMetric>(["cpu_pct_of_limit", "memory_pct_of_limit", "cpu_throttled_ratio", "event_loop_p99_ms", "gc_pause_pct", "oom_kills", "restarts"]);
 export const isResourceMetric = (metric: AlertMetric): boolean => RESOURCE_METRICS.has(metric);
 
-/** The metrics over the app's LLM calls (ADR 0011): spend, calls per request, error rate, first-token time. */
-const AI_METRICS = new Set<AlertMetric>(["ai_spend_usd", "ai_calls_per_request", "ai_error_rate", "ai_ttft_p95"]);
-export const isAiMetric = (metric: AlertMetric): boolean => AI_METRICS.has(metric);
+/**
+ * The metrics over the requests' dependency summaries (ADR 0012): the p95 of the time one request
+ * spends in one dependency (not a per-call percentile), failed dependency calls over dependency
+ * calls, and database time over every request of the window.
+ */
+const DEPENDENCY_METRICS = new Set<AlertMetric>(["dependency_p95", "dependency_error_rate", "db_time_per_request"]);
+export const isDependencyMetric = (metric: AlertMetric): boolean => DEPENDENCY_METRICS.has(metric);
+
+/**
+ * The metrics over the app's application logs (ADR 0025): the logs at error or above, and at
+ * warning or above. The endpoint, consumer and group filters narrow them to the logs written while
+ * serving such requests.
+ */
+const LOG_METRICS = new Set<AlertMetric>(["log_errors", "log_warnings"]);
+export const isLogMetric = (metric: AlertMetric): boolean => LOG_METRICS.has(metric);
+
+/** The metric a new rule starts from when a link names one (`?metric=`); null for none or an unknown one. */
+export function startMetric(raw: string | string[] | undefined): AlertMetric | null {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  return METRICS.some((m) => m.value === v) ? (v as AlertMetric) : null;
+}
 
 /** What a metric reads, for the editor's grouped picker. */
-export function metricGroup(metric: AlertMetric): "Requests" | "Runtime resources" | "AI calls" {
+export function metricGroup(metric: AlertMetric): "Requests" | "Runtime resources" | "Dependencies" | "Logs" {
+  if (isLogMetric(metric)) return "Logs";
   if (isResourceMetric(metric)) return "Runtime resources";
-  return isAiMetric(metric) ? "AI calls" : "Requests";
+  return isDependencyMetric(metric) ? "Dependencies" : "Requests";
 }
 
 const unitOf = (metric: AlertMetric): Unit => METRICS.find((m) => m.value === metric)?.unit ?? "count";
@@ -209,11 +210,8 @@ export function thresholdUnit(metric: AlertMetric): string {
       return "ms";
     case "score":
       return "0 to 1";
-    case "usd":
-      return "USD";
     default:
       if (metric === "unique_consumers") return "consumers";
-      if (metric === "ai_calls_per_request") return "calls";
       if (metric === "oom_kills") return "OOM kills";
       if (metric === "restarts") return "restarts";
       return metric === "traffic" ? "requests" : "errors";
@@ -222,7 +220,7 @@ export function thresholdUnit(metric: AlertMetric): string {
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/** A metric value in its unit: `1,204`, `3.4%`, `412 ms`, `0.82`, `$12.50`. */
+/** A metric value in its unit: `1,204`, `3.4%`, `412 ms`, `0.82`. */
 export function formatMetric(metric: AlertMetric, value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "–";
   switch (unitOf(metric)) {
@@ -235,8 +233,6 @@ export function formatMetric(metric: AlertMetric, value: number | null | undefin
       return value >= 1000 ? `${Number((value / 1000).toFixed(2))} s` : `${Math.round(value)} ms`;
     case "score":
       return value.toFixed(2);
-    case "usd":
-      return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     default:
       return COUNT.format(Math.round(value));
   }
@@ -560,17 +556,19 @@ export function checkChannelDraft(d: ChannelDraft, editing = false): ChannelChec
 // ---------------------------------------------------------------- copy
 
 /** The sentence a failed alert write shows, by error code. */
-export function alertError(code: string | undefined, what: "rule" | "channel" = "rule"): string {
+export function alertError(code: string | undefined, what: "rule" | "channel" | "detector" = "rule"): string {
   switch (code) {
     case "conflict":
       return "This project already has a channel with that name.";
     case "validation_failed":
     case "bad_request":
     case "invalid_request":
+      if (what === "detector") return "That Detector can’t be changed. Reload the page and try again.";
       return what === "rule" ? "Some fields are not valid. Check the highlighted fields and try again." : "Check the channel details and try again.";
     case "forbidden":
       return "Only project admins can change alerts. Ask a project admin.";
     case "not_found":
+      if (what === "detector") return "That Detector no longer exists. Reload the page to see the current Detectors.";
       return what === "rule" ? "That rule no longer exists. Reload the page to see the current rules." : "That channel no longer exists. Reload the page to see the current channels.";
     case "authz_unavailable":
     case "network_error":
@@ -597,7 +595,7 @@ export function testError(status: number, code: string | undefined, detail?: str
 export const INCIDENTS_LOAD_FAILED = "We couldn’t load incidents just now.";
 export const RULES_LOAD_FAILED = "We couldn’t load alert rules just now.";
 export const CHANNELS_LOAD_FAILED = "We couldn’t load notification channels just now.";
-export const READ_ONLY = "You can see alerts. Only project admins can change rules and channels.";
-
-/** Whether Incidents is open: while it is "Coming soon", the shell shows no open-incidents badge. */
-export const INCIDENTS_OPEN = false;
+export const DETECTORS_LOAD_FAILED = "We couldn’t load Detectors just now.";
+export const DETECTORS_READ_ONLY = "You can see these Detectors but not change them. Only project admins can change their settings, Exclusions and Mutes.";
+export const RULES_READ_ONLY = "You can see these rules but not change them. Only project admins can create, edit, enable, disable and delete them.";
+export const READ_ONLY = "You can see these channels but not change them. Only project admins can add, edit, delete and test them.";

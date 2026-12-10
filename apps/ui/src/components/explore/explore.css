@@ -280,7 +280,7 @@
 .exl-body > .exl-row.is-5xx:focus-visible, .exl-body > .exl-row.is-5xx[aria-selected="true"] { background: color-mix(in srgb, var(--error) 20%, transparent); }
 .exl-body > .exl-row.is-old { opacity: .5; }
 .exl-cell { min-width: 0; padding: 0 var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.exl-cell--latency, .exl-cell--size { text-align: right; font-variant-numeric: tabular-nums; }
+.exl-cell--latency, .exl-cell--size, .exl-cell--db_ms, .exl-cell--http_ms { text-align: right; font-variant-numeric: tabular-nums; }
 .exl-cell--time { font-variant-numeric: tabular-nums; }
 .exl-cell--app, .exl-cell--env, .exl-cell--consumer { font-family: var(--font-sans); }
 .exl-row--head .exl-cell { font: inherit; }
@@ -896,22 +896,12 @@ span.rd-j-tog { cursor: default; }
 .exd-step__lvl { flex: none; font: 500 10px/14px var(--font-mono); text-transform: lowercase; color: var(--warn); }
 .exd-step--error .exd-step__lvl { color: var(--error); }
 .exd-step__svc { flex: none; font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
+.exd-tl__open { color: var(--accent-ink); text-decoration: none; }
+.exd-tl__open:hover { text-decoration: underline; }
 .exd-tl__more { justify-self: stretch; justify-content: center; margin-top: 4px; }
-/* AI calls on the Timeline (ADR 0011): a compact chip on the call's span, its detail, the head's sum. */
-.exd-ai-chip { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); font: 400 11px/16px var(--font-mono); color: var(--ink-muted); }
-.exd-step--error .exd-ai-chip { border-color: var(--error); color: var(--error); }
-/* The chip is short (a cost or an error); the model name takes the truncation. */
-.exd-step--ai .exd-step__text { flex: 0 1 auto; min-width: 6ch; }
-.exd-step--llm .exd-step__mark { border-radius: 2px; background: var(--ink-muted); }
-.exd-step--llm.exd-step--error .exd-step__mark { background: var(--error); }
-.exd-tl__ai { margin: -4px 0 2px; padding: 0 4px; font: 400 11px/16px var(--font-mono); color: var(--ink); }
 .exd-tl__note { margin: 0; padding: 0 4px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-.exd-ai-chip .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.exd-ai { margin-bottom: 8px; }
-/* A long model name or id wraps inside the drawer instead of widening the rail. */
+/* A long span name or id wraps inside the drawer instead of widening the rail. */
 .exd-tl, .exd-rail, .exd-step, .exd-step__detail { min-width: 0; }
-.exd-ai dd, .exd-ai code { overflow-wrap: anywhere; }
-.exd-ai__note { margin: 6px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .exd-menu__n.is-zero { opacity: .6; }
 /* The Response tab's Exceptions count, when there are any. */
 .exd-menu__n--error { background: var(--error-soft); color: var(--error); }
@@ -1038,3 +1028,7 @@ span.rd-j-tog { cursor: default; }
 .svc-link:hover { text-decoration: underline; }
 .svc-link:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 4px; }
 .svc-card__open { margin-left: auto; }
+/* A performance finding on its offender span (ADR 0018): a badge on the row, a sentence in its detail. */
+.exd-perf-chip { flex: none; padding: 0 6px; border: 1px solid var(--warn); border-radius: 4px; font: 500 11px/16px var(--font-sans); color: var(--warn); white-space: nowrap; }
+.exd-perf-note { margin-bottom: 6px; padding: 0; }
+.exd-perf-note strong { font-weight: 500; color: var(--ink); }

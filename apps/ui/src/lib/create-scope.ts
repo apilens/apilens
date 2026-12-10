@@ -26,8 +26,12 @@ const projectInput = z.strictObject({
   environments: z.array(z.string().regex(ENV_NAME)).min(1).max(MAX_ENVIRONMENTS),
 });
 
-/** `POST /orgs`. */
-export async function createOrg(name: string, slug: string): Promise<CreateOrgResult> {
+/**
+ * `POST /orgs`. `resume` (onboarding only, where a refresh retries the same create) answers ok for
+ * an address the user already owns; anywhere else that would pass off the old organization as a
+ * new one.
+ */
+export async function createOrg(name: string, slug: string, resume = false): Promise<CreateOrgResult> {
   const parsed = orgInput.safeParse({ name, slug });
   if (!parsed.success) return { ok: false, code: "invalid_request", error: createOrgError("invalid_request") };
   const body = parsed.data;
@@ -38,8 +42,10 @@ export async function createOrg(name: string, slug: string): Promise<CreateOrgRe
     } catch (err) {
       if (!isApiError(err)) throw err;
       if (err.code !== "slug_taken") return { ok: false, code: err.code, error: createOrgError(err.code) };
-      const ctx = await session.call((o) => identity().context(o));
-      if (ctx.orgs.some((o) => o.slug === body.slug && o.role === "owner")) return { ok: true, slug: body.slug };
+      if (resume) {
+        const ctx = await session.call((o) => identity().context(o));
+        if (ctx.orgs.some((o) => o.slug === body.slug && o.role === "owner")) return { ok: true, slug: body.slug };
+      }
       return { ok: false, code: "slug_taken", suggestions: cleanSuggestions(err.problem?.suggestions) };
     }
   });
@@ -51,6 +57,7 @@ export async function createProjectIn(
   name: string,
   slug: string,
   environments: string[],
+  resume = false,
 ): Promise<CreateProjectResult> {
   const parsed = projectInput.safeParse({ org, name, slug, environments });
   if (!parsed.success) return { ok: false, code: "invalid_request", error: createProjectError("invalid_request") };
@@ -63,9 +70,11 @@ export async function createProjectIn(
     } catch (err) {
       if (!isApiError(err)) throw err;
       if (err.code !== "slug_taken") return { ok: false, code: err.code, error: createProjectError(err.code) };
-      const ctx = await session.call((o) => identity().context(o));
-      const org = ctx.orgs.find((o) => o.slug === orgSlug);
-      if (org?.projects.some((p) => p.slug === body.slug)) return { ok: true, slug: body.slug };
+      if (resume) {
+        const ctx = await session.call((o) => identity().context(o));
+        const org = ctx.orgs.find((o) => o.slug === orgSlug);
+        if (org?.projects.some((p) => p.slug === body.slug)) return { ok: true, slug: body.slug };
+      }
       return { ok: false, code: "slug_taken", suggestions: cleanSuggestions(err.problem?.suggestions) };
     }
   });

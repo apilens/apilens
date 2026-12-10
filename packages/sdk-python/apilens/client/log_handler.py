@@ -1,17 +1,27 @@
-"""Logging integration: ship ERROR log records (and logged exceptions) to APILens.
+"""Logging integration: ship log records (and logged exceptions) to APILens.
 
 Handled exceptions an app logs (``logger.exception(...)``) never reach the
 middleware, so :class:`ApiLensHandler` picks them up from the ``logging``
-module. The middlewares install one on the root logger at level ERROR when
-they start (``capture_logs="errors"``, the default; ``"off"`` disables it).
+module. The middlewares install one on the root logger when they start, at
+the level ``capture_logs`` names: ``"errors"`` (the default, ERROR and
+above), ``"warning"``, ``"info"`` or ``"debug"``; ``"off"`` disables it. A
+record must still pass its own logger's level: the handler never changes
+the app's logging configuration.
 
 * A record with ``exc_info`` becomes an ``apilens.exception`` log with the
   full exception payload (qualified type, every frame and chained cause,
   head+tail capped, see :mod:`._exception`).
-* Any other record becomes a plain ERROR (or CRITICAL) log.
+* Any other record becomes a plain log of its level.
 * Inside a request the log carries the request's ``trace_id`` (and its span
-  id when spans are captured), read from contextvars; outside one it is
-  still shipped, with no trace id.
+  id when spans are captured), read from contextvars, and
+  ``request_span_id``: the span id of the request row, which the dashboard
+  uses to show the request (and its payload) next to the log. Outside a
+  request it is still shipped, with neither.
+* A record logged with arguments (``logger.info("order %s", 42)``) keeps
+  its format string as ``message_template`` and the arguments as
+  ``message.parameter.<n>`` attributes (``<name>`` for a mapping). Fields
+  passed with ``extra=`` become attributes. The file, line and function
+  are sent as the code location.
 * Records from the SDK's own ``apilens`` loggers are ignored, and a record
   logged while the handler is already emitting is dropped, so the handler
   never recurses.
@@ -22,6 +32,7 @@ they start (``capture_logs="errors"``, the default; ``"off"`` disables it).
 from __future__ import annotations
 
 import contextvars
+import json
 import logging
 import threading
 from datetime import datetime, timezone
@@ -35,9 +46,23 @@ from .trace import current_span_id, current_trace_id
 if TYPE_CHECKING:
     from .client import ApiLensClient
 
-CaptureLogs = Literal["errors", "off"]
+CaptureLogs = Literal["off", "errors", "warning", "info", "debug"]
 
-CAPTURE_LOGS_MODES = ("errors", "off")
+CAPTURE_LOGS_MODES = ("off", "errors", "warning", "info", "debug")
+
+# The handler level of each mode.
+CAPTURE_LOGS_LEVELS = {"errors": logging.ERROR, "warning": logging.WARNING, "info": logging.INFO, "debug": logging.DEBUG}
+
+_MODE_ALIASES = {"error": "errors", "warn": "warning"}
+
+ORIGIN = "auto.log.stdlib"
+
+# Attributes every LogRecord has; anything else on a record came from ``extra=``.
+_STANDARD_ATTRS = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"message", "asctime", "taskName"}
+
+# Bounds on what a record adds: attributes from ``extra=`` and parameters.
+MAX_EXTRA_ATTRIBUTES = 32
+MAX_ATTRIBUTE_TEXT = 512
 
 _SDK_LOGGER = "apilens"
 
@@ -46,12 +71,15 @@ _emitting: contextvars.ContextVar[bool] = contextvars.ContextVar("apilens_log_em
 
 
 def normalize_capture_logs(value: object, *, name: str = "capture_logs") -> str:
-    """``"errors"`` / ``"off"`` (booleans map to ``"errors"`` / ``"off"``)."""
+    """One of ``"off"``, ``"errors"``, ``"warning"``, ``"info"``, ``"debug"``
+    (booleans map to ``"errors"`` / ``"off"``; ``"error"`` and ``"warn"`` are
+    accepted)."""
     if value is True:
         return "errors"
     if value is False or value is None:
         return "off"
     raw = str(value).strip().lower()
+    raw = _MODE_ALIASES.get(raw, raw)
     if raw in CAPTURE_LOGS_MODES:
         return raw
     if raw in {"1", "true", "yes", "on"}:
@@ -65,8 +93,53 @@ def _is_sdk_logger(name: str) -> bool:
     return name == _SDK_LOGGER or name.startswith(_SDK_LOGGER + ".")
 
 
+def _attribute_value(value: object) -> object:
+    """A JSON value for an attribute: numbers, booleans and short text as
+    they are, mappings and lists as they are when they serialise, anything
+    else as its (bounded) ``str``."""
+    if isinstance(value, bool) or isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str):
+        return value[:MAX_ATTRIBUTE_TEXT]
+    if isinstance(value, (dict, list, tuple)):
+        try:
+            json.dumps(value)
+            return value
+        except (TypeError, ValueError):
+            pass
+    try:
+        return str(value)[:MAX_ATTRIBUTE_TEXT]
+    except Exception:
+        return "<unprintable>"
+
+
+def _record_attributes(record: logging.LogRecord) -> tuple[str, dict[str, object]]:
+    """The template and the attributes a record carries: its parameters and
+    its ``extra=`` fields."""
+    attrs: dict[str, object] = {}
+    template = ""
+    args = record.args
+    if args and isinstance(record.msg, str):
+        template = record.msg
+        if isinstance(args, dict):
+            for k, v in list(args.items())[:MAX_EXTRA_ATTRIBUTES]:
+                attrs[f"message.parameter.{k}"] = _attribute_value(v)
+        elif isinstance(args, tuple):
+            for i, v in enumerate(args[:MAX_EXTRA_ATTRIBUTES]):
+                attrs[f"message.parameter.{i}"] = _attribute_value(v)
+    extras = 0
+    for k, v in record.__dict__.items():
+        if k in _STANDARD_ATTRS or k.startswith("_"):
+            continue
+        if extras >= MAX_EXTRA_ATTRIBUTES:
+            break
+        attrs[k] = _attribute_value(v)
+        extras += 1
+    return template, attrs
+
+
 class ApiLensHandler(logging.Handler):
-    """``logging.Handler`` that ships ERROR records to APILens ``/v1/logs``.
+    """``logging.Handler`` that ships log records to APILens ``/v1/logs``.
 
     Usually installed for you by the middleware; to attach it by hand::
 
@@ -115,18 +188,21 @@ class ApiLensHandler(logging.Handler):
         except Exception:
             text = str(record.msg)
         trace_id = current_trace_id()
-        span_id = current_span_id() if trace_id and self.link_spans else ""
+        request_span_id = current_span_id() if trace_id else ""
+        span_id = request_span_id if self.link_spans else ""
         client = self.client
+        template, extra = _record_attributes(record)
+        attributes: dict[str, object] | None
         if exc is not None:
-            message, payload, attributes = describe_exception(exc)
-            attributes = dict(attributes)
+            message, payload, described = describe_exception(exc)
+            attributes = {**extra, **described}
             attributes["log.logger"] = record.name
             if text:
                 attributes["log.message"] = truncate_head_tail(text, MAX_EXCEPTION_MESSAGE)
             mark_exception_reported(exc)
             logger_name = "apilens.exception"
         else:
-            message, payload, attributes = text, "", None
+            message, payload, attributes = text, "", extra or None
             logger_name = record.name or "root"
         return LogRecord(
             timestamp=datetime.fromtimestamp(record.created, tz=timezone.utc),
@@ -140,6 +216,10 @@ class ApiLensHandler(logging.Handler):
             app_id=self.app_id,
             payload=payload,
             attributes=attributes,
+            message_template=template,
+            origin=ORIGIN,
+            request_span_id=request_span_id,
+            code={"file": record.pathname or "", "line": int(record.lineno or 0), "function": record.funcName or ""},
         )
 
 
@@ -153,20 +233,24 @@ def install_log_handler(
     app_id: str = "",
     environment: str | None = None,
     link_spans: bool = True,
+    capture_logs: str = "errors",
 ) -> ApiLensHandler:
     """Attach the process-wide :class:`ApiLensHandler` to the root logger at
-    level ERROR (idempotent: a later call retargets the same handler)."""
+    the level of ``capture_logs`` (ERROR for ``"errors"``; idempotent: a
+    later call retargets the same handler)."""
     global _installed
+    level = CAPTURE_LOGS_LEVELS.get(normalize_capture_logs(capture_logs), logging.ERROR)
     with _install_lock:
         handler = _installed
         if handler is None:
-            handler = ApiLensHandler(client, app_id=app_id, environment=environment, link_spans=link_spans)
+            handler = ApiLensHandler(client, app_id=app_id, environment=environment, link_spans=link_spans, level=level)
             _installed = handler
         else:
             handler.client = client
             handler.app_id = app_id
             handler.environment = environment
             handler.link_spans = link_spans
+            handler.setLevel(level)
         root = logging.getLogger()
         if handler not in root.handlers:
             root.addHandler(handler)
@@ -183,6 +267,7 @@ def uninstall_log_handler() -> None:
 
 
 __all__ = [
+    "CAPTURE_LOGS_LEVELS",
     "ApiLensHandler",
     "CaptureLogs",
     "install_log_handler",

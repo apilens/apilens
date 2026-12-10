@@ -17,4 +17,5 @@ You get this email because you are an admin of Shop <EU>. You can turn off these
 https://app.example.com/settings
 
 --
-This is an automated message from APILens (https://app.example.com/). Replies are not read.
+You're getting this because you're an admin of Shop <EU>.
+APILens · API observability for teams · apilens.ai

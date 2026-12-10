@@ -17,8 +17,16 @@ export const RANGE_LABEL: Record<QueryRange, string> = { "1h": "1 hour", "6h": "
 export const MAX_TEXT = 256;
 
 export type DetailTab = "requests" | "errors";
-export type ConsumerSort = "requests" | "errors" | "last_seen";
-const CONSUMER_SORTS: readonly ConsumerSort[] = ["requests", "errors", "last_seen"];
+export type ConsumerSort = "requests" | "errors" | "last_seen" | "db_ms" | "http_ms";
+const CONSUMER_SORTS: readonly ConsumerSort[] = ["requests", "errors", "last_seen", "db_ms", "http_ms"];
+
+/**
+ * A consumer's database or outbound HTTP time per request as the table shows it: the mean over its
+ * requests that reported their calls, or a dash when none did (which is not 0 ms).
+ */
+export function depTimeText(ms: number | null | undefined, format: (ms: number) => string): string {
+  return typeof ms === "number" && Number.isFinite(ms) ? format(ms) : "–";
+}
 
 /** The longest environment name the API takes. */
 const MAX_ENV = 64;

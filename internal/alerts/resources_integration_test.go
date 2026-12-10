@@ -36,6 +36,7 @@ import (
 //
 // Rows outside the window, of staging or of another app are noise.
 func TestEvaluateResources(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	logger := testutil.Logger(t)
 	pool := testutil.MigratedPostgres(t)

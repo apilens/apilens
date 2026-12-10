@@ -15,6 +15,7 @@
 // contracts and named after the spec's conventions (snake_case JSON). `identity.test.ts` checks
 // them against the spec wherever the spec already has the path, so drift fails the tests.
 import "server-only";
+import type { DetectorKey, Sensitivity } from "@/app/project/[project]/settings/detector-actions";
 import { env } from "./env";
 
 // ---------------------------------------------------------------------------------------------
@@ -34,8 +35,39 @@ export interface Problem {
   retry_after?: number;
   /** `sso_required` only: where the organization's single sign-on starts. */
   start_url?: string;
+  /** `passkey_account_mismatch` (and `sso_required` from a passkey): the passkey's account. */
+  email?: string;
+  /** `passkey_account_mismatch` only: finishes the sign-in at `POST /auth/passkeys/login/confirm`. */
+  pending_token?: string;
   /** `slug_taken` only: up to three free alternative slugs. */
   suggestions?: string[];
+  /** `invalid_code` from email sign-in only: wrong guesses the code still tolerates (counted by identity). */
+  attempts_left?: number;
+  /** An invitation link that no longer works: what happened to it (task 31). */
+  invitation?: InvitationGone;
+}
+
+/**
+ * What happened to an invitation link that no longer works (`invite_accepted`, `invite_revoked`,
+ * `invite_replaced`, `org_deleted`, `invite_expired`).
+ */
+export interface InvitationGone {
+  org_name: string;
+  org_slug: string;
+  inviter_name: string;
+  email_masked: string;
+  /** When it was accepted, revoked or replaced, the organization deleted, or the link expired. */
+  at: string;
+  /** `invite_accepted`: the signed-in user accepted it and is still a member. */
+  accepted_by_you?: boolean;
+  /** `accepted_by_you`: their role in the organization now. */
+  role?: OrgRole;
+  /** `accepted_by_you`: the project roles the invitation carried. */
+  projects?: { name: string; role: ProjectRole }[];
+  /** `invite_replaced`: when the newer link expires. */
+  expires_at?: string;
+  /** `invite_expired`, `invite_replaced`: where to ask for a new one. */
+  inviter_email?: string;
 }
 
 /**
@@ -139,15 +171,38 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function asProblem(body: unknown): Problem | null {
   if (!isRecord(body)) return null;
   const p: Problem = {};
-  for (const key of ["type", "title", "detail", "instance", "code", "start_url"] as const) {
+  for (const key of ["type", "title", "detail", "instance", "code", "start_url", "email", "pending_token"] as const) {
     if (typeof body[key] === "string") p[key] = body[key] as string;
   }
   if (typeof body.status === "number") p.status = body.status;
   if (typeof body.retry_after === "number" && Number.isFinite(body.retry_after)) {
     p.retry_after = Math.max(0, Math.ceil(body.retry_after));
   }
+  if (typeof body.attempts_left === "number" && Number.isFinite(body.attempts_left)) {
+    p.attempts_left = Math.max(0, Math.floor(body.attempts_left));
+  }
   if (Array.isArray(body.errors)) p.errors = body.errors.filter(isRecord) as Problem["errors"];
   if (Array.isArray(body.suggestions)) p.suggestions = body.suggestions.filter((s): s is string => typeof s === "string");
+  const inv = body.invitation;
+  if (isRecord(inv) && typeof inv.org_name === "string" && typeof inv.at === "string") {
+    p.invitation = {
+      org_name: inv.org_name,
+      org_slug: typeof inv.org_slug === "string" ? inv.org_slug : "",
+      inviter_name: typeof inv.inviter_name === "string" ? inv.inviter_name : "",
+      email_masked: typeof inv.email_masked === "string" ? inv.email_masked : "",
+      at: inv.at,
+    };
+    if (inv.accepted_by_you === true) p.invitation.accepted_by_you = true;
+    if (typeof inv.role === "string") p.invitation.role = inv.role as OrgRole;
+    if (typeof inv.expires_at === "string") p.invitation.expires_at = inv.expires_at;
+    if (typeof inv.inviter_email === "string") p.invitation.inviter_email = inv.inviter_email;
+    if (Array.isArray(inv.projects)) {
+      p.invitation.projects = inv.projects
+        .filter(isRecord)
+        .filter((x) => typeof x.name === "string" && typeof x.role === "string")
+        .map((x) => ({ name: x.name as string, role: x.role as ProjectRole }));
+    }
+  }
   return p;
 }
 
@@ -310,6 +365,7 @@ export interface AuthProviders {
   email: boolean;
   passkeys: boolean;
   sso: boolean;
+  google: boolean;
 }
 
 /** `GET /auth/sso/lookup` (#299): whether the email's domain signs in through an organization's SSO. */
@@ -329,6 +385,9 @@ export interface EmailStartRequest {
   intent: EmailIntent;
   next?: string;
   remember?: boolean;
+  /** Sign up only: applied to the user when the code creates the account. */
+  first_name?: string;
+  last_name?: string;
 }
 
 /** Always returned by `POST /auth/email/start` (#250), whether or not the account exists. */
@@ -437,9 +496,36 @@ export function isTwoFactorRequired(result: SignInResult): result is TwoFactorRe
   return (result as TwoFactorRequired).status === "2fa_required";
 }
 
-export type TwoFactorExchangeRequest =
+export type TwoFactorExchangeRequest = (
   | { pre_auth_token: string; code: string }
-  | { pre_auth_token: string; backup_code: string };
+  | { pre_auth_token: string; backup_code: string }
+) & {
+  /** Skip the second factor on this browser for 30 days (T12). */
+  trust_browser?: boolean;
+};
+
+/** `POST /auth/2fa/exchange`: the session bundle, plus what is left after spending a backup code. */
+export interface TwoFactorExchangeResult extends SessionBundle {
+  /** Only after a backup code: unused backup codes left (0 after the last one). */
+  backup_codes_remaining?: number;
+  /** Only with `trust_browser`: lets this browser skip the second factor (`POST /auth/2fa/trusted`). */
+  trusted_browser_token?: string;
+  /** When `trusted_browser_token` stops working (RFC 3339). */
+  trusted_browser_expires_at?: string;
+}
+
+/** `POST /auth/2fa/pending`: whether a pending second-factor sign-in can still finish. */
+export interface TwoFactorPending {
+  status: "active" | "expired";
+  /** Only when active: seconds until it expires. */
+  expires_in?: number;
+  /** Only when active: second factors identity still accepts. */
+  attempts_left?: number;
+  /** Only when active: whether "trust this browser" may be offered (policy can require 2FA every time). */
+  trust_allowed?: boolean;
+  /** Only when active: an account recovery the user already asked for (R5). */
+  recovery?: { status: "pending" | "ready"; ready_at: string };
+}
 
 /** `POST /auth/2fa/enable`: a pending TOTP secret, confirmed by `POST /auth/2fa/verify`. */
 export interface TwoFactorEnrollment {
@@ -447,6 +533,8 @@ export interface TwoFactorEnrollment {
   secret: string;
   /** `otpauth://totp/...` key URI, for a QR code. */
   otpauth_uri: string;
+  /** Names this pending secret; sent back with verify so a setup restarted elsewhere answers `pending_replaced`. */
+  pending_id?: string;
 }
 
 /** `GET /auth/2fa/status`. */
@@ -461,7 +549,7 @@ export interface BackupCodes {
   backup_codes: string[];
 }
 
-/** `POST /auth/2fa/disable`: exactly one of an authenticator code or a backup code. */
+/** `POST /auth/2fa/disable` and `/auth/2fa/backup-codes/regenerate`: exactly one of an authenticator code or a backup code. */
 export type TwoFactorDisableRequest = { code: string } | { backup_code: string };
 
 /** `POST /auth/passkeys/login/options` (#264). `options` is WebAuthn `PublicKeyCredentialRequestOptions` JSON. */
@@ -475,6 +563,10 @@ export interface PasskeyLoginVerifyRequest {
   /** The browser's `PublicKeyCredential` serialised with `toJSON()` (`PasskeyLoginVerifyBody.response`). */
   response: Record<string, unknown>;
   remember?: boolean;
+  /** From the two-factor step: the pending sign-in the passkey replaces, deleted once it signs in. */
+  pre_auth_token?: string;
+  /** The address typed on the sign-in page: another account's passkey answers `passkey_account_mismatch`. */
+  email?: string;
 }
 
 /** How a signed-in user can confirm who they are again (#797), strongest first. */
@@ -549,6 +641,12 @@ export interface OidcRequest {
   callback_url: string;
 }
 
+/** `POST /auth/recovery/confirm`: the new session, and where to land now that 2FA is off. */
+export interface RecoveryConfirmed extends SessionBundle {
+  /** `two_factor_setup`: offer to set two-factor up again (R9). Absent from an older identity. */
+  landing?: string;
+}
+
 /** `GET /auth/recovery/status` (#270): where a lost-device recovery request stands. */
 export interface RecoveryStatus {
   /** `cancelled` also covers a request replaced by a newer one. */
@@ -574,6 +672,11 @@ export interface InvitationPreview {
   expires_at: string;
   /** The project roles the invitee gets on accepting, by project name (#809); empty when none. */
   projects?: { name: string; role: ProjectRole }[] | null;
+  /**
+   * With a session: `invitee` when its verified email is the invited address, `unverified` when it
+   * is but isn't verified yet, `other` for another address. Absent when signed out.
+   */
+  viewer?: "invitee" | "unverified" | "other";
 }
 
 /** `POST /auth/invitations/{token}/accept` (#282). */
@@ -582,6 +685,16 @@ export interface InvitationAccepted {
   org: Org;
   /** False when the invitation was already accepted or the user already belonged to the org. */
   joined: boolean;
+  /** The user belonged to the org before accepting, so they kept `org.role` (task 31). */
+  already_member?: boolean;
+  /** The role the invitation would have given. */
+  invited_role?: OrgRole;
+  /** When the user joined the organization. */
+  member_since?: string;
+  /** The project roles this accept granted. */
+  projects?: { name: string; slug: string; role: ProjectRole }[];
+  /** Project roles it could not grant; the user still joined the organization. */
+  skipped_projects?: { name: string; slug: string; role: ProjectRole; reason: "member_limit"; limit?: number }[];
 }
 
 export interface ContextProject {
@@ -604,6 +717,23 @@ export interface ContextOrg {
   name: string;
   role: OrgRole;
   projects: ContextProject[];
+  /** The organization requires two-factor authentication of its members. Absent from older servers. */
+  require_two_factor?: boolean;
+}
+
+/**
+ * The console sections this install has released (`sections.*` in the server configuration),
+ * the same for every user. A section that is off shows "Coming soon".
+ */
+export interface Sections {
+  incidents: boolean;
+  errors: boolean;
+  notification_channels: boolean;
+  detectors: boolean;
+  /** Session replay of the browser app (ADR 0020). */
+  rum?: boolean;
+  /** The Logs page (ADR 0025). */
+  logs?: boolean;
 }
 
 /** `GET /users/me/context` (#286): everything the app shell needs in one call. */
@@ -614,6 +744,13 @@ export interface UserContext {
   onboarding: OnboardingState;
   /** Allowed actions keyed by project slug. */
   capabilities: Record<string, string[]>;
+  /** Absent from a server that predates the switches: then no section is released. */
+  sections?: Sections;
+  /**
+   * An organization requires two-factor authentication and the user has none: the session can
+   * only set it up (everything else answers 403 `two_factor_required`) until it is refreshed after.
+   */
+  two_factor_setup_required?: boolean;
 }
 
 /** `GET /users/me/sessions` item (SessionInfo in the spec): one live sign-in of the user. */
@@ -640,7 +777,6 @@ export interface Org {
   name: string;
   role: OrgRole;
   allowed_domains?: string[];
-  domain_join?: boolean;
   project_count?: number;
   member_count?: number;
   created_at?: string;
@@ -653,7 +789,6 @@ export interface UpdateOrgRequest {
   slug?: string;
   /** Replaces the list: lower-case hostnames, no public email providers (`domain_not_allowed`). */
   allowed_domains?: string[];
-  domain_join?: boolean;
 }
 
 /** Role a user gets when they join through their first SSO sign-in. */
@@ -756,20 +891,9 @@ export interface ProjectGrantEntry {
 /** `POST /orgs/{slug}/invitations` result, one per requested address in request order. */
 export interface InviteResult {
   email: string;
-  status: "invited" | "replaced" | "already_member" | "duplicate";
+  status: "invited" | "replaced" | "already_member" | "duplicate" | "invalid_email";
   /** The invitation, when one was emailed (invited, replaced). */
   invitation?: Invitation;
-}
-
-/** `GET /users/me/joinable-orgs` item (#283): an organization the user may join by verified email domain. */
-export interface JoinableOrg {
-  id: string;
-  slug: string;
-  name: string;
-  member_count: number;
-  project_count: number;
-  /** Initials of up to three members, owners first. */
-  member_initials: string[];
 }
 
 /** `GET /users/me/invitations` item: a pending invitation to the signed-in user's verified address. */
@@ -792,6 +916,12 @@ export interface CreateOrgRequest {
 export interface SlugAvailability {
   available: boolean;
   suggestions: string[];
+  /** Organizations only: why it is not available. */
+  reason?: "taken" | "reserved";
+  /** Organizations only: colleagues at the user's company domain use it. */
+  same_domain?: boolean;
+  /** Organizations only: the user's own recently deleted organization had it; restorable. */
+  yours_deleted?: { name: string; deleted_at: string; restore_before: string };
 }
 
 /** `GET /projects/{slug}` and list items (#284). */
@@ -825,8 +955,11 @@ export interface CreateProjectRequest {
   environments?: string[];
 }
 
-/** `apps:create` is set by the server on an ingest key that may create apps (`can_create_apps`). */
-export type ApiKeyScope = "ingest" | "read" | "apps:create";
+/**
+ * `apps:create` is set by the server on an ingest key that may create apps (`can_create_apps`).
+ * `rum` is a browser key (ADR 0019): it carries no other scope.
+ */
+export type ApiKeyScope = "ingest" | "read" | "apps:create" | "rum";
 
 /** An app a key has sent data for (`KeyApp`); `apps_seen` lists the most recent first. */
 export interface KeyApp {
@@ -857,6 +990,8 @@ export interface ApiKey {
   created_by?: KeyCreator;
   /** The environments the key may send data for; null for every environment. */
   environments: string[] | null;
+  /** The origins a browser key (scope `rum`) accepts events from; null for every other key. */
+  allowed_origins: string[] | null;
   /** The client IP of the last ingest request; null if never used or not recorded. */
   last_used_ip: string | null;
   /** The SDK name and version of the last ingest request (`apilenss/0.5.0`); null if none. */
@@ -1066,6 +1201,8 @@ export interface AuditAction {
 
 /** Time range of the traffic operations, ending now. */
 export type QueryRange = "1h" | "6h" | "24h" | "7d";
+/** The ranges the Issue reads take: the dashboard ranges and 30 days. */
+export type IssueRange = QueryRange | "30d";
 
 /** One row of `GET /requests`, newest first. */
 export interface RequestRow {
@@ -1086,6 +1223,10 @@ export interface RequestRow {
   /** Request and response body sizes in bytes (#576). */
   request_size?: number;
   response_size?: number;
+  /** Summed duration of the request's database calls, in ms, from its dependency summary; absent when it carries none. */
+  db_ms?: number;
+  /** Summed duration of its outbound HTTP calls, in ms; absent without a dependency summary. */
+  http_ms?: number;
   /** False when the SDK sampled the request out: a base record without headers or bodies. */
   sampled?: boolean;
   consumer_group?: string;
@@ -1167,90 +1308,15 @@ export interface TraceLog {
   attributes: Record<string, string> | null;
 }
 
-/** Tokens of one LLM call by bucket; the buckets never overlap (ADR 0011). */
-export interface LlmUsage {
-  input: number;
-  cache_read: number;
-  cache_write_5m: number;
-  cache_write_1h: number;
-  output: number;
-  reasoning: number;
-  audio_in: number;
-  audio_out: number;
-  image_in: number;
-}
-
-/** One call the request's trace made to an LLM provider, priced (`LlmCallOut`). */
-export interface LlmCall {
-  timestamp: string;
-  app_id: string;
-  /** The call's outbound HTTP span in the trace; empty when none was recorded. */
-  span_id: string;
-  response_id: string;
-  attribution: "request" | "job" | "propagated" | "none";
-  provider: string;
-  request_model: string;
-  response_model: string;
-  operation: string;
-  service_tier: string;
-  pricing_tier: string;
-  usage: LlmUsage;
-  units: number;
-  unit_kind: string;
-  /** Nano-USD (1e-9 USD); null when the price is unknown, never 0 for unknown. */
-  cost_nusd: number | null;
-  cost_source: "provider" | "catalog" | "approximate" | "override" | "failed" | "unpriced";
-  /** The cost rests on the list price of the same model at its first-party provider. */
-  cost_approximate?: boolean;
-  /** Why cost_nusd is null; "" when priced. */
-  unpriced_reason?: "unknown_model" | "no_rate" | "no_usage" | "";
-  /** With no_rate: the bucket in use without a rate (`output`, `unit:image`). */
-  missing_bucket?: string;
-  status: "ok" | "error";
-  error_type: string;
-  finish_reason: string;
-  attempt: number;
-  streaming: boolean;
-  usage_estimated: boolean;
-  after_response: boolean;
-  duration_ms: number;
-  ttft_ms: number | null;
-  tool_calls: string[];
-  agent_name: string;
-  conversation_id: string;
-}
-
-/** What a request's LLM calls add up to (`llmCallsSummary`). */
-export interface LlmCallsSummary {
-  calls: number;
-  errors: number;
-  input_tokens: number;
-  output_tokens: number;
-  cost_nusd: number;
-  unpriced_calls: number;
-  estimated_calls: number;
-  /** Union of the calls' intervals (parallel calls count once), without after-response calls. */
-  ai_time_ms: number;
-  /** ai_time_ms over the request's response time, 0 to 1. */
-  ai_share: number;
-}
-
-/** `GET /requests/{id}`: the request with the spans, logs and LLM calls of its trace, oldest first. */
+/** `GET /requests/{id}`: the request with the spans and logs of its trace, oldest first. */
 export interface RequestDetailRead {
   request: RequestDetail;
   spans: TraceSpan[] | null;
   logs: TraceLog[] | null;
+  /** The request's dependency summary: exact when the SDK counted it, an estimate when built from stored spans, null when neither. Absent from older servers. */
+  deps?: RequestDeps | null;
   /** True when the trace had more than 10,000 spans or 2,000 logs and the rest were left out. */
   trace_truncated: boolean;
-  /** Never sampled: present even when the spans were sampled out. Absent from older servers. */
-  llm_calls?: LlmCall[] | null;
-  llm_summary?: LlmCallsSummary;
-  /** More than 600 calls: the rest (and their share of llm_summary) were left out. */
-  llm_truncated?: boolean;
-  /** The calls could not be read; the rest of the detail is complete. */
-  llm_unavailable?: boolean;
-  /** Some of the project's price overrides could not be read; some call costs may be at list price. */
-  pricing_degraded?: boolean;
 }
 
 /** `GET /traces/{trace_id}`: the spans (at most 10,000) and logs (at most 2,000) of one trace. */
@@ -1258,7 +1324,562 @@ export interface TraceRead {
   trace_id: string;
   spans: TraceSpan[] | null;
   logs: TraceLog[] | null;
+  /** The API requests of the trace, oldest first (at most 20). Absent from older servers. */
+  requests?: TraceRequest[] | null;
   truncated: boolean;
+  /** What the trace is, with the reason the stored data gives. Absent from older servers. */
+  attribution?: TraceAttribution;
+  /** Performance findings in the trace, in span order; empty until the trace has been scanned. Absent from older servers. */
+  performance_issues?: TracePerformanceFinding[] | null;
+}
+
+/** One API request of a trace: which endpoint and consumer made it, and the id that opens it. */
+export interface TraceRequest {
+  id: string;
+  span_id: string;
+  method: string;
+  path: string;
+  status_code: number;
+  timestamp: string;
+  response_time_ms: number;
+  consumer_id: string;
+  environment: string;
+  /** False when the SDK sampled the request out. Absent from older servers. */
+  sampled?: boolean;
+  /** As `RequestDetailRead.deps`. */
+  deps?: RequestDeps | null;
+}
+
+/** One group of a request's dependency summary. */
+export interface RequestDep {
+  kind: string;
+  system: string;
+  target: string;
+  operation: string;
+  calls: number;
+  errors: number;
+  total_ms: number;
+  max_ms: number;
+}
+
+/** The dependency summary of one request. Estimated ones are built from stored spans (a lower bound) and are in no aggregate. */
+export interface RequestDeps {
+  estimated: boolean;
+  /** Only with `estimated`: the trace had more spans than the estimate read. */
+  truncated: boolean;
+  /** Only with `estimated`: the stored dependency spans it was built from. */
+  spans: number;
+  groups: RequestDep[];
+}
+
+export type TraceKind = "request" | "job" | "unattributed";
+/** Why a trace has no request, as far as the stored data says; "" when nothing stored explains it. */
+export type TraceReason = "" | "background_job" | "no_request_found" | "not_attributed_yet";
+
+/** What one trace is, on `GET /traces/{trace_id}`. */
+export interface TraceAttribution {
+  kind: TraceKind;
+  reason: TraceReason;
+  job_name: string;
+  method: string;
+  path: string;
+  consumer_id: string;
+  /** The trace has no stored span and every request of it was sampled out by the SDK. */
+  detail_sampled_out: boolean;
+}
+
+/** One trace of `GET /traces` (ADR 0012): the trace index folded to one row. */
+export interface TraceRow {
+  trace_id: string;
+  start: string;
+  duration_ms: number;
+  spans: number;
+  errors: number;
+  /** False when the trace's root span was not stored; the duration is then first span to last. */
+  has_root: boolean;
+  root_name: string;
+  root_status_code: number;
+  /** What the trace is, why it has no request, and the job's name for a job trace. Absent from older servers. */
+  kind?: TraceKind;
+  reason?: TraceReason;
+  job_name?: string;
+  /** The endpoint that made the trace; empty for a trace no request started. */
+  method: string;
+  path: string;
+  consumer_id: string;
+  environment: string;
+  services: string[];
+  db_calls: number;
+  db_ms: number;
+  http_calls: number;
+  http_ms: number;
+}
+
+/** `GET /traces`: stored traces. Detailed traces are sampled, so this is not every request. */
+export interface Traces {
+  range: string;
+  from: string;
+  to: string;
+  total: number;
+  traces: TraceRow[];
+  /** `cursor` of the next page in the same order; empty on the last page. */
+  next_cursor: string;
+}
+
+/** The filters `GET /traces` and `GET /traces/histogram` share. */
+export interface TraceFilterParams {
+  range?: QueryRange;
+  env?: string;
+  from?: string;
+  to?: string;
+  app?: string;
+  method?: string;
+  path?: string;
+  consumer?: string;
+  status?: "ok" | "error";
+  min_duration_ms?: number;
+  /** Exclusive upper bound, in ms. */
+  max_duration_ms?: number;
+  /** Only traces with a stored span of this kind; with the dep_* ones, one span must match them all. */
+  span_kind?: string;
+  dep_kind?: DependencyKind;
+  dep_system?: string;
+  dep_target?: string;
+  /** Only request, job or unattributed traces. */
+  kind?: TraceKind;
+}
+
+/** One duration bucket of `GET /traces/histogram`: `[min_ms, max_ms)`, the last one open ended. */
+export interface TraceHistogramBucket {
+  min_ms: number;
+  max_ms: number | null;
+  traces: number;
+}
+
+/** `GET /traces/histogram`: the stored traces of a filter per duration bucket (its duration bounds aside). Sampled, like the list. */
+export interface TraceHistogram {
+  range: string;
+  from: string;
+  to: string;
+  total: number;
+  buckets: TraceHistogramBucket[];
+}
+
+/** One trace of `GET /traces/spans`: its matching stored spans counted, and the slowest of them. */
+export interface SpanSearchRow {
+  trace_id: string;
+  matches: number;
+  errors: number;
+  first: string;
+  total_ms: number;
+  method: string;
+  path: string;
+  span_id: string;
+  name: string;
+  kind: string;
+  service_name: string;
+  duration_ms: number;
+  status: string;
+  dep_kind: string;
+  dep_system: string;
+  dep_target: string;
+  dep_operation: string;
+}
+
+/** `GET /traces/spans`: traces found by a stored span. Only stored spans are searched (`searched`). */
+export interface SpanSearch {
+  range: string;
+  from: string;
+  to: string;
+  searched: "stored_spans";
+  traces: SpanSearchRow[];
+  /** More traces match than were listed. */
+  more: boolean;
+}
+
+export type DependencyKind = "db" | "http" | "cache" | "queue" | "other";
+
+/** One dependency of `GET /dependencies`: exact numbers from the never-sampled request summaries. */
+export interface DependencyRow {
+  kind: DependencyKind;
+  system: string;
+  target: string;
+  operation: string;
+  /** Requests that called it at least once. */
+  requests: number;
+  calls: number;
+  errors: number;
+  total_ms: number;
+  avg_ms: number;
+  max_ms: number;
+  /** Calls per request that called it; a high number is the N+1 signal. */
+  calls_per_request: number;
+  request_p50_ms: number;
+  request_p95_ms: number;
+  /** Its time over all request time in scope, 0 to 1; null when there were no requests. */
+  share_of_request_ms: number | null;
+  share_of_requests: number | null;
+}
+
+export interface DependencyKindTotal {
+  kind: DependencyKind;
+  calls: number;
+  errors: number;
+  total_ms: number;
+}
+
+/** `GET /dependencies`: what the project (or one endpoint) calls, largest total time first. */
+export interface Dependencies {
+  range: string;
+  from: string;
+  to: string;
+  requests: number;
+  request_ms: number;
+  kinds: DependencyKindTotal[];
+  dependencies: DependencyRow[];
+  /** Dependencies past the 200 shown. */
+  more: number;
+}
+
+/** One stored call of a dependency, from `GET /dependencies/spans`. */
+export interface DependencySpan {
+  trace_id: string;
+  span_id: string;
+  name: string;
+  service_name: string;
+  start: string;
+  duration_ms: number;
+  status: string;
+  method: string;
+  path: string;
+  consumer_id: string;
+  attributes: Record<string, string> | null;
+}
+
+export interface DependencySpans {
+  range: string;
+  from: string;
+  to: string;
+  spans: DependencySpan[];
+}
+
+/** `GET /dependencies/status-codes`: the stored calls to an outbound HTTP dependency by the status the remote answered with. From stored spans, so never a rate of every call. */
+export interface DependencyStatusCodes {
+  range: string;
+  from: string;
+  to: string;
+  /** Stored outbound HTTP calls in scope: the raw spans the estimates below are built from. */
+  stored_calls: number;
+  /** Stored spans behind the estimates; the same number as `stored_calls`. */
+  samples: number;
+  /** Estimated calls in scope (each stored call weighed by the calls it stands for); the five classes below add up to it. */
+  estimated_calls: number;
+  /** 95% margin of `estimated_calls`; 0 when nothing was extrapolated. */
+  margin: number;
+  reliability: EstimateReliability;
+  success: number;
+  redirects: number;
+  client_errors: number;
+  server_errors: number;
+  /** No response arrived, or the SDK reported no status. */
+  no_status: number;
+  /** Stored calls whose span status is error. */
+  failed: number;
+  codes: { status_code: number; calls: number }[];
+}
+
+/** How far to trust an estimate over stored spans (ADR 0018): `exact` when every span weighs 1, `low` under 30 samples or with a margin above a quarter of the estimate. */
+export type EstimateReliability = "exact" | "high" | "low";
+
+/** One dependency of `GET /dependencies/latency`: the duration of one call, estimated from stored spans. */
+export interface DependencyLatencyRow {
+  kind: DependencyKind;
+  system: string;
+  target: string;
+  operation: string;
+  /** Stored spans the estimates are computed from. */
+  samples: number;
+  estimated_calls: number;
+  /** 95% margin of `estimated_calls`. */
+  margin: number;
+  reliability: EstimateReliability;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+}
+
+/** `GET /dependencies/latency`: per-call latency of the dependencies with stored spans; one without a stored span is not listed. */
+export interface DependencyLatency {
+  range: string;
+  from: string;
+  to: string;
+  dependencies: DependencyLatencyRow[];
+  more: number;
+}
+
+/** One span name of one service, from `GET /traces/span-stats`. Every number is an estimate from stored spans. */
+export interface SpanStatRow {
+  service_name: string;
+  kind: string;
+  name: string;
+  samples: number;
+  estimated_count: number;
+  /** 95% margin of `estimated_count`. */
+  margin: number;
+  reliability: EstimateReliability;
+  estimated_total_ms: number;
+  avg_ms: number;
+  p50_ms: number;
+  p95_ms: number;
+  /** Estimated share of runs that failed, 0 to 1. */
+  error_rate: number;
+}
+
+export type SpanStatsSort = "estimated_total_ms" | "p95_ms" | "estimated_count";
+
+/** `GET /traces/span-stats`: where the time of the stored traces goes, by span name. */
+export interface SpanStats {
+  range: string;
+  from: string;
+  to: string;
+  spans: SpanStatRow[];
+  /** More span names match than were listed. */
+  more: boolean;
+}
+
+/** One session replay (ADR 0020): the recording of one RUM session, summed over its segments. */
+export interface RumReplay {
+  /** The RUM session; also the recording's id. */
+  session_id: string;
+  app_id: string;
+  environment: string;
+  /** `session`: recorded from the start. `buffer`: kept because an error happened. */
+  replay_type: "session" | "buffer";
+  started_at: string;
+  ended_at: string;
+  duration_ms: number;
+  segments: number;
+  recorder_events: number;
+  size_bytes: number;
+  /** Segment 0 is stored and none after it is missing. */
+  playable: boolean;
+  /** The last segment arrived in the last 30 seconds. */
+  live: boolean;
+  release?: string;
+  browser_name?: string;
+  browser_version?: string;
+  os_name?: string;
+  device_type?: string;
+  views: number;
+  calls: number;
+  /** Calls with no response or a 4xx or 5xx status. */
+  failed_calls: number;
+  errors: number;
+  first_view?: string;
+  first_path?: string;
+  /** Only when the list was searched: the first click or console line of the recording that matched. */
+  match?: RumReplayMatch;
+}
+
+/** Where in a recording a search matched (ADR 0024). */
+export interface RumReplayMatch {
+  kind: "click" | "console";
+  at: string;
+  /** `at` minus the recording's `started_at`, in milliseconds. */
+  offset_ms: number;
+  /** For a click: the element, as a selector. */
+  target?: string;
+  /** For a console line: its level. */
+  level?: string;
+  /** For a click: what the element said, when text is not masked. For a console line: the message. */
+  text?: string;
+}
+
+/** `GET /rum/replays`: the recordings in a window, the latest started first. */
+export interface RumReplays {
+  range: string;
+  from: string;
+  to: string;
+  replays: RumReplay[];
+  /** Recordings that match, over every page. */
+  total: number;
+  more: boolean;
+}
+
+/** One stored segment of a recording, without its recorder events. */
+export interface RumReplaySegment {
+  segment_id: number;
+  started_at: string;
+  ended_at: string;
+  events: number;
+  size_bytes: number;
+  has_full_snapshot: boolean;
+}
+
+/** One event of the recording's session, for the timeline next to the player. */
+export interface RumReplayEvent {
+  timestamp: string;
+  type: "view" | "resource" | "error";
+  view_id: string;
+  view_name: string;
+  view_path: string;
+  method?: string;
+  url_host?: string;
+  url_path?: string;
+  /** Absent when the call got no response. */
+  status_code?: number;
+  duration_ms?: number;
+  trace_id?: string;
+  error_type?: string;
+  message?: string;
+  handled?: boolean;
+}
+
+/** `GET /rum/replays/{session_id}`. */
+export interface RumReplayDetail {
+  replay: RumReplay;
+  segments: RumReplaySegment[];
+  events: RumReplayEvent[];
+  events_capped: boolean;
+}
+
+/** `GET /rum/replays/{session_id}/segments`: recorder events in the recorder's own format, for the player. */
+export interface RumReplaySegmentsPage {
+  segments: { segment_id: number; events: unknown[] }[];
+  /** Segment to ask for next; absent when no stored segment follows. */
+  next?: number;
+}
+
+/** The scope the dependency reads share. */
+export interface DependencyScopeQuery {
+  range?: QueryRange;
+  env?: string;
+  from?: string;
+  to?: string;
+  app?: string;
+  method?: string;
+  path?: string;
+}
+
+/** One dependency, or every dependency of a kind, system or operation; `has_target` matches an empty target exactly. */
+export interface DependencyFilterQuery {
+  kind?: DependencyKind;
+  system?: string;
+  target?: string;
+  has_target?: boolean;
+  operation?: string;
+}
+
+/** Where the time of a set of requests went (`GET /dependencies/timeseries`), all in summed milliseconds. */
+export interface DependencyTime {
+  requests: number;
+  request_ms: number;
+  db_ms: number;
+  http_ms: number;
+  cache_ms: number;
+  queue_ms: number;
+  other_ms: number;
+  /** request_ms less the dependency time, never below 0. */
+  app_ms: number;
+  /** Calls, failed calls and time of the dependency the read named (every dependency without one). */
+  calls: number;
+  errors: number;
+  total_ms: number;
+}
+
+export interface DependencyTimePoint extends DependencyTime {
+  ts: string;
+}
+
+/** `GET /dependencies/timeseries`: exact, from the request and dependency rollups. */
+export interface DependencyTimeseries {
+  range: QueryRange;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  totals: DependencyTime;
+  points: DependencyTimePoint[];
+}
+
+/** One endpoint that calls a dependency (`GET /dependencies/endpoints`). */
+export interface DependencyEndpoint {
+  method: string;
+  path: string;
+  /** Every request of the endpoint in the window. */
+  requests: number;
+  request_ms: number;
+  /** Requests that called the dependency at least once. */
+  calling_requests: number;
+  calls: number;
+  errors: number;
+  total_ms: number;
+  avg_ms: number;
+  calls_per_request: number;
+  /** errors / calls, 0 to 1. */
+  error_rate: number;
+  /** Its time over the endpoint's own response time; null when the endpoint has none. */
+  share_of_request_ms: number | null;
+  share_of_requests: number | null;
+}
+
+export interface DependencyEndpoints {
+  range: string;
+  from: string;
+  to: string;
+  endpoints: DependencyEndpoint[];
+  more: number;
+}
+
+/** One app's dependency time (`GET /dependencies/apps`). */
+export interface DependencyApp {
+  app_id: string;
+  slug: string;
+  name: string;
+  requests: number;
+  request_ms: number;
+  dependency_ms: number;
+  db_ms: number;
+  http_ms: number;
+  other_ms: number;
+  calls: number;
+  errors: number;
+  /** dependency_ms / request_ms; null when the app has no response time. */
+  share_of_request_ms: number | null;
+}
+
+export interface DependencyApps {
+  range: string;
+  from: string;
+  to: string;
+  apps: DependencyApp[];
+}
+
+/** One consumer's dependency time (`GET /dependencies/consumers`), read from the request rows. */
+export interface DependencyConsumer {
+  consumer_id: string;
+  consumer_name: string;
+  requests: number;
+  request_ms: number;
+  /** Requests that carry a dependency summary; 0 means none was counted for the consumer. */
+  summary_requests: number;
+  calling_requests: number;
+  calls: number;
+  errors: number;
+  total_ms: number;
+  db_ms: number;
+  http_ms: number;
+  /** Null when no request of the consumer carries a dependency summary. */
+  db_ms_per_request: number | null;
+  http_ms_per_request: number | null;
+  total_ms_per_request: number | null;
+}
+
+export interface DependencyConsumers {
+  range: string;
+  from: string;
+  to: string;
+  consumers: DependencyConsumer[];
+  more: number;
 }
 
 /**
@@ -1297,6 +1918,155 @@ export interface RequestWindow {
 
 /** Explore's conditions (#1052): repeatable `field:op:value` values of the `filter` parameter. */
 export interface RequestConditions {
+  filter?: readonly string[];
+}
+
+/** A stored log level (ADR 0025), lowest first. */
+export type LogLevel = "TRACE" | "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+
+/** `GET /logs` row: one application log. */
+export interface LogRow {
+  /** Opaque id for `GET /logs/{id}`. */
+  id: string;
+  timestamp: string;
+  app_id: string;
+  environment: string;
+  level: LogLevel;
+  /** OTel severity, 1-24. */
+  severity_number: number;
+  message: string;
+  /** The message before its parameters were filled in; empty when the SDK sent none. */
+  message_template: string;
+  logger_name: string;
+  origin: string;
+  /** The request the log was written in; empty outside a request. */
+  endpoint_method: string;
+  endpoint_path: string;
+  status_code: number;
+  consumer_id: string;
+  consumer_name: string;
+  trace_id: string;
+  span_id: string;
+  /** The span id of the request the log was written in; empty outside a request or from older SDKs. */
+  request_span_id: string;
+  /** Only the keys asked for with `attr`. */
+  attributes?: Record<string, string>;
+}
+
+/** `GET /logs`: a page of logs, newest first. */
+export interface LogList {
+  logs: LogRow[] | null;
+  /** Pass as `cursor` for the next (older) page; empty on the last page. */
+  next_cursor: string;
+}
+
+/** The request a log was written in, as `GET /logs/{id}` summarises it. */
+export interface LogRequest {
+  /** Opaque request id for `GET /requests/{id}`. */
+  id: string;
+  timestamp: string;
+  method: string;
+  path: string;
+  status_code: number;
+  response_time_ms: number;
+  consumer_id: string;
+  consumer_name: string;
+  /** span: found by the request span id the SDK stamped; trace: by the log's trace. */
+  link: "span" | "trace";
+  /** What the request detail holds: headers or bodies, a base record only, or neither. */
+  capture: "captured" | "sampled_out" | "not_stored";
+}
+
+/** `GET /logs/{id}`: one log with every attribute and the request it was written in. */
+export interface LogDetail {
+  log: LogRow;
+  attributes: Record<string, string> | null;
+  numbers: Record<string, number> | null;
+  payload: string;
+  release: string;
+  code: { file: string; line: number; function: string } | null;
+  request: LogRequest | null;
+}
+
+/** One bucket of `GET /logs/timeline`: logs per level. */
+export interface LogTimelineBucket {
+  ts: string;
+  total: number;
+  trace: number;
+  debug: number;
+  info: number;
+  warning: number;
+  error: number;
+  critical: number;
+}
+
+/** `GET /logs/timeline`: the filtered logs counted per bucket and level. */
+export interface LogTimeline {
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: LogTimelineBucket[] | null;
+}
+
+/** `GET /logs/facets`: logs per value of one field under the other conditions. */
+export interface LogFacets {
+  field: string;
+  values: { value: string; label: string; count: number }[] | null;
+  has_more: boolean;
+}
+
+/** `GET /logs/fields`: the attribute keys seen in the project's logs. */
+export interface LogFields {
+  fields: { field: string; type: "string" | "number"; seen: number; last_seen: string }[] | null;
+}
+
+/** The dashboard surfaces a saved view belongs to. */
+export type SavedViewSurface = "explore" | "endpoints" | "errors" | "performance" | "consumers" | "apps" | "logs";
+
+/** A saved view (`/projects/{project}/views`): a named filter state of one surface, private or shared. */
+export interface SavedView {
+  id: string;
+  name: string;
+  surface: SavedViewSurface;
+  /** The surface's filter state as the UI saved it; the server stores it as is. */
+  filter: Record<string, unknown> | null;
+  shared: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One pattern of `GET /logs/patterns`. */
+export interface LogPattern {
+  pattern: string;
+  /** True when the pattern is the template the SDK sent. */
+  templated: boolean;
+  count: number;
+  warnings: number;
+  errors: number;
+  first_seen: string;
+  last_seen: string;
+  sample_id: string;
+  sample_message: string;
+  sample_level: LogLevel;
+}
+
+/** `GET /logs/patterns`: the filtered logs grouped by what wrote them. */
+export interface LogPatterns {
+  patterns: LogPattern[] | null;
+  total: number;
+}
+
+/** What every logs read takes: the range, a narrower window, an app, a text search and conditions. */
+export interface LogsFilter {
+  range?: QueryRange;
+  env?: string;
+  from?: string;
+  to?: string;
+  app?: string;
+  /** Case-insensitive text in the message, the template or an attribute value. */
+  q?: string;
+  /** `field:op:value` conditions (level:gte:warning, logger:eq:orders, attr.tenant:eq:acme, ...). */
   filter?: readonly string[];
 }
 
@@ -1597,10 +2367,11 @@ export type AlertMetric =
   | "gc_pause_pct"
   | "oom_kills"
   | "restarts"
-  | "ai_spend_usd"
-  | "ai_calls_per_request"
-  | "ai_error_rate"
-  | "ai_ttft_p95";
+  | "dependency_p95"
+  | "dependency_error_rate"
+  | "db_time_per_request"
+  | "log_errors"
+  | "log_warnings";
 /** How the value compares to the threshold for the rule to breach. */
 export type AlertCondition = "gt" | "gte" | "lt" | "lte";
 /** Where a rule stands after its latest evaluation. */
@@ -1623,10 +2394,6 @@ export interface AlertRuleState {
   /** Null when the window had no data. */
   value: number | null;
   breached: boolean;
-  /** ai_spend_usd: calls left out of the value for want of a price. */
-  unpriced_calls?: number;
-  /** ai_spend_usd: a price override could not be read and was skipped. */
-  pricing_degraded?: boolean;
 }
 
 /** An alert rule as `GET /projects/{slug}/alerts/rules` lists it. */
@@ -1691,6 +2458,80 @@ export interface NotificationChannel {
   updated_at: string;
 }
 
+export type { DetectorKey, Sensitivity };
+
+/** An app's own setting of a Detector; null follows the project's. */
+export interface DetectorAppOverride {
+  app_id: string;
+  app: string;
+  enabled: boolean | null;
+  sensitivity: Sensitivity | null;
+}
+
+/** A built-in Detector and whether the project has it on. */
+export interface DetectorSetting {
+  key: DetectorKey;
+  name: string;
+  description: string;
+  enabled: boolean;
+  /** Medium until changed; only Detectors with `has_sensitivity` use it. */
+  sensitivity?: Sensitivity;
+  has_sensitivity?: boolean;
+  apps?: DetectorAppOverride[] | null;
+}
+
+/** Keeps an app, an endpoint or a status code out of one Detector. */
+export interface DetectorExclusion {
+  id: string;
+  detector: DetectorKey;
+  kind: "app" | "endpoint" | "status_code";
+  app_id: string | null;
+  app: string | null;
+  value: string;
+  created_at: string;
+}
+
+/** Silences a Detector or an Alert rule from `starts_at` to `ends_at`. */
+export interface Mute {
+  id: string;
+  detector: DetectorKey | null;
+  rule_id: string | null;
+  app_id: string | null;
+  app: string | null;
+  endpoint: string | null;
+  starts_at: string;
+  ends_at: string;
+  active: boolean;
+}
+
+export interface CreateMuteBody {
+  detector?: DetectorKey;
+  rule_id?: string;
+  app_id?: string;
+  endpoint?: string;
+  starts_at?: string;
+  ends_at?: string;
+  duration_minutes?: number;
+}
+
+/** An app environment in its Learning period: Baseline Detectors wait until `until`. */
+export interface LearningApp {
+  app: string;
+  environment: string;
+  until: string;
+}
+
+/** `GET /projects/{slug}/detectors`. */
+export interface DetectorList {
+  detectors: DetectorSetting[] | null;
+  learning: LearningApp[] | null;
+  apps?: { id: string; name: string }[] | null;
+  exclusions?: DetectorExclusion[] | null;
+  mutes?: Mute[] | null;
+  /** The project's Alert rules, which a Mute can name; read next to the Detectors. */
+  rules?: { id: string; name: string }[];
+}
+
 /** A channel config: email `{addresses}`, Slack and Teams `{webhook_url}`, webhook `{url, secret}`. */
 export type ChannelConfig = { addresses: string[] } | { webhook_url: string } | { url: string; secret: string };
 
@@ -1710,30 +2551,306 @@ export interface AlertEvent {
   notified_at: string | null;
 }
 
-/** A rule's events in `GET /projects/{slug}/incidents`. */
-export interface Incident {
-  rule_id: string;
-  rule_name: string;
-  app_id: string;
+export type IncidentState = "open" | "acknowledged" | "resolved";
+export type IncidentSeverity = "critical" | "high" | "medium" | "low";
+
+/** An Incident in `GET /projects/{slug}/incidents`: what a person responds to, grouping Alerts. */
+export interface IncidentSummary {
+  id: string;
+  /** The number in the project: 42 for INC-42. */
+  ref: number;
+  reference: string;
+  title: string;
+  state: IncidentState;
+  severity: IncidentSeverity;
   environment: string;
-  metric: AlertMetric;
-  condition: AlertCondition;
-  threshold: number;
-  status: AlertStatus;
-  /** The latest event is still triggered. */
-  open: boolean;
-  /** Events started in the range, plus one still open from before it. */
-  events: number;
-  first_started_at: string;
-  latest: AlertEvent;
+  apps: { id: string; name: string }[] | null;
+  started_at: string;
+  resolved_at: string | null;
+  /** Opened while a Mute covered its Alert: recorded, nothing sent. */
+  muted?: boolean;
+  /** The cached Impact summary; null until first computed. */
+  impact?: ImpactSummary | null;
+  /** When an Alert last joined the Incident or changed in it. */
+  last_alert_at?: string;
+  /** How many times the Incident reopened. */
+  reopen_count?: number;
+  /** The one project member the Incident is assigned to. */
+  assignee?: { user_id: string; name: string } | null;
 }
 
-export type IncidentsRange = "24h" | "7d" | "30d";
+/** What an Incident caches of its Impact: refreshed every 5 minutes while open, final once resolved. */
+export interface ImpactSummary {
+  affected_consumers: number;
+  /** 0..1 of the failures that came from Anonymous traffic. */
+  anonymous_share: number;
+  endpoint_count: number;
+  /** 0..1: the highest share of one minute's requests that failed. */
+  peak_failing_share: number;
+}
 
-/** `GET /projects/{slug}/incidents`: open ones first, then by latest event, newest first. */
-export interface Incidents {
-  range: IncidentsRange;
-  incidents: Incident[] | null;
+/** A Consumer that received at least one failed or degraded response. */
+export interface AffectedConsumer {
+  id: string;
+  name: string;
+  group: string;
+  requests: number;
+  failures: number;
+  first_at: string;
+  last_at: string;
+}
+
+/** Requests that carry no Consumer, counted as one bucket. */
+export interface AnonymousTraffic {
+  requests: number;
+  failures: number;
+  /** 0..1 of all the failures. */
+  share: number;
+}
+
+export interface AffectedEndpoint {
+  method: string;
+  path: string;
+  requests: number;
+  failures: number;
+  failing_share: number;
+  p95_ms: number;
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/impact`: who and what the Incident hurt. */
+export interface IncidentImpact {
+  consumers: AffectedConsumer[] | null;
+  anonymous: AnonymousTraffic;
+  endpoints: AffectedEndpoint[] | null;
+  peak_failing_share: number;
+}
+
+export type BreakdownDimensionKey = "endpoint" | "status" | "message" | "consumer" | "group" | "release" | "instance";
+
+export interface BreakdownValue {
+  value: string;
+  label: string;
+  failures: number;
+  /** The fraction, 0 to 1, of the Incident's failures that had the value. */
+  failure_share: number;
+  /** The fraction, 0 to 1, of Baseline traffic that had it. */
+  traffic_share: number;
+  /** failure_share over traffic_share; above 1 is over-represented. */
+  lift: number;
+  highlighted: boolean;
+  /** A response message value also names what marks it server-caused. */
+  app_id?: string;
+  fingerprint?: string;
+  status_code?: number;
+  server_caused?: "suggested" | "confirmed" | "rejected";
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/breakdowns`: what changed, ranked per dimension; not computed until the first 5-minute refresh. */
+export interface IncidentBreakdowns {
+  computed: boolean;
+  dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null;
+}
+
+/** A request an Incident keeps as Evidence, redacted with the policy current at capture. */
+export interface EvidenceRequest {
+  timestamp: string;
+  app_id: string;
+  method: string;
+  path: string;
+  raw_path: string;
+  status_code: number;
+  response_time_ms: number;
+  consumer_id: string;
+  release: string;
+  instance: string;
+  request_headers: string;
+  request_payload: string;
+  response_headers: string;
+  response_payload: string;
+  trace_id: string;
+  span_id: string;
+}
+
+/** A span of a sample's trace. */
+export interface EvidenceSpan {
+  span_id: string;
+  parent_span_id: string;
+  name: string;
+  kind: string;
+  service_name: string;
+  start: string;
+  duration_ms: number;
+  status: string;
+  status_code: number;
+  status_message: string;
+  attributes: Record<string, string> | null;
+  events: TraceSpanEvent[] | null;
+}
+
+export type EvidenceRole = "first" | "latest" | "worst";
+
+export interface EvidenceSample {
+  role: EvidenceRole;
+  request: EvidenceRequest;
+  trace: EvidenceSpan[] | null;
+}
+
+/** One minute of the metric curve; failures are the 4xx and 5xx responses. */
+export interface CurvePoint {
+  t: string;
+  requests: number;
+  failures: number;
+  p95_ms: number;
+}
+
+export interface CurveWindow {
+  around: "start" | "end" | "incident";
+  from: string;
+  to: string;
+  points: CurvePoint[] | null;
+}
+
+export interface AlertBand {
+  alert_id: string;
+  name: string;
+  start: string;
+  /** Null while the Alert fires. */
+  end: string | null;
+}
+
+export interface EvidenceIssue {
+  id: string;
+  app_id: string;
+  title: string;
+  fingerprint: string;
+  source: string;
+  status: string;
+}
+
+/** `GET /projects/{slug}/incidents/{ref}/evidence`: one version of what explains an Incident, whole. */
+export interface IncidentEvidence {
+  captured: boolean;
+  version: number;
+  versions: number[] | null;
+  schema_version: number;
+  captured_at: string;
+  /** True once the Incident resolved: a frozen version never changes. */
+  frozen: boolean;
+  redaction_version: string;
+  window: { start: string; end: string };
+  breakdowns: { dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null };
+  samples: EvidenceSample[] | null;
+  curve: { resolution_s: number; windows: CurveWindow[] | null; alert_bands: AlertBand[] | null };
+  affected_consumers: { consumers: AffectedConsumer[] | null; count: number; anonymous: AnonymousTraffic };
+  issues: EvidenceIssue[] | null;
+  /** True when the bundle was cut to fit its size cap. */
+  truncated: boolean;
+}
+
+/** `GET /projects/{slug}/incidents`: unresolved first, then by Severity, then newest first. */
+export interface IncidentList {
+  incidents: IncidentSummary[] | null;
+  next_cursor: string;
+  /** True while APILens's own ingest is rejecting records or lagging for the project: Traffic drop and uptime Alerts are held back. */
+  ingest_degraded: boolean;
+}
+
+/** One source's breach inside an Incident. */
+export interface IncidentAlert {
+  id: string;
+  /** The rule or health check, or for an uptime monitor the app; null once a rule is deleted. */
+  source: { kind: "rule" | "health_check" | "uptime" | "detector"; id: string | null; detector?: string | null; name: string };
+  scope: { app_id: string | null; environment: string; endpoint?: string | null };
+  state: "triggered" | "resolved";
+  value: number;
+  /** What a Detector judged the value against; null for a rule. */
+  baseline?: number | null;
+  started_at: string;
+  ended_at: string | null;
+}
+
+export type TimelineKind =
+  | "opened"
+  | "alert_joined"
+  | "alert_resolved"
+  | "resolved"
+  | "acknowledged"
+  | "reopened"
+  | "assigned"
+  | "commented"
+  | "title_edited"
+  | "cause_changed"
+  | "severity_changed"
+  | "link_added"
+  | "link_removed"
+  | "notification_sent"
+  | "notification_failed"
+  | "not_notified"
+  | "mute_active";
+
+/** A URL pasted onto an Incident or an Issue (ticket 24). The remote and sync fields stay null until automatic sync exists. */
+export interface ExternalLink {
+  id: string;
+  provider: "github" | "generic";
+  /** `owner/repo#number` for a GitHub link; empty for a generic one. */
+  external_id: string;
+  url: string;
+  title: string;
+  remote_state: string | null;
+  remote_state_reason: string | null;
+  sync_state: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+}
+
+export interface TimelineEntry {
+  id: number;
+  at: string;
+  kind: TimelineKind;
+  actor: { kind: "user" | "system" | "detector" | "rule" | "health_check" | "uptime"; user_id: string | null; label: string };
+  payload: Record<string, unknown>;
+}
+
+/** An Issue that explains an Incident; `share` is the part of the failures it is behind, null for a Cause a person chose. */
+export interface IncidentIssue {
+  id: string;
+  app_id: string;
+  fingerprint: string;
+  title: string;
+  source: "exception" | "response";
+  status_code: number | null;
+  share: number | null;
+}
+
+/** The Issue behind at least half of an Incident's failures, or the one a person chose. */
+export interface IncidentCause extends IncidentIssue {
+  edited: boolean;
+}
+
+/** `GET /projects/{slug}/incidents/{ref}`: the Incident with its Alerts and Timeline, oldest first. */
+export interface IncidentDetail extends IncidentSummary {
+  /** The Issue that explains the Incident, or null when none does. */
+  cause: IncidentCause | null;
+  /** The Issues behind 10 to 50% of the failures, the largest share first. */
+  related_issues: IncidentIssue[] | null;
+  /** The one project member the Incident is assigned to. */
+  assignee: { user_id: string; name: string } | null;
+  /** How many times the Incident reopened. */
+  reopen_count: number;
+  /** The earlier Incident with the same cause that this one is a Recurrence of. */
+  recurrence_of: IncidentLink | null;
+  /** The later Incidents that are Recurrences of this one, oldest first. */
+  recurrences: IncidentLink[] | null;
+  alerts: IncidentAlert[] | null;
+  timeline: TimelineEntry[] | null;
+  links: ExternalLink[] | null;
+}
+
+/** Another Incident of the project, as a link. */
+export interface IncidentLink {
+  id: string;
+  ref: number;
+  reference: string;
 }
 
 /** Requests split by status class, as the consumers operations report them. */
@@ -1764,261 +2881,17 @@ export interface ConsumerRow extends StatusSplit {
   new: boolean;
   /** Requests per bucket of the range, oldest first. */
   sparkline: number[] | null;
-  /** What the consumer's LLM calls cost in the range; absent when it made none (or from older servers). */
-  ai?: AiSpend;
-}
-
-/** What a set of LLM calls cost (ADR 0011): priced calls in `cost_nusd`, the rest counted as unpriced. */
-export interface AiSpend {
-  calls: number;
-  /** Nano-USD (1e-9 USD) of the priced calls. */
-  cost_nusd: number;
-  unpriced_calls: number;
-  input_tokens: number;
-  output_tokens: number;
-}
-
-/** `GET /ai/presence`: whether the project has any LLM call, which offers the AI view. */
-export interface AiPresence {
-  has_calls: boolean;
-}
-
-/** One call of `GET /ai/calls`: the call as request detail shows it, what made it and who for. */
-export type AiCallRow = LlmCall & {
-  /** Opaque, for `GET /ai/calls/{id}`. */
-  id: string;
-  environment: string;
-  trace_id: string;
-  /** The endpoint whose request made the call; both empty outside a request. */
-  method: string;
-  path: string;
-  consumer_id: string;
-  consumer_name: string;
-  /** The background job that made the call (attribution job). */
-  job_name: string;
-};
-
-/** `GET /ai/calls`: one page of the window's calls, latest first. */
-export interface AiCalls {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  total: number;
-  calls: AiCallRow[];
-}
-
-/** A tool a model asked for in a message, with its arguments (JSON text, redacted and capped). */
-export interface LlmToolCall {
-  /** "" when the provider gives none (Gemini). */
-  id: string;
-  name: string;
-  arguments: string;
-}
-
-/** One message of a call's content (P8.6). */
-export interface LlmMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  /** Media as `[image 412 KB sha256:…]` markers, masked values as `[redacted]`; ends with `…[truncated]` when cut. */
-  text: string;
-  /** The tool name of a tool result, when the provider gives one. */
-  name: string;
-  /** The tool call a tool result answers; "" otherwise. */
-  tool_call_id: string;
-  tool_calls: LlmToolCall[];
-  truncated: boolean;
-}
-
-/**
- * The prompt and reply of a call (P8.6). `captured`: messages and reply follow; `none`: not
- * captured or no longer kept; `hidden`: reading it needs `ai.content.read`; `omitted`: a session
- * thread's content budget ran out, the call's drawer has it; `unavailable`: it could not be read;
- * `off`: the project or its organization does not store content, so none is shown.
- */
-export interface LlmContent {
-  state: "captured" | "none" | "hidden" | "omitted" | "unavailable" | "off";
-  messages: LlmMessage[];
-  reply: LlmMessage | null;
-  truncated: boolean;
-  /** Messages no longer kept. */
-  expired: number;
-}
-
-/** `GET /ai/calls/{id}`: the call and the request whose serving made it ("" when none is kept). */
-export interface AiCall {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  call: AiCallRow;
-  request_id: string;
-  /** Older servers send none. */
-  content?: LlmContent;
-}
-
-/** One model of `GET /ai/models`: its spend, latency and the endpoints that call it most (at most 5). */
-export type AiModelRow = AiSpend & {
-  provider: string;
-  model: string;
-  errors: number;
-  duration_p50_ms: number | null;
-  duration_p95_ms: number | null;
-  ttft_p95_ms: number | null;
-  endpoints: (AiSpend & { method: string; path: string })[];
-  unlinked: AiSpend;
-};
-
-/** One session of `GET /ai/sessions`: a conversation (calls tagged with one conversation id) or one agent run (a trace that looped). */
-export type AiSessionRow = AiSpend & {
-  /** Opaque, for `GET /ai/sessions/{key}`: `c:<conversation>` or `t:<trace>`. */
-  key: string;
-  kind: "conversation" | "run";
-  conversation_id: string;
-  agent: string;
-  consumer_id: string;
-  consumer_name: string;
-  turns: number;
-  tool_calls: number;
-  /** At most 10. */
-  tools: string[];
-  errors: number;
-  first: string;
-  last: string;
-};
-
-/** `GET /ai/sessions`: one page of sessions, latest activity first. */
-export interface AiSessions {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  total: number;
-  sessions: AiSessionRow[];
-}
-
-/** A tool a model asked for, and how many times. */
-export interface AiToolUse {
-  name: string;
-  calls: number;
-}
-
-/** One model call of a turn: the tools it asked for and the spans the app recorded before the next step. */
-export interface AiSessionStep {
-  call: AiCallRow;
-  tools: AiToolUse[];
-  work: { spans: number; duration_ms: number; errors: number; names: string[] };
-  /** Older servers send none. */
-  content?: LlmContent;
-}
-
-/** One trace of a session. */
-export type AiSessionTurn = AiSpend & {
-  trace_id: string;
-  method: string;
-  path: string;
-  job_name: string;
-  /** The request that ran it, for the request drawer; "" when none is kept. */
-  request_id: string;
-  start: string;
-  duration_ms: number;
-  model_ms: number;
-  /** One tool asked for in 3 steps in a row, or 15 steps or more. */
-  loop: boolean;
-  /** The tool asked for in the longest run of consecutive steps (3 or more), and how many; "" and 0 when flagged for the step count. */
-  loop_tool: string;
-  loop_run: number;
-  steps: AiSessionStep[];
-};
-
-/** `GET /ai/sessions/{key}`: the session as a thread. */
-export interface AiSession {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  session: AiSessionRow;
-  turns: AiSessionTurn[];
-  tool_use: AiToolUse[];
-  /** More than 2000 model calls: the newest 2000 are shown. */
-  truncated: boolean;
-  /** A turn's trace has more than 2000 spans: its earliest 2000 count as tool work. */
-  spans_cut: boolean;
-}
-
-/** `GET /ai/models`: every model called in the window (at most 100), by cost. */
-export interface AiModels {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  models: AiModelRow[];
-  /** Models beyond the 100 listed. */
-  more: number;
-}
-
-/** An agent of `GET /ai/tools-agents`: its runs, the model calls made in them (as AiSpend: `calls` is model calls) and the tools they ran. */
-export type AiAgentRow = AiSpend & {
-  name: string;
-  /** Agent spans, or traces with its model calls when the framework sent no agent span. */
-  runs: number;
-  /** Agent spans that ended in error. */
-  failed_runs: number;
-  /** Tool spans under the agent. */
-  tool_calls: number;
-  /** Its model calls that failed. */
-  failed_calls: number;
-};
-
-/** A tool of `GET /ai/tools-agents`, from the tool spans frameworks send. */
-export interface AiToolRow {
-  name: string;
-  calls: number;
-  failures: number;
-  /** Milliseconds; null without durations. */
-  p50_ms: number | null;
-  p95_ms: number | null;
-  /** Up to five agents that ran it. */
-  agents: string[];
-  /** Model calls in the window that asked for a tool of this name (what the Sessions tool filter matches). */
-  asked_calls: number;
-}
-
-/** `GET /ai/tools-agents`: the agents and tools in the window (at most 200 each), by spend and calls. */
-export interface AiToolsAgents {
-  /** Some of the project's price overrides could not be read; some spend may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  agents: AiAgentRow[];
-  tools: AiToolRow[];
-}
-
-/** `GET /ai/overview`: what the window's LLM calls cost, and the models, endpoints and consumers that spent it (ADR 0011). */
-export interface AiOverview {
-  /** Some of the project's price overrides could not be read; some costs may be at list price. */
-  pricing_degraded?: boolean;
-  range: string;
-  from: string;
-  to: string;
-  totals: AiSpend;
-  errors: number;
-  /** Milliseconds; null without calls (TTFT: without streamed calls). */
-  duration_p50_ms: number | null;
-  duration_p95_ms: number | null;
-  ttft_p95_ms: number | null;
-  /** By cost, then calls; at most 10 each. */
-  models: (AiSpend & { provider: string; model: string; errors: number })[];
-  endpoints: (AiSpend & { method: string; path: string })[];
-  /** Calls not made while serving an endpoint (background jobs, work handed off without its route). */
-  unlinked: AiSpend;
-  consumers: (AiSpend & { consumer_id: string; consumer_name: string })[];
-  /** Models the price catalog cannot price, most calls first; their calls are in no cost. */
-  unpriced: { provider: string; model: string; calls: number }[];
-  /** Calls frameworks reported as spans that are still being linked to their request; in no total yet. */
-  pending: number;
+  /** With `deps`: its requests in the range that carry a dependency summary. */
+  summary_requests?: number;
+  /** With `deps`: database time per request, in ms, over the requests that carry a summary; absent when none does. */
+  db_ms_per_request?: number;
+  /** With `deps`: outbound HTTP time per request, in ms, over the requests that carry a summary; absent when none does. */
+  http_ms_per_request?: number;
 }
 
 export type ConsumerSortKey = "requests" | "errors" | "last_seen";
+/** The orders of `GET /consumers`: the shared ones, and database or outbound HTTP time per request. */
+export type ConsumerListSortKey = ConsumerSortKey | "db_ms" | "http_ms";
 
 /** `GET /consumers`: one page of consumers, plus the range's unique consumers. */
 export interface ConsumersList {
@@ -2034,12 +2907,6 @@ export interface ConsumersList {
   /** Consumers matching group and search, across all pages. */
   total: number;
   consumers: ConsumerRow[] | null;
-  /** Every identified consumer's AI spend in the range; absent when there was none. */
-  ai_totals?: AiSpend;
-  /** The AI spend could not be read; the rest of the page is complete. */
-  ai_unavailable?: boolean;
-  /** With ai: some of the project's price overrides could not be read; some spend may be at list price. */
-  pricing_degraded?: boolean;
 }
 
 /** One of the endpoints a consumer called most. */
@@ -2085,6 +2952,139 @@ export interface AnonymousCallers {
   to: string;
   totals: StatusSplit;
   callers: AnonymousCaller[] | null;
+}
+
+/** An Issue's occurrences in one environment (`GET /issues`). */
+export interface IssueEnvironment {
+  name: string;
+  /** Since the Issue was first seen. */
+  occurrences: number;
+  range_occurrences: number;
+  first_seen: string;
+  last_seen: string;
+}
+
+/** One Issue of `GET /issues`: exceptions grouped by Fingerprint, one per app across environments. */
+export interface IssueSummary {
+  id: string;
+  app_id: string;
+  app: string;
+  app_name: string;
+  /** A performance Issue is a pattern found in stored traces (ADR 0018); it never raises an Alert. */
+  source: "exception" | "response" | "performance";
+  /** A performance Issue: the detector that found it. Absent for the other kinds and from older servers. */
+  detector?: PerformanceDetector;
+  title: string;
+  culprit: string;
+  fingerprint: string;
+  fingerprint_version: number;
+  status: "unresolved" | "resolved" | "ignored";
+  first_seen: string;
+  last_seen: string;
+  /** In the range (and environment). */
+  occurrences: number;
+  affected_consumers: number;
+  /** Occurrences per bucket of the response's `buckets`. */
+  series: number[];
+  environments: IssueEnvironment[];
+  /** Resolved, then seen again; cleared by the next triage action. */
+  regressed: boolean;
+  regressed_at?: string;
+  resolved_at?: string;
+  /** A person's name or email, or "system" for the 14-day auto-resolve. */
+  resolved_by?: string;
+  ignored_at?: string;
+  ignored_by?: string;
+  /** A response Issue: the status code its responses carry. */
+  status_code?: number;
+  /** A 4xx response Issue: suggested by keywords until a person confirms or rejects it. */
+  server_caused?: "suggested" | "confirmed" | "rejected";
+  /** A response Issue: one redacted example of the raw response message. */
+  example?: string;
+}
+
+/** What a performance detector looks for in a stored trace (ADR 0018). */
+export type PerformanceDetector = "n_plus_one_query" | "slow_query" | "repeated_http_call";
+
+/** One finding of a performance Issue: a stored trace the pattern was found in. */
+export interface PerformanceEvidence {
+  /** Start of the offender span. */
+  timestamp: string;
+  environment: string;
+  trace_id: string;
+  /** The offender span: the first call of a repeated group, or the slow query. */
+  span_id: string;
+  parent_span_id: string;
+  calls: number;
+  total_ms: number;
+  max_ms: number;
+  /** The normalised statement of a query, or the method and URL shape of an outbound call. */
+  subject: string;
+  dep_system: string;
+  dep_target: string;
+  root_method: string;
+  root_path: string;
+  consumer_id: string;
+}
+
+/** One performance finding in a trace (`GET /traces/{trace_id}`), on its offender span. */
+export interface TracePerformanceFinding {
+  detector: PerformanceDetector;
+  /** Empty until the Issue is created, about a minute after the finding. */
+  issue_id: string;
+  span_id: string;
+  parent_span_id: string;
+  calls: number;
+  total_ms: number;
+  subject: string;
+}
+
+/** `GET /issues`. */
+export interface IssueList {
+  range: string;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: string[];
+  issues: IssueSummary[];
+}
+
+/** One occurrence of an Issue: its stack trace and the request that raised it. */
+export interface IssueSample {
+  timestamp: string;
+  environment: string;
+  message: string;
+  stack_trace: string;
+  trace_id: string;
+  release: string;
+  request: { method: string; path: string; status_code: number; consumer_id: string };
+  /** Id of that request for `GET /requests/{id}`; empty when the request is not kept. Absent from older servers. */
+  request_id?: string;
+}
+
+/** `GET /issues/{issue}`. */
+/** An Incident an Issue caused (role cause) or contributed to (role related). */
+export interface IssueIncident {
+  id: string;
+  ref: number;
+  reference: string;
+  title: string;
+  state: IncidentState;
+  severity: IncidentSeverity;
+  started_at: string;
+  role: "cause" | "related";
+}
+
+export interface IssueDetail extends IssueSummary {
+  incidents: IssueIncident[] | null;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  buckets: string[];
+  samples: IssueSample[];
+  /** A performance Issue: the latest traces the pattern was found in, newest first (at most 10). Absent from older servers. */
+  evidence?: PerformanceEvidence[] | null;
+  links: ExternalLink[] | null;
 }
 
 /** One SDK-reported group of `GET /consumer-groups`. */
@@ -2230,6 +3230,8 @@ export interface AppTraffic {
   points: { ts: string; requests: number; client_errors: number; server_errors: number }[] | null;
   /** Absent when heartbeats could not be read. */
   reporting?: AppTrafficReporting;
+  /** The worst Severity of the app's open or acknowledged Incidents; null without one. */
+  open_incident_severity?: IncidentSeverity | null;
 }
 
 /** `GET /traffic/apps`: every active app of the project at once. */
@@ -2260,6 +3262,16 @@ export interface CapturePolicy {
   max_payload_bytes_limit?: number;
   /** Runtime resources sampling (M7); only narrows what the SDK's own config allows. */
   resources: CaptureResourcesPolicy;
+  /**
+   * Whether the SDKs keep the detail of slow requests that lost the sampling draw (ADR 0018). It only
+   * narrows: false turns slow keeping off. Absent from older servers (read as true).
+   */
+  keep_slow_traces?: boolean;
+  /**
+   * Milliseconds from which a request is slow, 1000 to 600000; null leaves the SDK's own threshold (1 s
+   * by default). It can raise that threshold, never lower it. Absent from older servers.
+   */
+  slow_trace_ms?: number | null;
   /** Null when the policy was never saved (the app captures everything). */
   updated_at: string | null;
   updated_by: string | null;
@@ -2283,9 +3295,10 @@ export interface CaptureResourcesPolicy {
   disabled_collectors: ResourceCollector[];
 }
 
+/** A PUT without `keep_slow_traces` and `slow_trace_ms` keeps the stored ones, like one without `resources`. */
 export type PutCapturePolicyRequest = Pick<
   CapturePolicy,
-  "enabled" | "sample_rate" | "capture_headers" | "capture_request_body" | "capture_response_body" | "max_payload_bytes"
+  "enabled" | "sample_rate" | "capture_headers" | "capture_request_body" | "capture_response_body" | "max_payload_bytes" | "keep_slow_traces" | "slow_trace_ms"
 >;
 
 /** One environment of `GET /apps/{id}/metadata` (#598): what the app's SDK reported on startup. */
@@ -2327,7 +3340,7 @@ export interface IngestDay extends IngestCounts {
 
 /** Records of one signal the app's SDKs dropped for one reason, as their heartbeats reported them (#927). */
 export interface SdkDroppedRecords {
-  signal: "requests" | "spans" | "logs" | "llm_calls";
+  signal: "requests" | "spans" | "logs";
   /** As the SDKs name it: `queue_full`, `retries_exhausted`, ... */
   reason: string;
   records: number;
@@ -2447,6 +3460,8 @@ export interface Environment {
   /** Hidden environments still ingest; pickers leave them out by default. */
   hidden: boolean;
   hidden_at: string | null;
+  /** Whether Incidents of a non-production environment notify; production ones always do. */
+  incident_notifications: boolean;
   /** `sdk` when ingest registered it, `dashboard` when someone added it. */
   source: "sdk" | "dashboard";
   first_seen_at: string | null;
@@ -2473,6 +3488,8 @@ export interface UpdateEnvironmentRequest {
   is_production?: boolean;
   color?: EnvironmentColor | "none";
   hidden?: boolean;
+  /** Needs `alerts.manage` (project admins), not just `project.update`. */
+  incident_notifications?: boolean;
   /** Past the end moves it last. */
   position?: number;
 }
@@ -2486,13 +3503,8 @@ export type RetentionSignalKey =
   | "rollups_1h"
   | "resources"
   | "resources_1h"
-  | "llm_calls"
-  | "llm_rollups_1m"
-  | "llm_rollups_1h"
-  | "llm_consumer_rollups_1h"
-  | "llm_calls_pending"
-  | "llm_calls_dead"
-  | "llm_content"
+  | "rum_events"
+  | "rum_replays"
   | "instance_rollups_1m"
   | "deploys"
   | "bodies";
@@ -2811,61 +3823,6 @@ export interface PrivacyDefaults {
   mask_body_fields: string[] | null;
 }
 
-/** Per-bucket LLM prices (P9.1), USD per million tokens; `units` USD per unit by unit kind. */
-export interface PriceRates {
-  input?: number;
-  cache_read?: number;
-  cache_write_5m?: number;
-  cache_write_1h?: number;
-  output?: number;
-  reasoning?: number;
-  audio_in?: number;
-  audio_out?: number;
-  image_in?: number;
-  units?: Record<string, number>;
-}
-
-/** `GET /projects/{slug}/ai/price-overrides` (P9.1): one of the project's own LLM prices. */
-export interface LlmPriceOverride {
-  id: string;
-  provider: string;
-  /** Empty: every model of the provider (discounts only). */
-  model: string;
-  /** Empty: any operation. */
-  operation: string;
-  kind: "discount" | "price";
-  /** Percent off the list price of a discount; null for a price. */
-  discount_pct: number | null;
-  /** The rates of a price; absent for a discount. */
-  rates?: PriceRates;
-  /** First UTC day (YYYY-MM-DD) it applies to; null means all history. */
-  effective_from: string | null;
-  note: string;
-  created_by: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-/** The body of `POST|PUT /projects/{slug}/ai/price-overrides`. */
-export interface LlmPriceOverrideBody {
-  provider: string;
-  model?: string;
-  operation?: string;
-  kind: "discount" | "price";
-  discount_pct?: number;
-  rates?: PriceRates;
-  effective_from?: string;
-  note?: string;
-}
-
-/** `GET /projects/{slug}/ai/price-catalog`: list prices matching a search. */
-export interface PriceCatalog {
-  source: string;
-  generated: string;
-  matches: number;
-  models: { provider: string; model: string; operation: string; standard: PriceRates; service_tiers: string[]; context_tiers: string[] }[];
-}
-
 /** `GET|PUT /projects/{slug}/privacy-policy` (#562): the project's server-side deny list. */
 export interface PrivacyPolicy {
   /** The app slug the policy is scoped to; null for the project-wide policy. */
@@ -2877,16 +3834,6 @@ export interface PrivacyPolicy {
   defaults: PrivacyDefaults;
   /** Null when the policy was never saved (only the defaults apply). */
   updated_at: string | null;
-}
-
-/** `GET/PUT /projects/{slug}/ai-content` (P8.3): whether LLM call prompts and replies are stored. */
-export interface ProjectAiContent {
-  /** The project's switch. */
-  store: boolean;
-  /** The organization's switch: false never stores content in any of its projects. */
-  org_store: boolean;
-  /** Whether the ingest edge keeps content an SDK sends: both switches on. */
-  stored: boolean;
 }
 
 export interface PutPrivacyPolicyRequest {
@@ -3283,11 +4230,17 @@ export function createClient(config: ClientConfig) {
     handoff: (body: { code: string }, o?: CallOptions) =>
       request<SignInResult>("POST", "/auth/handoff", { ...o, body }),
     twoFactorExchange: (body: TwoFactorExchangeRequest, o?: CallOptions) =>
-      request<SessionBundle>("POST", "/auth/2fa/exchange", { ...o, body }),
+      request<TwoFactorExchangeResult>("POST", "/auth/2fa/exchange", { ...o, body }),
+    twoFactorPending: (body: { pre_auth_token: string }, o?: CallOptions) =>
+      request<TwoFactorPending>("POST", "/auth/2fa/pending", { ...o, body }),
+    twoFactorTrusted: (body: { pre_auth_token: string; trusted_browser_token: string }, o?: CallOptions) =>
+      request<SessionBundle>("POST", "/auth/2fa/trusted", { ...o, body }),
     passkeyLoginOptions: (body: { email?: string } = {}, o?: CallOptions) =>
       request<PasskeyLoginOptions>("POST", "/auth/passkeys/login/options", { ...o, body }),
     passkeyLoginVerify: (body: PasskeyLoginVerifyRequest, o?: CallOptions) =>
       request<SessionBundle>("POST", "/auth/passkeys/login/verify", { ...o, body }),
+    passkeyLoginConfirm: (body: { pending_token: string }, o?: CallOptions) =>
+      request<SessionBundle>("POST", "/auth/passkeys/login/confirm", { ...o, body }),
     passkeyRegisterOptions: (o: Authed) =>
       request<PasskeyRegisterOptions>("POST", "/auth/passkeys/register/options", o),
     passkeyRegisterVerify: (body: PasskeyRegisterVerifyRequest, o: Authed) =>
@@ -3308,18 +4261,21 @@ export function createClient(config: ClientConfig) {
     recoveryStatus: (token: string, o?: CallOptions) =>
       request<RecoveryStatus>("GET", "/auth/recovery/status", { ...o, query: { token } }),
     recoveryConfirm: (body: { token: string }, o?: CallOptions) =>
-      request<SessionBundle>("POST", "/auth/recovery/confirm", { ...o, body }),
+      request<RecoveryConfirmed>("POST", "/auth/recovery/confirm", { ...o, body }),
     recoveryCancel: (body: { token: string }, o?: CallOptions) =>
       request<void>("POST", "/auth/recovery/cancel", { ...o, body }),
 
     // identity: two-factor settings (#342) ------------------------------------------------
     twoFactorStatus: (o: Authed) => request<TwoFactorStatus>("GET", "/auth/2fa/status", o),
     twoFactorEnable: (o: Authed) => request<TwoFactorEnrollment>("POST", "/auth/2fa/enable", o),
-    twoFactorVerify: (body: { code: string }, o: Authed) =>
+    twoFactorVerify: (body: { code: string; pending_id?: string }, o: Authed) =>
       request<BackupCodes>("POST", "/auth/2fa/verify", { ...o, body }),
+    twoFactorReplace: (o: Authed) => request<TwoFactorEnrollment>("POST", "/auth/2fa/replace", o),
+    twoFactorReplaceVerify: (body: { code: string; pending_id?: string }, o: Authed) =>
+      request<void>("POST", "/auth/2fa/replace/verify", { ...o, body }),
     twoFactorDisable: (body: TwoFactorDisableRequest, o: Authed) =>
       request<void>("POST", "/auth/2fa/disable", { ...o, body }),
-    twoFactorRegenerate: (body: { code: string }, o: Authed) =>
+    twoFactorRegenerate: (body: TwoFactorDisableRequest, o: Authed) =>
       request<BackupCodes>("POST", "/auth/2fa/backup-codes/regenerate", { ...o, body }),
 
     // identity: sessions ------------------------------------------------------------------
@@ -3365,11 +4321,9 @@ export function createClient(config: ClientConfig) {
     deleteOrg: (slug: string, o: Authed) => request<void>("DELETE", `/orgs/${seg(slug)}`, o),
     createOrg: (body: CreateOrgRequest, o: Authed) =>
       request<Org>("POST", "/orgs", { ...o, body }),
+    restoreOrg: (slug: string, o: Authed) => request<Org>("POST", `/orgs/${seg(slug)}/restore`, o),
     orgSlugAvailable: (slug: string, o: Authed) =>
       request<SlugAvailability>("GET", "/orgs/slug-available", { ...o, query: { slug } }),
-    // Verified-domain join (#283): `forbidden` when the organization is missing or not joinable.
-    listJoinableOrgs: (o: Authed) => request<JoinableOrg[] | null>("GET", "/users/me/joinable-orgs", o),
-    joinOrg: (slug: string, o: Authed) => request<Org>("POST", `/orgs/${seg(slug)}/join`, o),
     // Invitations to my address: `not_found` for someone else's, `invitation_not_pending` when already used.
     listMyInvitations: (o: Authed) => request<MyInvitation[] | null>("GET", "/users/me/invitations", o),
     acceptMyInvitation: (id: string, o: Authed) =>
@@ -3464,8 +4418,28 @@ export function createClient(config: ClientConfig) {
       request<AlertRule>("POST", `/projects/${seg(projectSlug)}/alerts/rules`, { ...o, body }),
     updateAlertRule: (projectSlug: string, id: string, body: AlertRuleBody, o: Authed) =>
       request<AlertRule>("PUT", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, { ...o, body }),
+    /** `GET /projects/{project}/views`: the shared views and the caller's own of one surface. */
+    listSavedViews: (projectSlug: string, surface: SavedViewSurface, o: Authed) =>
+      request<{ views: SavedView[] | null }>("GET", `/projects/${seg(projectSlug)}/views`, { ...o, query: { surface } }),
+    createSavedView: (projectSlug: string, body: { name: string; surface: SavedViewSurface; filter: Record<string, unknown>; shared: boolean }, o: Authed) =>
+      request<SavedView>("POST", `/projects/${seg(projectSlug)}/views`, { ...o, body }),
+    deleteSavedView: (projectSlug: string, id: string, o: Authed) => request<void>("DELETE", `/projects/${seg(projectSlug)}/views/${seg(id)}`, o),
     deleteAlertRule: (projectSlug: string, id: string, o: Authed) =>
       request<void>("DELETE", `/projects/${seg(projectSlug)}/alerts/rules/${seg(id)}`, o),
+    listDetectors: (projectSlug: string, o: Authed) =>
+      request<DetectorList>("GET", `/projects/${seg(projectSlug)}/detectors`, o),
+    updateDetector: (projectSlug: string, key: string, body: { enabled?: boolean; sensitivity?: Sensitivity }, o: Authed) =>
+      request<DetectorSetting>("PUT", `/projects/${seg(projectSlug)}/detectors/${seg(key)}`, { ...o, body }),
+    updateDetectorApp: (projectSlug: string, key: string, appId: string, body: { enabled: boolean | null; sensitivity: Sensitivity | null }, o: Authed) =>
+      request<DetectorAppOverride>("PUT", `/projects/${seg(projectSlug)}/detectors/${seg(key)}/apps/${seg(appId)}`, { ...o, body }),
+    createDetectorExclusion: (projectSlug: string, key: string, body: { kind: DetectorExclusion["kind"]; app_id?: string; value?: string }, o: Authed) =>
+      request<DetectorExclusion>("POST", `/projects/${seg(projectSlug)}/detectors/${seg(key)}/exclusions`, { ...o, body }),
+    deleteDetectorExclusion: (projectSlug: string, id: string, o: Authed) =>
+      request<void>("DELETE", `/projects/${seg(projectSlug)}/detectors/exclusions/${seg(id)}`, o),
+    createMute: (projectSlug: string, body: CreateMuteBody, o: Authed) =>
+      request<Mute>("POST", `/projects/${seg(projectSlug)}/mutes`, { ...o, body }),
+    deleteMute: (projectSlug: string, id: string, o: Authed) =>
+      request<void>("DELETE", `/projects/${seg(projectSlug)}/mutes/${seg(id)}`, o),
     listChannels: (projectSlug: string, o: Authed) =>
       request<{ channels: NotificationChannel[] | null }>("GET", `/projects/${seg(projectSlug)}/alerts/channels`, o),
     createChannel: (projectSlug: string, body: { type: ChannelType; name: string; config: ChannelConfig }, o: Authed) =>
@@ -3478,44 +4452,141 @@ export function createClient(config: ClientConfig) {
       request<{ sent: boolean }>("POST", `/projects/${seg(projectSlug)}/alerts/channels/${seg(id)}/test`, o),
     listAlertEvents: (projectSlug: string, q: { rule_id?: string; state?: "triggered" | "resolved"; limit?: number; cursor?: string }, o: Authed) =>
       request<{ events: AlertEvent[] | null; next_cursor: string }>("GET", `/projects/${seg(projectSlug)}/alerts/events`, { ...o, query: q }),
-    incidents: (projectSlug: string, q: { range?: IncidentsRange; limit?: number }, o: Authed) =>
-      request<Incidents>("GET", `/projects/${seg(projectSlug)}/incidents`, { ...o, query: q }),
-    aiPresence: (projectSlug: string, o: Authed) => request<AiPresence>("GET", "/ai/presence", { ...o, query: { project: projectSlug } }),
-    aiCalls: (
+    listIncidents: (
+      projectSlug: string,
+      q: { state?: IncidentState[]; environment?: string; app?: string; rule?: string; from?: string; to?: string; limit?: number; cursor?: string },
+      o: Authed,
+    ) => request<IncidentList>("GET", `/projects/${seg(projectSlug)}/incidents`, { ...o, query: q }),
+    incidentOpenCount: (projectSlug: string, o: Authed) =>
+      request<{ open: number }>("GET", `/projects/${seg(projectSlug)}/incidents/open-count`, o),
+    getIncident: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentDetail>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}`, o),
+    getIncidentImpact: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentImpact>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/impact`, o),
+    getIncidentBreakdowns: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentBreakdowns>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/breakdowns`, o),
+    getIncidentEvidence: (projectSlug: string, ref: number, o: Authed) =>
+      request<IncidentEvidence>("GET", `/projects/${seg(projectSlug)}/incidents/${ref}/evidence`, o),
+    respondToIncident: (projectSlug: string, ref: number, action: "acknowledge" | "resolve" | "reopen", o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/${action}`, o),
+    assignIncident: (projectSlug: string, ref: number, userId: string | null, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/assignee`, { ...o, body: { user_id: userId } }),
+    commentOnIncident: (projectSlug: string, ref: number, body: string, o: Authed) =>
+      request<IncidentDetail>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/comments`, { ...o, body: { body } }),
+    editIncidentTitle: (projectSlug: string, ref: number, title: string, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/title`, { ...o, body: { title } }),
+    setIncidentCause: (projectSlug: string, ref: number, issueId: string, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/cause`, { ...o, body: { issue_id: issueId } }),
+    setIncidentSeverity: (projectSlug: string, ref: number, severity: IncidentSeverity, o: Authed) =>
+      request<IncidentDetail>("PUT", `/projects/${seg(projectSlug)}/incidents/${ref}/severity`, { ...o, body: { severity } }),
+    addIncidentLink: (projectSlug: string, ref: number, link: { url: string; title: string }, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("POST", `/projects/${seg(projectSlug)}/incidents/${ref}/links`, { ...o, body: link }),
+    removeIncidentLink: (projectSlug: string, ref: number, linkId: string, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("DELETE", `/projects/${seg(projectSlug)}/incidents/${ref}/links/${seg(linkId)}`, o),
+    addIssueLink: (projectSlug: string, issueId: string, link: { url: string; title: string }, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("POST", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/links`, { ...o, body: link }),
+    removeIssueLink: (projectSlug: string, issueId: string, linkId: string, o: Authed) =>
+      request<{ links: ExternalLink[] | null }>("DELETE", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/links/${seg(linkId)}`, o),
+    incidentAssignees: (projectSlug: string, o: Authed) =>
+      request<{ members: { user_id: string; name: string }[] | null }>("GET", `/projects/${seg(projectSlug)}/incidents/assignees`, o),
+    trace: (projectSlug: string, traceId: string, o: Authed) => request<TraceRead>("GET", `/traces/${seg(traceId)}`, { ...o, query: { project: projectSlug } }),
+    traces: (projectSlug: string, q: TraceFilterParams & { sort?: "latest" | "slowest"; limit?: number; offset?: number; cursor?: string }, o: Authed) =>
+      request<Traces>("GET", "/traces", { ...o, query: { project: projectSlug, ...q } }),
+    traceHistogram: (projectSlug: string, q: TraceFilterParams, o: Authed) => request<TraceHistogram>("GET", "/traces/histogram", { ...o, query: { project: projectSlug, ...q } }),
+    spanSearch: (
       projectSlug: string,
       q: {
         range?: QueryRange;
         env?: string;
-        app?: string;
         from?: string;
         to?: string;
-        method?: string;
-        path?: string;
-        consumer?: string;
-        provider?: string;
-        model?: string;
+        app?: string;
+        name?: string;
+        span_kind?: string;
+        dep_kind?: DependencyKind;
+        dep_system?: string;
+        dep_target?: string;
+        dep_operation?: string;
         status?: "ok" | "error";
-        attribution?: "request" | "job" | "propagated" | "none";
-        estimated?: boolean;
+        min_duration_ms?: number;
+        sort?: "slowest" | "latest";
         limit?: number;
-        offset?: number;
       },
       o: Authed,
-    ) => request<AiCalls>("GET", "/ai/calls", { ...o, query: { project: projectSlug, ...q } }),
-    aiCall: (projectSlug: string, id: string, o: Authed) => request<AiCall>("GET", `/ai/calls/${seg(id)}`, { ...o, query: { project: projectSlug } }),
-    aiSessions: (
+    ) => request<SpanSearch>("GET", "/traces/spans", { ...o, query: { project: projectSlug, ...q } }),
+    dependencies: (
       projectSlug: string,
-      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; agent?: string; tool?: string; consumer?: string; limit?: number; offset?: number },
+      q: { range?: QueryRange; env?: string; from?: string; to?: string; app?: string; method?: string; path?: string; kind?: DependencyKind },
       o: Authed,
-    ) => request<AiSessions>("GET", "/ai/sessions", { ...o, query: { project: projectSlug, ...q } }),
-    aiSession: (projectSlug: string, key: string, q: { env?: string; app?: string }, o: Authed) =>
-      request<AiSession>("GET", `/ai/sessions/${seg(key)}`, { ...o, query: { project: projectSlug, ...q } }),
-    aiModels: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
-      request<AiModels>("GET", "/ai/models", { ...o, query: { project: projectSlug, ...q } }),
-    aiToolsAgents: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
-      request<AiToolsAgents>("GET", "/ai/tools-agents", { ...o, query: { project: projectSlug, ...q } }),
-    aiOverview: (projectSlug: string, q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string }, o: Authed) =>
-      request<AiOverview>("GET", "/ai/overview", { ...o, query: { project: projectSlug, ...q } }),
+    ) => request<Dependencies>("GET", "/dependencies", { ...o, query: { project: projectSlug, ...q } }),
+    dependencySpans: (
+      projectSlug: string,
+      q: {
+        range?: QueryRange;
+        env?: string;
+        from?: string;
+        to?: string;
+        app?: string;
+        method?: string;
+        path?: string;
+        kind: DependencyKind;
+        system?: string;
+        target?: string;
+        has_target?: boolean;
+        operation?: string;
+        status?: "ok" | "error";
+        sort?: "slowest" | "latest";
+        limit?: number;
+      },
+      o: Authed,
+    ) => request<DependencySpans>("GET", "/dependencies/spans", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyStatusCodes: (projectSlug: string, q: DependencyScopeQuery & Omit<DependencyFilterQuery, "kind">, o: Authed) =>
+      request<DependencyStatusCodes>("GET", "/dependencies/status-codes", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyTimeseries: (projectSlug: string, q: DependencyScopeQuery & DependencyFilterQuery, o: Authed) =>
+      request<DependencyTimeseries>("GET", "/dependencies/timeseries", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyEndpoints: (projectSlug: string, q: DependencyScopeQuery & DependencyFilterQuery & { limit?: number }, o: Authed) =>
+      request<DependencyEndpoints>("GET", "/dependencies/endpoints", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyApps: (projectSlug: string, q: Omit<DependencyScopeQuery, "app">, o: Authed) =>
+      request<DependencyApps>("GET", "/dependencies/apps", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyConsumers: (projectSlug: string, q: DependencyScopeQuery & DependencyFilterQuery & { limit?: number }, o: Authed) =>
+      request<DependencyConsumers>("GET", "/dependencies/consumers", { ...o, query: { project: projectSlug, ...q } }),
+    dependencyLatency: (projectSlug: string, q: DependencyScopeQuery & { kind?: DependencyKind }, o: Authed) =>
+      request<DependencyLatency>("GET", "/dependencies/latency", { ...o, query: { project: projectSlug, ...q } }),
+    spanStats: (projectSlug: string, q: DependencyScopeQuery & { kind?: string; q?: string; sort?: SpanStatsSort; limit?: number }, o: Authed) =>
+      request<SpanStats>("GET", "/traces/span-stats", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs` (ADR 0025): the application logs of a window, newest first. */
+    logs: (projectSlug: string, q: LogsFilter & { attr?: readonly string[]; cursor?: string; limit?: number }, o: Authed) =>
+      request<LogList>("GET", "/logs", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/timeline` (ADR 0025): the filtered logs per bucket and level. */
+    logTimeline: (projectSlug: string, q: LogsFilter, o: Authed) =>
+      request<LogTimeline>("GET", "/logs/timeline", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/facets` (ADR 0025): the filtered logs per value of `field`, its own conditions left out. */
+    logFacets: (projectSlug: string, q: LogsFilter & { field: string; limit?: number; search?: string }, o: Authed) =>
+      request<LogFacets>("GET", "/logs/facets", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/fields` (ADR 0025): the attribute keys of the project's logs, most seen first. */
+    logFields: (projectSlug: string, q: { app?: string; search?: string; limit?: number }, o: Authed) =>
+      request<LogFields>("GET", "/logs/fields", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/patterns` (ADR 0025): the filtered logs grouped by template or normalised message. */
+    logPatterns: (projectSlug: string, q: LogsFilter & { limit?: number }, o: Authed) =>
+      request<LogPatterns>("GET", "/logs/patterns", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /logs/{id}` (ADR 0025): one log, every attribute, and the request it was written in. */
+    getLog: (projectSlug: string, id: string, o: Authed) =>
+      request<LogDetail>("GET", `/logs/${encodeURIComponent(id)}`, { ...o, query: { project: projectSlug } }),
+    /** `GET /rum/replays`: one page of the session replays in a window, the latest started first unless `sort` says otherwise. */
+    rumReplays: (
+      projectSlug: string,
+      q: { range?: QueryRange; env?: string; app?: string; from?: string; to?: string; sort?: "started" | "duration" | "errors"; limit?: number; offset?: number; click?: string; console?: string; console_level?: string },
+      o: Authed,
+    ) => request<RumReplays>("GET", "/rum/replays", { ...o, query: { project: projectSlug, ...q } }),
+    /** `GET /rum/replays/{session_id}`: one recording, its segment index and its session's events. */
+    rumReplay: (projectSlug: string, sessionId: string, o: Authed) =>
+      request<RumReplayDetail>("GET", `/rum/replays/${encodeURIComponent(sessionId)}`, { ...o, query: { project: projectSlug } }),
+    /** `GET /rum/replays/{session_id}/segments`: recorder events from segment `from` on. */
+    rumReplaySegments: (projectSlug: string, sessionId: string, q: { from?: number; limit?: number }, o: Authed) =>
+      request<RumReplaySegmentsPage>("GET", `/rum/replays/${encodeURIComponent(sessionId)}/segments`, {
+        ...o,
+        query: { project: projectSlug, ...q },
+      }),
     listConsumers: (
       projectSlug: string,
       q: {
@@ -3529,13 +4600,13 @@ export function createClient(config: ClientConfig) {
         group?: string;
         group_contains?: string;
         search?: string;
-        sort?: ConsumerSortKey;
+        sort?: ConsumerListSortKey;
         limit?: number;
         offset?: number;
         from?: string;
         to?: string;
-        /** Also read AI spend (`ai`, `ai_totals`); a status filter does not apply to it. */
-        ai?: boolean;
+        /** Also read each consumer's database and outbound HTTP time per request, from its requests' dependency summaries. */
+        deps?: boolean;
       },
       o: Authed,
     ) => request<ConsumersList>("GET", "/consumers", { ...o, query: { project: projectSlug, ...q } }),
@@ -3548,6 +4619,17 @@ export function createClient(config: ClientConfig) {
     ) => request<ConsumerGroupsTraffic>("GET", "/consumer-groups", { ...o, query: { project: projectSlug, ...q } }),
     listAnonymousCallers: (projectSlug: string, q: { range?: QueryRange; env?: string; limit?: number; from?: string; to?: string }, o: Authed) =>
       request<AnonymousCallers>("GET", "/anonymous-callers", { ...o, query: { project: projectSlug, ...q } }),
+
+    listIssues: (projectSlug: string, q: { range?: IssueRange; env?: string; status?: string; source?: "exception" | "response" | "performance"; app?: string; sort?: "last_seen" | "occurrences"; limit?: number }, o: Authed) =>
+      request<IssueList>("GET", "/issues", { ...o, query: { project: projectSlug, ...q } }),
+    getIssue: (projectSlug: string, issueId: string, q: { range?: IssueRange; env?: string }, o: Authed) =>
+      request<IssueDetail>("GET", `/issues/${seg(issueId)}`, { ...o, query: { project: projectSlug, ...q } }),
+
+    setIssueStatus: (projectSlug: string, issueId: string, status: IssueSummary["status"], o: Authed) =>
+      request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/${seg(issueId)}/status`, { ...o, body: { status } }),
+
+    setServerCaused: (projectSlug: string, body: { app_id: string; fingerprint: string; state: "confirmed" | "rejected" }, o: Authed) =>
+      request<IssueSummary>("PUT", `/projects/${seg(projectSlug)}/issues/server-caused`, { ...o, body }),
 
     projectApps: (projectSlug: string, o: Authed) =>
       request<ProjectApps>("GET", "/project", { ...o, query: { project: projectSlug } }),
@@ -3626,19 +4708,6 @@ export function createClient(config: ClientConfig) {
       request<AppSettings>("PUT", `/apps/${seg(appId)}/settings`, { ...o, body }),
 
     // api: project privacy policy (#562, #599) -------------------------------------------
-    listPriceOverrides: (projectSlug: string, o: Authed) =>
-      request<{ overrides: LlmPriceOverride[] | null }>("GET", `/projects/${seg(projectSlug)}/ai/price-overrides`, o),
-    createPriceOverride: (projectSlug: string, body: LlmPriceOverrideBody, o: Authed) =>
-      request<LlmPriceOverride>("POST", `/projects/${seg(projectSlug)}/ai/price-overrides`, { ...o, body }),
-    updatePriceOverride: (projectSlug: string, id: string, body: LlmPriceOverrideBody, o: Authed) =>
-      request<LlmPriceOverride>("PUT", `/projects/${seg(projectSlug)}/ai/price-overrides/${seg(id)}`, { ...o, body }),
-    deletePriceOverride: (projectSlug: string, id: string, o: Authed) =>
-      request<void>("DELETE", `/projects/${seg(projectSlug)}/ai/price-overrides/${seg(id)}`, o),
-    searchPriceCatalog: (projectSlug: string, q: { q?: string; provider?: string; limit?: number }, o: Authed) =>
-      request<PriceCatalog>("GET", `/projects/${seg(projectSlug)}/ai/price-catalog`, { ...o, query: q }),
-    getProjectAiContent: (projectSlug: string, o: Authed) => request<ProjectAiContent>("GET", `/projects/${seg(projectSlug)}/ai-content`, o),
-    putProjectAiContent: (projectSlug: string, store: boolean, o: Authed) =>
-      request<ProjectAiContent>("PUT", `/projects/${seg(projectSlug)}/ai-content`, { ...o, body: { store } }),
     getPrivacyPolicy: (projectSlug: string, o: Authed) =>
       request<PrivacyPolicy>("GET", `/projects/${seg(projectSlug)}/privacy-policy`, o),
     putPrivacyPolicy: (projectSlug: string, body: PutPrivacyPolicyRequest, o: Authed) =>

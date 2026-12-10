@@ -19,6 +19,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/controlplane/usercontext"
 	"github.com/apilens/apilens/internal/platform/authn"
+	"github.com/apilens/apilens/internal/platform/config"
 )
 
 type fakeContext struct {
@@ -75,12 +76,14 @@ func TestGetUserContext(t *testing.T) {
 	}
 	want := map[string]any{
 		"orgs": []any{map[string]any{
-			"id": orgID.String(), "slug": "acme", "name": "Acme", "role": "viewer",
+			"id": orgID.String(), "slug": "acme", "name": "Acme", "role": "viewer", "require_two_factor": false,
 			"projects": []any{map[string]any{"id": projID.String(), "slug": "checkout", "name": "Checkout", "environments": []any{"production"}, "app_count": 2, "role": "viewer", "paused_at": "2026-11-13T10:00:00Z"}},
 		}},
-		"last_project_slug": "checkout",
-		"onboarding":        map[string]any{"step": "install", "completed": false},
-		"capabilities":      map[string]any{"checkout": []any{"project.read"}},
+		"last_project_slug":         "checkout",
+		"two_factor_setup_required": false,
+		"onboarding":                map[string]any{"step": "install", "completed": false},
+		"capabilities":              map[string]any{"checkout": []any{"project.read"}},
+		"sections":                  map[string]any{"incidents": false, "errors": false, "notification_channels": false, "detectors": false, "rum": false, "logs": false},
 	}
 	for k, v := range want {
 		gb, _ := json.Marshal(got[k])
@@ -98,6 +101,35 @@ func TestGetUserContext(t *testing.T) {
 	}
 	if len(svc.ids) != 1 || svc.ids[0] != p.UserID {
 		t.Fatalf("service called with %v", svc.ids)
+	}
+}
+
+// The released sections come from the install's configuration, the same
+// for every user.
+func TestGetUserContextSections(t *testing.T) {
+	p := authn.Principal{Kind: authn.KindUser, UserID: uuid.New()}
+	_, api := humatest.New(t)
+	authn.AddSecurityScheme(api)
+	api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		next(huma.WithContext(ctx, authn.WithPrincipal(ctx.Context(), p)))
+	})
+	NewContext(&fakeContext{uc: usercontext.Context{User: db.User{ID: p.UserID}}}, slog.New(slog.NewTextHandler(io.Discard, nil))).
+		WithSections(config.SectionsConfig{Incidents: true, NotificationChannels: true}).
+		Register(api)
+
+	resp := api.Get(UserContextPath)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", resp.Code, resp.Body)
+	}
+	var got struct {
+		Sections map[string]bool `json:"sections"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"incidents": true, "errors": false, "notification_channels": true, "detectors": false, "rum": false, "logs": false}
+	if fmt.Sprint(got.Sections) != fmt.Sprint(want) {
+		t.Errorf("sections = %v, want %v", got.Sections, want)
 	}
 }
 

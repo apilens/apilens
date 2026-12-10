@@ -14,7 +14,6 @@ OpenTelemetry ingest. MIT licensed, self-hostable, built to scale out.
 ```
 SDKs / OpenTelemetry ──► edge ──► sink (direct | Kafka) ──► ClickHouse (rollups)
 Next.js dashboard ──► api · query · identity · mcp ──► Postgres · SpiceDB · Valkey
-AI/ML service (Python) ──► same API, with the user's permissions
 ```
 
 One Go binary runs any combination of roles (`apilens -target=edge,query`), so a
@@ -27,7 +26,6 @@ and the [decision records](docs/adr/README.md).
 | Backend | Go 1.27 — one binary, role targets, Huma (OpenAPI 3.1), pgx + sqlc, clickhouse-go |
 | Data | ClickHouse 26.8 LTS · Postgres 17 · Valkey 9 · SpiceDB (M2) · Kafka 4 (optional, M3) |
 | Web | Next.js 16 — `apps/ui` (web UI on the APILens design system: `design/tokens.json` + `bundle.css`) |
-| AI/ML | Python 3.14, FastAPI, Pydantic AI, statsforecast (`apps/ai`, M4) |
 | Contracts | protobuf (buf) for internal events, OpenAPI for the API, v1 JSON + OTLP for ingest |
 | Delivery | GitHub Actions, multi-arch images on GHCR (SBOM, provenance, cosign), docker compose, Helm |
 
@@ -103,7 +101,7 @@ task dev                   # datastores + hot reload backend + web + AI (mprocs)
 cmd/apilens          the single binary
 internal/            app (composition root), platform, ingest, pipeline, controlplane, migrations, gen
 proto/ api/openapi/  contracts
-apps/ui apps/ai apps/docs
+apps/ui apps/docs
 packages/sdk-python packages/sdk-typescript packages/sdk-java
 deploy/              docker, compose, helm
 docs/                architecture, ADRs, benchmarks

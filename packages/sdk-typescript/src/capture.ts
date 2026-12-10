@@ -22,27 +22,20 @@ import type { IncomingHttpHeaders } from "node:http";
 import { ApiLensClient } from "./client.js";
 import { resolveConfig } from "./env.js";
 import { instrumentDatabases } from "./db.js";
+import { slowTracker } from "./deps.js";
 import { applyStackTraceLimit } from "./exception.js";
 import { RequestExcluder } from "./exclusions.js";
 import { effectiveConfig } from "./metadata.js";
-import { Sampler } from "./sampling.js";
+import { parseTracestateRate, Sampler, type SampleOutcome } from "./sampling.js";
 import {
   RequestSpans,
   SpanRecorder,
   envSpansEnabled,
   errorLogContent,
   instrumentOutboundHttp,
+  type SpanStamp,
 } from "./spans.js";
-import { beginRequestTrace, runWithTrace, type TraceContext } from "./trace.js";
-import { instrumentLlmCalls } from "./llm/index.js";
-import {
-  beginRequestScope,
-  flushUnstamped,
-  type Recorder,
-  runWithScope,
-  stampRequest,
-  type LlmScope,
-} from "./llm/context.js";
+import { beginRequestTrace, parseTraceparent, runWithTrace, type TraceContext } from "./trace.js";
 import { parametrizeEnabled, resolveEndpointPath } from "./routes.js";
 import {
   ContentTypeFilter,
@@ -178,6 +171,8 @@ export function buildClient(config: ApiLensExpressConfig = {}): ApiLensClient {
     flushOnShutdown: config.flushOnShutdown,
     shutdownTimeoutMs: config.shutdownTimeoutMs,
     captureUnhandled: config.captureUnhandled,
+    captureLogs: config.captureLogs,
+    captureConsole: config.captureConsole,
     retryBackoffBaseMs: config.retryBackoffBaseMs,
     retryBackoffMaxMs: config.retryBackoffMaxMs,
     enabled: config.enabled,
@@ -189,11 +184,6 @@ export function buildClient(config: ApiLensExpressConfig = {}): ApiLensClient {
     heartbeatPath: config.heartbeatPath,
     sendMetadata: config.sendMetadata,
     metadataPath: config.metadataPath,
-    captureLlmCalls: config.captureLlmCalls,
-    llmHosts: config.llmHosts,
-    injectStreamUsage: config.injectStreamUsage,
-    captureLlmContent: config.captureLlmContent,
-    llmCallsPath: config.llmCallsPath,
   });
 }
 
@@ -227,8 +217,6 @@ export type CaptureRequestFinish = {
 export class RequestCapture {
   readonly trace?: TraceContext;
   readonly rawPath: string;
-  /** Where the request's LLM calls are held until it is recorded (see llm/context.ts). */
-  readonly llm?: LlmScope;
 
   private readonly startedAt = performance.now();
   private readonly startedAtDate = new Date();
@@ -241,6 +229,12 @@ export class RequestCapture {
   private readonly ipAddress: string;
   private readonly userAgent: string;
   private sampled: boolean;
+  /** The decision made when the request arrived, before `sampleOnResponse`. */
+  private readonly sampledAtStart: boolean;
+  /** That decision with the probability it was made at (ADR 0018). */
+  private readonly startOutcome: SampleOutcome;
+  /** The trace id the decision is a function of (undefined: a random draw). */
+  private readonly decisionTraceId?: string;
   private readonly responseChunks: Buffer[] = [];
   private responseSize = 0;
   private bufferedSize = 0;
@@ -254,12 +248,9 @@ export class RequestCapture {
     // Continues an incoming `traceparent`, else starts a trace. Child spans
     // wait in `requestSpans` until the request is known to be sampled in.
     if (core.spanRecorder) {
-      this.requestSpans = new RequestSpans(core.spanRecorder);
+      this.requestSpans = new RequestSpans(core.spanRecorder, undefined, core.captureDependencies);
       this.trace = beginRequestTrace(headers.traceparent, this.requestSpans);
       this.requestSpans.bind(this.trace);
-    }
-    if (core.llmRecorder) {
-      this.llm = beginRequestScope(this.trace?.traceId ?? "", core.llmRecorder);
     }
     this.method = String(start.method || "GET").toUpperCase();
     this.requestSize = toNonNegativeInt(headers["content-length"], 0);
@@ -273,17 +264,42 @@ export class RequestCapture {
 
     // Decided before any response body is buffered. Sampled-out requests are
     // still recorded (base fields only), so metrics are unaffected.
-    this.sampled = core.sampler.decideRequest(() => ({
-      method: this.method,
-      path: this.rawPath,
-      query: this.query(),
-      userAgent: this.userAgent,
-      headers,
-      clientIp: this.ipAddress,
-    }));
-    if (this.llm?.request) {
-      // What its LLM calls' content follows if the request is never recorded.
-      this.llm.request.sampled = this.sampled;
+    //
+    // One decision, a function of the trace id (ADR 0018): the rate is the
+    // caller's (`tracestate: apilens=r:<rate>` of a continued trace) or the
+    // local one, capped by the remote policy's. Without span capture the
+    // caller's trace id still decides when it sent one.
+    const incomingTraceId = this.trace
+      ? (this.trace.parentSpanId ? this.trace.traceId : undefined)
+      : parseTraceparent(headers.traceparent)?.traceId;
+    this.decisionTraceId = this.trace?.traceId ?? incomingTraceId;
+    const decided = core.sampler.decideAtStart(
+      () => ({
+        method: this.method,
+        path: this.rawPath,
+        query: this.query(),
+        userAgent: this.userAgent,
+        headers,
+        clientIp: this.ipAddress,
+      }),
+      {
+        traceId: this.decisionTraceId,
+        // Only with a valid `traceparent`: a tracestate alone means nothing.
+        incomingRate:
+          core.continueTraceSampling && incomingTraceId !== undefined
+            ? parseTracestateRate(headers.tracestate)
+            : undefined,
+        remoteRate: core.client.remoteSampleRate(),
+      },
+    );
+    this.startOutcome = decided;
+    this.sampled = decided.sampled;
+    this.sampledAtStart = decided.sampled;
+    if (this.trace) {
+      // What outbound calls tell the next service: the truthful sampled
+      // flag, and the trace's rate (before the remote cap) to decide with.
+      this.trace.sampled = decided.sampled;
+      this.trace.sampleRate = decided.traceRate;
     }
   }
 
@@ -323,9 +339,7 @@ export class RequestCapture {
 
   /** Run `fn` (the rest of the request) inside this request's trace. */
   run<T>(fn: () => T): T {
-    const llm = this.llm;
-    const inner = llm ? () => runWithScope(llm, fn) : fn;
-    return this.trace ? runWithTrace(this.trace, inner) : inner();
+    return this.trace ? runWithTrace(this.trace, fn) : fn();
   }
 
   /**
@@ -385,7 +399,6 @@ export class RequestCapture {
     const { client, config, environment, redactor, contentTypes } = core;
     const method = this.method;
     const rawPath = this.rawPath;
-    let llmStamp: Parameters<typeof stampRequest>[1] | undefined;
     try {
       const responseTimeMs = Math.max(performance.now() - this.startedAt, 0);
       // Endpoint grouping path: matched route template, else id-looking
@@ -397,18 +410,6 @@ export class RequestCapture {
       const consumer =
         consumerFromStringOrObject(out.consumer) ||
         consumerFromStringOrObject(config.getConsumer?.(...out.consumerArgs));
-      // The request's LLM calls go out once it is queued, with its endpoint
-      // and consumer (a consumer set after a call still counts); later ones
-      // are stamped as they finish, flagged after_response.
-      llmStamp = {
-        method,
-        path,
-        appId: client.config.appId,
-        environment: environment || client.config.environment,
-        consumerId: consumer?.consumer_id || "",
-        consumerName: consumer?.consumer_name || "",
-        consumerGroup: consumer?.consumer_group || "",
-      };
       const statusCode = out.statusCode;
       const responseHeaders = out.responseHeaders;
       const threw = out.error !== undefined && out.error !== null;
@@ -416,17 +417,20 @@ export class RequestCapture {
       // and error log whatever the sample rate or callbacks decided.
       const failed = threw || statusCode >= 500;
 
-      this.sampled = failed || core.sampler.decideResponse(this.sampled, () => ({
-        method,
-        route: path,
-        rawPath,
-        statusCode,
-        responseTimeMs,
-        consumerId: consumer?.consumer_id || "",
-        consumerName: consumer?.consumer_name || "",
-        consumerGroup: consumer?.consumer_group || "",
-        sampled: this.sampled,
-      }));
+      const outcome: SampleOutcome = failed
+        ? { sampled: true, rate: 1 }
+        : core.sampler.decideAtEnd(this.startOutcome, () => ({
+            method,
+            route: path,
+            rawPath,
+            statusCode,
+            responseTimeMs,
+            consumerId: consumer?.consumer_id || "",
+            consumerName: consumer?.consumer_name || "",
+            consumerGroup: consumer?.consumer_group || "",
+            sampled: this.sampled,
+          }), this.decisionTraceId);
+      this.sampled = outcome.sampled;
       const sampled = this.sampled;
 
       const contentLength = toNumber(responseHeaders["content-length"], 0);
@@ -509,20 +513,33 @@ export class RequestCapture {
         trace_id: trace?.traceId,
         span_id: trace?.spanId,
         sampled,
-      }, { keep: failed });
+        // Counted for every request: the summary does not follow sampling.
+        deps: this.requestSpans?.dependencies(),
+        // The remote rate was part of the decision made at request start.
+      }, { keep: failed, sampleDecided: true });
 
-      if (this.llm?.request) {
-        // Their content follows the request's final sample decision, the
-        // one its spans follow (spec D3); the call records always go.
-        stampRequest(this.llm.request, { ...llmStamp, sampled: kept });
-        llmStamp = undefined;
-      }
-
-      // Spans are detail: only for a sampled-in (or failed) request.
+      // Spans are detail: only for a sampled-in (or failed) request, or one
+      // sampling dropped when it arrived that turned out slow. A request
+      // `sampleOnResponse` dropped stays dropped.
+      // The remote policy only narrows the slow rule: it can turn it off and
+      // raise the 1 s floor.
+      const slow = slowTracker.observe(method, path, responseTimeMs, client.remoteSlowTraceMs());
+      const slowKept = slow && core.keepSlowTraces && client.remoteKeepSlowTraces();
       const spanRecorder = core.spanRecorder;
       if (spanRecorder && this.requestSpans && trace) {
-        this.requestSpans.finish(kept);
-        if (kept) {
+        // `sampledAtStart` covers every start-time drop, the remote rate's too.
+        const keepSpans = kept || (slowKept && !this.sampledAtStart);
+        const stamp: SpanStamp = {
+          rootMethod: method,
+          rootPath: path,
+          consumerId: consumer?.consumer_id || "",
+          consumerGroup: consumer?.consumer_group || "",
+          // The probability these spans were stored: 1 for a request kept
+          // whatever the draw (failed, or slow), else the decision's rate.
+          sampleRate: failed || slowKept ? 1 : outcome.rate,
+        };
+        this.requestSpans.finish(keepSpans, stamp);
+        if (keepSpans) {
           spanRecorder.span(trace, {
             spanId: trace.spanId,
             parentSpanId: trace.parentSpanId,
@@ -537,7 +554,7 @@ export class RequestCapture {
               "http.route": path,
               "http.status_code": String(statusCode),
             },
-          });
+          }, stamp);
         }
       }
       // The error log does not depend on span capture: ERROR for a 5xx, WARN
@@ -556,15 +573,6 @@ export class RequestCapture {
       }
     } catch (error) {
       client.config.logger.error?.("Error while logging request in API Lens middleware", error);
-      if (this.llm?.request) {
-        if (llmStamp) {
-          // Its endpoint was known: its calls keep it, without content.
-          stampRequest(this.llm.request, { ...llmStamp, sampled: false });
-        } else {
-          // Not recorded: its LLM calls still go out, unattributed.
-          flushUnstamped(this.llm.request);
-        }
-      }
     }
   }
 }
@@ -586,10 +594,12 @@ export class CaptureCore {
   readonly sampler: Sampler;
   readonly parametrizePaths: boolean;
   readonly captureSpans: boolean;
-  /** Whether requests hold their LLM calls for attribution (`captureLlmCalls`). */
-  readonly captureLlmCalls: boolean;
-  /** Where this middleware's requests send their LLM calls. */
-  readonly llmRecorder?: Recorder;
+  /** Whether requests count their dependency summary (`captureDependencies`). */
+  readonly captureDependencies: boolean;
+  /** Whether a slow request sampled out keeps its spans (`keepSlowTraces`). */
+  readonly keepSlowTraces: boolean;
+  /** Whether an incoming `tracestate: apilens=r:<rate>` replaces `sampleRate`. */
+  readonly continueTraceSampling: boolean;
   readonly spanRecorder?: SpanRecorder;
   /** Where the error log goes; set whenever capture is enabled, spans or not. */
   readonly logRecorder?: SpanRecorder;
@@ -633,7 +643,10 @@ export class CaptureCore {
       sampleOnRequest: config.sampleOnRequest,
       sampleOnResponse: config.sampleOnResponse,
       logger: client.config.logger,
+      // Only for a request without a trace id (span capture off).
+      random: () => client.randomFn(),
     });
+    this.continueTraceSampling = config.continueTraceSampling !== false;
     // Heuristic fallback for unmatched routes; APILENS_PARAMETRIZE_PATHS=false
     // overrides it. Matched framework routes are always used.
     this.parametrizePaths = config.parametrizePaths !== false;
@@ -651,6 +664,9 @@ export class CaptureCore {
       );
     }
     this.captureSpans = this.enabled && config.captureSpans !== false && envSpansEnabled();
+    // Both ride on span capture: without it there is nothing to count or keep.
+    this.captureDependencies = this.captureSpans && config.captureDependencies !== false;
+    this.keepSlowTraces = this.captureSpans && config.keepSlowTraces !== false;
     if (this.captureSpans) {
       this.spanRecorder = this.logRecorder;
       instrumentOutboundHttp();
@@ -658,17 +674,6 @@ export class CaptureCore {
         instrumentDatabases();
       }
     }
-
-    // LLM calls (ADR 0011), read on fetch and http, whatever captureSpans says.
-    this.llmRecorder =
-      this.enabled && client.config.captureLlmCalls
-        ? instrumentLlmCalls(client, {
-            appId: client.config.appId,
-            environment: environment || client.config.environment,
-            redactor: this.redactor,
-          })
-        : undefined;
-    this.captureLlmCalls = this.llmRecorder !== undefined;
 
     // Heartbeats for this app and environment.
     client.registerApp(client.config.appId, environment);

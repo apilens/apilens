@@ -2,7 +2,7 @@
 // (requests per minute, error rate, p95 and a requests sparkline), its health, whether its SDKs
 // are reporting and the SDK version against the latest release. Pure helpers, unit-tested in
 // apps.test.ts.
-import type { AppInstance, AppReporting, AppSdk, AppStatus, QueryRange, TrafficSummary } from "./identity";
+import type { AppInstance, AppReporting, AppSdk, AppStatus, IncidentSeverity, IncidentSummary, QueryRange, TrafficSummary } from "./identity";
 import { projectHref } from "./routes";
 
 /** The range every card covers. */
@@ -69,12 +69,46 @@ export const HEALTH_LABEL: Record<AppHealth, string> = {
   idle: "No traffic",
 };
 
-export function appHealth(s: Pick<TrafficSummary, "requests" | "server_errors">): AppHealth {
+type Traffic5xx = Pick<TrafficSummary, "requests" | "server_errors">;
+
+function healthFrom5xx(s: Traffic5xx): AppHealth {
   if (s.requests <= 0) return "idle";
   const rate = s.server_errors / s.requests;
   if (rate >= FAILING_5XX) return "failing";
   if (rate >= DEGRADED_5XX) return "degraded";
   return "healthy";
+}
+
+const healthFromIncident = (severity: IncidentSeverity | null): AppHealth | null =>
+  severity === "critical" || severity === "high" ? "failing" : severity ? "degraded" : null;
+
+/**
+ * Health from the share of 5xx responses, raised by the app's worst open Incident: Critical or High
+ * is failing, Medium or Low degraded (unless the 5xx share already fails the app).
+ */
+export function appHealth(s: Traffic5xx, openSeverity: IncidentSeverity | null = null): AppHealth {
+  const byIncident = healthFromIncident(openSeverity);
+  const by5xx = healthFrom5xx(s);
+  if (byIncident === "failing" || by5xx === "failing") return "failing";
+  return byIncident ?? by5xx;
+}
+
+/** Whether the open Incident, not the 5xx share, is what sets the health (so the badge links to the Incidents). */
+export function healthSetByIncident(s: Traffic5xx, openSeverity: IncidentSeverity | null): boolean {
+  const byIncident = healthFromIncident(openSeverity);
+  return byIncident !== null && byIncident === appHealth(s, openSeverity);
+}
+
+/** The worst Severity among the open or acknowledged Incidents of an app in an environment ("" for every one); null without one. */
+export function worstOpenSeverity(incidents: readonly Pick<IncidentSummary, "state" | "severity" | "environment" | "apps">[], app: string, environment: string): IncidentSeverity | null {
+  const ranks: IncidentSeverity[] = ["critical", "high", "medium", "low"];
+  const open = incidents.filter((i) => i.state !== "resolved" && (!environment || i.environment === environment) && (i.apps ?? []).some((a) => a.id === app));
+  return ranks.find((r) => open.some((i) => i.severity === r)) ?? null;
+}
+
+/** The Incidents page narrowed to an app's open Incidents. */
+export function appIncidentsHref(project: string, app: string): string {
+  return `${projectHref(project, "incidents")}?app=${encodeURIComponent(app)}`;
 }
 
 /** An SDK's versions in use: `apilens-python 0.3.2`, or `0.3.2 to 0.4.0` when several run. */

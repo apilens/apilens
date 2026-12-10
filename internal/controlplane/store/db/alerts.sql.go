@@ -148,7 +148,8 @@ type DeleteAlertRuleParams struct {
 	ID        uuid.UUID
 }
 
-// Deletes a rule and, by cascade, its events.
+// Deletes a rule. Its events stay (alert_events.rule_id goes NULL) so past
+// Incidents keep their Alerts; resolve any open one first.
 func (q *Queries) DeleteAlertRule(ctx context.Context, arg DeleteAlertRuleParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteAlertRule, arg.ProjectID, arg.ID)
 	if err != nil {
@@ -173,73 +174,6 @@ func (q *Queries) DeleteNotificationChannel(ctx context.Context, arg DeleteNotif
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const getAlertEventNotification = `-- name: GetAlertEventNotification :one
-SELECT e.id, e.state, e.value, e.started_at, e.ended_at, e.notified_at,
-       r.id AS rule_id, r.project_id, r.name AS rule_name, r.environment, r.metric, r.condition,
-       r.threshold, r.window_s, r.channel_ids,
-       a.id AS app_id, a.name AS app_name, p.slug AS project_slug,
-       s.value AS latest_value
-FROM alert_events e
-JOIN alert_rules r ON r.id = e.rule_id
-JOIN apps a ON a.id = r.app_id
-JOIN projects p ON p.id = r.project_id
-LEFT JOIN alert_rule_state s ON s.rule_id = r.id
-WHERE e.id = $1
-`
-
-type GetAlertEventNotificationRow struct {
-	ID          uuid.UUID
-	State       string
-	Value       float64
-	StartedAt   time.Time
-	EndedAt     *time.Time
-	NotifiedAt  *time.Time
-	RuleID      uuid.UUID
-	ProjectID   uuid.UUID
-	RuleName    string
-	Environment string
-	Metric      string
-	Condition   string
-	Threshold   float64
-	WindowS     int32
-	ChannelIds  []uuid.UUID
-	AppID       uuid.UUID
-	AppName     string
-	ProjectSlug string
-	LatestValue *float64
-}
-
-// What a notification about an event says: the event, its rule, app and
-// project, and the rule's latest evaluated value (NULL before the first or
-// when the window had no data). Returns pgx.ErrNoRows when the event (or its
-// rule) was deleted.
-func (q *Queries) GetAlertEventNotification(ctx context.Context, id uuid.UUID) (GetAlertEventNotificationRow, error) {
-	row := q.db.QueryRow(ctx, getAlertEventNotification, id)
-	var i GetAlertEventNotificationRow
-	err := row.Scan(
-		&i.ID,
-		&i.State,
-		&i.Value,
-		&i.StartedAt,
-		&i.EndedAt,
-		&i.NotifiedAt,
-		&i.RuleID,
-		&i.ProjectID,
-		&i.RuleName,
-		&i.Environment,
-		&i.Metric,
-		&i.Condition,
-		&i.Threshold,
-		&i.WindowS,
-		&i.ChannelIds,
-		&i.AppID,
-		&i.AppName,
-		&i.ProjectSlug,
-		&i.LatestValue,
-	)
-	return i, err
 }
 
 const getAlertRule = `-- name: GetAlertRule :one
@@ -284,7 +218,7 @@ func (q *Queries) GetAlertRule(ctx context.Context, arg GetAlertRuleParams) (Ale
 }
 
 const getAlertRuleState = `-- name: GetAlertRuleState :one
-SELECT rule_id, evaluated_at, window_start, window_end, value, requests, breached, status, status_since, unpriced_calls, pricing_degraded FROM alert_rule_state
+SELECT rule_id, evaluated_at, window_start, window_end, value, requests, breached, status, status_since FROM alert_rule_state
 WHERE rule_id = $1
 `
 
@@ -302,8 +236,6 @@ func (q *Queries) GetAlertRuleState(ctx context.Context, ruleID uuid.UUID) (Aler
 		&i.Breached,
 		&i.Status,
 		&i.StatusSince,
-		&i.UnpricedCalls,
-		&i.PricingDegraded,
 	)
 	return i, err
 }
@@ -337,7 +269,7 @@ func (q *Queries) GetNotificationChannel(ctx context.Context, arg GetNotificatio
 }
 
 const getOpenAlertEvent = `-- name: GetOpenAlertEvent :one
-SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details FROM alert_events
+SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint FROM alert_events
 WHERE rule_id = $1::uuid AND state = 'triggered'
 `
 
@@ -358,12 +290,21 @@ func (q *Queries) GetOpenAlertEvent(ctx context.Context, ruleID uuid.UUID) (Aler
 		&i.MonitorEnvironment,
 		&i.HealthCheckID,
 		&i.Details,
+		&i.IncidentID,
+		&i.SourceName,
+		&i.ProjectID,
+		&i.AppID,
+		&i.Environment,
+		&i.Endpoint,
+		&i.Detector,
+		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }
 
 const listAlertEvents = `-- name: ListAlertEvents :many
-SELECT e.id, e.rule_id, e.state, e.value, e.started_at, e.ended_at, e.notified_at, e.kind, e.monitor_app_id, e.monitor_environment, e.health_check_id, e.details, r.name AS rule_name, r.app_id, r.environment, r.metric
+SELECT e.id, e.rule_id, e.state, e.value, e.started_at, e.ended_at, e.notified_at, e.kind, e.monitor_app_id, e.monitor_environment, e.health_check_id, e.details, e.incident_id, e.source_name, e.project_id, e.app_id, e.environment, e.endpoint, e.detector, e.baseline, e.fingerprint, r.name AS rule_name, r.app_id AS rule_app_id, r.environment AS rule_environment, r.metric
 FROM alert_events e
 JOIN alert_rules r ON r.id = e.rule_id
 WHERE r.project_id = $1
@@ -397,9 +338,18 @@ type ListAlertEventsRow struct {
 	MonitorEnvironment *string
 	HealthCheckID      *uuid.UUID
 	Details            []byte
+	IncidentID         *uuid.UUID
+	SourceName         string
+	ProjectID          *uuid.UUID
+	AppID              *uuid.UUID
+	Environment        *string
+	Endpoint           *string
+	Detector           *string
+	Baseline           *float64
+	Fingerprint        *string
 	RuleName           string
-	AppID              uuid.UUID
-	Environment        string
+	RuleAppID          uuid.UUID
+	RuleEnvironment    string
 	Metric             string
 }
 
@@ -435,103 +385,19 @@ func (q *Queries) ListAlertEvents(ctx context.Context, arg ListAlertEventsParams
 			&i.MonitorEnvironment,
 			&i.HealthCheckID,
 			&i.Details,
-			&i.RuleName,
+			&i.IncidentID,
+			&i.SourceName,
+			&i.ProjectID,
 			&i.AppID,
 			&i.Environment,
-			&i.Metric,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listAlertIncidents = `-- name: ListAlertIncidents :many
-SELECT r.id AS rule_id, r.name AS rule_name, r.app_id, r.environment, r.metric, r.condition, r.threshold,
-       COALESCE(s.status, 'ok')::text AS status,
-       g.events, g.first_started_at::timestamptz AS first_started_at,
-       l.id AS latest_event_id, l.state AS latest_state, l.value AS latest_value,
-       l.started_at AS latest_started_at, l.ended_at AS latest_ended_at, l.notified_at AS latest_notified_at
-FROM alert_rules r
-JOIN apps a ON a.id = r.app_id AND a.deleted_at IS NULL
-JOIN LATERAL (
-    SELECT count(*) AS events, min(e.started_at) AS first_started_at
-    FROM alert_events e
-    WHERE e.rule_id = r.id AND (e.started_at >= $1::timestamptz OR e.state = 'triggered')
-) g ON g.events > 0
-JOIN LATERAL (
-    SELECT e.id, e.state, e.value, e.started_at, e.ended_at, e.notified_at
-    FROM alert_events e
-    WHERE e.rule_id = r.id
-    ORDER BY e.started_at DESC, e.id DESC
-    LIMIT 1
-) l ON true
-LEFT JOIN alert_rule_state s ON s.rule_id = r.id
-WHERE r.project_id = $2
-ORDER BY (l.state = 'triggered') DESC, l.started_at DESC, r.id
-LIMIT $3
-`
-
-type ListAlertIncidentsParams struct {
-	Since     time.Time
-	ProjectID uuid.UUID
-	RowLimit  int32
-}
-
-type ListAlertIncidentsRow struct {
-	RuleID           uuid.UUID
-	RuleName         string
-	AppID            uuid.UUID
-	Environment      string
-	Metric           string
-	Condition        string
-	Threshold        float64
-	Status           string
-	Events           int64
-	FirstStartedAt   time.Time
-	LatestEventID    uuid.UUID
-	LatestState      string
-	LatestValue      float64
-	LatestStartedAt  time.Time
-	LatestEndedAt    *time.Time
-	LatestNotifiedAt *time.Time
-}
-
-// A project's events grouped by rule: one row per rule of an active app
-// with an event started at or after since, or one still open, with how
-// many such events it has, its latest event and its trigger/resolve status
-// ('ok' before the first evaluation). Rules with an open event come first,
-// then by their latest event, newest first.
-func (q *Queries) ListAlertIncidents(ctx context.Context, arg ListAlertIncidentsParams) ([]ListAlertIncidentsRow, error) {
-	rows, err := q.db.Query(ctx, listAlertIncidents, arg.Since, arg.ProjectID, arg.RowLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListAlertIncidentsRow{}
-	for rows.Next() {
-		var i ListAlertIncidentsRow
-		if err := rows.Scan(
-			&i.RuleID,
+			&i.Endpoint,
+			&i.Detector,
+			&i.Baseline,
+			&i.Fingerprint,
 			&i.RuleName,
-			&i.AppID,
-			&i.Environment,
+			&i.RuleAppID,
+			&i.RuleEnvironment,
 			&i.Metric,
-			&i.Condition,
-			&i.Threshold,
-			&i.Status,
-			&i.Events,
-			&i.FirstStartedAt,
-			&i.LatestEventID,
-			&i.LatestState,
-			&i.LatestValue,
-			&i.LatestStartedAt,
-			&i.LatestEndedAt,
-			&i.LatestNotifiedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -545,7 +411,7 @@ func (q *Queries) ListAlertIncidents(ctx context.Context, arg ListAlertIncidents
 
 const listAlertRuleStates = `-- name: ListAlertRuleStates :many
 
-SELECT s.rule_id, s.evaluated_at, s.window_start, s.window_end, s.value, s.requests, s.breached, s.status, s.status_since, s.unpriced_calls, s.pricing_degraded FROM alert_rule_state s
+SELECT s.rule_id, s.evaluated_at, s.window_start, s.window_end, s.value, s.requests, s.breached, s.status, s.status_since FROM alert_rule_state s
 JOIN alert_rules r ON r.id = s.rule_id
 WHERE r.project_id = $1
 `
@@ -571,8 +437,6 @@ func (q *Queries) ListAlertRuleStates(ctx context.Context, projectID uuid.UUID) 
 			&i.Breached,
 			&i.Status,
 			&i.StatusSince,
-			&i.UnpricedCalls,
-			&i.PricingDegraded,
 		); err != nil {
 			return nil, err
 		}
@@ -883,7 +747,7 @@ const openAlertEvent = `-- name: OpenAlertEvent :one
 
 INSERT INTO alert_events (id, rule_id, value, started_at)
 VALUES ($1, $2::uuid, $3, $4)
-RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details
+RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint
 `
 
 type OpenAlertEventParams struct {
@@ -917,6 +781,15 @@ func (q *Queries) OpenAlertEvent(ctx context.Context, arg OpenAlertEventParams) 
 		&i.MonitorEnvironment,
 		&i.HealthCheckID,
 		&i.Details,
+		&i.IncidentID,
+		&i.SourceName,
+		&i.ProjectID,
+		&i.AppID,
+		&i.Environment,
+		&i.Endpoint,
+		&i.Detector,
+		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }
@@ -948,7 +821,7 @@ UPDATE alert_events
 SET state    = 'resolved',
     ended_at = $1::timestamptz
 WHERE id = $2 AND state = 'triggered'
-RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details
+RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint
 `
 
 type ResolveAlertEventParams struct {
@@ -973,6 +846,15 @@ func (q *Queries) ResolveAlertEvent(ctx context.Context, arg ResolveAlertEventPa
 		&i.MonitorEnvironment,
 		&i.HealthCheckID,
 		&i.Details,
+		&i.IncidentID,
+		&i.SourceName,
+		&i.ProjectID,
+		&i.AppID,
+		&i.Environment,
+		&i.Endpoint,
+		&i.Detector,
+		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }
@@ -1107,9 +989,9 @@ func (q *Queries) UpdateNotificationChannel(ctx context.Context, arg UpdateNotif
 
 const upsertAlertRuleState = `-- name: UpsertAlertRuleState :exec
 INSERT INTO alert_rule_state (rule_id, evaluated_at, window_start, window_end, value, requests, breached,
-                              status, status_since, unpriced_calls, pricing_degraded)
+                              status, status_since)
 VALUES ($1, $2, $3, $4, $5::float8, $6, $7,
-        $8, $9, $10, $11)
+        $8, $9)
 ON CONFLICT (rule_id) DO UPDATE
 SET evaluated_at = EXCLUDED.evaluated_at,
     window_start = EXCLUDED.window_start,
@@ -1118,23 +1000,19 @@ SET evaluated_at = EXCLUDED.evaluated_at,
     requests     = EXCLUDED.requests,
     breached     = EXCLUDED.breached,
     status       = EXCLUDED.status,
-    status_since = EXCLUDED.status_since,
-    unpriced_calls = EXCLUDED.unpriced_calls,
-    pricing_degraded = EXCLUDED.pricing_degraded
+    status_since = EXCLUDED.status_since
 `
 
 type UpsertAlertRuleStateParams struct {
-	RuleID          uuid.UUID
-	EvaluatedAt     time.Time
-	WindowStart     time.Time
-	WindowEnd       time.Time
-	Value           *float64
-	Requests        int64
-	Breached        bool
-	Status          string
-	StatusSince     time.Time
-	UnpricedCalls   int64
-	PricingDegraded bool
+	RuleID      uuid.UUID
+	EvaluatedAt time.Time
+	WindowStart time.Time
+	WindowEnd   time.Time
+	Value       *float64
+	Requests    int64
+	Breached    bool
+	Status      string
+	StatusSince time.Time
 }
 
 // Records the result of a rule's latest evaluation and its trigger/resolve
@@ -1150,8 +1028,6 @@ func (q *Queries) UpsertAlertRuleState(ctx context.Context, arg UpsertAlertRuleS
 		arg.Breached,
 		arg.Status,
 		arg.StatusSince,
-		arg.UnpricedCalls,
-		arg.PricingDegraded,
 	)
 	return err
 }

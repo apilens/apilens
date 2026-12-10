@@ -32,7 +32,6 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
   - [Express](#express) · [Fastify](#fastify) · [NestJS](#nestjs) · [Koa](#koa) · [Hono](#hono-node-bun-deno-cloudflare-workers-vercel-edge)
 - [Consumer attribution](#consumer-attribution)
 - [Distributed tracing](#distributed-tracing)
-- [AI calls](#ai-calls)
 - [Configuration reference](#configuration-reference)
 - [Manual capture](#manual-capture)
 - [Reliability & performance](#reliability--performance)
@@ -377,8 +376,9 @@ code you get:
 - **child spans for outbound HTTP** made with `http`/`https` (`request`, `get`,
   so axios and most clients) and `fetch`/undici (observed through
   `diagnostics_channel`), with the W3C `traceparent` header injected so
-  downstream services join the same trace. Span names carry the URL without
-  query string or credentials;
+  downstream services join the same trace, and `tracestate` carrying the
+  trace's sample rate (see [sampling a whole trace](#sampling-a-whole-trace)).
+  Span names carry the URL without query string or credentials;
 - **database spans** (`kind: "db"`) for every `pg` and `mysql2` statement
   (pools and `mysql2/promise` included), with `db.system`, `db.operation` and
   `db.statement`. The statement is obfuscated before it leaves the process:
@@ -427,8 +427,7 @@ of `cause` links). V8 keeps only 10 frames per stack, so the middleware raises
 app already set higher is left alone.
 
 Nothing to call — a clean request has no trace messages; a failing one does.
-Exception logs are the only thing written to `/v1/logs`; it is not a general
-logging API.
+For the app's own logs, see [app logs](#app-logs).
 
 ### Errors outside a request and errors you catch
 
@@ -460,6 +459,75 @@ try {
 It sends the same full exception as above and is a no-op before the client
 is created or while capture is off.
 
+### App logs
+
+What your app logs is shipped to the Logs page at the level `captureLogs`
+names: `"errors"` (the default), `"warning"`, `"info"` or `"debug"`; `"off"`
+ships none (env: `APILENS_CAPTURE_LOGS=info`). Inside a request each log
+carries the request's trace and span id (`request_span_id`), so the Logs page
+shows the request and its payload next to the log. That needs `captureSpans`;
+without it, or outside a request, logs are still shipped, without the link.
+
+Three ways in, all filtered by the same level:
+
+```js
+import { logger, logStream } from "apilens-js-sdk";
+
+// 1. The SDK's logger. {name} is filled from the attributes and the message
+//    before filling is kept as the template, so the Logs page groups it.
+logger.info("order {orderId} paid", { orderId: 42, amount: 19.5 });
+logger.error("charge failed", { error: err, gateway: "stripe" }); // full exception
+logger.child("billing").warn("retrying charge");
+
+// 2. pino (or bunyan) next to stdout: the record's own fields become attributes.
+const log = pino(pino.multistream([{ stream: process.stdout }, { stream: logStream() }]));
+// winston: new winston.transports.Stream({ stream: logStream(), format: winston.format.json() })
+
+// 3. console, opt in with captureConsole (default false): console.error/warn/info/log/debug
+//    are shipped too, and still print.
+useApiLens(app, { apiKey, appId: "orders-api", captureLogs: "info", captureConsole: true });
+```
+
+A `console` format string (`console.info("order %s paid", id)`) is kept as the
+template and its arguments as `message.parameter.<n>`. A log that carries an
+`Error` becomes an `apilens.exception` log with the full exception, unless the
+middleware or `captureException` already sent that error. Numbers and booleans
+stay typed, so `amount > 10` works on the Logs page. pino transports that run
+in a worker thread lose the request's trace; write to `logStream()` from the
+main thread. The SDK's own diagnostics are never shipped.
+
+### Dependency summary
+
+Every request record carries `deps`: the database statements and outbound
+HTTP calls the request made, grouped by dependency (kind, system, database or
+host, operation) with `calls`, `total_ms`, `max_ms` and `errors`. It is
+counted before sampling and sent for every request, so "this endpoint spends
+70% of its time in Postgres" is exact at any `sampleRate`; the spans are the
+examples behind those numbers. A request sends at most 50 groups: past that
+the 45 with the most time are kept and the rest are folded into one `other`
+group per kind, so calls and time per kind stay exact. The database name is
+read from the `pg` client or `mysql2` connection; Prisma groups have no target.
+
+The counting uses the span hooks: `captureSpans: false` turns it off too, and
+`captureDbSpans: false` its database part. `captureDependencies: false` (env
+`APILENS_CAPTURE_DEPENDENCIES=false`) turns off the summary alone.
+
+Every span sent from inside a request also carries `attribution: "request"`
+with the request's `root_method`, `root_path` (the route template),
+`consumer_id` and `consumer_group`.
+
+### Slow requests keep their spans
+
+A request slower than 1 s and slower than twice its endpoint's recent p95
+(its last 100 requests, once there are 20) keeps its spans even when
+`sampleRate`, `sampleOnRequest`, the caller's rate or the remote policy's
+`sample_rate` dropped its detail. Its record still says `sampled: false` and
+its headers and bodies stay dropped. A request `sampleOnResponse` dropped
+stays dropped. Turn it off with `keepSlowTraces: false` (env
+`APILENS_KEEP_SLOW_TRACES=false`). The remote policy can turn it off too
+(`keep_slow_traces: false`) and raise the 1 s floor (`slow_trace_ms`); it
+cannot turn it on or lower the floor.
+
 ### Propagating the trace
 
 `currentTraceId()`, `currentSpanId()` and `currentTraceparent()` (from
@@ -488,103 +556,8 @@ export APILENS_CAPTURE_SPANS=false
 ```
 
 Spans are request detail: a [sampled-out](#sampling) request keeps its trace
-ids and still propagates `traceparent`, but sends no spans. A failed request is
-never sampled out.
-
----
-
-## AI calls
-
-Calls your app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini,
-Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) are captured with their
-model, tokens, latency and the **endpoint and consumer of the request that made
-them**, and sent to `POST /v1/llm-calls`. They are read on the global `fetch` and
-on Node's `http`/`https`, so `openai`, `@anthropic-ai/sdk`, `@google/genai`,
-`@aws-sdk/client-bedrock-runtime`, the Vercel AI SDK, LangChain.js and other
-libraries built on them are covered with no code. Calls are never sampled.
-Prompts and completions are read only with the opt-in `captureLlmContent`
-(see [Prompt and reply content](#prompt-and-reply-content)).
-
-The adapters turn it on. Importing the SDK wraps `globalThis.fetch` (once per
-process, whichever entry point you import; it passes calls straight through
-until capture is on, and `APILENS_CAPTURE_LLM_CALLS=false` leaves `fetch`
-alone). Import the SDK before your code builds its provider clients: the OpenAI
-and Anthropic SDKs keep the `fetch` they find at construction. Outside a web
-request:
-
-```ts
-import { instrumentLlmCalls, job, setConversation } from "apilens-js-sdk";
-
-instrumentLlmCalls(client, { appId: "worker" });
-
-await job("nightly_digest", () => summariseEverything()); // attribute to a background job
-
-await job("chat", async () => {
-  setConversation("chat-123"); // group a chat session or agent run
-  await answer();
-});
-```
-
-`setConversation()` and `setAgent()` apply to the current request or `job()`;
-outside both they do nothing. Each request's calls go to the client of the
-middleware that captured it; calls outside a request go to the last client
-instrumented. `llmHosts` add up across clients; `injectStreamUsage` is per
-client. If ingest answers `/v1/llm-calls` with 404 (a server without AI-call
-support), LLM calls pause for 10 minutes and are then tried again; calls made
-during the pause are discarded.
-
-With a `fetch` polyfill whose body is a Node stream (`node-fetch`), the SDK
-reads a copy of the body for at most 30 seconds and 8 MB without waiting on
-your code; a body your code never reads is recorded without its tokens
-(flagged estimated).
-
-Known limit: run one version of the SDK per process. Every entry point of one
-version shares one capture (a call is recorded once); a different version in
-the same process leaves the shared state alone and captures nothing, and a
-release older than this shared state wraps `fetch` and `http` on its own, so
-calls can be recorded twice.
-
-A consumer set after the call still counts, and a call that finishes after the
-response (a stream read later, background work) stays with its request, flagged
-`after_response`. Streamed responses reach your code byte for byte, as you read
-them. Turn it off with `captureLlmCalls: false` (env
-`APILENS_CAPTURE_LLM_CALLS=false`). Details:
-[AI calls](https://apilens.ai/docs/sdk-reference/llm-calls).
-
-### Prompt and reply content
-
-Off by default. `captureLlmContent: true` (env `APILENS_CAPTURE_LLM_CONTENT=true`)
-adds a `content` member to the call records of chat-like calls (OpenAI chat
-completions and Responses, Anthropic messages, Gemini `generateContent`,
-Bedrock Converse, Ollama `/api/chat`): the prompt messages in order and the
-reply, normalised to `{role, text, name?, tool_call_id?, tool_calls?}`.
-Embeddings, images, audio and other calls never carry it.
-
-- It follows the request's sample decision: a request sampled out (by
-  `sampleRate`, `sampleOnResponse` or the remote policy) still sends its call
-  records, without `content`. A call started in a request already sampled out
-  when it arrived never reads its content, so an error that later keeps the
-  request does not bring it back. A request holds at most 1 MiB of content
-  while it waits to be recorded; later calls go without theirs (counted as
-  `llm_content_overflow` drops). A call outside a request carries it while
-  the option is on.
-- Base64 images, audio and files never leave the process: each becomes
-  `[image 12 KB sha256:3f2a9c0d1e4b]` (size and the first 12 hex characters
-  of the SHA-256 of the base64 text); a remote image URL becomes `[image]`.
-- Emails and API keys (OpenAI-style `sk-`, Stripe `sk_live_`/`rk_test_`,
-  AWS `AKIA`, Google `AIza`, GitHub, Slack, JWTs) become `[redacted]`, also
-  right after a literal JSON escape such as `\n`; JSON tool arguments and
-  tool results also get the `redactBodyFields` rules (built-ins included). A
-  text that is JSON is redacted value by value (object keys included, and
-  JSON inside string values up to three levels deep) and re-serialised
-  compactly only when something changed.
-- Each text and each tool call's arguments is capped at 64 KB, the whole call
-  at 256 KB (UTF-8): the reply first, then the system prompt, then the other
-  messages from the newest to the oldest, so the oldest turns are cut first.
-  A cut string ends with `…[truncated]` and the message and the content are
-  flagged `truncated`.
-- Prompts and replies never appear in any SDK log line. A failure while
-  reading them drops only `content`, never the call record or your call.
+ids and still propagates `traceparent`, but sends no spans, unless it was
+[slow](#slow-requests-keep-their-spans). A failed request is never sampled out.
 
 ---
 
@@ -613,7 +586,7 @@ adapter (which builds the client for you).
 | `flushMode` | `"background"` | `"background"`: timers flush every `flushIntervalMs`. `"inline"`: no timers; `client.flushInline()` sends what is queued, and the Hono adapter calls it at the end of each request. Hono defaults to `"auto"` (inline on an edge runtime). See [serverless](#serverless). |
 | `timeoutMs` | `5000` | Per-request HTTP timeout, in milliseconds. |
 | `maxQueueSize` | `10_000` | Record cap per queue; oldest records drop once full. |
-| `maxQueueBytes` | `64 * 1024 * 1024` | Memory cap of each of the request, span, log and LLM call queues (estimated bytes); oldest records drop once exceeded. |
+| `maxQueueBytes` | `64 * 1024 * 1024` | Memory cap of each of the request, span and log queues (estimated bytes); oldest records drop once exceeded. |
 | `maxRetrySeconds` | `300` | How long a batch that failed with 408, 429, 5xx or a network error keeps being retried (full-jitter exponential backoff, or the server's `Retry-After`) before it is dropped as `retries_exhausted`. One batch retries at a time while the queues keep filling. |
 | `maxRetries` | no cap | Optional cap on retry attempts per batch, on top of `maxRetrySeconds` (`0` never retries). Inline flush mode defaults to `3`. |
 | `compress` | `true` | gzip each batch (level 5, `Content-Encoding: gzip`) off the request path; falls back to plain JSON if compression fails. `false` sends plain JSON. |
@@ -625,16 +598,14 @@ adapter (which builds the client for you).
 | `sendHeartbeat` | `true` | Send `POST /v1/heartbeat` on start, every `heartbeatIntervalMs` and on shutdown; its response carries the remote capture policy. Env `APILENS_SEND_HEARTBEAT=false` also turns it off. See [Heartbeat](#heartbeat). |
 | `heartbeatIntervalMs` | `60000` | Milliseconds between heartbeats. Minimum 10 000 (ingest answers 429 to faster ones); a lower value throws. |
 | `appId` | `APILENS_APP_ID` → `OTEL_SERVICE_NAME` → `""` | App the client sends records and heartbeats for (free-form name). Empty: everything (records, heartbeats, metadata) goes to the project's default app with `app_id: ""`. The adapters pass theirs through. |
-| `captureLlmCalls` | `true` | Capture the calls the app makes to LLM providers (OpenAI, Azure OpenAI, Anthropic, Gemini, Vertex, Bedrock, Mistral, Groq, OpenRouter, Ollama, ...) with their tokens, model, latency and the endpoint and consumer that made them. Read on `fetch` and `http`/`https`; never sampled; prompts and completions are read only with `captureLlmContent`. Env `APILENS_CAPTURE_LLM_CALLS`. See [AI calls](#ai-calls). |
-| `captureLlmContent` | `false` | Also send each LLM call's prompt messages and reply (chat-like calls only). Follows the request's sample decision; base64 media become size+hash markers, emails and API keys become `[redacted]`, tool arguments and results go through `redactBodyFields`, and text is capped at 64 KB per string and 256 KB per call. Per client. Env `APILENS_CAPTURE_LLM_CONTENT`. See [Prompt and reply content](#prompt-and-reply-content). |
-| `llmHosts` | `undefined` | Extra hosts to read as LLM calls, e.g. `{ "llm-gateway.internal:4000": "litellm" }` for a gateway or a self-hosted model server. |
-| `injectStreamUsage` | `false` | Ask OpenAI-compatible streamed chat calls sent with `fetch` for their usage chunk (`stream_options.include_usage`) so their tokens are exact, not estimated. Off by default: the extra final chunk has no `choices`. Env `APILENS_INJECT_STREAM_USAGE`. |
+| `captureDependencies` | `true` | Count every database statement and outbound HTTP call a request makes, per dependency (system, database or host, operation), and send the counts and time on the request record. Never sampled, so time per dependency is exact at any `sampleRate`. Needs `captureSpans`. Set on the middleware. |
+| `keepSlowTraces` | `true` | A request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its spans even when `sampleRate` dropped its detail. Its headers and bodies stay dropped. Set on the middleware. |
 | `onStats` | `undefined` | `(stats) => void`, called after every flush with a [stats snapshot](#sdk-health--stats), e.g. to export to Prometheus or StatsD. A throw is logged at debug and ignored. |
 | `retryBackoffBaseMs` / `retryBackoffMaxMs` | `250` / `5000` | Base and ceiling, in milliseconds, of the exponential retry backoff. |
 | `maskLogRecord` | — | **Not in the JS SDK**: the auto error log carries only the error message and stack, with no request data. |
 | `release` / `commit` | `""` | Deploy correlation stamped on every record. Empty auto-detects from `APILENS_RELEASE` / `APILENS_COMMIT` (also `GIT_COMMIT`, `SOURCE_VERSION`, `RENDER_GIT_COMMIT`, `VERCEL_GIT_COMMIT_SHA`, `HEROKU_SLUG_COMMIT`). |
 | `userAgent` | `"apilens-js-sdk/<version>"` | `User-Agent` header the SDK sends to ingest. |
-| `ingestPath` / `tracesPath` / `logsPath` / `llmCallsPath` | `"requests"` / `"traces"` / `"logs"` / `"llm-calls"` | Endpoint paths, relative to `baseUrl` (a leading `/` resolves from the host root, a full `https://` URL is used as-is). |
+| `ingestPath` / `tracesPath` / `logsPath` | `"requests"` / `"traces"` / `"logs"` | Endpoint paths, relative to `baseUrl` (a leading `/` resolves from the host root, a full `https://` URL is used as-is). |
 | `metadataPath` / `heartbeatPath` | `"metadata"` / `"heartbeat"` | Metadata and heartbeat endpoint paths, relative to `baseUrl`. |
 | `captureResources` | `true` | Sample CPU, memory, the container's cgroup and runtime health (event loop, heap, GC, DB pools) and send them with every heartbeat. Env `APILENS_CAPTURE_RESOURCES=false` turns it off. See [Runtime resources](#runtime-resources). |
 | `resourcesIntervalMs` | `15000` | Milliseconds between resource samples; minimum 15 000 (a lower value is raised to it). The remote policy can only lengthen it. |
@@ -704,7 +675,7 @@ options.
 | `captureContentTypes` | `DEFAULT_CAPTURE_CONTENT_TYPES` | Media-type globs whose bodies are captured (default `application/json`, `application/*+json`, `text/*`, `application/x-www-form-urlencoded`); replaces the defaults. Other bodies are never buffered and are stored as `[<content-type>, N bytes omitted]`. |
 | `captureSpans` | `true` | Emit trace ids, spans and the error log for this app. |
 | `captureDbSpans` | `true` | `pg`, `mysql2` and Prisma statements become `db` spans (needs `captureSpans`). |
-| `captureLogs` | — | **Not in the JS SDK**: there is no logging-library handler; use `captureException(err)` to ship an error the app caught. |
+| `captureLogs` | `"errors"` | Lowest level of app logs shipped (`logger`, `logStream()`, and `console` with `captureConsole`): `"errors"`, `"warning"`, `"info"`, `"debug"`; `"off"` ships none (see [app logs](#app-logs)). |
 | `serviceName` | `appId` | Service name shown on spans. |
 | `getConsumer` | `undefined` | Optional resolver `(req, res) => consumer` (see [consumer attribution](#consumer-attribution)). |
 | `maskRequestBody` / `maskResponseBody` | `undefined` | `(info, body: Buffer) => Buffer \| string \| null` callbacks on the captured (truncated) raw body; see [body mask callbacks](#body-mask-callbacks). |
@@ -716,6 +687,7 @@ options.
 | `sampleRate` | `1` | Fraction (0–1) of requests whose detail — headers, bodies, spans — is kept; failed requests are always kept. See [sampling](#sampling). A value outside the range throws at startup. |
 | `sampleOnRequest` | `undefined` | `(info) => boolean \| number \| undefined` evaluated before the handler; overrides `sampleRate` per request. See [sampling](#sampling). |
 | `sampleOnResponse` | `undefined` | `(info) => boolean \| number \| undefined` evaluated after the response; can drop a kept request's detail, never un-drop one. See [sampling](#sampling). |
+| `continueTraceSampling` | `true` | When the caller sends `tracestate: apilens=r:<rate>` (an API Lens SDK upstream does), that rate decides this request's detail in place of `sampleRate`, so a trace is kept or dropped as a whole. `false` makes this service decide with its own `sampleRate`. See [sampling a whole trace](#sampling-a-whole-trace). |
 | `routeResolver` | — | **Not in the JS SDK**: the template always comes from the framework route, else the heuristic. |
 | `parametrizePaths` | `true` | Heuristic templating fallback (`/orders/123` → `/orders/{id}`) when no framework template is known. `APILENS_PARAMETRIZE_PATHS=false` (env var) disables it. |
 
@@ -738,7 +710,43 @@ missing when it was sampled out at request start, since it was not buffered).
 
 `1` (the default) keeps everything, and `0` sends the base record only. A
 sampled-out request still continues the caller's `traceparent` and propagates
-it downstream, so child services decide independently.
+it downstream.
+
+#### Sampling a whole trace
+
+The decision is not a random draw. It is a function of the trace id, the same
+in every API Lens SDK: take the last 13 hex digits of the trace id as a
+number `R`, and keep the request when `R < rate * 2^52`. So:
+
+- the same trace gets the same answer in every service at the same rate;
+- a service at a lower rate keeps a subset of what a higher rate keeps;
+- about `rate` of all traces are kept, as before.
+
+The service that starts a trace also tells the next one its rate. Every
+outbound call that carries `traceparent` carries
+`tracestate: apilens=r:<rate>` too (other vendors' members are kept, after
+ours). A service that receives it decides with that rate in place of its own
+`sampleRate`, and passes the same rate on, so a trace is kept or dropped as a
+whole. Set `continueTraceSampling: false` (env
+`APILENS_CONTINUE_TRACE_SAMPLING=false`) on a service that must use its own
+`sampleRate` whatever its callers do; it then passes its own rate on.
+
+The remote policy's `sample_rate` caps whichever rate applies: the request is
+decided once, when it arrives, at `min(rate, remote sample_rate)`. The rate
+passed downstream is the uncapped one.
+
+The `traceparent` sent downstream ends `-01` when this request's detail was
+kept when it arrived and `-00` when it was dropped. The flag of an incoming
+`traceparent` is not used.
+
+A request with no trace id (span capture off and no incoming `traceparent`)
+is decided by a random draw.
+
+Each span carries `sample_rate`, the probability its request's detail was
+stored, so the dashboard can estimate totals from sampled spans. It is left
+out when it is 1: with no sampling, for a failed request, for a slow request
+kept as a [slow trace](#slow-requests-keep-their-spans), and when
+`sampleOnRequest` returned `true`.
 
 `sampleOnRequest` decides per request, at request start — before the handler
 runs. It receives `{ method, path, query, userAgent, headers, clientIp }` (the
@@ -869,16 +877,16 @@ the parsed values and `resolveConfig(config)` the effective config.
 | `APILENS_ANONYMIZE_IP` | — | not read by the JS SDK | — |
 | `APILENS_CAPTURE_SPANS` | `captureSpans` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_DB_SPANS` | — | not read by the JS SDK; set `captureDbSpans` in code | — |
-| `APILENS_CAPTURE_LOGS` | — | not read by the JS SDK | — |
+| `APILENS_CAPTURE_LOGS` | `captureLogs` | `errors`, `warning`, `info`, `debug` or `off` | `errors` |
 | `APILENS_BATCH_SIZE` | `batchSize` | int | `200` |
 | `APILENS_FLUSH_INTERVAL` | `flushIntervalMs` | number, **seconds** | `3` (3000 ms) |
 | `APILENS_MODE` | — | not read by the JS SDK; set `flushMode` in code | — |
 | `APILENS_CAPTURE_RESOURCES` | `captureResources` | bool | `true` |
 | `APILENS_RESOURCES_INTERVAL` | `resourcesIntervalMs` | number, **seconds** | `15` (15 000 ms, the minimum) |
 | `APILENS_CAPTURE_PROCESS_LIST` | `captureProcessList` | bool | `true` |
-| `APILENS_CAPTURE_LLM_CALLS` | `captureLlmCalls` | bool | `true` |
-| `APILENS_CAPTURE_LLM_CONTENT` | `captureLlmContent` | bool | `false` |
-| `APILENS_INJECT_STREAM_USAGE` | `injectStreamUsage` | bool | `false` |
+| `APILENS_CAPTURE_DEPENDENCIES` | `captureDependencies` | bool | `true` |
+| `APILENS_KEEP_SLOW_TRACES` | `keepSlowTraces` | bool | `true` |
+| `APILENS_CONTINUE_TRACE_SAMPLING` | `continueTraceSampling` | bool | `true` |
 
 Also read from the environment, with their own rules: `APILENS_RELEASE` /
 `APILENS_COMMIT` (release stamping), `APILENS_PARAMETRIZE_PATHS=false` (wins
@@ -1076,7 +1084,13 @@ capture policy.
   `client.remotePolicy` returns the policy in force. It can only make capture
   *narrower* than your local config:
   - `enabled: false` stops all records, spans and logs for the app (heartbeats continue);
-  - `sample_rate` samples out more requests (base record still sent);
+  - `sample_rate` samples out more requests (base record still sent). It
+    caps the rate the request is decided at, in the one decision made from
+    the trace id;
+  - `keep_slow_traces: false` stops slow requests keeping their spans;
+    `true` never turns on what `keepSlowTraces: false` turned off;
+  - `slow_trace_ms` (1000 to 600000) raises the 1 s floor under which a
+    request is never slow, never lowers it;
   - `capture_headers` / `capture_request_body` / `capture_response_body`
     `false` turn those off; `true` never turns on what you disabled locally;
   - `max_payload_bytes` lowers your body cap, never raises it;

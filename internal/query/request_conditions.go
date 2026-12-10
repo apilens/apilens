@@ -23,6 +23,8 @@ import (
 //	status                   eq, neq (a code 404, a class 4xx or a range 500-503)
 //	latency, request_size, response_size
 //	                         gt (at least), lt (at most), between (a-b, inclusive)
+//	db_ms, http_ms           gt (at least), lt (at most), between (a-b, inclusive):
+//	                         the request's database or outbound HTTP time
 //	payload                  contains
 //	sampled                  eq (true or false)
 //	body.<path>, response.<path>, query.<name>
@@ -66,6 +68,8 @@ var conditionOps = map[string][]string{
 	"latency":        {"gt", "lt", "between"},
 	"request_size":   {"gt", "lt", "between"},
 	"response_size":  {"gt", "lt", "between"},
+	"db_ms":          {"gt", "lt", "between"},
+	"http_ms":        {"gt", "lt", "between"},
 	"payload":        {"contains"},
 	"sampled":        {"eq"},
 }
@@ -134,16 +138,25 @@ func extractedClause(c condition, positive string) (string, []any, error) {
 	}
 }
 
-// numberColumns are the columns of the numeric fields.
+// numberColumns are the columns (or expressions) of the numeric fields.
+// db_ms and http_ms read the request's dependency summary (ADR 0012).
 var numberColumns = map[string]string{
 	"latency": "response_time_ms", "request_size": "request_size", "response_size": "response_size",
+	"db_ms": depKindMs("db"), "http_ms": depKindMs("http"),
 }
+
+// summaryFields are the numeric fields read from the dependency summary. A
+// request without one has no value for them, so it matches no bound: "at
+// most 100 ms of database time" does not list the requests whose database
+// time was never counted.
+var summaryFields = map[string]bool{"db_ms": true, "http_ms": true}
 
 // filterDoc documents the filter parameter on every operation that takes it.
 const filterDoc = "Repeatable field:op:value conditions, the Explore URL scheme. Fields and operators: path, url, consumer, " +
 	"consumer_group, ip, user_agent, trace_id, release and commit take eq, neq, contains and ncontains; method, app, env and status take eq and " +
 	"neq (status values are codes 404, classes 4xx or ranges 500-503); latency (ms), request_size and response_size (bytes) take " +
-	"gt (at least), lt (at most) and between (a-b); payload takes contains; sampled takes eq true or false. Extracted fields " +
+	"gt (at least), lt (at most) and between (a-b), as do db_ms and http_ms (the request's database and outbound HTTP time in ms, " +
+	"from its dependency summary; a request without a summary matches none of them); payload takes contains; sampled takes eq true or false. Extracted fields " +
 	"body.<path> (request body), response.<path> (response body) and query.<name> (URL query) take eq, neq, contains, ncontains, " +
 	"gt, lt and between (a-b, or a..b with negatives); paths are as GET /requests/fields lists them (items[].sku, users.{id}). The values of one " +
 	"field's eq or contains are alternatives; its neq and ncontains values are all excluded; everything else is ANDed."
@@ -290,41 +303,53 @@ func conditionClause(c condition) (string, []any, error) {
 		return "", nil, fmt.Errorf("filter sampled takes true or false, not %q", c.value)
 	}
 	if col, ok := numberColumns[c.field]; ok {
-		switch c.op {
-		case "gt", "lt":
-			n, err := bound(c.field, c.value)
+		if summaryFields[c.field] {
+			sql, args, err := numberClause(c, col)
 			if err != nil {
 				return "", nil, err
 			}
-			cmp := ">="
-			if c.op == "lt" {
-				cmp = "<="
-			}
-			return col + " " + cmp + " ?", []any{n}, nil
-		default: // between
-			loS, hiS, ok := strings.Cut(c.value, "-")
-			if !ok {
-				return "", nil, fmt.Errorf("filter %s:between takes a-b, not %q", c.field, c.value)
-			}
-			lo, err := bound(c.field, loS)
-			if err != nil {
-				return "", nil, err
-			}
-			hi, err := bound(c.field, hiS)
-			if err != nil {
-				return "", nil, err
-			}
-			if hi < lo {
-				return "", nil, fmt.Errorf("filter %s:between %q is reversed", c.field, c.value)
-			}
-			return col + " BETWEEN ? AND ?", []any{lo, hi}, nil
+			return "(notEmpty(dep_kinds) AND " + sql + ")", args, nil
 		}
+		return numberClause(c, col)
 	}
 	col := textColumns[c.field]
 	if positive == "contains" {
 		return col + " ILIKE ?", []any{likeContains(c.value)}, nil
 	}
 	return col + " = ?", []any{c.value}, nil
+}
+
+// numberClause is the SQL of a gt, lt or between condition on col.
+func numberClause(c condition, col string) (string, []any, error) {
+	switch c.op {
+	case "gt", "lt":
+		n, err := bound(c.field, c.value)
+		if err != nil {
+			return "", nil, err
+		}
+		cmp := ">="
+		if c.op == "lt" {
+			cmp = "<="
+		}
+		return col + " " + cmp + " ?", []any{n}, nil
+	default: // between
+		loS, hiS, ok := strings.Cut(c.value, "-")
+		if !ok {
+			return "", nil, fmt.Errorf("filter %s:between takes a-b, not %q", c.field, c.value)
+		}
+		lo, err := bound(c.field, loS)
+		if err != nil {
+			return "", nil, err
+		}
+		hi, err := bound(c.field, hiS)
+		if err != nil {
+			return "", nil, err
+		}
+		if hi < lo {
+			return "", nil, fmt.Errorf("filter %s:between %q is reversed", c.field, c.value)
+		}
+		return col + " BETWEEN ? AND ?", []any{lo, hi}, nil
+	}
 }
 
 // conditionFilter appends the WHERE clauses of raw conditions to clauses.
@@ -335,6 +360,12 @@ func conditionFilter(raw []string, clauses []string, args []any) ([]string, []an
 	if err != nil {
 		return nil, nil, err
 	}
+	return applyConditions(conds, clauses, args, conditionClause)
+}
+
+// applyConditions appends the WHERE clauses of parsed conditions, built by
+// clause, to clauses, grouped as conditionFilter describes.
+func applyConditions(conds []condition, clauses []string, args []any, clause func(condition) (string, []any, error)) ([]string, []any, error) {
 	type group struct {
 		sql  []string
 		args []any
@@ -342,7 +373,7 @@ func conditionFilter(raw []string, clauses []string, args []any) ([]string, []an
 	groups := map[string]*group{}
 	var order []string
 	for _, c := range conds {
-		sql, a, err := conditionClause(c)
+		sql, a, err := clause(c)
 		if err != nil {
 			return nil, nil, huma.Error422UnprocessableEntity("invalid filter: " + err.Error())
 		}

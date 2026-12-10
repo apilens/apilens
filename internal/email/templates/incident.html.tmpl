@@ -1,0 +1,31 @@
+{{template "layout" .}}
+{{- define "content" -}}
+<p style="margin:0 0 16px 0;">Incident <strong>{{.reference}}</strong> {{.event}}: {{.title}}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Severity</td><td style="padding:2px 0;">{{.severity}}</td></tr>
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">State</td><td style="padding:2px 0;">{{.state}}</td></tr>
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Environment</td><td style="padding:2px 0;">{{.environment}}</td></tr>
+{{- if .apps}}
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Apps</td><td style="padding:2px 0;">{{.apps}}</td></tr>
+{{- end}}
+{{- if .impact}}
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Impact</td><td style="padding:2px 0;">{{.impact}}</td></tr>
+{{- end}}
+{{- if .breakdown}}
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Biggest change</td><td style="padding:2px 0;">{{.breakdown}}</td></tr>
+{{- end}}
+{{- if .throttled}}
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Throttled consumers</td><td style="padding:2px 0;">{{.throttled}}</td></tr>
+{{- end}}
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Duration</td><td style="padding:2px 0;">{{.duration}}</td></tr>
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Started</td><td style="padding:2px 0;">{{datetime .started_at}}</td></tr>
+{{- if .ended_at}}
+<tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Resolved</td><td style="padding:2px 0;">{{datetime .ended_at}}</td></tr>
+{{- end}}
+</table>
+<p style="margin:0 0 24px 0;"><a class="button" href="{{link (print "/project/" (seg .project) "/incidents/" .ref)}}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">View incident</a></p>
+<p class="muted" style="margin:0;color:#556070;">You get this email because this address is on a notification channel of an alert rule behind the incident.</p>
+{{- end}}
+
+{{define "preheader"}}{{.severity}}{{if .impact}} · {{.impact}}{{end}}{{end}}
+{{define "reason"}}You're getting this because incidents in {{.project}} notify this address.{{end}}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UserContext } from "./identity";
-import { findOrg, findProject, orgHome, orgMark, plural, projectRoleLabel, roleLabel, userLabel } from "./scope";
+import { findOrg, findProject, orgHome, orgMark, plural, projectRoleLabel, released, roleLabel, userLabel } from "./scope";
 
 const CTX = {
   orgs: [
@@ -53,5 +53,19 @@ describe("labels", () => {
     expect(userLabel({ name: "Grace Hopper", email: "grace@example.com" })).toEqual({ name: "Grace Hopper", initials: "GH", email: "grace@example.com" });
     expect(userLabel({ name: null, email: "you@example.com" })).toEqual({ name: "you", initials: "YO", email: "you@example.com" });
     expect(userLabel({ name: "  ", email: "ada.lovelace@example.com" }).initials).toBe("AL");
+  });
+});
+
+describe("released", () => {
+  const off = { incidents: false, errors: false, notification_channels: false, detectors: false };
+
+  it("follows the install's switch for each section", () => {
+    const ctx = { ...CTX, sections: { ...off, incidents: true } };
+    expect(released(ctx, "incidents")).toBe(true);
+    expect(released(ctx, "errors")).toBe(false);
+  });
+
+  it("releases nothing when the server predates the switches", () => {
+    expect(released(CTX, "incidents")).toBe(false);
   });
 });

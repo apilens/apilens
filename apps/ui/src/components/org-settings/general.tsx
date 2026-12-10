@@ -27,7 +27,7 @@ function StatusLine({ status, id }: { status: Status; id: string }) {
 
 /**
  * `/org/<org>/general` (#347): the organization's name, its address (slug, read-only), the
- * email domains whose people may join automatically, and deleting it. Owners and admins edit;
+ * email domains the organization claims for SSO, and deleting it. Owners and admins edit;
  * members and viewers see the same values read-only. Only owners see the delete button.
  * `deletedProjects` (#822): the restorable projects for owners and admins (null when they could
  * not be loaded); undefined for everyone else, who see no card.
@@ -172,10 +172,9 @@ function GeneralCard({ org, manage }: { org: Org; manage: boolean }) {
 }
 
 function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
-  const initial = { domains: org.allowed_domains ?? [], join: org.domain_join ?? false };
+  const initial = { domains: org.allowed_domains ?? [] };
   const [saved, setSaved] = useState(initial);
   const [domains, setDomains] = useState(initial.domains);
-  const [join, setJoin] = useState(initial.join);
   const [draft, setDraft] = useState("");
   const [entryError, setEntryError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>(null);
@@ -183,8 +182,7 @@ function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
   const [pending, start] = useTransition();
   const input = useRef<HTMLInputElement>(null);
 
-  const effectiveJoin = join && domains.length > 0;
-  const dirty = domains.join(" ") !== saved.domains.join(" ") || effectiveJoin !== saved.join;
+  const dirty = domains.join(" ") !== saved.domains.join(" ");
   const bad = entryError !== null || serverCode === "domain_not_allowed";
 
   const edited = () => {
@@ -233,24 +231,21 @@ function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
     // A domain still being typed counts, as if Enter had been pressed.
     if (draft.trim() && !commit(draft)) return;
     const list = draft.trim() ? addDomains(domains, draft).domains : domains;
-    const nextJoin = join && list.length > 0;
     if (!draft.trim() && !dirty) return;
     start(async () => {
-      const result = await saveOrgDomains(org.slug, list, nextJoin);
+      const result = await saveOrgDomains(org.slug, list);
       setStatus(statusOf(result, "Domains saved."));
       setServerCode(result.ok ? null : (result.code ?? null));
       if (result.ok) {
-        const next = { domains: result.org.allowed_domains ?? [], join: result.org.domain_join ?? false };
+        const next = { domains: result.org.allowed_domains ?? [] };
         setSaved(next);
         setDomains(next.domains);
-        setJoin(next.join);
       }
     });
   };
 
   const reset = () => {
     setDomains(saved.domains);
-    setJoin(saved.join);
     setDraft("");
     setEntryError(null);
     edited();
@@ -260,7 +255,7 @@ function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
     <form className="os-card" onSubmit={submit} aria-labelledby="os-domains">
       <div className="os-card__head">
         <h2 id="os-domains">Email domains</h2>
-        <p>People who sign up with a verified email at these domains can find {org.name}.</p>
+        <p>The domains {org.name} claims, for setting up single sign-on. Listing a domain doesn’t let anyone join on its own.</p>
       </div>
       <div className="os-card__body">
         <div className="ob-f">
@@ -314,28 +309,7 @@ function DomainsCard({ org, manage }: { org: Org; manage: boolean }) {
           )}
         </div>
 
-        <button
-          type="button"
-          className="os-toggle"
-          role="switch"
-          aria-checked={effectiveJoin}
-          disabled={!manage || domains.length === 0}
-          onClick={() => {
-            setJoin(!effectiveJoin);
-            edited();
-          }}
-        >
-          <span className="t">
-            <b>Let people with these domains join automatically</b>
-            <span>
-              {domains.length === 0
-                ? "Add a domain first. Until then, people join by invitation only."
-                : `Anyone with a verified email at ${domains.length === 1 ? domains[0] : "one of these domains"} joins as a member, without an invitation.`}
-            </span>
-          </span>
-          <span className={`ob-sw${effectiveJoin ? " on" : ""}`} aria-hidden="true" />
-        </button>
-      </div>
+              </div>
       {manage ? (
         <div className="os-card__foot">
           <StatusLine status={status} id="os-domains-status" />

@@ -10,16 +10,22 @@ export function navGroups(): { section: Section; views: View[] }[] {
 
 /** What the project has, for the views offered only once their data exists. */
 export interface ViewData {
-  /** Any LLM call (ADR 0011): offers AI. */
-  ai: boolean;
+  /** The install released the browser app's pages (sections.rum): offers Session replay. */
+  rum: boolean;
+  /** The install released the Logs page (sections.logs). */
+  logs?: boolean;
 }
 
 /**
- * Whether the sidebar offers a view (the data gate): AI waits for the project's first LLM call;
- * every other view is always offered, and so is the page that is open (a link may lead there first).
+ * Whether the sidebar offers a view (the data gate): Session replay waits for the install to
+ * release it; every other view is always offered, and so is the page
+ * that is open (a link may lead there first).
  */
 export function viewOffered(slug: string, data: ViewData, current: string): boolean {
-  return slug === current || slug !== "ai" || data.ai;
+  if (slug === current) return true;
+  if (slug === "replays") return data.rum;
+  if (slug === "logs") return data.logs === true;
+  return true;
 }
 
 /**

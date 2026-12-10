@@ -21,10 +21,8 @@ type Deps struct {
 	Projects ProjectService
 	APIKeys  APIKeyService
 	Privacy  PrivacyService
-	// AIContent reads and sets whether LLM call content is stored (P8.3).
-	AIContent AIContentService
-	Capture   CaptureService
-	Context   ContextService
+	Capture  CaptureService
+	Context  ContextService
 	// Apps manages a project's apps; AppRejections (nil without Valkey)
 	// reads the records ingest refused because of their app.
 	Apps          AppService
@@ -49,6 +47,9 @@ type Deps struct {
 	// AuditRetentionDays is audit.retention: how many days audit events are
 	// kept (0 forever), reported with every audit event listing.
 	AuditRetentionDays int
+	// Sections is sections.*: the console sections this install has
+	// released, reported with the user context.
+	Sections config.SectionsConfig
 
 	// Invitations may be nil when only the OpenAPI document is read.
 	Invitations InvitationService
@@ -71,12 +72,11 @@ func Register(api huma.API, d Deps) {
 	NewProjects(d.Projects, d.Guard, d.Roles, d.Limiter, ratelimit.Rate(d.Limits.SlugCheckPerUser), d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewAPIKeys(d.APIKeys, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewPrivacy(d.Privacy, guard, d.Logger).Register(api)
-	NewAIContent(d.AIContent, guard, d.Guard, d.Logger).Register(api)
 	NewCapturePolicies(d.Capture, d.Guard, d.Logger).Register(api)
 	NewApps(d.Apps, d.AppRejections, guard, d.Logger).Register(api)
 	NewAccess(d.Access, guard, d.Logger).WithRecentAuth(d.SensitiveActionMaxAge).Register(api)
 	NewAuditEvents(d.Audit, guard, d.Guard, d.Logger).WithRetention(d.AuditRetentionDays).Register(api)
-	NewContext(d.Context, d.Logger).Register(api)
+	NewContext(d.Context, d.Logger).WithSections(d.Sections).Register(api)
 	NewInvitations(d.Invitations, d.Logger).WithAuthorizer(guard).Register(api)
 	NewSSOConnections(d.SSO, d.Guard, d.Issuer, d.Logger).Register(api)
 }

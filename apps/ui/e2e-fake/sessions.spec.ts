@@ -19,7 +19,8 @@ const rows = (page: Page) => page.getByRole("table").locator("tbody tr");
 
 test("lists sessions with the current one pinned first", async ({ page }) => {
   await signIn(page, "/settings/sessions");
-  await expect(page.getByRole("heading", { level: 1, name: "Sessions" })).toBeVisible();
+  // The section name is the h2 under the page's "Account settings" h1 (components/account-settings.tsx).
+  await expect(page.getByRole("heading", { level: 2, name: "Sessions" })).toBeVisible();
   await expect(rows(page).locator("th")).toHaveText([/Chrome on macOS\s*This device/, /Safari on iOS/, /Firefox on Windows/]);
   await expect(rows(page).first()).toHaveAttribute("aria-current", "true");
   await expect(rows(page).first()).toContainText("203.0.113.7");

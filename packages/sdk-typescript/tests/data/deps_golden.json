@@ -1,0 +1,38 @@
+{
+  "_comment": "Dependency identity (ADR 0012): how (kind, system, target, operation) is normalised. The SDKs ship the same table in their tests; a change here is a change to every SDK.",
+  "groups": [
+    {"in": ["db", "postgresql", "orders", "SELECT"], "out": ["db", "postgresql", "orders", "SELECT"]},
+    {"in": ["DB", " Postgres ", "orders", "select"], "out": ["db", "postgresql", "orders", "SELECT"]},
+    {"in": ["db", "psycopg2", "Orders", "insert"], "out": ["db", "postgresql", "Orders", "INSERT"]},
+    {"in": ["db", "mongo", "shop", "find"], "out": ["db", "mongodb", "shop", "FIND"]},
+    {"in": ["db", "microsoft.sql_server", "crm", "EXEC"], "out": ["db", "mssql", "crm", "EXEC"]},
+    {"in": ["db", "", "", ""], "out": ["db", "unknown", "", ""]},
+    {"in": ["db", "My SQL!", "a\u0000b", "SELECT * FROM users"], "out": ["db", "my_sql_", "ab", "SELECT"]},
+    {"in": ["db", "mysql", "shop", "select-1"], "out": ["db", "mysql", "shop", "OTHER"]},
+    {"in": ["db", "mysql", "shop", "INSERT(a)"], "out": ["db", "mysql", "shop", "INSERT"]},
+    {"in": ["http", "", "https://API.Stripe.com/v1/charges?key=1", "post"], "out": ["http", "http", "api.stripe.com", "POST"]},
+    {"in": ["http", "requests", "https://user:pw@api.stripe.com:443/v1", "GET"], "out": ["http", "http", "api.stripe.com", "GET"]},
+    {"in": ["http", "http", "http://billing.internal:8080/pay", "GET"], "out": ["http", "http", "billing.internal:8080", "GET"]},
+    {"in": ["http", "http", "billing.internal:80", "GET"], "out": ["http", "http", "billing.internal", "GET"]},
+    {"in": ["http", "http", "https://example.com:80/", "GET"], "out": ["http", "http", "example.com:80", "GET"]},
+    {"in": ["http", "http", "http://[::1]:9000/x", "PROPFIND"], "out": ["http", "http", "[::1]:9000", "OTHER"]},
+    {"in": ["http", "http", "Example.COM.", ""], "out": ["http", "http", "example.com", ""]},
+    {"in": ["cache", "redis", "cache-1", "get"], "out": ["cache", "redis", "cache-1", "GET"]},
+    {"in": ["queue", "kafka", "orders.created", "publish"], "out": ["queue", "kafka", "orders.created", "PUBLISH"]},
+    {"in": ["grpc", "grpc", "users", "Get"], "out": ["other", "grpc", "users", "GET"]},
+    {"in": ["", "", "", ""], "out": ["other", "unknown", "", ""]}
+  ],
+  "spans": [
+    {"kind": "db", "name": "SELECT ...", "attrs": {"db.system": "postgres", "db.operation": "SELECT", "db.statement": "SELECT ? FROM t"}, "out": ["db", "postgresql", "", "SELECT"]},
+    {"kind": "client", "name": "SELECT shop.orders", "attrs": {"db.system.name": "postgresql", "db.namespace": "shop", "db.query.text": "select * from orders"}, "out": ["db", "postgresql", "shop", "SELECT"]},
+    {"kind": "client", "name": "findOne", "attrs": {"db.system": "mongodb", "server.address": "mongo-1", "server.port": "27017"}, "out": ["db", "mongodb", "mongo-1:27017", ""]},
+    {"kind": "http", "name": "POST https://api.stripe.com/v1/charges", "attrs": {"http.url": "https://api.stripe.com/v1/charges", "http.method": "POST"}, "out": ["http", "http", "api.stripe.com", "POST"]},
+    {"kind": "client", "name": "GET", "attrs": {"http.request.method": "GET", "server.address": "Billing.internal", "server.port": "8080", "url.full": "http://billing.internal:8080/pay"}, "out": ["http", "http", "billing.internal:8080", "GET"]},
+    {"kind": "http", "name": "PUT http://files/x", "attrs": {"http.url": "http://files/x"}, "out": ["http", "http", "files", "PUT"]},
+    {"kind": "producer", "name": "orders publish", "attrs": {"messaging.system": "kafka", "messaging.destination.name": "orders", "messaging.operation.type": "publish"}, "out": ["queue", "kafka", "orders", "PUBLISH"]},
+    {"kind": "client", "name": "users.Users/Get", "attrs": {"rpc.system": "grpc"}, "out": ["", "", "", ""]},
+    {"kind": "client", "name": "chat claude", "attrs": {"gen_ai.system": "anthropic", "http.request.method": "POST", "server.address": "api.anthropic.com"}, "out": ["", "", "", ""]},
+    {"kind": "server", "name": "GET /orders", "attrs": {"http.request.method": "GET", "http.route": "/orders"}, "out": ["", "", "", ""]},
+    {"kind": "internal", "name": "render", "attrs": {}, "out": ["", "", "", ""]}
+  ]
+}

@@ -56,7 +56,7 @@ test("changes the email with a code", async ({ page }) => {
 
   await field.fill("taken@example.com");
   await page.getByRole("button", { name: "Send code" }).click();
-  await expect(page.locator(".acct-main").getByRole("alert")).toHaveText(/already uses/);
+  await expect(page.locator(".app-main").getByRole("alert")).toHaveText(/already uses/);
 
   await field.fill("new@example.com");
   await page.getByRole("button", { name: "Send code" }).click();
@@ -65,7 +65,7 @@ test("changes the email with a code", async ({ page }) => {
   const code = page.getByLabel(/Enter the code/);
   await code.fill("000000");
   await page.getByRole("button", { name: "Confirm" }).click();
-  await expect(page.locator(".acct-main").getByRole("alert")).toHaveText(/isn’t right/);
+  await expect(page.locator(".app-main").getByRole("alert")).toHaveText(/isn’t right/);
 
   await code.fill("123 456");
   await page.getByRole("button", { name: "Confirm" }).click();
@@ -80,7 +80,7 @@ test("explains why the only owner of an organization can't delete the account", 
   await expect(confirm).toBeDisabled();
   await page.getByLabel(/To confirm, type/).fill("you@example.com");
   await confirm.click();
-  const alert = page.locator(".acct-main").getByRole("alert");
+  const alert = page.locator(".app-main").getByRole("alert");
   await expect(alert).toContainText("Your account wasn’t deleted.");
   await expect(alert.getByRole("link", { name: "Acme" })).toHaveAttribute("href", "/org/acme/general");
 });
@@ -117,7 +117,7 @@ test("screenshots", async ({ page }) => {
       await page.getByRole("button", { name: "Delete account" }).click();
       await page.getByLabel(/To confirm, type/).fill("you@example.com");
       await page.getByRole("button", { name: "Delete my account" }).click();
-      await expect(page.locator(".acct-main").getByRole("alert")).toBeVisible();
+      await expect(page.locator(".app-main").getByRole("alert")).toBeVisible();
       await page.screenshot({ path: `${dir}/danger-${theme}-${width}.png`, fullPage: true });
     }
   }

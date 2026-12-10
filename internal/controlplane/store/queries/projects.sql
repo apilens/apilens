@@ -139,7 +139,7 @@ ORDER BY project_id, name;
 -- The environments of one project in display order, with the active API
 -- keys pinned to each and the health checks that use each.
 SELECT e.name, e.is_production, e.color, e.position, e.hidden_at, e.source,
-       e.first_seen_at, e.last_seen_at, e.created_at,
+       e.incident_notifications, e.first_seen_at, e.last_seen_at, e.created_at,
        (SELECT count(*) FROM api_keys k
         WHERE k.project_id = e.project_id AND e.name = ANY(k.environments)
           AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()))::int AS api_keys,
@@ -151,7 +151,8 @@ ORDER BY e.position, e.name;
 
 -- name: UpdateEnvironmentSettings :execrows
 UPDATE environments
-SET is_production = @is_production, color = sqlc.narg(color), hidden_at = sqlc.narg(hidden_at)
+SET is_production = @is_production, color = sqlc.narg(color), hidden_at = sqlc.narg(hidden_at),
+    incident_notifications = @incident_notifications
 WHERE project_id = @project_id AND name = @name;
 
 -- name: SetEnvironmentPositions :exec

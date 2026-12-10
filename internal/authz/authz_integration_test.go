@@ -99,13 +99,13 @@ func TestClientAgainstSpiceDB(t *testing.T) {
 		{bob, authz.ProjectEdit, p1, false},
 		{alice, authz.OrgCreateProject, authz.Organization("acme"), true},
 		{bob, authz.OrgManage, authz.Organization("acme"), false},
-		// ai.content.read (P8.4): org owners and admins and project admins only.
-		{olga, authz.ProjectReadAIContent, p1, true},
-		{carol, authz.ProjectReadAIContent, p1, true},
-		{dave, authz.ProjectReadAIContent, p1, true},
-		{dave, authz.ProjectReadAIContent, authz.Project("acme", "p2"), false},
-		{alice, authz.ProjectReadAIContent, p1, false},
-		{bob, authz.ProjectReadAIContent, p1, false},
+		// view_audit: org owners and admins and project admins only.
+		{olga, authz.ProjectViewAudit, p1, true},
+		{carol, authz.ProjectViewAudit, p1, true},
+		{dave, authz.ProjectViewAudit, p1, true},
+		{dave, authz.ProjectViewAudit, authz.Project("acme", "p2"), false},
+		{alice, authz.ProjectViewAudit, p1, false},
+		{bob, authz.ProjectViewAudit, p1, false},
 	} {
 		got, err := c.Check(ctx, tc.subj, tc.perm, tc.res)
 		if err != nil || got != tc.want {

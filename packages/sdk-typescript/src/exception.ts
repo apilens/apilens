@@ -4,6 +4,8 @@
  * capped at 64 KiB keeping the head and the tail.
  */
 
+import { shared } from "./shared.js";
+
 /** Exception payload cap in characters (the same 64 KiB as ingest). */
 export const MAX_EXCEPTION_PAYLOAD_CHARS = 65_536;
 /** How many `cause` / AggregateError levels are followed below the raised error. */
@@ -13,6 +15,22 @@ export const DEFAULT_STACK_TRACE_LIMIT = 50;
 
 const MAX_JSON_PREVIEW_CHARS = 2048;
 const MAX_ATTRIBUTE_MESSAGE_CHARS = 512;
+
+// Errors already sent as an exception log, so a logger that logs the same
+// error afterwards does not send it again.
+const reported = shared("reportedErrors", () => new WeakSet<object>());
+
+/** Remember `error` as reported (objects only; primitives are not tracked). */
+export function markReported(error: unknown): void {
+  if (typeof error === "object" && error !== null) {
+    reported.add(error);
+  }
+}
+
+/** Whether `error` was already sent as an exception log. */
+export function wasReported(error: unknown): boolean {
+  return typeof error === "object" && error !== null && reported.has(error);
+}
 
 /**
  * Raise `Error.stackTraceLimit` to `limit` (default 50) unless the app already

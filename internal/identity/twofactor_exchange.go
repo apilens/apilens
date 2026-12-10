@@ -13,6 +13,7 @@ import (
 
 	"github.com/apilens/apilens/internal/identity/audit"
 	idkeys "github.com/apilens/apilens/internal/identity/keys"
+	"github.com/apilens/apilens/internal/identity/recovery"
 	"github.com/apilens/apilens/internal/identity/session"
 	"github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/identity/token"
@@ -24,16 +25,39 @@ import (
 // *twofactor.Service satisfies it.
 type TwoFactorSignIn interface {
 	SignIn(ctx context.Context, user uuid.UUID, p twofactor.Proof) (db.User, string, error)
+	// BackupCodesLeft counts the user's unused backup codes.
+	BackupCodesLeft(ctx context.Context, user uuid.UUID) (int, error)
+}
+
+// TrustedBrowsers lets a browser skip the second factor for 30 days;
+// *twofactor.Service satisfies it.
+type TrustedBrowsers interface {
+	// TrustAllowed is the policy hook: false means trust is neither offered
+	// nor honoured for user.
+	TrustAllowed(ctx context.Context, user uuid.UUID) (bool, error)
+	TrustBrowser(ctx context.Context, user uuid.UUID) (twofactor.TrustedBrowser, error)
+	BrowserTrusted(ctx context.Context, user uuid.UUID, raw string) (db.User, bool, error)
 }
 
 // TwoFactorExchangeDeps are the collaborators of POST
-// /api/v1/auth/2fa/exchange.
+// /api/v1/auth/2fa/exchange, /pending and /trusted.
 type TwoFactorExchangeDeps struct {
 	PreAuth   PreAuthRedeemer
 	TwoFactor TwoFactorSignIn
 	Users     LastLoginToucher
 	Sessions  SessionCreator
 	Audit     AuditRecorder
+	// Trust offers and honours trusted browsers. Nil: never.
+	Trust TrustedBrowsers
+	// Recovery tells /pending about a recovery the user already asked
+	// for. Nil: never mentioned.
+	Recovery PendingRecovery
+}
+
+// PendingRecovery finds a user's open recovery request;
+// *recovery.Service satisfies it.
+type PendingRecovery interface {
+	Pending(ctx context.Context, user uuid.UUID) (recovery.Status, bool, error)
 }
 
 // TwoFactorExchangeBody is the request body of POST
@@ -42,6 +66,7 @@ type TwoFactorExchangeBody struct {
 	PreAuthToken string `json:"pre_auth_token" minLength:"1" maxLength:"128" doc:"The pre_auth_token of the 2fa_required sign-in answer."`
 	Code         string `json:"code,omitempty" required:"false" pattern:"^[0-9]{6}$" doc:"Current 6-digit code from the authenticator app. Send this or backup_code, not both."`
 	BackupCode   string `json:"backup_code,omitempty" required:"false" minLength:"1" maxLength:"32" doc:"An unused backup code (xxxx-xxxx; case, dashes and spaces are ignored). It is spent. Send this or code, not both."`
+	TrustBrowser bool   `json:"trust_browser,omitempty" doc:"Skip the second factor on this browser for 30 days: the answer then carries trusted_browser_token. Ignored when policy requires the second factor every time (see trust_allowed on /pending)."`
 }
 
 // TwoFactorExchangeInput is the request of POST /api/v1/auth/2fa/exchange.
@@ -62,10 +87,12 @@ func NewTwoFactorExchange(deps TwoFactorExchangeDeps, logger *slog.Logger) *TwoF
 	return &TwoFactorExchange{deps: deps, logger: logger, now: time.Now}
 }
 
-// Register mounts POST /api/v1/auth/2fa/exchange. It is public: the
-// pre-auth token in the body is the credential, and it is accepted nowhere
-// else.
+// Register mounts POST /api/v1/auth/2fa/exchange, /pending and /trusted.
+// All are public: the pre-auth token in the body
+// is the credential, and it is accepted nowhere else.
 func (x *TwoFactorExchange) Register(api huma.API) {
+	x.registerPending(api)
+	x.registerTrusted(api)
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "exchange-2fa",
 		Method:      http.MethodPost,
@@ -74,10 +101,10 @@ func (x *TwoFactorExchange) Register(api huma.API) {
 		Description: "Public. Completes an email, social or SSO sign-in that answered `{status: \"2fa_required\", pre_auth_token}`. " +
 			"Send the `pre_auth_token` with exactly one of `code` (from the authenticator app) or `backup_code` (`invalid_request` otherwise); a backup code is spent. " +
 			"Answers the session bundle with `totp` or `backup_code` appended to the first factor's `amr`, the session lifetime (`remember`) and `next` of the first step. " +
-			"A wrong code answers `invalid_code`; a token allows 5 attempts and the fifth wrong one answers `too_many_attempts` and deletes it, so the sign-in starts over. " +
+			"A wrong code answers `invalid_code`; a right authenticator code that already signed in once (same 30-second step) answers `code_used`. A backup code that was already spent answers `backup_code_used`; with a backup code, the answer carries `backup_codes_remaining`. A token allows 5 attempts and the fifth wrong one answers `too_many_attempts` and deletes it, so the sign-in starts over. " +
 			"An unknown, expired (5 minutes) or used token answers `invalid_token`. The pre-auth token is not a JWT and no other endpoint accepts it.",
 		Tags: []string{server.TagAuth},
-	}, CodeInvalidRequest, CodeInvalidCode, CodeInvalidToken, CodeTooManyAttempts, CodeInternal), x.exchange)
+	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeBackupCodeUsed, CodeInvalidToken, CodeTooManyAttempts, CodeInternal), x.exchange)
 }
 
 func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeInput) (*SignInOutput, error) {
@@ -101,6 +128,12 @@ func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeI
 	case err == nil:
 	case errors.Is(err, twofactor.ErrInvalidCode), errors.Is(err, twofactor.ErrNotEnabled):
 		code := CodeInvalidCode
+		switch {
+		case errors.Is(err, twofactor.ErrCodeUsed):
+			code = CodeCodeUsed
+		case errors.Is(err, twofactor.ErrBackupCodeUsed):
+			code = CodeBackupCodeUsed
+		}
 		if pre.Attempts >= PreAuthMaxAttempts {
 			code = CodeTooManyAttempts
 			x.drop(ctx, raw)
@@ -160,7 +193,43 @@ func (x *TwoFactorExchange) exchange(ctx context.Context, in *TwoFactorExchangeI
 	}); err != nil {
 		x.logger.ErrorContext(ctx, "2fa exchange: audit", "error", err, "user_id", user.ID)
 	}
-	return &SignInOutput{Body: NewSignInSession(t, pre.Next, x.now())}, nil
+	body := NewSignInSession(t, pre.Next, x.now())
+	if in.Body.TrustBrowser {
+		x.trust(ctx, user.ID, &body)
+	}
+	if factor == token.AMRBackupCode {
+		// The count drives a reminder only: a failure must not fail the
+		// sign-in.
+		if n, err := x.deps.TwoFactor.BackupCodesLeft(ctx, user.ID); err != nil {
+			x.logger.ErrorContext(ctx, "2fa exchange: count backup codes", "error", err, "user_id", user.ID)
+		} else {
+			body.BackupCodesRemaining = &n
+		}
+	}
+	return &SignInOutput{Body: body}, nil
+}
+
+// trust issues a trusted-browser token onto body when policy allows it. A
+// failure is logged: the sign-in itself succeeded.
+func (x *TwoFactorExchange) trust(ctx context.Context, user uuid.UUID, body *SignInResponse) {
+	if x.deps.Trust == nil {
+		return
+	}
+	ok, err := x.deps.Trust.TrustAllowed(ctx, user)
+	if err != nil || !ok {
+		if err != nil {
+			x.logger.ErrorContext(ctx, "2fa exchange: trust policy", "error", err, "user_id", user)
+		}
+		return
+	}
+	tb, err := x.deps.Trust.TrustBrowser(ctx, user)
+	if err != nil {
+		x.logger.ErrorContext(ctx, "2fa exchange: trust browser", "error", err, "user_id", user)
+		return
+	}
+	exp := tb.ExpiresAt.UTC()
+	body.TrustedBrowserToken = tb.Token
+	body.TrustedBrowserExpiresAt = &exp
 }
 
 // firstFactor names the first factor of amr in audit metadata.

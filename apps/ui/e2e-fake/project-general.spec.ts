@@ -67,7 +67,8 @@ test("edits and saves; the new name shows in the sidebar and header without a re
   await expect(form.getByRole("status")).toHaveText("Saved.");
   await expect(form.getByLabel("Name")).toHaveValue("Shop API");
   await expect(page.getByRole("button", { name: "Project Shop API. Switch project" })).toBeVisible();
-  await expect(page.locator(".ph-eyebrow").getByRole("link", { name: "Shop API", exact: true })).toBeVisible();
+  // No eyebrow to check: #1051 removed it ("the top bar's crumbs already name the project and
+  // organization", page-header.tsx), and the crumb above is that name, live without a reload.
   expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(815);
 
   await page.reload();

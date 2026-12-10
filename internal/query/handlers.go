@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -156,8 +157,7 @@ var dashboardDescriptions = map[string]string{
 	"get-request-timeline": "The same filters as list-requests, counted per bucket by status class, for the timeline above the log. " +
 		"Every bucket of the window is listed, empty ones with zeros. filter: " + filterDoc,
 	"get-request": "One request of the log by its id, with what was captured of it (headers, bodies, attributes, validation " +
-		"errors), the spans and logs of its trace in the project, and the trace's LLM calls with their tokens, cost and time " +
-		"(never sampled, so present even when the spans were sampled out). An unknown id or another project's answers 404.",
+		"errors), and the spans and logs of its trace in the project. An unknown id or another project's answers 404.",
 	"list-errors": "Requests answered with 400 or above, grouped by endpoint and status code, most frequent first, with distinct " +
 		"consumers and the last occurrence. Expected status codes and excluded endpoints are left out.",
 	"get-trace": "The spans and correlated log records of one trace, restricted to the caller's project even when another project " +
@@ -187,7 +187,7 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	huma.Register(api, op("get-consumer", http.MethodGet, "/api/v1/consumers/{consumer_id}", "Consumer detail: first/last seen, requests and errors over time, recent requests and errors"), s.consumer)
 	huma.Register(api, op("list-requests", http.MethodGet, "/api/v1/requests", "Request log: filtered requests, newest first, with cursor pagination"), s.requests)
 	huma.Register(api, op("get-request-timeline", http.MethodGet, "/api/v1/requests/timeline", "Request timeline: the filtered request log counted per time bucket by status class"), s.requestTimeline)
-	huma.Register(api, op("get-request", http.MethodGet, "/api/v1/requests/{id}", "Request detail: headers, bodies, validation errors, and the spans, logs and LLM calls of its trace"), s.requestDetail)
+	huma.Register(api, op("get-request", http.MethodGet, "/api/v1/requests/{id}", "Request detail: headers, bodies, validation errors, and the spans and logs of its trace"), s.requestDetail)
 	huma.Register(api, op("list-errors", http.MethodGet, "/api/v1/errors", "Failed requests grouped by endpoint and status"), s.errors)
 	huma.Register(api, op("get-trace", http.MethodGet, "/api/v1/traces/{trace_id}", "Spans and correlated logs of one trace"), s.trace)
 	huma.Register(api, op("list-deploys", http.MethodGet, "/api/v1/deploys", "Deploy markers in a time range"), s.deploys)
@@ -196,6 +196,10 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerSlowestRequests(api, s)
 	registerRequestFacets(api, s)
 	registerRequestFields(api, s)
+	registerLogs(api, s)
+	registerLogFacets(api, s)
+	registerLogDetail(api, s)
+	registerLogPatterns(api, s)
 	registerDeployChanges(api, s)
 	registerDeployDetail(api, s)
 	registerIngestStatus(api, s, guard)
@@ -208,14 +212,19 @@ func Register(api huma.API, s *Service, guard *authz.Guard) {
 	registerAppIngestStats(api, s)
 	registerSavedViews(api, s, guard)
 	registerConsumerGroupTraffic(api, s)
-	registerAI(api, s)
-	registerAICalls(api, s)
-	registerAISessions(api, s)
-	registerPriceOverrides(api, s, guard)
-	registerAIToolsAgents(api, s)
 	registerAnonymousCallers(api, s)
+	registerTraces(api, s)
+	registerTraceSearch(api, s)
+	registerDependencyDetail(api, s)
+	registerDependencyStatus(api, s)
+	registerDependencyLatency(api, s)
+	registerSpanStats(api, s)
+	registerRumReplays(api, s)
 	registerExports(api, s, guard)
+	registerIssues(api, s, guard)
 	registerAlerts(api, s, guard)
+	registerIncidents(api, s, guard)
+	registerDetectors(api, s, guard)
 	registerHealthChecks(api, s, guard)
 	registerRetention(api, s, guard)
 	registerProjectUsage(api, s, guard)
@@ -774,10 +783,16 @@ const (
 
 type traceOutput struct {
 	Body struct {
-		TraceID   string     `json:"trace_id" doc:"The trace id asked for."`
-		Spans     []spanOut  `json:"spans" doc:"Spans of the trace in the project, oldest first (at most 10000)."`
-		Logs      []traceLog `json:"logs" doc:"Log records correlated with the trace, oldest first (at most 2000)."`
-		Truncated bool       `json:"truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
+		TraceID   string         `json:"trace_id" doc:"The trace id asked for."`
+		Spans     []spanOut      `json:"spans" doc:"Spans of the trace in the project, oldest first (at most 10000)."`
+		Logs      []traceLog     `json:"logs" doc:"Log records correlated with the trace, oldest first (at most 2000)."`
+		Requests  []traceRequest `json:"requests" doc:"API requests of the trace in the project, oldest first (at most 20). The first is usually the request that started the trace."`
+		Truncated bool           `json:"truncated" doc:"True when the trace had more than 10000 spans or 2000 logs and the rest were left out."`
+
+		PerformanceIssues []TracePerformanceFinding `json:"performance_issues" nullable:"false" doc:"Performance findings in the trace (an N+1 query, a slow query, a repeated outbound call), in span order, each on its offender span and with its Issue (at most 50). Empty until the trace has been scanned, a few minutes after it was stored."`
+
+		// Attribution says what the trace is (plan P8.5).
+		Attribution traceAttribution `json:"attribution" doc:"What the trace is: the trace of an API request, of a background job, or of neither, with the reason when the stored data gives one."`
 	}
 }
 
@@ -794,8 +809,19 @@ func (s *Service) trace(ctx context.Context, in *traceInput) (*traceOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	if len(out.Body.Spans) == 0 && len(out.Body.Logs) == 0 {
-		return nil, huma.Error404NotFound("no spans or logs for this trace in the project")
+	if out.Body.Requests, err = s.traceRequests(qctx, p.ProjectID, in.TraceID); err != nil {
+		return nil, err
+	}
+	if out.Body.Attribution, err = s.traceAttribution(qctx, p.ProjectID, in.TraceID, out.Body.Requests, out.Body.Spans, out.Body.Truncated); err != nil {
+		return nil, err
+	}
+	if out.Body.PerformanceIssues, err = s.tracePerformanceFindings(qctx, p.ProjectID, in.TraceID); err != nil {
+		// The trace stays whole without its findings (e.g. a query role ahead of its migration).
+		slog.Warn("performance findings of trace unavailable", "error", err)
+		out.Body.PerformanceIssues = []TracePerformanceFinding{}
+	}
+	if len(out.Body.Spans) == 0 && len(out.Body.Logs) == 0 && len(out.Body.Requests) == 0 {
+		return nil, huma.Error404NotFound("no spans, logs or requests for this trace in the project")
 	}
 	return out, nil
 }

@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -30,6 +29,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/catalog"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/config"
+	"github.com/apilens/apilens/internal/replayscrub"
 )
 
 // Scope required on API keys used for ingestion.
@@ -58,11 +58,13 @@ type Edge struct {
 	verifier Verifier
 	apps     AppResolver
 	sink     pipeline.Sink
-	privacy  PolicySource  // nil: built-in defaults only
-	metadata MetadataStore // nil: /v1/metadata answers 503
-	quota    Quota         // nil: no per-project quotas
-	capture  CaptureSource // nil: default payload cap for every app
-	stats    StatsStore    // nil: no per-app health counters
+	privacy  PolicySource   // nil: built-in defaults only
+	metadata MetadataStore  // nil: /v1/metadata answers 503
+	quota    Quota          // nil: no per-project quotas
+	capture  CaptureSource  // nil: default payload cap for every app
+	stats    StatsStore     // nil: no per-app health counters
+	replays  ReplayPayloads // nil: replay payloads go in their ClickHouse row
+	scrubber ReplayScrubber // nil: replay payloads are stored as sent
 	cfg      config.IngestConfig
 	logger   *slog.Logger
 	now      func() time.Time
@@ -75,30 +77,19 @@ type Edge struct {
 	keySeen       keyAppSeen          // throttles keyApps writes
 	appRejections AppRejectionStore   // nil: app rejections count in Prometheus only
 	envs          EnvironmentRegistry // nil: environments are not registered from ingest
-	llmSeen       llmDedupe           // LLM response ids stored recently (ADR 0011)
-	llmCatalogLog sync.Once           // logs an unparsable price catalog once
-	llmBlobs      llmBlobs            // LLM content blobs written recently (P8.1)
-	llmWriter     llmContentWriter    // writes LLM content after the answer
 
 	records   *prometheus.CounterVec
 	batches   *prometheus.CounterVec
 	rejected  *prometheus.CounterVec
 	truncated *prometheus.CounterVec
 	masked    *prometheus.CounterVec
+	// replayScrubbed counts what the replay scrubber replaced, by rule.
+	replayScrubbed *prometheus.CounterVec
 	// appRejected counts records refused because of their app, by reason.
 	appRejected *prometheus.CounterVec
 	appsCreated prometheus.Counter
-	// llmDuplicates counts LLM calls dropped as already stored (same response id).
-	llmDuplicates prometheus.Counter
-	// llmContent counts LLM call content by result: stored, not_allowed (the
-	// project or org never stores it), invalid, failed, dropped (the write
-	// queue was full), dropped_telemetry.
-	llmContent *prometheus.CounterVec
-	// llmOtelDropped counts calls derived from framework spans that are not
-	// held because they started more than 7 days ago (llmMaxAge).
-	llmOtelDropped prometheus.Counter
-	quotaLog       atomic.Int64 // unix nanos of the last "quota unavailable" log line
-	statsLog       atomic.Int64 // unix nanos of the last "stats unavailable" log line
+	quotaLog    atomic.Int64 // unix nanos of the last "quota unavailable" log line
+	statsLog    atomic.Int64 // unix nanos of the last "stats unavailable" log line
 }
 
 // New builds the edge. reg may be nil.
@@ -120,20 +111,14 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 		masked: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_masked_total", Help: "Records in which the server-side privacy policy masked at least one value, by signal.",
 		}, []string{"signal"}),
+		replayScrubbed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "apilens_ingest_replay_scrubbed_total", Help: "Secrets the ingest role replaced with asterisks in session replay segments before storing them, by rule.",
+		}, []string{"rule"}),
 		appRejected: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_ingest_app_rejected_records_total", Help: "Records refused because of the app they name (key may not create it, app scope, app limits, deleted app) or an environment the key is not pinned to, by reason.",
 		}, []string{"reason"}),
 		appsCreated: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_ingest_apps_created_total", Help: "Apps created by ingest from an app name it had not seen.",
-		}),
-		llmDuplicates: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "apilens_ingest_llm_duplicates_total", Help: "LLM calls not stored again because a call with the same provider response id was stored recently; counted as accepted.",
-		}),
-		llmContent: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "apilens_ingest_llm_content_total", Help: "LLM call content (prompts and replies) by result: stored, not_allowed (the project or its organization never stores content), invalid (malformed, dropped), failed (the write failed; the call is kept) dropped (the content write queue was full; the call is kept) or dropped_telemetry (a GenAI message event sent as an OTLP log, never stored as one).",
-		}, []string{"result"}),
-		llmOtelDropped: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "apilens_ingest_llm_otel_dropped_total", Help: "LLM calls derived from framework spans that were not kept because they started more than 7 days ago; the spans are still stored.",
 		}),
 	}
 	for _, r := range catalog.Reasons {
@@ -147,11 +132,11 @@ func New(verifier Verifier, apps AppResolver, sink pipeline.Sink, cfg config.Ing
 	for _, s := range []string{"requests", "logs"} {
 		e.masked.WithLabelValues(s)
 	}
-	for _, r := range []string{"stored", "not_allowed", "invalid", "failed", "dropped", "dropped_telemetry"} {
-		e.llmContent.WithLabelValues(r)
+	for _, r := range replayscrub.Rules {
+		e.replayScrubbed.WithLabelValues(r)
 	}
 	if reg != nil {
-		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.appRejected, e.appsCreated, e.llmDuplicates, e.llmContent, e.llmOtelDropped)
+		reg.MustRegister(e.records, e.batches, e.rejected, e.truncated, e.masked, e.replayScrubbed, e.appRejected, e.appsCreated)
 	}
 	return e
 }
@@ -171,9 +156,12 @@ func (e *Edge) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/logs", e.handleLogs)
 	mux.HandleFunc("POST /v1/traces", e.handleSpans)
 	mux.HandleFunc("POST /v1/deploys", e.handleDeploys)
-	mux.HandleFunc("POST /v1/llm-calls", e.handleLlmCalls)
 	mux.HandleFunc("POST /v1/metadata", e.handleMetadata)
 	mux.HandleFunc("POST /v1/heartbeat", e.handleHeartbeat)
+	mux.HandleFunc("POST /v1/rum", e.handleRum)
+	mux.HandleFunc("OPTIONS /v1/rum", e.handleRumPreflight)
+	mux.HandleFunc("POST /v1/rum/replay", e.handleRumReplay)
+	mux.HandleFunc("OPTIONS /v1/rum/replay", e.handleRumPreflight)
 	mux.HandleFunc("POST /otlp/v1/traces", e.handleOTLPTraces)
 	mux.HandleFunc("POST /otlp/v1/logs", e.handleOTLPLogs)
 }

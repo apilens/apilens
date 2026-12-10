@@ -29,6 +29,7 @@ import (
 	"github.com/apilens/apilens/internal/platform/cache"
 	"github.com/apilens/apilens/internal/platform/ch"
 	"github.com/apilens/apilens/internal/platform/spicedb"
+	"github.com/apilens/apilens/internal/replaystore"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
@@ -41,25 +42,26 @@ var timeColumn = map[string]string{
 	"api_deploys":               "deployed_at",
 	"api_requests_1m":           "bucket",
 	"api_requests_1h":           "bucket",
+	"api_errors_1m":             "bucket",
+	"api_errors_1h":             "bucket",
 	"api_consumers":             "",
 	"app_instance_resources":    "ts",
 	"app_instance_resources_1h": "bucket",
 	"api_requests_instance_1m":  "bucket",
-	"api_llm_calls":             "timestamp",
-	"api_llm_1m":                "bucket",
-	"api_llm_1h":                "bucket",
-	"api_llm_consumer_1h":       "bucket",
+	"api_perf_issue_events":     "timestamp",
 }
 
 type fixture struct {
-	ctx    context.Context
-	pool   *pgxpool.Pool
-	ch     driver.Conn
-	vk     valkey.Client
-	sdb    *authzed.Client
-	relay  *outbox.Relay
-	files  *files
-	purger *purge.Purger
+	ctx   context.Context
+	pool  *pgxpool.Pool
+	ch    driver.Conn
+	vk    valkey.Client
+	sdb   *authzed.Client
+	relay *outbox.Relay
+	files *files
+	// replays holds one session replay object of each project.
+	replays *replaystore.Memory
+	purger  *purge.Purger
 	// mine is purged, theirs must survive untouched.
 	mine, theirs bootstrap.Result
 }
@@ -112,9 +114,9 @@ func setup(t *testing.T) *fixture {
 	}
 	checker := authz.New(sdb, nil, authz.Options{}, logger, nil)
 
-	f := &fixture{ctx: ctx, pool: pool, ch: conn, vk: vk, sdb: sdb, files: &files{}}
+	f := &fixture{ctx: ctx, pool: pool, ch: conn, vk: vk, sdb: sdb, files: &files{}, replays: replaystore.NewMemory()}
 	f.relay = outbox.NewRelay(pool, sdb, checker, outbox.RelayOptions{}, logger, nil)
-	f.purger = purge.New(pool, conn, purge.Options{Valkey: vk, Files: f.files, Audit: audit.New(pool), OrgGrace: grace}, logger)
+	f.purger = purge.New(pool, conn, purge.Options{Valkey: vk, Files: f.files, Replays: f.replays, Audit: audit.New(pool), OrgGrace: grace}, logger)
 
 	if f.mine, err = bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"}); err != nil {
 		t.Fatal(err)
@@ -124,6 +126,10 @@ func setup(t *testing.T) *fixture {
 	}
 	for _, p := range []bootstrap.Result{f.mine, f.theirs} {
 		f.fill(t, p)
+		key := replaystore.SegmentKey(p.ProjectID, time.Now(), uuid.New(), 0)
+		if err := f.replays.Put(ctx, key, []byte(`[{"type":4}]`)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// The relationships of both projects, as the reconciler writes them from
 	// Postgres.
@@ -152,6 +158,12 @@ func (f *fixture) fill(t *testing.T, p bootstrap.Result) {
 	rule := uuid.New()
 	exec(t, f.pool, `INSERT INTO alert_rules (id, project_id, app_id, environment, name, metric, condition, threshold, window_s, every_s)
 		VALUES ($1, $2, $3, 'production', 'Errors', 'errors', 'gt', 1, 300, 60)`, rule, p.ProjectID, p.AppID)
+	incident := uuid.New()
+	exec(t, f.pool, `INSERT INTO incident_refs (project_id, last_ref) VALUES ($1, 1)`, p.ProjectID)
+	exec(t, f.pool, `INSERT INTO incidents (id, project_id, ref, environment, title, cause_key, started_at, last_alert_at)
+		VALUES ($1, $2, 1, 'production', 'Errors on app', 'src:rule', now(), now())`, incident, p.ProjectID)
+	exec(t, f.pool, `INSERT INTO incident_timeline (incident_id, kind, actor_kind) VALUES ($1, 'opened', 'rule')`, incident)
+	exec(t, f.pool, `INSERT INTO alert_events (id, rule_id, state, value, incident_id) VALUES ($1, NULL, 'triggered', 1, $2)`, uuid.New(), incident)
 	exec(t, f.pool, `INSERT INTO request_exports (id, project_id, range_from, range_to, status, row_limit, file_key, signing_key)
 		VALUES ($1, $2, now() - interval '1 hour', now(), 'completed', 10, $3, $4)`, uuid.New(), p.ProjectID, "export-"+p.ProjectSlug, make([]byte, 32))
 
@@ -359,6 +371,10 @@ func TestPurgeRemovesTheProjectEverywhere(t *testing.T) {
 	}
 	if len(f.files.removed) != 1 || f.files.removed[0] != "export-shop" {
 		t.Errorf("removed export files %v, want [export-shop]", f.files.removed)
+	}
+	// Its replay objects are gone, the other project's are not (ADR 0021).
+	if keys := f.replays.Keys(); len(keys) != 1 || !strings.HasPrefix(keys[0], replaystore.ProjectPrefix(f.theirs.ProjectID)) {
+		t.Errorf("replay objects after the purge: %v, want only the other project's", keys)
 	}
 
 	q := db.New(f.pool)

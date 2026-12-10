@@ -24,7 +24,8 @@ async function signIn(page: Page) {
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
   await page.waitForURL((url) => url.pathname === PAGE);
-  await expect(page.getByRole("heading", { name: WELCOME })).toBeVisible({ timeout: 20_000 });
+  // This user belongs to Acme, so Welcome greets them by it ("Welcome to Acme"), not by APILens.
+  await expect(page.getByRole("heading", { level: 1, name: /^Welcome to / })).toBeVisible({ timeout: 20_000 });
 }
 
 async function orgsCreated(): Promise<string[]> {
@@ -58,12 +59,13 @@ test("a user who already belongs to an organization continues into it and no sec
   const before = await orgsCreated();
   await signIn(page);
 
-  const cards = page.getByTestId("welcome-org");
-  await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText("Acme");
-  await expect(cards).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("welcome-create")).toHaveAttribute("aria-checked", "false");
+  // One organization and nothing pending is not a choice, so Welcome asks for the name alone:
+  // no radio group, and no way to start a second organization from here.
+  await expect(page.getByTestId("welcome-org")).toHaveCount(0);
+  await expect(page.getByTestId("welcome-create")).toHaveCount(0);
+  await expect(page.getByRole("radiogroup", { name: "Organization" })).toHaveCount(0);
   await expect(page.getByLabel("Organization name")).toHaveCount(0);
+  await expect(page.getByLabel("Full name")).toBeVisible();
 
   await page.getByRole("button", { name: "Continue to Acme" }).click();
   await page.waitForURL((url) => url.pathname.startsWith("/project/"));
@@ -72,6 +74,26 @@ test("a user who already belongs to an organization continues into it and no sec
   // Onboarding is finished: Welcome now sends the user back to their project.
   await page.goto(PAGE);
   await page.waitForURL((url) => url.pathname.startsWith("/project/"));
+});
+
+// A settled user can still start an organization of their own, but only by naming it: the
+// toggle once flipped the button to "Create organization" while the settled screen kept hiding
+// the form, so one more click created an organization and a project with nothing asked.
+test("a settled user who starts a new organization is asked to name it before anything is created", async ({ page }) => {
+  const before = await orgsCreated();
+  await signIn(page);
+  await expect(page.getByRole("button", { name: "Continue to Acme" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Create a new organization instead" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Name your organization" })).toBeVisible();
+  await expect(page.getByLabel("Organization name")).toBeVisible();
+  expect(await orgsCreated()).toEqual(before);
+
+  // And back again: the settled screen returns, with nothing created on the way.
+  await page.getByRole("button", { name: "Join your team instead" }).click();
+  await expect(page.getByRole("button", { name: "Continue to Acme" })).toBeVisible();
+  await expect(page.getByLabel("Organization name")).toHaveCount(0);
+  expect(await orgsCreated()).toEqual(before);
 });
 
 // The nine-step flow is gone: its addresses are no longer pages.

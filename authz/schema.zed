@@ -72,14 +72,14 @@ definition project {
 	/** manage_alerts: create, change and delete alert rules and notification channels, send test notifications (project admins, org owners and admins). */
 	permission manage_alerts = admin + org->manage
 
+	/** respond_incidents: acknowledge, resolve, reopen, assign and comment on incidents; resolve and ignore issues (project admins and editors, default editors, org owners and admins). */
+	permission respond_incidents = admin + editor + default_editor + org->manage
+
 	/** manage_access: grant, change and remove project roles and change the default access (project admins, org owners and admins). */
 	permission manage_access = admin + org->manage
 
 	/** view_audit: read the project's activity log (project admins, org owners and admins). */
 	permission view_audit = admin + org->manage
-
-	/** read_ai_content: read the prompts and replies of LLM calls (project admins, org owners and admins; ai.content.read). */
-	permission read_ai_content = admin + org->manage
 
 	/** edit: project.update. */
 	permission edit = admin + editor + default_editor + org->manage

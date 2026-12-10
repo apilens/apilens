@@ -151,13 +151,13 @@ func TestUserContext(t *testing.T) {
 	// Answered by SpiceDB from the relayed memberships: owner gets every
 	// action, member the project writes, viewer only project.read.
 	owner := []string{
-		"project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "access.manage", "audit.read", "ai.content.read",
+		"project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "incidents.respond", "access.manage", "audit.read",
 		"members.invite", "members.remove", "billing.manage",
 	}
 	wantCaps := map[string][]string{
 		"checkout": owner,
 		"web":      owner,
-		"invoices": {"project.read", "project.update", "api_keys.create", "api_keys.revoke"},
+		"invoices": {"project.read", "project.update", "api_keys.create", "api_keys.revoke", "incidents.respond"},
 		"reports":  {"project.read"},
 	}
 	if len(c.Capabilities) != len(wantCaps) {
@@ -246,7 +246,7 @@ func TestUserContextViewer(t *testing.T) {
 		t.Fatalf("promote: %d %s", resp.Code, resp.Body)
 	}
 	admin := []string{
-		"project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "access.manage", "audit.read", "ai.content.read",
+		"project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "incidents.respond", "access.manage", "audit.read",
 		"members.invite", "members.remove",
 	}
 	c = f.userContext(t, viewer)
@@ -299,7 +299,7 @@ func TestUserContextRestrictedProject(t *testing.T) {
 	}{
 		"member2": {"viewer", []string{"project.read"}},
 		"admin": {"admin", []string{
-			"project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "access.manage", "audit.read", "ai.content.read",
+			"project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "incidents.respond", "access.manage", "audit.read",
 			"members.invite", "members.remove",
 		}},
 	} {
@@ -358,7 +358,7 @@ func TestUserContextLatency(t *testing.T) {
 		t.Fatalf("orgs = %d, capabilities = %d", len(c.Orgs), len(c.Capabilities))
 	}
 	admin := []string{
-		"project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "access.manage", "audit.read", "ai.content.read",
+		"project.read", "project.update", "project.delete", "api_keys.create", "api_keys.revoke", "capture.manage", "alerts.manage", "incidents.respond", "access.manage", "audit.read",
 		"members.invite", "members.remove",
 	}
 	for slug, caps := range c.Capabilities {

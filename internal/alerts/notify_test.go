@@ -42,37 +42,238 @@ var (
 	testNow = time.Date(2026, 11, 4, 10, 6, 0, 0, time.UTC)
 )
 
-// eventRow is the GetAlertEventNotification row of the sample event, open
-// or resolved.
-func eventRow(kind NotificationKind, channels ...uuid.UUID) db.GetAlertEventNotificationRow {
-	latest := 0.012
-	row := db.GetAlertEventNotificationRow{
-		ID: testEventID, State: "triggered", Value: 0.125, StartedAt: testStart,
-		RuleID: testRuleID, ProjectID: testProjectID, RuleName: "Checkout <5xx> rate & more",
-		Environment: "production", Metric: string(MetricErrorRate), Condition: string(ConditionGT),
-		Threshold: 0.05, WindowS: 300, ChannelIds: channels,
-		AppID: testAppID, AppName: "storefront", ProjectSlug: "shop", LatestValue: &latest,
+// incidentRow is the GetIncidentNotification row of the sample Incident,
+// which the sample rule's channels are notified of.
+func incidentRow(channels ...uuid.UUID) db.GetIncidentNotificationRow {
+	return db.GetIncidentNotificationRow{
+		ID: testEventID, ProjectID: testProjectID, Ref: 42, Title: "Checkout <5xx> rate & more on storefront · production",
+		State: "open", Severity: "high", Environment: "production", AppIds: []uuid.UUID{testAppID},
+		StartedAt: testStart, UpdatedAt: testStart, ProjectSlug: "shop", ChannelIds: channels,
+		AffectedConsumers: new(int32(38)), AnonymousShare: new(0.25), EndpointCount: new(int32(4)), PeakFailingShare: new(0.41),
 	}
-	if kind == NotifyResolved {
-		row.State = "resolved"
-		end := testEnd
-		row.EndedAt = &end
-	}
+}
+
+// resolvedRow is incidentRow once it has resolved.
+func resolvedRow(channels ...uuid.UUID) db.GetIncidentNotificationRow {
+	row := incidentRow(channels...)
+	end := testEnd
+	row.State, row.ResolvedAt, row.UpdatedAt = "resolved", &end, end
 	return row
 }
 
-func TestNotificationText(t *testing.T) {
-	n := NotificationFromRow(NotifyTriggered, eventRow(NotifyTriggered), testUIURL)
-	if got, want := n.URL, "https://app.example.com/shop/incidents?event="+testEventID.String(); got != want {
+func sampleAlerts() []db.ListIncidentAlertsRow {
+	end := testEnd
+	return []db.ListIncidentAlertsRow{{
+		ID: uuid.MustParse("3c6f0a8e-9d2b-4c71-a5e4-7b1d2f903a66"), RuleID: &testRuleID, SourceName: "Checkout <5xx> rate & more",
+		State: "resolved", Value: 0.125, StartedAt: testStart, EndedAt: &end, RuleAppID: &testAppID,
+	}}
+}
+
+func sampleNotification(kind NotificationKind, asOf time.Time) Notification {
+	return IncidentNotificationFromRow(kind, rowFor(kind), []db.ListAppNamesRow{{ID: testAppID, Name: "storefront"}}, sampleAlerts(), asOf, testUIURL)
+}
+
+func TestIncidentWebhookNamesTheAlertSourceKind(t *testing.T) {
+	check, app := uuid.New(), uuid.New()
+	alerts := []db.ListIncidentAlertsRow{
+		{ID: uuid.New(), Kind: "health_check", HealthCheckID: &check, SourceName: "api.example.com/healthz", State: "triggered", StartedAt: testStart},
+		{ID: uuid.New(), Kind: "uptime", MonitorAppID: &app, SourceName: "No heartbeats", State: "triggered", StartedAt: testStart},
+	}
+	n := IncidentNotificationFromRow(NotifyOpened, rowFor(NotifyOpened), nil, alerts, testStart, testUIURL)
+	b, err := n.WebhookPayload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Type   string `json:"type"`
+		Alerts []struct {
+			Source struct {
+				Kind string `json:"kind"`
+				ID   string `json:"id"`
+			} `json:"source"`
+		} `json:"alerts"`
+	}
+	if err := json.Unmarshal(b, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Type != "incident.opened" || len(body.Alerts) != 2 ||
+		body.Alerts[0].Source.Kind != "health_check" || body.Alerts[0].Source.ID != check.String() ||
+		body.Alerts[1].Source.Kind != "uptime" || body.Alerts[1].Source.ID != app.String() {
+		t.Errorf("payload = %s", b)
+	}
+}
+
+func TestIncidentNotificationText(t *testing.T) {
+	opened := sampleNotification(NotifyOpened, testStart.Add(2*time.Minute))
+	if got, want := opened.URL, "https://app.example.com/project/shop/incidents/42"; got != want {
 		t.Errorf("URL = %s, want %s", got, want)
 	}
-	if got, want := n.Summary(), "Error rate (4xx + 5xx) on storefront (production) is 12.5%, > 5% over the last 5 minutes."; got != want {
-		t.Errorf("summary = %q, want %q", got, want)
+	for _, c := range []struct {
+		n              Notification
+		title, summary string
+	}{
+		{opened, "INC-42 opened: Checkout <5xx> rate & more on storefront · production",
+			"High severity in production on storefront. It has been open for 2 minutes."},
+		{sampleNotification(NotifyResolved, testEnd), "INC-42 resolved: Checkout <5xx> rate & more on storefront · production",
+			"High severity in production on storefront. It lasted 35 minutes."},
+		{sampleNotification(NotifySeverityRaised, testStart.Add(2*time.Minute)), "INC-42 severity raised: Checkout <5xx> rate & more on storefront · production",
+			"High severity in production on storefront. It has been open for 2 minutes."},
+		{sampleNotification(NotifyReopened, testStart.Add(2*time.Minute)), "INC-42 reopened: Checkout <5xx> rate & more on storefront · production",
+			"High severity in production on storefront. It reopened after it had resolved and has run for 2 minutes."},
+	} {
+		if got := c.n.Title(); got != c.title {
+			t.Errorf("title = %q, want %q", got, c.title)
+		}
+		if got := c.n.Summary(); got != c.summary {
+			t.Errorf("summary = %q, want %q", got, c.summary)
+		}
 	}
-	r := NotificationFromRow(NotifyResolved, eventRow(NotifyResolved), testUIURL)
-	if r.ValueText() != "1.2%" || r.EndedAt == nil || !r.EndedAt.Equal(testEnd) {
-		t.Errorf("resolved = %+v", r)
+}
+
+func TestIncidentNotificationImpact(t *testing.T) {
+	impactFact := func(n Notification) string {
+		for _, f := range n.facts() {
+			if f.title == "Impact" {
+				return f.value
+			}
+		}
+		return ""
 	}
+	for _, kind := range incidentKinds {
+		n := sampleNotification(kind, testEnd)
+		if got, want := impactFact(n), "38 consumers · 4 endpoints · 41% failing"; got != want {
+			t.Errorf("%s: Impact fact = %q, want %q", kind, got, want)
+		}
+		if got := n.EmailData()["impact"]; got != "38 consumers · 4 endpoints · 41% failing" {
+			t.Errorf("%s: email impact = %v", kind, got)
+		}
+	}
+
+	row := incidentRow()
+	row.AffectedConsumers = nil
+	n := IncidentNotificationFromRow(NotifyOpened, row, nil, nil, testStart, testUIURL)
+	if got := impactFact(n); got != "" {
+		t.Errorf("an Incident without a computed Impact shows %q", got)
+	}
+	if got := n.EmailData()["impact"]; got != "" {
+		t.Errorf("email impact without a computed Impact = %v, want empty", got)
+	}
+}
+
+func TestIncidentWebhookPayload(t *testing.T) {
+	for _, c := range []struct {
+		kind             NotificationKind
+		asOf             time.Time
+		eventType, state string
+		resolved         bool
+	}{
+		{NotifyOpened, testStart.Add(2 * time.Minute), "incident.opened", "open", false},
+		{NotifyResolved, testEnd, "incident.resolved", "resolved", true},
+		{NotifyReopened, testStart.Add(2 * time.Minute), "incident.updated", "open", false},
+		{NotifySeverityRaised, testStart.Add(2 * time.Minute), "incident.updated", "open", false},
+	} {
+		t.Run(string(c.kind), func(t *testing.T) {
+			n := sampleNotification(c.kind, c.asOf)
+			if got := n.WebhookEventType(); got != c.eventType {
+				t.Errorf("event type = %s, want %s", got, c.eventType)
+			}
+			body, err := n.WebhookPayload()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Type     string           `json:"type"`
+				Incident map[string]any   `json:"incident"`
+				Alerts   []map[string]any `json:"alerts"`
+				Project  string           `json:"project"`
+			}
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Type != c.eventType || got.Project != "shop" {
+				t.Errorf("type %s project %s", got.Type, got.Project)
+			}
+			want := map[string]any{
+				"id": testEventID.String(), "reference": "INC-42", "title": "Checkout <5xx> rate & more on storefront · production",
+				"state": c.state, "severity": "high", "environment": "production",
+				"started_at": "2026-11-04T09:30:00Z", "url": "https://app.example.com/project/shop/incidents/42",
+			}
+			for k, v := range want {
+				if got.Incident[k] != v {
+					t.Errorf("incident.%s = %v, want %v", k, got.Incident[k], v)
+				}
+			}
+			if _, ok := got.Incident["updated_at"]; !ok {
+				t.Error("incident.updated_at missing")
+			}
+			if resolved, ok := got.Incident["resolved_at"]; !ok || (resolved != nil) != c.resolved {
+				t.Errorf("incident.resolved_at = %v (present %v), resolved = %v", resolved, ok, c.resolved)
+			}
+			apps, _ := got.Incident["apps"].([]any)
+			if len(apps) != 1 || apps[0].(map[string]any)["name"] != "storefront" || apps[0].(map[string]any)["id"] != testAppID.String() {
+				t.Errorf("incident.apps = %v", got.Incident["apps"])
+			}
+			if len(got.Alerts) != 1 {
+				t.Fatalf("alerts = %v", got.Alerts)
+			}
+			a := got.Alerts[0]
+			src, _ := a["source"].(map[string]any)
+			if a["id"] != "3c6f0a8e-9d2b-4c71-a5e4-7b1d2f903a66" || a["state"] != "resolved" || a["value"] != 0.125 ||
+				a["started_at"] != "2026-11-04T09:30:00Z" || a["ended_at"] != "2026-11-04T10:05:00Z" ||
+				src["kind"] != "rule" || src["id"] != testRuleID.String() || src["name"] != "Checkout <5xx> rate & more" {
+				t.Errorf("alert = %v", a)
+			}
+			if strings.Contains(string(body), "alert.") {
+				t.Errorf("payload mentions an alert.* event: %s", body)
+			}
+		})
+	}
+}
+
+// TestIncidentDeliveriesAreRecorded checks that every attempt, per channel,
+// lands on the Incident's Timeline as sent or failed.
+func TestIncidentDeliveriesAreRecorded(t *testing.T) {
+	srv := newRecorder(t)
+	h := newHarness(t, srv.Client())
+	hook := h.addChannel(t, ChannelWebhook, `{"url":"`+srv.URL+`/hooks/apilens","secret":"whsec_0123456789abcdef"}`)
+	mail := h.addChannel(t, ChannelEmail, `{"addresses":["oncall@example.com"]}`)
+	h.store.incidents[testEventID] = incidentRow(hook, mail)
+	deliver := func(ch uuid.UUID, attempt int) error {
+		return h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyOpened, At: testNow}, attempt)
+	}
+
+	srv.status = http.StatusBadGateway
+	if err := deliver(hook, 1); err == nil {
+		t.Fatal("a 502 was not an error")
+	}
+	srv.status = http.StatusOK
+	if err := deliver(hook, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliver(mail, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(h.store.timelineKinds(), ","), "notification_failed,notification_sent,notification_sent"; got != want {
+		t.Fatalf("timeline = %s, want %s", got, want)
+	}
+	failed := h.store.timeline[0]
+	if failed.IncidentID != testEventID || failed.ActorKind != "system" {
+		t.Errorf("entry = %+v", failed)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(failed.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["channel_id"] != hook.String() || payload["channel_type"] != "webhook" || payload["notification"] != "opened" ||
+		payload["error"] != "alerts: delivery failed: HTTP 502" {
+		t.Errorf("payload = %v", payload)
+	}
+	if strings.Contains(string(failed.Payload), srv.URL) || strings.Contains(string(failed.Payload), "whsec_") {
+		t.Errorf("payload carries the channel's URL or secret: %s", failed.Payload)
+	}
+}
+
+func TestNotificationText(t *testing.T) {
 	for _, c := range []struct {
 		m    Metric
 		v    float64
@@ -231,61 +432,57 @@ func checkGolden(t *testing.T, file string, v any) {
 
 // fakeStore is an in-memory NotifyStore.
 type fakeStore struct {
-	mu       sync.Mutex
-	events   map[uuid.UUID]db.GetAlertEventNotificationRow
-	uptime   map[uuid.UUID]db.GetUptimeEventNotificationRow
-	health   map[uuid.UUID]db.GetHealthCheckEventNotificationRow
-	channels map[uuid.UUID]db.NotificationChannel
-	notified map[uuid.UUID]time.Time
-	err      error
+	mu        sync.Mutex
+	incidents map[uuid.UUID]db.GetIncidentNotificationRow
+	timeline  []db.AddIncidentTimelineEntryParams
+	channels  map[uuid.UUID]db.NotificationChannel
+	err       error
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		events: map[uuid.UUID]db.GetAlertEventNotificationRow{}, uptime: map[uuid.UUID]db.GetUptimeEventNotificationRow{},
-		health:   map[uuid.UUID]db.GetHealthCheckEventNotificationRow{},
-		channels: map[uuid.UUID]db.NotificationChannel{},
-		notified: map[uuid.UUID]time.Time{},
+		incidents: map[uuid.UUID]db.GetIncidentNotificationRow{},
+		channels:  map[uuid.UUID]db.NotificationChannel{},
 	}
 }
 
-func (s *fakeStore) GetAlertEventNotification(_ context.Context, id uuid.UUID) (db.GetAlertEventNotificationRow, error) {
+func (s *fakeStore) GetIncidentNotification(_ context.Context, id uuid.UUID) (db.GetIncidentNotificationRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
-		return db.GetAlertEventNotificationRow{}, s.err
+		return db.GetIncidentNotificationRow{}, s.err
 	}
-	r, ok := s.events[id]
+	r, ok := s.incidents[id]
 	if !ok {
 		return r, pgx.ErrNoRows
 	}
 	return r, nil
 }
 
-func (s *fakeStore) GetUptimeEventNotification(_ context.Context, id uuid.UUID) (db.GetUptimeEventNotificationRow, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.err != nil {
-		return db.GetUptimeEventNotificationRow{}, s.err
-	}
-	r, ok := s.uptime[id]
-	if !ok {
-		return r, pgx.ErrNoRows
-	}
-	return r, nil
+func (s *fakeStore) ListIncidentAlerts(context.Context, *uuid.UUID) ([]db.ListIncidentAlertsRow, error) {
+	return sampleAlerts(), nil
 }
 
-func (s *fakeStore) GetHealthCheckEventNotification(_ context.Context, id uuid.UUID) (db.GetHealthCheckEventNotificationRow, error) {
+func (s *fakeStore) ListAppNames(context.Context, db.ListAppNamesParams) ([]db.ListAppNamesRow, error) {
+	return []db.ListAppNamesRow{{ID: testAppID, Name: "storefront"}}, nil
+}
+
+func (s *fakeStore) AddIncidentTimelineEntry(_ context.Context, arg db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return db.GetHealthCheckEventNotificationRow{}, s.err
+	s.timeline = append(s.timeline, arg)
+	return db.IncidentTimeline{}, nil
+}
+
+// timelineKinds are the kinds of the entries recorded on the Incident.
+func (s *fakeStore) timelineKinds() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var kinds []string
+	for _, e := range s.timeline {
+		kinds = append(kinds, e.Kind)
 	}
-	r, ok := s.health[id]
-	if !ok {
-		return r, pgx.ErrNoRows
-	}
-	return r, nil
+	return kinds
 }
 
 func (s *fakeStore) ListNotificationChannelsByIDs(_ context.Context, arg db.ListNotificationChannelsByIDsParams) ([]db.NotificationChannel, error) {
@@ -308,16 +505,6 @@ func (s *fakeStore) GetNotificationChannel(_ context.Context, arg db.GetNotifica
 		return c, pgx.ErrNoRows
 	}
 	return c, nil
-}
-
-func (s *fakeStore) MarkAlertEventNotified(_ context.Context, arg db.MarkAlertEventNotifiedParams) (int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.notified[arg.ID]; ok {
-		return 0, nil
-	}
-	s.notified[arg.ID] = arg.NotifiedAt
-	return 1, nil
 }
 
 // fakeJobs records inserted job args.
@@ -381,11 +568,22 @@ func (h *harness) work(args DeliverArgs, attempt int) error {
 	})
 }
 
+// incidentKinds are the notifications an Incident sends.
+var incidentKinds = []NotificationKind{NotifyOpened, NotifyResolved, NotifyReopened}
+
+// rowFor is the sample Incident as it is when kind is sent.
+func rowFor(kind NotificationKind, channels ...uuid.UUID) db.GetIncidentNotificationRow {
+	if kind == NotifyResolved {
+		return resolvedRow(channels...)
+	}
+	return incidentRow(channels...)
+}
+
 // TestChannelContracts posts each kind of notification to each HTTP channel
 // and compares the requests to the recorded payloads in testdata/notify.
 func TestChannelContracts(t *testing.T) {
 	for _, typ := range []ChannelType{ChannelSlack, ChannelTeams, ChannelWebhook} {
-		for _, kind := range []NotificationKind{NotifyTriggered, NotifyResolved} {
+		for _, kind := range incidentKinds {
 			t.Run(string(typ)+"_"+string(kind), func(t *testing.T) {
 				srv := newRecorder(t)
 				h := newHarness(t, srv.Client())
@@ -398,8 +596,8 @@ func TestChannelContracts(t *testing.T) {
 					config = `{"webhook_url":"` + srv.URL + `/services/T000/B000/XXXX"}`
 				}
 				ch := h.addChannel(t, typ, config)
-				h.store.events[testEventID] = eventRow(kind, ch)
-				if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: kind}, 1); err != nil {
+				h.store.incidents[testEventID] = rowFor(kind, ch)
+				if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: kind, At: testNow}, 1); err != nil {
 					t.Fatal(err)
 				}
 				reqs := srv.requests()
@@ -419,10 +617,6 @@ func TestChannelContracts(t *testing.T) {
 					}
 				}
 				checkGolden(t, string(typ)+"_"+string(kind)+".json", reqs[0])
-				_, marked := h.store.notified[testEventID]
-				if marked != (kind == NotifyTriggered) {
-					t.Errorf("notified_at set = %v for %s", marked, kind)
-				}
 			})
 		}
 	}
@@ -435,12 +629,12 @@ func TestEmailContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []NotificationKind{NotifyTriggered, NotifyResolved} {
+	for _, kind := range incidentKinds {
 		t.Run(string(kind), func(t *testing.T) {
 			h := newHarness(t, nil)
 			ch := h.addChannel(t, ChannelEmail, `{"addresses":["oncall@example.com","ops@example.com"]}`)
-			h.store.events[testEventID] = eventRow(kind, ch)
-			if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: kind}, 1); err != nil {
+			h.store.incidents[testEventID] = rowFor(kind, ch)
+			if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: kind, At: testNow}, 1); err != nil {
 				t.Fatal(err)
 			}
 			jobs := h.jobs.inserted()
@@ -462,7 +656,7 @@ func TestEmailContract(t *testing.T) {
 				if err != nil {
 					t.Fatalf("render %s: %v", stored.Template, err)
 				}
-				if !strings.Contains(msg.Text, "https://app.example.com/shop/incidents?event="+testEventID.String()) {
+				if !strings.Contains(msg.Text, "https://app.example.com/project/shop/incidents/42") {
 					t.Errorf("no incident link in:\n%s", msg.Text)
 				}
 			}
@@ -497,15 +691,12 @@ func TestDeliverSecretsNeverLogged(t *testing.T) {
 		srv.status = http.StatusInternalServerError
 		h := newHarness(t, srv.Client())
 		ch := h.addChannel(t, ChannelSlack, `{"webhook_url":"`+srv.URL+`/services/`+token+`"}`)
-		h.store.events[testEventID] = eventRow(NotifyTriggered, ch)
-		err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyTriggered}, 1)
+		h.store.incidents[testEventID] = incidentRow(ch)
+		err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyOpened}, 1)
 		var de *DeliveryError
 		var cancel *river.JobCancelError
 		if !errors.As(err, &de) || de.Status != 500 || errors.As(err, &cancel) {
 			t.Fatalf("err = %v, want a retryable HTTP 500", err)
-		}
-		if _, ok := h.store.notified[testEventID]; ok {
-			t.Error("notified_at set after a failed delivery")
 		}
 		check(t, h, err)
 	})
@@ -515,8 +706,8 @@ func TestDeliverSecretsNeverLogged(t *testing.T) {
 		srv.status = http.StatusNotFound
 		h := newHarness(t, srv.Client())
 		ch := h.addChannel(t, ChannelWebhook, `{"url":"`+srv.URL+`/`+token+`","secret":"`+secret+`"}`)
-		h.store.events[testEventID] = eventRow(NotifyTriggered, ch)
-		err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyTriggered}, 1)
+		h.store.incidents[testEventID] = incidentRow(ch)
+		err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyOpened}, 1)
 		var cancel *river.JobCancelError
 		if !errors.As(err, &cancel) {
 			t.Fatalf("err = %v, want JobCancel", err)
@@ -530,7 +721,7 @@ func TestDeliverSecretsNeverLogged(t *testing.T) {
 		srv.Close()
 		h := newHarness(t, srv.Client())
 		ch := h.addChannel(t, ChannelTeams, `{"webhook_url":"`+url+`/webhookb2/`+token+`"}`)
-		h.store.events[testEventID] = eventRow(NotifyResolved, ch)
+		h.store.incidents[testEventID] = resolvedRow(ch)
 		err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyResolved}, 1+NotifyMaxRetries)
 		if err == nil {
 			t.Fatal("delivered to a closed server")
@@ -542,8 +733,8 @@ func TestDeliverSecretsNeverLogged(t *testing.T) {
 		srv := newRecorder(t)
 		h := newHarness(t, nil) // the guarded default client
 		ch := h.addChannel(t, ChannelSlack, `{"webhook_url":"`+srv.URL+`/services/`+token+`"}`)
-		h.store.events[testEventID] = eventRow(NotifyTriggered, ch)
-		err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyTriggered}, 1)
+		h.store.incidents[testEventID] = incidentRow(ch)
+		err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyOpened}, 1)
 		var cancel *river.JobCancelError
 		if !errors.As(err, &cancel) || !strings.Contains(err.Error(), "not a public address") {
 			t.Fatalf("err = %v, want a dropped delivery to a blocked address", err)
@@ -557,8 +748,8 @@ func TestDeliverSecretsNeverLogged(t *testing.T) {
 	t.Run("email addresses", func(t *testing.T) {
 		h := newHarness(t, nil)
 		ch := h.addChannel(t, ChannelEmail, `{"addresses":["SECRET@example.com"]}`)
-		h.store.events[testEventID] = eventRow(NotifyTriggered, ch)
-		if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyTriggered}, 1); err != nil {
+		h.store.incidents[testEventID] = incidentRow(ch)
+		if err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyOpened}, 1); err != nil {
 			t.Fatal(err)
 		}
 		check(t, h, nil)
@@ -569,8 +760,8 @@ func TestDeliverSecretsNeverLogged(t *testing.T) {
 		ch := h.addChannel(t, ChannelSlack, `{"webhook_url":"`+"https://hooks.slack.com/services/"+token+`"}`)
 		c := h.store.channels[ch]
 		c.ConfigEnc[len(c.ConfigEnc)-1] ^= 1 // tampered
-		h.store.events[testEventID] = eventRow(NotifyTriggered, ch)
-		err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyTriggered}, 1)
+		h.store.incidents[testEventID] = incidentRow(ch)
+		err := h.work(DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyOpened}, 1)
 		var cancel *river.JobCancelError
 		if !errors.As(err, &cancel) || !errors.Is(err, idkeys.ErrDecrypt) {
 			t.Fatalf("err = %v, want a dropped ErrDecrypt", err)
@@ -579,7 +770,7 @@ func TestDeliverSecretsNeverLogged(t *testing.T) {
 	})
 
 	t.Run("job args carry ids only", func(t *testing.T) {
-		b, err := json.Marshal(DeliverArgs{EventID: testEventID, ChannelID: testRuleID, Notification: NotifyTriggered})
+		b, err := json.Marshal(DeliverArgs{EventID: testEventID, ChannelID: testRuleID, Notification: NotifyOpened})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -596,15 +787,15 @@ func TestDeliverSkipsWhatIsGone(t *testing.T) {
 	ch := h.addChannel(t, ChannelEmail, `{"addresses":["oncall@example.com"]}`)
 	other := uuid.New()
 	// Event deleted with its rule.
-	if sent, err := h.n.Deliver(context.Background(), DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyTriggered}); sent || err != nil {
+	if sent, err := h.n.Deliver(context.Background(), DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyOpened}); sent || err != nil {
 		t.Errorf("deleted event: %v %v", sent, err)
 	}
 	// Channel removed from the rule, or deleted.
-	h.store.events[testEventID] = eventRow(NotifyTriggered, other)
-	if sent, err := h.n.Deliver(context.Background(), DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyTriggered}); sent || err != nil {
+	h.store.incidents[testEventID] = incidentRow(other)
+	if sent, err := h.n.Deliver(context.Background(), DeliverArgs{EventID: testEventID, ChannelID: ch, Notification: NotifyOpened}); sent || err != nil {
 		t.Errorf("removed channel: %v %v", sent, err)
 	}
-	if sent, err := h.n.Deliver(context.Background(), DeliverArgs{EventID: testEventID, ChannelID: other, Notification: NotifyTriggered}); sent || err != nil {
+	if sent, err := h.n.Deliver(context.Background(), DeliverArgs{EventID: testEventID, ChannelID: other, Notification: NotifyOpened}); sent || err != nil {
 		t.Errorf("deleted channel: %v %v", sent, err)
 	}
 	if n := len(h.jobs.inserted()); n != 0 {
@@ -617,7 +808,7 @@ func TestFanOut(t *testing.T) {
 	email := h.addChannel(t, ChannelEmail, `{"addresses":["oncall@example.com"]}`)
 	slack := h.addChannel(t, ChannelSlack, `{"webhook_url":"https://hooks.slack.com/services/T/B/X"}`)
 	deleted := uuid.New()
-	h.store.events[testEventID] = eventRow(NotifyResolved, email, slack, deleted)
+	h.store.incidents[testEventID] = resolvedRow(email, slack, deleted)
 	n, err := h.n.FanOut(context.Background(), NotifyArgs{EventID: testEventID, Notification: NotifyResolved})
 	if err != nil || n != 2 {
 		t.Fatalf("FanOut = %d, %v; want 2", n, err)
@@ -633,7 +824,7 @@ func TestFanOut(t *testing.T) {
 	if !got[email] || !got[slack] {
 		t.Errorf("delivered to %v", got)
 	}
-	if n, err := h.n.FanOut(context.Background(), NotifyArgs{EventID: uuid.New(), Notification: NotifyTriggered}); n != 0 || err != nil {
+	if n, err := h.n.FanOut(context.Background(), NotifyArgs{EventID: uuid.New(), Notification: NotifyOpened}); n != 0 || err != nil {
 		t.Errorf("deleted event: %d, %v", n, err)
 	}
 	var cancel *river.JobCancelError
@@ -648,11 +839,53 @@ func TestJobUniqueness(t *testing.T) {
 			t.Errorf("opts = %+v", opts)
 		}
 	}
-	a := DeliverArgs{EventID: testEventID, ChannelID: testRuleID, Notification: NotifyTriggered}
+	a := DeliverArgs{EventID: testEventID, ChannelID: testRuleID, Notification: NotifyOpened}
 	b := a
 	b.Notification = NotifyResolved
 	again := a
 	if a.DeliveryID() != again.DeliveryID() || a.DeliveryID() == b.DeliveryID() {
 		t.Error("delivery ids must be stable per event, channel and kind")
+	}
+	later := a
+	later.At = testNow
+	if later.DeliveryID() == a.DeliveryID() {
+		t.Error("a later transition of the same Incident needs its own delivery id")
+	}
+}
+
+func TestIncidentNotificationBreakdown(t *testing.T) {
+	fact := func(n Notification, title string) string {
+		for _, f := range n.facts() {
+			if f.title == title {
+				return f.value
+			}
+		}
+		return ""
+	}
+	row := incidentRow()
+	row.Breakdowns = []byte(`{"dimensions":[
+		{"dimension":"status","values":[{"value":"429","label":"429","failures":20,"failure_share":1,"traffic_share":0.01,"lift":100,"highlighted":true}]},
+		{"dimension":"consumer","values":[
+			{"value":"c3","label":"Acme","failures":10,"failure_share":0.5,"traffic_share":0.1,"lift":5,"highlighted":true},
+			{"value":"c7","label":"Globex","failures":10,"failure_share":0.5,"traffic_share":0.1,"lift":5,"highlighted":true}]}]}`)
+	n := IncidentNotificationFromRow(NotifyOpened, row, nil, nil, testStart, testUIURL)
+	if got, want := fact(n, "Throttled consumers"), "Acme, Globex"; got != want {
+		t.Errorf("Throttled consumers fact = %q, want %q", got, want)
+	}
+	if got := fact(n, "Biggest change"); !strings.HasPrefix(got, "status code 429: 100% of failures") {
+		t.Errorf("Biggest change fact = %q", got)
+	}
+	data := n.EmailData()
+	if data["throttled"] != "Acme, Globex" || data["breakdown"] == "" {
+		t.Errorf("email data = %v", data)
+	}
+	b, err := n.WebhookPayload()
+	if err != nil || !strings.Contains(string(b), `"throttled":["Acme","Globex"]`) {
+		t.Errorf("webhook payload = %s, %v", b, err)
+	}
+
+	none := IncidentNotificationFromRow(NotifyOpened, incidentRow(), nil, nil, testStart, testUIURL)
+	if fact(none, "Biggest change") != "" || fact(none, "Throttled consumers") != "" || none.EmailData()["breakdown"] != "" {
+		t.Error("an Incident without Breakdowns shows none")
 	}
 }

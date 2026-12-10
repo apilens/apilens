@@ -8,6 +8,7 @@ import (
 	htmltemplate "html/template"
 	"io/fs"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	texttemplate "text/template"
@@ -37,6 +38,13 @@ import (
 //   - date T      T as "4 November 2026".
 //   - security CHANGE  the copy (.Subject, .Summary) for a security_change
 //     value; unknown values fail the render.
+//   - logo        the configured lockup (WithLogo), or nil for the text
+//     wordmark; used by the HTML layout.
+//   - dict K V ..., list X ..., rows LABEL VALUE ...  build the arguments
+//     of the partials in layout.html.tmpl (tag, heading, para, button,
+//     code, details, callout, metric, list, steps, strip_bar, links);
+//     tone NAME and button KIND give their colours (partials.go); spaced
+//     CODE writes "482 913".
 
 //go:embed templates
 var embedded embed.FS
@@ -59,6 +67,15 @@ type compiled struct {
 type Renderer struct {
 	templates map[string]compiled
 	uiURL     *url.URL // nil: link fails
+	logo      *Logo    // nil: the text wordmark
+}
+
+// Logo is the hosted lockup image shown above every email (email.logo_url,
+// email.logo_dark_url). Dark is optional: without it the light image is
+// shown in dark mode too.
+type Logo struct {
+	Light string
+	Dark  string
 }
 
 // Option configures a Renderer.
@@ -75,6 +92,31 @@ func WithPublicUIURL(raw string) Option {
 		u.Path = strings.TrimSuffix(u.Path, "/")
 		u.RawPath, u.RawQuery, u.Fragment = "", "", ""
 		r.uiURL = u
+		return nil
+	}
+}
+
+// WithLogo shows the lockup at light (and dark, when set) above every email
+// instead of the text wordmark. Both must be absolute http(s) URLs. An empty
+// light URL keeps the text wordmark.
+func WithLogo(light, dark string) Option {
+	return func(r *Renderer) error {
+		if light == "" {
+			if dark != "" {
+				return errors.New("email: a dark logo needs a light logo")
+			}
+			return nil
+		}
+		for _, raw := range []string{light, dark} {
+			if raw == "" {
+				continue
+			}
+			u, err := url.Parse(raw)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("email: logo URL %q: want an absolute http(s) URL", raw)
+			}
+		}
+		r.logo = &Logo{Light: light, Dark: dark}
 		return nil
 	}
 }
@@ -160,6 +202,10 @@ func (r *Renderer) Names() []string {
 	return names
 }
 
+// blankLines matches two or more blank lines, which the text partials leave
+// between blocks.
+var blankLines = regexp.MustCompile(`\n[ \t]*\n(?:[ \t]*\n)+`)
+
 // Render executes template name with data and returns the message for to.
 func (r *Renderer) Render(name, to string, data map[string]any) (*Message, error) {
 	c, ok := r.templates[name]
@@ -188,7 +234,7 @@ func (r *Renderer) Render(name, to string, data map[string]any) (*Message, error
 	}
 	return &Message{
 		To: to, Subject: subj, Template: name,
-		Text: strings.TrimSpace(text.String()) + "\n",
+		Text: strings.TrimSpace(blankLines.ReplaceAllString(text.String(), "\n\n")) + "\n",
 		HTML: strings.TrimSpace(html.String()),
 	}, nil
 }
@@ -202,6 +248,14 @@ func (r *Renderer) funcs() map[string]any {
 		"date":     func(v any) (string, error) { return formatTime(v, "2 January 2006") },
 		"security": securityChangeCopy,
 		"project":  projectChangeCopy,
+		"logo":     func() *Logo { return r.logo },
+		"tone":     tone,
+		"button":   button,
+		"dict":     dict,
+		"list":     list,
+		"rows":     rows,
+		"spaced":   spaced,
+		"add":      func(a, b int) int { return a + b },
 	}
 }
 

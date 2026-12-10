@@ -33,13 +33,10 @@ public final class ApiLensConfig {
   public static final String ENV_CAPTURE_RESOURCES = "APILENS_CAPTURE_RESOURCES";
   /** Env switch: {@code APILENS_CAPTURE_PROCESS_LIST=false} never lists the container's processes. */
   public static final String ENV_CAPTURE_PROCESS_LIST = "APILENS_CAPTURE_PROCESS_LIST";
-  /** Env kill switch: {@code APILENS_CAPTURE_LLM_CALLS=false} never captures LLM calls. */
-  public static final String ENV_CAPTURE_LLM_CALLS = "APILENS_CAPTURE_LLM_CALLS";
-  /**
-   * Opt-in: {@code APILENS_CAPTURE_LLM_CONTENT=true} sends the prompt messages and the reply of
-   * chat-like LLM calls (redacted and capped) when the code does not set {@code captureLlmContent}.
-   */
-  public static final String ENV_CAPTURE_LLM_CONTENT = "APILENS_CAPTURE_LLM_CONTENT";
+  /** Env kill switch: {@code APILENS_CAPTURE_DEPENDENCIES=false} never counts dependency calls. */
+  public static final String ENV_CAPTURE_DEPENDENCIES = "APILENS_CAPTURE_DEPENDENCIES";
+  /** Env kill switch: {@code APILENS_KEEP_SLOW_TRACES=false} never keeps a slow request's spans. */
+  public static final String ENV_KEEP_SLOW_TRACES = "APILENS_KEEP_SLOW_TRACES";
   /** Default and shortest {@link #resourcesInterval()}. */
   public static final Duration MIN_RESOURCES_INTERVAL = Duration.ofSeconds(15);
   /** Default {@link #shutdownTimeout()}. */
@@ -53,7 +50,6 @@ public final class ApiLensConfig {
   private final String ingestPath;
   private final String spansPath;
   private final String logsPath;
-  private final String llmCallsPath;
   private final String environment;
   private final String release;
   private final String commit;
@@ -82,9 +78,8 @@ public final class ApiLensConfig {
   private final boolean captureResources;
   private final Duration resourcesInterval;
   private final boolean captureProcessList;
-  private final boolean captureLlmCalls;
-  private final boolean captureLlmContent;
-  private final Map<String, String> llmHosts;
+  private final boolean captureDependencies;
+  private final boolean keepSlowTraces;
 
   private ApiLensConfig(Builder builder) {
     this.apiKey = Strings.clean(builder.apiKey);
@@ -98,7 +93,6 @@ public final class ApiLensConfig {
     this.ingestPath = Strings.firstNonBlank(builder.ingestPath, "requests");
     this.spansPath = Strings.firstNonBlank(builder.spansPath, "traces");
     this.logsPath = Strings.firstNonBlank(builder.logsPath, "logs");
-    this.llmCallsPath = Strings.firstNonBlank(builder.llmCallsPath, "llm-calls");
     this.environment = Strings.firstNonBlank(builder.environment, "production");
     this.release = Strings.firstNonBlank(builder.release, detectRelease());
     this.commit = Strings.firstNonBlank(builder.commit, detectCommit());
@@ -129,12 +123,8 @@ public final class ApiLensConfig {
         ? MIN_RESOURCES_INTERVAL
         : builder.resourcesInterval;
     this.captureProcessList = builder.captureProcessList;
-    this.captureLlmCalls = builder.captureLlmCalls;
-    // Explicit (code, Spring property) > env APILENS_CAPTURE_LLM_CONTENT > off.
-    this.captureLlmContent = builder.captureLlmContent != null
-        ? builder.captureLlmContent
-        : envOptIn(builder.env, ENV_CAPTURE_LLM_CONTENT);
-    this.llmHosts = Map.copyOf(builder.llmHosts);
+    this.captureDependencies = builder.captureDependencies;
+    this.keepSlowTraces = builder.keepSlowTraces;
   }
 
   public static Builder builder() {
@@ -192,8 +182,8 @@ public final class ApiLensConfig {
     set(env.bool(ENV_CAPTURE_RESOURCES), builder::captureResources);
     set(env.seconds("APILENS_RESOURCES_INTERVAL"), builder::resourcesInterval);
     set(env.bool(ENV_CAPTURE_PROCESS_LIST), builder::captureProcessList);
-    set(env.bool(ENV_CAPTURE_LLM_CALLS), builder::captureLlmCalls);
-    set(env.bool(ENV_CAPTURE_LLM_CONTENT), builder::captureLlmContent);
+    set(env.bool(ENV_CAPTURE_DEPENDENCIES), builder::captureDependencies);
+    set(env.bool(ENV_KEEP_SLOW_TRACES), builder::keepSlowTraces);
     return builder;
   }
 
@@ -268,11 +258,6 @@ public final class ApiLensConfig {
 
   public String logsPath() {
     return logsPath;
-  }
-
-  /** LLM call batch path ({@code POST /v1/llm-calls}), relative to the base URL. */
-  public String llmCallsPath() {
-    return llmCallsPath;
   }
 
   public String environment() {
@@ -426,38 +411,23 @@ public final class ApiLensConfig {
   }
 
   /**
-   * Whether calls to LLM providers are captured (ADR 0011): tokens, model, latency and the
-   * endpoint and consumer that made them, never prompts or completions. False when the builder
-   * turned it off or env {@code APILENS_CAPTURE_LLM_CALLS} is false.
+   * Whether every database statement and outbound HTTP call a request makes is counted per
+   * dependency (system, database or host, operation) and sent on the request record as {@code
+   * deps} (ADR 0012). Never sampled, so time per dependency is exact at any {@code sampleRate}.
+   * Needs span capture. False when the builder turned it off or env {@code
+   * APILENS_CAPTURE_DEPENDENCIES} is false.
    */
-  public boolean captureLlmCalls() {
-    return captureLlmCalls && envEnabled(ENV_CAPTURE_LLM_CALLS);
+  public boolean captureDependencies() {
+    return captureDependencies && envEnabled(ENV_CAPTURE_DEPENDENCIES);
   }
 
   /**
-   * Whether the prompt messages and the reply of chat-like LLM calls are sent with the call
-   * record (P8.2; off by default). Base64 media become size and hash markers, emails and API keys
-   * are redacted, JSON tool arguments get the body-field rules, and each call is capped. The
-   * content follows the request's sample decision; the call record itself is always sent. Set by
-   * {@link Builder#captureLlmContent}, else env {@code APILENS_CAPTURE_LLM_CONTENT}.
+   * Whether a request slower than twice its endpoint's recent p95, and slower than 1 s, keeps its
+   * spans even when sampling dropped its detail. Its headers and bodies stay dropped. False when
+   * the builder turned it off or env {@code APILENS_KEEP_SLOW_TRACES} is false.
    */
-  public boolean captureLlmContent() {
-    return captureLlmContent && captureLlmCalls();
-  }
-
-  /** Extra hosts read as LLM calls ({@code "llm-gateway.internal:4000" -> "litellm"}). */
-  public Map<String, String> llmHosts() {
-    return llmHosts;
-  }
-
-  /** True when {@code name} is set to a true value ({@code 1/true/yes/on}); anything else is off. */
-  private static boolean envOptIn(ApiLensEnv env, String name) {
-    try {
-      Boolean value = (env == null ? ApiLensEnv.system() : env).bool(name);
-      return value != null && value;
-    } catch (IllegalArgumentException ex) {
-      return false;
-    }
+  public boolean keepSlowTraces() {
+    return keepSlowTraces && envEnabled(ENV_KEEP_SLOW_TRACES);
   }
 
   private static boolean envEnabled(String name) {
@@ -487,7 +457,6 @@ public final class ApiLensConfig {
     private String ingestPath = "";
     private String spansPath = "";
     private String logsPath = "";
-    private String llmCallsPath = "";
     private String environment = "";
     private String release = "";
     private String commit = "";
@@ -516,10 +485,8 @@ public final class ApiLensConfig {
     private boolean captureResources = true;
     private Duration resourcesInterval = MIN_RESOURCES_INTERVAL;
     private boolean captureProcessList = true;
-    private boolean captureLlmCalls = true;
-    // null: not set in code; env APILENS_CAPTURE_LLM_CONTENT decides.
-    private Boolean captureLlmContent;
-    private Map<String, String> llmHosts = Map.of();
+    private boolean captureDependencies = true;
+    private boolean keepSlowTraces = true;
     /** Where the appId fallbacks are read from. */
     private ApiLensEnv env = ApiLensEnv.system();
 
@@ -562,12 +529,6 @@ public final class ApiLensConfig {
 
     public Builder logsPath(String logsPath) {
       this.logsPath = logsPath;
-      return this;
-    }
-
-    /** LLM call batch path; default {@code llm-calls}. */
-    public Builder llmCallsPath(String llmCallsPath) {
-      this.llmCallsPath = llmCallsPath;
       return this;
     }
 
@@ -721,28 +682,15 @@ public final class ApiLensConfig {
       return this;
     }
 
-    /** Capture calls to LLM providers (never sampled); on by default. */
-    public Builder captureLlmCalls(boolean captureLlmCalls) {
-      this.captureLlmCalls = captureLlmCalls;
+    /** Count every database and outbound HTTP call per dependency (never sampled); on by default. */
+    public Builder captureDependencies(boolean captureDependencies) {
+      this.captureDependencies = captureDependencies;
       return this;
     }
 
-    /**
-     * Send the prompt messages and the reply of chat-like LLM calls (redacted, media replaced by
-     * markers, capped), only for requests that are sampled in; off by default. Wins over env
-     * {@code APILENS_CAPTURE_LLM_CONTENT}.
-     */
-    public Builder captureLlmContent(boolean captureLlmContent) {
-      this.captureLlmContent = captureLlmContent;
-      return this;
-    }
-
-    /**
-     * Extra hosts to read as LLM calls, host (with {@code :port} when not the default) to
-     * provider name: a gateway or a self-hosted model server. The path picks the API shape.
-     */
-    public Builder llmHosts(Map<String, String> llmHosts) {
-      this.llmHosts = llmHosts == null ? Map.of() : Map.copyOf(llmHosts);
+    /** Keep the spans of a slow request that sampling dropped; on by default. */
+    public Builder keepSlowTraces(boolean keepSlowTraces) {
+      this.keepSlowTraces = keepSlowTraces;
       return this;
     }
 

@@ -1,5 +1,12 @@
 // POST /api/auth/email/verify {email, code, remember?, next?}: signs in with the emailed code.
 // Sets the session cookie and answers `{ok: true, next}`, or `{ok: false, code: "2fa_required"}`.
+//
+// When `next` is an invitation landing, the invitation is accepted here, so the landing is not
+// shown a second time after the code (the visitor already chose it before signing in). This is a
+// convenience of the UI only: identity's Accept still refuses unless the session's email is
+// verified and equals the invited address (orgs.InvitationService.Accept), so nothing is admitted
+// here that clicking Accept on the landing would not admit. A refusal is swallowed and the visitor
+// lands on the invitation, which explains what went wrong.
 import type { NextRequest } from "next/server";
 import {
   callContext,
@@ -12,6 +19,7 @@ import {
   requiredString,
 } from "@/lib/auth-routes";
 import { identity } from "@/lib/identity";
+import { acceptedLanding } from "@/lib/invite-accept";
 
 export async function POST(req: NextRequest) {
   try {
@@ -20,7 +28,15 @@ export async function POST(req: NextRequest) {
     const code = requiredString(body, "code", 64);
     const remember = optionalBoolean(body, "remember");
     const result = await identity().emailVerify({ email: address, code, remember }, callContext(req));
-    return await finishSignIn(result, remember, requestedNext(body));
+    const next = requestedNext(body);
+
+    // A 2FA challenge still owes a second factor, so there is no session to accept with yet; that
+    // flow lands on the invitation and accepts from there.
+    if ("access_token" in result) {
+      const accepted = await acceptedLanding(req.headers, next, result.access_token);
+      if (accepted) return await finishSignIn(result, remember, accepted);
+    }
+    return await finishSignIn(result, remember, next);
   } catch (err) {
     return fromError(err);
   }

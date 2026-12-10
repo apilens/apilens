@@ -144,20 +144,21 @@ type EnvironmentInput struct {
 
 // Environment is a project environment with its settings.
 type Environment struct {
-	Name         string     `json:"name"`
-	IsProduction bool       `json:"is_production" doc:"Whether the environment serves real users. Environments named production or prod start as production."`
-	Color        *string    `json:"color" required:"true" nullable:"true" doc:"One of the fixed palette gray, red, orange, yellow, green, teal, blue, purple; null when the environment has no colour."`
-	Position     int        `json:"position" doc:"Index of the environment in the project's order, 0 first."`
-	Hidden       bool       `json:"hidden" doc:"Hidden environments still ingest; environment pickers leave them out by default."`
-	HiddenAt     *time.Time `json:"hidden_at" required:"true" nullable:"true" doc:"When the environment was hidden; null when visible."`
-	Source       string     `json:"source" enum:"sdk,dashboard" doc:"sdk when ingest registered it from the data an SDK sent, dashboard when someone added it."`
-	FirstSeenAt  *time.Time `json:"first_seen_at" required:"true" nullable:"true" doc:"When data for the environment was first seen; null if never."`
-	LastSeenAt   *time.Time `json:"last_seen_at" required:"true" nullable:"true" doc:"When data for the environment was last seen; null if never."`
-	CreatedAt    time.Time  `json:"created_at"`
-	HasData      bool       `json:"has_data" doc:"Whether data for the environment was seen within the install's telemetry retention."`
-	APIKeys      int        `json:"api_keys" doc:"Active API keys pinned to the environment."`
-	HealthChecks int        `json:"health_checks" doc:"Health checks that use the environment."`
-	Deletable    bool       `json:"deletable" doc:"Whether DELETE would remove the environment: false when it has data, an API key pinned to it or a health check using it (hide it instead)."`
+	Name                  string     `json:"name"`
+	IsProduction          bool       `json:"is_production" doc:"Whether the environment serves real users. Environments named production or prod start as production."`
+	Color                 *string    `json:"color" required:"true" nullable:"true" doc:"One of the fixed palette gray, red, orange, yellow, green, teal, blue, purple; null when the environment has no colour."`
+	Position              int        `json:"position" doc:"Index of the environment in the project's order, 0 first."`
+	Hidden                bool       `json:"hidden" doc:"Hidden environments still ingest; environment pickers leave them out by default."`
+	HiddenAt              *time.Time `json:"hidden_at" required:"true" nullable:"true" doc:"When the environment was hidden; null when visible."`
+	IncidentNotifications bool       `json:"incident_notifications" doc:"Whether Incidents of this environment notify while it is not production: off by default, so a staging Incident is recorded but sends nothing. Production environments always notify."`
+	Source                string     `json:"source" enum:"sdk,dashboard" doc:"sdk when ingest registered it from the data an SDK sent, dashboard when someone added it."`
+	FirstSeenAt           *time.Time `json:"first_seen_at" required:"true" nullable:"true" doc:"When data for the environment was first seen; null if never."`
+	LastSeenAt            *time.Time `json:"last_seen_at" required:"true" nullable:"true" doc:"When data for the environment was last seen; null if never."`
+	CreatedAt             time.Time  `json:"created_at"`
+	HasData               bool       `json:"has_data" doc:"Whether data for the environment was seen within the install's telemetry retention."`
+	APIKeys               int        `json:"api_keys" doc:"Active API keys pinned to the environment."`
+	HealthChecks          int        `json:"health_checks" doc:"Health checks that use the environment."`
+	Deletable             bool       `json:"deletable" doc:"Whether DELETE would remove the environment: false when it has data, an API key pinned to it or a health check using it (hide it instead)."`
 }
 
 // EnvironmentOutput is the response of PATCH
@@ -181,10 +182,11 @@ type EnvironmentsOutput struct {
 type UpdateEnvironmentInput struct {
 	EnvironmentInput
 	Body struct {
-		IsProduction *bool   `json:"is_production,omitempty" doc:"Mark or unmark the environment as production."`
-		Color        *string `json:"color,omitempty" enum:"gray,red,orange,yellow,green,teal,blue,purple,none" doc:"A colour of the fixed palette; none clears it."`
-		Hidden       *bool   `json:"hidden,omitempty" doc:"Hide or show the environment. Hidden environments still ingest."`
-		Position     *int    `json:"position,omitempty" minimum:"0" doc:"Move the environment to this index of the project's order (past the end moves it last); the others keep their relative order."`
+		IsProduction          *bool   `json:"is_production,omitempty" doc:"Mark or unmark the environment as production."`
+		Color                 *string `json:"color,omitempty" enum:"gray,red,orange,yellow,green,teal,blue,purple,none" doc:"A colour of the fixed palette; none clears it."`
+		Hidden                *bool   `json:"hidden,omitempty" doc:"Hide or show the environment. Hidden environments still ingest."`
+		IncidentNotifications *bool   `json:"incident_notifications,omitempty" doc:"Turn the notifications of this environment's Incidents on or off while it is not production. Needs project admin (manage_alerts), not only edit."`
+		Position              *int    `json:"position,omitempty" minimum:"0" doc:"Move the environment to this index of the project's order (past the end moves it last); the others keep their relative order."`
 	}
 }
 
@@ -437,7 +439,7 @@ func (p *Projects) Register(api huma.API) {
 		Method:      http.MethodPatch,
 		Path:        EnvironmentPath,
 		Summary:     "Update an environment",
-		Description: "Changes an environment's production flag, colour, hidden state or position and returns it. An environment the project does not have answers `not_found`. A change emits `environment.updated` with the previous and next values. " + edit + hidden,
+		Description: "Changes an environment's production flag, colour, hidden state, Incident notifications switch or position and returns it. An environment the project does not have answers `not_found`. A change emits `environment.updated` with the previous and next values. " + edit + "Changing `incident_notifications` needs `manage_alerts` (project admins, organization owners and admins; 403 `forbidden` for editors and viewers). " + hidden,
 		Tags:        tags,
 		Security:    security,
 	}, identity.CodeInvalidRequest, identity.CodeUnauthenticated, identity.CodeForbidden, identity.CodeNotFound, identity.CodeAuthzUnavailable, identity.CodeInternal), p.updateEnvironment)
@@ -487,6 +489,7 @@ func toEnvironment(e projects.Environment) Environment {
 		Hidden: e.Hidden(), HiddenAt: utc(e.HiddenAt), Source: e.Source,
 		FirstSeenAt: utc(e.FirstSeenAt), LastSeenAt: utc(e.LastSeenAt), CreatedAt: e.CreatedAt.UTC(),
 		HasData: e.HasData, APIKeys: e.APIKeys, HealthChecks: e.HealthChecks, Deletable: !e.InUse(),
+		IncidentNotifications: e.IncidentNotifications,
 	}
 }
 
@@ -591,6 +594,8 @@ func (p *Projects) create(ctx context.Context, in *CreateProjectInput) (*Project
 	if err != nil {
 		return nil, p.problem(ctx, "create project", err)
 	}
+	// The slug may be one a rename retired: it named that project until now.
+	p.guard.ForgetProject(pr.Slug)
 	return &ProjectOutput{Body: toProject(pr)}, nil
 }
 
@@ -758,12 +763,17 @@ func (p *Projects) listEnvironments(ctx context.Context, in *ProjectSlugInput) (
 }
 
 func (p *Projects) updateEnvironment(ctx context.Context, in *UpdateEnvironmentInput) (*EnvironmentOutput, error) {
-	t, uid, err := authorizeProject(ctx, p.guard, p.logger, in.Slug, authz.ProjectEdit)
+	permission := authz.ProjectEdit
+	if in.Body.IncidentNotifications != nil {
+		permission = authz.ProjectManageAlerts
+	}
+	t, uid, err := authorizeProject(ctx, p.guard, p.logger, in.Slug, permission)
 	if err != nil {
 		return nil, err
 	}
 	e, err := p.svc.UpdateEnvironment(ctx, uid, t.ProjectID, in.Name, projects.EnvironmentUpdate{
-		IsProduction: in.Body.IsProduction, Color: in.Body.Color, Hidden: in.Body.Hidden, Position: in.Body.Position,
+		IsProduction: in.Body.IsProduction, Color: in.Body.Color, Hidden: in.Body.Hidden,
+		IncidentNotifications: in.Body.IncidentNotifications, Position: in.Body.Position,
 	})
 	if err != nil {
 		return nil, p.problem(ctx, "update environment", err)

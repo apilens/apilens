@@ -114,69 +114,8 @@ func (q *Queries) GetHealthCheck(ctx context.Context, arg GetHealthCheckParams) 
 	return i, err
 }
 
-const getHealthCheckEventNotification = `-- name: GetHealthCheckEventNotification :one
-SELECT e.id, e.state, e.value, e.started_at, e.ended_at, e.notified_at, e.details,
-       h.id AS health_check_id, h.url, h.expected_status, h.environment, h.enabled,
-       a.project_id, a.id AS app_id, a.name AS app_name, p.slug AS project_slug,
-       ARRAY(SELECT c.id FROM notification_channels c WHERE c.project_id = a.project_id ORDER BY c.name)::uuid[] AS channel_ids
-FROM alert_events e
-JOIN health_checks h ON h.id = e.health_check_id
-JOIN apps a ON a.id = h.app_id
-JOIN projects p ON p.id = a.project_id
-WHERE e.id = $1 AND e.kind = 'health_check'
-`
-
-type GetHealthCheckEventNotificationRow struct {
-	ID             uuid.UUID
-	State          string
-	Value          float64
-	StartedAt      time.Time
-	EndedAt        *time.Time
-	NotifiedAt     *time.Time
-	Details        []byte
-	HealthCheckID  uuid.UUID
-	Url            string
-	ExpectedStatus int32
-	Environment    string
-	Enabled        bool
-	ProjectID      uuid.UUID
-	AppID          uuid.UUID
-	AppName        string
-	ProjectSlug    string
-	ChannelIds     []uuid.UUID
-}
-
-// What a notification about a health check event says: the event (with the
-// failed request's details), its check, app and project, and the channels
-// it goes to, which are every notification channel of the project. Returns
-// pgx.ErrNoRows when the event is not a health check event or was deleted.
-func (q *Queries) GetHealthCheckEventNotification(ctx context.Context, id uuid.UUID) (GetHealthCheckEventNotificationRow, error) {
-	row := q.db.QueryRow(ctx, getHealthCheckEventNotification, id)
-	var i GetHealthCheckEventNotificationRow
-	err := row.Scan(
-		&i.ID,
-		&i.State,
-		&i.Value,
-		&i.StartedAt,
-		&i.EndedAt,
-		&i.NotifiedAt,
-		&i.Details,
-		&i.HealthCheckID,
-		&i.Url,
-		&i.ExpectedStatus,
-		&i.Environment,
-		&i.Enabled,
-		&i.ProjectID,
-		&i.AppID,
-		&i.AppName,
-		&i.ProjectSlug,
-		&i.ChannelIds,
-	)
-	return i, err
-}
-
 const getOpenHealthCheckEvent = `-- name: GetOpenHealthCheckEvent :one
-SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details FROM alert_events
+SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint FROM alert_events
 WHERE kind = 'health_check' AND health_check_id = $1::uuid AND state = 'triggered'
 `
 
@@ -197,12 +136,21 @@ func (q *Queries) GetOpenHealthCheckEvent(ctx context.Context, healthCheckID uui
 		&i.MonitorEnvironment,
 		&i.HealthCheckID,
 		&i.Details,
+		&i.IncidentID,
+		&i.SourceName,
+		&i.ProjectID,
+		&i.AppID,
+		&i.Environment,
+		&i.Endpoint,
+		&i.Detector,
+		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }
 
 const listHealthCheckEvents = `-- name: ListHealthCheckEvents :many
-SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details FROM alert_events
+SELECT id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint FROM alert_events
 WHERE kind = 'health_check' AND health_check_id = $1::uuid
 ORDER BY started_at DESC, id DESC
 LIMIT $2
@@ -236,6 +184,15 @@ func (q *Queries) ListHealthCheckEvents(ctx context.Context, arg ListHealthCheck
 			&i.MonitorEnvironment,
 			&i.HealthCheckID,
 			&i.Details,
+			&i.IncidentID,
+			&i.SourceName,
+			&i.ProjectID,
+			&i.AppID,
+			&i.Environment,
+			&i.Endpoint,
+			&i.Detector,
+			&i.Baseline,
+			&i.Fingerprint,
 		); err != nil {
 			return nil, err
 		}
@@ -369,7 +326,7 @@ func (q *Queries) LockHealthCheck(ctx context.Context, id uuid.UUID) (HealthChec
 const openHealthCheckEvent = `-- name: OpenHealthCheckEvent :one
 INSERT INTO alert_events (id, kind, health_check_id, value, started_at, details)
 VALUES ($1, 'health_check', $2::uuid, $3, $4, $5)
-RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details
+RETURNING id, rule_id, state, value, started_at, ended_at, notified_at, kind, monitor_app_id, monitor_environment, health_check_id, details, incident_id, source_name, project_id, app_id, environment, endpoint, detector, baseline, fingerprint
 `
 
 type OpenHealthCheckEventParams struct {
@@ -405,6 +362,15 @@ func (q *Queries) OpenHealthCheckEvent(ctx context.Context, arg OpenHealthCheckE
 		&i.MonitorEnvironment,
 		&i.HealthCheckID,
 		&i.Details,
+		&i.IncidentID,
+		&i.SourceName,
+		&i.ProjectID,
+		&i.AppID,
+		&i.Environment,
+		&i.Endpoint,
+		&i.Detector,
+		&i.Baseline,
+		&i.Fingerprint,
 	)
 	return i, err
 }

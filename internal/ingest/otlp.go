@@ -280,9 +280,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 
 	now := e.now()
 	rows := make([]pipeline.SpanRow, 0, total)
-	gspans := make([]genaiSpan, 0, total) // the GenAI view of rows, index for index
 	var excLogs []pipeline.LogRow
-	var excSpan []int // the row each exception log derives from
 	var reqRows []pipeline.RequestRow
 	payloadCaps := map[uuid.UUID]int{}
 	rds := e.redactors(p.ProjectID)
@@ -307,10 +305,6 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 				}
 				row.ProjectID, row.AppID = p.ProjectID, appID
 				rows = append(rows, row)
-				// Read before the attributes are flattened and capped (D2).
-				gspans = append(gspans, genaiSpan{traceID: row.TraceID, spanID: row.SpanID, parentID: row.ParentSpanID,
-					name: sp.GetName(), scope: ss.GetScope().GetName(), start: row.Timestamp, durationMs: row.DurationMs,
-					failed: row.Status == "error", attrs: genaiOTLPAttrs(sp.GetAttributes()), kind: genaiKindOTLP(sp.GetAttributes())})
 				if req, ok := serverRequest(row, otlpPayload(sp.GetAttributes())); ok {
 					red, aerr := rds.get(r.Context(), appID)
 					if aerr != nil {
@@ -334,8 +328,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				for j := range logs {
-					redactExceptionLog(&logs[j], false) // emails and keys, whatever the policy
-					excSpan = append(excSpan, len(rows)-1)
+					redactExceptionLog(&logs[j]) // emails and keys, whatever the policy
 					if redactLogRow(red, &logs[j]) {
 						e.masked.WithLabelValues("logs").Inc()
 						t.app(appID).Masked++
@@ -343,28 +336,6 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 				}
 				excLogs = append(excLogs, logs...)
 			}
-		}
-	}
-	// GenAI spans become LLM calls waiting to be linked to their request (P7).
-	pending, held, classified := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
-	for i := range excLogs {
-		if classified[excSpan[i]] {
-			redactExceptionLog(&excLogs[i], true) // a GenAI span's exception: its type only
-		}
-	}
-	// Held before the spans are stored, so a failure here fails the export
-	// with nothing stored and the exporter's retry stores everything once.
-	// Like requests below they derive from accepted spans and are not
-	// counted as records; a retried export is held once by the reconcile job.
-	if len(pending) > 0 {
-		if err := e.sink.SubmitLlmPending(r.Context(), pending); err != nil {
-			e.llmSeen.release(p.ProjectID, held)
-			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
-			for _, row := range rows {
-				t.reject(row.AppID, ReasonStorageUnavailable, 1)
-			}
-			e.otlpFail(w, c, signal, e.submitError(err))
-			return
 		}
 	}
 	if len(rows) > 0 {
@@ -380,6 +351,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// Server spans' requests fill Traffic, Endpoints and Performance (see
 	// otlp_requests.go); like exception logs they are not counted as records.
 	if len(reqRows) > 0 {
+		stampResponseFingerprints(reqRows)
 		if err := e.sink.SubmitRequests(r.Context(), reqRows); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return
@@ -388,6 +360,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// Exception logs make OTLP exceptions show in Errors like the SDKs' own.
 	// They derive from accepted spans and are not counted as records.
 	if len(excLogs) > 0 {
+		stampFingerprints(excLogs)
 		if err := e.sink.SubmitLogs(r.Context(), excLogs); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return
@@ -434,14 +407,16 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 	}
 	events, eventsCut := spanEvents(otlpSpanEvents(sp.GetEvents()), start)
 	links, linksCut := spanLinks(otlpSpanLinks(sp.GetLinks()))
+	kind := spanKind(sp.GetKind())
+	dk, ds, dt, dop := spanDependency(kind, attrs, sp.GetName())
 	return pipeline.SpanRow{
 		Environment:   environment(ri.environment),
 		Timestamp:     start,
 		TraceID:       traceID,
 		SpanID:        spanID,
 		ParentSpanID:  hexID(hex.EncodeToString(sp.GetParentSpanId()), spanIDHexLen),
-		Name:          short(sp.GetName()),
-		Kind:          spanKind(sp.GetKind()),
+		Name:          short(spanName(sp, attrs)),
+		Kind:          kind,
 		ServiceName:   short(ri.service),
 		DurationMs:    durationMs,
 		Status:        st,
@@ -452,7 +427,25 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		StatusMessage: truncate(strings.TrimSpace(sp.GetStatus().GetMessage()), maxSpanStatusMessageChars),
 		Events:        events,
 		Links:         links,
+		DepKind:       dk,
+		DepSystem:     ds,
+		DepTarget:     dt,
+		DepOperation:  dop,
+
+		SamplingWeight: traceStateWeight(sp.GetTraceState()),
 	}, true, eventsCut || linksCut
+}
+
+// spanName names a server span by its route template ("GET /users/{id}") when
+// the span carries both a method and a route, whatever the instrumentation
+// called it (OpenTelemetry Java names spans by raw path or just "HTTP GET").
+func spanName(sp *tracepb.Span, attrs map[string]string) string {
+	route := attrs["http.route"]
+	method := strings.ToUpper(firstNonEmpty(attrs["http.request.method"], attrs["http.method"]))
+	if sp.GetKind() != tracepb.Span_SPAN_KIND_SERVER || route == "" || method == "" {
+		return sp.GetName()
+	}
+	return method + " " + route
 }
 
 // otlpSpanEvents converts OTLP span events into the JSON span schema so both
@@ -549,7 +542,7 @@ func exceptionLogs(sp *tracepb.Span, row pipeline.SpanRow) []pipeline.LogRow {
 			Message:        exceptionMessage(typ, msg),
 			LoggerName:     exceptionLogger,
 			EndpointMethod: truncate(strings.ToUpper(row.Attributes["http.request.method"]), 16),
-			EndpointPath:   short(firstNonEmpty(row.Attributes["http.route"], row.Attributes["url.path"])),
+			EndpointPath:   short(canonicalRoute(firstNonEmpty(row.Attributes["http.route"], row.Attributes["url.path"]))),
 			StatusCode:     row.StatusCode,
 			TraceID:        row.TraceID,
 			SpanID:         row.SpanID,
@@ -579,11 +572,12 @@ func exceptionMessage(typ, msg string) string {
 // message and payload (masking sees whole values). It reports whether
 // anything was masked.
 func redactLogRow(r *privacy.Redactor, row *pipeline.LogRow) bool {
-	msg, payload := r.Text(row.Message), r.Body(row.Payload)
-	masked := msg != row.Message || payload != row.Payload
+	msg, payload, tmpl := r.Text(row.Message), r.Body(row.Payload), r.Text(row.MessageTemplate)
+	masked := msg != row.Message || payload != row.Payload || tmpl != row.MessageTemplate
 	row.Message = truncate(msg, maxLogMessageChars)
 	row.Payload = truncateHeadTail(payload, maxLogPayloadChars)
-	return masked
+	row.MessageTemplate = truncate(tmpl, maxLogMessageChars)
+	return redactLogAttributes(r, row.Attributes, row.AttrNumber) || masked
 }
 
 // unixNano converts OTLP nanoseconds; out-of-range values become the zero
@@ -654,10 +648,6 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 		for _, sl := range rl.GetScopeLogs() {
 			scope := sl.GetScope().GetName()
 			for _, lr := range sl.GetLogRecords() {
-				if dropGenaiLog(scope, lr) {
-					e.llmContent.WithLabelValues("dropped_telemetry").Inc()
-					continue // a GenAI message or choice event, or a GenAI scope's record: content, never a log (genai_content.go)
-				}
 				row, valid := logRow(lr, ri, scope, now)
 				if !known || !valid {
 					rejected++
@@ -671,7 +661,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 					e.otlpFail(w, c, signal, aerr)
 					return
 				}
-				secrets := redactLogBody(&row) // emails and API keys, before the cap (genai_content.go)
+				secrets := redactLogBody(&row) // emails and API keys, before the cap (secrets.go)
 				if redactLogRow(red, &row) || secrets {
 					e.masked.WithLabelValues("logs").Inc()
 					t.app(appID).Masked++
@@ -682,6 +672,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(rows) > 0 {
+		stampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {
@@ -728,21 +719,31 @@ func logRow(lr *logspb.LogRecord, ri resourceInfo, scope string, now time.Time) 
 	if lr.GetSeverityText() == "" {
 		level = severityLevel(lr.GetSeverityNumber())
 	}
+	line, _ := strconv.ParseInt(firstNonEmpty(attrs["code.line.number"], attrs["code.lineno"]), 10, 64)
 	return pipeline.LogRow{
-		Environment:    environment(ri.environment),
-		Timestamp:      ts,
-		Level:          level,
-		Message:        anyString(lr.GetBody()), // capped by redactLogRow
-		LoggerName:     short(scope),
-		Payload:        stack,
-		EndpointMethod: truncate(strings.ToUpper(attrs["http.request.method"]), 16),
-		EndpointPath:   short(firstNonEmpty(attrs["http.route"], attrs["url.path"])),
-		StatusCode:     statusCode,
-		TraceID:        hexID(hex.EncodeToString(lr.GetTraceId()), traceIDHexLen),
-		SpanID:         hexID(hex.EncodeToString(lr.GetSpanId()), spanIDHexLen),
-		Attributes:     attrs,
-		Release:        release(ri.release),
-		Commit:         commit(ri.commit),
+		LogID:           logID("", ts),
+		SeverityNumber:  severityNumber(level, int(lr.GetSeverityNumber())),
+		MessageTemplate: firstNonEmpty(attrs["log.record.template"], attrs["message.template"]),
+		Origin:          "otlp",
+		RequestSpanID:   hexID(attrs["apilens.request_span_id"], spanIDHexLen),
+		AttrNumber:      otlpNumbers(kvs, attrs),
+		CodeFile:        short(firstNonEmpty(attrs["code.file.path"], attrs["code.filepath"])),
+		CodeLine:        codeLine(line),
+		CodeFunction:    short(firstNonEmpty(attrs["code.function.name"], attrs["code.function"])),
+		Environment:     environment(ri.environment),
+		Timestamp:       ts,
+		Level:           level,
+		Message:         anyString(lr.GetBody()), // capped by redactLogRow
+		LoggerName:      short(scope),
+		Payload:         stack,
+		EndpointMethod:  truncate(strings.ToUpper(attrs["http.request.method"]), 16),
+		EndpointPath:    short(canonicalRoute(firstNonEmpty(attrs["http.route"], attrs["url.path"]))),
+		StatusCode:      statusCode,
+		TraceID:         hexID(hex.EncodeToString(lr.GetTraceId()), traceIDHexLen),
+		SpanID:          hexID(hex.EncodeToString(lr.GetSpanId()), spanIDHexLen),
+		Attributes:      attrs,
+		Release:         release(ri.release),
+		Commit:          commit(ri.commit),
 	}, true
 }
 
@@ -756,9 +757,40 @@ func severityLevel(n logspb.SeverityNumber) string {
 		return "WARNING"
 	case n >= logspb.SeverityNumber_SEVERITY_NUMBER_INFO, n == logspb.SeverityNumber_SEVERITY_NUMBER_UNSPECIFIED:
 		return "INFO"
-	default:
+	case n >= logspb.SeverityNumber_SEVERITY_NUMBER_DEBUG:
 		return "DEBUG"
+	default:
+		return "TRACE"
 	}
+}
+
+// otlpNumbers returns the integer and double attributes that were kept in
+// attrs, as numbers.
+func otlpNumbers(kvs []*commonpb.KeyValue, attrs map[string]string) map[string]float64 {
+	var out map[string]float64
+	for _, kv := range kvs {
+		key := truncate(strings.TrimSpace(kv.GetKey()), maxAttributeKeyChars)
+		if _, kept := attrs[key]; !kept {
+			continue
+		}
+		var f float64
+		switch x := kv.GetValue().GetValue().(type) {
+		case *commonpb.AnyValue_IntValue:
+			f = float64(x.IntValue)
+		case *commonpb.AnyValue_DoubleValue:
+			if math.IsInf(x.DoubleValue, 0) || math.IsNaN(x.DoubleValue) {
+				continue
+			}
+			f = x.DoubleValue
+		default:
+			continue
+		}
+		if out == nil {
+			out = map[string]float64{}
+		}
+		out[key] = f
+	}
+	return out
 }
 
 // otlpAttributes flattens OTLP attributes into bounded strings and extracts
@@ -773,9 +805,6 @@ func otlpAttributes(kvs []*commonpb.KeyValue) (map[string]string, uint16) {
 		key := kv.GetKey()
 		if isPayloadAttribute(key) {
 			continue // the derived request's payload, never a span attribute
-		}
-		if isLlmContentKey(key) {
-			continue // prompt or completion text: only the content channel stores it (genai_content.go)
 		}
 		if key == "http.response.status_code" || key == "http.status_code" {
 			if code := kv.GetValue().GetIntValue(); code > 0 {

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { AppDetailView } from "@/components/apps/app-detail";
-import { APPS_RANGE, APP_DEPLOYS_RANGE, APP_RECENT_DEPLOYS, APP_TOP_ENDPOINTS, appHref, appsHref } from "@/lib/apps";
+import { APPS_RANGE, APP_DEPLOYS_RANGE, APP_RECENT_DEPLOYS, APP_TOP_ENDPOINTS, appHref, appsHref, worstOpenSeverity } from "@/lib/apps";
 import { getContext, getSession } from "@/lib/auth/server";
 import {
   type AppStatus,
@@ -10,6 +10,7 @@ import {
   type CapturePolicy,
   type DeployChanges,
   type EndpointTraffic,
+  type IncidentList,
   type InstanceEvents,
   type ProjectApps,
   type ResourceMetric,
@@ -20,7 +21,7 @@ import {
   isApiError,
 } from "@/lib/identity";
 import { CPU_METRIC, MEM_METRIC, RUNTIME_METRICS, dominantRuntime, parseAppTab, parseResourcesQuery } from "@/lib/resources";
-import { findProject } from "@/lib/scope";
+import { findProject, released } from "@/lib/scope";
 import { resolveTimeZone } from "@/lib/time-zone";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 
@@ -70,13 +71,15 @@ export default async function AppPage({
   let summary: TrafficSummary | null = null;
   let endpoints: { endpoints: EndpointTraffic[] | null } | null = null;
   let deploys: DeployChanges | null = null;
+  let incidents: IncidentList | null = null;
   if (app) {
     const scope = { range: APPS_RANGE, app: app.id };
-    [status, summary, endpoints, deploys] = await Promise.all([
+    [status, summary, endpoints, deploys, incidents] = await Promise.all([
       read<AppStatus>(next, (o) => identity().appHealthStatus(project, app.id, o)),
       read<TrafficSummary>(next, (o) => identity().trafficSummary(project, scope, o)),
       read<{ endpoints: EndpointTraffic[] | null }>(next, (o) => identity().listEndpoints(project, { ...scope, limit: APP_TOP_ENDPOINTS }, o)),
       read<DeployChanges>(next, (o) => identity().deployChanges(project, { range: APP_DEPLOYS_RANGE, limit: APP_RECENT_DEPLOYS, app: app.id }, o)),
+      released(context, "incidents") ? read<IncidentList>(next, (o) => identity().listIncidents(project, { app: app.id, state: ["open", "acknowledged"] }, o)) : Promise.resolve(null),
     ]);
   }
 
@@ -124,6 +127,7 @@ export default async function AppPage({
         app={app ?? null}
         status={status}
         summary={summary}
+        openSeverity={worstOpenSeverity(incidents?.incidents ?? [], app?.id ?? "", "")}
         endpoints={endpoints === null ? null : (endpoints.endpoints ?? []).filter((e) => !app || !e.app_id || e.app_id === app.id)}
         deploys={deploys === null ? null : (deploys.deploys ?? [])}
         now={Date.now()}

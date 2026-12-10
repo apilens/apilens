@@ -10,3 +10,6 @@
 <p style="margin:0 0 24px 0;"><strong>Not you?</strong> Sign out that session and check your security settings.</p>
 <p style="margin:0;"><a class="button" href="{{link "/settings/sessions"}}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Review sessions</a></p>
 {{- end}}
+
+{{define "preheader"}}{{.device}} · {{datetime .time}}{{end}}
+{{define "reason"}}You're getting this because your APILens account was signed in from a device or network we haven't seen recently.{{end}}

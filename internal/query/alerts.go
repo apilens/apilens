@@ -23,13 +23,13 @@ import (
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/audit"
 	idkeys "github.com/apilens/apilens/internal/identity/keys"
+	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
 )
 
 // Alerts: a project's threshold alert rules, the notification channels they
-// notify, the events (incidents) they raise and the incidents feed (events
-// grouped by rule). Everyone who can view the project (and its read key)
+// notify and the events (Alerts) they raise. Everyone who can view the project (and its read key)
 // reads them; project admins (manage_alerts: project admins, organization
 // owners and admins) create, change and delete rules and channels and send
 // test notifications. A channel's config (recipients, webhook URLs, signing
@@ -44,7 +44,6 @@ const (
 	AlertChannelPath     = AlertChannelsPath + "/{id}"
 	AlertChannelTestPath = AlertChannelPath + "/test"
 	AlertEventsPath      = server.APIPrefix + "/projects/{" + authz.ParamProject + "}/alerts/events"
-	IncidentsPath        = server.APIPrefix + "/projects/{" + authz.ParamProject + "}/incidents"
 )
 
 // Limits of alert rules and channels.
@@ -83,8 +82,9 @@ type ChannelTester interface {
 
 type alertDeps struct {
 	pool   AlertPool
-	sealer *idkeys.Sealer // nil: channel writes and tests answer 503
-	tester ChannelTester  // nil: channel tests answer 503
+	sealer *idkeys.Sealer  // nil: channel writes and tests answer 503
+	tester ChannelTester   // nil: channel tests answer 503
+	jobs   alerts.Enqueuer // nil: resolving or reopening by hand notifies nobody
 }
 
 // WithAlerts enables the alert operations; without it they answer 503.
@@ -93,6 +93,13 @@ type alertDeps struct {
 // test notifications; nil makes the test operation answer 503.
 func (s *Service) WithAlerts(pool AlertPool, sealer *idkeys.Sealer, tester ChannelTester) *Service {
 	s.alerts = &alertDeps{pool: pool, sealer: sealer, tester: tester}
+	return s
+}
+
+// WithIncidentNotifications makes resolving and reopening an Incident by hand
+// enqueue its notification through jobs. Call it after WithAlerts.
+func (s *Service) WithIncidentNotifications(jobs alerts.Enqueuer) *Service {
+	s.alerts.jobs = jobs
 	return s
 }
 
@@ -112,9 +119,6 @@ type AlertRuleState struct {
 	EvaluatedAt time.Time `json:"evaluated_at"`
 	Value       *float64  `json:"value" required:"true" nullable:"true" doc:"The metric over the latest window; null when the window had no data."`
 	Breached    bool      `json:"breached"`
-	// UnpricedCalls explains an ai_spend_usd value.
-	PricingDegraded bool  `json:"pricing_degraded" doc:"ai_spend_usd only: a price override of the project could not be read and was skipped, so some calls are at list price."`
-	UnpricedCalls   int64 `json:"unpriced_calls" doc:"ai_spend_usd only: calls of the window left out of the spend because no price is known (0 for other metrics). When every call is unpriced the value is null (no data), not 0."`
 }
 
 // AlertRule is a threshold rule over one app and environment.
@@ -124,7 +128,7 @@ type AlertRule struct {
 	Environment   string          `json:"environment"`
 	Name          string          `json:"name"`
 	Description   string          `json:"description"`
-	Metric        string          `json:"metric" enum:"traffic,errors,error_rate,server_errors,server_error_rate,client_errors,client_error_rate,p50,p75,p95,apdex,unique_consumers,cpu_pct_of_limit,memory_pct_of_limit,cpu_throttled_ratio,event_loop_p99_ms,gc_pause_pct,oom_kills,restarts,ai_spend_usd,ai_calls_per_request,ai_error_rate,ai_ttft_p95"`
+	Metric        string          `json:"metric" enum:"traffic,errors,error_rate,server_errors,server_error_rate,client_errors,client_error_rate,p50,p75,p95,apdex,unique_consumers,cpu_pct_of_limit,memory_pct_of_limit,cpu_throttled_ratio,event_loop_p99_ms,gc_pause_pct,oom_kills,restarts,dependency_p95,dependency_error_rate,db_time_per_request,log_errors,log_warnings"`
 	Condition     string          `json:"condition" enum:"gt,gte,lt,lte"`
 	Threshold     float64         `json:"threshold"`
 	Aggregation   string          `json:"aggregation" enum:"max,avg" doc:"How a resource gauge combines over the app's instances; max for the other metrics."`
@@ -150,9 +154,9 @@ type AlertRuleBody struct {
 	Environment   string       `json:"environment" minLength:"1" maxLength:"64" doc:"The environment whose requests the rule counts."`
 	Name          string       `json:"name" minLength:"1" maxLength:"128" doc:"Display name; surrounding spaces are dropped."`
 	Description   string       `json:"description,omitempty" maxLength:"1024"`
-	Metric        string       `json:"metric" enum:"traffic,errors,error_rate,server_errors,server_error_rate,client_errors,client_error_rate,p50,p75,p95,apdex,unique_consumers,cpu_pct_of_limit,memory_pct_of_limit,cpu_throttled_ratio,event_loop_p99_ms,gc_pause_pct,oom_kills,restarts,ai_spend_usd,ai_calls_per_request,ai_error_rate,ai_ttft_p95" doc:"What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it. Over the app's LLM calls (the filters narrow them by the endpoint whose requests made them, the consumer and the group): AI spend in USD (priced as the dashboard prices it, project price overrides included; calls with no known price add nothing), the most LLM calls one request made (runaway agent loops), the AI error rate (failed calls / calls, 0 to 1) and the p95 time to first token of streamed calls in ms."`
+	Metric        string       `json:"metric" enum:"traffic,errors,error_rate,server_errors,server_error_rate,client_errors,client_error_rate,p50,p75,p95,apdex,unique_consumers,cpu_pct_of_limit,memory_pct_of_limit,cpu_throttled_ratio,event_loop_p99_ms,gc_pause_pct,oom_kills,restarts,dependency_p95,dependency_error_rate,db_time_per_request,log_errors,log_warnings" doc:"What the rule aggregates over its window. Over requests: request count, error count and rate (4xx + 5xx), server error (5xx) count and rate, client error (4xx) count and rate (rates 0 to 1), p50/p75/p95 response time in ms, Apdex (0 to 1) or unique consumers. Over the SDKs' runtime resources (filters do not apply): CPU % of the limit (the container's, else the process's), container memory working set % of its limit, CPU throttled ratio (0 to 1), Node.js event-loop delay p99 in ms, GC pause % of the time, OOM kills and restarts (counts, each container once). A resource metric has no data, never 0, over a window without resource heartbeats that measured it. Over the dependency summary every request carries (database and outbound HTTP calls, counted by the SDK on every request, sampled or not; the same filters as requests): dependency_p95, the p95 of the time one request spent in one dependency (all its calls to it together, not a per-call percentile) in ms; dependency_error_rate, failed dependency calls / dependency calls (0 to 1); db_time_per_request, the summed duration of the database calls over every request of the window, whether or not it called a database, in ms. A dependency metric has no data, never 0, when the window's requests carried no dependency summary. Over the app's application logs (the endpoint, consumer and group filters narrow them to the logs written while serving such requests): log_errors, the logs at error or above, and log_warnings, the logs at warning or above; both counts, 0 without such logs."`
 	Condition     string       `json:"condition" enum:"gt,gte,lt,lte" doc:"How the value compares to threshold for the rule to breach."`
-	Threshold     float64      `json:"threshold" doc:"Not negative; at most 1 for the error rates (ai_error_rate too), apdex and cpu_throttled_ratio, at most 100 for the percents (cpu_pct_of_limit, memory_pct_of_limit, gc_pause_pct)."`
+	Threshold     float64      `json:"threshold" doc:"Not negative; at most 1 for the error rates (dependency_error_rate too), apdex and cpu_throttled_ratio, at most 100 for the percents (cpu_pct_of_limit, memory_pct_of_limit, gc_pause_pct)."`
 	Aggregation   string       `json:"aggregation,omitempty" required:"false" enum:"max,avg" doc:"How a resource gauge (cpu_pct_of_limit, memory_pct_of_limit, cpu_throttled_ratio, event_loop_p99_ms, gc_pause_pct) combines over the app's instances (containers count once): max, the worst instance's peak, or avg, the instances' average. Omitted means max; avg is refused for the other metrics."`
 	WindowS       int32        `json:"window_s" minimum:"60" maximum:"86400" multipleOf:"60" doc:"The trailing window the metric is aggregated over, in whole minutes."`
 	EveryS        *int32       `json:"every_s,omitempty" required:"false" minimum:"60" maximum:"86400" doc:"Evaluation frequency in seconds. Exactly one of every_s and cron."`
@@ -193,22 +197,6 @@ type AlertEvent struct {
 	StartedAt   time.Time  `json:"started_at"`
 	EndedAt     *time.Time `json:"ended_at" required:"true" nullable:"true"`
 	NotifiedAt  *time.Time `json:"notified_at" required:"true" nullable:"true" doc:"When the first notification went out; null until then."`
-}
-
-// Incident is a rule's events in the incidents feed.
-type Incident struct {
-	RuleID         string     `json:"rule_id" format:"uuid"`
-	RuleName       string     `json:"rule_name"`
-	AppID          string     `json:"app_id" format:"uuid"`
-	Environment    string     `json:"environment"`
-	Metric         string     `json:"metric"`
-	Condition      string     `json:"condition"`
-	Threshold      float64    `json:"threshold"`
-	Status         string     `json:"status" enum:"ok,pending,triggered,resolving" doc:"The rule's trigger/resolve state now."`
-	Open           bool       `json:"open" doc:"Whether the latest event is still triggered."`
-	Events         int64      `json:"events" doc:"Events of the rule started in the range, plus one still open from before it."`
-	FirstStartedAt time.Time  `json:"first_started_at"`
-	Latest         AlertEvent `json:"latest" doc:"The rule's latest event."`
 }
 
 // ---------------------------------------------------------------- inputs
@@ -259,12 +247,6 @@ type listAlertEventsInput struct {
 	Cursor  string `query:"cursor" maxLength:"256" doc:"next_cursor of the previous page; omitted means the first page."`
 }
 
-type listIncidentsInput struct {
-	Project string `path:"project" maxLength:"63" doc:"Project slug."`
-	Range   string `query:"range" enum:"24h,7d,30d" default:"7d" doc:"Count the events started in this range ending now; open events always count."`
-	Limit   int    `query:"limit" minimum:"1" maximum:"200" default:"100"`
-}
-
 // ---------------------------------------------------------------- outputs
 
 type alertRuleOutput struct{ Body AlertRule }
@@ -293,13 +275,6 @@ type alertEventsOutput struct {
 	Body struct {
 		Events     []AlertEvent `json:"events" doc:"Newest first."`
 		NextCursor string       `json:"next_cursor" doc:"Pass as cursor for the next (older) page; empty on the last page."`
-	}
-}
-
-type incidentsOutput struct {
-	Body struct {
-		Range     string     `json:"range"`
-		Incidents []Incident `json:"incidents" doc:"One per rule with events: open ones first, then by latest event, newest first."`
 	}
 }
 
@@ -338,7 +313,7 @@ func registerAlerts(api huma.API, s *Service, guard *authz.Guard) {
 	huma.Register(api, op("update-alert-rule", http.MethodPut, AlertRulePath, "Replace an alert rule",
 		"Replaces every editable field of a rule; its app never changes.", true, 0), s.updateAlertRule)
 	huma.Register(api, op("delete-alert-rule", http.MethodDelete, AlertRulePath, "Delete an alert rule",
-		"Deletes a rule and its events.", true, http.StatusNoContent), s.deleteAlertRule)
+		"Deletes a rule. Its Alerts stay with their Incidents, and one still firing resolves.", true, http.StatusNoContent), s.deleteAlertRule)
 
 	huma.Register(api, op("list-notification-channels", http.MethodGet, AlertChannelsPath, "List the notification channels of a project",
 		"The project's channels by name. Configs are never returned.", false, 0), s.listChannels)
@@ -356,9 +331,6 @@ func registerAlerts(api huma.API, s *Service, guard *authz.Guard) {
 
 	huma.Register(api, op("list-alert-events", http.MethodGet, AlertEventsPath, "List alert events",
 		"The project's alert events (one per incident), newest first, with cursor pagination.", false, 0), s.listAlertEvents)
-	huma.Register(api, op("list-incidents", http.MethodGet, IncidentsPath, "Incidents feed",
-		"The project's alert events grouped by rule: each rule with events in the range (or one still open), its latest event and its state now.",
-		false, 0), s.listIncidents)
 }
 
 // alertScope is the project the guard authorized and the alert queries.
@@ -525,6 +497,21 @@ func (s *Service) deleteAlertRule(ctx context.Context, in *alertIDInput) (*struc
 		}
 		if err != nil {
 			return nil, internalError("alert rule", err)
+		}
+		// Its Alerts stay with their Incidents; one still firing resolves now.
+		open, err := q.GetOpenAlertEvent(ctx, id)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return nil, internalError("open alert", err)
+		default:
+			ended, err := q.ResolveAlertEvent(ctx, db.ResolveAlertEventParams{ID: open.ID, EndedAt: s.now().UTC()})
+			if err != nil {
+				return nil, internalError("resolve alert", err)
+			}
+			if err := incidents.AlertResolved(ctx, q, ended, incidents.ActorSystem); err != nil {
+				return nil, internalError("resolve incident", err)
+			}
 		}
 		n, err := q.DeleteAlertRule(ctx, db.DeleteAlertRuleParams{ProjectID: project, ID: id})
 		if err != nil {
@@ -740,7 +727,6 @@ func toAlertRule(r db.AlertRule, st *db.AlertRuleState) AlertRule {
 	if st != nil {
 		out.State = &AlertRuleState{
 			Status: st.Status, Since: st.StatusSince.UTC(), EvaluatedAt: st.EvaluatedAt.UTC(), Value: st.Value, Breached: st.Breached,
-			UnpricedCalls: st.UnpricedCalls, PricingDegraded: st.PricingDegraded,
 		}
 	}
 	return out
@@ -1106,53 +1092,9 @@ func (s *Service) listAlertEvents(ctx context.Context, in *listAlertEventsInput)
 	out.Body.Events = make([]AlertEvent, 0, len(rows))
 	for _, r := range rows {
 		out.Body.Events = append(out.Body.Events, AlertEvent{
-			ID: r.ID.String(), RuleID: r.RuleID.String(), RuleName: r.RuleName, AppID: r.AppID.String(),
-			Environment: r.Environment, Metric: r.Metric, State: r.State, Value: r.Value,
+			ID: r.ID.String(), RuleID: r.RuleID.String(), RuleName: r.RuleName, AppID: r.RuleAppID.String(),
+			Environment: r.RuleEnvironment, Metric: r.Metric, State: r.State, Value: r.Value,
 			StartedAt: r.StartedAt.UTC(), EndedAt: utcPtr(r.EndedAt), NotifiedAt: utcPtr(r.NotifiedAt),
-		})
-	}
-	return out, nil
-}
-
-// incidentRanges are the incidents feed's ranges.
-var incidentRanges = map[string]time.Duration{"24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
-
-func (s *Service) listIncidents(ctx context.Context, in *listIncidentsInput) (*incidentsOutput, error) {
-	q, project, err := s.alertScope(ctx)
-	if err != nil {
-		return nil, err
-	}
-	name := in.Range
-	if name == "" {
-		name = "7d"
-	}
-	span, ok := incidentRanges[name]
-	if !ok {
-		return nil, huma.Error422UnprocessableEntity("range must be one of 24h, 7d, 30d")
-	}
-	limit := in.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-	rows, err := q.ListAlertIncidents(ctx, db.ListAlertIncidentsParams{
-		ProjectID: project, Since: s.now().UTC().Add(-span), RowLimit: int32(limit),
-	})
-	if err != nil {
-		return nil, internalError("list incidents", err)
-	}
-	out := &incidentsOutput{}
-	out.Body.Range = name
-	out.Body.Incidents = make([]Incident, 0, len(rows))
-	for _, r := range rows {
-		out.Body.Incidents = append(out.Body.Incidents, Incident{
-			RuleID: r.RuleID.String(), RuleName: r.RuleName, AppID: r.AppID.String(), Environment: r.Environment,
-			Metric: r.Metric, Condition: r.Condition, Threshold: r.Threshold, Status: r.Status,
-			Open: r.LatestState == "triggered", Events: r.Events, FirstStartedAt: r.FirstStartedAt.UTC(),
-			Latest: AlertEvent{
-				ID: r.LatestEventID.String(), RuleID: r.RuleID.String(), RuleName: r.RuleName, AppID: r.AppID.String(),
-				Environment: r.Environment, Metric: r.Metric, State: r.LatestState, Value: r.LatestValue,
-				StartedAt: r.LatestStartedAt.UTC(), EndedAt: utcPtr(r.LatestEndedAt), NotifiedAt: utcPtr(r.LatestNotifiedAt),
-			},
 		})
 	}
 	return out, nil

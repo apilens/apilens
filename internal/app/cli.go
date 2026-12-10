@@ -28,6 +28,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/bootstrap"
 	"github.com/apilens/apilens/internal/controlplane/orgs"
 	"github.com/apilens/apilens/internal/controlplane/outbox"
+	"github.com/apilens/apilens/internal/controlplane/purge"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/oidcprovider"
 	identitydb "github.com/apilens/apilens/internal/identity/store/db"
@@ -569,7 +570,15 @@ func runProjectPurge(ctx context.Context, args []string, stdout, stderr io.Write
 	if err != nil {
 		return err
 	}
-	if err := newPurger(pool, conn, vk, store, cfg, logger).Purge(ctx, id); err != nil {
+	replays, err := openReplayStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	var objects purge.ReplayObjects
+	if replays != nil {
+		objects = replays
+	}
+	if err := newPurger(pool, conn, vk, store, objects, cfg, logger).Purge(ctx, id); err != nil {
 		return err
 	}
 	return json.NewEncoder(stdout).Encode(map[string]any{"project_id": id, "purged": true})
@@ -660,6 +669,7 @@ func runOpenAPI(stdout io.Writer) error {
 	identity.NewEmailStart(config.IdentityConfig{}, identity.EmailStartDeps{}, nil, nil).Register(srv.API())
 	identity.NewSSOLookup(config.IdentityConfig{}, nil, nil, nil).Register(srv.API())
 	identity.NewSSO(config.IdentityConfig{}, identity.NewValkeyOAuthStateStore(nil), identity.SSODeps{}, nil, nil).Register(srv.API())
+	identity.NewGoogle(config.IdentityConfig{}, identity.NewValkeyOAuthStateStore(nil), identity.GoogleDeps{}, nil, nil).Register(srv.API())
 	controlplaneapi.NewInvitationLinks(nil, nil, ratelimit.Rate{}, nil).Register(srv.API())
 	identity.NewTwoFactor(nil, nil).Register(srv.API())
 	identity.NewTwoFactorExchange(identity.TwoFactorExchangeDeps{}, nil).Register(srv.API())
@@ -670,7 +680,7 @@ func runOpenAPI(stdout io.Writer) error {
 	identity.NewReauth(config.IdentityConfig{}, identity.ReauthDeps{}, nil, nil).Register(srv.API())
 	identity.NewRestore(config.IdentityConfig{}, nil, nil, nil, nil).Register(srv.API())
 	controlplaneapi.Register(srv.API(), controlplaneapi.Deps{})
-	identity.NewRecovery(config.IdentityConfig{}, nil, nil, nil, nil).Register(srv.API())
+	identity.NewRecovery(config.IdentityConfig{}, nil, nil, nil, nil, nil).Register(srv.API())
 	identity.NewOIDCRequests(nil, nil).Register(srv.API())
 	ingest.RegisterOpenAPI(srv.API())
 	b, err := json.MarshalIndent(srv.API().OpenAPI(), "", "  ")

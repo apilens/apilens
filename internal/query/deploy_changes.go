@@ -48,13 +48,17 @@ type DeployChangesInput struct {
 	Offset int    `query:"offset" minimum:"0" maximum:"10000" default:"0" doc:"Deploys to skip, newest first, for paging; past the end answers no deploys and the same total."`
 }
 
-type sideStats struct {
+// SideStats is the traffic of one side of a deploy. It is exported because
+// Huma leaves the fields of an embedded unexported struct out of the schema.
+type SideStats struct {
 	Requests  uint64  `json:"requests" doc:"Requests in the window."`
 	ErrorRate float64 `json:"error_rate" doc:"(client_errors + server_errors) / requests; 0 without requests."`
 	P95Ms     float64 `json:"p95_ms" doc:"0 without requests."`
 }
 
-type deployChange struct {
+// DeployChange is a deploy with the traffic before and after it; exported
+// for the same reason as SideStats.
+type DeployChange struct {
 	ID           string    `json:"id" doc:"The deploy's id: a stable hash of its report, for GET /api/v1/deploys/{id}."`
 	DeployedAt   time.Time `json:"deployed_at" doc:"When the deploy happened, as reported."`
 	Release      string    `json:"release" doc:"Release name or version that was deployed."`
@@ -62,8 +66,8 @@ type deployChange struct {
 	Environment  string    `json:"environment" doc:"Environment deployed to."`
 	URL          string    `json:"url" doc:"Link to the release or CI run; empty when not reported."`
 	AppID        string    `json:"app_id" doc:"The deployed app; empty for a project-wide deploy."`
-	Before       sideStats `json:"before" doc:"The hour before the deploy's minute."`
-	After        sideStats `json:"after" doc:"The hour after the deploy's minute; the minute itself is in neither side."`
+	Before       SideStats `json:"before" doc:"The hour before the deploy's minute."`
+	After        SideStats `json:"after" doc:"The hour after the deploy's minute; the minute itself is in neither side."`
 	AfterPartial bool      `json:"after_partial" doc:"The after window is still open and covers less than an hour so far."`
 }
 
@@ -71,7 +75,7 @@ type deployChangesOutput struct {
 	Body struct {
 		WindowMinutes int            `json:"window_minutes" doc:"Length of the before and after windows, in minutes."`
 		Total         int            `json:"total" doc:"Deploys of the range matching env and app, on every page."`
-		Deploys       []deployChange `json:"deploys" doc:"Deploys of the range, newest first, with traffic before and after each."`
+		Deploys       []DeployChange `json:"deploys" doc:"Deploys of the range, newest first, with traffic before and after each."`
 	}
 }
 
@@ -123,10 +127,10 @@ func (s *Service) deployChanges(ctx context.Context, in *DeployChangesInput) (*d
 	if err != nil {
 		return nil, internalError("deploy changes", err)
 	}
-	list := []deployChange{}
+	list := []DeployChange{}
 	for rows.Next() {
 		var (
-			d   deployChange
+			d   DeployChange
 			app uuid.UUID
 		)
 		if err := rows.Scan(&d.ID, &d.DeployedAt, &d.Release, &d.Commit, &d.Environment, &d.URL, &app); err != nil {
@@ -159,7 +163,7 @@ func (s *Service) deployChanges(ctx context.Context, in *DeployChangesInput) (*d
 
 // fillImpact reads the per-minute rollup around one deploy, in the deploy's
 // environment and, unless it is project-wide, its app.
-func (s *Service) fillImpact(ctx context.Context, project uuid.UUID, d *deployChange, now time.Time) error {
+func (s *Service) fillImpact(ctx context.Context, project uuid.UUID, d *DeployChange, now time.Time) error {
 	from, minute, afterFrom, to, partial := impactSides(d.DeployedAt, now)
 	d.AfterPartial = partial
 	where, args := tenantFilter(project, d.Environment)
@@ -187,8 +191,8 @@ func (s *Service) fillImpact(ctx context.Context, project uuid.UUID, d *deployCh
 	return nil
 }
 
-func sideOf(requests, errs uint64, q []float32) sideStats {
-	s := sideStats{Requests: requests}
+func sideOf(requests, errs uint64, q []float32) SideStats {
+	s := SideStats{Requests: requests}
 	if requests > 0 {
 		s.ErrorRate = float64(errs) / float64(requests)
 		s.P95Ms = quantile(q, 3)

@@ -21,6 +21,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/apilens/apilens/internal/alerts"
@@ -54,8 +55,10 @@ import (
 	identitydb "github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/identity/token"
 	"github.com/apilens/apilens/internal/identity/twofactor"
+	"github.com/apilens/apilens/internal/incidents"
 	"github.com/apilens/apilens/internal/ingest"
-	"github.com/apilens/apilens/internal/llmreconcile"
+	"github.com/apilens/apilens/internal/issues"
+	"github.com/apilens/apilens/internal/perfissues"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/cache"
@@ -69,6 +72,9 @@ import (
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
 	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/replayscrub"
+	"github.com/apilens/apilens/internal/replaystore"
+	"github.com/apilens/apilens/internal/spanattr"
 )
 
 // Module names. Visible ones are role targets (-target=...).
@@ -93,7 +99,10 @@ const (
 	modAlerts     = "alerts"
 	modExports    = "exports"
 	modPurge      = "purge"
-	modLlmLink    = "llm-reconcile"
+	modSpanAttr   = "trace-attribution"
+	modIssues     = "issues-upkeep"
+	modImpact     = "incident-impact"
+	modEvidence   = "incident-evidence"
 )
 
 // PlannedTargets are roles of the target architecture that later milestones
@@ -138,6 +147,35 @@ type App struct {
 	denylist *authn.Denylist
 	// limiter is shared by api and identity; built once by rateLimiter.
 	limiter *ratelimit.Limiter
+	// replays is the object store of session replay payloads (ADR 0021),
+	// built once by replayStore; nil when no bucket is configured.
+	replays     *replaystore.S3
+	replaysErr  error
+	replaysOnce sync.Once
+}
+
+// replayStore returns the object store of session replay payloads, or nil
+// when replay.storage.s3 names no bucket. The first call checks that the
+// bucket can be reached, so a wrong endpoint or key stops the start and not
+// the first recording.
+func (a *App) replayStore(ctx context.Context) (*replaystore.S3, error) {
+	a.replaysOnce.Do(func() { a.replays, a.replaysErr = openReplayStore(ctx, a.cfg) })
+	return a.replays, a.replaysErr
+}
+
+func openReplayStore(ctx context.Context, cfg *config.Config) (*replaystore.S3, error) {
+	s3 := cfg.Replay.Storage.S3
+	if !s3.Configured() {
+		return nil, nil
+	}
+	store, err := replaystore.NewS3(s3)
+	if err != nil {
+		return nil, err
+	}
+	if err := store.Check(ctx); err != nil {
+		return nil, fmt.Errorf("replay.storage.s3: %w", err)
+	}
+	return store, nil
 }
 
 // New registers all modules.
@@ -189,12 +227,17 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	// SpiceDB; like exports it runs in the all-in-one process until the M4
 	// worker role exists.
 	m.Register(modPurge, a.initPurge, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modValkey, modJobs))
-	// Linking framework-span LLM calls to their requests (ADR 0011, P7.3) is
-	// a periodic job over ClickHouse; like purge it runs in the all-in-one
+	// Attributing OpenTelemetry spans to their requests (ADR 0012) is a
+	// periodic job over ClickHouse; like purge it runs in the all-in-one
 	// process until the M4 worker role exists.
-	m.Register(modLlmLink, a.initLlmReconcile, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modSpanAttr, a.initSpanAttribution, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	// Issues are kept fresh from the error rollups every minute, also in the
+	// all-in-one process until the M4 worker role exists.
+	m.Register(modIssues, a.initIssues, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modImpact, a.initIncidentImpact, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modEvidence, a.initIncidentEvidence, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modSpanAttr, modIssues, modImpact, modEvidence))
 	return a
 }
 
@@ -386,13 +429,22 @@ func (a *App) initAlerts(context.Context) (modules.Service, error) {
 	}
 	notifier := alerts.NewNotifier(a.pool, a.jobs, alerts.NotifierOptions{
 		PublicUIURL: a.cfg.Identity.PublicUIURL, Sealer: sealer,
+		Poster: alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}),
 	}, a.logger, a.registry)
 	jobs.Register(a.workers, alerts.NewNotifyWorker(notifier))
 	jobs.Register(a.workers, alerts.NewDeliverWorker(notifier))
 	evaluator := alerts.NewEvaluator(a.chConn, a.pool, a.logger, a.registry).WithNotifications(a.jobs)
+	if a.cfg.Sections.Detectors {
+		evaluator = evaluator.WithDetectors()
+	}
+	var ingestHealth alerts.IngestHealth
+	if a.valkey != nil {
+		ingestHealth = ingest.NewValkeyStats(a.valkey)
+		evaluator = evaluator.WithIngestHealth(ingestHealth)
+	}
 	jobs.Register(a.workers, alerts.NewEvaluateWorker(evaluator, a.logger))
 	a.workers.Periodic(alerts.EvaluateInterval, alerts.EvaluateArgs{})
-	uptime := alerts.NewUptimeChecker(a.pool, a.logger, a.registry).WithNotifications(a.jobs)
+	uptime := alerts.NewUptimeChecker(a.pool, a.logger, a.registry).WithNotifications(a.jobs).WithIngestHealth(ingestHealth)
 	jobs.Register(a.workers, alerts.NewUptimeWorker(uptime, a.logger))
 	a.workers.Periodic(alerts.UptimeInterval, alerts.UptimeArgs{})
 	prober := alerts.NewProber(alerts.ProberOptions{AllowPrivateNetworks: a.cfg.Alerts.HealthChecksAllowPrivate})
@@ -417,37 +469,78 @@ func (a *App) initExports(context.Context) (modules.Service, error) {
 
 // initPurge registers the hourly job that purges deleted projects once their
 // grace period has passed (#796).
-func (a *App) initPurge(context.Context) (modules.Service, error) {
+func (a *App) initPurge(ctx context.Context) (modules.Service, error) {
 	store, err := query.NewLocalExportStore(a.cfg.Exports.Dir)
 	if err != nil {
 		return nil, err
 	}
-	purger := newPurger(a.pool, a.chConn, a.valkey, store, a.cfg, a.logger)
+	replays, err := a.replayStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var objects purge.ReplayObjects
+	if replays != nil {
+		objects = replays
+		// ClickHouse drops old segment rows by TTL; this drops their objects.
+		jobs.Register(a.workers, replaystore.NewSweepWorker(replays, a.cfg.Retention.RumReplays, a.logger))
+		a.workers.Periodic(replaystore.SweepInterval, replaystore.SweepArgs{})
+	}
+	purger := newPurger(a.pool, a.chConn, a.valkey, store, objects, a.cfg, a.logger)
 	jobs.Register(a.workers, purge.NewWorker(purger, a.logger))
-	jobs.Register(a.workers, purge.NewContentWorker(a.chConn).WithSwitches(db.New(a.pool)))
 	a.workers.Periodic(purge.Interval, purge.Args{})
 	return nil, nil
 }
 
-// initLlmReconcile registers the 60 s job that moves LLM calls reported as
-// framework spans from api_llm_calls_pending to api_llm_calls with their
-// request's endpoint and consumer.
-func (a *App) initLlmReconcile(context.Context) (modules.Service, error) {
-	jobs.Register(a.workers, llmreconcile.NewWorker(llmreconcile.New(a.chConn, a.pool, a.logger, llmreconcile.NewMetrics(a.registry)), a.logger))
-	a.workers.Periodic(llmreconcile.Interval, llmreconcile.Args{})
+// initIssues registers the minute job that keeps Issues and their counts
+// fresh from the ClickHouse error rollups.
+func (a *App) initIssues(context.Context) (modules.Service, error) {
+	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, issues.Options{})))
+	a.workers.Periodic(issues.Interval, issues.Args{})
+	// Performance findings in stored traces feed the same Issues (ADR 0018).
+	jobs.Register(a.workers, perfissues.NewWorker(perfissues.New(a.pool, a.chConn, a.logger, perfissues.NewMetrics(a.registry))))
+	a.workers.Periodic(perfissues.Interval, perfissues.Args{})
+	return nil, nil
+}
+
+// initIncidentImpact registers the minute job that keeps the Impact summary of
+// every Incident fresh from the raw requests.
+func (a *App) initIncidentImpact(context.Context) (modules.Service, error) {
+	refresher := incidents.NewRefresher(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.RefreshOptions{OnSeverityRaised: alerts.NotifySeverityRaisedIn(a.jobs)})
+	jobs.Register(a.workers, incidents.NewImpactWorker(refresher))
+	a.workers.Periodic(incidents.RefreshInterval, incidents.ImpactArgs{})
+	return nil, nil
+}
+
+// initIncidentEvidence registers the minute job that captures the Evidence of
+// open and just-resolved Incidents, and the daily job that deletes Evidence
+// past its retention.
+func (a *App) initIncidentEvidence(context.Context) (modules.Service, error) {
+	capturer := incidents.NewCapturer(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.CaptureOptions{})
+	jobs.Register(a.workers, incidents.NewEvidenceWorker(capturer))
+	a.workers.Periodic(incidents.EvidenceInterval, incidents.EvidenceArgs{})
+	jobs.Register(a.workers, incidents.NewEvidenceRetentionWorker(a.pool, a.logger))
+	a.workers.Periodic(incidents.EvidenceRetentionInterval, incidents.EvidenceRetentionArgs{})
+	return nil, nil
+}
+
+// initSpanAttribution registers the 60 s job that attributes spans that
+// arrived without a request to the request they belong to.
+func (a *App) initSpanAttribution(context.Context) (modules.Service, error) {
+	jobs.Register(a.workers, spanattr.NewWorker(spanattr.New(a.chConn, a.pool, a.logger, spanattr.NewMetrics(a.registry)), a.logger))
+	a.workers.Periodic(spanattr.Interval, spanattr.Args{})
 	return nil, nil
 }
 
 // newPurger builds the project purger over the given stores (valkey may be
 // nil).
-func newPurger(pool *pgxpool.Pool, conn driver.Conn, vk valkey.Client, files purge.FileRemover, cfg *config.Config, logger *slog.Logger) *purge.Purger {
+func newPurger(pool *pgxpool.Pool, conn driver.Conn, vk valkey.Client, files purge.FileRemover, replays purge.ReplayObjects, cfg *config.Config, logger *slog.Logger) *purge.Purger {
 	return purge.New(pool, conn, purge.Options{
-		Valkey: vk, Files: files, Audit: audit.New(pool), OrgGrace: cfg.Project.DeletionGrace,
+		Valkey: vk, Files: files, Replays: replays, Audit: audit.New(pool), OrgGrace: cfg.Project.DeletionGrace,
 	}, logger)
 }
 
-func (a *App) initEdge(context.Context) (modules.Service, error) {
-	edge := ingest.New(a.verifier, a.apps, a.sink, a.cfg.Ingest, a.logger, a.registry).WithPrivacy(a.privacy).WithMetadata(a.queries).WithLlmContentPolicy(llmContentPolicy{a.queries}).
+func (a *App) initEdge(ctx context.Context) (modules.Service, error) {
+	edge := ingest.New(a.verifier, a.apps, a.sink, a.cfg.Ingest, a.logger, a.registry).WithPrivacy(a.privacy).WithMetadata(a.queries).
 		WithCapture(capture.NewResolver(a.queries, a.cfg.Ingest.AppCacheTTL))
 	// Config validation guarantees Valkey when a project quota is set.
 	// Per-key rate limits (api_keys.rate_limit_per_minute) share the same
@@ -463,6 +556,22 @@ func (a *App) initEdge(context.Context) (modules.Service, error) {
 		heartbeats = ingest.NewValkeyHeartbeats(a.valkey)
 	}
 	edge.WithHeartbeat(a.queries, heartbeats)
+	if sc := a.cfg.Replay.Scrub; sc.Enabled {
+		scrubber, err := replayscrub.New(sc.PatternList())
+		if err != nil {
+			return nil, fmt.Errorf("replay.scrub.patterns: %w", err)
+		}
+		edge.WithReplayScrubber(scrubber)
+	}
+	// New replay payloads go to the object store only while it is the
+	// chosen backend; a bucket kept for reading is not written to.
+	if a.cfg.Replay.Storage.ObjectStore() {
+		replays, err := a.replayStore(ctx)
+		if err != nil {
+			return nil, err
+		}
+		edge.WithReplayStore(replays)
+	}
 	edge.WithKeyApps(a.queries)
 	// Environments come from the SDK as well: unknown names are registered
 	// (bounded per project) and last seen moves forward, off the request
@@ -480,7 +589,7 @@ func (a *App) initEdge(context.Context) (modules.Service, error) {
 	return nil, nil
 }
 
-func (a *App) initQuery(context.Context) (modules.Service, error) {
+func (a *App) initQuery(ctx context.Context) (modules.Service, error) {
 	api := a.server.API()
 	a.useSessionAuth()
 	// Session callers name the project with ?project= (or in the path) and
@@ -489,8 +598,14 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 	guard := a.guard()
 	api.UseMiddleware(query.AuthMiddleware(api, a.verifier, guard))
 	svc := query.NewService(a.chConn, a.queries).WithQuota(a.cfg.Ingest.Quota)
+	if replays, err := a.replayStore(ctx); err != nil {
+		return nil, err
+	} else if replays != nil {
+		svc.WithReplayStore(replays)
+	}
 	if a.valkey != nil {
-		svc.WithIngestStats(ingest.NewValkeyStats(a.valkey))
+		stats := ingest.NewValkeyStats(a.valkey)
+		svc.WithIngestStats(stats).WithIngestHealth(stats)
 	}
 	store, err := query.NewLocalExportStore(a.cfg.Exports.Dir)
 	if err != nil {
@@ -510,9 +625,10 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 			return nil, err
 		}
 	}
-	svc.WithAlerts(a.pool, sealer, query.NewTestSender(a.pool, a.jobs, nil, a.cfg.Identity.PublicUIURL))
+	svc.WithAlerts(a.pool, sealer, query.NewTestSender(a.pool, a.jobs, alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}), a.cfg.Identity.PublicUIURL)).WithIncidentNotifications(elsewhereJobs{a.jobs})
 	svc.WithHealthCheckPrivateNetworks(a.cfg.Alerts.HealthChecksAllowPrivate)
 	svc.WithAudit(a.pool, audit.New(a.pool))
+	svc.WithIssues(a.pool)
 	query.Register(api, svc, guard)
 	return nil, nil
 }
@@ -527,7 +643,7 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	orgService := orgs.New(a.pool, audit.New(a.pool))
+	orgService := orgs.New(a.pool, audit.New(a.pool)).WithRestoreWindow(a.cfg.Project.DeletionGrace)
 	// SSO client secrets are sealed with the identity key-encryption key;
 	// without one in this process saving a connection answers
 	// internal_error.
@@ -562,33 +678,21 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 		Projects:      projects.New(a.pool).WithAudit(audit.New(a.pool)).WithAnyRepositoryHost(a.cfg.Integrations.AllowAnyRepositoryHost).WithDataRetention(time.Duration(a.cfg.Retention.Longest())*24*time.Hour).WithDeletion(a.cfg.Project.DeletionGrace, a.invalidateAPIKey, a.logger).WithNotifier(notify.New(a.jobs)),
 		APIKeys:       apikeys.NewService(a.pool, audit.New(a.pool), a.invalidateAPIKey, a.logger).WithMaxKeys(a.cfg.Ingest.MaxKeysPerProject),
 		Privacy:       privacy.NewService(a.pool).WithAudit(audit.New(a.pool)),
-		AIContent: privacy.NewService(a.pool).WithAudit(audit.New(a.pool)).WithKeyInvalidation(a.invalidateAPIKey).
-			WithContentPurge(func(ctx context.Context, tx pgx.Tx, projects []uuid.UUID) error {
-				// Worked by the role that runs purges, not necessarily this one: now, and again once
-				// content in flight at the edges has landed.
-				args := purge.ContentArgs{ProjectIDs: projects}
-				if _, err := a.jobs.InsertTxElsewhere(ctx, tx, args, nil); err != nil {
-					return err
-				}
-				later := time.Now().Add(purge.ContentRepurgeDelay(a.cfg.Ingest.KeyCacheTTL, a.cfg.Sink.FlushInterval))
-				args.Delayed = true
-				_, err := a.jobs.InsertTxElsewhere(ctx, tx, args, &river.InsertOpts{ScheduledAt: later})
-				return err
-			}),
-		Capture: capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
-		Context: usercontext.New(a.pool, a.checker()),
-		Guard:   a.guard(),
-		Roles:   a.checker(),
-		Limiter: limiter,
-		Limits:  a.cfg.Identity.RateLimits,
-		Logger:  a.logger,
+		Capture:       capture.NewService(a.pool, audit.New(a.pool)).WithLimit(int(a.cfg.Ingest.MaxPayloadBytesLimit)),
+		Context:       usercontext.New(a.pool, a.checker()),
+		Guard:         a.guard(),
+		Roles:         a.checker(),
+		Limiter:       limiter,
+		Limits:        a.cfg.Identity.RateLimits,
+		Logger:        a.logger,
 
 		SensitiveActionMaxAge: a.cfg.Identity.SensitiveActionMaxAge,
 		AuditRetentionDays:    a.cfg.Audit.Retention,
+		Sections:              a.cfg.Sections,
 
 		// Invitation emails are enqueued here and sent by the role that
 		// runs the email worker (identity).
-		Invitations: orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs),
+		Invitations: orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject),
 
 		SSO:    orgs.NewSSOConnections(a.pool, audit.New(a.pool), sealer),
 		Issuer: a.cfg.Identity.Issuer,
@@ -660,6 +764,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Jobs:            a.jobs,
 		AccessTTL:       a.cfg.Identity.AccessTokenTTL,
 		Denylist:        a.denylist,
+		TwoFactor:       twofactor.NewPolicy(a.pool),
 	}, a.logger)
 	if err != nil {
 		return nil, err
@@ -678,7 +783,7 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	identity.NewSSOLookup(a.cfg.Identity, identitydb.New(a.pool), limiter, a.logger).Register(a.server.API())
 	// Invitation links live under /api/v1/auth, so the identity role serves
 	// them; accepting writes the membership through the outbox.
-	controlplaneapi.NewInvitationLinks(orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs), limiter,
+	controlplaneapi.NewInvitationLinks(orgs.NewInvitations(a.pool, audit.New(a.pool), a.jobs).WithMaxProjectMembers(a.cfg.Access.MaxDirectMembersPerProject), limiter,
 		ratelimit.Rate(a.cfg.Identity.RateLimits.InvitationLookupPerIP), a.logger).Register(a.server.API())
 	identity.NewEmailVerify(a.cfg.Identity, identity.EmailVerifyDeps{
 		Codes:    emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode}),
@@ -698,7 +803,9 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	identity.NewTwoFactor(twoFactor, a.logger).Register(a.server.API())
+	identity.NewTwoFactor(twoFactor, a.logger).
+		WithRateLimit(limiter, ratelimit.Rate(a.cfg.Identity.RateLimits.SecondFactorPerUser)).
+		Register(a.server.API())
 	sealer, err := keys.NewSealer(kek)
 	if err != nil {
 		return nil, err
@@ -713,12 +820,23 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Handoff:     handoff,
 		Audit:       audit.New(a.pool),
 	}, limiter, a.logger).Register(a.server.API())
+	identity.NewGoogle(a.cfg.Identity, identity.NewValkeyOAuthStateStore(a.valkey), identity.GoogleDeps{
+		Users:    identity.NewPGSignInUsers(a.pool),
+		Sessions: sessions,
+		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
+		Handoff:  handoff,
+		Audit:    audit.New(a.pool),
+		SSO:      ssoEnforcement,
+	}, limiter, a.logger).Register(a.server.API())
+	recoverySvc := recovery.New(a.pool, a.jobs, recovery.Options{Delay: a.cfg.Identity.RecoveryDelay})
 	identity.NewTwoFactorExchange(identity.TwoFactorExchangeDeps{
 		PreAuth:   identity.NewValkeyPreAuthStore(a.valkey),
 		TwoFactor: twoFactor,
 		Users:     identity.NewPGSignInUsers(a.pool),
 		Sessions:  sessions,
 		Audit:     audit.New(a.pool),
+		Trust:     twoFactor,
+		Recovery:  recoverySvc,
 	}, a.logger).Register(a.server.API())
 	codes := emailauth.New(emailauth.NewStore(a.pool), emailauth.Options{FixedCode: a.cfg.Identity.DevEmailCode})
 	identity.NewEmailChange(emailchange.New(a.pool, codes, a.jobs), a.logger).Register(a.server.API())
@@ -737,6 +855,10 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		Users:    identity.NewPGSignInUsers(a.pool),
 		Sessions: sessions,
 		Audit:    audit.New(a.pool),
+		PreAuth:  identity.NewValkeyPreAuthStore(a.valkey),
+		Confirm:  identity.NewValkeyPasskeyConfirmStore(a.valkey),
+		Accounts: identitydb.New(a.pool),
+		SSO:      ssoEnforcement,
 	}, limiter, a.logger).Register(a.server.API())
 	identity.NewReauth(a.cfg.Identity, identity.ReauthDeps{
 		Users:     identitydb.New(a.pool),
@@ -749,8 +871,9 @@ func (a *App) initIdentity(ctx context.Context) (modules.Service, error) {
 		SSO:       ssoEnforcement,
 	}, limiter, a.logger).Register(a.server.API())
 	identity.NewRestore(a.cfg.Identity, accounts, codes, limiter, a.logger).Register(a.server.API())
-	recoverySvc := recovery.New(a.pool, a.jobs, recovery.Options{Delay: a.cfg.Identity.RecoveryDelay})
-	identity.NewRecovery(a.cfg.Identity, recoverySvc, sessions, limiter, a.logger).Register(a.server.API())
+	identity.NewRecovery(a.cfg.Identity, recoverySvc, ssoEnforcement, sessions, limiter, a.logger).Register(a.server.API())
+	// The recovery_ready email goes out at each request's ready_at.
+	jobs.Register(a.workers, recovery.NewReadyWorker(recoverySvc))
 	if a.cfg.Identity.OIDCProvider.Enabled {
 		if err := a.mountOIDCProvider(signingKeys, kek); err != nil {
 			return nil, err
@@ -829,6 +952,9 @@ func (a *App) useSessionAuth() {
 		api := a.server.API()
 		verifier := authn.NewSessionVerifier(src, a.cfg.Identity.Issuer, nil).WithDenylist(a.denylist)
 		api.UseMiddleware(authn.Middleware(api, verifier))
+		// A session restricted to setting up two-factor authentication (an
+		// organization requires it) reaches only its own account endpoints.
+		api.UseMiddleware(identity.TwoFactorSetupGate(api))
 		// Before every authorizing middleware (query's included): a request
 		// naming a project by a renamed slug answers Content-Location.
 		api.UseMiddleware(authz.ContentLocation)
@@ -862,7 +988,10 @@ func newKeyManager(pool *pgxpool.Pool, cfg *config.Config, logger *slog.Logger) 
 // registerEmailWorker registers the email.send worker with the configured
 // provider. Other roles only enqueue.
 func (a *App) registerEmailWorker() error {
-	renderer, err := email.DefaultRenderer(email.WithPublicUIURL(a.cfg.Identity.PublicUIURL))
+	renderer, err := email.DefaultRenderer(
+		email.WithPublicUIURL(a.cfg.Identity.PublicUIURL),
+		email.WithLogo(a.cfg.Email.LogoURL, a.cfg.Email.LogoDarkURL),
+	)
 	if err != nil {
 		return err
 	}
@@ -882,4 +1011,13 @@ func closer(fn func()) modules.Service {
 		fn()
 		return nil
 	})
+}
+
+// elsewhereJobs enqueues kinds this role may not work: the query role
+// enqueues the notifications of Incidents resolved or reopened by hand, and
+// the role that runs the alerts module sends them.
+type elsewhereJobs struct{ *jobs.Client }
+
+func (e elsewhereJobs) InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error) {
+	return e.InsertTxElsewhere(ctx, tx, args, opts)
 }

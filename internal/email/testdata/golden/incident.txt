@@ -1,0 +1,24 @@
+Subject: INC-42 opened: Checkout <5xx> rate on storefront · production
+
+APILens
+
+Incident INC-42 opened: Checkout <5xx> rate on storefront · production
+
+Severity: High
+State: Open
+Environment: production
+Apps: storefront, billing
+Impact: 38 consumers · 4 endpoints · 41% failing
+Biggest change: release v2: 83% of failures, 10% of traffic
+Throttled consumers: Acme, Globex
+Duration: 2 minutes
+Started: Wed, 4 Nov 2026 09:30 UTC
+
+View the incident:
+https://app.example.com/project/shop/incidents/42
+
+You get this email because this address is on a notification channel of an alert rule behind the incident.
+
+--
+You're getting this because incidents in shop notify this address.
+APILens · API observability for teams · apilens.ai

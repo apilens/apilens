@@ -150,6 +150,9 @@ Keys whose value is empty are left out so the binary defaults apply. */}}
   "APILENS_EMAIL__USERNAME" $email.username
   "APILENS_EMAIL__FROM" $email.from
   "APILENS_EMAIL__REPLY_TO" $email.replyTo
+  "APILENS_EMAIL__LOGO_URL" $email.logoUrl
+  "APILENS_EMAIL__LOGO_DARK_URL" $email.logoDarkUrl
+  "APILENS_EMAIL__SUPPORT_EMAIL" $email.supportEmail
   "APILENS_EMAIL__TLS" $email.tls
   "APILENS_EMAIL__TIMEOUT" (toString $email.timeout) }}
 {{- $out := dict }}
@@ -229,6 +232,18 @@ Chart-managed keys first; entries in .Values.config override them. */}}
     secretKeyRef:
       name: {{ .secretName }}
       key: smtp-password
+      optional: true
+- name: APILENS_REPLAY__STORAGE__S3__ACCESS_KEY_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ .secretName }}
+      key: replay-s3-access-key-id
+      optional: true
+- name: APILENS_REPLAY__STORAGE__S3__SECRET_ACCESS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .secretName }}
+      key: replay-s3-secret-access-key
       optional: true
 - name: APILENS_AUTHZ__PRESHARED_KEY
   valueFrom:

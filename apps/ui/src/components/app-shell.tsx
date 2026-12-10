@@ -4,14 +4,14 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { CapabilitiesProvider } from "@/lib/permissions";
 import { lastOrg } from "@/lib/landing";
-import { type ContextOrg, type UserContext, findOrg, findProject } from "@/lib/scope";
+import { type ContextOrg, type UserContext, findOrg, findProject, released } from "@/lib/scope";
 import { viewLabel } from "@/lib/nav-sections";
 import { resolveTimeZone } from "@/lib/time-zone";
 import { TimeZoneProvider } from "@/lib/time-zone-context";
 import { PausedBanner } from "./paused-banner";
 import { homeView } from "@/lib/landing";
 import { ScopeSwitcher } from "./scope-switcher";
-import { useAiPresence, useOpenIncidents } from "./sidebar";
+import { useOpenIncidents } from "./sidebar";
 import { Rail, useRailMode } from "./shell/rail";
 import { OpenIncidentsContext } from "./shell/shell-context";
 import { hadPanel, notePanel, panelWidth } from "./shell/side-panel";
@@ -75,9 +75,9 @@ export function AppShell({
   const [mode, setMode] = useRailMode();
   const [drawer, setDrawer] = useState(false);
   const [switcher, setSwitcher] = useState(false);
-  // Asked again on every page, as when each page had its own shell.
-  const openIncidents = useOpenIncidents(project?.slug, path || view);
-  const ai = useAiPresence(project?.slug);
+  // Asked again on every page, as when each page had its own shell; never while Incidents is
+  // "Coming soon", so the rail and the top bar show no badge then.
+  const openIncidents = useOpenIncidents(released(context, "incidents") ? project?.slug : undefined, path || view);
   // Leaving a section with a menu for a page without one: the menu's width folds to 0 once (120ms).
   const [exit, setExit] = useState(() => (!menu && hadPanel() === true ? panelWidth() : 0));
 
@@ -122,7 +122,7 @@ export function AppShell({
               <div className={`shell-side${menu ? " has-menu" : ""}${account ? " no-rail" : ""}`}>
                 {account ? null : (
                   <div className="shell-rail">
-                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} openIncidents={openIncidents} data={{ ai }} mode={mode} onMode={setMode} drawer={drawer} />
+                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} openIncidents={openIncidents} data={{ rum: released(context, "rum"), logs: released(context, "logs") }} mode={mode} onMode={setMode} drawer={drawer} />
                   </div>
                 )}
                 {menu ? <div className="shell-menu">{menu}</div> : null}
@@ -130,7 +130,11 @@ export function AppShell({
             )}
             {exit ? <div className="shell-menu-exit" style={{ width: exit }} aria-hidden="true" onAnimationEnd={() => setExit(0)} /> : null}
             <div className="shell-scrim" onClick={() => setDrawer(false)} />
-            <main className="app-main">
+            {/* tabIndex: .app-main scrolls (shell.css:6), and a page whose content is all static
+                — Alert channels' "coming soon" card, Capture with no apps — leaves it with no
+                focusable child, so a keyboard had no way to scroll it (axe
+                scrollable-region-focusable). */}
+            <main className="app-main" tabIndex={0}>
               <CapabilitiesProvider capabilities={context.capabilities} project={account ? undefined : capsProject?.slug}>
                 {project ? <PausedBanner project={project.slug} /> : null}
                 {children}

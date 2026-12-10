@@ -11,6 +11,27 @@ import (
 	"github.com/google/uuid"
 )
 
+const backupCodeSpent = `-- name: BackupCodeSpent :one
+SELECT EXISTS (
+    SELECT 1 FROM backup_codes
+    WHERE user_id = $1 AND code_hash = $2 AND used_at IS NOT NULL
+)
+`
+
+type BackupCodeSpentParams struct {
+	UserID   uuid.UUID
+	CodeHash string
+}
+
+// Whether a user's backup code with this hash exists and was already used,
+// so a spent code can be told from a wrong one.
+func (q *Queries) BackupCodeSpent(ctx context.Context, arg BackupCodeSpentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, backupCodeSpent, arg.UserID, arg.CodeHash)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const countUnusedBackupCodesForUser = `-- name: CountUnusedBackupCodesForUser :one
 SELECT count(*) FROM backup_codes
 WHERE user_id = $1 AND used_at IS NULL

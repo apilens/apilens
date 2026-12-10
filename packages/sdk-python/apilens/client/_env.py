@@ -129,9 +129,9 @@ ENV_OPTIONS: dict[str, Callable[..., Any]] = {
     "capture_resources": parse_bool,
     "resources_interval": parse_float,
     "capture_process_list": parse_bool,
-    "capture_llm_calls": parse_bool,
-    "capture_llm_content": parse_bool,
-    "inject_stream_usage": parse_bool,
+    "capture_dependencies": parse_bool,
+    "keep_slow_traces": parse_bool,
+    "continue_trace_sampling": parse_bool,
 }
 
 #: Options whose env var is merged by the component that owns it rather than

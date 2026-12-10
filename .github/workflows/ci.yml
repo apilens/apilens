@@ -12,7 +12,8 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, v2]
+    # main-sandbox carries the deployed Go stack; its PRs get the same checks.
+    branches: [main, v2, main-sandbox]
   merge_group:
   push:
     branches: [v2]
@@ -51,9 +52,9 @@ jobs:
       authz: ${{ github.event_name == 'merge_group' || steps.filter.outputs.authz == 'true' }}
       web: ${{ github.event_name == 'merge_group' || steps.filter.outputs.web == 'true' }}
       e2e: ${{ github.event_name == 'merge_group' || steps.filter.outputs.e2e == 'true' }}
-      ai: ${{ github.event_name == 'merge_group' || steps.filter.outputs.ai == 'true' }}
       sdk-python: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-python == 'true' }}
       sdk-ts: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-ts == 'true' }}
+      sdk-browser: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-browser == 'true' }}
       sdk-java: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-java == 'true' }}
       helm: ${{ github.event_name == 'merge_group' || steps.filter.outputs.helm == 'true' }}
       compose: ${{ github.event_name == 'merge_group' || steps.filter.outputs.compose == 'true' }}
@@ -94,16 +95,16 @@ jobs:
               - 'pnpm-*.yaml'
               - turbo.json
               - .github/workflows/ci.yml
-            ai:
-              - 'apps/ai/**'
-              - pyproject.toml
-              - uv.lock
-              - .github/workflows/ci.yml
             sdk-python:
               - 'packages/sdk-python/**'
               - .github/workflows/ci.yml
             sdk-ts:
               - 'packages/sdk-typescript/**'
+              - package.json
+              - 'pnpm-*.yaml'
+              - .github/workflows/ci.yml
+            sdk-browser:
+              - 'packages/sdk-browser/**'
               - package.json
               - 'pnpm-*.yaml'
               - .github/workflows/ci.yml
@@ -173,7 +174,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -184,7 +185,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Integration tests
-        run: go test -race -count=1 -tags=integration ./internal/...
+        run: go test -race -count=1 -timeout 35m -tags=integration ./internal/...
 
   authz:
     name: SpiceDB schema (zed validate)
@@ -296,37 +297,6 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
-  ai:
-    name: AI service (lint, types, tests)
-    needs: changes
-    if: needs.changes.outputs.ai == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-      - name: Sync workspace
-        run: uv sync --frozen --all-packages
-      - name: ruff check
-        working-directory: apps/ai
-        run: uv run --frozen ruff check .
-      - name: ruff format
-        working-directory: apps/ai
-        run: uv run --frozen ruff format --check .
-      - name: pyright
-        working-directory: apps/ai
-        run: uv run --frozen pyright
-      - name: pytest
-        working-directory: apps/ai
-        run: uv run --frozen pytest
-
   sdk-python:
     name: Python SDK (py${{ matrix.python }})
     needs: changes
@@ -380,6 +350,31 @@ jobs:
         run: pnpm --filter apilens-js-sdk test
       - name: Build
         run: pnpm --filter apilens-js-sdk build
+
+  sdk-browser:
+    name: Browser SDK
+    needs: changes
+    if: needs.changes.outputs.sdk-browser == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter apilens-browser-sdk check
+      - name: Test
+        run: pnpm --filter apilens-browser-sdk test
+      - name: Build
+        run: pnpm --filter apilens-browser-sdk build
 
   sdk-java:
     name: Java SDK
@@ -586,7 +581,7 @@ jobs:
       - name: actionlint
         if: needs.changes.outputs.workflows == 'true'
         run: go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}" -color
-      # Scans go.mod, pnpm-lock.yaml, uv.lock, the SDK lockfiles and pom.xml
+      # Scans go.mod, pnpm-lock.yaml, the SDK lockfiles and pom.xml
       # against the OSV database. Triage false positives in osv-scanner.toml.
       - name: osv-scanner
         run: |
@@ -604,9 +599,9 @@ jobs:
       - proto
       - codegen
       - web
-      - ai
       - sdk-python
       - sdk-ts
+      - sdk-browser
       - sdk-java
       - helm
       - e2e

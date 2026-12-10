@@ -72,19 +72,16 @@ func staticResolve(c catalog.Caller, idents []string, known map[string]uuid.UUID
 }
 
 type fakeSink struct {
-	mu         sync.Mutex
-	err        error
-	errs       map[string]error // per method ("spans", "pending", ...), checked after err
-	requests   []pipeline.RequestRow
-	logs       []pipeline.LogRow
-	spans      []pipeline.SpanRow
-	deploys    []pipeline.DeployRow
-	resources  []pipeline.ResourceRow
-	llmCalls   []pipeline.LlmCallRow
-	pending    []pipeline.LlmPendingRow
-	llmContent []pipeline.LlmContentRow
-	// contentErr fails only SubmitLlmContent.
-	contentErr error
+	mu        sync.Mutex
+	err       error
+	errs      map[string]error // per method ("spans", "pending", ...), checked after err
+	requests  []pipeline.RequestRow
+	logs      []pipeline.LogRow
+	spans     []pipeline.SpanRow
+	deploys   []pipeline.DeployRow
+	resources []pipeline.ResourceRow
+	rum       []pipeline.RumEventRow
+	replays   []pipeline.RumReplaySegmentRow
 }
 
 func (s *fakeSink) SubmitRequests(_ context.Context, rows []pipeline.RequestRow) error {
@@ -137,33 +134,23 @@ func (s *fakeSink) SubmitResources(_ context.Context, rows []pipeline.ResourceRo
 	return nil
 }
 
-func (s *fakeSink) SubmitLlmCalls(_ context.Context, rows []pipeline.LlmCallRow) error {
+func (s *fakeSink) SubmitRumEvents(_ context.Context, rows []pipeline.RumEventRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.fail("llm_calls"); err != nil {
+	if err := s.fail("rum"); err != nil {
 		return err
 	}
-	s.llmCalls = append(s.llmCalls, rows...)
+	s.rum = append(s.rum, rows...)
 	return nil
 }
 
-func (s *fakeSink) SubmitLlmContent(_ context.Context, rows []pipeline.LlmContentRow) error {
+func (s *fakeSink) SubmitRumReplaySegments(_ context.Context, rows []pipeline.RumReplaySegmentRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil || s.contentErr != nil {
-		return errors.Join(s.err, s.contentErr)
-	}
-	s.llmContent = append(s.llmContent, rows...)
-	return nil
-}
-
-func (s *fakeSink) SubmitLlmPending(_ context.Context, rows []pipeline.LlmPendingRow) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.fail("pending"); err != nil {
+	if err := s.fail("replay"); err != nil {
 		return err
 	}
-	s.pending = append(s.pending, rows...)
+	s.replays = append(s.replays, rows...)
 	return nil
 }
 
@@ -229,6 +216,19 @@ func TestLegacyRequestsHappyPath(t *testing.T) {
 	// attributes or validation errors.
 	if !row.Sampled || row.Attributes != nil || row.ValidationErrors != nil {
 		t.Errorf("old SDK payload defaults wrong: sampled=%v attrs=%v errors=%v", row.Sampled, row.Attributes, row.ValidationErrors)
+	}
+}
+
+func TestLegacyRequestsColonAndBraceShareOnePath(t *testing.T) {
+	for _, path := range []string{"/orders/:id", "/orders/{id}"} {
+		sink := &fakeSink{}
+		body := strings.Replace(validRequest, `"path":"/orders/{id}"`, `"path":"`+path+`"`, 1)
+		if rec := post(t, newEdge(t, fakeVerifier{}, sink), "/v1/requests", body, nil); rec.Code != http.StatusOK {
+			t.Fatalf("got %d %s", rec.Code, rec.Body)
+		}
+		if got := sink.requests[0].Path; got != "/orders/{id}" {
+			t.Errorf("path %q stored as %q", path, got)
+		}
 	}
 }
 
@@ -453,7 +453,6 @@ func TestEveryRouteGuards(t *testing.T) {
 		"/v1/logs":        {`{"logs":[{"app_id":"storefront","timestamp":"2026-10-22T11:00:00Z","message":"m"}]}`, true},
 		"/v1/traces":      {`{"spans":[{"app_id":"storefront","timestamp":"2026-10-22T11:00:00Z","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"}]}`, true},
 		"/v1/deploys":     {`{"deploys":[{"release":"v1"}]}`, true},
-		"/v1/llm-calls":   {validLlmCall, true},
 		"/v1/metadata":    {validMetadata, true},
 		"/v1/heartbeat":   {validHeartbeat, true},
 		"/otlp/v1/traces": {`{}`, false},

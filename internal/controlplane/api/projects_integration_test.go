@@ -128,7 +128,7 @@ func TestCreateProjectGlobalSlugConflict(t *testing.T) {
 	f.mustCreate(t, alice, "Alice Co", "alice-co")
 	f.mustCreate(t, bob, "Bob Co", "bob-co")
 	f.mustCreateProject(t, alice, "alice-co", "Shop", "shop")
-	f.mustCreateProject(t, alice, "alice-co", "Shop 2", "shop-2")
+	f.mustCreateProject(t, alice, "alice-co", "Shop API", "shop-api")
 
 	// Another organization cannot reuse the slug: project slugs are global.
 	resp := f.createProject(bob, "bob-co", "Shop", "shop")
@@ -136,7 +136,7 @@ func TestCreateProjectGlobalSlugConflict(t *testing.T) {
 		t.Fatalf("status = %d: %s", resp.Code, resp.Body)
 	}
 	p := decode[problem](t, resp)
-	if p.Code != "slug_taken" || len(p.Suggestions) == 0 || len(p.Suggestions) > orgs.MaxSuggestions || p.Suggestions[0] != "shop-3" {
+	if p.Code != "slug_taken" || len(p.Suggestions) == 0 || len(p.Suggestions) > orgs.MaxSuggestions || p.Suggestions[0] != "shop-service" {
 		t.Fatalf("problem = %+v", p)
 	}
 	for _, s := range p.Suggestions {
@@ -182,7 +182,7 @@ func TestProjectSlugAvailable(t *testing.T) {
 	if a := get("acme"); !a.Available || a.Suggestions == nil || len(a.Suggestions) != 0 {
 		t.Fatalf("acme = %+v", a)
 	}
-	if a := get("web"); a.Available || len(a.Suggestions) == 0 || a.Suggestions[0] != "web-2" {
+	if a := get("web"); a.Available || len(a.Suggestions) == 0 || a.Suggestions[0] != "web-api" {
 		t.Fatalf("web = %+v", a)
 	}
 	if a := get("slug-available"); a.Available || len(a.Suggestions) == 0 {

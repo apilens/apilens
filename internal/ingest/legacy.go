@@ -45,6 +45,9 @@ type requestRecord struct {
 	ValidationErrors json.RawMessage            `json:"validation_errors"`
 	// M7: the SDK process that served the request (its heartbeat instance_id).
 	InstanceID string `json:"instance_id"`
+	// The request's dependency summary (ADR 0012): the database and outbound
+	// HTTP calls it made, grouped by dependency. Older SDKs omit it.
+	Deps []depRecord `json:"deps"`
 }
 
 type logRecord struct {
@@ -67,6 +70,17 @@ type logRecord struct {
 	Attributes     map[string]json.RawMessage `json:"attributes"`
 	Release        string                     `json:"release"`
 	Commit         string                     `json:"commit"`
+	// Application logs (ADR 0025); all optional.
+	LogID           string   `json:"log_id"`
+	SeverityNumber  int      `json:"severity_number"`
+	MessageTemplate string   `json:"message_template"`
+	Origin          string   `json:"origin"`
+	RequestSpanID   string   `json:"request_span_id"`
+	Code            *logCode `json:"code"`
+
+	// Set by redactLog: the attributes flattened and masked.
+	attrs map[string]string
+	nums  map[string]float64
 }
 
 type spanRecord struct {
@@ -90,6 +104,15 @@ type spanRecord struct {
 	StatusMessage string            `json:"status_message"`
 	Events        []spanEventRecord `json:"events"`
 	Links         []spanLinkRecord  `json:"links"`
+	// The request the span ran in (ADR 0012); older SDKs omit them.
+	RootMethod    string `json:"root_method"`
+	RootPath      string `json:"root_path"`
+	ConsumerID    string `json:"consumer_id"`
+	ConsumerGroup string `json:"consumer_group"`
+	Attribution   string `json:"attribution"`
+	// The probability that the request's detail was stored (ADR 0018), in
+	// (0, 1]; older SDKs omit it, which means 1.
+	SampleRate *float64 `json:"sample_rate"`
 }
 
 type deployRecord struct {
@@ -184,10 +207,16 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	rows := make([]pipeline.RequestRow, 0, len(recs))
 	for _, rec := range recs {
 		method := strings.ToUpper(strings.TrimSpace(rec.Method))
-		path := short(rec.Path)
+		path := short(canonicalRoute(rec.Path))
+		appID := apps[strings.TrimSpace(rec.AppID)]
+		deps, folded := normalizeDeps(rec.Deps)
+		if folded {
+			e.truncated.WithLabelValues(FieldDeps).Inc()
+			t.app(appID).Truncated++
+		}
 		rows = append(rows, pipeline.RequestRow{
 			ProjectID:        p.ProjectID,
-			AppID:            apps[strings.TrimSpace(rec.AppID)],
+			AppID:            appID,
 			Environment:      environment(rec.Environment),
 			Timestamp:        rec.Timestamp.Time,
 			Method:           truncate(method, 16),
@@ -215,8 +244,10 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 			Attributes:       attributesN(rec.Attributes, maxRequestAttributes),
 			ValidationErrors: requestValidationErrors(rec.StatusCode, rec.ValidationErrors, rec.ResponsePayload),
 			InstanceID:       truncate(strings.TrimSpace(rec.InstanceID), maxInstanceIDChars),
+			Deps:             deps,
 		})
 	}
+	stampResponseFingerprints(rows)
 	if err := e.sink.SubmitRequests(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 		for _, row := range rows {
@@ -298,25 +329,22 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 	apps := batch.apps
 
 	rows := make([]pipeline.LogRow, 0, len(recs))
-	var skipped []pipeline.LogRow // GenAI content records: accepted, not stored
 	for _, rec := range recs {
-		row := pipeline.LogRow{AppID: apps[strings.TrimSpace(rec.AppID)], Environment: environment(rec.Environment)}
-		// Prompts and replies only through the content channel (genai_content.go).
-		if isGenaiLogScope(rec.LoggerName) || isLlmContentEvent(rawToString(rec.Attributes["event.name"])) {
-			e.llmContent.WithLabelValues("dropped_telemetry").Inc()
-			skipped = append(skipped, row)
-			continue
+		level := logLevel(rec.Level)
+		code := rec.Code
+		if code == nil {
+			code = &logCode{}
 		}
 		rows = append(rows, pipeline.LogRow{
 			ProjectID:      p.ProjectID,
 			AppID:          apps[strings.TrimSpace(rec.AppID)],
 			Environment:    environment(rec.Environment),
 			Timestamp:      rec.Timestamp.Time,
-			Level:          logLevel(rec.Level),
+			Level:          level,
 			Message:        truncate(redactSecrets(rec.Message), maxLogMessageChars),
 			LoggerName:     short(rec.LoggerName),
 			EndpointMethod: truncate(strings.ToUpper(strings.TrimSpace(rec.EndpointMethod)), 16),
-			EndpointPath:   short(rec.EndpointPath),
+			EndpointPath:   short(canonicalRoute(rec.EndpointPath)),
 			StatusCode:     clampStatus(rec.StatusCode),
 			ConsumerID:     truncate(strings.TrimSpace(rec.ConsumerID), 256),
 			ConsumerName:   truncate(strings.TrimSpace(rec.ConsumerName), 256),
@@ -324,12 +352,23 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			TraceID:        hexID(rec.TraceID, traceIDHexLen),
 			SpanID:         hexID(rec.SpanID, spanIDHexLen),
 			Payload:        truncateHeadTail(redactSecrets(rec.Payload), maxLogPayloadChars),
-			Attributes:     attributes(withoutLlmContent(rec.Attributes)),
+			Attributes:     rec.attrs,
 			Release:        release(rec.Release),
 			Commit:         commit(rec.Commit),
+
+			LogID:           logID(rec.LogID, rec.Timestamp.Time),
+			SeverityNumber:  severityNumber(level, rec.SeverityNumber),
+			MessageTemplate: truncate(redactSecrets(rec.MessageTemplate), maxLogMessageChars),
+			Origin:          origin(rec.Origin),
+			RequestSpanID:   hexID(rec.RequestSpanID, spanIDHexLen),
+			AttrNumber:      rec.nums,
+			CodeFile:        short(code.File),
+			CodeLine:        codeLine(code.Line),
+			CodeFunction:    short(code.Function),
 		})
 	}
 	if len(rows) > 0 {
+		stampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {
@@ -339,10 +378,10 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, row := range append(rows, skipped...) {
+	for _, row := range rows {
 		t.accept(row.AppID, row.Environment)
 	}
-	e.answer(w, signal, len(rows)+len(skipped), batch, inv)
+	e.answer(w, signal, len(rows), batch, inv)
 }
 
 func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
@@ -400,7 +439,6 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 	apps := batch.apps
 
 	rows := make([]pipeline.SpanRow, 0, len(recs))
-	gspans := make([]genaiSpan, 0, len(recs)) // the GenAI view of rows, index for index
 	for _, rec := range recs {
 		traceID, spanID := hexID(rec.TraceID, traceIDHexLen), hexID(rec.SpanID, spanIDHexLen)
 		status := "ok"
@@ -418,6 +456,8 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			e.truncated.WithLabelValues(FieldSpanEvents).Inc()
 			t.app(appID).Truncated++
 		}
+		attrs := attributes(rec.Attributes)
+		dk, ds, dt, dop := spanDependency(kind, attrs, rec.Name)
 		rows = append(rows, pipeline.SpanRow{
 			ProjectID:     p.ProjectID,
 			AppID:         appID,
@@ -432,32 +472,24 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			DurationMs:    nonNegative(rec.DurationMs),
 			Status:        status,
 			StatusCode:    clampStatus(rec.StatusCode),
-			Attributes:    attributes(withoutLlmContent(rec.Attributes)), // prompts only through the content channel
+			Attributes:    attrs,
 			Release:       release(rec.Release),
 			Commit:        commit(rec.Commit),
 			StatusMessage: truncate(strings.TrimSpace(rec.StatusMessage), maxSpanStatusMessageChars),
 			Events:        events,
 			Links:         links,
+			RootMethod:    truncate(strings.ToUpper(strings.TrimSpace(rec.RootMethod)), 16),
+			RootPath:      short(canonicalRoute(rec.RootPath)),
+			ConsumerID:    truncate(strings.TrimSpace(rec.ConsumerID), 256),
+			ConsumerGroup: truncate(strings.TrimSpace(rec.ConsumerGroup), 256),
+			Attribution:   spanAttribution(rec.Attribution),
+			DepKind:       dk,
+			DepSystem:     ds,
+			DepTarget:     dt,
+			DepOperation:  dop,
+
+			SamplingWeight: sampleRateWeight(rec.SampleRate),
 		})
-		last := rows[len(rows)-1]
-		gspans = append(gspans, genaiSpan{traceID: traceID, spanID: spanID, parentID: last.ParentSpanID, name: rec.Name,
-			scope: rec.ServiceName, start: last.Timestamp, durationMs: last.DurationMs, failed: status == "error",
-			attrs: genaiJSONAttrs(rec.Attributes), kind: genaiKindJSON(rec.Attributes)})
-	}
-	// GenAI spans (an SDK's OTel bridge) become LLM calls waiting to be linked (P7).
-	pending, held, _ := e.genaiPending(r.Context(), p.ProjectID, rows, gspans, now)
-	// Held before the spans are stored: a failure fails the batch with
-	// nothing stored, so the SDK's retry stores everything once.
-	if len(pending) > 0 {
-		if err := e.sink.SubmitLlmPending(r.Context(), pending); err != nil {
-			e.llmSeen.release(p.ProjectID, held)
-			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
-			for _, row := range rows {
-				t.reject(row.AppID, ReasonStorageUnavailable, 1)
-			}
-			e.fail(w, signal, e.submitError(err))
-			return
-		}
 	}
 	if err := e.sink.SubmitSpans(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))

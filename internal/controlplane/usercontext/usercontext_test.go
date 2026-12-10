@@ -52,8 +52,8 @@ func TestCapabilities(t *testing.T) {
 	for _, m := range []map[string]bool{
 		// acme owner: everything.
 		grant(authz.Organization(acme.String()), authz.OrgInvite, authz.OrgManageMembers, authz.OrgManageBilling),
-		grant(authz.Project(acme.String(), web.String()), authz.ProjectView, authz.ProjectEdit, authz.ProjectDelete, authz.ProjectManageKeys, authz.ProjectManageCapture, authz.ProjectManageAlerts, authz.ProjectManageAccess, authz.ProjectViewAudit, authz.ProjectReadAIContent),
-		grant(authz.Project(acme.String(), checkout.String()), authz.ProjectView, authz.ProjectEdit, authz.ProjectDelete, authz.ProjectManageKeys, authz.ProjectManageCapture, authz.ProjectManageAlerts, authz.ProjectManageAccess, authz.ProjectViewAudit, authz.ProjectReadAIContent),
+		grant(authz.Project(acme.String(), web.String()), authz.ProjectView, authz.ProjectEdit, authz.ProjectDelete, authz.ProjectManageKeys, authz.ProjectManageCapture, authz.ProjectManageAlerts, authz.ProjectRespondIncidents, authz.ProjectManageAccess, authz.ProjectViewAudit),
+		grant(authz.Project(acme.String(), checkout.String()), authz.ProjectView, authz.ProjectEdit, authz.ProjectDelete, authz.ProjectManageKeys, authz.ProjectManageCapture, authz.ProjectManageAlerts, authz.ProjectRespondIncidents, authz.ProjectManageAccess, authz.ProjectViewAudit),
 		// initech viewer: view only.
 		grant(authz.Project(initech.String(), reports.String()), authz.ProjectView),
 	} {
@@ -69,7 +69,7 @@ func TestCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := []string{
-		ActionProjectRead, ActionProjectUpdate, ActionProjectDelete, ActionAPIKeysCreate, ActionAPIKeysRevoke, ActionCaptureManage, ActionAlertsManage, ActionAccessManage, ActionAuditRead, ActionAIContentRead,
+		ActionProjectRead, ActionProjectUpdate, ActionProjectDelete, ActionAPIKeysCreate, ActionAPIKeysRevoke, ActionCaptureManage, ActionAlertsManage, ActionIncidentsRespond, ActionAccessManage, ActionAuditRead,
 		ActionMembersInvite, ActionMembersRemove, ActionBillingManage,
 	}
 	want := map[string][]string{"web": all, "checkout": all, "reports": {ActionProjectRead}}
@@ -140,9 +140,9 @@ func TestVocabulary(t *testing.T) {
 		{"api_keys.revoke", "manage_keys", false},
 		{"capture.manage", "manage_capture", false},
 		{"alerts.manage", "manage_alerts", false},
+		{"incidents.respond", "respond_incidents", false},
 		{"access.manage", "manage_access", false},
 		{"audit.read", "view_audit", false},
-		{"ai.content.read", "read_ai_content", false},
 		{"members.invite", "invite", true},
 		{"members.remove", "manage_members", true},
 		{"billing.manage", "manage_billing", true},

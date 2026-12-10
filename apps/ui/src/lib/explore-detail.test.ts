@@ -8,12 +8,13 @@ import {
   queryPairs,
   rangeKeys,
   sameWindow,
+  timelineOrigin,
   timelineSteps,
   toCsv,
   toJson,
   windowAround,
 } from "./explore-detail";
-import type { LlmCall, RequestRow, TraceLog, TraceSpan } from "./identity";
+import type { RequestRow, TraceLog, TraceSpan } from "./identity";
 
 const req = (code: number, body = "", errors: { loc: string; msg: string; type: string }[] | null = null) => ({ status_code: code, response_body: body, validation_errors: errors });
 
@@ -60,16 +61,33 @@ describe("timelineSteps", () => {
     const at = "2026-11-05T10:00:00.000Z";
     const sp = (id: string, parent: string, ms: number) => ({ ...span(`2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`), span_id: id, parent_span_id: parent, name: id }) as TraceSpan;
     const lg = (sid: string, ms: number) => ({ ...log(`2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`, "info"), span_id: sid, message: `in ${sid}` }) as TraceLog;
-    const steps = timelineSteps([sp("db", "root", 30), sp("root", "", 0), sp("llm", "root", 10), sp("orphan", "gone", 5)], [lg("root", 2), lg("db", 31), lg("", 1)], at);
-    expect(steps.map((s) => [s.kind === "span" ? s.span.name : s.kind === "log" ? s.log.message : s.llm.request_model, s.depth])).toEqual([
+    const steps = timelineSteps([sp("db", "root", 30), sp("root", "", 0), sp("cache", "root", 10), sp("orphan", "gone", 5)], [lg("root", 2), lg("db", 31), lg("", 1)], at);
+    expect(steps.map((s) => [s.kind === "span" ? s.span.name : s.log.message, s.depth])).toEqual([
       ["root", 0],
       ["in root", 1],
-      ["llm", 1],
+      ["cache", 1],
       ["db", 1],
       ["in db", 2],
       ["in ", 0],
       ["orphan", 0],
     ]);
+  });
+});
+
+describe("timelineOrigin", () => {
+  const sp = (id: string, parent: string, ms: number, dur: number) =>
+    ({ span_id: id, parent_span_id: parent, name: id, kind: "", service_name: "", start: `2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`, duration_ms: dur, status: "ok", status_code: 0, status_message: "", attributes: null, events: null, links: null }) as TraceSpan;
+  const spans = [sp("root", "", 0, 100), sp("a", "root", 10, 20), sp("b", "root", 40, 20), sp("c", "root", 70, 20)];
+  const requestEnd = "2026-11-05T10:00:00.100Z"; // SDKs stamp the request when it finishes
+
+  it("gives sequential child spans their own offsets from the request's span, not the request's end", () => {
+    const origin = timelineOrigin(spans, "root", requestEnd);
+    expect(timelineSteps(spans, [], origin).map((s) => s.offset)).toEqual([0, 10, 40, 70]);
+  });
+
+  it("falls back to the earliest span, then to the request's time", () => {
+    expect(timelineOrigin(spans, "unrecorded", requestEnd)).toBe(spans[0].start);
+    expect(timelineOrigin([], "root", requestEnd)).toBe(requestEnd);
   });
 });
 
@@ -121,36 +139,3 @@ describe("export", () => {
     expect(exportFileName("shop", "Nov 5, 10:00 – 11:00", 0, "json")).toBe("apilens-shop-requests-Nov-5-10-00-11-00-19700101T000000Z.json");
   });
 });
-
-describe("timelineSteps with LLM calls", () => {
-  const at = "2026-11-05T10:00:00.000Z";
-  const span = (start: string) => ({ span_id: start, parent_span_id: "", name: "", kind: "", service_name: "", start, duration_ms: 3, status: "ok", status_code: 0, status_message: "", attributes: null, events: null, links: null }) as TraceSpan;
-  const sp = (id: string, parent: string, ms: number) => ({ ...span(`2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`), span_id: id, parent_span_id: parent, name: id }) as TraceSpan;
-  const call = (spanId: string, ms: number, status: "ok" | "error" = "ok") =>
-    ({ span_id: spanId, timestamp: `2026-11-05T10:00:00.${String(ms).padStart(3, "0")}Z`, status, request_model: `call-${spanId || ms}`, duration_ms: 50 }) as LlmCall;
-
-  it("puts a call on its span, and a call without a recorded span on its own step", () => {
-    const steps = timelineSteps([sp("root", "", 0), sp("http", "root", 10)], [], at, [call("http", 10, "error"), call("", 20), call("gone", 30)]);
-    expect(steps.map((s) => [s.kind, s.kind === "span" ? s.span.name : s.kind === "llm" ? s.llm.request_model : "", s.depth])).toEqual([
-      ["span", "root", 0],
-      ["span", "http", 1],
-      ["llm", "call-20", 0],
-      ["llm", "call-gone", 0],
-    ]);
-    const http = steps[1];
-    expect(http.kind === "span" && http.llm?.request_model).toBe("call-http");
-    // A failed call marks its span failed.
-    expect(http.kind === "span" && http.failed).toBe(true);
-  });
-
-  it("keeps a second call on the same span as a step of its own", () => {
-    const steps = timelineSteps([sp("root", "", 0), sp("http", "root", 10)], [], at, [call("http", 10), call("http", 12)]);
-    expect(steps.map((s) => s.kind)).toEqual(["span", "span", "llm"]);
-  });
-
-  it("without spans (sampled out) shows only the calls", () => {
-    const steps = timelineSteps([], [], at, [call("a", 5), call("b", 1)]);
-    expect(steps.map((s) => s.kind === "llm" && s.llm.request_model)).toEqual(["call-b", "call-a"]);
-  });
-});
-

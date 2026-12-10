@@ -84,9 +84,31 @@ export async function lookupSSO(
   return { kind: "match", match: { orgName, enforced: data.enforced === true, startUrl: data.start_url as string } };
 }
 
+/** Who signs in with SSO in the note under the field: the organization, or "Your organization" (B2). */
+export function ssoOrgName(match: SSOMatch): string {
+  return match.orgName ?? "Your organization";
+}
+
+/** Whether two typed addresses are the same one (trimmed, any case). */
+export function sameAddress(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
 /** The button label: "Continue with Acme SSO", or "Continue with SSO" without a name. */
 export function ssoLabel(orgName: string | null): string {
   return orgName ? `Continue with ${orgName} SSO` : "Continue with SSO";
+}
+
+/**
+ * The /sign-in-sso page's line under the field (76:242): B4 for an empty or malformed address
+ * before anything is asked, else B5 when the domain has no SSO and B6 when the lookup failed
+ * (offline included). Null for a match: the page redirects (B7).
+ */
+export function ssoPageProblem(result: SSOLookupResult | "empty"): string | null {
+  if (result === "empty") return SSO_NEEDS_EMAIL;
+  if (result.kind === "none") return SSO_NOT_SET_UP;
+  if (result.kind === "error") return SSO_LOOKUP_FAILED;
+  return null;
 }
 
 /** Inline copy for the generic SSO button. */

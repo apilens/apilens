@@ -1,15 +1,12 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState, useTransition } from "react";
+import { type FormEvent, useRef, useState, useTransition } from "react";
 import { saveName } from "@/app/(auth)/onboarding/welcome/actions";
 import { leaveFlow } from "@/lib/leave-flow";
-import { clearPendingName, fullName, peekPendingName } from "@/lib/pending-name";
+import { fullName } from "@/lib/profile";
 import { ObShell } from "./ob";
 
-/**
- * The name step: first and last name, then on to `next`. Prefilled with the name this browser
- * kept from the create-account form, if any (the emailed link was opened in another tab).
- */
+/** The name step: first and last name, then on to `next`. Asked once, of an account without one. */
 export function NameStep({ next, user }: { next: string; user: { name: string | null; email: string } }) {
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
@@ -19,13 +16,6 @@ export function NameStep({ next, user }: { next: string; user: { name: string | 
   const [leaving, setLeaving] = useState(false);
   const firstInput = useRef<HTMLInputElement>(null);
   const lastInput = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const kept = peekPendingName(user.email);
-    if (!kept) return;
-    setFirst(kept.first);
-    setLast(kept.last);
-  }, [user.email]);
 
   const missingFirst = touched && !first.trim();
   const missingLast = touched && !last.trim();
@@ -43,7 +33,6 @@ export function NameStep({ next, user }: { next: string; user: { name: string | 
     start(async () => {
       const saved = await saveName(fullName(first, last)).catch(() => ({ ok: false as const, error: "Something went wrong. Try again in a moment." }));
       if (!saved.ok) return setError(saved.error);
-      clearPendingName();
       setLeaving(true);
       leaveFlow(next);
     });

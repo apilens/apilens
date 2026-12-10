@@ -1,8 +1,8 @@
 "use client";
 
 import { type FormEvent, useEffect, useMemo, useState, useTransition } from "react";
-import { saveAiContent, savePrivacyPolicy } from "@/app/project/[project]/settings/privacy-actions";
-import type { PrivacyPolicy, ProjectAiContent } from "@/lib/identity";
+import { savePrivacyPolicy } from "@/app/project/[project]/settings/privacy-actions";
+import type { PrivacyPolicy } from "@/lib/identity";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import {
@@ -45,12 +45,10 @@ export function PrivacySettings({
   projectName,
   project,
   policy,
-  aiContent = null,
 }: {
   project: string;
   projectName: string;
   policy: PrivacyPolicy | null;
-  aiContent?: ProjectAiContent | null;
 }) {
   const manage = useCan("project.update").allowed;
   return (
@@ -63,70 +61,7 @@ export function PrivacySettings({
       ) : (
         <PrivacyEditor project={project} initial={policy} manage={manage} />
       )}
-      {aiContent ? <AiContentCard project={project} initial={aiContent} manage={manage} /> : null}
     </div>
-  );
-}
-
-/**
- * Whether the project stores the prompts and replies of its LLM calls (P8.3, spec D9). SDKs send
- * them only when turned on; switched off here (or by the organization), the ingest edge drops
- * them before storage. Saves on toggle.
- */
-function AiContentCard({ project, initial, manage }: { project: string; initial: ProjectAiContent; manage: boolean }) {
-  const [saved, setSaved] = useState(initial);
-  const [status, setStatus] = useState<Status>(null);
-  const [pending, start] = useTransition();
-  const toggle = () => {
-    const store = !saved.store;
-    setStatus(null);
-    start(async () => {
-      const res = await saveAiContent(project, store);
-      if (res.ok) {
-        setSaved(res.content);
-        setStatus({ tone: "ok", text: store ? "Saved. Prompts and replies the SDKs send are stored." : "Saved. Prompts and replies are no longer stored." });
-      } else {
-        setStatus({ tone: "err", text: res.error });
-      }
-    });
-  };
-  return (
-    <section className="os-card" aria-labelledby="prv-ai-title">
-      <div className="os-card__head">
-        <h2 id="prv-ai-title">AI prompts and replies</h2>
-        <p>
-          The SDKs send the messages and replies of LLM calls only when content capture is turned on (it is off by default). They are redacted, capped, kept for their own
-          retention period and readable only by project admins. Tokens and cost are always recorded. Switching it off also deletes what is already stored.
-        </p>
-      </div>
-      <div className="os-card__body">
-        <button
-          type="button"
-          className="os-toggle"
-          role="switch"
-          aria-checked={saved.store && saved.org_store}
-          disabled={!manage || pending || !saved.org_store}
-          onClick={toggle}
-        >
-          <span className="t">
-            <b>Store prompts and replies</b>
-            <span>
-              {!saved.org_store
-                ? "Your organization never stores them, so the ingest edge drops them for every project."
-                : saved.store
-                  ? "Content the SDKs capture is stored."
-                  : "Never stored: the ingest edge drops content before storage, even when an SDK sends it. Content stored before it was switched off has been deleted."}
-            </span>
-          </span>
-          <span className={`ob-sw${saved.store && saved.org_store ? " on" : ""}`} aria-hidden="true" />
-        </button>
-        {manage ? (
-          <p className={`os-status prv-ai-status${status ? ` ${status.tone}` : ""}`} role="status" aria-live="polite">
-            {status?.text ?? ""}
-          </p>
-        ) : null}
-      </div>
-    </section>
   );
 }
 

@@ -39,8 +39,16 @@ func (f *fakeOrgs) Create(_ context.Context, owner uuid.UUID, name, slug string)
 	return orgs.Org{ID: uuid.New(), Slug: slug, Name: name, Role: orgs.RoleOwner, CreatedAt: time.Now()}, nil
 }
 
-func (f *fakeOrgs) Available(context.Context, string) (bool, []string, error) {
-	return f.available, f.sugg, nil
+func (f *fakeOrgs) Restore(context.Context, uuid.UUID, string) (orgs.Org, error) {
+	return orgs.Org{}, orgs.ErrNotRestorable
+}
+
+func (f *fakeOrgs) Check(context.Context, uuid.UUID, string) (orgs.Availability, error) {
+	a := orgs.Availability{Available: f.available, Suggestions: f.sugg}
+	if !f.available {
+		a.Reason = orgs.SlugInUse
+	}
+	return a, nil
 }
 
 func (f *fakeOrgs) List(context.Context, uuid.UUID) ([]orgs.Summary, error) {
@@ -57,17 +65,6 @@ func (f *fakeOrgs) Update(ctx context.Context, user uuid.UUID, slug string, u or
 }
 
 func (f *fakeOrgs) Delete(context.Context, uuid.UUID, string) error { return f.err }
-
-func (f *fakeOrgs) Joinable(context.Context, uuid.UUID) ([]orgs.Joinable, error) {
-	return nil, f.err
-}
-
-func (f *fakeOrgs) Join(_ context.Context, _ uuid.UUID, slug string) (orgs.Org, bool, error) {
-	if f.err != nil {
-		return orgs.Org{}, false, f.err
-	}
-	return orgs.Org{ID: uuid.New(), Slug: slug, Name: "Acme", Role: orgs.RoleMember, CreatedAt: time.Now()}, true, nil
-}
 
 func newOrgsAPI(t *testing.T, svc OrgService, user uuid.UUID) humatest.TestAPI {
 	t.Helper()
@@ -163,21 +160,16 @@ func TestOrgErrors(t *testing.T) {
 		{errors.New("boom"), http.StatusInternalServerError, "internal_error"},
 	} {
 		api := newOrgsAPI(t, &fakeOrgs{err: tc.err}, uuid.New())
-		for i, resp := range []*httptest.ResponseRecorder{
+		for _, resp := range []*httptest.ResponseRecorder{
 			api.Get(OrgsPath + "/acme"),
 			api.Patch(OrgsPath+"/acme", map[string]any{"name": "Acme"}),
 			api.Delete(OrgsPath + "/acme"),
-			api.Post(OrgsPath + "/acme/join"),
 		} {
 			var p struct {
 				Code string `json:"code"`
 			}
 			_ = json.Unmarshal(resp.Body.Bytes(), &p)
 			status, code := tc.status, tc.code
-			if i == 3 && errors.Is(tc.err, orgs.ErrNotFound) {
-				// join: a missing or non-joinable organization is forbidden.
-				status, code = http.StatusForbidden, "forbidden"
-			}
 			if resp.Code != status || p.Code != code {
 				t.Errorf("%v: %d %s", tc.err, resp.Code, resp.Body)
 			}
@@ -194,12 +186,12 @@ func TestListOrgsEmptyIsArray(t *testing.T) {
 
 func TestUpdateOrgPassesOnlySetFields(t *testing.T) {
 	svc := &fakeOrgs{}
-	resp := newOrgsAPI(t, svc, uuid.New()).Patch(OrgsPath+"/acme", map[string]any{"allowed_domains": []string{}, "domain_join": false})
+	resp := newOrgsAPI(t, svc, uuid.New()).Patch(OrgsPath+"/acme", map[string]any{"allowed_domains": []string{}})
 	if resp.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", resp.Code, resp.Body)
 	}
 	u := svc.update
-	if u.Name != nil || u.Slug != nil || u.AllowedDomains == nil || len(*u.AllowedDomains) != 0 || u.DomainJoin == nil || *u.DomainJoin {
+	if u.Name != nil || u.Slug != nil || u.AllowedDomains == nil || len(*u.AllowedDomains) != 0 {
 		t.Fatalf("update = %+v", u)
 	}
 	var d OrgDetail
@@ -215,30 +207,9 @@ func TestOrgOpsRequireUser(t *testing.T) {
 		api.Get(OrgsPath + "/acme"),
 		api.Patch(OrgsPath+"/acme", map[string]any{"name": "Acme"}),
 		api.Delete(OrgsPath + "/acme"),
-		api.Get(JoinableOrgsPath),
-		api.Post(OrgsPath + "/acme/join"),
 	} {
 		if resp.Code != http.StatusUnauthorized {
 			t.Errorf("status = %d: %s", resp.Code, resp.Body)
 		}
-	}
-}
-
-func TestJoinableOrgsEmptyIsArray(t *testing.T) {
-	resp := newOrgsAPI(t, &fakeOrgs{}, uuid.New()).Get(JoinableOrgsPath)
-	if resp.Code != http.StatusOK || strings.TrimSpace(resp.Body.String()) != "[]" {
-		t.Fatalf("joinable: %d %s", resp.Code, resp.Body)
-	}
-	resp = newOrgsAPI(t, &fakeOrgs{err: orgs.ErrUserGone}, uuid.New()).Get(JoinableOrgsPath)
-	if resp.Code != http.StatusUnauthorized || !strings.Contains(resp.Body.String(), "session_expired") {
-		t.Fatalf("user gone: %d %s", resp.Code, resp.Body)
-	}
-}
-
-func TestJoinOrgReturnsOrg(t *testing.T) {
-	resp := newOrgsAPI(t, &fakeOrgs{}, uuid.New()).Post(OrgsPath + "/acme/join")
-	var o Org
-	if err := json.Unmarshal(resp.Body.Bytes(), &o); resp.Code != http.StatusOK || err != nil || o.Slug != "acme" || o.Role != "member" {
-		t.Fatalf("join: %d %s", resp.Code, resp.Body)
 	}
 }

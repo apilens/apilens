@@ -42,7 +42,7 @@ public final class ApiLensDataSource {
     if (connection == null || tracing == null || isWrapped(connection)) {
       return connection;
     }
-    return proxy(Connection.class, new ConnectionHandler(connection, tracing, null));
+    return proxy(Connection.class, new ConnectionHandler(connection, tracing, null, null));
   }
 
   /** Whether {@code value} is a DataSource or Connection wrapped by this class. */
@@ -52,11 +52,12 @@ public final class ApiLensDataSource {
   }
 
   /** The traced form of a connection a DataSource handed out. */
-  private static Connection wrapConnection(Connection connection, ApiLensJdbcTracing tracing, String system) {
+  private static Connection wrapConnection(
+      Connection connection, ApiLensJdbcTracing tracing, String system, String database) {
     if (connection == null || isWrapped(connection)) {
       return connection;
     }
-    return proxy(Connection.class, new ConnectionHandler(connection, tracing, system));
+    return proxy(Connection.class, new ConnectionHandler(connection, tracing, system, database));
   }
 
   @SuppressWarnings("unchecked")
@@ -121,6 +122,7 @@ public final class ApiLensDataSource {
   private static final class DataSourceHandler extends Handler {
     private final ApiLensJdbcTracing tracing;
     private volatile String system;
+    private volatile String database;
 
     DataSourceHandler(DataSource target, ApiLensJdbcTracing tracing) {
       super(target);
@@ -135,30 +137,36 @@ public final class ApiLensDataSource {
           return connection;
         }
         if (system == null) {
-          system = systemOf(connection);
+          String url = urlOf(connection);
+          database = ApiLensJdbcTracing.databaseFromUrl(url);
+          system = ApiLensJdbcTracing.systemFromUrl(url);
         }
-        return wrapConnection(connection, tracing, system);
+        return wrapConnection(connection, tracing, system, database);
       }
       return result;
     }
   }
 
-  private static String systemOf(Connection connection) {
+  /** The connection's JDBC URL, or {@code ""} when the driver does not tell. */
+  private static String urlOf(Connection connection) {
     try {
-      return ApiLensJdbcTracing.systemFromUrl(connection.getMetaData().getURL());
+      String url = connection.getMetaData().getURL();
+      return url == null ? "" : url;
     } catch (SQLException | RuntimeException ex) {
-      return "other";
+      return "";
     }
   }
 
   private static final class ConnectionHandler extends Handler {
     private final ApiLensJdbcTracing tracing;
     private String system;
+    private String database;
 
-    ConnectionHandler(Connection target, ApiLensJdbcTracing tracing, String system) {
+    ConnectionHandler(Connection target, ApiLensJdbcTracing tracing, String system, String database) {
       super(target);
       this.tracing = tracing;
       this.system = system;
+      this.database = database;
     }
 
     @Override
@@ -180,9 +188,11 @@ public final class ApiLensDataSource {
         return result;
       }
       if (system == null) {
-        system = systemOf((Connection) target);
+        String url = urlOf((Connection) target);
+        database = ApiLensJdbcTracing.databaseFromUrl(url);
+        system = ApiLensJdbcTracing.systemFromUrl(url);
       }
-      return proxy(type, new StatementHandler(result, (Connection) proxy, tracing, system, sql));
+      return proxy(type, new StatementHandler(result, (Connection) proxy, tracing, system, database, sql));
     }
   }
 
@@ -190,15 +200,17 @@ public final class ApiLensDataSource {
     private final Connection connection;
     private final ApiLensJdbcTracing tracing;
     private final String system;
+    private final String database;
     private final String preparedSql;
     private final List<String> batch = new ArrayList<>();
 
     StatementHandler(Object target, Connection connection, ApiLensJdbcTracing tracing, String system,
-        String preparedSql) {
+        String database, String preparedSql) {
       super(target);
       this.connection = connection;
       this.tracing = tracing;
       this.system = system;
+      this.database = database;
       this.preparedSql = preparedSql;
     }
 
@@ -230,7 +242,7 @@ public final class ApiLensDataSource {
       } else {
         sql = args != null && args.length > 0 && args[0] instanceof String text ? text : preparedSql;
       }
-      ApiLensJdbcTracing.DbSpan span = tracing.start(system, sql);
+      ApiLensJdbcTracing.DbSpan span = tracing.start(system, database, sql);
       if (span == null) {
         return ApiLensDataSource.invoke(target, method, args);
       }

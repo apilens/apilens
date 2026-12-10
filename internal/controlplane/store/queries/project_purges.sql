@@ -78,7 +78,16 @@ SELECT file_key::text AS file_key FROM request_exports WHERE project_id = @proje
 DELETE FROM alert_events
 WHERE rule_id IN (SELECT r.id FROM alert_rules r WHERE r.project_id = @project_id::uuid)
    OR health_check_id IN (SELECT h.id FROM health_checks h WHERE h.project_id = @project_id::uuid)
-   OR monitor_app_id IN (SELECT a.id FROM apps a WHERE a.project_id = @project_id::uuid);
+   OR monitor_app_id IN (SELECT a.id FROM apps a WHERE a.project_id = @project_id::uuid)
+   OR incident_id IN (SELECT i.id FROM incidents i WHERE i.project_id = @project_id::uuid);
+
+-- name: PurgeProjectIncidents :execrows
+-- The Timeline goes with its Incidents (ON DELETE CASCADE). Run after
+-- PurgeProjectAlertEvents, which holds the Alerts pointing at them.
+DELETE FROM incidents WHERE project_id = @project_id;
+
+-- name: PurgeProjectIncidentRefs :execrows
+DELETE FROM incident_refs WHERE project_id = @project_id;
 
 -- name: PurgeProjectAlertRules :execrows
 -- alert_rule_state goes with its rule (ON DELETE CASCADE).

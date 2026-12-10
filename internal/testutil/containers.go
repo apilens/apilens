@@ -34,6 +34,9 @@ const (
 	ValkeyImage     = "valkey/valkey:9.1.2@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd"
 	SpiceDBImage    = "ghcr.io/authzed/spicedb:v1.57.0@sha256:a170d372c9f6b921bb6849064df6ca3566dd5b174882c1a2c4300c2ae1d60efd"
 	MailpitImage    = "axllent/mailpit:v1.27.10@sha256:b1f1be18af530d939a11ee8820b379e0c88eeec204d904bfad68862adced3a5a"
+	// ObjectStoreImage is an S3 gateway over a local directory. It checks
+	// request signatures, so a test over it exercises the real S3 client.
+	ObjectStoreImage = "versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158"
 )
 
 // Logger discards output unless the test runs with -v.
@@ -338,4 +341,29 @@ func StartMailpit(t *testing.T) Mailpit {
 		t.Fatal(err)
 	}
 	return Mailpit{SMTPHost: host, SMTPPort: int(smtpPort.Num()), APIURL: api + "/api/v1"}
+}
+
+// ObjectStore starts an S3-compatible object store and returns the settings
+// that reach it. The bucket is not created.
+func ObjectStore(t *testing.T) config.ReplayS3Config {
+	t.Helper()
+	ctx := context.Background()
+	const access, secret = "apilens-test", "apilens-test-secret"
+	c, err := testcontainers.Run(ctx, ObjectStoreImage,
+		testcontainers.WithCmd("--access", access, "--secret", secret, "--port", ":7070", "posix", "--sidecar", "/var/meta", "/var/data"),
+		// Object metadata (the content type) is kept in a directory beside
+		// the data: the container's filesystem has no extended attributes.
+		testcontainers.WithTmpfs(map[string]string{"/var/data": "", "/var/meta": ""}),
+		testcontainers.WithExposedPorts("7070/tcp"),
+		testcontainers.WithWaitStrategy(wait.ForListeningPort("7070/tcp").WithStartupTimeout(time.Minute)))
+	testcontainers.CleanupContainer(t, c)
+	if err != nil {
+		t.Fatalf("start object store: %v", err)
+	}
+	endpoint, err := c.PortEndpoint(ctx, "7070/tcp", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config.ReplayS3Config{Endpoint: endpoint, Region: "us-east-1", Bucket: "apilens-test", Prefix: "replays",
+		AccessKeyID: access, SecretAccessKey: secret, Insecure: true, PathStyle: true}
 }

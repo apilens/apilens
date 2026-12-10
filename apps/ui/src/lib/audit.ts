@@ -65,6 +65,7 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "passkey.renamed": { group: "access", sentence: did("renamed passkey") },
   "totp.enabled": { group: "access", sentence: self("turned on two-factor authentication") },
   "totp.disabled": { group: "access", sentence: self("turned off two-factor authentication") },
+  "totp.replaced": { group: "access", sentence: self("replaced their authenticator app") },
   "recovery.requested": { group: "access", sentence: self("asked to recover their account") },
   "recovery.confirmed": { group: "access", sentence: self("recovered their account") },
   "recovery.cancelled": { group: "access", sentence: self("cancelled an account recovery") },
@@ -109,6 +110,7 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "org.created": { group: "settings", sentence: did("created the organization") },
   "org.updated": { group: "settings", sentence: did("updated the organization settings") },
   "org.deleted": { group: "settings", sentence: did("deleted the organization") },
+  "org.restored": { group: "settings", sentence: did("restored the organization") },
   "project.created": { group: "settings", sentence: did("created project") },
   "project.updated": { group: "settings", sentence: did("updated the settings of project") },
   "project.paused": { group: "settings", sentence: did("paused project") },
@@ -131,9 +133,9 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "alert_rule.created": { group: "alerts", sentence: did("created", "alert rule") },
   "alert_rule.updated": { group: "alerts", sentence: did("updated", "alert rule") },
   "alert_rule.deleted": { group: "alerts", sentence: did("deleted", "alert rule") },
-  "alert_channel.created": { group: "alerts", sentence: did("created", "alert channel") },
-  "alert_channel.updated": { group: "alerts", sentence: did("updated", "alert channel") },
-  "alert_channel.deleted": { group: "alerts", sentence: did("deleted", "alert channel") },
+  "alert_channel.created": { group: "alerts", sentence: did("created", "notification channel") },
+  "alert_channel.updated": { group: "alerts", sentence: did("updated", "notification channel") },
+  "alert_channel.deleted": { group: "alerts", sentence: did("deleted", "notification channel") },
   "health_check.created": { group: "alerts", sentence: did("created", "health check") },
   "health_check.deleted": { group: "alerts", sentence: did("deleted", "health check") },
 
@@ -148,9 +150,11 @@ export const AUDIT_CATALOGUE: Record<string, { group: AuditGroup; sentence: Sent
   "endpoint_settings.updated": { group: "data", sentence: did("updated the settings of endpoint") },
   "capture_policy.updated": { group: "data", sentence: did("updated the capture policy of") },
   "privacy_policy.updated": { group: "data", sentence: did("updated the privacy policy of") },
-  "llm_price_override.created": { group: "data", sentence: did("added the AI price", "override") },
-  "llm_price_override.updated": { group: "data", sentence: did("changed the AI price", "override") },
-  "llm_price_override.deleted": { group: "data", sentence: did("removed the AI price", "override") },
+  "detector_settings.updated": { group: "alerts", sentence: did("updated the settings of Detector") },
+  "detector_exclusion.created": { group: "alerts", sentence: did("added an Exclusion to Detector") },
+  "detector_exclusion.deleted": { group: "alerts", sentence: did("removed an Exclusion from Detector") },
+  "mute.created": { group: "alerts", sentence: did("muted") },
+  "mute.deleted": { group: "alerts", sentence: did("lifted the Mute on") },
 };
 
 /** Who did it, as a sentence starts: their name, "System", or "Someone" when unknown. */

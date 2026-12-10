@@ -47,6 +47,7 @@ type fakeSignInUsers struct {
 	byEmail  map[string]db.User
 	totp     map[uuid.UUID]bool
 	touched  []uuid.UUID
+	named    map[uuid.UUID]string
 	findErr  error
 	totpErr  error
 	touchErr error
@@ -69,6 +70,16 @@ func (f *fakeSignInUsers) FindOrCreateVerified(_ context.Context, addr string) (
 
 func (f *fakeSignInUsers) TOTPConfirmed(_ context.Context, id uuid.UUID) (bool, error) {
 	return f.totp[id], f.totpErr
+}
+
+func (f *fakeSignInUsers) SetNameIfEmpty(_ context.Context, id uuid.UUID, name string) error {
+	if f.named == nil {
+		f.named = map[uuid.UUID]string{}
+	}
+	if _, ok := f.named[id]; !ok && name != "" {
+		f.named[id] = name
+	}
+	return nil
 }
 
 func (f *fakeSignInUsers) TouchLastLogin(_ context.Context, id uuid.UUID) error {
@@ -275,6 +286,7 @@ func TestEmailVerifyCodeErrors(t *testing.T) {
 	}{
 		{emailauth.ErrInvalidCode, http.StatusBadRequest, CodeInvalidCode},
 		{emailauth.ErrCodeExpired, http.StatusBadRequest, CodeCodeExpired},
+		{emailauth.ErrCodeUsed, http.StatusBadRequest, CodeCodeUsed},
 		{emailauth.ErrTooManyAttempts, http.StatusTooManyRequests, CodeTooManyAttempts},
 		{errors.New("db down"), http.StatusInternalServerError, CodeInternal},
 	}
@@ -299,6 +311,23 @@ func TestEmailVerifyCodeErrors(t *testing.T) {
 				t.Fatalf("audit = %+v", h.audit.events)
 			}
 		})
+	}
+}
+
+func TestEmailVerifyAttemptsLeft(t *testing.T) {
+	h := newEmailVerifyHarness(t)
+	h.codes.err = &emailauth.WrongCodeError{AttemptsLeft: 2}
+	status, body := h.verify(t, map[string]any{"email": "ada@example.com", "code": "000000"})
+	if status != http.StatusBadRequest || body["code"] != string(CodeInvalidCode) || body["attempts_left"] != float64(2) {
+		t.Fatalf("got %d %v, want 400 invalid_code with attempts_left 2", status, body)
+	}
+
+	// An uncounted invalid_code (no outstanding email) says nothing about attempts.
+	h = newEmailVerifyHarness(t)
+	h.codes.err = emailauth.ErrInvalidCode
+	_, body = h.verify(t, map[string]any{"email": "ada@example.com", "code": "000000"})
+	if _, ok := body["attempts_left"]; ok {
+		t.Fatalf("uncounted guess carries attempts_left: %v", body)
 	}
 }
 
@@ -352,5 +381,59 @@ func TestEmailVerifyBookkeepingFailuresStillSignIn(t *testing.T) {
 	h.audit.err = errors.New("boom")
 	if status, body := h.verify(t, map[string]any{"email": "ada@example.com", "code": "123456"}); status != http.StatusOK {
 		t.Fatalf("got %d %v", status, body)
+	}
+}
+
+func TestEmailVerifyNamesOnlyTheAccountItCreates(t *testing.T) {
+	first, last := "Neel", "Bhatt"
+	t.Run("new account gets the sign-up names", func(t *testing.T) {
+		h := newEmailVerifyHarness(t)
+		h.codes.row.Intent = "signup"
+		h.codes.row.FirstName, h.codes.row.LastName = &first, &last
+		if status, body := h.verify(t, map[string]any{"email": "new@example.com", "code": "123456"}); status != http.StatusOK {
+			t.Fatalf("status = %d: %v", status, body)
+		}
+		created := h.users.byEmail["new@example.com"]
+		if got := h.users.named[created.ID]; got != "Neel Bhatt" {
+			t.Fatalf("name = %q, want %q", got, "Neel Bhatt")
+		}
+	})
+	t.Run("existing account keeps its own name", func(t *testing.T) {
+		h := newEmailVerifyHarness(t)
+		h.codes.row.Intent = "signup"
+		h.codes.row.FirstName, h.codes.row.LastName = &first, &last
+		if status, body := h.verify(t, map[string]any{"email": "ada@example.com", "code": "123456"}); status != http.StatusOK {
+			t.Fatalf("status = %d: %v", status, body)
+		}
+		if len(h.users.named) != 0 {
+			t.Fatalf("existing account renamed: %v", h.users.named)
+		}
+	})
+	t.Run("no names, no rename", func(t *testing.T) {
+		h := newEmailVerifyHarness(t)
+		if status, body := h.verify(t, map[string]any{"email": "new@example.com", "code": "123456"}); status != http.StatusOK {
+			t.Fatalf("status = %d: %v", status, body)
+		}
+		if len(h.users.named) != 0 {
+			t.Fatalf("named without names: %v", h.users.named)
+		}
+	})
+}
+
+func TestSignUpName(t *testing.T) {
+	s := func(v string) *string { return &v }
+	long := strings.Repeat("a", 60)
+	for _, tc := range []struct {
+		first, last *string
+		want        string
+	}{
+		{s("Ada"), s("Lovelace"), "Ada Lovelace"},
+		{s(" Ada "), nil, "Ada"},
+		{nil, nil, ""},
+		{s(long), s(long), long}, // 121 characters together: the first name alone
+	} {
+		if got := signUpName(db.AuthEmailToken{FirstName: tc.first, LastName: tc.last}); got != tc.want {
+			t.Errorf("signUpName(%v, %v) = %q, want %q", tc.first, tc.last, got, tc.want)
+		}
 	}
 }

@@ -37,7 +37,7 @@ from .log_handler import CaptureLogs, install_log_handler, normalize_capture_log
 from ._metadata import start_asgi_metadata, start_wsgi_metadata
 from ._policy import ALLOW_ALL, Policy, policy_for
 from ._routes import resolve_endpoint_path
-from ._sampling import RequestSampler, ResponseSampler, SampleOnRequest, SampleOnResponse
+from ._sampling import RequestSampler, ResponseSampler, SampleOnRequest, SampleOnResponse, decide_request
 from ._sanitize import (
     BodyMasker,
     ContentTypeFilter,
@@ -61,19 +61,16 @@ from ._validation import (
     parse_validation_errors,
 )
 from .client import ApiLensClient
-from .llm import instrument_llm_calls
-from .llm import stamp_request as stamp_llm_calls
 from .spans import (
     configure_spans,
     env_spans_enabled,
+    finish_request_detail,
     hold_child_spans,
     mark_exception_reported,
     record_error_log,
     record_span,
-    release_child_spans,
 )
 from .trace import (
-    mark_response_sent,
     begin_request_trace,
     end_request_trace,
     reset_detail_sampled,
@@ -547,6 +544,7 @@ class ApiLensASGIMiddleware:
         sample_rate: float = 1.0,
         sample_on_request: SampleOnRequest | None = None,
         sample_on_response: SampleOnResponse | None = None,
+        continue_trace_sampling: bool = True,
         get_consumer: Callable[..., Any] | None = None,
         route_resolver: Callable[[dict], str | None] | None = None,
         parametrize_paths: bool = True,
@@ -621,6 +619,11 @@ class ApiLensASGIMiddleware:
         # an exception, logged once) keeps the request-stage decision. Child
         # spans are held until it has answered.
         self.response_sampler = ResponseSampler(sample_on_response)
+        # Follow the sample rate of the service that started the trace
+        # (``tracestate: apilens=r:<rate>``) instead of ``sample_rate``, so a
+        # trace is kept or dropped as a whole (ADR 0018). False: this service
+        # always decides with its own rate. Env APILENS_CONTINUE_TRACE_SAMPLING.
+        self.continue_trace_sampling = bool(continue_trace_sampling)
         # Framework hook that maps a matched request scope to its route template
         # (``/product/{id}``). Runs after the app handled the request, when
         # routing has resolved. Heuristic fallback applies when it returns None.
@@ -643,15 +646,20 @@ class ApiLensASGIMiddleware:
                 environment=environment,
                 service_name=service_name or app_id,
                 instrument_db=self.capture_db_spans,
+                sample_rate=self.sampler.rate,
             )
-        # Calls to LLM providers are captured with their tokens and cost
-        # (``capture_llm_calls`` on the client config, default on).
-        instrument_llm_calls(client, app_id=app_id, environment=environment, redactor=self.redactor)
-        # ERROR records the app logs (``logger.exception``) become logs on the
-        # current trace via a root-logger handler; "off" leaves logging alone.
+        # Records the app logs at the capture_logs level and above (ERROR by
+        # default) become logs on the current trace via a root-logger handler;
+        # "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
         if self.capture_logs != "off":
-            install_log_handler(client, app_id=app_id, environment=environment, link_spans=self.capture_spans)
+            install_log_handler(
+                client,
+                app_id=app_id,
+                environment=environment,
+                link_spans=self.capture_spans,
+                capture_logs=self.capture_logs,
+            )
         # Graceful shutdown: flush on the ASGI ``lifespan`` shutdown event, with
         # an ``atexit`` fallback for servers that never send one. Bounded by
         # ``shutdown_timeout`` seconds. APILENS_FLUSH_ON_SHUTDOWN=false disables.
@@ -743,7 +751,8 @@ class ApiLensASGIMiddleware:
         trace_id, span_id, parent_span_id, trace_token = begin_request_trace(headers.get("traceparent"))
         # Sampled out: base record only. Trace context above still propagates.
         # Decided before the app runs, so a sampled-out body is never buffered.
-        sampled = self.sampler.decide(
+        sampled, detail_rate = decide_request(
+            self.sampler,
             lambda: RequestInfo(
                 method=method,
                 path=path,
@@ -752,17 +761,17 @@ class ApiLensASGIMiddleware:
                 query=query,
                 client_ip=client_ip,
             ),
-            policy.sample_rate,
+            cap=policy.sample_rate,
+            trace_id=trace_id,
+            tracestate=headers.get("tracestate"),
+            continued=bool(parent_span_id),
+            continue_trace_sampling=self.continue_trace_sampling,
         )
         sampled_token = set_detail_sampled(sampled)
-        # sample_on_response may still drop this request's detail, and a
-        # sampled-out request is still kept if it fails: hold its child spans
-        # until the response decides.
-        held_spans_token = (
-            hold_child_spans()
-            if self.response_sampler.defers(sampled) or (self.capture_spans and not sampled)
-            else None
-        )
+        # Child spans are held until the response: only then is it known
+        # whether the request's detail is kept (sample_on_response, an error,
+        # a slow response) and which endpoint and consumer they belong to.
+        held_spans_token = hold_child_spans()
         # What the posture allows; ``sampled`` then decides what is buffered.
         allow_headers = self.capture_headers and policy.capture_headers
         allow_response_body = (
@@ -863,8 +872,6 @@ class ApiLensASGIMiddleware:
                     response_payload_chunks.append(part)
                     response_payload_len += len(part)
             await send(message)
-            if msg_type == "http.response.body" and not message.get("more_body", False):
-                mark_response_sent()
 
         captured_exc: BaseException | None = None
         handled_exc, handled_token = _begin_handled_exceptions()
@@ -926,8 +933,23 @@ class ApiLensASGIMiddleware:
             is_error = _is_error(error_exc, status_code)
             # Errors are never sampled: a failing request is kept whatever
             # sample_rate or sample_on_response said.
-            kept = is_error or self.response_sampler.decide(sampled, lambda: response_info)
-            release_child_spans(held_spans_token, kept)
+            kept, detail_rate = (
+                (True, 1.0)
+                if is_error
+                else self.response_sampler.decide_with_rate(sampled, lambda: response_info, trace_id, detail_rate)
+            )
+            # Its dependency summary goes on the request record either way;
+            # its spans are kept with it, or when it was slow.
+            keep_spans, span_stamp = finish_request_detail(
+                held_spans_token,
+                ctx,
+                kept=kept,
+                sampled=sampled,
+                response_time_ms=response_time_ms,
+                failed=is_error,
+                rate=detail_rate,
+                policy=policy,
+            )
             reset_detail_sampled(sampled_token)
             if not kept:
                 # Dropped after the response: base record only, as if it had
@@ -990,8 +1012,9 @@ class ApiLensASGIMiddleware:
                 response_headers=response_headers_json,
                 response_time_ms=response_time_ms,
             )
-            if self.capture_spans and kept:
+            if self.capture_spans and keep_spans:
                 record_span(
+                    stamp=span_stamp,
                     name=f"{ctx.method} {ctx.path}",
                     kind="server",
                     trace_id=trace_id,
@@ -1063,6 +1086,7 @@ class ApiLensWSGIMiddleware:
         sample_rate: float = 1.0,
         sample_on_request: SampleOnRequest | None = None,
         sample_on_response: SampleOnResponse | None = None,
+        continue_trace_sampling: bool = True,
         get_consumer: Callable[..., Any] | None = None,
         route_resolver: Callable[[dict], str | None] | None = None,
         parametrize_paths: bool = True,
@@ -1107,6 +1131,11 @@ class ApiLensWSGIMiddleware:
         # ``sample_on_response``) — same semantics as the ASGI middleware.
         self.sampler = RequestSampler(sample_rate, sample_on_request)
         self.response_sampler = ResponseSampler(sample_on_response)
+        # Follow the sample rate of the service that started the trace
+        # (``tracestate: apilens=r:<rate>``) instead of ``sample_rate``, so a
+        # trace is kept or dropped as a whole (ADR 0018). False: this service
+        # always decides with its own rate. Env APILENS_CONTINUE_TRACE_SAMPLING.
+        self.continue_trace_sampling = bool(continue_trace_sampling)
         # Framework hook that maps a WSGI environ to its route template. Runs
         # after the app handled the request. Heuristic fallback when None.
         self.route_resolver = route_resolver
@@ -1128,15 +1157,20 @@ class ApiLensWSGIMiddleware:
                 environment=environment,
                 service_name=service_name or app_id,
                 instrument_db=self.capture_db_spans,
+                sample_rate=self.sampler.rate,
             )
-        # Calls to LLM providers are captured with their tokens and cost
-        # (``capture_llm_calls`` on the client config, default on).
-        instrument_llm_calls(client, app_id=app_id, environment=environment, redactor=self.redactor)
-        # ERROR records the app logs (``logger.exception``) become logs on the
-        # current trace via a root-logger handler; "off" leaves logging alone.
+        # Records the app logs at the capture_logs level and above (ERROR by
+        # default) become logs on the current trace via a root-logger handler;
+        # "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
         if self.capture_logs != "off":
-            install_log_handler(client, app_id=app_id, environment=environment, link_spans=self.capture_spans)
+            install_log_handler(
+                client,
+                app_id=app_id,
+                environment=environment,
+                link_spans=self.capture_spans,
+                capture_logs=self.capture_logs,
+            )
         # Graceful shutdown: WSGI has no lifespan, so flush from ``atexit``
         # (gunicorn/uwsgi workers exit normally on SIGTERM), bounded by
         # ``shutdown_timeout`` seconds. APILENS_FLUSH_ON_SHUTDOWN=false disables.
@@ -1180,7 +1214,8 @@ class ApiLensWSGIMiddleware:
         request_headers = _wsgi_request_headers(environ)
         # Sampled out: base record only. Trace context above still propagates.
         # Decided before the body is read, so a sampled-out body never is.
-        sampled = self.sampler.decide(
+        sampled, detail_rate = decide_request(
+            self.sampler,
             lambda: RequestInfo(
                 method=method,
                 path=clean_path,
@@ -1189,17 +1224,17 @@ class ApiLensWSGIMiddleware:
                 query=query or "",
                 client_ip=ip_address,
             ),
-            policy.sample_rate,
+            cap=policy.sample_rate,
+            trace_id=trace_id,
+            tracestate=environ.get("HTTP_TRACESTATE"),
+            continued=bool(parent_span_id),
+            continue_trace_sampling=self.continue_trace_sampling,
         )
         sampled_token = set_detail_sampled(sampled)
-        # sample_on_response may still drop this request's detail, and a
-        # sampled-out request is still kept if it fails: hold its child spans
-        # until the response decides.
-        held_spans_token = (
-            hold_child_spans()
-            if self.response_sampler.defers(sampled) or (self.capture_spans and not sampled)
-            else None
-        )
+        # Child spans are held until the response: only then is it known
+        # whether the request's detail is kept (sample_on_response, an error,
+        # a slow response) and which endpoint and consumer they belong to.
+        held_spans_token = hold_child_spans()
         # What the posture allows; ``sampled`` then decides what is buffered.
         allow_headers = self.capture_headers and policy.capture_headers
         allow_response_body = (
@@ -1341,8 +1376,23 @@ class ApiLensWSGIMiddleware:
             is_error = _is_error(error_exc, status_code)
             # Errors are never sampled: a failing request is kept whatever
             # sample_rate or sample_on_response said.
-            kept = is_error or self.response_sampler.decide(sampled, lambda: response_info)
-            release_child_spans(held_spans_token, kept)
+            kept, detail_rate = (
+                (True, 1.0)
+                if is_error
+                else self.response_sampler.decide_with_rate(sampled, lambda: response_info, trace_id, detail_rate)
+            )
+            # Its dependency summary goes on the request record either way;
+            # its spans are kept with it, or when it was slow.
+            keep_spans, span_stamp = finish_request_detail(
+                held_spans_token,
+                ctx,
+                kept=kept,
+                sampled=sampled,
+                response_time_ms=response_time_ms,
+                failed=is_error,
+                rate=detail_rate,
+                policy=policy,
+            )
             if not kept:
                 # Dropped after the response: base record only, as if it had
                 # been sampled out at request start.
@@ -1359,25 +1409,13 @@ class ApiLensWSGIMiddleware:
                     ctx.request_headers = serialize_headers(request_headers, redactor=self.redactor)
                     response_headers_json = serialize_headers(response_headers, redactor=self.redactor)
                 capture_response_body = allow_response_body
-            # Endpoint, consumer and sample decision are final here, and the
-            # trace ends before the request is captured below: send its LLM calls now.
-            stamp_llm_calls(
-                self.client,
-                method=ctx.method,
-                path=ctx.path,
-                app_id=ctx.app_id,
-                environment=self.environment,
-                consumer_id=ctx.consumer_id,
-                consumer_name=ctx.consumer_name,
-                consumer_group=ctx.consumer_group,
-                sampled=ctx.sampled,
-            )
             _consumer_ctx.reset(consumer_token)
             end_request_attributes(attributes_token)
             reset_detail_sampled(sampled_token)
             end_request_trace(trace_token)
-            if self.capture_spans and kept:
+            if self.capture_spans and keep_spans:
                 record_span(
+                    stamp=span_stamp,
                     name=f"{ctx.method} {ctx.path}",
                     kind="server",
                     trace_id=trace_id,

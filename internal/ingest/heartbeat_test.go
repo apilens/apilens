@@ -105,7 +105,7 @@ func TestHeartbeatStoresInstanceAndReturnsDefaultPolicy(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
-	want := `{"policy":{"enabled":true,"sample_rate":1,"capture_headers":true,"capture_request_body":true,"capture_response_body":true,"max_payload_bytes":null,"resources":{"enabled":true,"min_interval_s":15,"disabled_collectors":[]}}}`
+	want := `{"policy":{"enabled":true,"sample_rate":1,"capture_headers":true,"capture_request_body":true,"capture_response_body":true,"max_payload_bytes":null,"resources":{"enabled":true,"min_interval_s":15,"disabled_collectors":[]},"keep_slow_traces":true}}`
 	if got := strings.TrimSpace(rec.Body.String()); got != want {
 		t.Errorf("body = %s, want %s", got, want)
 	}
@@ -143,6 +143,37 @@ func TestHeartbeatReturnsStoredPolicy(t *testing.T) {
 	if got.Enabled || got.SampleRate != 0.25 || !got.CaptureHeaders || got.CaptureRequestBody || got.CaptureResponseBody ||
 		got.MaxPayloadBytes == nil || *got.MaxPayloadBytes != 4096 {
 		t.Errorf("policy = %+v", got)
+	}
+}
+
+// The slow-trace part of the policy (ADR 0018): the switch is always sent,
+// the threshold only when the policy sets one.
+func TestHeartbeatSlowTracePolicy(t *testing.T) {
+	ms := 5000
+	for _, c := range []struct {
+		name string
+		pol  capture.Policy
+		want string
+	}{
+		{"default", capture.Default(), `"keep_slow_traces":true}}`},
+		{"threshold raised", capture.Policy{Enabled: true, SampleRate: 1, KeepSlowTraces: true, SlowTraceMs: &ms}, `"keep_slow_traces":true,"slow_trace_ms":5000}}`},
+		{"turned off", capture.Policy{Enabled: true, SampleRate: 1}, `"keep_slow_traces":false}}`},
+		{"turned off with a threshold", capture.Policy{Enabled: true, SampleRate: 1, SlowTraceMs: &ms}, `"keep_slow_traces":false,"slow_trace_ms":5000}}`},
+	} {
+		src := &fakeCapture{byApp: map[uuid.UUID]capture.Policy{testApp: c.pol}}
+		rec := post(t, newHeartbeatEdge(t, &fakeHeartbeats{}, nil, src), "/v1/heartbeat", `{"app_id":"storefront","instance_id":"i"}`, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: got %d %s", c.name, rec.Code, rec.Body)
+		}
+		body := strings.TrimSpace(rec.Body.String())
+		if !strings.HasSuffix(body, c.want) {
+			t.Errorf("%s: body = %s, want suffix %s", c.name, body, c.want)
+		}
+		got := decodeHeartbeat(t, body).Policy
+		if got.KeepSlowTraces != c.pol.KeepSlowTraces || (got.SlowTraceMs == nil) != (c.pol.SlowTraceMs == nil) ||
+			(got.SlowTraceMs != nil && *got.SlowTraceMs != *c.pol.SlowTraceMs) {
+			t.Errorf("%s: policy = %+v", c.name, got)
+		}
 	}
 }
 

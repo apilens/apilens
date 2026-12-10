@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { INCIDENTS_OPEN, badgeText } from "@/lib/alerts";
+import { badgeText } from "@/lib/alerts";
 import { PROJECT_SETTINGS, VIEWS } from "@/lib/data";
 import { sidebarHref } from "@/lib/nav-scope";
 import { type ViewData, viewOffered } from "@/lib/nav-sections";
@@ -77,8 +77,7 @@ export function Rail({
   drawer: boolean;
 }) {
   const search = useSearchParams();
-  // Incidents is coming soon: no open-incidents badge until it opens.
-  const open = INCIDENTS_OPEN ? badgeText(openIncidents) : "";
+  const open = badgeText(openIncidents);
   const [control, setControl] = useState(false);
   const controlRef = useRef<HTMLButtonElement>(null);
   const tips = mode !== "expanded" && !drawer;

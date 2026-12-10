@@ -44,19 +44,21 @@ type APIKey struct {
 	ID     string   `json:"id" format:"uuid"`
 	Name   string   `json:"name"`
 	Prefix string   `json:"prefix" doc:"The first characters of the key, for recognising it."`
-	Scopes []string `json:"scopes" doc:"What the key may do: ingest (send telemetry), apps:create (ingest may create an app from an app name it has not seen), read (query the project's data)."`
+	Scopes []string `json:"scopes" doc:"What the key may do: ingest (send telemetry), apps:create (ingest may create an app from an app name it has not seen), read (query the project's data), rum (a browser key: send browser events for one app from its allowed origins, and nothing else)."`
 	// CanCreateApps is apps:create on a key not limited to some apps.
-	CanCreateApps bool        `json:"can_create_apps" doc:"Whether data sent with the key creates an app the first time it names one the project does not have. False for keys without apps:create and for keys limited to some apps."`
-	AppIDs        []string    `json:"app_ids" required:"true" nullable:"true" doc:"The apps the key may send data for; null means every app of the project."`
-	Environments  []string    `json:"environments" required:"true" nullable:"true" doc:"The environments the key may send data for; null means every environment. The ingest edge rejects records for any other environment (environment_not_allowed) and stores the rest of the batch."`
-	AppsSeen      []KeyApp    `json:"apps_seen" doc:"The apps the key sent data for, most recent first (recorded at most once a minute)."`
-	CreatedAt     time.Time   `json:"created_at"`
-	CreatedBy     *KeyCreator `json:"created_by,omitempty" doc:"Who created the key; absent when unknown (keys older than this field with no audit record) or once their account is deleted."`
-	ExpiresAt     *time.Time  `json:"expires_at" required:"true" nullable:"true" doc:"When the key stops working; null if never."`
-	LastUsedAt    *time.Time  `json:"last_used_at" required:"true" nullable:"true" doc:"When the key was last used (recorded at most every few minutes); null if never."`
-	LastUsedSDK   *string     `json:"last_used_sdk" required:"true" nullable:"true" doc:"The SDK name and version (User-Agent product) of the last ingest request, recorded with last_used_at; null if never used for ingest or the client sent none. Example: apilenss/0.5.0."`
-	LastUsedIP    *string     `json:"last_used_ip" required:"true" nullable:"true" doc:"The client IP of the last ingest request, recorded with last_used_at; null if never used for ingest or when the install does not record it (ingest.record_key_ip false)."`
-	RevokedAt     *time.Time  `json:"revoked_at" required:"true" nullable:"true" doc:"When the key was revoked; null while it is active."`
+	CanCreateApps bool     `json:"can_create_apps" doc:"Whether data sent with the key creates an app the first time it names one the project does not have. False for keys without apps:create and for keys limited to some apps."`
+	AppIDs        []string `json:"app_ids" required:"true" nullable:"true" doc:"The apps the key may send data for; null means every app of the project."`
+	Environments  []string `json:"environments" required:"true" nullable:"true" doc:"The environments the key may send data for; null means every environment. The ingest edge rejects records for any other environment (environment_not_allowed) and stores the rest of the batch."`
+	// AllowedOrigins are the origins of a browser key.
+	AllowedOrigins []string    `json:"allowed_origins" required:"true" nullable:"true" doc:"For a browser key (scope rum): the origins it accepts events from, exact (https://app.example.com) or every sub-domain (https://*.example.com). Null for every other key."`
+	AppsSeen       []KeyApp    `json:"apps_seen" doc:"The apps the key sent data for, most recent first (recorded at most once a minute)."`
+	CreatedAt      time.Time   `json:"created_at"`
+	CreatedBy      *KeyCreator `json:"created_by,omitempty" doc:"Who created the key; absent when unknown (keys older than this field with no audit record) or once their account is deleted."`
+	ExpiresAt      *time.Time  `json:"expires_at" required:"true" nullable:"true" doc:"When the key stops working; null if never."`
+	LastUsedAt     *time.Time  `json:"last_used_at" required:"true" nullable:"true" doc:"When the key was last used (recorded at most every few minutes); null if never."`
+	LastUsedSDK    *string     `json:"last_used_sdk" required:"true" nullable:"true" doc:"The SDK name and version (User-Agent product) of the last ingest request, recorded with last_used_at; null if never used for ingest or the client sent none. Example: apilenss/0.5.0."`
+	LastUsedIP     *string     `json:"last_used_ip" required:"true" nullable:"true" doc:"The client IP of the last ingest request, recorded with last_used_at; null if never used for ingest or when the install does not record it (ingest.record_key_ip false)."`
+	RevokedAt      *time.Time  `json:"revoked_at" required:"true" nullable:"true" doc:"When the key was revoked; null while it is active."`
 	// RateLimitPerMinute is the per-key ingest rate limit.
 	RateLimitPerMinute *int `json:"rate_limit_per_minute" required:"true" nullable:"true" doc:"The most records (requests, logs, spans, deploys) the ingest edge accepts with this key per minute, on top of the project quota; over it ingest answers 429 quota_exceeded with Retry-After. Null: no per-key limit."`
 	// RotatedFrom and RotatedTo link the keys of a rotation.
@@ -90,7 +92,7 @@ type CreateAPIKeyInput struct {
 	ProjectSlugInput
 	Body struct {
 		Name          string     `json:"name" minLength:"1" maxLength:"100" doc:"Display name; surrounding spaces are trimmed."`
-		Scopes        []string   `json:"scopes" minItems:"1" maxItems:"2" uniqueItems:"true" enum:"ingest,read" doc:"What the key may do: ingest (send telemetry), read (query the project's data)."`
+		Scopes        []string   `json:"scopes" minItems:"1" maxItems:"2" uniqueItems:"true" enum:"ingest,read,rum" doc:"What the key may do: ingest (send telemetry), read (query the project's data), rum (a browser key, safe to ship in a web page: it sends browser events and nothing else). rum cannot be combined with another scope and needs exactly one app in app_ids and at least one origin in allowed_origins."`
 		ExpiresAt     *time.Time `json:"expires_at,omitempty" doc:"When the key stops working; must be in the future. Omit for a key that does not expire."`
 		CanCreateApps *bool      `json:"can_create_apps,omitempty" doc:"For an ingest key: whether data sent with it creates an app the first time it names one the project does not have (adds the apps:create scope). Defaults to true."`
 		AppIDs        []string   `json:"app_ids,omitempty" maxItems:"100" doc:"Limit the key to these apps of the project; omit for every app. A limited key never creates apps."`
@@ -98,6 +100,8 @@ type CreateAPIKeyInput struct {
 		RateLimitPerMinute *int `json:"rate_limit_per_minute,omitempty" minimum:"1" maximum:"100000000" doc:"The most records the ingest edge accepts with this key per minute, on top of the project quota (429 quota_exceeded with Retry-After over it). Omit for no per-key limit."`
 		// Environments pins the key to some environments; omitted: every one.
 		Environments []string `json:"environments,omitempty" minItems:"1" maxItems:"50" doc:"Pin the key to these environments of the project (names it already has); omit for every environment. Ingest rejects records for other environments."`
+		// AllowedOrigins are the origins of a browser key.
+		AllowedOrigins []string `json:"allowed_origins,omitempty" minItems:"1" maxItems:"20" doc:"For a browser key (scope rum), required: the origins it accepts events from, as scheme://host[:port]. A host may start with *. to allow every sub-domain (https://*.example.com). Not allowed on other keys."`
 	}
 }
 
@@ -112,8 +116,11 @@ type UpdateAPIKeyAccessInput struct {
 		RateLimitPerMinute *int `json:"rate_limit_per_minute,omitempty" minimum:"0" maximum:"100000000" doc:"The most records the ingest edge accepts with this key per minute; 0 removes the per-key limit. Omit to keep the current limit."`
 		// Environments replaces the pin when present; null: every environment.
 		Environments []string `json:"environments,omitempty" nullable:"true" maxItems:"50" doc:"The environments the key may send data for (names the project has); null for every environment. Omit to keep the key's current environments."`
+		// AllowedOrigins replaces the origins of a browser key when present.
+		AllowedOrigins []string `json:"allowed_origins,omitempty" minItems:"1" maxItems:"20" doc:"For a browser key (scope rum): the origins it accepts events from. Omit to keep the current ones. Not allowed on other keys. A browser key keeps exactly one app in app_ids."`
 	}
-	// RawBody tells an omitted environments field from null.
+	// RawBody tells an omitted environments or allowed_origins field from
+	// null.
 	RawBody []byte
 }
 
@@ -287,21 +294,22 @@ func toAPIKey(key apikeys.Key) APIKey {
 		lastIP = &s
 	}
 	return APIKey{
-		ID:            key.ID.String(),
-		Name:          key.Name,
-		Prefix:        key.Prefix,
-		Scopes:        scopes,
-		CanCreateApps: key.CanCreateApps(),
-		AppIDs:        appIDs,
-		Environments:  key.Environments,
-		AppsSeen:      seen,
-		CreatedAt:     key.CreatedAt.UTC(),
-		CreatedBy:     createdBy,
-		ExpiresAt:     utc(key.ExpiresAt),
-		LastUsedAt:    utc(key.LastUsedAt),
-		LastUsedSDK:   key.LastUsedSDK,
-		LastUsedIP:    lastIP,
-		RevokedAt:     utc(key.RevokedAt),
+		ID:             key.ID.String(),
+		Name:           key.Name,
+		Prefix:         key.Prefix,
+		Scopes:         scopes,
+		CanCreateApps:  key.CanCreateApps(),
+		AppIDs:         appIDs,
+		Environments:   key.Environments,
+		AllowedOrigins: key.AllowedOrigins,
+		AppsSeen:       seen,
+		CreatedAt:      key.CreatedAt.UTC(),
+		CreatedBy:      createdBy,
+		ExpiresAt:      utc(key.ExpiresAt),
+		LastUsedAt:     utc(key.LastUsedAt),
+		LastUsedSDK:    key.LastUsedSDK,
+		LastUsedIP:     lastIP,
+		RevokedAt:      utc(key.RevokedAt),
 
 		RateLimitPerMinute: key.RateLimitPerMinute,
 		RotatedFrom:        idString(key.RotatedFrom),
@@ -356,7 +364,7 @@ func (k *APIKeys) create(ctx context.Context, in *CreateAPIKeyInput) (*CreateAPI
 	}
 	c, err := k.svc.CreateKey(ctx, uid, t.ProjectID, apikeys.NewKey{
 		Name: in.Body.Name, Scopes: in.Body.Scopes, ExpiresAt: in.Body.ExpiresAt, CanCreateApps: in.Body.CanCreateApps, AppIDs: appIDs,
-		RateLimitPerMinute: in.Body.RateLimitPerMinute, Environments: in.Body.Environments,
+		RateLimitPerMinute: in.Body.RateLimitPerMinute, Environments: in.Body.Environments, AllowedOrigins: in.Body.AllowedOrigins,
 	})
 	if err != nil {
 		return nil, k.problem(ctx, "create api key", err)
@@ -417,6 +425,7 @@ func (k *APIKeys) updateAccess(ctx context.Context, in *UpdateAPIKeyAccessInput)
 	key, err := k.svc.UpdateAccess(ctx, uid, t.ProjectID, id, apikeys.Access{
 		CanCreateApps: in.Body.CanCreateApps, AppIDs: appIDs, RateLimitPerMinute: in.Body.RateLimitPerMinute,
 		Environments: in.Body.Environments, SetEnvironments: setEnvs,
+		AllowedOrigins: in.Body.AllowedOrigins, SetAllowedOrigins: in.Body.AllowedOrigins != nil,
 	})
 	if err != nil {
 		return nil, k.problem(ctx, "update api key access", err)

@@ -50,6 +50,7 @@ def instrument_app(
     sample_rate: float = 1.0,
     sample_on_request: SampleOnRequest | None = None,
     sample_on_response: SampleOnResponse | None = None,
+    continue_trace_sampling: bool = True,
 ):
     """BlackSheep integration via ASGI middleware.
 
@@ -73,6 +74,7 @@ def instrument_app(
         sample_rate=sample_rate,
         sample_on_request=sample_on_request,
         sample_on_response=sample_on_response,
+        continue_trace_sampling=continue_trace_sampling,
         route_resolver=blacksheep_route_template,
     )
     if hasattr(app, "asgi"):
