@@ -21,7 +21,8 @@ export interface GridDay {
   outside: boolean;
 }
 
-export const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
+/** The calendar's weekday header, Monday first (Figma 5.1 Explore, the time range popover). */
+export const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as const;
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
 
@@ -61,14 +62,17 @@ export const weekday = (key: DayKey) => {
   return new Date(Date.UTC(p.year, p.month, p.day)).getUTCDay();
 };
 
+/** The column of a key in a Monday-first week, 0 Monday to 6 Sunday. */
+const column = (key: DayKey) => (weekday(key) + 6) % 7;
+
 /**
- * The month's grid, weeks from Sunday, as react-day-picker draws it: only the weeks the month
- * touches (4 to 6), padded with the days of the months around it.
+ * The month's grid, weeks from Monday: only the weeks the month touches (4 to 6), padded with the
+ * days of the months around it.
  */
 export function monthGrid(year: number, month: number): GridDay[][] {
   const first = dayKey(year, month, 1);
   const days = keyParts(dayKey(year, month + 1, 0)).day;
-  const lead = weekday(first);
+  const lead = column(first);
   const weeks = Math.ceil((lead + days) / 7);
   const out: GridDay[][] = [];
   for (let w = 0; w < weeks; w++) {
@@ -126,9 +130,9 @@ export function moveDay(key: DayKey, k: string, shift = false): DayKey | null {
     case "ArrowDown":
       return addDays(key, 7);
     case "Home":
-      return addDays(key, -weekday(key));
+      return addDays(key, -column(key));
     case "End":
-      return addDays(key, 6 - weekday(key));
+      return addDays(key, 6 - column(key));
     case "PageUp":
       return shift ? addMonths(key, -12) : addMonths(key, -1);
     case "PageDown":
