@@ -140,6 +140,58 @@ func TestNotifyPostgres(t *testing.T) {
 		t.Errorf("last timeline entry = %+v, want a notification_sent by the system", last)
 	}
 
+	// Each address got its own unsubscribe token. Unsubscribing one stops
+	// its emails from this channel; subscribing again brings them back.
+	tokens := map[string]string{}
+	rows, err := pool.Query(ctx, `SELECT args FROM river_job WHERE kind = 'email.send'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var a email.SendArgs
+		if err := json.Unmarshal(raw, &a); err != nil {
+			t.Fatal(err)
+		}
+		tokens[a.To], _ = a.Data[email.UnsubscribeKey].(string)
+	}
+	rows.Close()
+	ops := tokens["ops@example.com"]
+	if len(ops) != 32 || tokens["oncall@example.com"] == "" || tokens["oncall@example.com"] == ops {
+		t.Fatalf("unsubscribe tokens = %v", tokens)
+	}
+	subs := NewUnsubscribes(pool)
+	sub, err := subs.Lookup(ctx, ops)
+	if err != nil || sub.AddressMasked != "o***@example.com" || sub.Project != "Shop" || sub.UnsubscribedAt != nil {
+		t.Fatalf("Lookup = %+v, %v", sub, err)
+	}
+	if _, err := subs.Lookup(ctx, "nope"); err != ErrUnsubscribeNotFound {
+		t.Fatalf("unknown token: %v", err)
+	}
+	for range 2 { // unsubscribing twice is fine
+		if sub, err = subs.Set(ctx, ops, true); err != nil || sub.UnsubscribedAt == nil {
+			t.Fatalf("unsubscribe = %+v, %v", sub, err)
+		}
+	}
+	if _, err := n.Deliver(ctx, DeliverArgs{EventID: inc.ID, ChannelID: mail, Notification: NotifyOpened, At: started}); err != nil {
+		t.Fatal(err)
+	}
+	if c := count("email.send"); c != 3 {
+		t.Fatalf("email jobs after unsubscribing ops = %d, want 3", c)
+	}
+	if sub, err = subs.Set(ctx, ops, false); err != nil || sub.UnsubscribedAt != nil {
+		t.Fatalf("resubscribe = %+v, %v", sub, err)
+	}
+	if _, err := n.Deliver(ctx, DeliverArgs{EventID: inc.ID, ChannelID: mail, Notification: NotifyOpened, At: started}); err != nil {
+		t.Fatal(err)
+	}
+	if c := count("email.send"); c != 5 {
+		t.Fatalf("email jobs after subscribing again = %d, want 5", c)
+	}
+
 	// Deleting the channel drops it from the rule: nothing more is sent.
 	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		tq := db.New(tx)
@@ -153,5 +205,9 @@ func TestNotifyPostgres(t *testing.T) {
 	}
 	if sent, err := n.Deliver(ctx, DeliverArgs{EventID: inc.ID, ChannelID: mail, Notification: NotifyResolved, At: started.Add(time.Hour)}); sent || err != nil {
 		t.Errorf("deleted channel: %v, %v", sent, err)
+	}
+	// Its unsubscribe links stop working with it.
+	if _, err := NewUnsubscribes(pool).Lookup(ctx, ops); err != ErrUnsubscribeNotFound {
+		t.Errorf("token of a deleted channel: %v", err)
 	}
 }

@@ -17,7 +17,8 @@
       "started_at": "2026-11-04T09:30:00Z",
       "state": "Open",
       "throttled": "",
-      "title": "Checkout <5xx> rate & more on storefront · production"
+      "title": "Checkout <5xx> rate & more on storefront · production",
+      "unsubscribe": "uns-4f2e211c-9aa5-57a1-9799-f661f168fc58/oncall@example.com"
     }
   },
   {
@@ -38,7 +39,8 @@
       "started_at": "2026-11-04T09:30:00Z",
       "state": "Open",
       "throttled": "",
-      "title": "Checkout <5xx> rate & more on storefront · production"
+      "title": "Checkout <5xx> rate & more on storefront · production",
+      "unsubscribe": "uns-4f2e211c-9aa5-57a1-9799-f661f168fc58/ops@example.com"
     }
   }
 ]

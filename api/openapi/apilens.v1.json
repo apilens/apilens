@@ -15071,13 +15071,18 @@
             "description": "Whether the user gets an email when a project they administer changes (API keys, default access, pause, restore). On unless turned off; deletion emails are always sent.",
             "type": "boolean"
           },
+          "team_emails": {
+            "description": "Whether the user gets an email when someone they invited joins an organization. On unless turned off.",
+            "type": "boolean"
+          },
           "timezone": {
             "description": "IANA time zone the dashboard shows times in, such as Asia/Kolkata. Absent means UTC.",
             "type": "string"
           }
         },
         "required": [
-          "security_emails"
+          "security_emails",
+          "team_emails"
         ],
         "type": "object"
       },
@@ -15100,6 +15105,10 @@
           },
           "security_emails": {
             "description": "Turn the project change emails sent to project admins on or off. Deletion emails are always sent.",
+            "type": "boolean"
+          },
+          "team_emails": {
+            "description": "Turn the email sent when someone you invited joins an organization on or off.",
             "type": "boolean"
           },
           "timezone": {
@@ -20138,6 +20147,48 @@
         ],
         "type": "object"
       },
+      "Subscription": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Subscription.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "address_masked": {
+            "description": "The address, with most of its local part hidden (n***@example.com).",
+            "type": "string"
+          },
+          "channel": {
+            "description": "The notification channel the address is on.",
+            "type": "string"
+          },
+          "project": {
+            "description": "The channel's project.",
+            "type": "string"
+          },
+          "unsubscribed": {
+            "description": "Whether the address stopped getting this channel's alert and incident emails.",
+            "type": "boolean"
+          },
+          "unsubscribed_at": {
+            "description": "When it unsubscribed.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address_masked",
+          "channel",
+          "project",
+          "unsubscribed"
+        ],
+        "type": "object"
+      },
       "SummaryOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -24177,6 +24228,295 @@
           }
         ],
         "summary": "Confirm two-factor authentication",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/email-unsubscribe/{token}": {
+      "get": {
+        "description": "Public. The `/unsubscribe/{token}` page calls it to show which address (masked), notification channel and project the link is for, and whether it already unsubscribed. An unknown token, or one whose channel or project is gone, answers `invalid_token`. Rate-limited per client IP.",
+        "operationId": "get-email-subscription",
+        "parameters": [
+          {
+            "description": "The token of the unsubscribe link (/unsubscribe/{token}).",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "description": "The token of the unsubscribe link (/unsubscribe/{token}).",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscription"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `invalid_token`.",
+            "x-apilens-codes": [
+              "invalid_token"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "summary": "Look up an alert email unsubscribe link",
+        "tags": [
+          "Auth"
+        ]
+      },
+      "post": {
+        "description": "Public. Stops the alert and incident emails of the link's notification channel to the link's address; the channel itself is unchanged. Mail clients call it for one-click unsubscribe (RFC 8058, through the UI's `/api/unsubscribe/{token}`). Unsubscribing again changes nothing. Rate-limited per client IP.",
+        "operationId": "unsubscribe-email",
+        "parameters": [
+          {
+            "description": "The token of the unsubscribe link (/unsubscribe/{token}).",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "description": "The token of the unsubscribe link (/unsubscribe/{token}).",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscription"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `invalid_token`.",
+            "x-apilens-codes": [
+              "invalid_token"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "summary": "Unsubscribe from alert emails",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/email-unsubscribe/{token}/resubscribe": {
+      "post": {
+        "description": "Public. Undoes an unsubscribe: the link's address gets the channel's alert and incident emails again. Rate-limited per client IP.",
+        "operationId": "resubscribe-email",
+        "parameters": [
+          {
+            "description": "The token of the unsubscribe link (/unsubscribe/{token}).",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "description": "The token of the unsubscribe link (/unsubscribe/{token}).",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscription"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `invalid_token`.",
+            "x-apilens-codes": [
+              "invalid_token"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests. Codes: `rate_limited`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; mirrors `retry_after`.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "x-apilens-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "summary": "Subscribe to alert emails again",
         "tags": [
           "Auth"
         ]

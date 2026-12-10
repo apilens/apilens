@@ -110,6 +110,7 @@ type NotifyStore interface {
 	AddIncidentTimelineEntry(ctx context.Context, arg db.AddIncidentTimelineEntryParams) (db.IncidentTimeline, error)
 	ListNotificationChannelsByIDs(ctx context.Context, arg db.ListNotificationChannelsByIDsParams) ([]db.NotificationChannel, error)
 	GetNotificationChannel(ctx context.Context, arg db.GetNotificationChannelParams) (db.NotificationChannel, error)
+	UpsertEmailUnsubscribe(ctx context.Context, arg db.UpsertEmailUnsubscribeParams) (db.UpsertEmailUnsubscribeRow, error)
 }
 
 // eventTarget is what the notification jobs need of an event of either
@@ -293,8 +294,17 @@ func (n *Notifier) Deliver(ctx context.Context, args DeliverArgs) (bool, error) 
 	if typ == ChannelEmail {
 		err = n.inTx(ctx, func(tx pgx.Tx, q NotifyStore) error {
 			for _, to := range cfg.Email.Addresses {
+				token, out, err := unsubscribeToken(ctx, q, ch.ID, to)
+				if err != nil {
+					return err
+				}
+				if out {
+					continue // the address unsubscribed from this channel
+				}
+				data := note.EmailData()
+				data[email.UnsubscribeKey] = token
 				if _, err := n.jobs.InsertTx(ctx, tx, email.SendArgs{
-					To: to, Template: note.EmailTemplate(), Data: note.EmailData(),
+					To: to, Template: note.EmailTemplate(), Data: data,
 				}, nil); err != nil {
 					return fmt.Errorf("alerts: enqueue email: %w", err)
 				}
