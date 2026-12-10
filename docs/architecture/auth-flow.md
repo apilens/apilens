@@ -24,8 +24,9 @@ and Google's 2024 sign-in redesign.
    has a primary action and one quiet link that opens a short list of alternatives on demand.
 3. **A passkey is one visible press away, never behind the code page.** "Sign in with a passkey"
    lists every account's passkey on the device (or a phone or security key), and the email
-   field's autofill offers them too (WebAuthn conditional mediation). An account this device
-   last signed in to with a passkey gets its prompt from Continue. **No code is ever sent while,
+   field's autofill offers them too (WebAuthn conditional mediation). An account whose passkey
+   is stored on this device (it last signed in here with it) gets its prompt from Continue;
+   everyone else, including a passkey kept on a phone or a security key, gets the code. **No code is ever sent while,
    or because, a passkey prompt was open**; Continue never reveals whether an address has
    passkeys (passkey-first comes from device memory only).
 4. **A remembered person sees an account chooser**: up to three accounts, each row a button,
@@ -88,7 +89,7 @@ instead of a code, so the answer never says which addresses have accounts.
 ```
  /sign-in                               Continue decides, nobody picks
  ┌───────────────────────────────┐      ├─ domain has SSO ───────────────→ IdP → /auth/callback
- │ Sign in to APILens            │      ├─ this device signed it in with a passkey → passkey prompt (K4)
+ │ Sign in to APILens            │      ├─ its passkey is stored on this device → passkey prompt (K4)
  │ Work email [                ] │      │      └─ cancelled → "We haven't sent a code yet" (K5)
  │ (Continue)                    │      └─ everyone else ────────────────→ /verify (code)
  │ ── or ──                      │                                         │ 2FA on? → /auth/2fa
@@ -144,8 +145,12 @@ instead of a code, so the answer never says which addresses have accounts.
     passkey was used. Enter your email to get a code, or try the passkey again."; the field
     keeps focus.
   - K4 [176:10906](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-10906): Continue (or a chooser row) for an account this device last signed in
-    to with a passkey opens that account's passkey (email hint). Any other address gets the
-    code: device memory decides, never the server, so Continue reveals nothing.
+    to with a passkey stored on this device opens that account's passkey (email hint). "Stored
+    on this device" is WebAuthn's `authenticatorAttachment: "platform"` on that sign-in (or on
+    the passkey saved from the K10 offer). A passkey used from a phone (QR) or a security key,
+    an entry remembered before this was known, and any other address get the code: a passkey
+    sheet with nothing on it to pick is worse than the code. Device memory decides, never the
+    server, so Continue reveals nothing.
   - K5 [176:10982](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-10982): that prompt cancelled sends nothing either. "Passkey cancelled. We
     haven't sent a code yet."; the primary becomes **Email me a code** and the passkey button
     **Try the passkey again**. Refused (C5 [115:6189](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6189)) offers the same choice with why;
