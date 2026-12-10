@@ -63,7 +63,23 @@ export function TimeRangeFacet({ query, onRange, open, onToggle }: { query: Expl
   );
 }
 
-function TimeRangeButton({ query: q, onRange }: { query: ExploreQuery; onRange: (r: RangePick) => void }) {
+/**
+ * Explore's Time range (Figma 5.1 Final · Explore, 219:5422): a "Time range" label over a
+ * select-like trigger (clock, the range, a chevron) that opens the same date picker.
+ */
+export function ExploreTimeRange({ query, onRange }: { query: ExploreQuery; onRange: (r: RangePick) => void }) {
+  const id = useId();
+  return (
+    <section className="exf-time" aria-labelledby={`${id}-h`}>
+      <h3 className="exf-time__label" id={`${id}-h`}>
+        Time range
+      </h3>
+      <TimeRangeButton query={query} onRange={onRange} chevron />
+    </section>
+  );
+}
+
+function TimeRangeButton({ query: q, onRange, chevron = false }: { query: ExploreQuery; onRange: (r: RangePick) => void; chevron?: boolean }) {
   const tz = useTimeZone();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -88,6 +104,7 @@ function TimeRangeButton({ query: q, onRange }: { query: ExploreQuery; onRange: 
       >
         <Icon name="clock" />
         <span className="ext-trigger__text">{text}</span>
+        {chevron ? <Icon name="chevronDown" /> : null}
       </button>
       {open ? (
         <Popover id={`${id}-pop`} anchor={trigger} onClose={close}>

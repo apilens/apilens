@@ -120,6 +120,13 @@
 .ext-trigger:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .ext-trigger .cp-ic { width: 14px; height: 14px; flex: none; stroke-width: 2; color: var(--ink-muted); }
 .ext-trigger__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The Time range trigger (Figma 219:5425): full width, 32px, the control border, 8px radius, 10px
+   sides; a 14px clock, the range 13/20 filling the row, a 14px chevron. */
+.exf--x .ext-trigger { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--bg); color: var(--ink); font: 400 13px/20px var(--font-sans); text-align: left; cursor: pointer; transition: background-color .12s; }
+.exf--x .ext-trigger:hover, .exf--x .ext-trigger[aria-expanded="true"] { background: color-mix(in srgb, var(--surface-2) 50%, var(--bg)); }
+.exf--x .ext-trigger:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.exf--x .ext-trigger .cp-ic { width: 14px; height: 14px; flex: none; stroke-width: 1.5; color: var(--ink-soft); }
+.exf--x .ext-trigger__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The date picker (Logs.DatePickers.tsx:295-428 in Radix's PopoverContent `p-0`), measured from
    time_range_opned.png: 4px under the trigger, 489 x 392. Left a 211px column (`border-r p-2`, the
@@ -237,6 +244,9 @@
 .exf-reset { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--ink-muted); font: 500 12px/16px var(--font-sans); cursor: pointer; }
 .exf-reset:hover { background: var(--surface-2); color: var(--ink); }
 .exf-reset:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+/* Explore's sidebar header Reset (Figma 219:5420): a 12px link in the accent ink. */
+.exf-actions .exf-reset { padding: 0 4px; border-radius: 4px; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); }
+.exf-actions .exf-reset:hover { background: none; color: var(--accent-ink); text-decoration: underline; }
 
 /* The request drawer (#1061): Supabase's Sheet from the right, no overlay (sheet.tsx:200-214,
    164): full height, `border-l bg-popover shadow-lg`, `lg:w-1/3` with the log panel's 400px floor
@@ -467,6 +477,93 @@
 .exf-note { margin: 4px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 
 
+/* Explore's facets (Figma 5.1 Final · Explore, Explore panel 219:5561), scoped to its panel
+   (.exf--x) while Traffic, Traces and Consumers keep the rules above: 14px above, 12px sides, groups
+   18px apart. The Time range first (a label, then a 32px select-like trigger), then one group per
+   field: a 32px header (chevron, title, the active count, Reset or "Any") and 32px rows (14px
+   checkbox, a level dot on Level, the label 13/20, the count in mono; "Only" on hover). */
+.exf--x .exf-scroll { display: flex; flex-direction: column; gap: 18px; padding: 14px 12px 16px; }
+.exf--x .exf-time { display: flex; flex-direction: column; gap: 6px; }
+.exf--x .exf-time__label { margin: 0; padding-left: 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exf--x .exf-facet { display: flex; flex-direction: column; }
+.exf--x .exf-facet__head { display: flex; align-items: center; gap: 6px; height: 32px; padding-right: 8px; }
+.exf--x .exf-facet__title { flex: 1; min-width: 0; margin: 0; font: inherit; }
+.exf--x .exf-facet__title button { display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: 6px; outline: none; background: none; color: var(--ink); font: 500 13px/16px var(--font-sans); text-align: left; cursor: pointer; }
+.exf--x .exf-facet__title button:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.exf--x .exf-facet__title button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.exf--x .exf-facet__title .cp-ic, .exf--x .exf-facet.is-open .exf-facet__title .cp-ic { flex: none; width: 14px; height: 14px; stroke-width: 1.5; color: var(--ink-soft); transform: none; transition: none; }
+.exf--x .exf-facet__name { min-width: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
+/* The active count (Figma's badge): accent-soft pill, mono 12/16 in the accent ink. */
+.exf--x .exf-badge { flex: none; padding: 0 5px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-ink); font: 400 12px/16px var(--font-mono); }
+/* Reset: a 12px link in the accent ink; "Any": the muted summary of a folded group. */
+.exf--x .exf-clear { flex: none; height: auto; padding: 0; border: 0; border-radius: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exf--x .exf-clear:hover { border: 0; text-decoration: underline; }
+.exf--x .exf-clear:focus-visible { box-shadow: none; outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }
+.exf--x .exf-any { flex: none; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exf--x .exf-facet__body { display: grid; gap: 6px; padding: 0; }
+.exf--x .exf-link { padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exf--x .exf-link:hover { text-decoration: underline; }
+.exf--x .exf-link:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }
+/* The facet search (10+ values; Figma "Search (10+ values)"): 30px, the control border, 6px radius. */
+.exf--x .exf-search { display: flex; align-items: center; box-sizing: border-box; width: 100%; height: 30px; overflow: hidden; border: 1px solid var(--control-border); border-radius: 6px; background: transparent; }
+.exf--x .exf-search:focus-within { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); }
+.exf--x .exf-search .cp-ic { flex: none; box-sizing: content-box; width: 14px; height: 14px; stroke-width: 1.5; padding: 0 6px 0 9px; color: var(--ink-muted); }
+.exf--x .exf-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.exf--x .exf-search input::placeholder { color: var(--ink-muted); }
+/* A plain text input: no native clear button (Escape clears the search). */
+.exf--x .exf-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.exf--x .exf-list { max-height: 215px; overflow-y: auto; margin: 0; padding: 0; border: 0; border-radius: 0; list-style: none; }
+.exf--x .exf-list > li:not(:last-child) { border-bottom: 0; }
+/* A row (Figma 54:200): 6px 8px, 6px radius, 8px gaps; hover surface-2 at 50%. */
+.exf--x .exf-item { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; color: var(--ink); transition: background-color .12s; }
+.exf--x .exf-item:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.exf--x .exf-label { flex: 1; min-width: 0; display: flex; padding: 0; font: 400 13px/20px var(--font-sans); color: inherit; cursor: pointer; }
+.exf--x .exf-label__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exf--x .exf-label.is-mono { font-family: var(--font-mono); font-size: 12px; }
+.exf--x .exf-count { flex: none; padding: 0; font: 400 12px/16px var(--font-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.exf--x .exf-item:hover > .exf-count { opacity: 1; }
+/* "Only" follows the count on hover. */
+.exf--x .exf-only { position: static; display: none; flex: none; padding: 0; border: 0; background: none; color: var(--accent-ink); font: 400 12px/16px var(--font-sans); cursor: pointer; }
+.exf--x .exf-only:hover { text-decoration: underline; }
+.exf--x .exf-only:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }
+.exf--x .exf-item:hover > .exf-only, .exf--x .exf-item:focus-within > .exf-only { display: block; }
+/* The checkbox (Figma's facet row): 14px, 3px radius, the control border; checked or partly
+   checked it fills with the accent and shows a 10px check or a 7px dash in --on-accent. */
+.exf--x .exf-check { position: relative; flex: none; display: grid; width: 14px; height: 14px; }
+.exf--x .exf-check input { grid-area: 1 / 1; appearance: none; -webkit-appearance: none; box-sizing: border-box; width: 14px; height: 14px; margin: 0; border: 1px solid var(--control-border); border-radius: 3px; outline: none; background: transparent; cursor: pointer; }
+.exf--x .exf-check input:checked, .exf--x .exf-item.is-partial .exf-check input { border-color: var(--accent); background: var(--accent); }
+.exf--x .exf-check input:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); }
+.exf--x .exf-check .cp-ic { grid-area: 1 / 1; place-self: center; width: 10px; height: 10px; stroke: var(--on-accent); stroke-width: 3; opacity: 0; pointer-events: none; }
+.exf--x .exf-check input:checked + .cp-ic { opacity: 1; }
+.exf--x .exf-dash { grid-area: 1 / 1; place-self: center; width: 7px; height: 1.5px; background: var(--on-accent); pointer-events: none; }
+.exf--x .exf-item--skeleton { gap: 8px; padding: 8px; }
+.exf--x .exf-item--skeleton .exl-bone { flex: 1; height: 10px; border-radius: 4px; }
+.exf--x .exf-item--skeleton .exf-bone-check { flex: none; width: 14px; }
+/* The Level option: an 8px dot in the level's colour, then its name. */
+.exf--x .exf-level { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; max-width: none; font: inherit; }
+.exf--x .exf-level__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exf--x .exf-level__name::first-letter { text-transform: uppercase; }
+.exf--x .exf-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.exf--x .exf-dot--success { background: var(--chart-accent); }
+.exf--x .exf-dot--warning { background: var(--chart-warn); }
+.exf--x .exf-dot--error { background: var(--chart-error); }
+/* A status code: the code, then its reason phrase smaller and lighter. */
+.exf--x .exf-code { display: flex; align-items: center; gap: 8px; min-width: 0; font: inherit; }
+.exf--x .exf-code__num { flex: none; color: var(--ink); font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.exf--x .exf-code__phrase { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-muted); }
+.exf--x .exf-path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* While the API answers a typed search: a spinner at the search's end. */
+.exf--x .exf-search__busy { flex: none; display: flex; align-items: center; align-self: stretch; padding: 0 10px; border-left: 1px solid var(--control-border); background: none; color: var(--ink-muted); }
+.exf--x .exf-search__busy .cp-ic { width: 12px; height: 12px; padding: 0; stroke-width: 2; color: inherit; animation: exf-spin 1s linear infinite; }
+.exf--x .exf-box { display: flex; align-items: center; justify-content: center; padding: 12px 8px; border: 0; color: var(--ink-muted); }
+.exf--x .exf-box .cp-ic { width: 14px; height: 14px; stroke-width: 2; animation: exf-spin 1s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) { .exf--x .exf-search__busy .cp-ic, .exf--x .exf-box .cp-ic { animation-duration: 3s; } }
+/* Empty (Figma "Empty / error"): the muted line, left-aligned with the rows. */
+.exf--x .exf-empty { display: grid; gap: 2px; padding: 6px 8px; border: 0; text-align: left; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.exf--x .exf-empty p { margin: 0; }
+.exf--x .exf-empty__title { color: var(--ink); }
+.exf--x .exf-note { margin: 0; padding: 6px 8px; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 /* The Columns menu. */
 .exm-cols { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); }
 .exm-cols__list { max-height: 320px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
@@ -735,7 +832,7 @@ span.rd-j-tog { cursor: default; }
 .exl-grid.is-mod .exl-body { -webkit-user-select: none; user-select: none; }
 
 /* A facet's "Show more" (the next FACET_PAGE values), aligned with the value labels. */
-.exf-more { display: block; margin: 2px 0 0; padding: 4px 0 4px 24px; border: 0; background: none; color: var(--ink-muted); font: 500 12px/16px var(--font-sans); cursor: pointer; text-align: left; }
+.exf-more { display: block; margin: 2px 0 0; padding: 4px 8px; border: 0; background: none; color: var(--ink-soft); font: 400 12px/16px var(--font-sans); cursor: pointer; text-align: left; }
 .exf-more:hover:not(:disabled) { color: var(--ink); }
 .exf-more:disabled { cursor: progress; }
 .exf-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 2px; }

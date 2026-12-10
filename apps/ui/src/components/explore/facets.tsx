@@ -27,14 +27,14 @@ import {
 import { reasonPhrase, statusText } from "@/lib/http-status";
 import { Icon } from "../icons";
 import { useAppNames } from "./app-names";
-import { type RangePick, TimeRangeFacet } from "./time-range";
+import { ExploreTimeRange, type RangePick } from "./time-range";
 import { Tip } from "./tip";
 import { isOpenMap, useStored } from "./use-stored";
 
 /** A list taller than this (px) scrolls, as Supabase's. */
 const LIST_MAX = 215;
-/** Lists with more values than this get a search box. */
-const SEARCH_FROM = 4;
+/** Lists with more values than this get a search box (10 and up, as the Figma's facet panel). */
+const SEARCH_FROM = 9;
 /** How long typed search waits before it asks the API (useUnifiedLogsPathnameOptions.ts:24). */
 const SEARCH_DEBOUNCE_MS = 700;
 
@@ -49,8 +49,8 @@ const LABELS: Record<PanelField, string> = {
   consumer_group: "Consumer group",
 };
 
-/** Open until toggled: Time Range, Level, App and Environment (Supabase opens Time Range and Level, closes Status). */
-const DEFAULT_OPEN: Record<string, boolean> = { time: true, level: true, app: true, env: true };
+/** Open until toggled: Level, App and Environment; Method and Status start folded. */
+const DEFAULT_OPEN: Record<string, boolean> = { level: true, app: true, env: true };
 
 /** Facets that ask the API as you type (their values are too many to list). */
 const ASYNC: ReadonlySet<PanelField> = new Set(["path", "consumer"]);
@@ -219,9 +219,9 @@ export function FacetPanel({
   // A facet the stored map doesn't name yet (Level, added after the map was stored) opens as its default.
   const isOpen = (f: PanelField) => open[f] ?? (DEFAULT_OPEN[f] || q.conds.some((c) => c.field === f));
   return (
-    <div className="exf" role="region" aria-label="Filters">
+    <div className="exf exf--x" role="region" aria-label="Filters">
       <div className="exf-scroll">
-        <TimeRangeFacet query={q} onRange={onRange} open={open.time ?? true} onToggle={() => setOpen((m) => ({ ...m, time: !(m.time ?? true) }))} />
+        <ExploreTimeRange query={q} onRange={onRange} />
         {/* No Endpoint, Consumer or Consumer group sections: those are the filter bar's (and the ⋯ menus'). */}
         {/* Status goes last (after Method), as on Traffic. */}
         {[...PANEL_FIELDS.filter((f) => f !== "path" && f !== "consumer" && f !== "consumer_group" && f !== "status"), "status" as const].map((f) => (
@@ -316,20 +316,28 @@ function Facet({
 
   return (
     <section ref={inView} className={`exf-facet${open ? " is-open" : ""}`} aria-labelledby={`${id}-h`}>
+      {/* The group header (Figma 54:201): chevron, title, the active count, then Reset when
+          something is set or "Any" while folded. */}
       <div className="exf-facet__head">
         <h3 className="exf-facet__title" id={`${id}-h`}>
           <button type="button" aria-expanded={open} aria-controls={`${id}-b`} onClick={onToggle}>
+            <Icon name={open ? "chevronDown" : "chevronRight"} />
             <span className="exf-facet__name">{LABELS[field]}</span>
-            <Icon name="chevronDown" />
+            {active ? (
+              <span className="exf-badge" aria-label={`${active} selected`}>
+                {active}
+              </span>
+            ) : null}
           </button>
         </h3>
         {active ? (
           <Tip label={`Reset ${LABELS[field]}: ${active} selected`}>
             <button type="button" className="exf-clear" aria-label={`Reset ${LABELS[field]} (${active} selected)`} onClick={() => onChange(clearField(q.conds, field))}>
-              <Icon name="x" />
-              <span>{active}</span>
+              Reset
             </button>
           </Tip>
+        ) : !open ? (
+          <span className="exf-any">Any</span>
         ) : null}
       </div>
       {open ? (
@@ -445,18 +453,12 @@ function levelValues(list: Values, statusConds: Cond[]): Values {
   return LEVELS.map((l) => ({ value: l, label: "", count: sum[l] }));
 }
 
-/**
- * A Level option (UnifiedLogs.fields.tsx `level` component): the level's name, then a 10px square
- * in its colour and the class it names (getLevelLabel: 2xx, 4xx, 5xx), in a 112px block.
- */
+/** A Level option (Figma's facet row with its level dot): an 8px dot in the level's colour, then its name. */
 function LevelBody({ level }: { level: Level }) {
   return (
     <span className="exf-level">
+      <span className={`exf-dot exf-dot--${level}`} aria-hidden="true" />
       <span className="exf-level__name">{level}</span>
-      <span className="exf-level__tag">
-        <span className={`exf-swatch exf-swatch--${level}`} aria-hidden="true" />
-        <span className="exf-level__cls">{LEVEL_CLASS[level]}</span>
-      </span>
     </span>
   );
 }
