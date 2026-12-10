@@ -12,7 +12,7 @@ import { landingAfterJoin } from "@/lib/landing";
 import { saveError, savedAnswers } from "@/lib/onboarding-save";
 import { type CreateOrgResult, ORG_SLUG } from "@/lib/org-slug";
 import { checkName } from "@/lib/profile";
-import { newProjectHref, projectHref } from "@/lib/routes";
+import { orgHref, projectHref } from "@/lib/routes";
 import { type ServerSession, withActionSession } from "@/lib/server-session";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -103,15 +103,16 @@ export async function acceptInvitation(id: string): Promise<JoinResult> {
 }
 
 /**
- * Creates the organization and finishes onboarding. Its first project is the next step, on the
- * organization's own "Create a project" page -- Supabase's /new, then /new/<org> -- so the user
- * names the project there, with its environments, instead of being handed one.
+ * Creates the organization and finishes onboarding. Inviting the team is the next step, then the
+ * organization's home, where its first project is created -- so the user names the project there,
+ * with its environments, instead of being handed one.
  */
 export async function createOrganization(name: string, slug: string): Promise<CreateResult> {
   const org = await createOrg(name, slug, true);
   if (!org.ok) return org;
   await withActionSession((session) => complete(session, { org_slug: org.slug }));
-  return { ok: true, href: newProjectHref(org.slug), org: org.slug };
+  // Next, "Invite your team" (task 36), then the organization's home with its first project to create.
+  return { ok: true, href: `/onboarding/invite?${new URLSearchParams({ org: org.slug, next: orgHref(org.slug) })}`, org: org.slug };
 }
 
 /**
