@@ -34,6 +34,7 @@ const P = {
   redo: <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" />,
   key: <><circle cx="5.5" cy="10.5" r="3" /><path d="m7.6 8.4 5.9-5.9M11.5 4.5l1.5 1.5M9.75 6.25l1.25 1.25" /></>,
   phone: <><rect x="4" y="1.75" width="8" height="12.5" rx="1.75" /><path d="M7 11.75h2" /></>,
+  shield: <path d="M8 1.75 2.75 3.75v4c0 3.1 2.2 5.6 5.25 6.5 3.05-.9 5.25-3.4 5.25-6.5v-4z" />,
 } as const;
 export type ObIconName = keyof typeof P;
 

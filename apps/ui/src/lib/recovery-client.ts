@@ -31,6 +31,8 @@ export type RecoveryResult =
   | { kind: "invalid_token" }
   /** Too many attempts: wait `retryAfter` seconds. */
   | { kind: "rate_limited"; retryAfter: number }
+  /** The address's organization enforces single sign-on: its admin resets 2FA (R14). */
+  | { kind: "sso"; org: string | null }
   /** No answer: the browser is offline, or identity is unreachable behind the Route Handler. */
   | { kind: "network" }
   /** Any other refusal, by stable `code`. */
@@ -76,6 +78,9 @@ export async function postRecovery(
   if (res.ok && data.ok === true) return { kind: "ok", next: sameOrigin(data.next) ? data.next : RECOVERED_PATH };
   if (data.code === "recovery_not_ready") return { kind: "not_ready", retryAfter };
   if (data.code === "invalid_token") return { kind: "invalid_token" };
+  if (data.code === "sso_required") {
+    return { kind: "sso", org: typeof data.org_name === "string" && data.org_name.trim() !== "" ? data.org_name.trim() : null };
+  }
   if (res.status === 429 || data.code === "rate_limited") return { kind: "rate_limited", retryAfter: retryAfter ?? DEFAULT_RETRY_AFTER };
   const code = typeof data.code === "string" && data.code !== "" ? data.code : `http_${res.status}`;
   if (UNREACHABLE.has(code)) return { kind: "network" };
@@ -144,6 +149,12 @@ export function rememberAsked(store: AskedStore | null, email: string, now = Dat
   } catch {
     // Storage full or blocked: the notice is a nicety.
   }
+}
+
+/** "An Acme admin" / "A Globex admin" / "An admin": who resets an SSO-managed account's 2FA (R14). */
+export function orgAdmin(org: string | null): string {
+  if (!org) return "An admin";
+  return `${/^[aeiou]/i.test(org) ? "An" : "A"} ${org} admin`;
 }
 
 /** Inline copy for any other refusal. */

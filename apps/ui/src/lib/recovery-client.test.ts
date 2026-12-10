@@ -3,6 +3,7 @@ import {
   RECOVERY_ASKED_TTL_MS,
   askedBefore,
   countdown,
+  orgAdmin,
   postRecovery,
   recoveredPath,
   recoveryErrorMessage,
@@ -113,5 +114,20 @@ describe("recoveredPath", () => {
     expect(recoveredPath("two_factor_setup")).toBe("/auth/recovery/done");
     expect(recoveredPath(undefined)).toBe("/");
     expect(recoveredPath("elsewhere")).toBe("/");
+  });
+});
+
+describe("SSO-managed accounts (R14)", () => {
+  it("reads sso_required with the organization's name", async () => {
+    const { fetcher } = fake(403, { ok: false, code: "sso_required", org_name: " Acme " });
+    expect(await postRecovery("request", { email: "neel@acme.dev" }, fetcher)).toEqual({ kind: "sso", org: "Acme" });
+    const bare = fake(403, { ok: false, code: "sso_required" });
+    expect(await postRecovery("request", { email: "neel@acme.dev" }, bare.fetcher)).toEqual({ kind: "sso", org: null });
+  });
+
+  it("names the admin with the right article", () => {
+    expect(orgAdmin("Acme")).toBe("An Acme admin");
+    expect(orgAdmin("Globex")).toBe("A Globex admin");
+    expect(orgAdmin(null)).toBe("An admin");
   });
 });
