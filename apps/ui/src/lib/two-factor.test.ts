@@ -8,6 +8,7 @@ import {
   isBackupCode,
   lastAttemptMessage,
   recoveryPendingMessage,
+  secondFactorProof,
   signInAgainPath,
   spentBackupCodeMessage,
   startOverPath,
@@ -259,5 +260,25 @@ describe("pending recovery on the 2FA step (R5)", () => {
       "Account recovery is pending. Two-factor turns off after 10 Dec, 14:58, from the link we email you.",
     );
     expect(recoveryPendingMessage({ ready: true, readyAt }, "UTC")).toMatch(/^Account recovery is ready\./);
+  });
+});
+
+describe("secondFactorProof", () => {
+  it("passes one well-formed code or backup code through", () => {
+    expect(secondFactorProof({ code: "123456" })).toEqual({ ok: true, backup: false, proof: { code: "123456" } });
+    expect(secondFactorProof({ backup_code: "abcd-2345" })).toEqual({ ok: true, backup: true, proof: { backup_code: "abcd-2345" } });
+  });
+
+  it("drops anything else the request carried", () => {
+    expect(secondFactorProof({ backup_code: "abcd-2345", trust_browser: true })).toEqual({ ok: true, backup: true, proof: { backup_code: "abcd-2345" } });
+  });
+
+  it("refuses malformed proofs, saying which kind it was", () => {
+    for (const bad of [null, undefined, "123456", {}, { code: "12" }, { code: 123456 }]) {
+      expect(secondFactorProof(bad)).toMatchObject({ ok: false, backup: false });
+    }
+    for (const bad of [{ backup_code: "abcd" }, { backup_code: 1 }, { backup_code: "ABCD-2345" }, { code: "123456", backup_code: "abcd-2345" }]) {
+      expect(secondFactorProof(bad)).toEqual({ ok: false, backup: true });
+    }
   });
 });

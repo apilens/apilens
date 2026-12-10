@@ -160,13 +160,34 @@ describe("regenerateBackupCodes", () => {
   it("answers the new codes and status", async () => {
     twoFactorRegenerate.mockResolvedValue({ backup_codes: codes });
     twoFactorStatus.mockResolvedValue(on);
-    expect(await regenerateBackupCodes("654321")).toEqual({ ok: true, backupCodes: codes, status: on });
+    expect(await regenerateBackupCodes({ code: "654321" })).toEqual({ ok: true, backupCodes: codes, status: on });
     expect(twoFactorRegenerate).toHaveBeenCalledWith({ code: "654321" }, { accessToken: "a" });
+  });
+
+  it("takes a backup code instead of a code from the app", async () => {
+    twoFactorRegenerate.mockResolvedValue({ backup_codes: codes });
+    twoFactorStatus.mockResolvedValue(on);
+    expect(await regenerateBackupCodes({ backup_code: "abcd-2345" })).toMatchObject({ ok: true, backupCodes: codes });
+    expect(twoFactorRegenerate).toHaveBeenCalledWith({ backup_code: "abcd-2345" }, { accessToken: "a" });
+  });
+
+  it("words a wrong code for the kind that was typed", async () => {
+    twoFactorRegenerate.mockRejectedValue(wrong());
+    expect(await regenerateBackupCodes({ code: "654321" })).toMatchObject({ ok: false, code: "invalid_totp", error: expect.stringMatching(/^Wrong code/) });
+    expect(await regenerateBackupCodes({ backup_code: "abcd-2345" })).toMatchObject({ ok: false, code: "invalid_totp", error: expect.stringMatching(/^That backup code/) });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed proofs", async () => {
+    for (const bad of [null, "654321", {}, { code: "12" }, { backup_code: "abcd" }, { code: "654321", backup_code: "abcd-2345" }]) {
+      expect(await regenerateBackupCodes(bad as never)).toMatchObject({ ok: false, code: "invalid_request" });
+    }
+    expect(twoFactorRegenerate).not.toHaveBeenCalled();
   });
 
   it("turns not_enabled into a sentence", async () => {
     twoFactorRegenerate.mockRejectedValue(new ApiError({ status: 409, code: "not_enabled" }));
-    expect(await regenerateBackupCodes("654321")).toMatchObject({ ok: false, code: "not_enabled", error: expect.stringMatching(/already off/) });
+    expect(await regenerateBackupCodes({ code: "654321" })).toMatchObject({ ok: false, code: "not_enabled", error: expect.stringMatching(/already off/) });
   });
 });
 

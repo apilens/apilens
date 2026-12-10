@@ -254,6 +254,13 @@ func TestTwoFactorRegenerateBackupCodes(t *testing.T) {
 	}
 	resp = f.api.Post(path, auth, map[string]any{"code": wrongCode(code(t, secret))})
 	expectProblem(t, "wrong code", resp, http.StatusUnauthorized, CodeInvalidTOTP)
+	// Exactly one proof; a wrong backup code is a wrong code.
+	resp = f.api.Post(path, auth, map[string]any{})
+	expectProblem(t, "no proof", resp, http.StatusBadRequest, CodeInvalidRequest)
+	resp = f.api.Post(path, auth, map[string]any{"code": code(t, secret), "backup_code": old[2]})
+	expectProblem(t, "both proofs", resp, http.StatusBadRequest, CodeInvalidRequest)
+	resp = f.api.Post(path, auth, map[string]any{"backup_code": "aaaa-aaaa"})
+	expectProblem(t, "wrong backup code", resp, http.StatusUnauthorized, CodeInvalidTOTP)
 	if len(f.jobs.emails()) != mails {
 		t.Fatal("no email for a refused regenerate")
 	}
@@ -299,6 +306,29 @@ func TestTwoFactorRegenerateBackupCodes(t *testing.T) {
 	// 2FA itself is untouched.
 	if row, err := f.q.GetTOTPForUser(f.ctx, u.ID); err != nil || row.ConfirmedAt == nil {
 		t.Fatalf("2FA must stay on: %v", err)
+	}
+
+	// Without the phone: one of the current backup codes (typed loosely)
+	// makes new ones too, and a spent one is refused.
+	resp = f.api.Post(path, auth, map[string]any{"backup_code": fresh[0]})
+	expectProblem(t, "spent backup code", resp, http.StatusUnauthorized, CodeInvalidTOTP)
+	loose := strings.ToUpper(strings.Replace(fresh[1], "-", " ", 1))
+	resp = f.api.Post(path, auth, map[string]any{"backup_code": loose})
+	if resp.Code != http.StatusOK {
+		t.Fatalf("regenerate with backup code: %d %s", resp.Code, resp.Body)
+	}
+	again := backupCodes(t, resp.Body.Bytes())
+	if len(again) != 10 {
+		t.Fatalf("got %d codes, want 10", len(again))
+	}
+	if st := f.status(t, auth); !st.Enabled || st.BackupCodesRemaining != 10 {
+		t.Fatalf("after backup-code regenerate: %+v", st)
+	}
+	if _, err := f.q.UseBackupCode(f.ctx, db.UseBackupCodeParams{UserID: u.ID, CodeHash: twofactor.HashBackupCode(u.ID, fresh[2])}); err == nil {
+		t.Fatal("the codes before must be invalidated")
+	}
+	if n := len(f.jobs.emails()); n != mails+2 {
+		t.Fatalf("emails = %d, want %d", n, mails+2)
 	}
 
 	// A revoked session cannot regenerate.

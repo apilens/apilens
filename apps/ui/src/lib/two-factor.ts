@@ -5,7 +5,7 @@
 // Client-safe: no server imports.
 
 import { normaliseCode } from "./code-input";
-import { LOW_BACKUP_CODES } from "./two-factor-settings";
+import { LOW_BACKUP_CODES, isTotp } from "./two-factor-settings";
 
 /** Wrong second factors identity tolerates per pending sign-in (`identity.PreAuthMaxAttempts`). */
 export const MAX_TWO_FACTOR_ATTEMPTS = 5;
@@ -81,6 +81,21 @@ export function cleanBackupCode(value: string): string {
 /** A complete backup code (`xxxx-xxxx`). */
 export function isBackupCode(value: string): boolean {
   return /^[a-z0-9]{4}-[a-z0-9]{4}$/.test(value);
+}
+
+/**
+ * The fresh second factor a settings change sends (turn off, make new backup codes), checked:
+ * exactly one well-formed `code` (six digits) or `backup_code` (`xxxx-xxxx`), with `backup`
+ * saying which. Anything else (a Server Action is a public endpoint) is null; `backup` on the
+ * refusal says which wording its error needs.
+ */
+export function secondFactorProof(input: unknown): { ok: true; backup: boolean; proof: TwoFactorProof } | { ok: false; backup: boolean } {
+  if (typeof input !== "object" || input === null) return { ok: false, backup: false };
+  const backup = "backup_code" in input;
+  if (backup === "code" in input) return { ok: false, backup };
+  const value = backup ? (input as { backup_code: unknown }).backup_code : (input as { code: unknown }).code;
+  if (typeof value !== "string" || !(backup ? isBackupCode(value) : isTotp(value))) return { ok: false, backup };
+  return { ok: true, backup, proof: backup ? { backup_code: value } : { code: value } };
 }
 
 /**

@@ -545,7 +545,7 @@ export interface BackupCodes {
   backup_codes: string[];
 }
 
-/** `POST /auth/2fa/disable`: exactly one of an authenticator code or a backup code. */
+/** `POST /auth/2fa/disable` and `/auth/2fa/backup-codes/regenerate`: exactly one of an authenticator code or a backup code. */
 export type TwoFactorDisableRequest = { code: string } | { backup_code: string };
 
 /** `POST /auth/passkeys/login/options` (#264). `options` is WebAuthn `PublicKeyCredentialRequestOptions` JSON. */
@@ -4267,7 +4267,7 @@ export function createClient(config: ClientConfig) {
       request<void>("POST", "/auth/2fa/replace/verify", { ...o, body }),
     twoFactorDisable: (body: TwoFactorDisableRequest, o: Authed) =>
       request<void>("POST", "/auth/2fa/disable", { ...o, body }),
-    twoFactorRegenerate: (body: { code: string }, o: Authed) =>
+    twoFactorRegenerate: (body: TwoFactorDisableRequest, o: Authed) =>
       request<BackupCodes>("POST", "/auth/2fa/backup-codes/regenerate", { ...o, body }),
 
     // identity: sessions ------------------------------------------------------------------
