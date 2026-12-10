@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type MouseEvent, type ReactNode, useEffect, useState } from "react";
 import { NETWORK_MESSAGE, errorMessage, rateLimitMessage, startEmail } from "@/lib/email-start";
+import { openingLead, switchingLead } from "@/lib/link-copy";
 import { emailInitials } from "@/lib/remembered-account";
 import { ObIcon, ObShell, describedBy } from "./ob";
 
@@ -15,6 +16,32 @@ function LinkShell({ title, lead, children, below, busy }: { title: string; lead
     <ObShell title={title} lead={lead} below={below} busy={busy}>
       {children}
     </ObShell>
+  );
+}
+
+/**
+ * The primary button while a link is exchanged: an anchor to the exchange (so it still works
+ * without JS), shown busy. A plain anchor, not a Link: a prefetch would spend the link.
+ */
+function BusyLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a className="ah-btn ah-btn--primary ah-btn--lg is-busy" href={href} rel="noreferrer" aria-busy="true">
+      <span className="sx-spin" aria-hidden="true" />
+      {children}
+    </a>
+  );
+}
+
+/**
+ * "Signing you in" (V13): the link is exchanged from the browser rather than by a server redirect,
+ * so a mail scanner that only fetches `/verify?token=` spends nothing.
+ */
+export function LinkOpening({ email, location }: { email?: string; location: string }) {
+  useEffect(() => {
+    window.location.replace(location);
+  }, [location]);
+  return (
+    <ObShell busy title="Signing you in" lead={openingLead(email)} account={email ? { email } : undefined} actions={<BusyLink href={location}>Signing in</BusyLink>} />
   );
 }
 
@@ -114,8 +141,9 @@ export function LinkProblem({ problem, email: initial, next }: { problem: "expir
         </div>
       </form>
       {!expired && valid(email) ? (
-        <div className="ob-actions">
-          <Link className="ah-btn ah-btn--secondary ah-btn--sm" href={codePath(email.trim(), next)}>
+        // V15: the code from the same email still works when the link could not be checked.
+        <div style={{ marginTop: 10 }}>
+          <Link className="ah-btn ah-btn--secondary au-btn-full" href={codePath(email.trim(), next)}>
             <ObIcon name="mail" />
             Enter the code instead
           </Link>
@@ -130,6 +158,24 @@ export function LinkProblem({ problem, email: initial, next }: { problem: "expir
  * and leaves the link unused; "Switch" exchanges it, replacing the session.
  */
 export function SignedInAs({ current, linkEmail, continueTo, switchTo }: { current: string; linkEmail?: string; continueTo: string; switchTo: string }) {
+  // "Switching account" (V16) while the exchange replaces the session.
+  const [switching, setSwitching] = useState(false);
+  const doSwitch = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    setSwitching(true);
+    window.location.assign(switchTo);
+  };
+  if (switching) {
+    return (
+      <ObShell
+        busy
+        title="Switching account"
+        lead={switchingLead(current, linkEmail)}
+        account={linkEmail ? { email: linkEmail } : undefined}
+        actions={<BusyLink href={switchTo}>Switching</BusyLink>}
+      />
+    );
+  }
   return (
     <LinkShell
       title="You’re already signed in"
@@ -160,7 +206,7 @@ export function SignedInAs({ current, linkEmail, continueTo, switchTo }: { curre
           <ObIcon name="next" />
         </Link>
         {/* A plain anchor: the exchange is a Route Handler navigation, and a prefetch would spend the link. */}
-        <a className="ah-btn ah-btn--secondary au-btn-full" href={switchTo} rel="noreferrer">
+        <a className="ah-btn ah-btn--secondary au-btn-full" href={switchTo} rel="noreferrer" onClick={doSwitch}>
           <ObIcon name="user" />
           {linkEmail ? `Switch to ${linkEmail}` : "Switch account"}
         </a>

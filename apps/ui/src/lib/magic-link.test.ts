@@ -246,9 +246,10 @@ describe("verifyLanding (/verify)", () => {
     expect(landing).toEqual({
       kind: "exchange",
       location: `/api/auth/email/verify-link?${new URLSearchParams({ token: LINK, email: "ada@example.com", next: "/acme/requests" })}`,
+      email: "ada@example.com",
     });
     const offsite = await ml.verifyLanding({ token: LINK, next: "https://evil.example" }, { session: null, me: noMe });
-    expect(offsite).toEqual({ kind: "exchange", location: `/api/auth/email/verify-link?${new URLSearchParams({ token: LINK })}` });
+    expect(offsite).toEqual({ kind: "exchange", location: `/api/auth/email/verify-link?${new URLSearchParams({ token: LINK })}`, email: undefined });
   });
 
   it("signed in as the link's address: continues without spending the link", async () => {

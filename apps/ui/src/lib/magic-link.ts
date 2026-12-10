@@ -2,8 +2,8 @@
 // `GET /auth/email/link` redirects there too. The token is exchanged on the server, never in the
 // browser:
 //
-// 1. `/verify` (a Server Component) calls {@link verifyLanding}. With no session it sends the
-//    browser to `GET /api/auth/email/verify-link?token=…` ({@link exchangeUrl}); a session for the
+// 1. `/verify` (a Server Component) calls {@link verifyLanding}. With no session it shows "Signing
+//    you in" and sends the browser to `GET /api/auth/email/verify-link?token=…` ({@link exchangeUrl}); a session for the
 //    same address skips the exchange (the link stays unused); a session for someone else (or an
 //    unknown address) renders "You are signed in as X" with continue/switch.
 // 2. That Route Handler runs {@link exchangeLink}: it posts the token to identity, seals the
@@ -111,8 +111,11 @@ export interface VerifyQuery {
 export type VerifyLanding =
   /** No token: the code entry page (#315). */
   | { kind: "code" }
-  /** Hand the token to the exchange Route Handler. */
-  | { kind: "exchange"; location: string }
+  /**
+   * Hand the token to the exchange Route Handler. The page shows "Signing you in" for `email` and
+   * goes there from the browser, so a mail scanner that only fetches the page spends nothing.
+   */
+  | { kind: "exchange"; location: string; email?: string }
   /** Already signed in as the link's address: skip the exchange. */
   | { kind: "continue"; location: string }
   /** Signed in as someone else: let the user choose. */
@@ -145,7 +148,7 @@ export async function verifyLanding(query: VerifyQuery, deps: LandingDeps): Prom
   }
 
   const exchange = exchangeUrl(token, { email, next });
-  if (!deps.session) return { kind: "exchange", location: exchange };
+  if (!deps.session) return { kind: "exchange", location: exchange, email };
 
   let user: User;
   try {
@@ -153,7 +156,7 @@ export async function verifyLanding(query: VerifyQuery, deps: LandingDeps): Prom
   } catch {
     // The session cannot be used here (expired, revoked, identity down): the exchange replaces
     // it, and a failure there lands on the link's own error state.
-    return { kind: "exchange", location: exchange };
+    return { kind: "exchange", location: exchange, email };
   }
   const continueTo = next ?? "/";
   if (email && user.email.toLowerCase() === email.toLowerCase()) return { kind: "continue", location: continueTo };

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { LinkProblem, SignedInAs } from "@/components/onboarding/link-landing";
+import { LinkOpening, LinkProblem, SignedInAs } from "@/components/onboarding/link-landing";
 import { Verify } from "@/components/onboarding/verify";
 import { identity } from "@/lib/identity";
 import { type VerifyQuery, linkNext, verifyLanding } from "@/lib/magic-link";
@@ -19,6 +19,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Ver
 
   switch (landing.kind) {
     case "exchange":
+      return <LinkOpening email={landing.email} location={landing.location} />;
     case "continue":
       redirect(landing.location);
     case "signed_in_as":
