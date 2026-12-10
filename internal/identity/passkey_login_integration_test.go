@@ -31,7 +31,7 @@ func setupPasskeyLogin(t *testing.T, perIP config.RateLimit) *passkeyFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cfg config.IdentityConfig
+	cfg := config.IdentityConfig{Issuer: "https://id.example.com"}
 	cfg.RateLimits.PasskeyLoginPerIP = perIP
 	NewPasskeyLogin(cfg, PasskeyLoginDeps{
 		Login:    passkey.NewLogin(f.rp, passkey.NewValkeyChallengeStore(f.vk), f.pool),
@@ -40,6 +40,7 @@ func setupPasskeyLogin(t *testing.T, perIP config.RateLimit) *passkeyFixture {
 		Audit:    audit.New(f.pool),
 		Confirm:  NewValkeyPasskeyConfirmStore(f.vk),
 		Accounts: db.New(f.pool),
+		SSO:      NewSSOEnforcement(db.New(f.pool), cfg.Issuer),
 	}, limiter, testutil.Logger(t)).Register(f.api)
 	return f
 }
@@ -285,6 +286,39 @@ func TestPasskeyLoginAccountMismatchIntegration(t *testing.T) {
 	// The passkey's own address signs in straight away.
 	if r := f.login(t, authr, map[string]any{"email": "Amit@Example.com"}); r.Code != http.StatusOK {
 		t.Fatalf("same account: %d %s", r.Code, r.Body)
+	}
+}
+
+// K7: an organization that enforces SSO for the account's domain refuses
+// the passkey, pointing at its identity provider.
+func TestPasskeyLoginSSOEnforcedIntegration(t *testing.T) {
+	f := setupPasskeyLogin(t, config.RateLimit{Limit: 1000, Window: time.Minute})
+	u, auth := f.signIn(t, "neel@acme.example.com")
+	authr := f.registerAuthenticator(t, auth)
+	if r := f.login(t, authr, nil); r.Code != http.StatusOK {
+		t.Fatalf("before enforcement: %d %s", r.Code, r.Body)
+	}
+
+	org := uuid.New()
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO organizations (id, slug, name) VALUES ($1, 'acme', 'Acme')`, org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO org_sso_connections (org_id, issuer, client_id, client_secret_enc, domains, enforce)
+		VALUES ($1, 'https://idp.example.com', 'client', '\x01', ARRAY['acme.example.com'], true)`, org); err != nil {
+		t.Fatal(err)
+	}
+	r := f.login(t, authr, nil)
+	if r.Code != http.StatusForbidden {
+		t.Fatalf("enforced: %d %s", r.Code, r.Body)
+	}
+	var p Problem
+	if err := json.Unmarshal(r.Body.Bytes(), &p); err != nil || p.Code != CodeSSORequired || p.StartURL != "https://id.example.com/api/v1/auth/sso/acme/start" || p.Email != u.Email {
+		t.Fatalf("problem = %s (%v)", r.Body, err)
+	}
+	failed := f.events(t, u.ID, audit.LoginFailed)
+	var meta map[string]any
+	if len(failed) != 1 || json.Unmarshal(failed[0].Metadata, &meta) != nil || meta["reason"] != "sso_required" {
+		t.Fatalf("login.failed = %+v", failed)
 	}
 }
 

@@ -6,7 +6,9 @@
 // `email` is the address typed on the page. A passkey of another account signs no one in yet
 // (K6): identity's `pending_token` waits in an httpOnly cookie and the answer is 409
 // `{ok: false, code: "passkey_account_mismatch", email}` naming the passkey's account, until
-// `POST /api/auth/passkeys/login/confirm` (the person chose it) spends it.
+// `POST /api/auth/passkeys/login/confirm` (the person chose it) spends it. An account whose
+// organization enforces single sign-on gets 403 `{ok: false, code: "sso_required", start_url,
+// email}` (K7): the passkey cannot stand in for the identity provider.
 import { type NextRequest, NextResponse } from "next/server";
 import {
   type AuthRouteBody,
@@ -23,6 +25,7 @@ import {
 } from "@/lib/auth-routes";
 import { identity, isApiError } from "@/lib/identity";
 import { safeNext } from "@/lib/safe-next";
+import { ssoStartHref } from "@/lib/sso";
 
 export async function POST(req: NextRequest) {
   let remember = false;
@@ -45,6 +48,17 @@ export async function POST(req: NextRequest) {
       const res = NextResponse.json(body, { status: err.status, headers: { "Cache-Control": "no-store" } });
       setPasskeyConfirmCookie(res, { token: err.problem.pending_token, remember, next: safeNext(next) });
       return res;
+    }
+    if (isApiError(err) && err.code === "sso_required") {
+      const account = err.problem?.email;
+      const startUrl = ssoStartHref(err.problem?.start_url, { email: account, next, remember });
+      const body: AuthRouteBody & { email?: string } = {
+        ok: false,
+        code: err.code,
+        ...(startUrl ? { start_url: startUrl } : {}),
+        ...(account ? { email: account } : {}),
+      };
+      return NextResponse.json(body, { status: err.status, headers: { "Cache-Control": "no-store" } });
     }
     return fromError(err);
   }

@@ -75,6 +75,9 @@ type PasskeyLoginDeps struct {
 	// account again then. Nil Confirm: no check, the passkey signs in.
 	Confirm  PasskeyConfirmStore
 	Accounts UserByID
+	// SSO refuses accounts at a domain whose organization enforces single
+	// sign-on (sso_required), like the email start. Nil checks nothing.
+	SSO *SSOEnforcement
 }
 
 // PasskeyLoginOptionsBody is the optional request body of POST
@@ -183,13 +186,14 @@ func (p *PasskeyLogin) Register(api huma.API) {
 			"and answers the session bundle (`amr: [\"passkey\"]`; `remember` picks the session lifetime) with `next` echoed. " +
 			"A passkey is phishing-resistant and user-verifying, so two-factor authentication is not asked for; " +
 			"from the two-factor step, send that sign-in's `pre_auth_token` and it is deleted once the passkey signs in. " +
+			"An account at a domain whose organization enforces single sign-on gets 403 `sso_required` with the organization's `start_url` and the account's `email`: a passkey cannot stand in for the identity provider. " +
 			"With `email` (the address typed on the sign-in page), a passkey of another account answers 409 `passkey_account_mismatch` with that account's `email` and a `pending_token` instead of a session: POST …/login/confirm signs it in once the person agrees. " +
 			"Answers 401 `passkey_unknown` for a passkey that is not registered, and 401 `passkey_failed` when the challenge is unknown, expired or used, " +
 			"the assertion does not verify, or its signature counter went backwards (a possibly cloned authenticator). " +
 			"Rate-limited per IP (429 `rate_limited` with Retry-After).",
 		Tags:        []string{server.TagAuth},
 		Middlewares: huma.Middlewares{p.limiter.Limit(api, "passkey_login_verify", p.perIP, ratelimit.Key{})},
-	}, CodeInvalidRequest, CodePasskeyUnknown, CodePasskeyFailed, CodePasskeyAccountMismatch, CodeRateLimited, CodeInternal), p.verify)
+	}, CodeInvalidRequest, CodePasskeyUnknown, CodePasskeyFailed, CodePasskeyAccountMismatch, CodeSSORequired, CodeRateLimited, CodeInternal), p.verify)
 
 	huma.Register(api, Operation(api, huma.Operation{
 		OperationID: "passkey-login-confirm",
@@ -199,10 +203,11 @@ func (p *PasskeyLogin) Register(api huma.API) {
 		Description: "Public. Finishes a passkey sign-in that answered 409 `passkey_account_mismatch`: the person chose to continue as the passkey's account. " +
 			"Answers that account's session bundle (`amr: [\"passkey\"]`) with the `remember` and `next` of the verify request. " +
 			"The `pending_token` is valid 5 minutes, once; an unknown, expired or used one answers 401 `invalid_token`. " +
+			"An account whose domain enforced single sign-on meanwhile answers 403 `sso_required`. " +
 			"Rate-limited per IP (429 `rate_limited` with Retry-After).",
 		Tags:        []string{server.TagAuth},
 		Middlewares: huma.Middlewares{p.limiter.Limit(api, "passkey_login_confirm", p.perIP, ratelimit.Key{})},
-	}, CodeInvalidRequest, CodeInvalidToken, CodeRateLimited, CodeInternal), p.confirm)
+	}, CodeInvalidRequest, CodeInvalidToken, CodeSSORequired, CodeRateLimited, CodeInternal), p.confirm)
 }
 
 func (p *PasskeyLogin) options(ctx context.Context, in *PasskeyLoginOptionsInput) (*PasskeyLoginOptionsOutput, error) {
@@ -264,6 +269,11 @@ func (p *PasskeyLogin) verify(ctx context.Context, in *PasskeyLoginVerifyInput) 
 	}
 
 	user := res.User
+	// SSO enforced for the account's domain: the identity provider is the
+	// only way in, passkey or not (K7).
+	if err := p.ssoRequired(ctx, user, res.Credential.ID.String()); err != nil {
+		return nil, err
+	}
 	// Typed one address, picked another account's passkey: ask first.
 	if typed != "" && p.deps.Confirm != nil && !strings.EqualFold(typed, user.Email) {
 		return nil, p.holdForConfirm(ctx, res, in.Body.Remember, next)
@@ -320,7 +330,31 @@ func (p *PasskeyLogin) confirm(ctx context.Context, in *PasskeyLoginConfirmInput
 		p.logger.ErrorContext(ctx, "passkey login confirm: load user", "error", err, "user_id", pre.UserID)
 		return nil, Err(CodeInternal)
 	}
+	if err := p.ssoRequired(ctx, user, pre.PasskeyID); err != nil {
+		return nil, err
+	}
 	return p.signIn(ctx, user, pre.PasskeyID, pre.Remember, pre.Next, map[string]any{"confirmed_account": true})
+}
+
+// ssoRequired refuses user, audited as login.failed, when their domain's
+// organization enforces single sign-on; nil otherwise.
+func (p *PasskeyLogin) ssoRequired(ctx context.Context, user db.User, passkeyID string) error {
+	startURL, required, err := p.deps.SSO.Required(ctx, strings.ToLower(user.Email))
+	if err != nil {
+		p.logger.ErrorContext(ctx, "passkey login: sso enforcement", "error", err, "user_id", user.ID)
+		return Err(CodeInternal)
+	}
+	if !required {
+		return nil
+	}
+	p.logger.InfoContext(ctx, "passkey login refused: sso enforced", "user_id", user.ID)
+	ev := audit.Event{User: &user.ID, Kind: audit.LoginFailed, Meta: map[string]any{"method": "passkey", "reason": "sso_required", "passkey_id": passkeyID}}
+	if err := p.deps.Audit.Record(ctx, ev); err != nil {
+		p.logger.ErrorContext(ctx, "passkey login: audit", "error", err)
+	}
+	prob := ErrSSORequired(startURL)
+	prob.Email = user.Email
+	return prob
 }
 
 // signIn creates the passkey session of user and records it.

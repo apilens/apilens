@@ -100,6 +100,11 @@ export function accountMismatch(res: { ok: false; code: string; email?: string }
   return { typed: typed.trim(), account: res.email };
 }
 
+/** K7's notice: `org` enforces single sign-on for `account`, so its passkey was refused. */
+export function ssoPasskeyNotice(org: string, account: string): string {
+  return `${org} requires single sign-on, so passkeys can’t be used for ${account}.`;
+}
+
 /** The chooser row's second line while it works (C2, C3), else when it was last used. */
 export function pickStatus(pending: "passkey" | "code" | null, lastUsed: string): string {
   if (pending === "passkey") return "Waiting for your passkey…";

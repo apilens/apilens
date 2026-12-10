@@ -18,6 +18,8 @@ export interface SignInLayoutInput {
    * `again`: the passkey is still worth another try (cancelled or refused, not gone).
    */
   passkeyCancelled?: { again: boolean } | null;
+  /** K7: identity refused a passkey because the account's domain enforces SSO. */
+  passkeyRefusedForSSO?: boolean;
 }
 
 export interface SignInLayout {
@@ -41,13 +43,18 @@ export const showsOr = (layout: SignInLayout): boolean => layout.passkey || layo
  * switches to the SSO layout (76:86): the note under the field, "Continue with SSO", and no
  * Google or passkey button, since the organization's identity provider is the way in. Optional
  * SSO keeps "Email me a code instead"; enforced SSO (B1 `115:4522`) offers only account creation.
- * After Continue's passkey prompt was cancelled (K5) the primary asks for the code, which has
+ * A passkey refused for an enforced SSO domain (K7) keeps the passkey button and Google below
+ * "or": they may be for another account. After Continue's passkey prompt was cancelled (K5) the primary asks for the code, which has
  * not been sent, and the passkey button offers that passkey again. The email field's autofill
  * still offers passkeys whatever the layout.
  */
-export function signInLayout({ mode = "signin", google, passkeys, sso, passkeyCancelled }: SignInLayoutInput): SignInLayout {
+export function signInLayout({ mode = "signin", google, passkeys, sso, passkeyCancelled, passkeyRefusedForSSO }: SignInLayoutInput): SignInLayout {
   const elsewhere = mode === "signup" ? "sign_in" : "create_account";
   const passkeyLabel = "Sign in with a passkey";
+  // K7: SSO is the way in for this address, but the other ways stay for another account.
+  if (sso?.enforced && passkeyRefusedForSSO && mode === "signin") {
+    return { primary: "Continue with SSO", passkey: passkeys, passkeyLabel, google, quiet: "create_account" };
+  }
   if (sso) {
     return { primary: "Continue with SSO", passkey: false, passkeyLabel, google: false, quiet: sso.enforced ? elsewhere : "email_code" };
   }

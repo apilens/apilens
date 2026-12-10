@@ -280,6 +280,8 @@ export function passkeyError(code: string): string | null {
       return "Too many attempts. Try again in a moment.";
     case "network_error":
       return "Couldn’t reach APILens. Check your connection and try again.";
+    case "sso_required":
+      return "Your organization requires single sign-on, so a passkey can’t be used for this account.";
     case "invalid_token":
       return "That sign-in timed out. Try the passkey again.";
     default:

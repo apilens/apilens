@@ -533,6 +533,21 @@ describe("passkeys", () => {
     expect(cookieLine(second.setCookies, lib.PASSKEY_CONFIRM_COOKIE_NAME)).toMatch(/Max-Age=0/);
   });
 
+  it("K7: an SSO-enforced account gets where SSO starts, for that account", async () => {
+    replies["POST /api/v1/auth/passkeys/login/verify"] = () => ({
+      status: 403,
+      body: { status: 403, code: "sso_required", start_url: "https://id.example.com/api/v1/auth/sso/acme/start", email: "neel@acme.dev" },
+    });
+    const { res, json, setCookies } = await call("passkeys/login/verify", { body: { challenge_id: "ch_1", credential: { id: "x" }, next: "/acme" } });
+    expect(res.status).toBe(403);
+    expect(json).toMatchObject({ ok: false, code: "sso_required", email: "neel@acme.dev" });
+    const start = new URL(json.start_url as string);
+    expect(start.pathname).toBe("/api/v1/auth/sso/acme/start");
+    expect(start.searchParams.get("login_hint")).toBe("neel@acme.dev");
+    expect(start.searchParams.get("next")).toBe("/acme");
+    expect(cookieValue(setCookies, session.SESSION_COOKIE_NAME)).toBeUndefined();
+  });
+
   it("K6: confirming without a parked sign-in starts over", async () => {
     const { res, json } = await call("passkeys/login/confirm", { body: {} });
     expect(res.status).toBe(401);

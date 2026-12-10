@@ -89,7 +89,7 @@ type passkeyLoginHarness struct {
 	accounts fakeAccounts
 }
 
-func newPasskeyLoginHarness(t *testing.T, cfg config.IdentityConfig) *passkeyLoginHarness {
+func newPasskeyLoginHarness(t *testing.T, cfg config.IdentityConfig, opts ...func(*PasskeyLoginDeps)) *passkeyLoginHarness {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
 	limiter, err := ratelimit.New(nil, logger, nil)
@@ -106,10 +106,14 @@ func newPasskeyLoginHarness(t *testing.T, cfg config.IdentityConfig) *passkeyLog
 		accounts: fakeAccounts{},
 	}
 	_, h.api = humatest.New(t)
-	NewPasskeyLogin(cfg, PasskeyLoginDeps{
+	deps := PasskeyLoginDeps{
 		Login: h.login, Users: h.users, Sessions: h.sessions, Audit: h.audit, PreAuth: h.pre,
 		Confirm: h.confirm, Accounts: h.accounts,
-	}, limiter, logger).Register(h.api)
+	}
+	for _, o := range opts {
+		o(&deps)
+	}
+	NewPasskeyLogin(cfg, deps, limiter, logger).Register(h.api)
 	return h
 }
 
@@ -298,6 +302,59 @@ func TestPasskeyLoginSameAccountSignsIn(t *testing.T) {
 		if len(h.confirm.held) != 0 {
 			t.Fatalf("typed %q: held %+v", typed, h.confirm.held)
 		}
+	}
+}
+
+// K7: a passkey cannot stand in for an organization's enforced single
+// sign-on, from verify or from a confirm, and the refusal says where SSO
+// starts and for which account.
+func TestPasskeyLoginRefusesSSOEnforcedDomains(t *testing.T) {
+	neel := db.User{ID: uuid.New(), Email: "Neel@Acme.dev"}
+	cred := db.PasskeyCredential{ID: uuid.New(), UserID: neel.ID}
+	sso := func(d *PasskeyLoginDeps) {
+		d.SSO = NewSSOEnforcement(fakeSSOLookup{
+			"acme.dev":  {Slug: "acme", Name: "Acme", Enforce: true},
+			"loose.dev": {Slug: "loose", Name: "Loose", Enforce: false},
+		}, ssoTestIssuer)
+	}
+	body := map[string]any{"challenge_id": "ch_1", "response": map[string]any{"id": "x"}}
+
+	h := newPasskeyLoginHarness(t, config.IdentityConfig{}, sso)
+	h.login.res = passkey.LoginResult{User: neel, Credential: cred}
+	r := h.api.Post(PasskeyLoginPrefix+"/verify", body)
+	if r.Code != http.StatusForbidden {
+		t.Fatalf("enforced: status = %d: %s", r.Code, r.Body)
+	}
+	var p Problem
+	if err := json.Unmarshal(r.Body.Bytes(), &p); err != nil || p.Code != CodeSSORequired || p.StartURL != SSOStartURL(ssoTestIssuer, "acme") || p.Email != neel.Email {
+		t.Fatalf("problem = %+v (%v)", p, err)
+	}
+	if len(h.sessions.metas) != 0 {
+		t.Fatal("session created for an SSO-enforced account")
+	}
+	if len(h.audit.events) != 1 || h.audit.events[0].Kind != audit.LoginFailed || h.audit.events[0].Meta["reason"] != "sso_required" {
+		t.Fatalf("audit = %+v", h.audit.events)
+	}
+
+	// Typed another address: still refused, never parked for a confirm.
+	body["email"] = "amit@example.com"
+	if r := h.api.Post(PasskeyLoginPrefix+"/verify", body); r.Code != http.StatusForbidden || len(h.confirm.held) != 0 {
+		t.Fatalf("enforced with a typed address: %d %s (held %d)", r.Code, r.Body, len(h.confirm.held))
+	}
+
+	// Enforced between the verify and the confirm.
+	h.confirm.held["parked"] = PreAuth{UserID: neel.ID, AMR: []string{token.AMRPasskey}}
+	h.accounts[neel.ID] = neel
+	if r := h.api.Post(PasskeyLoginPrefix+"/confirm", map[string]any{"pending_token": "parked"}); r.Code != http.StatusForbidden {
+		t.Fatalf("confirm: status = %d: %s", r.Code, r.Body)
+	}
+
+	// SSO offered but not enforced leaves the passkey alone.
+	loose := db.User{ID: uuid.New(), Email: "ada@loose.dev"}
+	h2 := newPasskeyLoginHarness(t, config.IdentityConfig{}, sso)
+	h2.login.res = passkey.LoginResult{User: loose, Credential: db.PasskeyCredential{ID: uuid.New(), UserID: loose.ID}}
+	if r := h2.api.Post(PasskeyLoginPrefix+"/verify", map[string]any{"challenge_id": "ch_1", "response": map[string]any{"id": "x"}}); r.Code != http.StatusOK {
+		t.Fatalf("not enforced: status = %d: %s", r.Code, r.Body)
 	}
 }
 

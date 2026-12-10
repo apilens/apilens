@@ -52,6 +52,16 @@ describe("signInLayout", () => {
     });
   });
 
+  it("K7: a passkey refused for enforced SSO keeps the other ways below or", () => {
+    expect(signInLayout({ google: true, passkeys: true, sso: { enforced: true }, passkeyRefusedForSSO: true })).toEqual({
+      primary: "Continue with SSO",
+      passkey: true,
+      passkeyLabel: "Sign in with a passkey",
+      google: true,
+      quiet: "create_account",
+    });
+  });
+
   it("names sign up's primary Create account and offers sign in (87:1008), without a passkey button", () => {
     expect(signInLayout({ mode: "signup", google: true, passkeys: true, sso: null })).toEqual({
       primary: "Create account",

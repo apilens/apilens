@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { PASSKEY_CANCELLED, PASSKEY_NOTICES, accountMismatch, afterPasskey, mismatchCopy, passkeyFirst, pickStatus } from "./passkey-sign-in";
+import {
+  PASSKEY_CANCELLED,
+  PASSKEY_NOTICES,
+  accountMismatch,
+  afterPasskey,
+  mismatchCopy,
+  passkeyFirst,
+  pickStatus,
+  ssoPasskeyNotice,
+} from "./passkey-sign-in";
 
 describe("afterPasskey", () => {
   it("K5: a cancelled prompt sends nothing; the code and the passkey again are offered", () => {
@@ -117,6 +126,12 @@ describe("account mismatch (K6)", () => {
     expect(accountMismatch({ ok: false, code: "passkey_account_mismatch", email: "amit@gmail.com" }, "")).toBeNull();
     expect(accountMismatch({ ok: false, code: "passkey_account_mismatch" }, "neel@acme.dev")).toBeNull();
     expect(accountMismatch({ ok: false, code: "passkey_failed", email: "amit@gmail.com" }, "neel@acme.dev")).toBeNull();
+  });
+});
+
+describe("SSO-enforced domain (K7)", () => {
+  it("names the organization and the account the passkey was refused for", () => {
+    expect(ssoPasskeyNotice("Acme", "neel@acme.dev")).toBe("Acme requires single sign-on, so passkeys can’t be used for neel@acme.dev.");
   });
 });
 

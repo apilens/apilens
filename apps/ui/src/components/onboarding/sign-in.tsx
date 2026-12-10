@@ -40,6 +40,7 @@ import {
   mismatchCopy,
   passkeyFirst,
   pickStatus,
+  ssoPasskeyNotice,
 } from "@/lib/passkey-sign-in";
 import { showsOr, signInLayout } from "@/lib/sign-in-layout";
 import { checkNames } from "@/lib/sign-up-names";
@@ -158,6 +159,21 @@ export function SignIn({
   // K6: the typed address and the other account whose passkey was picked; nobody is signed in
   // until the person chooses.
   const [mismatch, setMismatch] = useState<{ typed: string; account: string } | null>(null);
+  // K7: the account identity refused a passkey for, its domain enforcing SSO. Its notice stays up
+  // while that address is in the field.
+  const [ssoPasskey, setSsoPasskey] = useState<string | null>(null);
+  /** K7: SSO, not a passkey, for `account`: the field shows it and Continue goes to SSO. */
+  const refusedForSSO = (res: { email?: string; startUrl?: string }, fallback?: string): boolean => {
+    const account = res.email ?? fallback;
+    const required = ssoRequiredMatch(res.startUrl);
+    if (!account || !required) return false;
+    sso.remember(account, required);
+    setSsoPasskey(account);
+    setUseField(true);
+    setEmail(account);
+    setError(null);
+    return true;
+  };
   // Set once a passkey attempt the user made did not sign them in: Continue then sends a code.
   const [passkeyFailed, setPasskeyFailed] = useState(false);
   // What a chooser row is waiting on, for its second line (C2, C3).
@@ -204,6 +220,8 @@ export function SignIn({
       const res = await signInWithPasskey({ mediation: "conditional", signal: ctl.signal, next });
       if (ctl.signal.aborted) return;
       if (res.ok) return signedIn(res);
+      // A passkey picked for an account whose domain enforces SSO (K7).
+      if (res.code === "sso_required" && refusedForSSO(res)) return;
       // Only a passkey the user picked from the autofill (unknown, or it failed) says anything and
       // is offered again (C4, C5). Any other failure (most likely the options call: offline, rate
       // limited) is no news to someone who has not done anything yet, Continue works without it,
@@ -324,6 +342,7 @@ export function SignIn({
       setPending(null);
       const other = accountMismatch(res, address);
       if (other) return setMismatch(other);
+      if (res.code === "sso_required" && refusedForSSO(res, address)) return;
       const step = afterPasskey(res.code, "prompt");
       setError(step.message);
       showNotice(step.notice);
@@ -367,6 +386,7 @@ export function SignIn({
     setKeyBusy(false);
     const other = accountMismatch(res, typed);
     if (other) return setMismatch(other);
+    if (res.code === "sso_required" && refusedForSSO(res, typed)) return;
     // Nothing was sent and no attempt was used (K3): one quiet line, the email field keeps focus,
     // and the email, the button and the field's autofill all stay open.
     const step = afterPasskey(res.code, "button");
@@ -436,10 +456,15 @@ export function SignIn({
   // The address on screen: the picked chooser row, else the typed one.
   const shown = chooser ? picked : address;
   const ssoNotice = ssoRefused !== null && shown !== null && sameAddress(ssoRefused, shown);
+  const ssoPasskeyShown = ssoPasskey !== null && shown !== null && sameAddress(ssoPasskey, shown);
   const passkeyCancelled = cancelled && address && sameAddress(cancelled.email, address) ? { again: cancelled.again } : null;
-  const layout = signInLayout({ mode, google: Boolean(googleStart), passkeys, sso: sso.match, passkeyCancelled });
+  const layout = signInLayout({ mode, google: Boolean(googleStart), passkeys, sso: sso.match, passkeyCancelled, passkeyRefusedForSSO: ssoPasskeyShown });
 
-  const notices = passkeyNotice ? (
+  const notices = ssoPasskeyShown && ssoPasskey ? (
+    <Notice key="sso_passkey" tone="error" code="sso_required" onDismiss={() => setSsoPasskey(null)}>
+      {ssoPasskeyNotice(sso.match ? ssoOrgName(sso.match) : "Your organization", ssoPasskey)}
+    </Notice>
+  ) : passkeyNotice ? (
     <Notice key={`pk-${passkeyNotice.key}`} code={passkeyNotice.kind} onDismiss={() => setPasskeyNotice(null)}>
       {PASSKEY_NOTICES[passkeyNotice.kind]}
     </Notice>
@@ -645,7 +670,7 @@ export function SignIn({
             Work email
           </label>
           <div className={`ob-in${bad ? " bad" : ""}`}>
-            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete={signup ? "email" : "username webauthn"} autoCapitalize="none" spellCheck={false} autoFocus={!signup} placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && "si-sso")} />
+            <input ref={emailInput} id="si-email" name="email" type="email" autoComplete={signup ? "email" : "username webauthn"} autoCapitalize="none" spellCheck={false} autoFocus={!signup} placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => email.trim() && setTouched(true)} aria-invalid={bad} aria-describedby={describedBy(bad && "si-err", showTypo && "si-typo", errorText && "si-problem", sso.match && !ssoPasskeyShown && "si-sso")} />
           </div>
           {emailErr ? (
             <p id="si-err" className="ob-err">
@@ -679,7 +704,7 @@ export function SignIn({
               </span>
             </p>
           ) : null}
-          {sso.match ? (
+          {sso.match && !ssoPasskeyShown ? (
             <p id="si-sso" className="ob-note">
               <ObIcon name="lock" />
               <span>

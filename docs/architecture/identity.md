@@ -167,7 +167,11 @@ single use) instead of a session, so a person is never switched to another
 account silently. `POST /api/v1/auth/passkeys/login/confirm`
 `{pending_token}` then answers that account's session bundle with the
 `remember` and `next` of the verify request; an unknown, expired or used token
-answers `invalid_token`.
+answers `invalid_token`. Verify (and confirm) refuse an account at a domain whose
+organization enforces single sign-on with `403 sso_required`, carrying the
+organization's `start_url` and the account's `email`, using the same
+`SSOEnforcement` check as the email start: a passkey never stands in for the
+identity provider (audited as `login.failed`, reason `sso_required`).
 Registration (`…/register/options`, `…/register/verify`) requires a session.
 
 Security settings manage the signed-in user's passkeys
