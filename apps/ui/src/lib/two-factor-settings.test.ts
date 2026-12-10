@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authenticatorLine, backupCodesPrintHtml, setupCodeError, backupCodesBadge, backupCodesLeft, backupCodesNotice, backupCodesText, enabledSince, groupSecret, isTotp, twoFactorSettingsError } from "./two-factor-settings";
+import { turnOffWarning, authenticatorLine, backupCodesPrintHtml, setupCodeError, backupCodesBadge, backupCodesLeft, backupCodesNotice, backupCodesText, enabledSince, groupSecret, isTotp, twoFactorSettingsError } from "./two-factor-settings";
 
 describe("isTotp", () => {
   it("accepts exactly six digits", () => {
@@ -110,5 +110,13 @@ describe("setupCodeError", () => {
     expect(setupCodeError("invalid_totp", 1)).toEqual({ text: "Wrong code. Enter the current code from your authenticator app.", clock: false });
     expect(setupCodeError("invalid_totp", 2)).toEqual({ text: "That code has run out. Codes change every 30 seconds; enter the one showing now.", clock: true });
     expect(setupCodeError("rate_limited", 5).clock).toBe(false);
+  });
+});
+
+describe("turnOffWarning", () => {
+  it("counts the backup codes that stop working", () => {
+    expect(turnOffWarning(8)).toBe("Signing in will only need your email or passkey again, and your 8 backup codes stop working.");
+    expect(turnOffWarning(1)).toMatch(/your 1 backup code stops working\.$/);
+    expect(turnOffWarning(0)).toMatch(/and your backup codes stop working\.$/);
   });
 });

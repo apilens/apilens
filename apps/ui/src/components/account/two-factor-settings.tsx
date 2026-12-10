@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useEffect, useRef, useState, useTransition } from "react";
+import { type FormEvent, type ReactNode, useRef, useState, useTransition } from "react";
 import {
   type EnrollResult,
   disableTwoFactor,
@@ -12,14 +12,13 @@ import {
 import type { TwoFactorStatus } from "@/lib/identity";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
 import { useRetryAfter } from "@/lib/retry-after";
-import { cleanBackupCode, cleanTotp, isBackupCode } from "@/lib/two-factor";
-import { type RowTone, authenticatorLine, backupCodesBadge, backupCodesNotice } from "@/lib/two-factor-settings";
-import { Notice } from "../onboarding/auth-primitives";
+import { cleanBackupCode, isBackupCode } from "@/lib/two-factor";
+import { type RowTone, authenticatorLine, backupCodesBadge, backupCodesNotice, turnOffWarning } from "@/lib/two-factor-settings";
+import { Notice, QuietAction } from "../onboarding/auth-primitives";
 import { CodeBoxes } from "../onboarding/code-boxes";
 import { useReauth } from "../reauth-dialog";
 import { AuthenticatorSetup } from "./authenticator-setup";
 import { BackupCodesStep, Dialog, ErrorLine } from "./two-factor-dialog";
-import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
 import "../org-settings/org-settings.css";
 import "./two-factor.css";
@@ -160,7 +159,11 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
       ) : null}
       {dialog}
       {flow === "disable" ? (
-        <DisableDialog onClose={() => setFlow(null)} onDone={(s) => done(s, "Two-factor authentication is off.")} />
+        <DisableDialog
+          codesLeft={status.backup_codes_remaining}
+          onClose={() => setFlow(null)}
+          onDone={(s) => done(s, "Two-factor authentication is off. Your other devices stay signed in.")}
+        />
       ) : null}
       {flow === "regenerate" ? (
         <RegenerateDialog email={email} onClose={() => setFlow(null)} onDone={(s) => done(s, "New backup codes saved. The old ones no longer work.")} />
@@ -221,73 +224,26 @@ function Row({
 }
 
 // ---------------------------------------------------------------------------------------------
-// Pieces
-
-/** The six-cell code entry of the sign-in step, submitting itself once six digits are in. */
-function CodeField({
-  value,
-  onChange,
-  onComplete,
-  invalid,
-  disabled,
-  describedBy,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  onComplete: (v: string) => void;
-  invalid: boolean;
-  disabled: boolean;
-  describedBy?: string;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!disabled) input.current?.focus();
-  }, [disabled]);
-  const cell = (i: number) => (
-    <span key={i} className={i === value.length ? "cur" : undefined}>
-      {value[i] ?? ""}
-    </span>
-  );
-  return (
-    <div className={`ob-code6 tf-code${invalid ? " bad" : ""}`} onClick={() => input.current?.focus()}>
-      {[0, 1, 2].map(cell)}
-      <span className="gap" />
-      {[3, 4, 5].map(cell)}
-      <input
-        ref={input}
-        value={value}
-        onChange={(e) => {
-          const next = cleanTotp(e.target.value);
-          onChange(next);
-          if (next.length === 6 && value.length < 6) onComplete(next);
-        }}
-        name="code"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={6}
-        disabled={disabled}
-        aria-label="6-digit code"
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-      />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
 // Turn off
 
-function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: (s: TwoFactorStatus) => void }) {
+/**
+ * Turn off two-factor authentication (Figma 115:28107–29601): says what changes (only email or
+ * passkey to sign in, the backup codes stop working) and takes a current code from the app or,
+ * from "Use a backup code", one of the backup codes.
+ */
+function DisableDialog({ codesLeft, onClose, onDone }: { codesLeft: number; onClose: () => void; onDone: (s: TwoFactorStatus) => void }) {
   const [backup, setBackup] = useState(false);
   const [code, setCode] = useState("");
   const [backupCode, setBackupCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(0);
   const [pending, start] = useTransition();
+  const [wait, startWait] = useRetryAfter(0);
   const backupInput = useRef<HTMLInputElement>(null);
-  const ready = backup ? isBackupCode(backupCode) : code.length === 6;
+  const ready = (backup ? isBackupCode(backupCode) : code.length === 6) && wait === 0;
 
   const send = (proof: { code: string } | { backup_code: string }) => {
-    if (pending) return;
+    if (pending || wait > 0) return;
     start(async () => {
       const res = await disableTwoFactor(proof);
       if (res.ok) {
@@ -295,8 +251,10 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: (s: T
         return;
       }
       setError(res.error);
-      if ("code" in proof) setCode("");
-      else backupInput.current?.select();
+      if (res.code === "rate_limited") startWait(res.retryAfter ?? 60);
+      if ("code" in proof) {
+        if (res.code === "invalid_totp") setWrong((n) => n + 1);
+      } else backupInput.current?.select();
     });
   };
 
@@ -315,18 +273,16 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: (s: T
   return (
     <Dialog title="Turn off two-factor authentication" onClose={onClose}>
       <form onSubmit={submit} noValidate>
-        <div className="tf-dialog__body">
-          <p className="tf-lead">
-            Signing in will only need your email or passkey again. Your backup codes stop working.{" "}
-            {backup ? "Enter one of your backup codes to confirm." : "Enter the current code from your authenticator app to confirm."}
-          </p>
+        <div className="tf-dialog__body tf-stack">
+          <Notice tone="warn" dismissible>
+            {turnOffWarning(codesLeft)}
+          </Notice>
           {backup ? (
             <div className="ob-f">
               <label className="ob-l" htmlFor="tf-disable-backup">
                 Backup code
               </label>
               <div className={`ob-in${error ? " bad" : ""}`}>
-                <ObIcon name="lock" />
                 <input
                   ref={backupInput}
                   id="tf-disable-backup"
@@ -348,25 +304,30 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: (s: T
               </div>
             </div>
           ) : (
-            <CodeField
-              value={code}
-              onChange={(v) => {
-                setCode(v);
-                setError(null);
-              }}
-              onComplete={(v) => send({ code: v })}
-              invalid={error !== null}
-              disabled={pending}
-              describedBy={error ? "tf-disable-err" : undefined}
-            />
+            <>
+              <p className="tf-lead" id="tf-disable-l">
+                Enter the current code from your authenticator app to confirm.
+              </p>
+              <CodeBoxes
+                value={code}
+                onChange={(v) => {
+                  setCode(v);
+                  if (v) setError(null);
+                }}
+                onComplete={(v) => send({ code: v })}
+                wrong={wrong}
+                invalid={error !== null}
+                busy={pending}
+                typeAnywhere={false}
+                describedBy={error ? "tf-disable-err" : "tf-disable-l"}
+              />
+            </>
           )}
           <ErrorLine id="tf-disable-err" text={error} />
-          <button type="button" className="tf-switch cp-link" onClick={toggle}>
-            {backup ? "Use your authenticator app" : "Use a backup code"}
-          </button>
+          <QuietAction onClick={toggle}>{backup ? "Use your authenticator app" : "Use a backup code"}</QuietAction>
         </div>
         <div className="tf-dialog__foot">
-          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose}>
+          <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className={`ah-btn ah-btn--sm tf-btn-danger${pending ? " is-loading" : ""}`} disabled={!ready || pending}>

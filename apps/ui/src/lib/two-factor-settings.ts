@@ -44,6 +44,12 @@ export function backupCodesNotice(n: number): { tone: "warn" | "error"; text: st
   return { tone: "warn", text: `Only ${n} backup ${n === 1 ? "code" : "codes"} left. Make new ones so you can still sign in if you lose your phone.` };
 }
 
+/** What turning two-factor off changes, before it is confirmed. */
+export function turnOffWarning(codesLeft: number): string {
+  const codes = codesLeft > 0 ? `your ${codesLeft} backup ${codesLeft === 1 ? "code" : "codes"}` : "your backup codes";
+  return `Signing in will only need your email or passkey again, and ${codes} ${codesLeft === 1 ? "stops" : "stop"} working.`;
+}
+
 /** The Authenticator app row's line: what turning it on does, or since when it is on. */
 export function authenticatorLine(enabled: boolean, confirmedAt: string | null, tz: string, locale?: string): string {
   if (!enabled) return "Each sign-in asks for a 6-digit code from an app like 1Password, Google Authenticator or Authy.";
