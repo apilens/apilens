@@ -5,3 +5,6 @@
 <p class="muted" style="margin:0 0 8px 0;color:#556070;">The invitation expires on {{date .expires_at}}.</p>
 <p class="muted" style="margin:0;color:#556070;">If you were not expecting this invitation, you can ignore this email.</p>
 {{- end}}
+
+{{define "preheader"}}Join as {{.role}} · expires {{date .expires_at}}{{end}}
+{{define "reason"}}You're getting this because {{.inviter}} invited this address to {{.org}}.{{end}}

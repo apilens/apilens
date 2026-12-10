@@ -10,3 +10,6 @@
 <p style="margin:0 0 24px 0;"><strong>Not you?</strong> Sign out every session and review your security settings now.</p>
 <p style="margin:0;"><a class="button" href="{{link "/settings/security"}}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Review security settings</a></p>
 {{- end}}
+
+{{define "preheader"}}{{(security .change).Summary}}{{end}}
+{{define "reason"}}You're getting this because a security setting changed on your APILens account. These emails can't be turned off.{{end}}

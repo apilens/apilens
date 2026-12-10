@@ -5,3 +5,6 @@
 <p class="muted" style="margin:0 0 16px 0;color:#556070;">Completing recovery signs out every other session. Set up two-factor authentication again afterwards.</p>
 <p style="margin:0;"><strong>Did not ask for this?</strong> <a href="{{link "/auth/recovery/cancel" "token" .token}}" style="color:#4a3ae6;">Cancel the request</a>.</p>
 {{- end}}
+
+{{define "preheader"}}The waiting period is over{{end}}
+{{define "reason"}}You're getting this because of a recovery request for your APILens account.{{end}}

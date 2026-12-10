@@ -5,3 +5,6 @@
 <p class="muted" style="margin:0 0 8px 0;color:#556070;">The code expires in {{.expires_in}} and works once.</p>
 <p class="muted" style="margin:0;color:#556070;">If you did not ask to change your APILens email address, ignore this email. The address is not added without the code.</p>
 {{- end}}
+
+{{define "preheader"}}Code {{spaced .code}} to move your APILens account here{{end}}
+{{define "reason"}}You're getting this because someone asked to use this address for an APILens account.{{end}}
