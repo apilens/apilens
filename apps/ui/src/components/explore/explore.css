@@ -268,8 +268,17 @@
 .exc-cursor { fill: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .exc-sel { fill: color-mix(in srgb, var(--ink) 20%, transparent); stroke: color-mix(in srgb, var(--ink) 50%, transparent); stroke-width: 1; }
 .exc-focus { fill: none; stroke: var(--accent-ink); stroke-width: 1.5; }
+/* The legend: 14px between levels. As buttons (Explore) each level has 6px sides inside that 14px,
+   so the dots and text sit where the Figma puts them; a picked level is accent-soft, the others dim. */
 .exc-legend { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.exc-legend[role="group"] { gap: 2px; height: 16px; margin-left: -6px; }
 .exc-legend__item { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-soft); }
+button.exc-legend__item { height: 20px; margin: -2px 0; padding: 2px 6px; box-sizing: border-box; border: 0; border-radius: 4px; background: none; cursor: pointer; transition: background-color .12s, opacity .12s; }
+button.exc-legend__item:hover { background: var(--surface-2); }
+button.exc-legend__item[aria-pressed="true"] { background: var(--accent-soft); }
+button.exc-legend__item.is-off { opacity: .45; }
+button.exc-legend__item.is-off:hover { opacity: 1; }
+button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .exc-legend__n { font-family: var(--font-mono); color: var(--ink); }
 .exc-legend__hint { margin: 0 0 0 auto; white-space: nowrap; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
 .exc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
@@ -301,14 +310,7 @@
    The toolbar's sidebar toggle folds the whole menu away on wide screens. */
 @media (min-width: 861px) {
   .shell-menu[data-ex-hidden] { display: none; }
-.exc-legend[role="group"] { gap: 2px; height: 16px; margin-left: -6px; }
 }
-button.exc-legend__item { height: 20px; margin: -2px 0; padding: 2px 6px; box-sizing: border-box; border: 0; border-radius: 4px; background: none; cursor: pointer; transition: background-color .12s, opacity .12s; }
-button.exc-legend__item:hover { background: var(--surface-2); }
-button.exc-legend__item[aria-pressed="true"] { background: var(--accent-soft); }
-button.exc-legend__item.is-off { opacity: .45; }
-button.exc-legend__item.is-off:hover { opacity: 1; }
-button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .exf-slot .exf { height: auto; }
 .exf-slot .exf-scroll { overflow: visible; }
 .exf-actions { display: flex; }
