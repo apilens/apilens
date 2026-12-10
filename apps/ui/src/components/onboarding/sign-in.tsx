@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   type PasskeyResult,
   conditionalMediationAvailable,
-  passkeyError,
   passkeysSupported,
   signInWithPasskey,
 } from "@/lib/auth/passkeys";
@@ -31,10 +30,10 @@ import { clearPending, markPending, rememberSignIn } from "@/lib/last-signin";
 import { sameAddress, ssoOrgName, ssoRequiredMatch } from "@/lib/sso";
 import type { InvitedHint } from "@/lib/invited-hint";
 import { leaveFlow } from "@/lib/leave-flow";
-import { afterPasskey, pickStatus } from "@/lib/passkey-sign-in";
+import { PASSKEY_NOTICES, type PasskeyNotice, afterPasskey, passkeyFirst, pickStatus } from "@/lib/passkey-sign-in";
 import { showsOr, signInLayout } from "@/lib/sign-in-layout";
 import { checkNames } from "@/lib/sign-up-names";
-import { BusyButton, QuietAction } from "./auth-primitives";
+import { BusyButton, Notice, QuietAction } from "./auth-primitives";
 import { ObIcon, ObShell, describedBy } from "./ob";
 import { SignInNoticeBanner } from "./sign-in-notice";
 import { useSSOLookup } from "./sso";
@@ -50,8 +49,8 @@ const valid = isEntryEmail;
  *
  *   1. A domain with SSO goes to that SSO. Enforced, it is the only way; optional, "Email me a
  *      code instead" stays as the quiet action.
- *   2. An account this device last signed in to with a passkey gets the passkey prompt. Cancelled
- *      or refused, it goes straight on to the email code.
+ *   2. An account this device last signed in to with a passkey gets the passkey prompt (K4), from
+ *      the chooser or typed. Cancelled or refused, it goes straight on to the email code.
  *   3. Everyone else gets a 6-digit code by email.
  *
  * Any account's passkey on this device (or a phone, a security key) is one press away: "Sign in
@@ -136,6 +135,8 @@ export function SignIn({
   const [passkeys, setPasskeys] = useState(true);
   // "Sign in with a passkey" is waiting on the browser's sheet.
   const [keyBusy, setKeyBusy] = useState(false);
+  // The notice over the field after a cancelled passkey sheet (K3), with a key to show it afresh.
+  const [passkeyNotice, setPasskeyNotice] = useState<{ kind: PasskeyNotice; key: number } | null>(null);
   // Set once a passkey attempt the user made did not sign them in: Continue then sends a code.
   const [passkeyFailed, setPasskeyFailed] = useState(false);
   // What a chooser row is waiting on, for its second line (C2, C3).
@@ -258,8 +259,9 @@ export function SignIn({
     if (busy || limited) return;
     const remembered = opts?.account ?? null;
     const address = remembered ? remembered.email : !chooser && valid(email) ? email.trim() : null;
-    // Continue's passkey step: only for an account this device last signed in to with one.
-    const passkeyFirst = passkeys && !passkeyFailed && remembered?.method === "passkey";
+    // Continue's passkey step (K4): only for an account this device last signed in to with one,
+    // picked from the chooser or typed. Device memory only, so Continue reveals nothing.
+    const withPasskey = address && !opts?.code ? passkeyFirst(address, remembered ? [remembered] : accounts, { supported: passkeys, failed: passkeyFailed }) : null;
     if (signup) {
       setNamesChecked(true);
       if (!names.ok) {
@@ -276,6 +278,7 @@ export function SignIn({
     stopAutofill();
     setBusy(true);
     setError(null);
+    setPasskeyNotice(null);
     if (!remembered) writeEntryDraft(address);
     // 1. A domain with SSO goes to it (the lookup may still be pending). An enforced one never
     //    gets a code or a passkey prompt; an optional one can ask for the code instead.
@@ -286,7 +289,7 @@ export function SignIn({
       return;
     }
     // 2. The passkey this device last signed in with.
-    if (passkeyFirst) {
+    if (withPasskey) {
       setPending("passkey");
       const res = await signInWithPasskey({ mediation: "optional", email: address, next });
       if (res.ok) return signedIn(res, address);
@@ -300,7 +303,7 @@ export function SignIn({
         return;
       }
       // Gone from the account: forget the shortcut (no sign-in happened, so keep its "last used").
-      if (step.forget) rememberAccount(address, undefined, remembered?.at);
+      if (step.forget) rememberAccount(address, undefined, withPasskey.at);
       // Cancelled or refused (C3): the next easiest way in is the emailed code, so go straight to it.
       setPasskeyFailed(true);
     }
@@ -318,12 +321,19 @@ export function SignIn({
     stopAutofill();
     setKeyBusy(true);
     setError(null);
+    setPasskeyNotice(null);
     const res = await signInWithPasskey({ mediation: "optional", next });
     if (res.ok) return signedIn(res);
     setKeyBusy(false);
-    setError(passkeyError(res.code));
-    // The field's autofill comes back for the next try.
-    setAutofillRound((n) => n + 1);
+    // Nothing was sent and no attempt was used (K3): one quiet line, the email field keeps focus,
+    // and the email, the button and the field's autofill all stay open.
+    const step = afterPasskey(res.code, "button");
+    if (step.kind === "stay") {
+      setError(step.message);
+      if (step.notice) setPasskeyNotice((n) => ({ kind: step.notice!, key: (n?.key ?? 0) + 1 }));
+      if (step.rearm) setAutofillRound((n) => n + 1);
+    }
+    emailInput.current?.focus();
   };
 
   /** "Use another account": the empty field; the remembered accounts stay on this device. */
@@ -364,7 +374,11 @@ export function SignIn({
   const ssoNotice = ssoRefused !== null && shown !== null && sameAddress(ssoRefused, shown);
   const layout = signInLayout({ mode, google: Boolean(googleStart), passkeys, sso: sso.match });
 
-  const notices = ssoNotice ? (
+  const notices = passkeyNotice ? (
+    <Notice key={`pk-${passkeyNotice.key}`} code={passkeyNotice.kind} onDismiss={() => setPasskeyNotice(null)}>
+      {PASSKEY_NOTICES[passkeyNotice.kind]}
+    </Notice>
+  ) : ssoNotice ? (
     <SignInNoticeBanner key="sso_required" notice={{ code: "sso_required", ...SIGN_IN_NOTICES.sso_required }} />
   ) : notice ? (
     <SignInNoticeBanner notice={notice} />
