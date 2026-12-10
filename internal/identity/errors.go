@@ -65,6 +65,13 @@ const (
 	// CodePasskeyFailed: the WebAuthn ceremony failed verification
 	// (challenge, origin, signature or counter).
 	CodePasskeyFailed ErrCode = "passkey_failed"
+	// CodePasskeyAccountMismatch: the passkey verified but belongs to another
+	// account than the address typed on the sign-in page. No session yet:
+	// the problem carries a short-lived `pending_token` and the passkey's
+	// account `email`; POST /api/v1/auth/passkeys/login/confirm with the
+	// token signs that account in. Only the passkey's holder gets here, so
+	// the address reveals nothing to a stranger.
+	CodePasskeyAccountMismatch ErrCode = "passkey_account_mismatch"
 	// CodePasskeyExists: the passkey being registered is already registered
 	// (to this or another account).
 	CodePasskeyExists ErrCode = "passkey_already_registered"
@@ -223,65 +230,66 @@ type catalogueEntry struct {
 }
 
 var catalogue = map[ErrCode]catalogueEntry{
-	CodeInvalidRequest:        {http.StatusBadRequest, "Invalid request", "The request cannot be processed."},
-	CodeInvalidCode:           {http.StatusBadRequest, "Invalid code", "The code is incorrect."},
-	CodeCodeExpired:           {http.StatusBadRequest, "Code expired", "The code has expired. Request a new one."},
-	CodeBackupCodeUsed:        {http.StatusBadRequest, "Backup code already used", "This backup code was already used. Each code works once."},
-	CodeCodeUsed:              {http.StatusBadRequest, "Code already used", "This code was already used. Use a newer one."},
-	CodeTooManyAttempts:       {http.StatusTooManyRequests, "Too many attempts", "Too many incorrect attempts. Request a new code."},
-	CodeResendCooldown:        {http.StatusTooManyRequests, "Email just sent", "A sign-in email was sent moments ago. Wait before asking for another."},
-	CodeRateLimited:           {http.StatusTooManyRequests, "Rate limited", "Too many requests. Try again later."},
-	CodeUnauthenticated:       {http.StatusUnauthorized, "Unauthenticated", "Sign in to continue."},
-	CodeInvalidToken:          {http.StatusUnauthorized, "Invalid token", "The token is invalid or has been revoked."},
-	CodeSessionExpired:        {http.StatusUnauthorized, "Session expired", "The session has expired. Sign in again."},
-	CodeTwoFactorRequired:     {http.StatusUnauthorized, "Two-factor authentication required", "A second factor is required to finish signing in."},
-	CodeInvalidTOTP:           {http.StatusUnauthorized, "Invalid authentication code", "The authentication code is incorrect."},
-	CodePasskeyUnknown:        {http.StatusUnauthorized, "Unknown passkey", "This passkey is not registered."},
-	CodePasskeyFailed:         {http.StatusUnauthorized, "Passkey verification failed", "The passkey could not be verified."},
-	CodePasskeyExists:         {http.StatusConflict, "Passkey already registered", "This passkey is already registered."},
-	CodePasskeyGone:           {http.StatusGone, "Passkey removed", "The passkey was removed or is not on this account."},
-	CodeOAuthStateMismatch:    {http.StatusBadRequest, "Sign-in state mismatch", "The sign-in attempt could not be matched. Start again."},
-	CodeOAuthEmailUnverified:  {http.StatusForbidden, "Email not verified", "The provider did not confirm a verified email address."},
-	CodeInviteExpired:         {http.StatusGone, "Invitation expired", "The invitation has expired or was revoked."},
-	CodeInviteEmailMismatch:   {http.StatusForbidden, "Invitation email mismatch", "The invitation was sent to a different email address."},
-	CodeInviteEmailUnverified: {http.StatusForbidden, "Email not verified", "Verify your email address to accept this invitation."},
-	CodeInviteMalformed:       {http.StatusBadRequest, "Invitation link incomplete", "The invitation link is incomplete. Open it again from the email."},
-	CodeInviteAccepted:        {http.StatusGone, "Invitation accepted", "The invitation was already accepted."},
-	CodeInviteRevoked:         {http.StatusGone, "Invitation withdrawn", "The invitation was withdrawn."},
-	CodeInviteReplaced:        {http.StatusGone, "Invitation replaced", "A newer invitation was sent to this address. Use the newest email."},
-	CodeOrgDeleted:            {http.StatusGone, "Organization deleted", "The organization this invitation is to was deleted."},
-	CodeInvitationNotPending:  {http.StatusConflict, "Invitation not pending", "The invitation was already accepted, revoked or has expired."},
-	CodeOwnerTransferRequired: {http.StatusConflict, "Ownership transfer required", "Transfer ownership of your organizations before deleting your account."},
-	CodeAlreadyEnabled:        {http.StatusConflict, "Already enabled", "Two-factor authentication is already enabled."},
-	CodePendingReplaced:       {http.StatusConflict, "Setup started again", "Two-factor setup was started again elsewhere, so this QR code no longer works."},
-	CodeNotEnabled:            {http.StatusConflict, "Not enabled", "Two-factor authentication is not enabled."},
-	CodeReauthRequired:        {http.StatusForbidden, "Recent sign-in required", "Sign in again to continue."},
-	CodeEmailTaken:            {http.StatusConflict, "Email taken", "Another account already uses this email address."},
-	CodeAccountExists:         {http.StatusConflict, "Account exists", "An account already uses this email address. Sign in instead."},
-	CodeAccountDeleting:       {http.StatusConflict, "Account scheduled for deletion", "This account was deleted and will be removed for good after delete_after. Restore it with a new email code."},
-	CodeSlugTaken:             {http.StatusConflict, "Slug taken", "This slug is not available. Pick another one."},
-	CodeRecoveryNotReady:      {http.StatusConflict, "Recovery not ready", "Account recovery is still in its waiting period. Try again after it ends."},
-	CodeSlugImmutable:         {http.StatusConflict, "Slug cannot be changed", "This slug cannot be changed."},
-	CodeDomainNotAllowed:      {http.StatusBadRequest, "Domain not allowed", "Public email domains cannot be claimed by an organization."},
-	CodeDomainNotVerified:     {http.StatusUnprocessableEntity, "Domain not verified", "You can only allow joining with a domain your own verified email is at."},
-	CodeDomainTaken:           {http.StatusConflict, "Domain taken", "Another organization already allows joining with this domain."},
-	CodeLastOwner:             {http.StatusConflict, "Last owner", "An organization must keep at least one owner."},
-	CodeMemberGone:            {http.StatusGone, "Member gone", "The user is not a member of this organization."},
-	CodeAPIKeyGone:            {http.StatusGone, "API key gone", "The project has no such API key."},
-	CodeKeyLimitReached:       {http.StatusConflict, "API key limit reached", "This project has as many active API keys as it may have. Revoke one first."},
-	CodeKeyNotActive:          {http.StatusConflict, "API key not active", "The API key is revoked, expired or already rotated."},
-	CodeNotOrgMember:          {http.StatusConflict, "Not an organization member", "Only members of the project's organization can be added to it."},
-	CodeMemberLimitReached:    {http.StatusConflict, "Member limit reached", "This project has as many people added directly as it may have. Remove someone first."},
-	CodeEnvironmentInUse:      {http.StatusConflict, "Environment in use", "This environment has data or is used by an API key or a health check. Hide it instead."},
-	CodeConfirmationMismatch:  {http.StatusUnprocessableEntity, "Confirmation mismatch", "The confirmation does not match. Type it exactly as shown."},
-	CodeSSORequired:           {http.StatusForbidden, "Single sign-on required", "This organization requires single sign-on. Sign in through its identity provider."},
-	CodeSSONotConfigured:      {http.StatusConflict, "Single sign-on not configured", "This organization has no single sign-on connection."},
-	CodeSSOUntested:           {http.StatusConflict, "Single sign-on untested", "Sign in through single sign-on at least once before enforcing it."},
-	CodeSSODomainTaken:        {http.StatusConflict, "Domain enforced elsewhere", "Another organization already enforces single sign-on for this domain."},
-	CodeForbidden:             {http.StatusForbidden, "Forbidden", "You do not have permission to perform this action."},
-	CodeNotFound:              {http.StatusNotFound, "Not found", "The resource does not exist or you do not have access to it."},
-	CodeAuthzUnavailable:      {http.StatusServiceUnavailable, "Authorization unavailable", "Permissions could not be checked. Try again shortly."},
-	CodeInternal:              {http.StatusInternalServerError, "Internal error", "Something went wrong."},
+	CodeInvalidRequest:         {http.StatusBadRequest, "Invalid request", "The request cannot be processed."},
+	CodeInvalidCode:            {http.StatusBadRequest, "Invalid code", "The code is incorrect."},
+	CodeCodeExpired:            {http.StatusBadRequest, "Code expired", "The code has expired. Request a new one."},
+	CodeBackupCodeUsed:         {http.StatusBadRequest, "Backup code already used", "This backup code was already used. Each code works once."},
+	CodeCodeUsed:               {http.StatusBadRequest, "Code already used", "This code was already used. Use a newer one."},
+	CodeTooManyAttempts:        {http.StatusTooManyRequests, "Too many attempts", "Too many incorrect attempts. Request a new code."},
+	CodeResendCooldown:         {http.StatusTooManyRequests, "Email just sent", "A sign-in email was sent moments ago. Wait before asking for another."},
+	CodeRateLimited:            {http.StatusTooManyRequests, "Rate limited", "Too many requests. Try again later."},
+	CodeUnauthenticated:        {http.StatusUnauthorized, "Unauthenticated", "Sign in to continue."},
+	CodeInvalidToken:           {http.StatusUnauthorized, "Invalid token", "The token is invalid or has been revoked."},
+	CodeSessionExpired:         {http.StatusUnauthorized, "Session expired", "The session has expired. Sign in again."},
+	CodeTwoFactorRequired:      {http.StatusUnauthorized, "Two-factor authentication required", "A second factor is required to finish signing in."},
+	CodeInvalidTOTP:            {http.StatusUnauthorized, "Invalid authentication code", "The authentication code is incorrect."},
+	CodePasskeyUnknown:         {http.StatusUnauthorized, "Unknown passkey", "This passkey is not registered."},
+	CodePasskeyFailed:          {http.StatusUnauthorized, "Passkey verification failed", "The passkey could not be verified."},
+	CodePasskeyExists:          {http.StatusConflict, "Passkey already registered", "This passkey is already registered."},
+	CodePasskeyAccountMismatch: {http.StatusConflict, "Passkey for another account", "This passkey belongs to a different account than the one entered. Confirm to sign in to it."},
+	CodePasskeyGone:            {http.StatusGone, "Passkey removed", "The passkey was removed or is not on this account."},
+	CodeOAuthStateMismatch:     {http.StatusBadRequest, "Sign-in state mismatch", "The sign-in attempt could not be matched. Start again."},
+	CodeOAuthEmailUnverified:   {http.StatusForbidden, "Email not verified", "The provider did not confirm a verified email address."},
+	CodeInviteExpired:          {http.StatusGone, "Invitation expired", "The invitation has expired or was revoked."},
+	CodeInviteEmailMismatch:    {http.StatusForbidden, "Invitation email mismatch", "The invitation was sent to a different email address."},
+	CodeInviteEmailUnverified:  {http.StatusForbidden, "Email not verified", "Verify your email address to accept this invitation."},
+	CodeInviteMalformed:        {http.StatusBadRequest, "Invitation link incomplete", "The invitation link is incomplete. Open it again from the email."},
+	CodeInviteAccepted:         {http.StatusGone, "Invitation accepted", "The invitation was already accepted."},
+	CodeInviteRevoked:          {http.StatusGone, "Invitation withdrawn", "The invitation was withdrawn."},
+	CodeInviteReplaced:         {http.StatusGone, "Invitation replaced", "A newer invitation was sent to this address. Use the newest email."},
+	CodeOrgDeleted:             {http.StatusGone, "Organization deleted", "The organization this invitation is to was deleted."},
+	CodeInvitationNotPending:   {http.StatusConflict, "Invitation not pending", "The invitation was already accepted, revoked or has expired."},
+	CodeOwnerTransferRequired:  {http.StatusConflict, "Ownership transfer required", "Transfer ownership of your organizations before deleting your account."},
+	CodeAlreadyEnabled:         {http.StatusConflict, "Already enabled", "Two-factor authentication is already enabled."},
+	CodePendingReplaced:        {http.StatusConflict, "Setup started again", "Two-factor setup was started again elsewhere, so this QR code no longer works."},
+	CodeNotEnabled:             {http.StatusConflict, "Not enabled", "Two-factor authentication is not enabled."},
+	CodeReauthRequired:         {http.StatusForbidden, "Recent sign-in required", "Sign in again to continue."},
+	CodeEmailTaken:             {http.StatusConflict, "Email taken", "Another account already uses this email address."},
+	CodeAccountExists:          {http.StatusConflict, "Account exists", "An account already uses this email address. Sign in instead."},
+	CodeAccountDeleting:        {http.StatusConflict, "Account scheduled for deletion", "This account was deleted and will be removed for good after delete_after. Restore it with a new email code."},
+	CodeSlugTaken:              {http.StatusConflict, "Slug taken", "This slug is not available. Pick another one."},
+	CodeRecoveryNotReady:       {http.StatusConflict, "Recovery not ready", "Account recovery is still in its waiting period. Try again after it ends."},
+	CodeSlugImmutable:          {http.StatusConflict, "Slug cannot be changed", "This slug cannot be changed."},
+	CodeDomainNotAllowed:       {http.StatusBadRequest, "Domain not allowed", "Public email domains cannot be claimed by an organization."},
+	CodeDomainNotVerified:      {http.StatusUnprocessableEntity, "Domain not verified", "You can only allow joining with a domain your own verified email is at."},
+	CodeDomainTaken:            {http.StatusConflict, "Domain taken", "Another organization already allows joining with this domain."},
+	CodeLastOwner:              {http.StatusConflict, "Last owner", "An organization must keep at least one owner."},
+	CodeMemberGone:             {http.StatusGone, "Member gone", "The user is not a member of this organization."},
+	CodeAPIKeyGone:             {http.StatusGone, "API key gone", "The project has no such API key."},
+	CodeKeyLimitReached:        {http.StatusConflict, "API key limit reached", "This project has as many active API keys as it may have. Revoke one first."},
+	CodeKeyNotActive:           {http.StatusConflict, "API key not active", "The API key is revoked, expired or already rotated."},
+	CodeNotOrgMember:           {http.StatusConflict, "Not an organization member", "Only members of the project's organization can be added to it."},
+	CodeMemberLimitReached:     {http.StatusConflict, "Member limit reached", "This project has as many people added directly as it may have. Remove someone first."},
+	CodeEnvironmentInUse:       {http.StatusConflict, "Environment in use", "This environment has data or is used by an API key or a health check. Hide it instead."},
+	CodeConfirmationMismatch:   {http.StatusUnprocessableEntity, "Confirmation mismatch", "The confirmation does not match. Type it exactly as shown."},
+	CodeSSORequired:            {http.StatusForbidden, "Single sign-on required", "This organization requires single sign-on. Sign in through its identity provider."},
+	CodeSSONotConfigured:       {http.StatusConflict, "Single sign-on not configured", "This organization has no single sign-on connection."},
+	CodeSSOUntested:            {http.StatusConflict, "Single sign-on untested", "Sign in through single sign-on at least once before enforcing it."},
+	CodeSSODomainTaken:         {http.StatusConflict, "Domain enforced elsewhere", "Another organization already enforces single sign-on for this domain."},
+	CodeForbidden:              {http.StatusForbidden, "Forbidden", "You do not have permission to perform this action."},
+	CodeNotFound:               {http.StatusNotFound, "Not found", "The resource does not exist or you do not have access to it."},
+	CodeAuthzUnavailable:       {http.StatusServiceUnavailable, "Authorization unavailable", "Permissions could not be checked. Try again shortly."},
+	CodeInternal:               {http.StatusInternalServerError, "Internal error", "Something went wrong."},
 }
 
 // Status returns the HTTP status for code (500 for an unknown code).
@@ -310,6 +318,12 @@ type Problem struct {
 	// StartURL is where to start the SSO sign-in of the organization that
 	// enforces it (sso_required only).
 	StartURL string `json:"start_url,omitempty" doc:"Where to send the browser to sign in through the organization's identity provider (sso_required only)."`
+	// PendingToken finishes a passkey sign-in once the person confirms the
+	// account (passkey_account_mismatch only).
+	PendingToken string `json:"pending_token,omitempty" doc:"Send to POST /api/v1/auth/passkeys/login/confirm to sign in to the passkey's account; valid 5 minutes, once (passkey_account_mismatch only)."`
+	// Email is the address of the account a verified passkey belongs to
+	// (passkey_account_mismatch, and sso_required from a passkey sign-in).
+	Email string `json:"email,omitempty" doc:"The account the verified passkey belongs to (passkey_account_mismatch, and sso_required from passkey sign-in)."`
 	// AttemptsLeft is how many more wrong guesses the emailed code tolerates
 	// (invalid_code from email sign-in only, when the guess was counted).
 	AttemptsLeft int `json:"attempts_left,omitempty" minimum:"1" doc:"Wrong guesses the emailed code still tolerates before it locks (invalid_code from email sign-in, when the guess was counted against a live code)."`
@@ -417,6 +431,15 @@ func ErrInvitationGone(code ErrCode, gone InvitationGone) *Problem {
 func ErrSSORequired(startURL string) *Problem {
 	p := Err(CodeSSORequired)
 	p.StartURL = startURL
+	return p
+}
+
+// ErrPasskeyAccountMismatch builds the passkey_account_mismatch problem for
+// the passkey's account email, finished with pendingToken.
+func ErrPasskeyAccountMismatch(pendingToken, email string) *Problem {
+	p := Err(CodePasskeyAccountMismatch)
+	p.PendingToken = pendingToken
+	p.Email = email
 	return p
 }
 

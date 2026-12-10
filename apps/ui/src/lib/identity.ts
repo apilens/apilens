@@ -35,6 +35,10 @@ export interface Problem {
   retry_after?: number;
   /** `sso_required` only: where the organization's single sign-on starts. */
   start_url?: string;
+  /** `passkey_account_mismatch` (and `sso_required` from a passkey): the passkey's account. */
+  email?: string;
+  /** `passkey_account_mismatch` only: finishes the sign-in at `POST /auth/passkeys/login/confirm`. */
+  pending_token?: string;
   /** `slug_taken` only: up to three free alternative slugs. */
   suggestions?: string[];
   /** `invalid_code` from email sign-in only: wrong guesses the code still tolerates (counted by identity). */
@@ -167,7 +171,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function asProblem(body: unknown): Problem | null {
   if (!isRecord(body)) return null;
   const p: Problem = {};
-  for (const key of ["type", "title", "detail", "instance", "code", "start_url"] as const) {
+  for (const key of ["type", "title", "detail", "instance", "code", "start_url", "email", "pending_token"] as const) {
     if (typeof body[key] === "string") p[key] = body[key] as string;
   }
   if (typeof body.status === "number") p.status = body.status;
@@ -561,6 +565,8 @@ export interface PasskeyLoginVerifyRequest {
   remember?: boolean;
   /** From the two-factor step: the pending sign-in the passkey replaces, deleted once it signs in. */
   pre_auth_token?: string;
+  /** The address typed on the sign-in page: another account's passkey answers `passkey_account_mismatch`. */
+  email?: string;
 }
 
 /** How a signed-in user can confirm who they are again (#797), strongest first. */
@@ -4233,6 +4239,8 @@ export function createClient(config: ClientConfig) {
       request<PasskeyLoginOptions>("POST", "/auth/passkeys/login/options", { ...o, body }),
     passkeyLoginVerify: (body: PasskeyLoginVerifyRequest, o?: CallOptions) =>
       request<SessionBundle>("POST", "/auth/passkeys/login/verify", { ...o, body }),
+    passkeyLoginConfirm: (body: { pending_token: string }, o?: CallOptions) =>
+      request<SessionBundle>("POST", "/auth/passkeys/login/confirm", { ...o, body }),
     passkeyRegisterOptions: (o: Authed) =>
       request<PasskeyRegisterOptions>("POST", "/auth/passkeys/register/options", o),
     passkeyRegisterVerify: (body: PasskeyRegisterVerifyRequest, o: Authed) =>

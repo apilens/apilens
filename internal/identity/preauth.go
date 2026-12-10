@@ -19,6 +19,11 @@ import (
 // preAuthKeyPrefix namespaces pending second-factor challenges in Valkey.
 const preAuthKeyPrefix = "apilens:preauth:"
 
+// passkeyConfirmKeyPrefix namespaces passkey sign-ins waiting for the
+// person to confirm the account (passkey_account_mismatch). A separate
+// namespace, so such a token can never be spent at the 2FA exchange.
+const passkeyConfirmKeyPrefix = "apilens:passkey-confirm:"
+
 // preAuthTokenBytes is the entropy of a pre-auth token (256 bits).
 const preAuthTokenBytes = 32
 
@@ -48,6 +53,9 @@ type PreAuth struct {
 	// OrgID is the organization of an SSO first factor, recorded on the
 	// login.succeeded audit event once the second factor passes.
 	OrgID string `json:"org_id,omitempty"`
+	// PasskeyID is the passkey of a sign-in waiting for its account to be
+	// confirmed, recorded on the login.succeeded audit event.
+	PasskeyID string `json:"passkey_id,omitempty"`
 	// Attempts counts second-factor attempts made with the token, the
 	// current one included.
 	Attempts int `json:"attempts"`
@@ -83,13 +91,27 @@ type PreAuthRedeemer interface {
 // hold usable tokens.
 type ValkeyPreAuthStore struct {
 	client valkey.Client // nil: Valkey not configured
+	prefix string
 }
 
 // NewValkeyPreAuthStore returns a store on client. client may be nil when
 // Valkey is not configured; every call then fails with
 // ErrPreAuthUnavailable.
 func NewValkeyPreAuthStore(client valkey.Client) *ValkeyPreAuthStore {
-	return &ValkeyPreAuthStore{client: client}
+	return &ValkeyPreAuthStore{client: client, prefix: preAuthKeyPrefix}
+}
+
+// NewValkeyPasskeyConfirmStore returns the store of passkey sign-ins
+// waiting for their account to be confirmed: the same tokens in their own
+// namespace, so no other endpoint accepts them.
+func NewValkeyPasskeyConfirmStore(client valkey.Client) *ValkeyPreAuthStore {
+	return &ValkeyPreAuthStore{client: client, prefix: passkeyConfirmKeyPrefix}
+}
+
+// key is the Valkey key of raw in this store's namespace.
+func (s *ValkeyPreAuthStore) key(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return s.prefix + hex.EncodeToString(sum[:])
 }
 
 // Issue implements PreAuthStore.
@@ -106,7 +128,7 @@ func (s *ValkeyPreAuthStore) Issue(ctx context.Context, p PreAuth, ttl time.Dura
 	if err != nil {
 		return "", fmt.Errorf("identity: encode pre-auth: %w", err)
 	}
-	cmd := s.client.B().Set().Key(PreAuthKey(raw)).Value(string(b)).Nx().
+	cmd := s.client.B().Set().Key(s.key(raw)).Value(string(b)).Nx().
 		ExSeconds(max(1, int64(ttl/time.Second))).Build()
 	if err := s.client.Do(ctx, cmd).Error(); err != nil {
 		if valkey.IsValkeyNil(err) {
@@ -144,7 +166,7 @@ func (s *ValkeyPreAuthStore) Attempt(ctx context.Context, raw string, maxAttempt
 	if raw == "" {
 		return PreAuth{}, ErrPreAuthNotFound
 	}
-	b, err := preAuthAttempt.Exec(ctx, s.client, []string{PreAuthKey(raw)}, []string{strconv.Itoa(maxAttempts)}).AsBytes()
+	b, err := preAuthAttempt.Exec(ctx, s.client, []string{s.key(raw)}, []string{strconv.Itoa(maxAttempts)}).AsBytes()
 	if valkey.IsValkeyNil(err) {
 		return PreAuth{}, ErrPreAuthNotFound
 	}
@@ -163,7 +185,7 @@ func (s *ValkeyPreAuthStore) Delete(ctx context.Context, raw string) (bool, erro
 	if s.client == nil {
 		return false, ErrPreAuthUnavailable
 	}
-	n, err := s.client.Do(ctx, s.client.B().Del().Key(PreAuthKey(raw)).Build()).AsInt64()
+	n, err := s.client.Do(ctx, s.client.B().Del().Key(s.key(raw)).Build()).AsInt64()
 	if err != nil {
 		return false, fmt.Errorf("identity: delete pre-auth: %w", err)
 	}
@@ -178,7 +200,7 @@ func (s *ValkeyPreAuthStore) Peek(ctx context.Context, raw string) (PreAuth, tim
 	if raw == "" {
 		return PreAuth{}, 0, ErrPreAuthNotFound
 	}
-	key := PreAuthKey(raw)
+	key := s.key(raw)
 	res := s.client.DoMulti(ctx, s.client.B().Get().Key(key).Build(), s.client.B().Pttl().Key(key).Build())
 	b, err := res[0].AsBytes()
 	if valkey.IsValkeyNil(err) {
@@ -201,6 +223,30 @@ func (s *ValkeyPreAuthStore) Peek(ctx context.Context, raw string) (PreAuth, tim
 		return PreAuth{}, 0, fmt.Errorf("identity: decode pre-auth: %w", err)
 	}
 	return p, time.Duration(ms) * time.Millisecond, nil
+}
+
+// Take removes raw and returns what it held, in one step: of two concurrent
+// takes only one gets it. It answers ErrPreAuthNotFound for an unknown,
+// expired or used token.
+func (s *ValkeyPreAuthStore) Take(ctx context.Context, raw string) (PreAuth, error) {
+	if s.client == nil {
+		return PreAuth{}, ErrPreAuthUnavailable
+	}
+	if raw == "" {
+		return PreAuth{}, ErrPreAuthNotFound
+	}
+	b, err := s.client.Do(ctx, s.client.B().Getdel().Key(s.key(raw)).Build()).AsBytes()
+	if valkey.IsValkeyNil(err) {
+		return PreAuth{}, ErrPreAuthNotFound
+	}
+	if err != nil {
+		return PreAuth{}, fmt.Errorf("identity: take pre-auth: %w", err)
+	}
+	var p PreAuth
+	if err := json.Unmarshal(b, &p); err != nil {
+		return PreAuth{}, fmt.Errorf("identity: decode pre-auth: %w", err)
+	}
+	return p, nil
 }
 
 // PreAuthKey is the Valkey key of a raw pre-auth token.

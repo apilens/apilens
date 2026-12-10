@@ -25,11 +25,11 @@ Enter your work email on **Sign in to APILens** and select **Continue**. APILens
 - **Your company uses single sign-on:** the page says *Acme signs in with single sign-on* and **Continue with SSO** takes you to your identity provider. If SSO is optional for your company, you can choose **Email me a code instead**.
 - **Otherwise:** APILens emails you a 6-digit code. If the address has no account, the email offers to create one instead, so the sign-in page never reveals who has an account.
 
-If the browser can offer a passkey, the email field shows a **Passkey** badge: pick your passkey from the field's suggestions to sign in at once. **Continue with Google** appears below the button when your deployment offers it.
+Below **or**, **Sign in with a passkey** lists every passkey for APILens saved on this device, for every account, and lets you use one from your phone or a security key. Your passkeys also appear in the email field's suggestions. Closing the passkey prompt costs nothing: no code is sent, and you can type your email or try again. **Continue with Google** appears below it when your deployment offers it.
 
 ### Accounts remembered on this device
 
-After you sign in, this browser remembers your address (up to three accounts). Next time, **Good to see you** lists them: select yours to continue. If you last signed in with a passkey, APILens asks for it straight away; cancel the prompt and it emails you a code instead. **Use another account** brings back the email field, and **Remove an account from this device** forgets an address here only.
+After you sign in, this browser remembers your address (up to three accounts). Next time, **Good to see you** lists them: select yours to continue. If you last signed in with a passkey on this browser, **Continue** asks for it straight away. Cancel the prompt and nothing is sent: choose **Email me a code** or **Try the passkey again**. **Use another account** brings back the email field, and **Remove an account from this device** forgets an address here only.
 
 ## Email code or magic link
 
@@ -60,7 +60,10 @@ If the link in the email has expired or was already used, the page offers to sen
 A passkey is a key stored by your device or password manager (Touch ID, Face ID, Windows Hello, iCloud Keychain, 1Password, a security key). It can't be phished or reused on another site, and it counts as two factors: APILens never asks for a two-factor code after a passkey sign-in.
 
 - **Add one:** Account settings → Security → Passkeys → **Add a passkey**, then follow your browser's prompt. Give it a name you will recognize.
-- **Use it:** pick it from the email field's suggestions on the sign-in page, or choose **Use a passkey** under **Try another way**.
+- **Use it:** select **Sign in with a passkey** on the sign-in page, or pick it from the email field's suggestions. If APILens already emailed you a code, select **Use a passkey instead** under **Verify**; the code keeps working if you cancel.
+- **Another account's passkey:** if you typed one address but picked the passkey of another account, APILens asks which one you mean: continue as the passkey's account, or get a code for the address you typed. It never switches accounts on its own.
+- **Single sign-on:** if your company requires single sign-on, a passkey can't replace it. APILens says so and sends you to your company's sign-in instead.
+- **After an email code:** APILens offers once to save a passkey on this device, so next time you skip the code. Choose **Not now** and it won't ask again on this device for 30 days.
 - **Rename or remove it:** Account settings → Security → Passkeys. Removing it from APILens doesn't delete it from your device.
 
 The list shows each passkey's provider, whether it syncs across your devices, and when it was added and last used.

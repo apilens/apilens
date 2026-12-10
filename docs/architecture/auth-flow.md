@@ -18,14 +18,16 @@ and Google's 2024 sign-in redesign.
 
 1. **Identifier first, never a menu.** The first screen asks for one thing, the work email, with
    one primary button, Continue. APILens decides the way in (SSO, this device's passkey, else an
-   emailed code). The only other method on the screen is **Continue with Google**, below "or",
-   and only when the deployment configures Google.
+   emailed code). Below "or" sit only **Sign in with a passkey** (when the browser has WebAuthn)
+   and **Continue with Google** (when the deployment configures Google).
 2. **The easiest way wins; the rest hides behind "Try another way".** Like Google, every step
    has a primary action and one quiet link that opens a short list of alternatives on demand.
-3. **Passkeys live in the email field's autofill**, not in a button. When the browser can offer
-   them there (WebAuthn conditional mediation), the field carries a small **Passkey** badge. A
-   remembered account that last used a passkey goes straight to the passkey prompt; cancelling
-   it drops straight to the emailed code.
+3. **A passkey is one visible press away, never behind the code page.** "Sign in with a passkey"
+   lists every account's passkey on the device (or a phone or security key), and the email
+   field's autofill offers them too (WebAuthn conditional mediation). An account this device
+   last signed in to with a passkey gets its prompt from Continue. **No code is ever sent while,
+   or because, a passkey prompt was open**; Continue never reveals whether an address has
+   passkeys (passkey-first comes from device memory only).
 4. **A remembered person sees an account chooser**: up to three accounts, each row a button,
    plus "Use another account". Nothing else to decide.
 5. **One axis, one surface, the product's own controls.** A top bar on the page gutters (logo
@@ -65,7 +67,7 @@ All auth screens are built from the same primitives (Figma components board
 | Method | When it shows | Notes |
 |---|---|---|
 | Email code (6 digits) | Always | Default path. The same email carries a magic link. 15 minutes, single use. |
-| Passkey | Browser has WebAuthn | Email-field autofill (Passkey badge); passkey-first for a remembered account that last used one; on Verify and the 2FA step under "Try another way". Counts as two factors. |
+| Passkey | Browser has WebAuthn | "Sign in with a passkey" below "or" (any account on the device); email-field autofill; passkey-first from Continue for an account this device last signed in to with one; "Use a passkey instead" on Verify; on the 2FA step. Counts as two factors. Refused for SSO-enforced domains. |
 | Google | The deployment configures Google | "Continue with Google" below "or" on sign in and sign up. |
 | SSO | The typed domain has an SSO connection | The column switches to the SSO layout. Enforced: the only way. Optional: "Email me a code instead". |
 | Two-factor | Account has an authenticator app on | After the first factor (not after a passkey); "Try another way" offers backup code, passkey, recovery, start over. Skipped on a browser trusted in the last 30 days. |
@@ -75,8 +77,9 @@ All auth screens are built from the same primitives (Figma components board
 [78:557](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=78-557) ·
 component `components/onboarding/sign-in.tsx`, layout rules `lib/sign-in-layout.ts`.
 
-"Sign in to APILens", one **Work email** field, **Continue**, then "or" and **Continue with
-Google** (hidden when Google is not configured,
+"Sign in to APILens", one **Work email** field, **Continue**, then "or", **Sign in with a
+passkey** (key icon; hidden without WebAuthn) and **Continue with Google** (hidden when Google is
+not configured,
 [115:11635](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-11635)), then "New to
 APILens? Create an account". Sign in never asks for a name. The code is requested with
 `intent: "signin"`: an address with no account still gets `200`, and its email offers sign-up
@@ -85,19 +88,25 @@ instead of a code, so the answer never says which addresses have accounts.
 ```
  /sign-in                               Continue decides, nobody picks
  ┌───────────────────────────────┐      ├─ domain has SSO ───────────────→ IdP → /auth/callback
- │ Sign in to APILens            │      ├─ remembered account, last used a passkey → passkey prompt
- │ Work email [         Passkey] │      │      └─ cancelled / unknown ───→ emailed code
+ │ Sign in to APILens            │      ├─ this device signed it in with a passkey → passkey prompt (K4)
+ │ Work email [                ] │      │      └─ cancelled → "We haven't sent a code yet" (K5)
  │ (Continue)                    │      └─ everyone else ────────────────→ /verify (code)
- │ ── or ── Continue with Google │                                         │ 2FA on? → /auth/2fa
- │ New to APILens? Create one    │                                         │ (trusted browser: skip)
- └───────────────────────────────┘      no name yet → /onboarding/name
+ │ ── or ──                      │                                         │ 2FA on? → /auth/2fa
+ │ [key] Sign in with a passkey  │ ─→ any account's passkey (K1, K2)       │ (trusted browser: skip)
+ │ [G] Continue with Google      │      ├─ cancelled → notice, nothing sent (K3)
+ │ New to APILens? Create one    │      ├─ another account than typed → "Sign in as …?" (K6)
+ └───────────────────────────────┘      └─ SSO-enforced domain → Continue with SSO (K7)
+                                         no name yet → /onboarding/name
+                                         code sign-in, no passkey here → /passkey-offer (K10)
                                          no organization → /onboarding/welcome
                                          returning → `next`, else last organization
 ```
 
-- **Passkey badge** inside the field only when autofill can offer passkeys
-  ([115:5914](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-5914) C1; none
-  without WebAuthn, [115:6310](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6310) C7).
+- **Sign in with a passkey** below "or" (78:557), hidden without WebAuthn (C7
+  [115:6310](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6310)); the email
+  field's autofill offers passkeys whenever the browser can (C1
+  [115:5914](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-5914)). There is no
+  in-field badge; people found it unclear.
 - **Entry errors** (`lib/entry-email.ts`, `lib/email-start.ts`): empty or not an email, "Enter a
   work email like you@company.com." (A1
   [115:3456](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-3456), A2
@@ -113,7 +122,8 @@ instead of a code, so the answer never says which addresses have accounts.
 - **SSO** (`components/onboarding/sso.tsx`, `lib/sso.ts`): a 350 ms domain lookup. A match
   switches the column to the SSO layout
   ([76:86](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=76-86)): "Acme signs in
-  with single sign-on. Next takes you there.", **Continue with SSO**, no Google and no badge.
+  with single sign-on. Next takes you there.", **Continue with SSO**, no Google and no passkey
+  button.
   Optional SSO keeps "Email me a code instead" (B2
   [115:4594](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-4594)); enforced
   SSO offers nothing else (B1
@@ -126,15 +136,31 @@ instead of a code, so the answer never says which addresses have accounts.
   [115:4752](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-4752),
   [115:4838](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-4838),
   [115:4881](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-4881)).
-- **Passkey states** (`lib/passkey-sign-in.ts`): the browser sheet (C2
-  [115:5997](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-5997)); cancelled
-  sends the email code at once (C3
-  [115:6066](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6066)); a passkey the
-  server doesn't know is forgotten by the browser and autofill is offered again (C4
-  [115:6122](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6122)); didn't
-  verify (C5 [115:6189](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6189));
-  offline or throttled keeps the passkey route and says so (C6
-  [115:6256](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6256)).
+- **Passkeys, every flow** (section 1c, `lib/passkey-sign-in.ts`, `lib/auth/passkeys.ts`):
+  - K1 [176:10681](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-10681): the button runs a discoverable request (no email), so the browser's
+    sheet lists every APILens passkey on the device for every account; K2 [176:10769](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-10769) the
+    sheet's phone (QR) or security key when there is none here.
+  - K3 [176:10842](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-10842): closing the sheet from the button sends nothing. Info notice "No
+    passkey was used. Enter your email to get a code, or try the passkey again."; the field
+    keeps focus.
+  - K4 [176:10906](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-10906): Continue (or a chooser row) for an account this device last signed in
+    to with a passkey opens that account's passkey (email hint). Any other address gets the
+    code: device memory decides, never the server, so Continue reveals nothing.
+  - K5 [176:10982](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-10982): that prompt cancelled sends nothing either. "Passkey cancelled. We
+    haven't sent a code yet."; the primary becomes **Email me a code** and the passkey button
+    **Try the passkey again**. Refused (C5 [115:6189](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6189)) offers the same choice with why;
+    a passkey the server no longer knows (C4 [115:6122](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6122)) is forgotten through the Signal
+    API and the code is offered; offline or throttled keeps the passkey route (C6
+    [115:6256](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-6256)).
+  - K6 [176:11050](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11050): the typed address goes with the assertion (verify's `email`). Another
+    account's passkey answers `409 passkey_account_mismatch`; the Route Handler parks
+    identity's `pending_token` in an httpOnly cookie (path `/api/auth/passkeys/login`) and the
+    page asks "Sign in as amit@…?": **Continue as …** (`POST /api/auth/passkeys/login/confirm`)
+    or **Email neel@… a code instead**. Never a silent switch.
+  - K7 [176:11101](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11101): an account whose domain enforces SSO gets `403 sso_required` (with
+    `start_url` and the account's `email`): the field shows the account, an error notice says
+    "Acme requires single sign-on, so passkeys can't be used for …", and the primary is
+    **Continue with SSO**.
 - **Notices** from `?reason=` / `?error=` (`lib/sign-in-notice.ts`) sit above the form,
   dismissible, and are removed from the URL: signed out, session expired, account deleted or
   being deleted, Google cancelled or unverified, `sso_required`, `2fa_locked`, `2fa_expired` (D1
@@ -152,7 +178,8 @@ instead of a code, so the answer never says which addresses have accounts.
 `lib/remembered-account.ts`. A device remembers up to three accounts, newest first (E1
 [115:20864](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-20864)). "Good to see
 you" lists them with "Last used …", then "Use another account". Clicking an account goes to the
-passkey prompt if it last signed in with one, else sends a code. "Remove an account from this
+passkey prompt if it last signed in with one (cancelled, the field opens with the address and the
+K5 choice), else sends a code. "Remove an account from this
 device" (E2 [115:20940](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-20940))
 forgets it here only. A notice sits above the list (E3
 [115:21019](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-21019)), a problem or
@@ -167,7 +194,7 @@ shows the chooser, and an invitation hides the accounts it isn't for.
 [115:21691](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-21691)). Same
 component in sign-up mode: "Create your account", **First name** and **Last name** side by side,
 **Work email**, **Create account**, "or" Google, "Already have an account? Sign in", and the
-Terms/Privacy line. No passkey badge (a passkey belongs to an existing account).
+Terms/Privacy line. No passkey button (a passkey belongs to an existing account).
 
 - First name is required ("Enter your first name.", G5
   [119:11312](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11312)); each name is
@@ -221,6 +248,17 @@ opened from the email in this browser, honours it too.
   typo, then send a new code, use a different email, use a passkey.
 - **Try another way** ([94:1042](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=94-1042)):
   send a new code, use a passkey (only where the browser supports one), use a different email.
+- **Use a passkey instead** (K8 [176:11175](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11175)): a secondary button under Verify whenever the
+  browser has WebAuthn, for an account whose passkey is on this or another device; Try another
+  way's passkey row runs the same action. Cancelled (K9 [176:11264](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11264)), "No passkey was used.
+  The code we emailed still works." Another account's passkey asks first (K6).
+- **Offer a passkey** (K10–K13 [176:11337](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11337)–[176:11440](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11440), `lib/passkey-offer.ts`,
+  `/passkey-offer`): after a code sign-in of an account that has a name, when the browser has
+  WebAuthn and this device does not already sign it in with a passkey, "Sign in faster next
+  time" with **Add a passkey** (the Security settings ceremony) or **Not now**. Shown or skipped,
+  it stays away for 30 days on this device (localStorage, per account). Saved (K12): the device
+  remembers the account as a passkey one. Cancelled, already there or refused (K13): carry on.
+  A session an organization restricts to setting up two-factor goes to that setup instead.
 - **Change** and Back open sign in (or sign up) with the address filled in and `next` kept
   (`lib/entry-links.ts`, `lib/entry-draft.ts`).
 - **After a correct code** (routing

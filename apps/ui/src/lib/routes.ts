@@ -83,6 +83,7 @@ export const TOP_LEVEL_ROUTES: ReadonlySet<string> = new Set([
   "sign-up",
   "verify",
   "two-factor-required",
+  "passkey-offer",
   "_next",
 ]);
 

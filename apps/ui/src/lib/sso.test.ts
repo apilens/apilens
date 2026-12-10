@@ -63,14 +63,14 @@ describe("SSO states on sign in", () => {
   it("B1: a lookup that finds enforced SSO names the organization and offers no code", () => {
     const match = { orgName: "Acme", enforced: true, startUrl: "https://id.example.com/sso/acme/start" };
     expect(ssoOrgName(match)).toBe("Acme");
-    expect(signInLayout({ google: true, passkeyAutofill: true, sso: match })).toMatchObject({ primary: "Continue with SSO", quiet: "create_account" });
+    expect(signInLayout({ google: true, passkeys: true, sso: match })).toMatchObject({ primary: "Continue with SSO", quiet: "create_account" });
   });
 
   it("B2: a sso_required refusal is enforced SSO for an unnamed organization", () => {
     const match = ssoRequiredMatch("https://id.example.com/sso/acme/start");
     expect(match).toMatchObject({ orgName: null, enforced: true });
     expect(ssoOrgName(match!)).toBe("Your organization");
-    expect(signInLayout({ google: true, passkeyAutofill: false, sso: match }).quiet).toBe("create_account");
+    expect(signInLayout({ google: true, passkeys: false, sso: match }).quiet).toBe("create_account");
   });
 
   it("keeps the refusal notice only while the refused address is typed", () => {

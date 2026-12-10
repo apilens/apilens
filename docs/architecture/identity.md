@@ -159,6 +159,19 @@ signature counter that did not advance (possible clone; audited as
 `login.failed`). It stores the new counter, backup state and `last_used_at`.
 A passkey is phishing-resistant and user-verifying, so it **skips** the TOTP
 step (`amr: ["passkey"]`) and answers the session bundle with `next` echoed.
+Verify takes an optional `email`, the address typed on the sign-in page: when
+the passkey belongs to another account it answers `409
+passkey_account_mismatch` with that account's `email` and a `pending_token`
+(32 random bytes in Valkey under their own prefix for `identity.pre_auth_ttl`,
+single use) instead of a session, so a person is never switched to another
+account silently. `POST /api/v1/auth/passkeys/login/confirm`
+`{pending_token}` then answers that account's session bundle with the
+`remember` and `next` of the verify request; an unknown, expired or used token
+answers `invalid_token`. Verify (and confirm) refuse an account at a domain whose
+organization enforces single sign-on with `403 sso_required`, carrying the
+organization's `start_url` and the account's `email`, using the same
+`SSOEnforcement` check as the email start: a passkey never stands in for the
+identity provider (audited as `login.failed`, reason `sso_required`).
 Registration (`…/register/options`, `…/register/verify`) requires a session.
 
 Security settings manage the signed-in user's passkeys
@@ -954,6 +967,7 @@ Rules:
 | `invalid_totp` | 401 Unauthorized | That authentication code isn't right. |
 | `passkey_unknown` | 401 Unauthorized | This passkey isn't registered with APILens. Sign in another way. |
 | `passkey_failed` | 401 Unauthorized | We couldn't verify your passkey. Try again. |
+| `passkey_account_mismatch` | 409 Conflict | Sign in as {email}? You typed another address, but the passkey you picked is for {email}. |
 | `passkey_already_registered` | 409 Conflict | This passkey is already registered. Use another authenticator. |
 | `passkey_gone` | 410 Gone | This passkey was already removed. Refresh the page. |
 | `oauth_state_mismatch` | 400 Bad Request | Sign-in couldn't be completed. Start again. |

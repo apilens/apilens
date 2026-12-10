@@ -3,6 +3,7 @@ import {
   type PasskeyEnv,
   assertionToJSON,
   conditionalMediationAvailable,
+  confirmPasskeyAccount,
   fromBase64Url,
   passkeyError,
   passkeysSupported,
@@ -231,6 +232,34 @@ describe("signInWithPasskey", () => {
       throw new TypeError("not supported");
     };
     expect(await signInWithPasskey({ mediation: "optional" }, throwing.e)).toEqual({ ok: false, code: "passkey_unknown" });
+  });
+
+  it("K6: sends the typed address and reports another account's passkey without signing in", async () => {
+    const { e, fetchMock } = env(
+      [
+        { status: 200, body: OPTIONS },
+        { status: 409, body: { ok: false, code: "passkey_account_mismatch", email: "amit@gmail.com" } },
+      ],
+      async () => fakeAssertion(),
+    );
+    expect(await signInWithPasskey({ mediation: "optional", typed: " neel@acme.dev " }, e)).toEqual({
+      ok: false,
+      code: "passkey_account_mismatch",
+      email: "amit@gmail.com",
+    });
+    // The options stay discoverable: the typed address only goes with the assertion.
+    expect(bodyOf(fetchMock.mock.calls[0])).toEqual({});
+    expect(bodyOf(fetchMock.mock.calls[1])).toMatchObject({ email: "neel@acme.dev" });
+  });
+
+  it("K6: confirming signs in the passkey's account", async () => {
+    const ok = env([{ status: 200, body: { ok: true, next: "/acme", email: "amit@gmail.com" } }], async () => null);
+    expect(await confirmPasskeyAccount(ok.e)).toEqual({ ok: true, next: "/acme", email: "amit@gmail.com" });
+    expect(ok.fetchMock.mock.calls[0][0]).toBe("/api/auth/passkeys/login/confirm");
+
+    const spent = env([{ status: 401, body: { ok: false, code: "invalid_token" } }], async () => null);
+    expect(await confirmPasskeyAccount(spent.e)).toEqual({ ok: false, code: "invalid_token" });
+    expect(passkeyError("invalid_token")).toBe("That sign-in timed out. Try the passkey again.");
   });
 
   it("returns the signed-in account's email when the server names it", async () => {
