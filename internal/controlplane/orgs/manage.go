@@ -7,12 +7,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/audit"
 )
@@ -121,8 +124,9 @@ func (s *Service) Get(ctx context.Context, user uuid.UUID, slug string) (Detail,
 // an owner or admin. The name is trimmed; allowed domains are deduplicated
 // and must be lower-case hostnames that are not public email providers. A
 // slug different from the current one is ErrSlugImmutable. RequireTwoFactor
-// turns the two-factor requirement on or off for every member. The change is
-// audited as org.updated.
+// turns the two-factor requirement on or off for every member; turning it on
+// emails each member without a second factor (org_two_factor_required). The
+// change is audited as org.updated.
 func (s *Service) Update(ctx context.Context, user uuid.UUID, slug string, u Update) (Detail, error) {
 	params, err := s.validate(u)
 	if err != nil {
@@ -167,6 +171,11 @@ func (s *Service) Update(ctx context.Context, user uuid.UUID, slug string, u Upd
 		Meta: map[string]any{"org_id": o.ID.String(), "slug": o.Slug, "fields": changed(u)},
 	}); err != nil {
 		return Detail{}, err
+	}
+	if !cur.RequireTwoFactor && o.RequireTwoFactor {
+		if err := s.tellUnprotected(ctx, tx, q, o.ID, o.Name); err != nil {
+			return Detail{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Detail{}, fmt.Errorf("orgs: commit: %w", err)
@@ -304,4 +313,33 @@ func detail(r db.LockMemberOrganizationRow) Detail {
 		AllowedDomains:   domains,
 		RequireTwoFactor: r.RequireTwoFactor,
 	}
+}
+
+// twoFactorEmailPeriod is how often a member can get the
+// org_two_factor_required email of one organization: turning the rule off
+// and on again within it sends nothing new.
+const twoFactorEmailPeriod = 24 * time.Hour
+
+// tellUnprotected enqueues org_two_factor_required, in tx, to each member of
+// org without a second factor.
+func (s *Service) tellUnprotected(ctx context.Context, tx pgx.Tx, q *db.Queries, org uuid.UUID, name string) error {
+	if s.jobs == nil {
+		return nil
+	}
+	members, err := q.ListMembersWithoutSecondFactor(ctx, org)
+	if err != nil {
+		return fmt.Errorf("orgs: members without a second factor: %w", err)
+	}
+	opts := &river.InsertOpts{
+		MaxAttempts: 1 + email.MaxRetries,
+		UniqueOpts:  river.UniqueOpts{ByArgs: true, ByPeriod: twoFactorEmailPeriod},
+	}
+	for _, m := range members {
+		if _, err := s.jobs.InsertTx(ctx, tx, email.SendArgs{
+			To: m.Email, Template: email.TemplateOrgTwoFactorRequired, Data: map[string]any{"org": name},
+		}, opts); err != nil {
+			return fmt.Errorf("orgs: enqueue two-factor email: %w", err)
+		}
+	}
+	return nil
 }
