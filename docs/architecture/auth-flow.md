@@ -67,7 +67,7 @@ All auth screens are built from the same primitives (Figma components board
 
 | Method | When it shows | Notes |
 |---|---|---|
-| Email code (6 digits) | Always | Default path. The same email carries a magic link. 15 minutes, single use. |
+| Email code (6 digits) | Always | Default path. The email carries only the code, with where the request came from. 15 minutes, single use. |
 | Passkey | Browser has WebAuthn | "Sign in with a passkey" below "or" (any account on the device); email-field autofill; passkey-first from Continue for an account this device last signed in to with one; "Use a passkey instead" on Verify; on the 2FA step. Counts as two factors. Refused for SSO-enforced domains. |
 | Google | The deployment configures Google | "Continue with Google" below "or" on sign in and sign up. |
 | SSO | The typed domain has an SSO connection | The column switches to the SSO layout. Enforced: the only way. Optional: "Email me a code instead". |
@@ -693,6 +693,25 @@ so the gate decides again.
   travel with the email code.
 - Joining an organization by verified email domain.
 - "View backup codes" (decision D3).
+
+## Email touchpoints
+
+Every email these flows send, as designed in Figma page 6.2 Emails. Templates and the full send
+matrix are in `internal/email/templates/README.md`.
+
+| Step | Email | Notes |
+|---|---|---|
+| Entry → Verify | `auth_code` (E1), or `auth_no_account` (E2) for an unknown address | Code only; the details name the requesting browser and time. |
+| Sign-in from a new device or network | `new_signin` (E5) | Says how they signed in (passkey, email code, Google, SSO). |
+| Re-authentication before a sensitive change | `reauth_code` (E3) | No sign-in link, on purpose. |
+| Email change | `email_change` (E4) to the new address, then `security_change`/`email_changed` (E11) to the old one | |
+| Passkeys, two-step, backup codes | `security_change` (E6–E13) | Names the passkey; can't be turned off. |
+| Lost device recovery | `recovery_requested` (E14) at once, `recovery_ready` (E15) when the wait ends | The ready email is a scheduled job that checks the request is still pending. |
+| Invitation | `invitation` (E16, E17) | Lists every project the invitation gives a role on. |
+| Invitation accepted | `invitation_accepted` (E18) to the inviter | Not when the person was already a member; off with `team_emails`. |
+| Org turns on its two-step rule | `org_two_factor_required` (E19) | To members without a second factor, at most once a day per org. |
+| First organization created | `welcome` (E27) | Once per user (`users.welcome_sent_at`). |
+| Account deleted | `account_deletion_scheduled` (E28) | Always sent; "Restore my account" goes to sign-in with the address. |
 
 ## Follow-ups (not built yet)
 

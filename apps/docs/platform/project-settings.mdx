@@ -53,7 +53,9 @@ Where Incident notifications go: Slack, Microsoft Teams, webhooks and email. Pro
 
 An Incident from an alert rule notifies that rule's channels when it opens, when it resolves and when it reopens. An Incident from a failing health check, or from an app that stopped sending heartbeats, does the same to every channel of the project. Muting an environment's uptime notifications still silences its Incidents. An alert that joins or resolves inside an Incident adds a Timeline entry and sends nothing. Every delivery to a channel, sent or failed, is recorded on the Incident's Timeline; a failed delivery is retried.
 
-Email, Slack and Teams show the Incident's title, severity, state, duration and a link. A webhook sends JSON with the headers `X-APILens-Event` (the `type`), `X-APILens-Delivery` (stable across retries), `X-APILens-Timestamp` (Unix seconds) and `X-APILens-Signature`, which is `v1=` and the hex HMAC-SHA256, keyed with the channel's signing secret, of the timestamp, a `.` and the raw body. Reject a timestamp more than a few minutes old.
+Email, Slack and Teams show the Incident's title, severity, state, duration and a link.
+
+Alert and incident emails lead with their state in the subject (`[Firing]`, `[Resolved]`, `[INC-42 opened]`), so an inbox sorts itself, and come from the install's alerts sender when one is set (`APILENS_EMAIL__ALERTS_FROM`). Each email carries a **Stop these emails** link and a `List-Unsubscribe` header, so mail apps show their own one-click unsubscribe. Unsubscribing stops that channel's emails to that one address; the channel and its other addresses are unchanged, and the link's page can subscribe the address again. A webhook sends JSON with the headers `X-APILens-Event` (the `type`), `X-APILens-Delivery` (stable across retries), `X-APILens-Timestamp` (Unix seconds) and `X-APILens-Signature`, which is `v1=` and the hex HMAC-SHA256, keyed with the channel's signing secret, of the timestamp, a `.` and the raw body. Reject a timestamp more than a few minutes old.
 
 | `type` | Sent when |
 | --- | --- |
