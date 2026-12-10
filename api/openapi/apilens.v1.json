@@ -19431,8 +19431,20 @@
             "description": "Whether a new organization can use the slug.",
             "type": "boolean"
           },
+          "reason": {
+            "description": "Why it is not available: another organization uses it, or it is a reserved word (admin, api, settings, …).",
+            "enum": [
+              "taken",
+              "reserved"
+            ],
+            "type": "string"
+          },
+          "same_domain": {
+            "description": "The organization using it has a member at the user's own company email domain: they may want to ask for an invitation instead.",
+            "type": "boolean"
+          },
           "suggestions": {
-            "description": "Up to three free alternatives when the slug is not available; empty otherwise.",
+            "description": "Up to three free alternatives when the slug is not available, made from the user's company email domain and name first; empty otherwise.",
             "items": {
               "type": "string"
             },
@@ -30508,7 +30520,7 @@
     },
     "/api/v1/orgs/slug-available": {
       "get": {
-        "description": "Answers whether a new organization can use `slug` and, when it cannot (taken or reserved), up to three free alternatives. Rate-limited per user.",
+        "description": "Answers whether a new organization can use `slug` and, when it cannot, why (`reason`: `taken` or `reserved`) and up to three free alternatives, made from the user's company email domain and first name before team words. `same_domain` says colleagues at the user's company domain already use the address. Rate-limited per user.",
         "operationId": "check-org-slug",
         "parameters": [
           {

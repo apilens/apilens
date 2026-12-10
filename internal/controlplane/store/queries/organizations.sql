@@ -99,3 +99,15 @@ WHERE @domain::text = ANY (allowed_domains)
   AND deleted_at IS NULL
   AND id <> @org_id
 LIMIT 1;
+
+-- name: OrganizationHasMemberAtDomain :one
+-- Whether the active organization slug has a member whose verified email is
+-- at @domain (lower-case, no "@"): a colleague of someone at that domain.
+SELECT EXISTS (
+    SELECT 1 FROM organizations o
+    JOIN memberships m ON m.org_id = o.id
+    JOIN users u ON u.id = m.user_id
+    WHERE o.slug = @slug AND o.deleted_at IS NULL
+      AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+      AND lower(split_part(u.email::text, '@', 2)) = @domain::text
+);

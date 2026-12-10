@@ -29,7 +29,7 @@ const (
 // slugs; *orgs.Service satisfies it.
 type OrgService interface {
 	Create(ctx context.Context, owner uuid.UUID, name, slug string) (orgs.Org, error)
-	Available(ctx context.Context, slug string) (bool, []string, error)
+	Check(ctx context.Context, user uuid.UUID, slug string) (orgs.Availability, error)
 	List(ctx context.Context, user uuid.UUID) ([]orgs.Summary, error)
 	Get(ctx context.Context, user uuid.UUID, slug string) (orgs.Detail, error)
 	Update(ctx context.Context, user uuid.UUID, slug string, u orgs.Update) (orgs.Detail, error)
@@ -109,7 +109,9 @@ type SlugAvailableInput struct {
 type SlugAvailableOutput struct {
 	Body struct {
 		Available   bool     `json:"available" doc:"Whether a new organization can use the slug."`
-		Suggestions []string `json:"suggestions" maxItems:"3" doc:"Up to three free alternatives when the slug is not available; empty otherwise."`
+		Suggestions []string `json:"suggestions" maxItems:"3" doc:"Up to three free alternatives when the slug is not available, made from the user's company email domain and name first; empty otherwise."`
+		Reason      string   `json:"reason,omitempty" enum:"taken,reserved" doc:"Why it is not available: another organization uses it, or it is a reserved word (admin, api, settings, …)."`
+		SameDomain  bool     `json:"same_domain,omitempty" doc:"The organization using it has a member at the user's own company email domain: they may want to ask for an invitation instead."`
 	}
 }
 
@@ -149,7 +151,7 @@ func (o *Orgs) Register(api huma.API) {
 		Method:      http.MethodGet,
 		Path:        SlugAvailablePath,
 		Summary:     "Check whether an organization slug is free",
-		Description: "Answers whether a new organization can use `slug` and, when it cannot (taken or reserved), up to three free alternatives. Rate-limited per user.",
+		Description: "Answers whether a new organization can use `slug` and, when it cannot, why (`reason`: `taken` or `reserved`) and up to three free alternatives, made from the user's company email domain and first name before team words. `same_domain` says colleagues at the user's company domain already use the address. Rate-limited per user.",
 		Tags:        []string{server.TagOrganizations},
 		Security:    security,
 		Middlewares: huma.Middlewares{o.limiter.Limit(api, "org_slug_check", ratelimit.Rate{}, ratelimit.Key{Rate: o.slugCheck, From: userKey})},
@@ -348,14 +350,16 @@ func (o *Orgs) slugAvailable(ctx context.Context, in *SlugAvailableInput) (*Slug
 	if !ok || p.Kind != authn.KindUser {
 		return nil, identity.Err(identity.CodeUnauthenticated)
 	}
-	available, suggestions, err := o.svc.Available(ctx, in.Slug)
+	a, err := o.svc.Check(ctx, p.UserID, in.Slug)
 	if err != nil {
 		o.logger.ErrorContext(ctx, "check organization slug", "error", err)
 		return nil, identity.Err(identity.CodeInternal)
 	}
 	out := &SlugAvailableOutput{}
-	out.Body.Available = available
-	out.Body.Suggestions = suggestions
+	out.Body.Available = a.Available
+	out.Body.Suggestions = a.Suggestions
+	out.Body.Reason = a.Reason
+	out.Body.SameDomain = a.SameDomain
 	if out.Body.Suggestions == nil {
 		out.Body.Suggestions = []string{}
 	}

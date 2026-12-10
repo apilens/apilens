@@ -360,6 +360,8 @@ func TestCreateOrgRace(t *testing.T) {
 type availability struct {
 	Available   bool     `json:"available"`
 	Suggestions []string `json:"suggestions"`
+	Reason      string   `json:"reason"`
+	SameDomain  bool     `json:"same_domain"`
 }
 
 func TestSlugAvailable(t *testing.T) {
@@ -381,10 +383,10 @@ func TestSlugAvailable(t *testing.T) {
 		t.Fatalf("free body = %s", resp.Body)
 	}
 
-	for _, slug := range []string{"taken", "apilens"} {
+	for slug, reason := range map[string]string{"taken": "taken", "apilens": "reserved"} {
 		resp := check(user, slug)
 		a := decode[availability](t, resp)
-		if resp.Code != http.StatusOK || a.Available {
+		if resp.Code != http.StatusOK || a.Available || a.Reason != reason {
 			t.Fatalf("%s: %d %s", slug, resp.Code, resp.Body)
 		}
 		f.checkSuggestions(t, a.Suggestions)
@@ -412,5 +414,41 @@ func TestSlugAvailable(t *testing.T) {
 
 	if resp := f.api.Get(SlugAvailablePath + "?slug=free"); resp.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated: %d", resp.Code)
+	}
+}
+
+func TestSlugAvailableForYou(t *testing.T) {
+	f := setupOrgs(t, ratelimit.Rate{Limit: 100, Window: time.Minute})
+	ada := f.namedUser(t, "ada@acme.dev", "Ada Lovelace")
+	bob := f.namedUser(t, "bob@acme.dev", "Bob Smith")
+	gmail := f.namedUser(t, "zoe@gmail.com", "Zoë Quinn")
+	for slug, owner := range map[string]uuid.UUID{"taken": f.user(t, "t-owner@example.com"), "acme-co": bob} {
+		if resp := f.create(owner, slug, slug); resp.Code != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", slug, resp.Code, resp.Body)
+		}
+	}
+	check := func(u uuid.UUID, slug string) availability {
+		t.Helper()
+		resp := f.api.Get(SlugAvailablePath+"?slug="+slug, as(u))
+		if resp.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", slug, resp.Code, resp.Body)
+		}
+		return decode[availability](t, resp)
+	}
+
+	// Suggestions start from the company domain and the first name.
+	if a := check(ada, "taken"); len(a.Suggestions) != 3 || a.Suggestions[0] != "acme" || a.Suggestions[1] != "taken-ada" || a.SameDomain {
+		t.Fatalf("ada taken = %+v", a)
+	}
+	// A public mailbox domain is not a company: name first, then team words.
+	if a := check(gmail, "taken"); len(a.Suggestions) != 3 || a.Suggestions[0] != "taken-zo" || a.Suggestions[1] != "taken-hq" {
+		t.Fatalf("gmail taken = %+v", a)
+	}
+	// A colleague at acme.dev already uses acme-co.
+	if a := check(ada, "acme-co"); a.Available || a.Reason != "taken" || !a.SameDomain {
+		t.Fatalf("same domain = %+v", a)
+	}
+	if a := check(gmail, "acme-co"); a.SameDomain {
+		t.Fatalf("other domain = %+v", a)
 	}
 }

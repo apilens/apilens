@@ -20,11 +20,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
+	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/audit"
 )
 
@@ -170,24 +172,123 @@ func (s *Service) taken(ctx context.Context, slug string) error {
 	return &SlugTakenError{Suggestions: sug}
 }
 
-// Available reports whether slug can be used for a new organization and,
-// when it cannot, up to MaxSuggestions free alternatives. An invalid slug is
-// ErrInvalid.
-func (s *Service) Available(ctx context.Context, slug string) (bool, []string, error) {
+// Why a slug cannot be used for a new organization (Availability.Reason).
+const (
+	// SlugInUse: another active organization uses it.
+	SlugInUse = "taken"
+	// SlugIsReserved: it is a reserved word (Reserved).
+	SlugIsReserved = "reserved"
+)
+
+// Availability is the answer of Check.
+type Availability struct {
+	Available bool
+	// Reason is SlugInUse or SlugIsReserved when not Available.
+	Reason string
+	// Suggestions are up to MaxSuggestions free alternatives when not
+	// Available, built from the checking user's email domain and name
+	// first, then team words and random suffixes.
+	Suggestions []string
+	// SameDomain: the organization using the slug has a member whose
+	// verified email is at the checking user's own (company) domain, so
+	// they probably want to be invited rather than start another.
+	SameDomain bool
+}
+
+// Check reports whether slug can be used for a new organization by user:
+// reserved or used by another active organization, with up to
+// MaxSuggestions free alternatives made for user, and whether colleagues at
+// user's email domain already use it. An invalid slug is ErrInvalid.
+func (s *Service) Check(ctx context.Context, user uuid.UUID, slug string) (Availability, error) {
 	if !ValidSlug(slug) {
-		return false, nil, ErrInvalid
+		return Availability{}, ErrInvalid
+	}
+	q := db.New(s.pool)
+	out := Availability{Reason: SlugIsReserved}
+	domain, first, err := userHints(ctx, q, user)
+	if err != nil {
+		return Availability{}, err
 	}
 	if !Reserved(slug) {
-		taken, err := db.New(s.pool).OrganizationSlugTaken(ctx, slug)
+		taken, err := q.OrganizationSlugTaken(ctx, slug)
 		if err != nil {
-			return false, nil, fmt.Errorf("orgs: check slug: %w", err)
+			return Availability{}, fmt.Errorf("orgs: check slug: %w", err)
 		}
 		if !taken {
-			return true, []string{}, nil
+			return Availability{Available: true, Suggestions: []string{}}, nil
+		}
+		out.Reason = SlugInUse
+		if domain != "" {
+			if out.SameDomain, err = q.OrganizationHasMemberAtDomain(ctx, db.OrganizationHasMemberAtDomainParams{Slug: slug, Domain: domain}); err != nil {
+				return Availability{}, fmt.Errorf("orgs: check slug domain: %w", err)
+			}
 		}
 	}
-	sug, err := s.Suggest(ctx, slug)
-	return false, sug, err
+	if out.Suggestions, err = s.suggestFor(ctx, slug, personalCandidates(slug, domain, first)); err != nil {
+		return Availability{}, err
+	}
+	return out, nil
+}
+
+// userHints returns what suggestions can be made of for user: their email's
+// domain when it is a company one (not a public mailbox provider), and the
+// slug of their first name. Both are "" when unknown.
+func userHints(ctx context.Context, q *db.Queries, user uuid.UUID) (domain, first string, err error) {
+	if user == uuid.Nil {
+		return "", "", nil
+	}
+	u, err := q.GetInviter(ctx, user)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("orgs: get user: %w", err)
+	}
+	if at := strings.LastIndexByte(u.Email, '@'); at >= 0 {
+		domain = strings.ToLower(strings.TrimSuffix(u.Email[at+1:], "."))
+		if identity.IsPublicEmailDomain(domain) {
+			domain = ""
+		}
+	}
+	if fields := strings.Fields(u.Name); len(fields) > 0 {
+		first = slugWord(fields[0])
+	}
+	return domain, first, nil
+}
+
+// personalCandidates are the suggestions tried before team words: the
+// company name of domain (acme for acme.dev) and slug-first (acme-ada).
+func personalCandidates(slug, domain, first string) []string {
+	var out []string
+	if label, _, ok := strings.Cut(domain, "."); ok {
+		if c := slugWord(label); c != "" && c != slug {
+			out = append(out, c)
+		}
+	}
+	if first != "" && !strings.HasSuffix(slug, "-"+first) {
+		out = append(out, stem(slug, len(first))+"-"+first)
+	}
+	return out
+}
+
+// slugWord keeps the lower-case ASCII letters and digits of w ("Zoë" → "zo").
+func slugWord(w string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(w) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// suggestFor is Suggest trying first before slug-word and random suffixes.
+func (s *Service) suggestFor(ctx context.Context, slug string, first []string) ([]string, error) {
+	out, err := suggestSlugs(ctx, slug, first, orgWords, db.New(s.pool).TakenOrganizationSlugs)
+	if err != nil {
+		return nil, fmt.Errorf("orgs: suggest slugs: %w", err)
+	}
+	return out, nil
 }
 
 // Suggest returns up to MaxSuggestions valid, unreserved slugs derived from
@@ -214,8 +315,13 @@ var (
 // first, then random suffixes. used returns which of the candidates are in
 // use. Projects share it with organizations.
 func SuggestSlugs(ctx context.Context, slug string, words []string, used func(context.Context, []string) ([]string, error)) ([]string, error) {
+	return suggestSlugs(ctx, slug, nil, words, used)
+}
+
+// suggestSlugs is SuggestSlugs trying first before the worded candidates.
+func suggestSlugs(ctx context.Context, slug string, first, words []string, used func(context.Context, []string) ([]string, error)) ([]string, error) {
 	out := []string{}
-	for _, candidates := range [][]string{worded(slug, words), randomized(slug)} {
+	for _, candidates := range [][]string{append(slices.Clone(first), worded(slug, words)...), randomized(slug)} {
 		taken, err := used(ctx, candidates)
 		if err != nil {
 			return nil, err

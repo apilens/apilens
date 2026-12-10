@@ -323,6 +323,31 @@ func (q *Queries) OrganizationClaimingDomain(ctx context.Context, arg Organizati
 	return id, err
 }
 
+const organizationHasMemberAtDomain = `-- name: OrganizationHasMemberAtDomain :one
+SELECT EXISTS (
+    SELECT 1 FROM organizations o
+    JOIN memberships m ON m.org_id = o.id
+    JOIN users u ON u.id = m.user_id
+    WHERE o.slug = $1 AND o.deleted_at IS NULL
+      AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+      AND lower(split_part(u.email::text, '@', 2)) = $2::text
+)
+`
+
+type OrganizationHasMemberAtDomainParams struct {
+	Slug   string
+	Domain string
+}
+
+// Whether the active organization slug has a member whose verified email is
+// at @domain (lower-case, no "@"): a colleague of someone at that domain.
+func (q *Queries) OrganizationHasMemberAtDomain(ctx context.Context, arg OrganizationHasMemberAtDomainParams) (bool, error) {
+	row := q.db.QueryRow(ctx, organizationHasMemberAtDomain, arg.Slug, arg.Domain)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const organizationSlugTaken = `-- name: OrganizationSlugTaken :one
 SELECT EXISTS (
     SELECT 1 FROM organizations WHERE slug = $1 AND deleted_at IS NULL

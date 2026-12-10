@@ -657,6 +657,9 @@ type Querier interface {
 	// The active organization other than @org_id that already allows joining
 	// with a domain (lower-case, no "@"). Returns pgx.ErrNoRows when it is free.
 	OrganizationClaimingDomain(ctx context.Context, arg OrganizationClaimingDomainParams) (uuid.UUID, error)
+	// Whether the active organization slug has a member whose verified email is
+	// at @domain (lower-case, no "@"): a colleague of someone at that domain.
+	OrganizationHasMemberAtDomain(ctx context.Context, arg OrganizationHasMemberAtDomainParams) (bool, error)
 	OrganizationSlugTaken(ctx context.Context, slug string) (bool, error)
 	// Age of the oldest unprocessed row, 0 when the outbox is drained.
 	OutboxLagSeconds(ctx context.Context) (float64, error)
