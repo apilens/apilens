@@ -13,3 +13,15 @@ APILens
 {{- block "footer_links" .}}{{end}}
 APILens · API observability for teams · apilens.ai
 {{- end}}
+
+{{- /* details: label/value rows built with rows, one "Label: value" line each. */ -}}
+{{define "details" -}}
+{{range .}}{{.Label}}: {{.Value}}
+{{end -}}
+{{- end}}
+
+{{- /* links: footer links, a list of dict "href" "label", one "Label: URL" line each. */ -}}
+{{define "links" -}}
+{{range .}}
+{{.label}}: {{.href}}{{end -}}
+{{- end}}

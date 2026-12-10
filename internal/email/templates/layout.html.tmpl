@@ -94,3 +94,89 @@ without one the wordmark is text.
 <span class="ap-ink" style="{{template "font"}}font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.3px;color:#0d1117;">APILens</span>
 {{- end -}}
 {{- end}}
+
+{{- /* ── Partials (Figma 179:3). Each is a block with its own bottom spacing. ── */ -}}
+
+{{- /* tag: dict "label" "tone" (neutral|accent|success|warning|danger|info). */ -}}
+{{define "tag" -}}
+{{- $t := tone .tone -}}
+<p style="margin:0 0 16px 0;"><span class="ap-tone-{{$t.Name}}" style="display:inline-block;padding:3px 8px;border-radius:999px;background:{{$t.Bg}};color:{{$t.Text}};{{template "font"}}font-size:12px;line-height:16px;font-weight:500;">{{.label}}</span></p>
+{{- end}}
+
+{{- /* heading: the card's title. */ -}}
+{{define "heading" -}}
+<h1 class="ap-ink" style="margin:0 0 12px 0;{{template "font"}}font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.5px;color:#0d1117;">{{.}}</h1>
+{{- end}}
+
+{{- /* para: a body paragraph (secondary ink). */ -}}
+{{define "para" -}}
+<p class="ap-ink-soft" style="margin:0 0 24px 0;color:#3d4451;">{{.}}</p>
+{{- end}}
+
+{{- /* button: dict "href" "label" "kind" (primary|secondary|danger). */ -}}
+{{define "button" -}}
+{{- $b := button .kind -}}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;"><tr><td class="ap-btn-{{$b.Kind}}" style="border-radius:8px;background:{{$b.Bg}};border:1px solid {{$b.Border}};"><a class="ap-btn-{{$b.Kind}}" href="{{.href}}" style="display:inline-block;padding:10px 20px;border-radius:8px;{{template "font"}}font-size:14px;line-height:16px;font-weight:500;color:{{$b.Text}};text-decoration:none;">{{.label}}</a></td></tr></table>
+{{- end}}
+
+{{- /* code: a one-time code, shown as "482 913". */ -}}
+{{define "code" -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 20px 0;"><tr><td class="ap-code" align="center" style="padding:19px 16px;border-radius:10px;background:#eef1f5;border:1px solid #dde2e9;{{template "font"}}font-size:28px;line-height:32px;font-weight:600;letter-spacing:-1px;color:#0d1117;font-variant-numeric:tabular-nums;">{{spaced .}}</td></tr></table>
+{{- end}}
+
+{{- /* details: label/value rows built with rows (empty values are left out). */ -}}
+{{define "details" -}}
+{{- if . -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;border-collapse:collapse;">
+{{- range $i, $r := .}}
+<tr><td class="ap-ink-muted ap-rule" width="156" valign="top" style="width:156px;padding:9px 12px 9px 0;border-bottom:1px solid #dde2e9;{{if eq $i 0}}border-top:1px solid #dde2e9;{{end}}{{template "font"}}font-size:13px;line-height:20px;color:#556070;">{{$r.Label}}</td><td class="ap-ink ap-rule" valign="top" style="padding:9px 0;border-bottom:1px solid #dde2e9;{{if eq $i 0}}border-top:1px solid #dde2e9;{{end}}{{template "font"}}font-size:13px;line-height:20px;color:#0d1117;">{{$r.Value}}</td></tr>
+{{- end}}
+</table>
+{{- end -}}
+{{- end}}
+
+{{- /* callout: dict "text" "tone" (info|warning|danger). */ -}}
+{{define "callout" -}}
+{{- $t := tone .tone -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;"><tr><td class="ap-tone-{{$t.Name}}" style="padding:12px 16px;border-radius:8px;background:{{$t.Bg}};border:1px solid {{$t.Border}};{{template "font"}}font-size:13px;line-height:20px;color:{{$t.Text}};">{{.text}}</td></tr></table>
+{{- end}}
+
+{{- /* metric: dict "value" "caption" "tone": the number that matters, coloured by severity. */ -}}
+{{define "metric" -}}
+{{- $t := tone .tone -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;"><tr><td class="ap-tone-{{$t.Name}}" style="padding:18px 20px;border-radius:10px;background:{{$t.Bg}};{{template "font"}}color:{{$t.Text}};">
+<p style="margin:0 0 4px 0;font-size:28px;line-height:32px;font-weight:600;letter-spacing:-1px;">{{.value}}</p>
+<p class="ap-ink-soft" style="margin:0;font-size:13px;line-height:20px;color:#3d4451;">{{.caption}}</p>
+</td></tr></table>
+{{- end}}
+
+{{- /* list: a bulleted list of strings. */ -}}
+{{define "list" -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;">
+{{- range .}}
+<tr><td class="ap-ink-muted" width="16" valign="top" style="width:16px;padding:0 0 6px 0;color:#556070;">•</td><td class="ap-ink-soft" valign="top" style="padding:0 0 6px 0;color:#3d4451;">{{.}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+
+{{- /* steps: numbered steps (strings), the number in an accent circle. */ -}}
+{{define "steps" -}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;">
+{{- range $i, $s := .}}
+<tr><td width="36" valign="top" style="width:36px;padding:0 0 12px 0;"><span class="ap-tone-accent" style="display:inline-block;width:24px;height:24px;border-radius:999px;background:#eeecff;color:#4a3ae6;text-align:center;{{template "font"}}font-size:12px;line-height:24px;font-weight:600;">{{add $i 1}}</span></td><td class="ap-ink" valign="top" style="padding:2px 0 12px 0;color:#0d1117;">{{$s}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+
+{{- /* strip_bar: the 4 px severity bar on top of the card, for the "strip" block. */ -}}
+{{define "strip_bar" -}}
+{{- $t := tone . -}}
+<tr><td class="ap-strip-{{$t.Name}}" height="4" style="height:4px;line-height:4px;font-size:0;background:{{$t.Solid}};border-radius:12px 12px 0 0;">&nbsp;</td></tr>
+{{- end}}
+
+{{- /* links: footer links, a list of dict "href" "label", for the "footer_links" block. */ -}}
+{{define "links" -}}
+<p style="margin:0 0 6px 0;">
+{{- range $i, $l := .}}{{if $i}}&nbsp;&nbsp;&nbsp;{{end}}<a class="ap-link" href="{{$l.href}}" style="color:#4a3ae6;text-decoration:none;">{{$l.label}}</a>{{end -}}
+</p>
+{{- end}}

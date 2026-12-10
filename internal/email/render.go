@@ -39,6 +39,11 @@ import (
 //     value; unknown values fail the render.
 //   - logo        the configured lockup (WithLogo), or nil for the text
 //     wordmark; used by the HTML layout.
+//   - dict K V ..., list X ..., rows LABEL VALUE ...  build the arguments
+//     of the partials in layout.html.tmpl (tag, heading, para, button,
+//     code, details, callout, metric, list, steps, strip_bar, links);
+//     tone NAME and button KIND give their colours (partials.go); spaced
+//     CODE writes "482 913".
 
 //go:embed templates
 var embedded embed.FS
@@ -239,6 +244,13 @@ func (r *Renderer) funcs() map[string]any {
 		"security": securityChangeCopy,
 		"project":  projectChangeCopy,
 		"logo":     func() *Logo { return r.logo },
+		"tone":     tone,
+		"button":   button,
+		"dict":     dict,
+		"list":     list,
+		"rows":     rows,
+		"spaced":   spaced,
+		"add":      func(a, b int) int { return a + b },
 	}
 }
 
