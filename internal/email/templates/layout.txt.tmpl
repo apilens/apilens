@@ -14,11 +14,57 @@ APILens
 APILens · API observability for teams · apilens.ai
 {{- end}}
 
+{{- /*
+Partials: the same names and arguments as the HTML ones, so a page's text
+body mirrors its HTML body line for line. Each block ends with a blank
+line; Render folds runs of blank lines into one.
+*/ -}}
+
+{{define "tag"}}{{.label}}
+
+{{end}}
+
+{{- define "heading"}}{{.}}
+
+{{end}}
+
+{{- define "para"}}{{.}}
+
+{{end}}
+
+{{- /* button: "Label: URL", the kind only matters in HTML. */ -}}
+{{define "button"}}{{.label}}: {{.href}}
+
+{{end}}
+
+{{- define "code"}}    {{spaced .}}
+
+{{end}}
+
 {{- /* details: label/value rows built with rows, one "Label: value" line each. */ -}}
 {{define "details" -}}
 {{range .}}{{.Label}}: {{.Value}}
-{{end -}}
-{{- end}}
+{{end}}
+{{end}}
+
+{{- define "callout"}}{{.text}}
+
+{{end}}
+
+{{- define "metric"}}{{.value}}
+{{.caption}}
+
+{{end}}
+
+{{- define "list" -}}
+{{range .}}- {{.}}
+{{end}}
+{{end}}
+
+{{- define "steps" -}}
+{{range $i, $s := .}}{{add $i 1}}. {{$s}}
+{{end}}
+{{end}}
 
 {{- /* links: footer links, a list of dict "href" "label", one "Label: URL" line each. */ -}}
 {{define "links" -}}

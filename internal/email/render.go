@@ -8,6 +8,7 @@ import (
 	htmltemplate "html/template"
 	"io/fs"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	texttemplate "text/template"
@@ -201,6 +202,10 @@ func (r *Renderer) Names() []string {
 	return names
 }
 
+// blankLines matches two or more blank lines, which the text partials leave
+// between blocks.
+var blankLines = regexp.MustCompile(`\n[ \t]*\n(?:[ \t]*\n)+`)
+
 // Render executes template name with data and returns the message for to.
 func (r *Renderer) Render(name, to string, data map[string]any) (*Message, error) {
 	c, ok := r.templates[name]
@@ -229,7 +234,7 @@ func (r *Renderer) Render(name, to string, data map[string]any) (*Message, error
 	}
 	return &Message{
 		To: to, Subject: subj, Template: name,
-		Text: strings.TrimSpace(text.String()) + "\n",
+		Text: strings.TrimSpace(blankLines.ReplaceAllString(text.String(), "\n\n")) + "\n",
 		HTML: strings.TrimSpace(html.String()),
 	}, nil
 }

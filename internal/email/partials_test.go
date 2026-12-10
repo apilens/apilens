@@ -1,7 +1,9 @@
 package email
 
 import (
+	"fmt"
 	"io/fs"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -165,5 +167,92 @@ func TestSpaced(t *testing.T) {
 		if got := spaced(in); got != want {
 			t.Errorf("spaced(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// partialNames lists the {{define}} blocks of a layout other than the shell's
+// own (layout, font, lockup).
+func partialNames(t *testing.T, file string) map[string]bool {
+	t.Helper()
+	b, err := fs.ReadFile(embedded, "templates/"+file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\{\{-?\s*define "([a-z_]+)"`).FindAllStringSubmatch(string(b), -1) {
+		names[m[1]] = true
+	}
+	for _, own := range []string{"layout", "font", "lockup"} {
+		delete(names, own)
+	}
+	return names
+}
+
+// Every HTML partial has a text twin with the same name, so a page writes
+// its text body with the same calls as its HTML body. strip_bar is the
+// exception: a coloured bar has no text form.
+func TestPartialsHaveTextTwins(t *testing.T) {
+	html, text := partialNames(t, "layout.html.tmpl"), partialNames(t, "layout.txt.tmpl")
+	delete(html, "strip_bar")
+	for name := range html {
+		if !text[name] {
+			t.Errorf("partial %q has no text version in layout.txt.tmpl", name)
+		}
+	}
+	for name := range text {
+		if !html[name] {
+			t.Errorf("text partial %q has no HTML version", name)
+		}
+	}
+}
+
+// One body, written once, renders in both formats; every tone and button
+// kind works in every partial that takes one, and a partial can be used
+// several times on a page.
+func TestPartialsReusable(t *testing.T) {
+	var body strings.Builder
+	body.WriteString(`{{define "content"}}`)
+	for name := range tones {
+		fmt.Fprintf(&body, `{{template "tag" (dict "label" "tag-%[1]s" "tone" "%[1]s")}}`, name)
+		fmt.Fprintf(&body, `{{template "callout" (dict "text" "callout-%[1]s" "tone" "%[1]s")}}`, name)
+		fmt.Fprintf(&body, `{{template "metric" (dict "value" "metric-%[1]s" "caption" "cap" "tone" "%[1]s")}}`, name)
+	}
+	for kind := range buttons {
+		fmt.Fprintf(&body, `{{template "button" (dict "href" (link "/b") "label" "button-%s" "kind" "%[1]s")}}`, kind)
+	}
+	body.WriteString(`{{template "heading" .title}}{{template "para" "First."}}{{template "para" "Second."}}` +
+		`{{template "code" .code}}{{template "details" (rows "Device" .device "Location" "")}}` +
+		`{{template "list" (list "a" "b")}}{{template "steps" (list "x" "y")}}{{end}}`)
+	page := body.String()
+	msg := renderPage(t, page, page, map[string]any{"title": "Hello", "code": "123456", "device": "Chrome"})
+
+	for _, out := range []struct{ what, body string }{{"html", msg.HTML}, {"text", msg.Text}} {
+		for name := range tones {
+			assertContains(t, out.what, out.body, "tag-"+name, "callout-"+name, "metric-"+name)
+		}
+		for kind := range buttons {
+			assertContains(t, out.what, out.body, "button-"+kind)
+		}
+		assertContains(t, out.what, out.body, "Hello", "First.", "Second.", "123 456", "Device", "Chrome")
+	}
+	for name := range tones {
+		assertContains(t, "html", msg.HTML, "ap-tone-"+name+" {") // a dark-mode rule for each tone
+		assertContains(t, "html", msg.HTML, "ap-strip-"+name+" {")
+	}
+	for kind := range buttons {
+		assertContains(t, "html", msg.HTML, "ap-btn-"+kind+" {")
+	}
+	assertContains(t, "text", msg.Text,
+		"button-primary: https://app.example.com/b\n",
+		"\n    123 456\n",
+		"Device: Chrome\n",
+		"- a\n- b\n",
+		"1. x\n2. y\n",
+	)
+	if strings.Contains(msg.Text, "Location") {
+		t.Error("an empty details row in the text body")
+	}
+	if strings.Contains(msg.Text, "\n\n\n") {
+		t.Errorf("more than one blank line between blocks:\n%s", msg.Text)
 	}
 }
