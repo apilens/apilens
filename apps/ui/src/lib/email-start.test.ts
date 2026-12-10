@@ -5,6 +5,7 @@ import {
   errorMessage,
   rateLimitMessage,
   resendCooldownMessage,
+  resendIntent,
   resendLimitMessage,
   startEmail,
   withRetryAfter,
@@ -123,5 +124,14 @@ describe("resend copy", () => {
   it("counts the wait down in m:ss", () => {
     expect(resendLimitMessage(860)).toBe("Too many codes requested. You can ask for a new one in 14:20.");
     expect(resendCooldownMessage(18)).toBe("We just sent a code. You can ask for a new one in 0:18.");
+  });
+});
+
+describe("resendIntent", () => {
+  it("resends with the URL's flow, and as signin without one", () => {
+    expect(resendIntent("signup")).toBe("signup");
+    expect(resendIntent("signin")).toBe("signin");
+    expect(resendIntent(null)).toBe("signin");
+    expect(resendIntent("bogus")).toBe("signin");
   });
 });

@@ -7,6 +7,7 @@ import {
   NETWORK_MESSAGE,
   errorMessage,
   resendCooldownMessage,
+  resendIntent,
   resendLimitMessage,
   startEmail,
 } from "@/lib/email-start";
@@ -43,8 +44,8 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
   const router = useRouter();
   const params = useSearchParams();
   const email = params.get("email")?.trim() ?? "";
-  // The unified entry asks with `signup`; a magic-link problem page re-sends with `signin`.
-  const intent = params.get("flow") === "signin" ? "signin" : "signup";
+  // The entry links carry `flow` (signin or signup); a resend uses it, and signin without one.
+  const flow = params.get("flow");
   const asked = params.get("next") ?? undefined;
   const input = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState("");
@@ -146,7 +147,11 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
     if (resending || left > 0) return;
     setResending(true);
     setSent(false);
-    const res = await startEmail({ email, intent, next: asked, resend: true });
+    let res = await startEmail({ email, intent: resendIntent(flow), next: asked, resend: true });
+    // A sign-up for an address that has an account since: the same code signs it in.
+    if (res.kind === "error" && res.code === "account_exists") {
+      res = await startEmail({ email, intent: "signin", next: asked, resend: true });
+    }
     setResending(false);
     switch (res.kind) {
       case "sent":

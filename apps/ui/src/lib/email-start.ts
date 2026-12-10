@@ -141,3 +141,12 @@ export function errorMessage(code: string): string {
       return "Something went wrong sending your code. Try again.";
   }
 }
+
+/**
+ * The intent `/verify` resends with: the `flow` its URL carries. A URL without one (an old link,
+ * a hand-typed address) resends as `signin`, which signs in an existing account and offers sign-up
+ * to an unknown address; identity refuses a `signup` for an address that already has an account.
+ */
+export function resendIntent(flow: string | null | undefined): EmailIntent {
+  return flow === "signup" ? "signup" : "signin";
+}
