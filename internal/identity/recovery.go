@@ -69,10 +69,21 @@ type RecoveryStatusOutput struct {
 	}
 }
 
+// RecoveryLandingTwoFactorSetup is the `landing` of a confirmed recovery:
+// two-factor authentication is now off, so the UI offers to set it up again
+// instead of opening the app as if nothing had happened.
+const RecoveryLandingTwoFactorSetup = "two_factor_setup"
+
+// RecoveryConfirmResponse is the body of POST /api/v1/auth/recovery/confirm.
+type RecoveryConfirmResponse struct {
+	TokenResponse
+	Landing string `json:"landing" enum:"two_factor_setup" doc:"Where the UI should land: two_factor_setup, the screen that offers to turn two-factor authentication back on."`
+}
+
 // RecoveryConfirmOutput is the response of POST
 // /api/v1/auth/recovery/confirm.
 type RecoveryConfirmOutput struct {
-	Body TokenResponse
+	Body RecoveryConfirmResponse
 }
 
 // Recovery serves the account recovery endpoints (two-factor device lost).
@@ -143,7 +154,7 @@ func (r *Recovery) Register(api huma.API) {
 		Summary:     "Confirm account recovery",
 		Description: "Public; authenticated by the token from the recovery email. Allowed only once the cooling-off period has passed (`recovery_not_ready` with `retry_after` before). " +
 			"Turns two-factor authentication off (deletes the secret and every backup code), signs out every session and emails a `security_change` alert, " +
-			"then answers a fresh session (`amr: [\"email\"]`). Audited as `recovery.confirmed` and `totp.disabled`. " +
+			"then answers a fresh session (`amr: [\"email\"]`) with `landing: two_factor_setup`, so the UI offers to set two-factor up again. Audited as `recovery.confirmed` and `totp.disabled`. " +
 			"An unknown, cancelled or already confirmed token answers `invalid_token`. Rate-limited per client IP.",
 		Tags:        []string{server.TagAuth},
 		Middlewares: limit,
@@ -217,7 +228,7 @@ func (r *Recovery) confirm(ctx context.Context, in *RecoveryTokenInput) (*Recove
 		r.logger.ErrorContext(ctx, "recovery confirm: create session", "error", err, "user_id", user.ID)
 		return nil, Err(CodeInternal)
 	}
-	return &RecoveryConfirmOutput{Body: NewTokenResponse(t, r.now())}, nil
+	return &RecoveryConfirmOutput{Body: RecoveryConfirmResponse{TokenResponse: NewTokenResponse(t, r.now()), Landing: RecoveryLandingTwoFactorSetup}}, nil
 }
 
 func (r *Recovery) cancel(ctx context.Context, in *RecoveryTokenInput) (*struct{}, error) {

@@ -256,7 +256,8 @@ stored). `GET …/recovery/status?token=` answers
 deletes the TOTP secret and backup codes, revokes every session
 (`account_recovered`), audits `recovery.confirmed` and `totp.disabled`
 (metadata `method: recovery`) and enqueues the `security_change` email
-(`recovery_completed`), then answers a fresh session (`amr: ["email"]`).
+(`recovery_completed`), then answers a fresh session (`amr: ["email"]`) with
+`landing: "two_factor_setup"`, so the UI lands on "set it up again".
 `POST …/recovery/cancel` `{token}` stops a pending request (audited
 `recovery.cancelled`; repeating it is a no-op). An unknown, used or cancelled
 token answers `invalid_token`. All four are rate-limited per IP

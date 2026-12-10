@@ -133,11 +133,12 @@ func TestRecoveryConfirm(t *testing.T) {
 	if resp.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", resp.Code, resp.Body)
 	}
-	var out TokenResponse
+	var out RecoveryConfirmResponse
 	if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.AccessToken != "at" || out.RefreshToken != "rt" || out.User.ID != u.ID.String() {
+	// 2FA is off now: the UI lands on "set it up again", not the app.
+	if out.AccessToken != "at" || out.RefreshToken != "rt" || out.User.ID != u.ID.String() || out.Landing != RecoveryLandingTwoFactorSetup {
 		t.Fatalf("body = %s", resp.Body)
 	}
 	if len(sessions.created) != 1 || sessions.created[0].ID != u.ID || len(sessions.metas[0].AMR) != 1 || sessions.metas[0].AMR[0] != "email" {

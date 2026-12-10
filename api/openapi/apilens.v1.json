@@ -16012,6 +16012,52 @@
         ],
         "type": "object"
       },
+      "RecoveryConfirmResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RecoveryConfirmResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "access_token": {
+            "description": "RS256 access token (JWT); send it as a bearer token.",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Seconds until the access token expires.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "landing": {
+            "description": "Where the UI should land: two_factor_setup, the screen that offers to turn two-factor authentication back on.",
+            "enum": [
+              "two_factor_setup"
+            ],
+            "type": "string"
+          },
+          "refresh_token": {
+            "description": "Opaque refresh token. It is single-use: every refresh returns a new one, and presenting a used one again revokes the session.",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          }
+        },
+        "required": [
+          "landing",
+          "access_token",
+          "refresh_token",
+          "expires_in",
+          "user"
+        ],
+        "type": "object"
+      },
       "RecoveryRequestInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -25164,7 +25210,7 @@
     },
     "/api/v1/auth/recovery/confirm": {
       "post": {
-        "description": "Public; authenticated by the token from the recovery email. Allowed only once the cooling-off period has passed (`recovery_not_ready` with `retry_after` before). Turns two-factor authentication off (deletes the secret and every backup code), signs out every session and emails a `security_change` alert, then answers a fresh session (`amr: [\"email\"]`). Audited as `recovery.confirmed` and `totp.disabled`. An unknown, cancelled or already confirmed token answers `invalid_token`. Rate-limited per client IP.",
+        "description": "Public; authenticated by the token from the recovery email. Allowed only once the cooling-off period has passed (`recovery_not_ready` with `retry_after` before). Turns two-factor authentication off (deletes the secret and every backup code), signs out every session and emails a `security_change` alert, then answers a fresh session (`amr: [\"email\"]`) with `landing: two_factor_setup`, so the UI offers to set two-factor up again. Audited as `recovery.confirmed` and `totp.disabled`. An unknown, cancelled or already confirmed token answers `invalid_token`. Rate-limited per client IP.",
         "operationId": "confirm-account-recovery",
         "requestBody": {
           "content": {
@@ -25181,7 +25227,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenResponse"
+                  "$ref": "#/components/schemas/RecoveryConfirmResponse"
                 }
               }
             },
