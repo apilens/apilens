@@ -15,7 +15,7 @@ import { MAX_CODE_ATTEMPTS, VERIFY_LEAD, countdown, verifyEmailCode, verifyNext 
 import { passkeyError, passkeysSupported, signInWithPasskey } from "@/lib/auth/passkeys";
 import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
-import { STALE_MESSAGE, codeStale } from "@/lib/verify-tabs";
+import { STALE_MESSAGE, codeStale, signedInElsewhere } from "@/lib/verify-tabs";
 import { SHORT_SESSION_HINT, rememberCookie, rememberFromCookies } from "@/lib/remember-choice";
 import { useRetryAfter } from "@/lib/retry-after";
 import {
@@ -30,6 +30,7 @@ import {
   verifyWaysCopy,
 } from "@/lib/verify-view";
 import { leaveFlow } from "@/lib/leave-flow";
+import { safeNext } from "@/lib/safe-next";
 import { namePath } from "@/lib/onboarding-invite";
 import { accountHasName } from "@/app/(auth)/verify/actions";
 import { BusyButton, Notice, QuietAction } from "./auth-primitives";
@@ -87,6 +88,16 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
   useEffect(() => {
     if (problem?.kind === "rate_limited" && wait <= 0) setProblem(null);
   }, [problem, wait]);
+
+  // Another tab finished signing this address in (V21): offer to continue rather than a code.
+  const [elsewhere, setElsewhere] = useState(false);
+  useEffect(() => {
+    const seen = (e: StorageEvent) => {
+      if (signedInElsewhere(e.key, e.newValue, email)) setElsewhere(true);
+    };
+    window.addEventListener("storage", seen);
+    return () => window.removeEventListener("storage", seen);
+  }, [email]);
 
   // A tab that comes back after the code's 15 minutes says so up front (V20).
   useEffect(() => {
@@ -230,6 +241,23 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
   };
 
   const changeHref = asked ? `/sign-in?${new URLSearchParams({ next: asked })}` : "/sign-in";
+
+  if (elsewhere && !done) {
+    // The session cookie is shared, so the auth gate sends this tab on to `next` as well.
+    return (
+      <ObShell
+        account={{ email }}
+        title="You’re signed in"
+        lead="You finished signing in in another tab."
+        actions={
+          <a className="ah-btn ah-btn--primary ah-btn--lg" href={safeNext(asked, "/")}>
+            <ObIcon name="next" />
+            Continue to APILens
+          </a>
+        }
+      />
+    );
+  }
 
   if (ways) {
     const copy = verifyWaysCopy(ways, email);
