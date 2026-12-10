@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ContextOrg, OnboardingState, UserContext } from "./identity";
-import { RESEND_COOLDOWN_MS, acceptInvitation, isGone, acceptPath, expiresIn, formatDay, formatWait, invitationsError, inviteAuthPath, invitePath, inviteProblem, inviteTokenFromNext, invitedLanding, invitedProjectName, inviterName, isExpired, lastSentAt, resendWait } from "./invitations";
+import type { ContextOrg, InvitationAccepted, InvitationGone, OnboardingState, UserContext } from "./identity";
+import { RESEND_COOLDOWN_MS, acceptInvitation, acceptOutcomeView, ago, firstName, inviteGoneView, isGone, joinedWhen, shortDay, acceptPath, expiresIn, formatDay, formatWait, invitationsError, inviteAuthPath, invitePath, inviteProblem, inviteTokenFromNext, invitedLanding, invitedProjectName, inviterName, isExpired, lastSentAt, resendWait } from "./invitations";
 
 const created = "2026-11-04T10:00:00Z";
 const at = (iso: string) => Date.parse(iso);
@@ -269,3 +269,135 @@ describe("inviteTokenFromNext", () => {
   });
 });
 
+describe("dates of the invitation states", () => {
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  it.each([
+    ["2026-12-10T11:59:30Z", "just now"],
+    ["2026-12-10T11:58:00Z", "2 minutes ago"],
+    ["2026-12-10T11:00:00Z", "1 hour ago"],
+    ["2026-12-09T10:00:00Z", "yesterday"],
+    ["2026-12-01T10:00:00Z", "on 1 Dec"],
+    ["nope", "a while ago"],
+  ])("ago(%s) = %s", (iso, text) => {
+    expect(ago(iso, now)).toBe(text);
+  });
+
+  it("says when you joined", () => {
+    expect(joinedWhen("2026-12-10T11:59:50Z", now)).toBe("Joined just now");
+    expect(joinedWhen("2026-12-10T08:00:00Z", now)).toBe("Joined today");
+    expect(joinedWhen("2026-11-12T08:00:00Z", now)).toBe("Joined on 12 Nov");
+    expect(shortDay("2026-12-09T23:00:00Z")).toBe("9 Dec");
+  });
+
+  it("uses the first name, or the whole address", () => {
+    expect(firstName("Amit Shah")).toBe("Amit");
+    expect(firstName("amit@acme.dev")).toBe("amit@acme.dev");
+    expect(firstName("  ")).toBe("");
+  });
+});
+
+describe("inviteGoneView", () => {
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const gone = (extra: Partial<InvitationGone> = {}): InvitationGone => ({
+    org_name: "Acme",
+    org_slug: "acme",
+    inviter_name: "Amit Shah",
+    email_masked: "n***@acme.dev",
+    at: "2026-12-09T09:00:00Z",
+    ...extra,
+  });
+  const opts = { token: "t0k", signedIn: true, now };
+
+  it("I8: back on the link you joined with", () => {
+    const v = inviteGoneView(
+      "invite_accepted",
+      gone({ at: "2026-12-10T11:58:00Z", accepted_by_you: true, role: "member", projects: [{ name: "payments-api", role: "editor" }] }),
+      opts,
+    );
+    expect(v.title).toBe("You’re in Acme");
+    expect(v.lead).toBe("You joined 2 minutes ago with this invitation.");
+    expect(v.rows).toEqual([{ icon: "done", title: "Member · payments-api Editor", hint: "Joined today", tone: "ok" }]);
+    expect(v.primary).toMatchObject({ label: "Open Acme", href: "/org/acme" });
+  });
+
+  it("someone else's used link offers sign-in, not the organization", () => {
+    const v = inviteGoneView("invite_accepted", gone(), { ...opts, signedIn: false });
+    expect(v.title).toBe("This invitation was already used");
+    expect(v.primary).toBeUndefined();
+    expect(v.quiet).toMatchObject({ label: "Sign in", href: "/sign-in?next=%2Finvite%2Ft0k" });
+  });
+
+  it("I9: expired, with a mail to the inviter", () => {
+    const v = inviteGoneView("invite_expired", gone({ inviter_email: "amit@acme.dev" }), opts);
+    expect(v.title).toBe("This invitation expired");
+    expect(v.lead).toBe("It was valid for 7 days. Ask Amit Shah to send a new one.");
+    expect(v.rows).toEqual([{ icon: "clock", title: "Expired 9 Dec", hint: "Sent by Amit Shah", tone: "warn" }]);
+    expect(v.primary).toMatchObject({ label: "Email Amit Shah", href: "mailto:amit@acme.dev", secondary: true });
+    expect(v.quiet?.label).toBe("Go to your organizations");
+  });
+
+  it("I10: replaced by a newer link", () => {
+    const v = inviteGoneView("invite_replaced", gone({ expires_at: "2026-12-16T09:00:00Z", inviter_email: "amit@acme.dev" }), opts);
+    expect(v.title).toBe("There’s a newer invitation");
+    expect(v.lead).toBe("Amit Shah sent you a fresh link on 9 Dec. Use the newest email from APILens.");
+    expect(v.rows).toEqual([{ icon: "mail", title: "n***@acme.dev", hint: "Expires in 6 days" }]);
+    expect(v.quiet).toMatchObject({ lead: "Can’t find it?", label: "Ask Amit to resend", href: "mailto:amit@acme.dev" });
+  });
+
+  it("I11: withdrawn", () => {
+    const v = inviteGoneView("invite_revoked", gone(), opts);
+    expect(v.title).toBe("This invitation was withdrawn");
+    expect(v.lead).toBe("An admin of Acme cancelled it. If that’s unexpected, ask them for a new one.");
+    expect(inviteGoneView("invite_revoked", gone(), { ...opts, signedIn: false }).quiet).toBeUndefined();
+  });
+
+  it("I12: organization deleted", () => {
+    const out = inviteGoneView("org_deleted", gone(), { ...opts, signedIn: false });
+    expect(out.title).toBe("Acme no longer exists");
+    expect(out.primary).toMatchObject({ label: "Create your own organization", href: "/sign-up" });
+    expect(out.quiet).toMatchObject({ lead: "Already have one?", label: "Sign in" });
+    expect(inviteGoneView("org_deleted", gone(), opts).primary?.href).toBe("/onboarding/welcome");
+  });
+
+  it("copes without the invitation member", () => {
+    expect(inviteGoneView("invite_expired", null, opts).title).toBe("This invitation expired");
+    expect(inviteGoneView("invite_replaced", null, opts).quiet).toBeUndefined();
+  });
+});
+
+describe("acceptOutcomeView", () => {
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const base: InvitationAccepted = {
+    org: { id: "o1", slug: "acme", name: "Acme", role: "member", created_at: "2026-01-01T00:00:00Z" } as InvitationAccepted["org"],
+    joined: true,
+    invited_role: "member",
+    member_since: "2026-12-10T12:00:00Z",
+    projects: [],
+    skipped_projects: [],
+  };
+
+  it("a plain join needs no screen", () => {
+    expect(acceptOutcomeView(base, now)).toBeNull();
+  });
+
+  it("I7: already a member keeps their role", () => {
+    const v = acceptOutcomeView(
+      { ...base, joined: false, already_member: true, org: { ...base.org, role: "admin" }, member_since: "2026-11-12T09:00:00Z" },
+      now,
+    );
+    expect(v?.title).toBe("You’re already in Acme");
+    expect(v?.lead).toBe("Your role stays Admin. This invitation would have made you a Member, so nothing changed.");
+    expect(v?.rows).toEqual([{ icon: "done", title: "Admin since 12 Nov", hint: "Your role in Acme", tone: "ok" }]);
+  });
+
+  it("I16: joined, but a full project was skipped", () => {
+    const v = acceptOutcomeView(
+      { ...base, skipped_projects: [{ name: "payments-api", slug: "payments-api", role: "editor", reason: "member_limit", limit: 50 }] },
+      now,
+    );
+    expect(v?.title).toBe("You’re in Acme");
+    expect(v?.lead).toBe("payments-api already has 50 members, so you weren’t added to it. Ask an Acme admin to make room or give you access.");
+    expect(v?.rows?.map((r) => r.title)).toEqual(["Member of Acme", "payments-api · not added"]);
+    expect(v?.rows?.[0].hint).toBe("Joined just now");
+  });
+});

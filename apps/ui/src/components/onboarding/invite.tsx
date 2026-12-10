@@ -3,8 +3,17 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { EXPIRED_MESSAGE, LOCKED_MESSAGE, VERIFY_NETWORK_MESSAGE, countdown, verifyEmailCode, verifyErrorMessage, verifyRateLimitMessage } from "@/lib/email-verify";
-import type { User } from "@/lib/identity";
-import { type InviteProblem, acceptPath, inviteAuthPath, invitePath, inviteProblem, isGone } from "@/lib/invitations";
+import type { InvitationAccepted, User } from "@/lib/identity";
+import {
+  type InviteProblem,
+  type InviteStateView,
+  acceptOutcomeView,
+  acceptPath,
+  inviteAuthPath,
+  invitePath,
+  inviteProblem,
+  isGone,
+} from "@/lib/invitations";
 import { leaveFlow } from "@/lib/leave-flow";
 import { readRememberedAccount } from "@/lib/remembered-account";
 import { useRetryAfter } from "@/lib/retry-after";
@@ -43,6 +52,65 @@ function OrgRow({ name, slug }: { name: string; slug: string }) {
         <small>{slug}</small>
       </span>
     </div>
+  );
+}
+
+/**
+ * A screen of the invitation page other than the invitation itself (I7–I16): heading and lead,
+ * the organization card with its status rows, one button and one quiet action. `primaryHref`
+ * replaces the view's own (where accepting landed); `action` replaces both.
+ */
+export function InviteState({ view, user, primaryHref, action }: { view: InviteStateView; user?: InviteMe; primaryHref?: string; action?: ReactNode }) {
+  const p = view.primary;
+  const href = primaryHref ?? p?.href ?? "/";
+  const button = p ? (
+    p.secondary || href.startsWith("mailto:") ? (
+      <a className={`ah-btn ${p.secondary ? "ah-btn--secondary iv-secondary" : "ah-btn--primary"} ah-btn--lg`} href={href}>
+        {p.icon ? <ObIcon name={p.icon} /> : null}
+        {p.label}
+      </a>
+    ) : (
+      <button type="button" className="ah-btn ah-btn--primary ah-btn--lg" onClick={() => leaveFlow(href)}>
+        {p.icon ? <ObIcon name={p.icon} /> : null}
+        {p.label}
+      </button>
+    )
+  ) : null;
+  const quiet = view.quiet ? (
+    <QuietAction lead={view.quiet.lead} href={view.quiet.href}>
+      {view.quiet.label}
+    </QuietAction>
+  ) : null;
+  return (
+    <ObShell
+      user={user}
+      title={view.title}
+      lead={view.lead}
+      actions={
+        action ??
+        (button || quiet ? (
+          <>
+            {button}
+            {quiet}
+          </>
+        ) : undefined)
+      }
+    >
+      {view.org ? (
+        <div className="ob-card" data-testid="invite-state-card">
+          <OrgRow name={view.org.name} slug={view.org.slug} />
+          {(view.rows ?? []).map((r) => (
+            <div key={r.title} className={`ob-row${r.tone ? ` iv-row--${r.tone}` : ""}`}>
+              <ObIcon name={r.icon} />
+              <span className="t">
+                <b>{r.title}</b>
+                <small>{r.hint}</small>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </ObShell>
   );
 }
 
@@ -98,6 +166,7 @@ export function InviteLanding({ token, invite, me, viewer }: { token: string; in
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<InviteProblem | null>(viewer === "other" ? "invite_email_mismatch" : null);
   const [confirm, setConfirm] = useState(viewer === "unverified");
+  const [outcome, setOutcome] = useState<{ view: InviteStateView; next: string } | null>(null);
 
   // localStorage is only readable after hydration; until then the link signs up.
   useEffect(() => setRemembered(readRememberedAccount() !== null), []);
@@ -119,8 +188,16 @@ export function InviteLanding({ token, invite, me, viewer }: { token: string; in
         credentials: "same-origin",
         body: "{}",
       });
-      const body = (await res.json().catch(() => null)) as { ok?: boolean; next?: string; code?: string } | null;
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; next?: string; code?: string; accepted?: InvitationAccepted } | null;
       if (res.ok && body?.ok && typeof body.next === "string") {
+        const view = body.accepted ? acceptOutcomeView(body.accepted) : null;
+        if (view) {
+          // Already a member, or a project was full: say so before going on (I7, I16). A second
+          // tab accepting after the first just lands (accepting twice is harmless).
+          setOutcome({ view, next: body.next });
+          setBusy(false);
+          return;
+        }
         leaveFlow(body.next);
         return;
       }
@@ -147,6 +224,7 @@ export function InviteLanding({ token, invite, me, viewer }: { token: string; in
     setBusy(false);
   };
 
+  if (outcome) return <InviteState view={outcome.view} user={me} primaryHref={outcome.next} />;
   if (confirm && me) return <InviteConfirm token={token} email={me.email} orgName={invite.orgName} user={me} />;
 
   const inviter = invite.inviterName.trim();

@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { namePath } from "@/lib/onboarding-invite";
-import { InviteLanding, InviteUnavailable } from "@/components/onboarding/invite";
+import { InviteLanding, InviteState, InviteUnavailable } from "@/components/onboarding/invite";
 import { getContext, getSession } from "@/lib/auth/server";
 import { isSessionExpired } from "@/lib/server-session";
 import { type InvitationPreview, contextFromHeaders, identity, isApiError } from "@/lib/identity";
-import { expiresIn, invitePath, inviteProblem } from "@/lib/invitations";
+import { expiresIn, inviteGoneView, invitePath, inviteProblem } from "@/lib/invitations";
 import { ROLE_LABELS } from "@/lib/project-access";
 import { roleLabel } from "@/lib/scope";
 
@@ -37,6 +37,12 @@ export default async function Page({ params }: { params: Promise<Params> }) {
       : await identity().invitationLookup(token, ctx);
   } catch (err) {
     if (!isApiError(err)) throw err;
+    const gone = err.problem?.invitation;
+    // Back, a refresh or another tab after joining: the used link recognises you (I8).
+    if (err.code === "invite_accepted" && gone?.accepted_by_you) {
+      const me = (await getContext(invitePath(token))).user;
+      return <InviteState user={me} view={inviteGoneView("invite_accepted", gone, { token, signedIn: true })} />;
+    }
     return <InviteUnavailable problem={inviteProblem(err.code)} />;
   }
 
