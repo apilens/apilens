@@ -5,6 +5,7 @@ import { SidePanel } from "../shell/side-panel";
 import { ExploreApp } from "./explore-app";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
 import "./explore.css";
+import "./explore-filter.css";
 import "./explore-columns.css";
 
 /**
