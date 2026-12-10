@@ -370,7 +370,8 @@ export function ExploreApp({
       col === "status" ? String(r.status_code) : col === "path" ? r.path : col === "app" ? (r.app_id ?? "") : col === "env" ? r.environment : col === "method" ? r.method : col === "consumer" ? r.consumer_id || r.consumer_name : "";
     const field = col === "status" ? "status" : col === "path" ? "path" : col === "app" ? "app" : col === "env" ? "env" : col === "method" ? "method" : col === "consumer" ? "consumer" : null;
     if (!field || !value) return null;
-    return <FieldMenu label={col === "env" ? "Environment" : col[0].toUpperCase() + col.slice(1)} copy={value} actions={filterActions(filterApi, field, value)} />;
+    const shown = col === "app" ? (apps?.find((a) => a.id === value)?.name ?? value) : col === "consumer" ? r.consumer_name || value : col === "path" ? shownPath(r) : value;
+    return <FieldMenu label={col === "env" ? "Environment" : col === "path" ? "Endpoint" : col[0].toUpperCase() + col.slice(1)} copy={value} shown={shown} actions={filterActions(filterApi, field, value)} />;
   };
 
   const openRow = q.id ? ((rows ?? []).find((r) => r.id === q.id) ?? null) : null;
