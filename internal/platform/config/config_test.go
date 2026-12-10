@@ -686,6 +686,7 @@ func TestEmailValidation(t *testing.T) {
 		{"relative logo", with("APILENS_EMAIL__LOGO_URL=/lockup.png"), "email.logo_url"},
 		{"dark logo alone", with("APILENS_EMAIL__LOGO_DARK_URL=https://cdn.example.com/lockup-dark.png"), "email.logo_dark_url"},
 		{"bad support_email", with("APILENS_EMAIL__SUPPORT_EMAIL=help"), "email.support_email"},
+		{"bad alerts_from", with("APILENS_EMAIL__ALERTS_FROM=alerts"), "email.alerts_from"},
 		{"password without username", with("APILENS_EMAIL__PASSWORD=x"), "email.password"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

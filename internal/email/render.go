@@ -7,6 +7,7 @@ import (
 	"fmt"
 	htmltemplate "html/template"
 	"io/fs"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"slices"
@@ -34,17 +35,23 @@ import (
 //     URL from job data, so a job cannot point a user anywhere else.
 //   - seg S       S escaped as one URL path segment, for link paths.
 //   - datetime T  T (a time.Time or an RFC 3339 string, as JSON job data
-//     carries it) as "Wed, 4 Nov 2026 09:30 UTC".
-//   - date T      T as "4 November 2026".
+//     carries it) as "4 Nov 2026, 09:30 UTC".
+//   - date T      T as "4 Nov 2026".
+//   - daytime T and day T  the short forms for preheaders: "4 Nov, 09:30
+//     UTC" and "4 Nov".
+//   - cap S       S with its first letter upper case ("member" → "Member").
+//   - support     the support address (WithSupport), or "".
 //   - security CHANGE  the copy (.Subject, .Summary) for a security_change
 //     value; unknown values fail the render.
 //   - logo        the configured lockup (WithLogo), or nil for the text
 //     wordmark; used by the HTML layout.
 //   - dict K V ..., list X ..., rows LABEL VALUE ...  build the arguments
 //     of the partials in layout.html.tmpl (tag, heading, para, button,
-//     code, details, callout, metric, list, steps, strip_bar, links);
-//     tone NAME and button KIND give their colours (partials.go); spaced
-//     CODE writes "482 913".
+//     code, details, callout, metric, list, steps, note, textlink,
+//     strip_bar, links); tone NAME and button KIND give their colours
+//     (partials.go); spaced CODE writes "482 913"; pairs ITEMS LABEL VALUE
+//     builds details rows from a list of maps; steps_of ITEMS reads the
+//     steps partial's items.
 
 //go:embed templates
 var embedded embed.FS
@@ -68,6 +75,12 @@ type Renderer struct {
 	templates map[string]compiled
 	uiURL     *url.URL // nil: link fails
 	logo      *Logo    // nil: the text wordmark
+	// support is the address people can write to (email.support_email):
+	// the footer's "Get help" link and the welcome email's Reply-To.
+	support string
+	// alertsFrom is the From of alert and incident emails
+	// (email.alerts_from); empty uses the sender's default.
+	alertsFrom string
 }
 
 // Logo is the hosted lockup image shown above every email (email.logo_url,
@@ -117,6 +130,38 @@ func WithLogo(light, dark string) Option {
 			}
 		}
 		r.logo = &Logo{Light: light, Dark: dark}
+		return nil
+	}
+}
+
+// WithSupport sets the address people can write to for help
+// (email.support_email). Empty leaves the "Get help" link out.
+func WithSupport(addr string) Option {
+	return func(r *Renderer) error {
+		if addr == "" {
+			return nil
+		}
+		a, err := mail.ParseAddress(addr)
+		if err != nil {
+			return fmt.Errorf("email: support address %q: %w", addr, err)
+		}
+		r.support = a.Address
+		return nil
+	}
+}
+
+// WithAlertsFrom sends alert and incident emails from addr
+// (email.alerts_from), so people can filter them apart from account
+// email. Empty keeps the default From.
+func WithAlertsFrom(addr string) Option {
+	return func(r *Renderer) error {
+		if addr == "" {
+			return nil
+		}
+		if _, err := mail.ParseAddress(addr); err != nil {
+			return fmt.Errorf("email: alerts from %q: %w", addr, err)
+		}
+		r.alertsFrom = addr
 		return nil
 	}
 }
@@ -232,11 +277,25 @@ func (r *Renderer) Render(name, to string, data map[string]any) (*Message, error
 	if subj == "" {
 		return nil, fmt.Errorf("email: render %s: empty subject", name)
 	}
-	return &Message{
+	msg := &Message{
 		To: to, Subject: subj, Template: name,
 		Text: strings.TrimSpace(blankLines.ReplaceAllString(text.String(), "\n\n")) + "\n",
 		HTML: strings.TrimSpace(html.String()),
-	}, nil
+	}
+	if alertTemplates[name] {
+		msg.From = r.alertsFrom
+	}
+	if replyToSupport[name] {
+		msg.ReplyTo = r.support
+	}
+	if token, _ := data[UnsubscribeKey].(string); token != "" {
+		u, err := r.link("/api/unsubscribe/" + url.PathEscape(token))
+		if err != nil {
+			return nil, fmt.Errorf("email: render %s: %w", name, err)
+		}
+		msg.Unsubscribe = u
+	}
+	return msg, nil
 }
 
 // funcs returns the template functions (see the file comment).
@@ -244,8 +303,26 @@ func (r *Renderer) funcs() map[string]any {
 	return map[string]any{
 		"link":     r.link,
 		"seg":      url.PathEscape,
-		"datetime": func(v any) (string, error) { return formatTime(v, "Mon, 2 Jan 2006 15:04 MST") },
-		"date":     func(v any) (string, error) { return formatTime(v, "2 January 2006") },
+		"datetime": func(v any) (string, error) { return formatTime(v, "2 Jan 2006, 15:04 MST") },
+		"date":     func(v any) (string, error) { return formatTime(v, "2 Jan 2006") },
+		"daytime":  func(v any) (string, error) { return formatTime(v, "2 Jan, 15:04 MST") },
+		"day":      func(v any) (string, error) { return formatTime(v, "2 Jan") },
+		"cap":      capitalize,
+		"support":  func() string { return r.support },
+		"pairs":    pairs,
+		"steps_of": stepsOf,
+		"compact":  compact,
+		"approx":   approx,
+		"count":    count,
+		"a":        article,
+		"who":      who,
+		"dot":      dot,
+		"append":   appendItem,
+		"projects": projectsLine,
+		"above":    func(t string) string { return thresholdWords(t, false) },
+		"back":     func(t string) string { return thresholdWords(t, true) },
+		"impact":   impactOf,
+		"help":     r.help,
 		"security": securityChangeCopy,
 		"project":  projectChangeCopy,
 		"logo":     func() *Logo { return r.logo },
@@ -257,6 +334,15 @@ func (r *Renderer) funcs() map[string]any {
 		"spaced":   spaced,
 		"add":      func(a, b int) int { return a + b },
 	}
+}
+
+// help is the footer's "Get help" link: a mailto: to the support address,
+// or nil (left out by the links partial) when none is configured.
+func (r *Renderer) help() map[string]any {
+	if r.support == "" {
+		return nil
+	}
+	return map[string]any{"href": "mailto:" + r.support, "label": "Get help", "text": r.support}
 }
 
 // link returns path (already escaped, starting with "/") on the public UI
@@ -296,9 +382,14 @@ func (r *Renderer) link(path string, query ...string) (string, error) {
 func formatTime(v any, layout string) (string, error) {
 	var t time.Time
 	switch x := v.(type) {
+	case nil:
+		return "", nil // optional data that is missing: the row is left out
 	case time.Time:
 		t = x
 	case string:
+		if x == "" {
+			return "", nil
+		}
 		var err error
 		if t, err = time.Parse(time.RFC3339Nano, x); err != nil {
 			return "", fmt.Errorf("time %q: want RFC 3339", x)

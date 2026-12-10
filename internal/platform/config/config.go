@@ -483,9 +483,13 @@ type EmailConfig struct {
 	// wordmark is text (self-hosted installs need no image host).
 	LogoURL     string `koanf:"logo_url"`
 	LogoDarkURL string `koanf:"logo_dark_url"`
-	// SupportEmail is a human address people can write to; the welcome
-	// email uses it as Reply-To. Empty: no Reply-To.
+	// SupportEmail is a human address people can write to: the welcome
+	// email's Reply-To and the "Get help" link in email footers. Empty: no
+	// Reply-To and no help link.
 	SupportEmail string `koanf:"support_email"`
+	// AlertsFrom is the sender of alert and incident emails, so people
+	// can filter them apart from account email. Empty: From.
+	AlertsFrom string `koanf:"alerts_from"`
 }
 
 // LogOnly reports whether email is written to the log instead of delivered.
@@ -635,6 +639,7 @@ func Defaults() map[string]any {
 		"email.logo_url":      "",
 		"email.logo_dark_url": "",
 		"email.support_email": "",
+		"email.alerts_from":   "",
 	}
 	retentionDefaults(m)
 	auditDefaults(m)
@@ -985,6 +990,11 @@ func (c *Config) validateEmail() []error {
 	if e.SupportEmail != "" {
 		if _, err := mail.ParseAddress(e.SupportEmail); err != nil {
 			errs = append(errs, fmt.Errorf("email.support_email %q: not a valid address: %w", e.SupportEmail, err))
+		}
+	}
+	if e.AlertsFrom != "" {
+		if _, err := mail.ParseAddress(e.AlertsFrom); err != nil {
+			errs = append(errs, fmt.Errorf("email.alerts_from %q: not a valid address: %w", e.AlertsFrom, err))
 		}
 	}
 	if e.Password != "" && e.Username == "" {

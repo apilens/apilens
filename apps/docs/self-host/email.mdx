@@ -42,7 +42,8 @@ docker compose up -d --wait
 | `APILENS_EMAIL__REPLY_TO` | | Optional Reply-To address. |
 | `APILENS_EMAIL__LOGO_URL` | | Hosted PNG of the lockup shown above every email. Empty shows a text wordmark. |
 | `APILENS_EMAIL__LOGO_DARK_URL` | | Dark-mode variant of the lockup. Needs `APILENS_EMAIL__LOGO_URL`. |
-| `APILENS_EMAIL__SUPPORT_EMAIL` | | A human support address. The welcome email uses it as Reply-To. |
+| `APILENS_EMAIL__SUPPORT_EMAIL` | | A human support address. The welcome email uses it as Reply-To, and email footers link to it as "Get help". |
+| `APILENS_EMAIL__ALERTS_FROM` | | Sender of alert and incident emails, e.g. `APILens alerts <alerts@example.com>`, so they can be filtered apart. Empty uses `APILENS_EMAIL__FROM`. |
 | `APILENS_EMAIL__TLS` | `starttls` | `starttls` (port 587), `tls` (implicit TLS, port 465) or `none` (local relays only). |
 | `APILENS_EMAIL__TIMEOUT` | `10s` | Connect and send timeout. |
 

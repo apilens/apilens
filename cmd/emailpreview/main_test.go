@@ -9,7 +9,7 @@ import (
 
 func TestRunWritesEveryEmailLightDarkAndText(t *testing.T) {
 	out := t.TempDir()
-	if err := run(out, "https://app.example.com", "", ""); err != nil {
+	if err := run(out, "https://app.example.com", "", "", "help@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	index, err := os.ReadFile(filepath.Join(out, "index.html"))

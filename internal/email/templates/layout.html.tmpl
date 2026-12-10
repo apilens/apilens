@@ -55,11 +55,6 @@ without one the wordmark is text.
     .ap-strip-info { background: #9198a8 !important; }
     .ap-logo-light { display: none !important; }
     .ap-logo-dark { display: inline-block !important; }
-    /* Classes of the bodies not redesigned yet (removed with the last of them). */
-    .muted { color: #999999 !important; }
-    .code { background: #1f1f1f !important; color: #eeeeee !important; }
-    .button { background: #5f5fc1 !important; color: #eeeeee !important; }
-    a { color: #a4aaf0 !important; }
   }
 </style>
 </head>
@@ -72,7 +67,7 @@ without one the wordmark is text.
 <tr><td class="ap-card" style="background:#ffffff;border:1px solid #dde2e9;border-radius:12px;overflow:hidden;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
 {{- block "strip" .}}{{end}}
-<tr><td class="ap-ink" style="padding:32px;{{template "font"}}font-size:14px;line-height:20px;color:#0d1117;">
+<tr><td class="ap-ink" style="padding:32px 32px 8px 32px;{{template "font"}}font-size:14px;line-height:20px;color:#0d1117;">
 {{template "content" .}}
 </td></tr>
 </table>
@@ -166,13 +161,35 @@ without one the wordmark is text.
 </table>
 {{- end}}
 
-{{- /* steps: numbered steps (strings), the number in an accent circle. */ -}}
+{{- /* steps: numbered steps, the number in an accent circle. Items are
+strings (a title) or dict "title" "detail" "code" (detail and code
+optional; code is a line to copy, such as an install command). */ -}}
 {{define "steps" -}}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px 0;">
-{{- range $i, $s := .}}
-<tr><td width="36" valign="top" style="width:36px;padding:0 0 12px 0;"><span class="ap-tone-accent" style="display:inline-block;width:24px;height:24px;border-radius:999px;background:#eeecff;color:#4a3ae6;text-align:center;{{template "font"}}font-size:12px;line-height:24px;font-weight:600;">{{add $i 1}}</span></td><td class="ap-ink" valign="top" style="padding:2px 0 12px 0;color:#0d1117;">{{$s}}</td></tr>
+{{- range $i, $s := steps_of .}}
+<tr><td width="36" valign="top" style="width:36px;padding:0 0 14px 0;"><span class="ap-tone-accent" style="display:inline-block;width:24px;height:24px;border-radius:999px;background:#eeecff;color:#4a3ae6;text-align:center;{{template "font"}}font-size:12px;line-height:24px;font-weight:600;">{{add $i 1}}</span></td><td valign="top" style="padding:2px 0 14px 0;{{template "font"}}font-size:13px;line-height:20px;">
+<p class="ap-ink" style="margin:0;font-weight:500;color:#0d1117;">{{$s.Title}}</p>
+{{- if $s.Detail}}
+<p class="ap-ink-muted" style="margin:2px 0 0 0;color:#556070;">{{$s.Detail}}</p>
+{{- end}}
+{{- if $s.Code}}
+<p class="ap-code" style="margin:8px 0 0 0;padding:6px 10px;border-radius:6px;background:#eef1f5;border:1px solid #dde2e9;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:16px;color:#0d1117;">{{$s.Code}}</p>
+{{- end}}
+</td></tr>
 {{- end}}
 </table>
+{{- end}}
+
+{{- /* note: secondary text (fine print, "Didn't try to sign in? ..."). */ -}}
+{{define "note" -}}
+<p class="ap-ink-muted" style="margin:0 0 16px 0;{{template "font"}}font-size:13px;line-height:20px;color:#556070;">{{.}}</p>
+{{- end}}
+
+{{- /* textlink: dict "text" "label" "href": secondary text followed by a link,
+for a second action that is not worth a button ("Wasn't you? Cancel the
+request"). */ -}}
+{{define "textlink" -}}
+<p class="ap-ink-muted" style="margin:0 0 16px 0;{{template "font"}}font-size:13px;line-height:20px;color:#556070;">{{with .text}}{{.}} {{end}}<a class="ap-link" href="{{.href}}" style="color:#4a3ae6;text-decoration:none;font-weight:500;">{{.label}}</a></p>
 {{- end}}
 
 {{- /* strip_bar: the 4 px severity bar on top of the card, for the "strip" block. */ -}}
@@ -181,9 +198,10 @@ without one the wordmark is text.
 <tr><td class="ap-strip-{{$t.Name}}" height="4" style="height:4px;line-height:4px;font-size:0;background:{{$t.Solid}};border-radius:12px 12px 0 0;">&nbsp;</td></tr>
 {{- end}}
 
-{{- /* links: footer links, a list of dict "href" "label", for the "footer_links" block. */ -}}
+{{- /* links: footer links, a list of dict "href" "label", for the "footer_links"
+block. Nil entries (help without a support address) are left out. */ -}}
 {{define "links" -}}
 <p style="margin:0 0 6px 0;">
-{{- range $i, $l := .}}{{if $i}}&nbsp;&nbsp;&nbsp;{{end}}<a class="ap-link" href="{{$l.href}}" style="color:#4a3ae6;text-decoration:none;">{{$l.label}}</a>{{end -}}
+{{- range $i, $l := compact .}}{{if $i}}&nbsp;&nbsp;&nbsp;{{end}}<a class="ap-link" href="{{$l.href}}" style="color:#4a3ae6;text-decoration:none;">{{$l.label}}</a>{{end -}}
 </p>
 {{- end}}

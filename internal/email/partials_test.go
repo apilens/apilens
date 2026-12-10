@@ -52,7 +52,7 @@ func assertContains(t *testing.T, what, body string, wants ...string) {
 func TestShellLayout(t *testing.T) {
 	msg := renderPage(t, `{{define "content"}}<p>Body</p>{{end}}`, `{{define "content"}}Body{{end}}`, nil)
 	assertContains(t, "html", msg.HTML,
-		`max-width:600px`, `border-radius:12px`, `border:1px solid #dde2e9`, `padding:32px;`,
+		`max-width:600px`, `border-radius:12px`, `border:1px solid #dde2e9`, `padding:32px 32px 8px 32px;`, // the last block's margin makes up the bottom
 		`background:#eef1f5`,                     // the grey page
 		`opacity:0;mso-hide:all`, "The key fact", // hidden preheader
 		"You're getting this because of a test.",
@@ -138,7 +138,7 @@ func TestPartials(t *testing.T) {
 		`<td class="ap-tone-info" style="padding:12px 16px;border-radius:8px;background:#f0f8fe;border:1px solid #bce2fe;`,
 		`class="ap-tone-danger"`, ">8.4%</p>", ">Error rate over 5 minutes</p>",
 		">One</td>", ">Two</td>",
-		">1</span>", ">3</span>", ">Watch the first request</td>",
+		">1</span>", ">3</span>", ">Watch the first request</p>",
 	)
 	if strings.Contains(msg.HTML, ">Location<") {
 		t.Error("an empty details row was rendered")
@@ -254,5 +254,56 @@ func TestPartialsReusable(t *testing.T) {
 	}
 	if strings.Contains(msg.Text, "\n\n\n") {
 		t.Errorf("more than one blank line between blocks:\n%s", msg.Text)
+	}
+}
+
+func TestTemplateHelpers(t *testing.T) {
+	if got := approx("Mumbai, India"); got != "Mumbai, India (approximate)" {
+		t.Errorf("approx = %q", got)
+	}
+	if approx(nil) != "" || approx(" ") != "" {
+		t.Error("approx of nothing is not empty")
+	}
+	if count(nil) != 0 || count([]any{1, 2}) != 2 {
+		t.Error("count")
+	}
+	if article("admin") != "an" || article("member") != "a" || article("Owner") != "an" {
+		t.Error("article")
+	}
+	for _, c := range [][3]any{
+		{"Ada", "ada@x.dev", "Ada (ada@x.dev)"}, {"", "ada@x.dev", "ada@x.dev"},
+		{"ada@x.dev", "ada@x.dev", "ada@x.dev"}, {"Ada", nil, "Ada"},
+	} {
+		if got := who(c[0], c[1]); got != c[2] {
+			t.Errorf("who(%v, %v) = %q", c[0], c[1], got)
+		}
+	}
+	if got := dot("a", "", nil, "b"); got != "a · b" {
+		t.Errorf("dot = %q", got)
+	}
+	if got, err := projectsLine([]any{map[string]any{"name": "api", "role": "editor"}, map[string]any{"name": "web", "role": "viewer"}}); err != nil || got != "api · Editor, web · Viewer" {
+		t.Errorf("projects = %q, %v", got, err)
+	}
+	if _, err := pairs("nope", "name", "role"); err == nil {
+		t.Error("pairs of a string")
+	}
+	for in, want := range map[string][2]string{
+		"> 5%": {"above 5%", "back under 5%"}, "≤ 200 ms": {"at or below 200 ms", "back over 200 ms"}, "weird": {"weird", "weird"},
+	} {
+		if a, b := thresholdWords(in, false), thresholdWords(in, true); a != want[0] || b != want[1] {
+			t.Errorf("thresholdWords(%q) = %q, %q", in, a, b)
+		}
+	}
+	if i := impactOf("38 consumers · 4 endpoints · 41% failing"); i.Value != "41% failing" || i.Caption != "38 consumers · 4 endpoints affected" {
+		t.Errorf("impact = %+v", i)
+	}
+	if i := impactOf("38 consumers"); i.Value != "" {
+		t.Errorf("impact without a failing share = %+v", i)
+	}
+	if _, err := stepsOf([]any{map[string]any{"detail": "no title"}}); err == nil {
+		t.Error("a step without a title")
+	}
+	if got := compact([]any{map[string]any(nil), map[string]any{"a": 1}, nil}); len(got) != 1 {
+		t.Errorf("compact = %v", got)
 	}
 }
