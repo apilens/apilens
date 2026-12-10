@@ -16,11 +16,21 @@ import { recordEmailSignIn, rememberSignIn } from "@/lib/last-signin";
 import { rememberAccount } from "@/lib/remembered-account";
 import { SHORT_SESSION_HINT, rememberCookie, rememberFromCookies } from "@/lib/remember-choice";
 import { useRetryAfter } from "@/lib/retry-after";
-import { type VerifyProblem, type VerifyWaysScreen, clearsOnTyping, verifyView, verifyWays, verifyWaysCopy } from "@/lib/verify-view";
+import {
+  type InviteJoin,
+  type VerifyProblem,
+  type VerifyWaysScreen,
+  clearsOnTyping,
+  inviteJoinBusy,
+  inviteJoinNotice,
+  verifyView,
+  verifyWays,
+  verifyWaysCopy,
+} from "@/lib/verify-view";
 import { leaveFlow } from "@/lib/leave-flow";
 import { namePath } from "@/lib/onboarding-invite";
 import { accountHasName } from "@/app/(auth)/verify/actions";
-import { BusyButton, QuietAction } from "./auth-primitives";
+import { BusyButton, Notice, QuietAction } from "./auth-primitives";
 import { CodeBoxes } from "./code-boxes";
 import { ObIcon, ObShell, ObWay, ObWays } from "./ob";
 
@@ -29,7 +39,7 @@ import { ObIcon, ObShell, ObWay, ObWays } from "./ob";
  * goes to `/api/auth/email/verify`; "Resend code" asks `/api/auth/email/start` again and restarts
  * the countdown from the server's `retry_after`.
  */
-export function Verify() {
+export function Verify({ invite }: { invite?: InviteJoin } = {}) {
   const router = useRouter();
   const params = useSearchParams();
   const email = params.get("email")?.trim() ?? "";
@@ -261,6 +271,8 @@ export function Verify() {
                   <ObIcon name="done" />
                   Signed in
                 </>
+              ) : sending && invite ? (
+                inviteJoinBusy(invite)
               ) : (
                 "Verify"
               )}
@@ -282,6 +294,7 @@ export function Verify() {
         </>
       }
     >
+      {invite ? <Notice dismissible>{inviteJoinNotice(invite)}</Notice> : null}
       <CodeBoxes
         inputRef={input}
         value={code}

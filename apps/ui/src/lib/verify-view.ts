@@ -145,3 +145,20 @@ function clock(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
+
+/** What a sign-in from an invitation joins (V25, V26). */
+export interface InviteJoin {
+  orgName: string;
+  /** The one project the invitation gives a role on, if exactly one. */
+  projectName?: string;
+}
+
+/** The notice above the boxes when the sign-in comes from an invitation (V25). */
+export function inviteJoinNotice(join: InviteJoin): string {
+  return join.projectName ? `After this you’ll join ${join.projectName} at ${join.orgName}.` : `After this you’ll join ${join.orgName}.`;
+}
+
+/** The Verify button's label while the code is checked and the invitation accepted (V26). */
+export function inviteJoinBusy(join: InviteJoin): string {
+  return `Joining ${join.projectName ?? join.orgName}`;
+}

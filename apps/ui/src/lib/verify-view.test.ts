@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXPIRED_MESSAGE, LOCKED_MESSAGE, USED_MESSAGE } from "./email-verify";
-import { clearsOnTyping, verifyView, verifyWays, verifyWaysCopy } from "./verify-view";
+import { clearsOnTyping, inviteJoinBusy, inviteJoinNotice, verifyView, verifyWays, verifyWaysCopy } from "./verify-view";
 
 describe("verifyView", () => {
   it("starts with Verify and the resend row", () => {
@@ -130,5 +130,14 @@ describe("verifyWays", () => {
   it("titles each screen", () => {
     expect(verifyWaysCopy("help", email).title).toBe("Didn’t get the email?");
     expect(verifyWaysCopy("other", email)).toEqual({ title: "Try another way", lead: "Choose how to get into neel@acme.dev." });
+  });
+});
+
+describe("invitation join", () => {
+  it("says what the sign-in joins and shows it while busy (V25, V26)", () => {
+    expect(inviteJoinNotice({ orgName: "Acme", projectName: "payments-api" })).toBe("After this you’ll join payments-api at Acme.");
+    expect(inviteJoinNotice({ orgName: "Acme" })).toBe("After this you’ll join Acme.");
+    expect(inviteJoinBusy({ orgName: "Acme", projectName: "payments-api" })).toBe("Joining payments-api");
+    expect(inviteJoinBusy({ orgName: "Acme" })).toBe("Joining Acme");
   });
 });
