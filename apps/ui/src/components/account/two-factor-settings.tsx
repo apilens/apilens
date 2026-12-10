@@ -13,6 +13,7 @@ import type { TwoFactorStatus } from "@/lib/identity";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
 import { useRetryAfter } from "@/lib/retry-after";
 import { cleanBackupCode, isBackupCode } from "@/lib/two-factor";
+import { turnOffBlocked } from "@/lib/two-factor-required";
 import { type RowTone, authenticatorLine, backupCodesBadge, backupCodesNotice, turnOffWarning } from "@/lib/two-factor-settings";
 import { Notice, QuietAction } from "../onboarding/auth-primitives";
 import { CodeBoxes } from "../onboarding/code-boxes";
@@ -23,7 +24,7 @@ import { useTimeZone } from "@/lib/time-zone-context";
 import "../org-settings/org-settings.css";
 import "./two-factor.css";
 
-type Flow = "enable" | "replace" | "disable" | "regenerate" | null;
+type Flow = "enable" | "replace" | "disable" | "blocked" | "regenerate" | null;
 
 /**
  * Security → Two-factor (#342, Figma 115:7062–8034): one row for the authenticator app (set up, or
@@ -32,7 +33,19 @@ type Flow = "enable" | "replace" | "disable" | "regenerate" | null;
  * code and secret, a code from the app, then the backup codes shown once), turning it off (a code
  * or a backup code) and regenerating the backup codes (a code, then the new ones).
  */
-export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus; email: string | null }) {
+export function TwoFactorSettings({
+  initial,
+  email,
+  requiredBy = null,
+  passkeyCount = 0,
+}: {
+  initial: TwoFactorStatus;
+  email: string | null;
+  /** The organizations that require two-factor authentication ("Acme Inc"), or null. */
+  requiredBy?: string | null;
+  /** The user's passkeys when the page loaded: with none, the app is the last second factor. */
+  passkeyCount?: number;
+}) {
   const tz = useTimeZone();
   const [status, setStatus] = useState(initial);
   const [flow, setFlow] = useState<Flow>(null);
@@ -43,6 +56,7 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
   const [startedBefore, setStartedBefore] = useState(false);
   const { withReauth, dialog } = useReauth();
   const codes = backupCodesBadge(status.backup_codes_remaining);
+  const locked = status.enabled && turnOffBlocked(requiredBy, passkeyCount);
   const low = status.enabled ? backupCodesNotice(status.backup_codes_remaining) : null;
 
   // Starting setup needs a recent sign-in: an older one first asks the user to confirm it's them
@@ -77,9 +91,16 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
   };
 
   return (
-    <section className="os-card tf-card" aria-labelledby="tf-title">
+    <section className="os-card tf-card" id="two-factor" aria-labelledby="tf-title">
       <div className="os-card__head">
-        <h2 id="tf-title">Two-factor authentication</h2>
+        <h2 id="tf-title" className="tf-title">
+          Two-factor authentication
+          {requiredBy ? (
+            <span className="tf-pill tf-pill--info" data-testid="tf-required">
+              Required by {requiredBy}
+            </span>
+          ) : null}
+        </h2>
         <p>A second step after your email or passkey, so a stolen inbox isn’t enough to get in.</p>
       </div>
       <div className="os-card__body tf-rows">
@@ -100,7 +121,12 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
               >
                 Replace
               </button>
-              <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => setFlow("disable")}>
+              <button
+                type="button"
+                className={`ah-btn ah-btn--secondary ah-btn--sm${locked ? " tf-btn-locked" : ""}`}
+                aria-disabled={locked || undefined}
+                onClick={() => setFlow(locked ? "blocked" : "disable")}
+              >
                 Turn off
               </button>
             </>
@@ -110,6 +136,9 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
             </button>
           )}
         </Row>
+        {locked ? (
+          <p className="tf-why">{requiredBy} requires two-factor authentication, so it can’t be turned off. You can replace the app instead.</p>
+        ) : null}
         {status.enabled ? (
           <Row icon="key" title="Backup codes" badge={codes} line="Each code signs you in once if you can’t use your phone." testId="tf-remaining">
             <button
@@ -157,10 +186,29 @@ export function TwoFactorSettings({ initial, email }: { initial: TwoFactorStatus
           onDone={(s) => done(s, "Authenticator replaced. Codes from your old app no longer work.")}
         />
       ) : null}
+      {flow === "blocked" ? (
+        <Dialog title="You can’t turn this off" onClose={() => setFlow(null)}>
+          <div className="tf-dialog__body">
+            <Notice tone="info">
+              {requiredBy ?? "Your organization"} requires two-factor authentication for everyone. To stop using this phone, replace the app
+              instead.
+            </Notice>
+          </div>
+          <div className="tf-dialog__foot">
+            <button type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={() => setFlow(null)}>
+              Close
+            </button>
+            <button type="button" className="ah-btn ah-btn--primary ah-btn--sm" onClick={() => void open("replace")}>
+              Replace authenticator
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
       {dialog}
       {flow === "disable" ? (
         <DisableDialog
           codesLeft={status.backup_codes_remaining}
+          onBlocked={() => setFlow("blocked")}
           onClose={() => setFlow(null)}
           onDone={(s) => done(s, "Two-factor authentication is off. Your other devices stay signed in.")}
         />
@@ -231,7 +279,18 @@ function Row({
  * passkey to sign in, the backup codes stop working) and takes a current code from the app or,
  * from "Use a backup code", one of the backup codes.
  */
-function DisableDialog({ codesLeft, onClose, onDone }: { codesLeft: number; onClose: () => void; onDone: (s: TwoFactorStatus) => void }) {
+function DisableDialog({
+  codesLeft,
+  onBlocked,
+  onClose,
+  onDone,
+}: {
+  codesLeft: number;
+  /** Identity refused it: an organization requires two-factor and this was the last factor. */
+  onBlocked: () => void;
+  onClose: () => void;
+  onDone: (s: TwoFactorStatus) => void;
+}) {
   const [backup, setBackup] = useState(false);
   const [code, setCode] = useState("");
   const [backupCode, setBackupCode] = useState("");
@@ -248,6 +307,10 @@ function DisableDialog({ codesLeft, onClose, onDone }: { codesLeft: number; onCl
       const res = await disableTwoFactor(proof);
       if (res.ok) {
         onDone(res.status);
+        return;
+      }
+      if (res.code === "two_factor_required") {
+        onBlocked();
         return;
       }
       setError(res.error);

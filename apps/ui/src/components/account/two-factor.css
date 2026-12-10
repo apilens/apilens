@@ -16,6 +16,10 @@
 .tf-pill--ok { background: var(--ok-soft); color: var(--ok); }
 .tf-pill--warn { background: var(--warn-soft); color: var(--warn); }
 .tf-pill--error { background: var(--error-soft); color: var(--error); }
+.tf-pill--info { background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); }
+.tf-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tf-why { margin: calc(var(--space-2) - var(--space-4)) 0 0 48px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.tf-btn-locked { opacity: .45; cursor: not-allowed; }
 .tf-notice { margin: 0; font: 400 13px/18px var(--font-sans); color: var(--ok); }
 .tf-notice:empty { display: none; }
 

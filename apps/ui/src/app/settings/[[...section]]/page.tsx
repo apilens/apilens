@@ -14,6 +14,7 @@ import { type Passkey, type SessionInfo, type TwoFactorStatus, type UserContext,
 import { ownedOrgs } from "@/lib/profile";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
 import { resolveTimeZone } from "@/lib/time-zone";
+import { orgNames, requiringOrgs } from "@/lib/two-factor-required";
 
 type Params = { section?: string[] };
 type Search = Record<string, string | string[] | undefined>;
@@ -73,10 +74,12 @@ async function sectionContent(section: AccountSection, context: UserContext, sea
     // One after the other: each call may refresh the session, and refreshes must not race.
     const twoFactor = await loadTwoFactor(next);
     const passkeys = await loadPasskeys(next);
+    const requiring = requiringOrgs(context.orgs);
+    const requiredBy = requiring.length > 0 ? orgNames(requiring) : null;
     return (
       <>
-        <TwoFactorSettings initial={twoFactor} email={context.user.email ?? null} />
-        <PasskeysCard initial={passkeys} />
+        <TwoFactorSettings initial={twoFactor} email={context.user.email ?? null} requiredBy={requiredBy} passkeyCount={passkeys?.length ?? 0} />
+        <PasskeysCard initial={passkeys} requiredBy={requiredBy} totpOn={twoFactor.enabled} />
       </>
     );
   }

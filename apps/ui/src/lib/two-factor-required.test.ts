@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REQUIRED_SETUP_PATH, orgNames, requiredSetupRedirect, requirementCopy, requiringOrgs } from "./two-factor-required";
+import { REQUIRED_SETUP_PATH, orgNames, passkeyRemovalBlocked, turnOffBlocked, requiredSetupRedirect, requirementCopy, requiringOrgs } from "./two-factor-required";
 
 const acme = { name: "Acme", slug: "acme", require_two_factor: true };
 const globex = { name: "Globex", slug: "globex", require_two_factor: true };
@@ -57,5 +57,19 @@ describe("requirementCopy", () => {
       lead: "Acme requires two-step verification. You turned it off to recover your account, so set it up again on your new phone.",
       chipLine: "Other organizations you belong to are not affected.",
     });
+  });
+});
+
+describe("last-factor rules", () => {
+  it("blocks turning the app off only when it is the last factor of a required account", () => {
+    expect(turnOffBlocked("Acme", 0)).toBe(true);
+    expect(turnOffBlocked("Acme", 1)).toBe(false);
+    expect(turnOffBlocked(null, 0)).toBe(false);
+  });
+  it("blocks removing the only passkey when there is no app", () => {
+    expect(passkeyRemovalBlocked("Acme", false, 1)).toBe(true);
+    expect(passkeyRemovalBlocked("Acme", false, 2)).toBe(false);
+    expect(passkeyRemovalBlocked("Acme", true, 1)).toBe(false);
+    expect(passkeyRemovalBlocked(null, false, 1)).toBe(false);
   });
 });

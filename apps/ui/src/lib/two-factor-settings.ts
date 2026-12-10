@@ -126,6 +126,8 @@ export function twoFactorSettingsError(code: string, backup = false): string {
       return "Setup was started again in another tab, so this QR code no longer works. Close this one and finish in the other tab.";
     case "not_enabled":
       return "Two-factor authentication is already off.";
+    case "two_factor_required":
+      return "Your organization requires two-factor authentication, so it can’t be turned off. You can replace the app instead.";
     case "rate_limited":
       return "Too many attempts. Wait a minute and try again.";
     case "network_error":

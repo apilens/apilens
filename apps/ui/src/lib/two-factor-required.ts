@@ -56,3 +56,16 @@ export function requirementCopy(
     chipLine: others,
   };
 }
+
+/**
+ * Whether turning the authenticator app off would leave no second factor while an organization
+ * requires one (115:29242): it is then refused, and the card says why.
+ */
+export function turnOffBlocked(requiredBy: string | null, passkeys: number): boolean {
+  return requiredBy !== null && passkeys === 0;
+}
+
+/** Whether removing a passkey would leave no second factor while an organization requires one (116:12349). */
+export function passkeyRemovalBlocked(requiredBy: string | null, totpOn: boolean, passkeys: number): boolean {
+  return requiredBy !== null && !totpOn && passkeys <= 1;
+}

@@ -16,6 +16,7 @@ import {
 import { Notice } from "../onboarding/auth-primitives";
 import { ObIcon } from "../onboarding/ob";
 import { useTimeZone } from "@/lib/time-zone-context";
+import { passkeyRemovalBlocked } from "@/lib/two-factor-required";
 import "../org-settings/org-settings.css";
 import "./security.css";
 
@@ -30,7 +31,17 @@ type Status = { tone: "ok"; text: string } | null;
  * wrong (already on this device, unsupported browser, network) is a notice above it. `initial` is
  * null when the list could not be loaded.
  */
-export function PasskeysCard({ initial }: { initial: Passkey[] | null }) {
+export function PasskeysCard({
+  initial,
+  requiredBy = null,
+  totpOn = false,
+}: {
+  initial: Passkey[] | null;
+  /** The organizations that require two-factor authentication ("Acme Inc"), or null. */
+  requiredBy?: string | null;
+  /** Whether the authenticator app is on: then no passkey is the last second factor. */
+  totpOn?: boolean;
+}) {
   const [passkeys, setPasskeys] = useState<Passkey[]>(initial ?? []);
   const [status, setStatus] = useState<Status>(null);
   const [error, setError] = useState<string | null>(null);
@@ -157,6 +168,7 @@ export function PasskeysCard({ initial }: { initial: Passkey[] | null }) {
                   }}
                   onCancelConfirm={() => setRemoving(null)}
                   onRemoved={() => removed(p)}
+                  blockedBy={passkeyRemovalBlocked(requiredBy, totpOn, passkeys.length) ? (requiredBy ?? "Your organization") : null}
                 />
               ))}
             </tbody>
@@ -181,6 +193,8 @@ interface RowProps {
   onConfirm: () => void;
   onCancelConfirm: () => void;
   onRemoved: () => void;
+  /** Removing would leave no second factor that this organization requires (116:12349). */
+  blockedBy: string | null;
 }
 
 function PasskeyRow(props: RowProps) {
@@ -256,7 +270,13 @@ function PasskeyRow(props: RowProps) {
           </td>
         </tr>
       ) : null}
-      {confirming ? <RemoveConfirm passkey={p} onCancel={props.onCancelConfirm} onRemoved={props.onRemoved} /> : null}
+      {confirming ? (
+        props.blockedBy ? (
+          <RemoveBlocked by={props.blockedBy} onClose={props.onCancelConfirm} />
+        ) : (
+          <RemoveConfirm passkey={p} onCancel={props.onCancelConfirm} onRemoved={props.onRemoved} />
+        )
+      ) : null}
     </>
   );
 }
@@ -335,6 +355,34 @@ function RenameForm({ passkey, onCancel, onRenamed }: { passkey: Passkey; onCanc
         </p>
       ) : null}
     </form>
+  );
+}
+
+/** Why the only passkey of an account an organization requires two-step sign-in of can't go. */
+function RemoveBlocked({ by, onClose }: { by: string; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus();
+  }, []);
+  return (
+    <tr className="pk-confirm-row">
+      <td colSpan={5}>
+        <div className="pk-panel pk-panel--warn pk-confirm" role="group" aria-label="Can’t remove this passkey">
+          <p>
+            You can’t remove your only passkey. {by} requires two-step sign-in and this passkey is your second step. Set up an authenticator
+            app or add another passkey first.
+          </p>
+          <div className="row">
+            <button ref={close} type="button" className="ah-btn ah-btn--secondary ah-btn--sm" onClick={onClose}>
+              Close
+            </button>
+            <a className="ah-btn ah-btn--primary ah-btn--sm" href="#two-factor" onClick={onClose}>
+              Set up authenticator app
+            </a>
+          </div>
+        </div>
+      </td>
+    </tr>
   );
 }
 
