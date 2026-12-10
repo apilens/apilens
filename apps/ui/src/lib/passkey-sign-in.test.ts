@@ -5,6 +5,7 @@ import {
   accountMismatch,
   afterPasskey,
   mismatchCopy,
+  continueRoute,
   passkeyFirst,
   pickStatus,
   ssoPasskeyNotice,
@@ -112,6 +113,27 @@ describe("passkeyFirst", () => {
   it("not without WebAuthn, nor right after the passkey failed", () => {
     expect(passkeyFirst("neel@acme.dev", device, { supported: false, failed: false })).toBeNull();
     expect(passkeyFirst("neel@acme.dev", device, { supported: true, failed: true })).toBeNull();
+  });
+});
+
+describe("continueRoute", () => {
+  const base = { remembered: false, immediate: false, codeNow: false, signup: false, failed: false };
+
+  it("K4: a remembered passkey stored here opens its prompt", () => {
+    expect(continueRoute({ ...base, remembered: true })).toBe("prompt");
+    expect(continueRoute({ ...base, remembered: true, immediate: true })).toBe("prompt");
+  });
+
+  it("K4b: Chrome checks this device for any other address", () => {
+    expect(continueRoute({ ...base, immediate: true })).toBe("check");
+  });
+
+  it("everyone else, sign up, a code asked for, or a passkey that just failed: the code", () => {
+    expect(continueRoute(base)).toBe("code");
+    expect(continueRoute({ ...base, immediate: true, signup: true })).toBe("code");
+    expect(continueRoute({ ...base, immediate: true, codeNow: true })).toBe("code");
+    expect(continueRoute({ ...base, remembered: true, codeNow: true })).toBe("code");
+    expect(continueRoute({ ...base, immediate: true, failed: true })).toBe("code");
   });
 });
 

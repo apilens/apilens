@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   type PasskeyResult,
   conditionalMediationAvailable,
+  immediatePasskeysAvailable,
   confirmPasskeyAccount,
   passkeyError,
   passkeysSupported,
@@ -38,6 +39,7 @@ import {
   type PasskeyNotice,
   accountMismatch,
   afterPasskey,
+  continueRoute,
   passkeyFirst,
   pickStatus,
   ssoPasskeyNotice,
@@ -147,6 +149,15 @@ export function SignIn({
   const [ssoRefused, setSsoRefused] = useState<string | null>(null);
   // Passkeys: assumed until the browser proves it has no WebAuthn (most do, so no layout shift).
   const [passkeys, setPasskeys] = useState(true);
+  // Chrome 149+: Continue can ask whether a passkey is stored on this device (Immediate UI mode).
+  const [immediate, setImmediate] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void immediatePasskeysAvailable().then((yes) => live && setImmediate(yes));
+    return () => {
+      live = false;
+    };
+  }, []);
   // "Sign in with a passkey" is waiting on the browser's sheet.
   const [keyBusy, setKeyBusy] = useState(false);
   // The notice over the field after a cancelled passkey sheet (K3, K5), with a key to show it afresh.
@@ -363,7 +374,23 @@ export function SignIn({
       focusContinue.current = true;
       return;
     }
-    // 3. The email code.
+    // 3. Chrome 149+: a passkey stored on this device, for any account (the browser's dialog
+    //    shows only when there is one). Refused or dismissed, the code follows straight away.
+    if (continueRoute({ remembered: false, immediate, codeNow, signup, failed: passkeyFailed }) === "check") {
+      const res = await signInWithPasskey({ mediation: "immediate", typed: address, next });
+      if (res.ok) return signedIn(res, address);
+      const other = accountMismatch(res, address);
+      if (other) {
+        setBusy(false);
+        return setMismatch(other);
+      }
+      if (res.code === "sso_required") {
+        setBusy(false);
+        if (refusedForSSO(res, address)) return;
+        setBusy(true);
+      }
+    }
+    // 4. The email code.
     setPending("code");
     await sendCode(address);
   };

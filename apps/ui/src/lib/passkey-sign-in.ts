@@ -93,6 +93,24 @@ export function passkeyFirst(
   return device.find((a) => a.method === "passkey" && a.onDevice === true && sameAddress(a.email, address)) ?? null;
 }
 
+/**
+ * What Continue does for an address after SSO (K4, K4b):
+ *
+ * - "prompt": this device remembers that account's passkey stored here: open it (email hint).
+ * - "check": Chrome's Immediate UI mode can tell whether any passkey is stored on this device.
+ *   Its dialog shows only when one is; otherwise the browser refuses at once, with nothing on
+ *   screen, and the code is sent. A dismissed dialog reads the same (the browser does not say),
+ *   so it sends the code too: the one place a closed passkey dialog leads to a code.
+ * - "code": everyone else, and right after the person asked for the code.
+ */
+export type ContinueRoute = "prompt" | "check" | "code";
+
+export function continueRoute(o: { remembered: boolean; immediate: boolean; codeNow: boolean; signup: boolean; failed: boolean }): ContinueRoute {
+  if (o.codeNow || o.signup) return "code";
+  if (o.remembered) return "prompt";
+  return o.immediate && !o.failed ? "check" : "code";
+}
+
 /** K6's copy: the person typed `typed` and picked the passkey of `account`. */
 export function mismatchCopy(typed: string, account: string) {
   return {
