@@ -1,17 +1,15 @@
-{{- /* Data: device, ip, time. */ -}}
+{{- /* Data: device, ip, time; optional method, location. Figma E5 (180:194). */ -}}
 {{define "subject"}}New sign-in to your APILens account{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
-Your APILens account was signed in to from a device we have not seen before.
-
-Device: {{.device}}
-IP address: {{.ip}}
-Time: {{datetime .time}}
-
-If this was you, there is nothing to do.
-
-Not you? Sign out that session and check your security settings:
-{{link "/settings/sessions"}}
+{{template "tag" (dict "label" "Security" "tone" "warning")}}
+{{template "heading" (print "New sign-in from " .device)}}
+{{template "para" "Your account was just signed in from a device or network we haven't seen recently."}}
+{{template "details" (rows "Device" .device "Signed in with" (index . "method") "Location" (approx (index . "location")) "IP address" .ip "Time" (datetime .time))}}
+{{template "para" "Was this you? You don't need to do anything."}}
+{{template "callout" (dict "text" "Wasn't you? Sign that session out now and turn on two-step verification." "tone" "danger")}}
+{{template "button" (dict "href" (link "/settings/sessions") "label" "Review sessions" "kind" "danger")}}
 {{- end}}
 
-{{define "reason"}}You're getting this because your APILens account was signed in from a device or network we haven't seen recently.{{end}}
+{{define "reason"}}You're getting this because of a sign-in to your APILens account from a new device.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/security") "label" "Security settings") help)}}{{end}}

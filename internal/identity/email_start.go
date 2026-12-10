@@ -21,6 +21,7 @@ import (
 	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/identity/emailauth"
+	"github.com/apilens/apilens/internal/identity/session"
 	"github.com/apilens/apilens/internal/identity/store/db"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/ratelimit"
@@ -237,9 +238,14 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 		return nil, Err(CodeInternal)
 	}
 
+	// Where the request came from, so someone who did not ask for the
+	// code can tell.
 	job := email.SendArgs{To: addr, Template: email.TemplateAuthCode, Data: map[string]any{
 		"code":       issued.Code,
 		"expires_in": fmt.Sprintf("%d minutes", int(emailauth.TTL/time.Minute)),
+		"email":      addr,
+		"device":     session.DeviceLabel(req.UserAgent),
+		"time":       e.now().UTC().Format(time.RFC3339),
 	}}
 	if userID == nil && intent == emailauth.IntentSignIn {
 		job = email.SendArgs{To: addr, Template: email.TemplateAuthNoAccount, Data: map[string]any{"email": addr}}

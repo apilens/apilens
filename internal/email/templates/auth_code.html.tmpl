@@ -1,10 +1,14 @@
+{{- /* Data: code (6 digits), expires_in; optional email, device, location, time. Figma E1 (180:13). */ -}}
 {{template "layout" .}}
 {{- define "content" -}}
-<p style="margin:0 0 16px 0;">Use this code to sign in to APILens:</p>
-<p class="code" style="margin:0 0 24px 0;padding:12px 16px;border-radius:6px;background:#f2f2f5;color:#0d1117;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:0.2em;">{{.code}}</p>
-<p class="muted" style="margin:0 0 8px 0;color:#556070;">The code expires in {{.expires_in}} and works once.</p>
-<p class="muted" style="margin:0;color:#556070;">If you did not try to sign in, ignore this email. Nobody can sign in without the code.</p>
+{{template "tag" (dict "label" "Sign-in" "tone" "accent")}}
+{{template "heading" "Your sign-in code"}}
+{{template "para" (print "Enter this code on the APILens sign-in page. It works once, for the next " .expires_in ".")}}
+{{template "code" .code}}
+{{template "details" (rows "Requested from" (index . "device") "Location" (approx (index . "location")) "Time" (datetime (index . "time")))}}
+{{template "callout" (dict "text" "Didn't ask for this? Ignore this email. Nobody can sign in without the code." "tone" "info")}}
 {{- end}}
 
+{{define "reason"}}You're getting this because someone used {{with index . "email"}}{{.}}{{else}}this address{{end}} to sign in to APILens.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/security") "label" "Security settings") help)}}{{end}}
 {{define "preheader"}}{{spaced .code}} · works once, for {{.expires_in}}{{end}}
-{{define "reason"}}You're getting this because someone asked to sign in to APILens with this address.{{end}}

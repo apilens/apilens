@@ -1,10 +1,15 @@
+{{- /* Data: code (6 digits), expires_in. Figma E3 (180:109). No sign-in link, on purpose. */ -}}
 {{template "layout" .}}
 {{- define "content" -}}
-<p style="margin:0 0 16px 0;">Enter this code in APILens to confirm it is you before a sensitive change:</p>
-<p class="code" style="margin:0 0 24px 0;padding:12px 16px;border-radius:6px;background:#f2f2f5;color:#0d1117;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:0.2em;">{{.code}}</p>
-<p class="muted" style="margin:0 0 8px 0;color:#556070;">The code expires in {{.expires_in}} and works once.</p>
-<p class="muted" style="margin:0;color:#556070;">If you did not ask for this code, someone may be using your signed-in session. Sign out of your other sessions from the Security page.</p>
+{{template "tag" (dict "label" "Security" "tone" "warning")}}
+{{template "heading" "Confirm it's you"}}
+{{template "para" "Enter this code in APILens to continue with a security change on your account."}}
+{{template "code" .code}}
+{{template "note" (print "The code expires in " .expires_in " and works once.")}}
+{{template "callout" (dict "text" "Didn't try to change anything? Someone may be using your session. Review your sessions and sign out the ones you don't know." "tone" "warning")}}
+{{template "button" (dict "href" (link "/settings/sessions") "label" "Review sessions" "kind" "secondary")}}
 {{- end}}
 
+{{define "reason"}}You're getting this because a signed-in session asked to confirm a security change.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/security") "label" "Security settings"))}}{{end}}
 {{define "preheader"}}Your code: {{spaced .code}} · expires in {{.expires_in}}{{end}}
-{{define "reason"}}You're getting this because someone asked to confirm it's you before a change to your APILens account.{{end}}

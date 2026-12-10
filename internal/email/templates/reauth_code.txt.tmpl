@@ -1,14 +1,15 @@
-{{- /* Data: code (6 digits), expires_in ("15 minutes"). */ -}}
-{{define "subject"}}Your APILens confirmation code is {{.code}}{{end -}}
+{{- /* Data: code (6 digits), expires_in. Figma E3 (180:109). No sign-in link, on purpose. */ -}}
+{{define "subject"}}Confirm it's you{{end -}}
 {{template "layout" .}}
 {{- define "content" -}}
-Enter this code in APILens to confirm it is you before a sensitive change:
-
-    {{.code}}
-
-The code expires in {{.expires_in}} and works once.
-
-If you did not ask for this code, someone may be using your signed-in session. Sign out of your other sessions from the Security page.
+{{template "tag" (dict "label" "Security" "tone" "warning")}}
+{{template "heading" "Confirm it's you"}}
+{{template "para" "Enter this code in APILens to continue with a security change on your account."}}
+{{template "code" .code}}
+{{template "note" (print "The code expires in " .expires_in " and works once.")}}
+{{template "callout" (dict "text" "Didn't try to change anything? Someone may be using your session. Review your sessions and sign out the ones you don't know." "tone" "warning")}}
+{{template "button" (dict "href" (link "/settings/sessions") "label" "Review sessions" "kind" "secondary")}}
 {{- end}}
 
-{{define "reason"}}You're getting this because someone asked to confirm it's you before a change to your APILens account.{{end}}
+{{define "reason"}}You're getting this because a signed-in session asked to confirm a security change.{{end}}
+{{define "footer_links"}}{{template "links" (list (dict "href" (link "/settings/security") "label" "Security settings"))}}{{end}}

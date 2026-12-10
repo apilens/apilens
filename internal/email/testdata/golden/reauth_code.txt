@@ -1,15 +1,22 @@
-Subject: Your APILens confirmation code is 590214
+Subject: Confirm it's you
 
 APILens
 
-Enter this code in APILens to confirm it is you before a sensitive change:
+Security
 
-    590214
+Confirm it's you
 
-The code expires in 15 minutes and works once.
+Enter this code in APILens to continue with a security change on your account.
 
-If you did not ask for this code, someone may be using your signed-in session. Sign out of your other sessions from the Security page.
+    731 054
+
+The code expires in 10 minutes and works once.
+
+Didn't try to change anything? Someone may be using your session. Review your sessions and sign out the ones you don't know.
+
+Review sessions: https://app.example.com/settings/sessions
 
 --
-You're getting this because someone asked to confirm it's you before a change to your APILens account.
+You're getting this because a signed-in session asked to confirm a security change.
+Security settings: https://app.example.com/settings/security
 APILens · API observability for teams · apilens.ai

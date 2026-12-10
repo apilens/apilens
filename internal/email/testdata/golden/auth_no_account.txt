@@ -1,16 +1,19 @@
-Subject: No APILens account uses this email address
+Subject: No APILens account for neel@acme.dev
 
 APILens
 
-Someone asked to sign in to APILens with ada+test@example.com, but no APILens account uses this address.
+Sign-in
 
-To create an account with this address, open:
-https://app.example.com/sign-up?email=ada%2Btest%40example.com
+There's no account for this address
 
-If you have an account under a different address, sign in with that one instead.
+Someone, hopefully you, tried to sign in to APILens with neel@acme.dev. There's no account for it yet.
 
-If you did not try to sign in, ignore this email. No account was created.
+Create an account: https://app.example.com/sign-up?email=neel%40acme.dev
+
+Signed up with a different address? Sign in with that one instead.
+
+Didn't try to sign in? You can ignore this email.
 
 --
-You're getting this because someone used ada+test@example.com to sign in to APILens.
+You're getting this because someone used neel@acme.dev to sign in to APILens.
 APILens · API observability for teams · apilens.ai
