@@ -1,10 +1,35 @@
+{{- /* Data: org, inviter, role, token, expires_at; optional email, inviter_email, projects [{name, role}]. Figma E16 (182:249), E17 (182:304). */ -}}
 {{template "layout" .}}
 {{- define "content" -}}
-<p style="margin:0 0 24px 0;"><strong>{{.inviter}}</strong> invited you to join the <strong>{{.org}}</strong> organization on APILens with the {{.role}} role{{if .project}}, and the <strong>{{.project}}</strong> project with the {{.project_role}} role{{end}}.</p>
-<p style="margin:0 0 24px 0;"><a class="button" href="{{link (print "/invite/" (seg .token))}}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:#5b4bff;color:#ffffff;font-weight:600;text-decoration:none;">Accept invitation</a></p>
-<p class="muted" style="margin:0 0 8px 0;color:#556070;">The invitation expires on {{date .expires_at}}.</p>
-<p class="muted" style="margin:0;color:#556070;">If you were not expecting this invitation, you can ignore this email.</p>
+{{- $p := index . "projects" -}}
+{{- $n := count $p -}}
+{{- $accept := dict "href" (link (print "/invite/" (seg .token))) "label" "Accept invitation" "kind" "primary" -}}
+{{template "tag" (dict "label" "Invitation" "tone" "accent")}}
+{{template "heading" (print "Join " .org " on APILens")}}
+{{- if eq $n 1}}
+{{- $one := index $p 0}}
+{{template "para" (print (who .inviter (index . "inviter_email")) " invited you to join " .org " as " (a .role) " " (cap .role) ", with " (cap $one.role) " access to " $one.name ".")}}
+{{template "button" $accept}}
+{{template "details" (rows "Organization" .org "Your role" (cap .role) "Project" (dot $one.name (cap $one.role)) "Expires" (date .expires_at))}}
+{{- else if gt $n 1}}
+{{template "para" (print (who .inviter (index . "inviter_email")) " invited you to join " .org " as " (a .role) " " (cap .role) ", with access to " $n " projects.")}}
+{{template "details" (pairs $p "name" "role")}}
+{{template "button" $accept}}
+{{- else}}
+{{template "para" (print (who .inviter (index . "inviter_email")) " invited you to join " .org " as " (a .role) " " (cap .role) ".")}}
+{{template "button" $accept}}
+{{template "details" (rows "Organization" .org "Your role" (cap .role) "Expires" (date .expires_at))}}
+{{- end}}
+{{- if gt $n 1}}
+{{template "note" (print "It expires on " (date .expires_at) ".")}}
+{{- end}}
+{{- with index . "email"}}
+{{template "note" (print "This invitation was sent to " . ". Sign in or sign up with that address to accept it.")}}
+{{- end}}
+{{template "note" "Not expecting it? You can ignore this email."}}
 {{- end}}
 
-{{define "preheader"}}Join as {{.role}} · expires {{date .expires_at}}{{end}}
-{{define "reason"}}You're getting this because {{.inviter}} invited this address to {{.org}}.{{end}}
+{{define "reason"}}You're getting this because {{.inviter}} invited {{with index . "email"}}{{.}}{{else}}this address{{end}} to {{.org}}.{{end}}
+{{define "footer_links"}}{{template "links" (list help)}}{{end}}
+{{define "preheader"}}{{- $p := index . "projects" -}}
+{{if gt (count $p) 1}}{{cap .role}} of {{.org}}, with access to {{count $p}} projects{{else}}Join as {{a .role}} {{cap .role}} · expires {{day .expires_at}}{{end}}{{end}}

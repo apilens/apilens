@@ -85,10 +85,14 @@ func TestInvitationProjectGrantAccepted(t *testing.T) {
 	}
 	inv := res[0].Invitation.ID
 
-	// The email names the one project.
+	// The email lists the one project.
 	mails := f.invitationEmails(t)
-	if len(mails) != 1 || mails[0].Data["project"] != "Shop" || mails[0].Data["project_role"] != "editor" {
+	if len(mails) != 1 {
 		t.Fatalf("emails = %+v", mails)
+	}
+	if ps, _ := mails[0].Data["projects"].([]any); len(ps) != 1 ||
+		ps[0].(map[string]any)["name"] != "Shop" || ps[0].(map[string]any)["role"] != "editor" {
+		t.Fatalf("email projects = %+v", mails[0].Data["projects"])
 	}
 	token, _ := mails[0].Data["token"].(string)
 

@@ -1,16 +1,24 @@
-Subject: Ada Lovelace invited you to Shop <EU> in Acme <Labs> on APILens
+Subject: Amit Shah invited you to payments-api in Acme <Labs> on APILens
 
 APILens
 
-Ada Lovelace invited you to join the Acme <Labs> organization on APILens with the member role, and the Shop <EU> project with the editor role.
+Invitation
 
-Accept the invitation:
-https://app.example.com/invite/inv_9f8e7d
+Join Acme <Labs> on APILens
 
-The invitation expires on 11 November 2026.
+Amit Shah (amit@acme.dev) invited you to join Acme <Labs> as a Member, with Editor access to payments-api.
 
-If you were not expecting this invitation, you can ignore this email.
+Accept invitation: https://app.example.com/invite/inv_9f8e7d
+
+Organization: Acme <Labs>
+Your role: Member
+Project: payments-api · Editor
+Expires: 17 Dec 2026
+
+This invitation was sent to neel@acme.dev. Sign in or sign up with that address to accept it.
+
+Not expecting it? You can ignore this email.
 
 --
-You're getting this because Ada Lovelace invited this address to Acme <Labs>.
+You're getting this because Amit Shah invited neel@acme.dev to Acme <Labs>.
 APILens · API observability for teams · apilens.ai
