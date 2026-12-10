@@ -418,7 +418,8 @@ another tab (`pending_replaced`,
 and [115:24618](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-24618) is not
 built). "Make new backup codes" warns that the current ones stop working, asks for a code from
 the app ([115:25025](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-25025), wrong
-[115:25406](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-25406)), then shows the
+[115:25406](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-25406)) or, from "Use a
+backup code" (not in the design), one of the current backup codes, then shows the
 ten new codes in the same locked save step
 ([115:25791](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-25791), saved
 [115:26206](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-26206)).

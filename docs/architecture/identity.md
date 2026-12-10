@@ -242,7 +242,8 @@ need a fresh one in the request, so a stolen session alone cannot touch 2FA:
 `POST /api/v1/auth/2fa/disable` `{code | backup_code}` (exactly one) deletes
 the secret and every backup code, audits `totp.disabled` (metadata `method`)
 and enqueues the `security_change` email (`totp_disabled`);
-`POST /api/v1/auth/2fa/backup-codes/regenerate` `{code}` replaces the backup
+`POST /api/v1/auth/2fa/backup-codes/regenerate` `{code | backup_code}`
+(exactly one; someone without their phone can use a backup code) replaces the backup
 codes with 10 new ones, returned once, and enqueues the `security_change`
 email (`backup_codes_regenerated`). Each runs in one transaction that locks
 the confirmed `user_totp` row. A wrong code or a wrong or spent backup code
