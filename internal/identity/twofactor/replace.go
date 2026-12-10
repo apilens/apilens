@@ -110,6 +110,12 @@ func (s *Service) ConfirmReplace(ctx context.Context, user, sid uuid.UUID, code,
 	if _, err := q.SwapReplacementTOTP(ctx, user); err != nil {
 		return fmt.Errorf("twofactor: swap secret: %w", err)
 	}
+	// Browsers trusted to skip the old app are not trusted for the new one.
+	// The swap updates the row in place, so the user_totp cascade does not
+	// clear them.
+	if _, err := q.DeleteTrustedBrowsersForUser(ctx, user); err != nil {
+		return fmt.Errorf("twofactor: clear trusted browsers: %w", err)
+	}
 	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
 		User:  &user,
 		Actor: &user,

@@ -43,12 +43,16 @@ type TrustedBrowser struct {
 }
 
 // TrustAllowed reports whether user may skip the second factor on a trusted
-// browser at all. It is the one place a policy that requires the second
-// factor on every sign-in plugs in (an organization's "require 2FA every
-// time" setting): when it answers false, trusting is neither offered nor
-// honoured. No such policy exists yet, so every user with 2FA on may.
-func (s *Service) TrustAllowed(_ context.Context, _ uuid.UUID) (bool, error) {
-	return true, nil
+// browser at all. It is the one place the policy that requires the second
+// factor on every sign-in plugs in: a member of an organization that
+// requires two-factor authentication is asked for it every time, so trusting
+// is neither offered nor honoured for them.
+func (s *Service) TrustAllowed(ctx context.Context, user uuid.UUID) (bool, error) {
+	required, err := PolicyOn(s.q).RequiredByOrg(ctx, user)
+	if err != nil {
+		return false, fmt.Errorf("twofactor: trust policy: %w", err)
+	}
+	return !required, nil
 }
 
 // TrustBrowser trusts the browser of the current request (audit.RequestFrom)

@@ -355,7 +355,9 @@ type Querier interface {
 	// Makes the pending replacement the user's secret and clears it (replacing
 	// the authenticator app, step 2): the old app stops working. Run it on the
 	// row LockConfirmedTOTP locked. Returns pgx.ErrNoRows when no replacement
-	// is pending.
+	// is pending. The replay marker resets with the secret: no code of the old
+	// secret is valid for the new one, and the new app's first code may share
+	// the time step of the old app's last sign-in.
 	SwapReplacementTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, error)
 	TouchLastLogin(ctx context.Context, id uuid.UUID) error
 	// Records a successful sign-in through an organization's connection.
