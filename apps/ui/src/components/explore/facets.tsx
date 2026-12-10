@@ -194,6 +194,18 @@ function useFacetValues(project: string, q: ExploreQuery, panel: PanelField, sea
 }
 
 /**
+ * The counts of one field for the controls outside the sidebar (the chart legend's levels, the
+ * title row's App and Environment): the same read and cache as its facet, with Level summed from
+ * the status counts as the facet sums it. `values` is empty until the counts answer.
+ */
+export function useFieldCounts(project: string, q: ExploreQuery, field: "level" | "app" | "env", refresh: number): { state: Read["state"]; values: Values; retry: () => void } {
+  const [read, retry] = useFacetValues(project, q, field, "", true, refresh);
+  const statusConds = q.conds.filter((c) => c.field === "status" && c.op === "neq");
+  const values = read.state !== "ok" ? [] : field === "level" ? levelValues(read.values, statusConds) : read.values;
+  return { state: read.state, values, retry };
+}
+
+/**
  * Explore's facet sidebar (#1052, after Supabase's DataTableFilterCheckbox): first the Time Range
  * (the only place the range is set, time-range.tsx), then Level (success,
  * warning, error), App, Environment, Method and last Status (the codes); Endpoint, Consumer and Consumer group are the filter bar's, each a list of values with a checkbox

@@ -15,6 +15,9 @@ import {
   URL_DEBOUNCE_MS,
   exploreUrl,
   isCustom,
+  LEVELS,
+  levelState,
+  toggleLevel,
   rangeSentence,
   rangeText,
   routeSearch,
@@ -35,7 +38,7 @@ import { CopyAction } from "./copy-action";
 import { download, ExportMenu } from "./export-dialog";
 import { filterActions } from "./field-actions";
 import { FieldMenu } from "./field-menu";
-import { FacetPanel } from "./facets";
+import { FacetPanel, useFieldCounts } from "./facets";
 import { LogTable } from "./log-table";
 import { PillBar } from "./pill-bar";
 import { RequestDrawer, RequestPanel } from "./request-panel";
@@ -469,6 +472,11 @@ export function ExploreApp({
   });
 
   const total = timeline ? (timeline.buckets ?? []).reduce((n, b) => n + b.requests, 0) : null;
+  // The legend's levels count as the Level facet does, so a picked level keeps the others' counts.
+  const levelCounts = useFieldCounts(project, q, "level", refresh);
+  const legendLevels = Object.fromEntries(
+    LEVELS.map((l) => [l, { count: levelCounts.state === "ok" ? (levelCounts.values.find((v) => v.value === l)?.count ?? 0) : null, state: levelState(q.conds, l) }]),
+  ) as Record<(typeof LEVELS)[number], { count: number | null; state: "on" | "partial" | "off" }>;
   const facets = <FacetPanel project={project} query={q} onChange={setConds} onRange={setRange} refresh={refresh} />;
   const auto = autoHidden(rows ?? []);
 
@@ -583,7 +591,13 @@ export function ExploreApp({
             </p>
           ) : null}
           <div className={`exr-data${stale ? " is-stale" : ""}`} aria-busy={stale || undefined}>
-            <StatusChart timeline={timeline} shown={shownClasses(q.conds)} onRange={(from, to) => setRange({ range: q.range, from, to })} />
+            <StatusChart
+              timeline={timeline}
+              shown={shownClasses(q.conds)}
+              onRange={(from, to) => setRange({ range: q.range, from, to })}
+              levels={legendLevels}
+              onLevel={(l) => setConds(toggleLevel(q.conds, l))}
+            />
             {rows === null && !stale ? (
               <div className="ex-notice ex-notice--error" role="alert">
                 <ObIcon name="info" />

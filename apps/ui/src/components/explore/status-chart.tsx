@@ -20,10 +20,13 @@ const CHAR_PX = 7;
 
 /** Bottom up, as the Figma stacks them: success, warning, then error on top. */
 const LAYERS = [
-  { key: "successful", cls: "2xx", level: "Success", code: "2–3xx", className: "exc-ok" },
-  { key: "client_errors", cls: "4xx", level: "Warning", code: "4xx", className: "exc-4xx" },
-  { key: "server_errors", cls: "5xx", level: "Error", code: "5xx", className: "exc-5xx" },
+  { key: "successful", cls: "2xx", level: "Success", id: "success", code: "2–3xx", className: "exc-ok" },
+  { key: "client_errors", cls: "4xx", level: "Warning", id: "warning", code: "4xx", className: "exc-4xx" },
+  { key: "server_errors", cls: "5xx", level: "Error", id: "error", code: "5xx", className: "exc-5xx" },
 ] as const;
+
+/** A level in the legend: its count (as the Level facet counts it; null while loading) and whether the filter holds it. */
+export type LegendLevel = { count: number | null; state: "on" | "partial" | "off" };
 
 type Layer = (typeof LAYERS)[number]["cls"];
 
@@ -55,10 +58,16 @@ export function StatusChart({
   timeline,
   shown,
   onRange,
+  levels,
+  onLevel,
 }: {
   timeline: RequestTimeline | null;
   shown: ReadonlySet<Layer>;
   onRange: (from: string, to: string) => void;
+  /** The legend's levels, by id; without them the legend counts the timeline and cannot filter. */
+  levels?: Record<"success" | "warning" | "error", LegendLevel>;
+  /** Adds or removes a level from the filter, as the Level facet's checkbox does. */
+  onLevel?: (level: "success" | "warning" | "error") => void;
 }) {
   const tz = useTimeZone();
   const id = useId();
@@ -178,16 +187,41 @@ export function StatusChart({
 
   return (
     <section className="exc" aria-label="Requests over time">
-      <div className="exc-legend">
-        {layers.map((l) => (
-          <p key={l.key} className="exc-legend__item">
-            <span className={`exc-dot exc-dot--${l.cls}`} aria-hidden="true" />
-            <span className="exc-legend__lv">{l.level}</span>
-            <span className="exc-legend__n" title={`${sums[l.key].toLocaleString("en-US")} requests`}>
-              {compactCount(sums[l.key])}
-            </span>
-          </p>
-        ))}
+      <div className="exc-legend" role={onLevel ? "group" : undefined} aria-label={onLevel ? "Filter by level" : undefined}>
+        {(onLevel ? LAYERS : layers).map((l) => {
+          const n = levels?.[l.id].count ?? sums[l.key];
+          const body = (
+            <>
+              <span className={`exc-dot exc-dot--${l.cls}`} aria-hidden="true" />
+              <span className="exc-legend__lv">{l.level}</span>
+              <span className="exc-legend__n">{compactCount(n)}</span>
+            </>
+          );
+          if (!onLevel) {
+            return (
+              <p key={l.key} className="exc-legend__item" title={`${n.toLocaleString("en-US")} requests`}>
+                {body}
+              </p>
+            );
+          }
+          // Clicking a level adds it to the Level filter or takes it out (as its facet checkbox);
+          // while some level is picked, the others are dimmed.
+          const state = levels?.[l.id].state ?? "off";
+          const filtered = Object.values(levels ?? {}).some((v) => v.state !== "off");
+          const on = filtered && state !== "off";
+          return (
+            <button
+              key={l.key}
+              type="button"
+              className={`exc-legend__item${filtered && !on ? " is-off" : ""}`}
+              aria-pressed={on}
+              title={`${n.toLocaleString("en-US")} requests · ${on ? `click to remove ${l.level} from the filter` : filtered ? `click to add ${l.level} to the filter` : `click to show only ${l.level}`}`}
+              onClick={() => onLevel(l.id)}
+            >
+              {body}
+            </button>
+          );
+        })}
         <p className="exc-legend__hint" aria-hidden="true">
           Drag across the chart to zoom
         </p>
