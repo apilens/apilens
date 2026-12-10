@@ -128,13 +128,37 @@ export async function exchangeTwoFactor(
   return { kind: "error", code };
 }
 
+/** An account recovery the signing-in user already asked for (R5). */
+export interface PendingRecovery {
+  ready: boolean;
+  /** Milliseconds since the epoch. */
+  readyAt: number;
+}
+
+function pendingRecovery(value: unknown): PendingRecovery | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const v = value as Record<string, unknown>;
+  const at = typeof v.ready_at === "string" ? Date.parse(v.ready_at) : Number.NaN;
+  if ((v.status !== "pending" && v.status !== "ready") || Number.isNaN(at)) return undefined;
+  return { ready: v.status === "ready", readyAt: at };
+}
+
+const RECOVERY_WHEN: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+
+/** R5's notice: two-factor is still fully on while a recovery waits, and when that ends. */
+export function recoveryPendingMessage(r: PendingRecovery, timeZone?: string): string {
+  if (r.ready) return "Account recovery is ready. Finish it from the link we emailed you, or sign in with a code as usual.";
+  const when = new Intl.DateTimeFormat("en-GB", { ...RECOVERY_WHEN, timeZone }).format(r.readyAt);
+  return `Account recovery is pending. Two-factor turns off after ${when}, from the link we email you.`;
+}
+
 /** Where the pending sign-in stands when the page loads. */
 export type TwoFactorStatus =
   /**
    * It can still finish: what identity still allows, seconds until it times out, and whether
    * "trust this browser" may be offered.
    */
-  | { kind: "active"; attemptsLeft: number; expiresIn: number; trustAllowed: boolean }
+  | { kind: "active"; attemptsLeft: number; expiresIn: number; trustAllowed: boolean; recovery?: PendingRecovery }
   /** This browser is trusted (T12): the session cookie is set, go to `next`. */
   | { kind: "signed_in"; next: string }
   /** It timed out, was used or ran out of attempts (T11). */
@@ -159,11 +183,13 @@ export async function checkTwoFactor(fetcher: typeof fetch = fetch): Promise<Two
     if (b.status !== "active") return { kind: "unknown" };
     const attemptsLeft = typeof b.attempts_left === "number" && b.attempts_left > 0 ? b.attempts_left : MAX_TWO_FACTOR_ATTEMPTS;
     const expiresIn = typeof b.expires_in === "number" && b.expires_in > 0 ? b.expires_in : 0;
+    const recovery = pendingRecovery(b.recovery);
     return {
       kind: "active",
       attemptsLeft: Math.min(attemptsLeft, MAX_TWO_FACTOR_ATTEMPTS),
       expiresIn,
       trustAllowed: b.trust_allowed === true,
+      ...(recovery ? { recovery } : {}),
     };
   } catch {
     return { kind: "unknown" };

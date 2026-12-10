@@ -1,7 +1,7 @@
 // GET /api/auth/2fa/status: whether the pending 2FA sign-in in this browser can still finish.
 // The two-factor page calls it on load (T11), so a refresh or Back after the 5-minute window shows
 // "this sign-in timed out" instead of a form that can only fail. Answers
-// `{ok: true, next, status: "active", attempts_left, expires_in, trust_allowed}` or
+// `{ok: true, next, status: "active", attempts_left, expires_in, trust_allowed, recovery?}` or
 // `{ok: true, next, status: "expired"}`; an expired one also loses its cookie. Counts no attempt.
 //
 // A browser trusted within the last 30 days (T12) skips the step here: with its cookie, and when
@@ -56,6 +56,7 @@ export async function GET(req: NextRequest) {
       attempts_left: pending.attempts_left,
       expires_in: pending.expires_in,
       trust_allowed: pending.trust_allowed === true,
+      ...(pending.recovery ? { recovery: pending.recovery } : {}),
     });
     if (untrusted) clearTrustedBrowserCookie(res);
     return res;

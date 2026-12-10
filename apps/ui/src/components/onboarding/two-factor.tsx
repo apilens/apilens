@@ -13,6 +13,7 @@ import {
   MAX_TWO_FACTOR_ATTEMPTS,
   TWO_FACTOR_NETWORK_MESSAGE,
   TWO_FACTOR_PASSKEY_PATH,
+  type PendingRecovery,
   type TwoFactorHint,
   type TwoFactorProof,
   backupCodesReminder,
@@ -21,6 +22,7 @@ import {
   exchangeTwoFactor,
   isBackupCode,
   lastAttemptMessage,
+  recoveryPendingMessage,
   signInAgainPath,
   spentBackupCodeMessage,
   startOverPath,
@@ -94,6 +96,8 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   /** "Trust this browser for 30 days" (T12): offered only when policy allows it. */
   const [trustAllowed, setTrustAllowed] = useState(false);
   const [trust, setTrust] = useState(false);
+  /** R5: a recovery this person already asked for; two-factor stays fully on meanwhile. */
+  const [recovery, setRecovery] = useState<PendingRecovery | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -115,6 +119,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
       if (status.kind === "active") {
         setLeft(status.attemptsLeft);
         setTrustAllowed(status.trustAllowed);
+        setRecovery(status.recovery ?? null);
         // The form goes dead when the pending sign-in does.
         if (status.expiresIn > 0) timer = setTimeout(() => setPhase("expired"), status.expiresIn * 1000);
       }
@@ -345,6 +350,11 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
         </>
       }
     >
+      {recovery ? (
+        <Notice tone="info" dismissible code="recovery_pending">
+          {recoveryPendingMessage(recovery)}
+        </Notice>
+      ) : null}
       {usingBackup ? (
         <form
           className="ob-f"

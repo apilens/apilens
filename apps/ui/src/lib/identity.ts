@@ -466,6 +466,8 @@ export interface TwoFactorPending {
   attempts_left?: number;
   /** Only when active: whether "trust this browser" may be offered (policy can require 2FA every time). */
   trust_allowed?: boolean;
+  /** Only when active: an account recovery the user already asked for (R5). */
+  recovery?: { status: "pending" | "ready"; ready_at: string };
 }
 
 /** `POST /auth/2fa/enable`: a pending TOTP secret, confirmed by `POST /auth/2fa/verify`. */

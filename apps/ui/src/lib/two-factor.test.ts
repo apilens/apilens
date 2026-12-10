@@ -7,6 +7,7 @@ import {
   exchangeTwoFactor,
   isBackupCode,
   lastAttemptMessage,
+  recoveryPendingMessage,
   signInAgainPath,
   spentBackupCodeMessage,
   startOverPath,
@@ -235,5 +236,23 @@ describe("backup codes reminder (W5, W6)", () => {
     expect(backupCodesReminder(3)).toBe("low");
     expect(backupCodesReminder(1)).toBe("low");
     expect(backupCodesReminder(0)).toBe("none");
+  });
+});
+
+describe("pending recovery on the 2FA step (R5)", () => {
+  it("reads it from the status answer, ignoring junk", async () => {
+    const at = "2026-12-10T14:58:00Z";
+    const withIt = await checkTwoFactor(async () => json(200, { ok: true, status: "active", attempts_left: 5, recovery: { status: "pending", ready_at: at } }));
+    expect(withIt).toMatchObject({ kind: "active", recovery: { ready: false, readyAt: Date.parse(at) } });
+    const junk = await checkTwoFactor(async () => json(200, { ok: true, status: "active", recovery: { status: "nope", ready_at: at } }));
+    expect(junk).not.toHaveProperty("recovery");
+  });
+
+  it("says when two-factor turns off, in the browser's zone", () => {
+    const readyAt = Date.parse("2026-12-10T14:58:00Z");
+    expect(recoveryPendingMessage({ ready: false, readyAt }, "UTC")).toBe(
+      "Account recovery is pending. Two-factor turns off after 10 Dec, 14:58, from the link we email you.",
+    );
+    expect(recoveryPendingMessage({ ready: true, readyAt }, "UTC")).toMatch(/^Account recovery is ready\./);
   });
 });
