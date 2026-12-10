@@ -194,7 +194,6 @@ func TestCreateInvitations(t *testing.T) {
 		{"viewer invites", viewer, "acme", invite("x@example.com", "member"), http.StatusForbidden, "forbidden"},
 		{"stranger invites", stranger, "acme", invite("x@example.com", "member"), http.StatusForbidden, "forbidden"},
 		{"unknown org", owner, "missing", invite("x@example.com", "member"), http.StatusForbidden, "forbidden"},
-		{"display-name address", owner, "acme", invite("X <x@example.com>", "member"), 0, ""},
 	} {
 		resp := f.api.Post(orgPath(InvitationsPath, tc.slug), as(tc.caller), tc.body)
 		if tc.status == 0 {
@@ -204,6 +203,11 @@ func TestCreateInvitations(t *testing.T) {
 			continue
 		}
 		expectProblem(t, tc.name, resp, tc.status, tc.code)
+	}
+	// A display-name address is not one: answered on its own, nothing sent.
+	named := f.api.Post(orgPath(InvitationsPath, "acme"), as(owner), invite("X <x@example.com>", "member"))
+	if r := decode[inviteResponse](t, named).Results; named.Code != http.StatusOK || len(r) != 1 || r[0].Status != "invalid_email" {
+		t.Fatalf("display-name address: %d %s", named.Code, named.Body)
 	}
 	if n := f.count(t, `SELECT count(*) FROM invitations`); n != before {
 		t.Fatalf("refused calls created %d invitations", n-before)
@@ -229,6 +233,7 @@ func TestCreateInvitationsLimits(t *testing.T) {
 		t.Fatalf("invitations = %d", n)
 	}
 
+
 	resp := f.api.Post(orgPath(InvitationsPath, "acme"), as(owner), invite(entries[:2*orgs.MaxInvites]...))
 	if resp.Code != http.StatusOK {
 		t.Fatalf("50 invites: %d %s", resp.Code, resp.Body)
@@ -238,6 +243,18 @@ func TestCreateInvitationsLimits(t *testing.T) {
 	}
 	if mails := f.invitationEmails(t); len(mails) != orgs.MaxInvites {
 		t.Fatalf("emails = %d", len(mails))
+	}
+	// A typo is answered on its own; the rest of the list still goes.
+	mixed := f.api.Post(orgPath(InvitationsPath, "acme"), as(owner), invite("karan@acme", "member", "riya@example.com", "admin", "cl-owner@example.com", "member"))
+	if mixed.Code != http.StatusOK {
+		t.Fatalf("mixed: %d %s", mixed.Code, mixed.Body)
+	}
+	res := decode[inviteResponse](t, mixed).Results
+	if len(res) != 3 || res[0].Status != "invalid_email" || res[0].Email != "karan@acme" || res[1].Status != "invited" || res[2].Status != "already_member" {
+		t.Fatalf("mixed results = %+v", res)
+	}
+	if n := f.count(t, `SELECT count(*) FROM invitations WHERE email IN ('riya@example.com', 'karan@acme')`); n != 1 {
+		t.Fatalf("invitations after mixed = %d, want 1", n)
 	}
 }
 

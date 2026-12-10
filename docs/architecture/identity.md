@@ -375,7 +375,8 @@ never `owner`). The invitation email links to `{public_ui_url}/invite/{token}`.
 The control-plane `api` role manages them under `/api/v1/orgs/{slug}/invitations`
 (owners and admins only): `POST` invites up to 50 addresses in one call and
 answers one result per address (`invited`, `replaced` when a pending
-invitation was swapped for a new one, `already_member`, `duplicate`); `GET`
+invitation was swapped for a new one, `already_member`, `duplicate`,
+`invalid_email` for an entry that is not an address: the rest still go); `GET`
 lists pending ones (expired ones included, so they can be resent);
 `POST …/{id}/resend` rotates the token and restarts the 7-day expiry, at most
 once every 5 minutes (`rate_limited` with `retry_after`); `DELETE …/{id}`

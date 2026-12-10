@@ -20,7 +20,7 @@ func TestNormalizeInviteEmail(t *testing.T) {
 	}
 	for _, in := range []string{
 		"", "   ", "ada", "ada@", "Ada <ada@example.com>", "ada@example.com, bob@example.com",
-		strings.Repeat("a", 310) + "@example.com",
+		strings.Repeat("a", 310) + "@example.com", "karan@acme", "karan@acme.",
 	} {
 		if got, ok := NormalizeInviteEmail(in); ok {
 			t.Errorf("%q accepted as %q", in, got)
@@ -41,7 +41,6 @@ func TestInviteValidatesBeforeTouchingTheDatabase(t *testing.T) {
 		"too many":  many,
 		"owner":     {{Email: "a@example.com", Role: RoleOwner}},
 		"bad role":  {{Email: "a@example.com", Role: "superuser"}},
-		"bad email": {ok, {Email: "nope", Role: RoleMember}},
 	} {
 		if _, err := s.Invite(context.Background(), uuid.New(), "acme", in, nil); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v, want ErrInvalid", name, err)

@@ -76,6 +76,9 @@ const (
 	InviteAlreadyMember = "already_member"
 	// InviteDuplicate: the address appeared earlier in the same call.
 	InviteDuplicate = "duplicate"
+	// InviteInvalidEmail: the entry is not an address an invitation can be
+	// sent to; nothing sent, the others still go.
+	InviteInvalidEmail = "invalid_email"
 )
 
 // Enqueuer enqueues background jobs in a transaction; *jobs.Client
@@ -169,6 +172,11 @@ func NormalizeInviteEmail(addr string) (string, bool) {
 	if err != nil || a.Address != addr || a.Name != "" {
 		return "", false
 	}
+	// A bare host (karan@acme) is a typo of a company address, never a
+	// mailbox an invitation reaches: the domain needs a dot.
+	if dom := addr[strings.LastIndexByte(addr, '@')+1:]; !strings.Contains(strings.Trim(dom, "."), ".") {
+		return "", false
+	}
 	return addr, true
 }
 
@@ -179,9 +187,11 @@ func NormalizeInviteEmail(addr string) (string, bool) {
 // caller has checked user's manage_access on each project), is emailed and
 // audited as invitation.sent. One result is returned per address, in order.
 // More than MaxInvites addresses, more than MaxProjectGrants grants, a
-// project named twice, an invalid address or a role outside InviteRoles or
-// ProjectRoles is ErrInvalid; a project that is not an active project of
-// the organization is ErrForbidden. Either invites nobody.
+// project named twice, or a role outside InviteRoles or ProjectRoles is
+// ErrInvalid; a project that is not an active project of the organization
+// is ErrForbidden. Either invites nobody. An entry that is not an email
+// address is reported as InviteInvalidEmail and skipped, so one typo does
+// not refuse the rest of the list.
 func (s *InvitationService) Invite(ctx context.Context, user uuid.UUID, slug string, invites []Invite, grants []ProjectGrant) ([]InviteResult, error) {
 	if len(invites) == 0 || len(invites) > MaxInvites || len(grants) > MaxProjectGrants {
 		return nil, ErrInvalid
@@ -195,9 +205,13 @@ func (s *InvitationService) Invite(ctx context.Context, user uuid.UUID, slug str
 	}
 	clean := make([]Invite, len(invites))
 	for i, in := range invites {
-		addr, ok := NormalizeInviteEmail(in.Email)
-		if !ok || !slices.Contains(InviteRoles, in.Role) {
+		if !slices.Contains(InviteRoles, in.Role) {
 			return nil, ErrInvalid
+		}
+		addr, ok := NormalizeInviteEmail(in.Email)
+		if !ok {
+			// Kept as typed and answered on its own (InviteInvalidEmail).
+			addr = strings.TrimSpace(in.Email)
 		}
 		clean[i] = Invite{Email: addr, Role: in.Role}
 	}
@@ -225,6 +239,10 @@ func (s *InvitationService) Invite(ctx context.Context, user uuid.UUID, slug str
 	seen := make(map[string]bool, len(clean))
 	out := make([]InviteResult, 0, len(clean))
 	for _, in := range clean {
+		if _, ok := NormalizeInviteEmail(in.Email); !ok {
+			out = append(out, InviteResult{Email: in.Email, Status: InviteInvalidEmail})
+			continue
+		}
 		key := strings.ToLower(in.Email)
 		if seen[key] {
 			out = append(out, InviteResult{Email: in.Email, Status: InviteDuplicate})

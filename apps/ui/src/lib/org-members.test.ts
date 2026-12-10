@@ -134,6 +134,9 @@ describe("display", () => {
 describe("invites", () => {
   it("summarizes the results", () => {
     expect(inviteSummary([{ email: "a@example.com", status: "invited" }])).toBe("Sent 1 invitation.");
+    expect(inviteSummary([{ email: "a@example.com", status: "invited" }, { email: "karan@acme", status: "invalid_email" }])).toBe(
+      "Sent 1 invitation. karan@acme isn’t an email address.",
+    );
     expect(
       inviteSummary([
         { email: "a@example.com", status: "invited" },

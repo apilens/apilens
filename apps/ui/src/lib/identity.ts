@@ -833,7 +833,7 @@ export interface ProjectGrantEntry {
 /** `POST /orgs/{slug}/invitations` result, one per requested address in request order. */
 export interface InviteResult {
   email: string;
-  status: "invited" | "replaced" | "already_member" | "duplicate";
+  status: "invited" | "replaced" | "already_member" | "duplicate" | "invalid_email";
   /** The invitation, when one was emailed (invited, replaced). */
   invitation?: Invitation;
 }
