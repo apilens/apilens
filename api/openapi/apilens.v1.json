@@ -9777,6 +9777,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "debug_id": {
+            "type": "string"
+          },
           "file": {
             "type": "string"
           },
@@ -9798,6 +9801,9 @@
           },
           "source": {
             "type": "string"
+          },
+          "source_mapped": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -18956,6 +18962,41 @@
         "required": [
           "available",
           "suggestions"
+        ],
+        "type": "object"
+      },
+      "SourceMapInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SourceMapInfo.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "debug_id": {
+            "examples": [
+              "85314830-023f-4cf1-a267-535f4e37bb17"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes of the stored map",
+            "format": "int64",
+            "type": "integer"
+          },
+          "uploaded_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "debug_id",
+          "size",
+          "uploaded_at"
         ],
         "type": "object"
       },
@@ -45419,6 +45460,190 @@
           }
         ],
         "summary": "Report app metadata",
+        "tags": [
+          "Ingest"
+        ]
+      }
+    },
+    "/v1/sourcemaps/{debug_id}": {
+      "get": {
+        "description": "Describes the source map the key's project has stored for the Debug ID, without returning it. Other projects' maps are never visible.",
+        "operationId": "ingest-source-map-stat",
+        "parameters": [
+          {
+            "description": "Debug ID of the generated file (a UUID)",
+            "in": "path",
+            "name": "debug_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceMapInfo"
+                }
+              }
+            },
+            "description": "Stored"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "API key lacks the ingest scope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "This project has no source map for the Debug ID"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Not a Debug ID"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Temporarily unavailable; retry after Retry-After"
+          }
+        },
+        "security": [
+          {
+            "ingestKey": []
+          }
+        ],
+        "summary": "Check an uploaded source map",
+        "tags": [
+          "Ingest"
+        ]
+      },
+      "put": {
+        "description": "Stores the source map (the request body, JSON, optionally gzip or zstd encoded) for the key's project under the Debug ID, replacing an earlier upload. Frames that carry the Debug ID are mapped to their original file, line and function when an Issue's stack is read. The map is kept as long as logs. A `debugId` inside the map must equal the path.",
+        "operationId": "ingest-source-map-upload",
+        "parameters": [
+          {
+            "description": "Debug ID of the generated file (a UUID)",
+            "in": "path",
+            "name": "debug_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceMapInfo"
+                }
+              }
+            },
+            "description": "Stored"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "API key lacks the ingest scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Not a Debug ID, not a version 3 source map, or a debugId that differs from the path"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestError"
+                }
+              }
+            },
+            "description": "Temporarily unavailable; retry after Retry-After"
+          }
+        },
+        "security": [
+          {
+            "ingestKey": []
+          }
+        ],
+        "summary": "Upload a source map by Debug ID",
         "tags": [
           "Ingest"
         ]

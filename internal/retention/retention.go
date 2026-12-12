@@ -44,8 +44,8 @@ type Signal struct {
 var Signals = []Signal{
 	{Key: "requests", Table: "api_requests", TimeExpr: "toDateTime(timestamp)", Configurable: true,
 		Label: "Requests", Covers: "Individual requests: the request log, request detail with headers and bodies, consumers and exports."},
-	{Key: "logs", Table: "api_logs", TimeExpr: "toDateTime(timestamp)", Configurable: true,
-		Label: "Logs", Covers: "Application log records sent by the SDK, shown with a request's trace."},
+	{Key: "logs", Table: "api_logs", Also: []string{"api_source_maps"}, TimeExpr: "toDateTime(timestamp)", Configurable: true,
+		Label: "Logs", Covers: "Application log records sent by the SDK, shown with a request's trace, and the source maps uploaded to read their stacks."},
 	{Key: "spans", Table: "api_spans", TimeExpr: "toDateTime(timestamp)", Configurable: true,
 		Label: "Spans", Covers: "Trace spans: the waterfall in request detail."},
 	{Key: "rollups_1m", Table: "api_requests_1m", TimeExpr: "bucket", Configurable: true,
