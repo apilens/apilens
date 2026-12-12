@@ -42,6 +42,7 @@ type inferredDeploy struct {
 	LastSeen   time.Time `json:"last_seen"`
 	Source     string    `json:"source"`
 	PreviousID string    `json:"previous_id"`
+	Rollback   bool      `json:"rollback"`
 }
 
 type inferenceFixture struct {

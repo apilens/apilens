@@ -1464,6 +1464,8 @@ export interface DeployChange {
   url: string;
   /** The deployed app's id; empty for a project-wide deploy. */
   app_id: string;
+  /** A Release that served before, was replaced and was absent for 10 minutes, serving again. */
+  rollback?: boolean;
   /** The hour before the deploy's minute. */
   before: DeploySide;
   /** The hour after the deploy's minute; the minute itself is in neither side. */
@@ -1996,6 +1998,8 @@ export interface DeployCandidate {
   /** True for the Suspect deploy; the other candidates were also deployed. */
   suspect: boolean;
   numbers: Record<string, number> | null;
+  /** On the Suspect deploy: the Rollback after the Incident started, after which failures stopped. */
+  rolled_back?: { release: string; at: string };
 }
 
 /** The Origin, Suspect deploy and Code of an Incident. Absent from schema version 1 Evidence. */

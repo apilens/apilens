@@ -79,3 +79,18 @@ test("the Resources charts mark each inferred Deploy", async ({ page }) => {
   const titles = await marks.allTextContents();
   expect(titles).toContain("Deploy v5");
 });
+
+test("a Rollback is marked on Recent deploys and on the Resources charts", async ({ page }) => {
+  await seedApp([{ ...inferred("v4", "1c2d3e4f5a6b7c8d", 5, "b"), rollback: true }, inferred("v5", "9f3a2c1d5e6f7a8b", 20, "a"), inferred("v4", "1c2d3e4f5a6b7c8d", 60 * 5)]);
+  await signIn(page);
+
+  const rows = page.getByRole("table", { name: "Recent deploys" }).getByRole("row");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(1)).toContainText("Rollback");
+  await expect(rows.nth(2)).not.toContainText("Rollback");
+  await expect(rows.nth(3)).not.toContainText("Rollback");
+
+  await page.goto(`${APP_PAGE}?tab=resources`);
+  await expect(page.locator(".tr-marker--deploy title").first()).toBeAttached();
+  expect(await page.locator(".tr-marker--deploy title").allTextContents()).toContain("Rollback to v4");
+});

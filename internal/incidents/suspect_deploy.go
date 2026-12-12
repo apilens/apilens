@@ -20,6 +20,8 @@ const (
 	SuspectMinRequests = 50
 	// SuspectMinRatio is how many times higher a failure rate must be to be Elevated.
 	SuspectMinRatio = 2.0
+	// RollbackRecovery is how long after a Rollback failures are checked for having stopped.
+	RollbackRecovery = 10 * time.Minute
 	// SuspectMaxP is the significance of an Elevated failure rate.
 	SuspectMaxP = 0.01
 )
@@ -44,6 +46,14 @@ type DeployCandidate struct {
 	Basis      string             `json:"basis" required:"true" enum:"side_by_side,timing" doc:"How the new Release was compared: with the previous Release in the same minutes, or with the hour before the Deploy."`
 	Suspect    bool               `json:"suspect" required:"true" doc:"True for the Suspect deploy; the other candidates are also deployed."`
 	Numbers    map[string]float64 `json:"numbers" required:"true"`
+	// RolledBack is set on the Suspect deploy when a Rollback of the Origin followed it and failures stopped.
+	RolledBack *RolledBack `json:"rolled_back,omitempty" doc:"Set on the Suspect deploy when the app was rolled back after the Incident started and failures stopped after it."`
+}
+
+// RolledBack is the Rollback that followed the Suspect deploy.
+type RolledBack struct {
+	Release string    `json:"release" required:"true" doc:"The Release rolled back to."`
+	At      time.Time `json:"at" required:"true"`
 }
 
 type deployRow struct {
@@ -114,7 +124,68 @@ func (c *Capturer) suspectDeploy(ctx context.Context, appID uuid.UUID, scope Sco
 		}
 		candidates = append(candidates, cand)
 	}
-	return summariseCandidates(candidates), candidates, nil
+	answer := summariseCandidates(candidates)
+	for i := range candidates {
+		if candidates[i].Suspect {
+			if err := c.noteRollback(ctx, appID, scope, endpoints, &candidates[i], &answer); err != nil {
+				return DiagnosisAnswer{}, nil, err
+			}
+		}
+	}
+	return answer, candidates, nil
+}
+
+// noteRollback adds the first Rollback of the Origin after the Suspect deploy
+// and the start of the Incident, after which failures stopped, to the Suspect
+// deploy's row. Failures have stopped when, in the 10 minutes after the
+// Rollback, the failure rate on the failing endpoints is no longer Elevated
+// over the hour before the Suspect deploy.
+func (c *Capturer) noteRollback(ctx context.Context, appID uuid.UUID, scope Scope, endpoints []endpointRef, suspect *DeployCandidate, answer *DiagnosisAnswer) error {
+	after := suspect.DeployedAt
+	if scope.From.After(after) {
+		after = scope.From
+	}
+	rows, err := c.pool.Query(ctx, `SELECT release, COALESCE(reported_at, first_seen) FROM deploys
+		WHERE project_id = $1 AND app_id = $2 AND environment = $3 AND rollback AND COALESCE(reported_at, first_seen) >= $4
+		ORDER BY COALESCE(reported_at, first_seen), id`, scope.ProjectID, appID, scope.Environment, after)
+	if err != nil {
+		return fmt.Errorf("incidents: rollbacks: %w", err)
+	}
+	var rollbacks []RolledBack
+	for rows.Next() {
+		var r RolledBack
+		if err := rows.Scan(&r.Release, &r.At); err != nil {
+			rows.Close()
+			return fmt.Errorf("incidents: scan rollback: %w", err)
+		}
+		r.At = r.At.UTC()
+		rollbacks = append(rollbacks, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(rollbacks) == 0 {
+		return nil
+	}
+	before, err := c.reader.releaseCount(ctx, appID, scope, endpoints, "", "", suspect.DeployedAt.Add(-SuspectDeployWindow), suspect.DeployedAt.Add(-time.Nanosecond), false)
+	if err != nil {
+		return err
+	}
+	for _, r := range rollbacks {
+		since, err := c.reader.releaseCount(ctx, appID, scope, endpoints, "", "", r.At, r.At.Add(RollbackRecovery), false)
+		if err != nil {
+			return err
+		}
+		if since.requests < SuspectMinRequests || before.requests < SuspectMinRequests || elevated(map[string]float64{}, since, before) {
+			continue
+		}
+		rolled := r
+		suspect.RolledBack = &rolled
+		answer.Reason += fmt.Sprintf("; rolled back to %s at %s, failures stopped", r.Release, r.At.Format("15:04"))
+		return nil
+	}
+	return nil
 }
 
 // summariseCandidates marks the first Found as the Suspect and answers the row.

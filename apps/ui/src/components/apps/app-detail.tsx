@@ -335,6 +335,7 @@ function Deploys({ project, deploys, tz }: { project: string; deploys: DeployCha
             <td className="tr-ep" data-label="Release">
               {/* No deploy page yet (Deploys is coming soon): the release as text. */}
               <code>{d.release || shortCommit(d.commit) || "Unnamed deploy"}</code>
+              {d.rollback ? <span className="ap-tag"> Rollback</span> : null}
             </td>
             <td data-label="Environment">{d.environment || "–"}</td>
             <td data-label="Deployed">{formatDeployTime(d.deployed_at, tz)}</td>
