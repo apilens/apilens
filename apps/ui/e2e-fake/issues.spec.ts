@@ -48,7 +48,7 @@ test("the list opens an Issue with its sample events", async ({ page }) => {
   await expect(samples).toHaveCount(2);
   await expect(samples.first()).toContainText("KeyError: order 7 not found");
   await expect(samples.first()).toContainText("GET /orders/{id}");
-  await expect(samples.first()).toContainText('File "/app/orders.py", line 42, in load');
+  await expect(samples.first()).toContainText("/app/orders.py:42 in load");
 
   await page.getByRole("link", { name: "All issues" }).click();
   await expect(table).toBeVisible();

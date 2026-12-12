@@ -3806,12 +3806,24 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     const found = issues.find((i) => i.id === issueMatch[1]);
     if (!found) return problem(res, 404, "not_found");
-    const sample = (message: string, environment: string) => ({
+    // The server's frames: a raised exception with a library frame under its in-app one, and its cause. The second sample has none (an unread runtime), so it shows raw text.
+    const stack = {
+      runtime: "python",
+      exceptions: [
+        { relation: "raised", type: "KeyError", message: "'x'", frames: [
+          { function: "load", file: "/app/orders.py", line: 42, in_app: true, source: "raise KeyError(order_id)" },
+          { function: "fetch", file: "/usr/lib/python3.12/site-packages/db.py", line: 7, in_app: false },
+        ] },
+        { relation: "cause", type: "LookupError", message: "77", frames: [{ function: "query", file: "/app/db_client.py", line: 9, in_app: true }] },
+      ],
+    };
+    const sample = (message: string, environment: string, withStack: boolean) => ({
       timestamp: "2026-11-05T15:00:00Z", environment, message, trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", release: "1.4.0",
-      stack_trace: 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)',
+      stack_trace: withStack ? 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)' : "goroutine 1 [running]:\nmain.load(0x1)",
+      ...(withStack ? { stack } : {}),
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
-    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, stack, samples: [sample("KeyError: order 7 not found", "production", true), sample("KeyError: order 9 not found", "staging", false)] });
   }
   const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
   if (issueLinksMatch) {

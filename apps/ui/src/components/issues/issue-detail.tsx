@@ -165,7 +165,7 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
           ) : (
             <section className="isd-section" aria-label="Sample events">
               <h2>Events</h2>
-              <IssueEvents project={project} samples={issue.samples} apps={apps} now={now} tz={tz} />
+              <IssueEvents project={project} samples={issue.samples} stack={issue.stack} apps={apps} now={now} tz={tz} />
             </section>
           )}
         </div>
