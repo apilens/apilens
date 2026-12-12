@@ -4,6 +4,8 @@
  * capped at 64 KiB keeping the head and the tail.
  */
 
+import { debugIdsForStack } from "./debug-ids.js";
+
 /** Exception payload cap in characters (the same 64 KiB as ingest). */
 export const MAX_EXCEPTION_PAYLOAD_CHARS = 65_536;
 /** How many `cause` / AggregateError levels are followed below the raised error. */
@@ -78,7 +80,7 @@ export type ExceptionContent = {
   message: string;
   /** The rendered exception, causes and members included, capped at 64 KiB. */
   payload: string;
-  /** `exception.type`, `exception.message`, `exception.chain_depth`, `exception.source_maps` when Node maps stacks. */
+  /** `exception.type`, `exception.message`, `exception.chain_depth`, `exception.source_maps` when Node maps stacks, `exception.debug_ids` (JSON, file to Debug ID) when the stack's files have Debug IDs. */
   attributes: Record<string, string>;
 };
 
@@ -101,6 +103,10 @@ export function exceptionContent(error: unknown): ExceptionContent {
   };
   if (runtimeMapsSources()) {
     attributes["exception.source_maps"] = "enabled";
+  }
+  const debugIds = debugIdsForStack(lines.join("\n"));
+  if (Object.keys(debugIds).length > 0) {
+    attributes["exception.debug_ids"] = JSON.stringify(debugIds);
   }
   return {
     message: error instanceof Error ? header(error) : `Error: ${String(error)}`,

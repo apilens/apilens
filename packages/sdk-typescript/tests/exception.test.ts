@@ -248,3 +248,47 @@ describe("exceptionContent source maps flag", () => {
     expect(exceptionContent(new Error("boom")).attributes).not.toHaveProperty("exception.source_maps");
   });
 });
+
+describe("exceptionContent Debug IDs", () => {
+  const globals = globalThis as Record<string, unknown>;
+  afterEach(() => {
+    delete globals._sentryDebugIds;
+    delete globals._debugIds;
+  });
+
+  function stackIn(file: string): string {
+    return `Error\n    at Object.<anonymous> (${file}:1:1)`;
+  }
+
+  function raisedAt(file: string): Error {
+    const error = new Error("boom");
+    error.stack = `Error: boom\n    at handler (${file}:10:5)\n    at run (file:///app/dist/other.js:3:9)`;
+    return error;
+  }
+
+  it("attaches the Debug ID of each frame file from _sentryDebugIds", () => {
+    globals._sentryDebugIds = { [stackIn("/app/dist/main.js")]: "11111111-1111-4111-8111-111111111111" };
+    const ids = JSON.parse(exceptionContent(raisedAt("/app/dist/main.js")).attributes["exception.debug_ids"] ?? "{}");
+    expect(ids).toEqual({ "/app/dist/main.js": "11111111-1111-4111-8111-111111111111" });
+  });
+
+  it("reads _debugIds too, and matches file:// frames", () => {
+    globals._debugIds = { [stackIn("/app/dist/other.js")]: "22222222-2222-4222-8222-222222222222" };
+    const ids = JSON.parse(exceptionContent(raisedAt("/app/dist/main.js")).attributes["exception.debug_ids"] ?? "{}");
+    expect(ids).toEqual({ "/app/dist/other.js": "22222222-2222-4222-8222-222222222222" });
+  });
+
+  it("lets _debugIds win for the same file and leaves unrelated files out", () => {
+    globals._sentryDebugIds = {
+      [stackIn("/app/dist/main.js")]: "11111111-1111-4111-8111-111111111111",
+      [stackIn("/app/dist/unused.js")]: "33333333-3333-4333-8333-333333333333",
+    };
+    globals._debugIds = { [stackIn("/app/dist/main.js")]: "44444444-4444-4444-8444-444444444444" };
+    const ids = JSON.parse(exceptionContent(raisedAt("/app/dist/main.js")).attributes["exception.debug_ids"] ?? "{}");
+    expect(ids).toEqual({ "/app/dist/main.js": "44444444-4444-4444-8444-444444444444" });
+  });
+
+  it("omits the attribute without Debug IDs", () => {
+    expect(exceptionContent(raisedAt("/app/dist/main.js")).attributes).not.toHaveProperty("exception.debug_ids");
+  });
+});
