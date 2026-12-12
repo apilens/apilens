@@ -133,6 +133,13 @@ const verdicts = [
     state: "Found",
     detail: ["also deployed: v6 5 min before the incident started"],
   },
+  {
+    name: "found with a rollback after which failures stopped",
+    deploys: [{ ...candidate, rolled_back: { release: "v4", at: "2026-12-01T09:12:00Z" } }],
+    answer: { state: "found", reason: `${candidate.reason}; rolled back to v4 at 09:12, failures stopped`, numbers: {} },
+    state: "Found",
+    detail: ["rolled back to v4 at 09:12, failures stopped"],
+  },
 ] as const;
 
 for (const v of verdicts) {
