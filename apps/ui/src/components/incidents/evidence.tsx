@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
+import { incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
-import type { DeployCandidate, DiagnosisAnswer, EvidenceStack, IncidentEvidence, NamedApp, OriginDetail, ServerStackFrame } from "@/lib/identity";
+import type { DeployCandidate, DiagnosisAnswer, EvidenceStack, IncidentEvidence, LinkedIncident, NamedApp, OriginDetail, ServerStackFrame } from "@/lib/identity";
 import { type EvidenceLink, curveShape } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { FailingRequests } from "./failing-requests";
@@ -98,6 +99,14 @@ function SuspectDeployDetail({ deploys, start }: { deploys: DeployCandidate[]; s
 }
 
 /** The places failing traces start in with their shares, under an Origin that is not the only candidate. */
+function OriginIncident({ project, incident }: { project: string; incident: LinkedIncident }) {
+  return (
+    <Link className="inc-link" href={incidentHref(project, incident.ref)}>
+      Likely origin: {incident.app} {incident.reference}
+    </Link>
+  );
+}
+
 function OriginCandidates({ detail }: { detail: OriginDetail }) {
   if (detail.candidates.length < 2) return null;
   return (
@@ -157,6 +166,7 @@ export function DiagnosisSection({ project, evidence }: { project: string; evide
               <span className="inc-diagnosis__state">{DIAGNOSIS_STATE[answer.state]}</span>
               <span className="inc-diagnosis__reason">{answer.reason}</span>
               {key === "origin" && diagnosis.origin_detail ? <OriginCandidates detail={diagnosis.origin_detail} /> : null}
+              {key === "origin" && diagnosis.origin_detail?.incident ? <OriginIncident project={project} incident={diagnosis.origin_detail.incident} /> : null}
               {key === "suspect_deploy" && diagnosis.deploys?.length ? <SuspectDeployDetail deploys={diagnosis.deploys} start={evidence.window.start} /> : null}
               {answer.setup ? (
                 <Link className="inc-link" href={`/project/${project}${answer.setup.path}`}>

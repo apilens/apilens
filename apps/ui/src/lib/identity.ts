@@ -2019,6 +2019,20 @@ export interface OriginDetail {
   failing_traces: number;
   share: number;
   candidates: OriginCandidate[];
+  /** The Origin app's open Incident this Incident links to (ADR 0020). */
+  incident?: LinkedIncident;
+}
+
+/**
+ * The other end of an Incident link. `origin`: it is this Incident's likely origin; `affects`: this
+ * Incident is its likely origin; `peer`: they share a Dependency.
+ */
+export interface LinkedIncident extends IncidentLink {
+  title: string;
+  state: "open" | "acknowledged" | "resolved";
+  app: string;
+  kind: "origin" | "shared_dependency";
+  direction: "origin" | "affects" | "peer";
 }
 
 /** The Origin, Suspect deploy and Code of an Incident. Absent from schema version 1 Evidence. */
@@ -2043,6 +2057,8 @@ export interface IncidentEvidence {
   redaction_version: string;
   window: { start: string; end: string };
   diagnosis?: Diagnosis;
+  /** The Incident's links when captured, in both directions; frozen with the Evidence. */
+  links?: LinkedIncident[];
   breakdowns: { dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null };
   samples: EvidenceSample[] | null;
   curve: { resolution_s: number; windows: CurveWindow[] | null; alert_bands: AlertBand[] | null };
@@ -2088,6 +2104,8 @@ export type TimelineKind =
   | "severity_changed"
   | "link_added"
   | "link_removed"
+  | "origin_linked"
+  | "origin_unlinked"
   | "notification_sent"
   | "notification_failed"
   | "not_notified"
@@ -2149,6 +2167,8 @@ export interface IncidentDetail extends IncidentSummary {
   alerts: IncidentAlert[] | null;
   timeline: TimelineEntry[] | null;
   links: ExternalLink[] | null;
+  /** The Incidents this one is linked to, in both directions. */
+  linked_incidents?: LinkedIncident[] | null;
 }
 
 /** Another Incident of the project, as a link. */

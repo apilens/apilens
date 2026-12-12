@@ -83,3 +83,42 @@ test("a Not known Origin lists its two candidates", async ({ page }) => {
   await expect(candidates).toContainText("Payments 50%");
   await expect(candidates).toContainText("Chatty 50%");
 });
+
+const paymentsIncident = {
+  id: "00000000-0000-0000-0000-0000000000c1",
+  ref: 12,
+  reference: "INC-12",
+  title: "Charge errors on Payments · production",
+  state: "open",
+  app: "Payments",
+  kind: "origin",
+};
+
+test("the caller shows the likely origin Incident, with a link to it", async ({ page }) => {
+  const diagnosis = {
+    origin: { state: "found", reason: "Failures start in Payments (INC-12) (100% of failing traces)", numbers: { share: 1 } },
+    origin_detail: { ...payments, share: 1, traces: 6, failing_traces: 6, candidates: [{ ...payments, share: 1, traces: 6 }], incident: { ...paymentsIncident, direction: "origin" } },
+    suspect_deploy: notKnown,
+    code: notKnown,
+  };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis } } });
+  await post("/__fake/alerts", { linked: { rule: "Checkout 5xx", value: [{ ...paymentsIncident, direction: "origin" }] } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const row = page.getByRole("region", { name: "Diagnosis" }).getByRole("listitem").nth(0);
+  await expect(row).toContainText("Failures start in Payments (INC-12)");
+  await expect(row.getByRole("link", { name: "Likely origin: Payments INC-12" })).toHaveAttribute("href", /\/incidents\/12$/);
+  await expect(page.getByText("Likely origin", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "INC-12", exact: true })).toHaveAttribute("href", /\/incidents\/12$/);
+});
+
+test("the Origin's Incident lists the Incidents it affects", async ({ page }) => {
+  const chatty = { ...paymentsIncident, id: "00000000-0000-0000-0000-0000000000c2", ref: 3, reference: "INC-3", title: "Slow orders on Chatty", app: "Chatty", direction: "affects" };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: bundle } });
+  await post("/__fake/alerts", { linked: { rule: "Checkout 5xx", value: [chatty] } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const affects = page.getByLabel("Affects");
+  await expect(affects.getByRole("link", { name: "INC-3" })).toHaveAttribute("href", /\/incidents\/3$/);
+  await expect(affects).toContainText("Chatty");
+});
