@@ -1,0 +1,85 @@
+// The Origin row of an Incident's Diagnosis (incidents v2, ADR 0018) against the fake identity: another
+// app named with its share of the failing traces, and a Not known Origin listing its two candidates.
+import { type Page, expect, test } from "@playwright/test";
+
+const IDENTITY = process.env.FAKE_IDENTITY_URL ?? "http://localhost:18080";
+
+async function post(path: string, body: Record<string, unknown>) {
+  const res = await fetch(`${IDENTITY}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  expect(res.status).toBe(204);
+}
+
+async function signIn(page: Page, next: string) {
+  const res = await fetch(`${IDENTITY}/__fake/handoff`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ next }) });
+  const { code } = (await res.json()) as { code: string };
+  await page.goto(`/auth/callback?code=${code}`);
+  await page.waitForURL((url) => url.pathname === new URL(next, "http://x").pathname);
+}
+
+const bundle = {
+  captured: true,
+  version: 1,
+  versions: [1],
+  schema_version: 2,
+  captured_at: "2026-12-01T09:45:00Z",
+  frozen: false,
+  redaction_version: "p1-0123456789ab",
+  window: { start: "2026-12-01T09:00:00Z", end: "2026-12-01T09:40:00Z" },
+  breakdowns: { dimensions: [] },
+  samples: [],
+  curve: { resolution_s: 60, windows: [], alert_bands: [] },
+  affected_consumers: { consumers: [], count: 0, anonymous: { requests: 0, failures: 0, share: 0 } },
+  issues: [],
+  truncated: false,
+};
+
+const notKnown = { state: "not_known", reason: "The Origin is not known", numbers: {} };
+const payments = { app_id: "00000000-0000-0000-0000-0000000000a1", app: "Payments", traces: 8, share: 0.8 };
+const gateway = { app_id: "00000000-0000-0000-0000-0000000000a2", app: "Storefront", traces: 2, share: 0.2 };
+
+test.beforeEach(async () => {
+  await post("/__fake/alerts", { reset: true });
+  await post("/__fake/sections", { incidents: true });
+  await post("/__fake/alerts", { rule: { name: "Checkout 5xx", metric: "server_errors" } });
+  await post("/__fake/alerts", { trigger: { rule: "Checkout 5xx", value: 12, minutes_ago: 30 } });
+});
+
+test.afterEach(() => post("/__fake/sections", {}));
+
+test("the Origin row names another app with its share of the failing traces", async ({ page }) => {
+  const diagnosis = {
+    origin: { state: "found", reason: "Failures start in Payments (80% of failing traces)", numbers: { share: 0.8 } },
+    origin_detail: { ...payments, failing_traces: 10, candidates: [payments, gateway] },
+    suspect_deploy: notKnown,
+    code: notKnown,
+  };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis } } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const row = page.getByRole("region", { name: "Diagnosis" }).getByRole("listitem").nth(0);
+  await expect(row).toContainText("Found");
+  await expect(row).toContainText("Failures start in Payments (80% of failing traces)");
+  await expect(row.getByLabel("Origin candidates")).toContainText("Payments 80% · Storefront 20% of 10 failing traces");
+});
+
+test("a Not known Origin lists its two candidates", async ({ page }) => {
+  const even = [
+    { ...payments, traces: 5, share: 0.5 },
+    { app_id: "00000000-0000-0000-0000-0000000000a3", app: "Chatty", traces: 5, share: 0.5 },
+  ];
+  const diagnosis = {
+    origin: { state: "not_known", reason: "Failures start in several places: Payments (50%), Chatty (50%)", numbers: {} },
+    origin_detail: { ...even[0], failing_traces: 10, candidates: even },
+    suspect_deploy: notKnown,
+    code: notKnown,
+  };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis } } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const row = page.getByRole("region", { name: "Diagnosis" }).getByRole("listitem").nth(0);
+  await expect(row).toContainText("Not known");
+  await expect(row).toContainText("Failures start in several places");
+  const candidates = row.getByLabel("Origin candidates");
+  await expect(candidates).toContainText("Payments 50%");
+  await expect(candidates).toContainText("Chatty 50%");
+});

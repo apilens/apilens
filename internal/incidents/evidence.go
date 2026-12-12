@@ -647,7 +647,19 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 	if err != nil {
 		return err
 	}
-	red, err := loadRedactors(ctx, q, inc.ProjectID, inc.AppIDs)
+	var walk *originWalk
+	redactApps := inc.AppIDs
+	if len(inc.AppIDs) > 0 {
+		w, err := c.walkOrigin(ctx, inc, scope)
+		if err != nil {
+			return err
+		}
+		walk = &w
+		if w.Verdict.Found {
+			redactApps = append(slices.Clone(redactApps), w.App())
+		}
+	}
+	red, err := loadRedactors(ctx, q, inc.ProjectID, redactApps)
 	if err != nil {
 		return err
 	}
@@ -689,7 +701,7 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 	if err != nil {
 		return err
 	}
-	diagnosis, err := c.diagnose(ctx, inc, scope, red)
+	diagnosis, err := c.diagnose(ctx, inc, scope, red, walk)
 	if err != nil {
 		return err
 	}

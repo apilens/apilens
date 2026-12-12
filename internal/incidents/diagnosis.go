@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -58,9 +59,29 @@ type EvidenceStack struct {
 	Raw       string           `json:"raw,omitempty" doc:"The raw stack text, cut to 16 KiB."`
 }
 
+// OriginCandidate is a place failing traces start in, and how many.
+type OriginCandidate struct {
+	AppID  uuid.UUID `json:"app_id" required:"true"`
+	App    string    `json:"app" required:"true" doc:"The app's name when the Diagnosis was captured."`
+	Traces int       `json:"traces" required:"true" doc:"The failing traces that start here."`
+	Share  float64   `json:"share" required:"true" doc:"Traces as a fraction, 0 to 1, of the failing traces."`
+}
+
+// OriginDetail is what the Origin answer rests on. AppID and App name the
+// Origin; they are the Incident's own app when it has no traces to follow.
+type OriginDetail struct {
+	AppID         uuid.UUID         `json:"app_id" required:"true" doc:"The Origin app; when the answer is Not known, the leading candidate."`
+	App           string            `json:"app" required:"true"`
+	Traces        int               `json:"traces" required:"true" doc:"The failing traces that start in the Origin."`
+	FailingTraces int               `json:"failing_traces" required:"true" doc:"The failing traces followed: failing requests of the Incident, one per trace."`
+	Share         float64           `json:"share" required:"true" doc:"Traces as a fraction, 0 to 1, of FailingTraces."`
+	Candidates    []OriginCandidate `json:"candidates" required:"true" doc:"The top two places failing traces start in, most first."`
+}
+
 // Diagnosis is the three answers of an Incident, kept in its Evidence.
 type Diagnosis struct {
 	Origin        DiagnosisAnswer `json:"origin" required:"true" doc:"Where the failures start."`
+	OriginDetail  *OriginDetail   `json:"origin_detail,omitempty" doc:"The shares behind the Origin answer."`
 	SuspectDeploy DiagnosisAnswer `json:"suspect_deploy" required:"true" doc:"The Deploy of the Origin that changed things."`
 	Code          DiagnosisAnswer `json:"code" required:"true" doc:"The code the Origin fails in."`
 	// Deploys are the candidates of the Suspect deploy, newest first, each with its comparison numbers.
@@ -100,74 +121,182 @@ func (d *Diagnosis) normalise() {
 	}
 }
 
-// diagnose computes the Diagnosis of an Incident as the scope sees it.
-func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, red redactors) (*Diagnosis, error) {
+// diagnose computes the Diagnosis of an Incident as the scope sees it: the
+// Origin from the walk of its failing traces, then the Suspect deploy and the
+// Code of the Origin (ADR 0018). walk is nil for an Incident with no app.
+func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, red redactors, walk *originWalk) (*Diagnosis, error) {
 	failing, err := c.reader.failingRequests(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
-	origin := DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "The Incident has no app", Numbers: map[string]float64{}}
-	if len(inc.AppIDs) > 0 {
-		var name string
-		if err := c.pool.QueryRow(ctx, `SELECT name FROM apps WHERE id = $1`, inc.AppIDs[0]).Scan(&name); err != nil {
-			return nil, fmt.Errorf("incidents: diagnosis app: %w", err)
+	if walk == nil {
+		none := "The Incident has no app"
+		code, err := c.causeCode(ctx, inc.ID, red)
+		if err != nil {
+			return nil, err
 		}
-		origin = DiagnosisAnswer{State: DiagnosisFound, Reason: "Failures start in " + name, Numbers: map[string]float64{"failing_requests": float64(failing)}}
+		d := &Diagnosis{
+			Origin:        DiagnosisAnswer{State: DiagnosisNotKnown, Reason: none},
+			SuspectDeploy: DiagnosisAnswer{State: DiagnosisNotKnown, Reason: none},
+			Code:          code,
+		}
+		d.normalise()
+		return d, nil
 	}
-	code, err := c.causeCode(ctx, inc.ID, red)
+	origin, detail, err := c.originAnswer(ctx, *walk, failing)
 	if err != nil {
 		return nil, err
 	}
-	suspect := DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "The Incident has no app"}
-	var candidates []DeployCandidate
-	if len(inc.AppIDs) > 0 {
-		if suspect, candidates, err = c.suspectDeploy(ctx, inc.AppIDs[0], scope); err != nil {
+	d := &Diagnosis{Origin: origin, OriginDetail: detail}
+	if !walk.Verdict.Found {
+		unknown := DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "The Origin is not known"}
+		d.SuspectDeploy, d.Code = unknown, unknown
+		d.normalise()
+		return d, nil
+	}
+	app := walk.App()
+	if slices.Contains(inc.AppIDs, app) {
+		if d.Code, err = c.causeCode(ctx, inc.ID, red); err != nil {
 			return nil, err
 		}
+		d.SuspectDeploy, d.Deploys, err = c.suspectDeploy(ctx, app, scope)
+	} else {
+		originScope := Scope{ProjectID: scope.ProjectID, Environment: scope.Environment, AppIDs: []uuid.UUID{app}, From: scope.From, To: scope.To, Failure: walk.Failure.failure(app)}
+		if d.Code, err = c.topIssueCode(ctx, originScope, red); err != nil {
+			return nil, err
+		}
+		d.SuspectDeploy, d.Deploys, err = c.suspectDeploy(ctx, app, originScope)
 	}
-	d := &Diagnosis{
-		Origin:        origin,
-		SuspectDeploy: suspect,
-		Code:          code,
-		Deploys:       candidates,
+	if err != nil {
+		return nil, err
 	}
 	d.normalise()
 	return d, nil
 }
 
+// originAnswer words the Origin row and keeps the shares behind it.
+func (c *Capturer) originAnswer(ctx context.Context, walk originWalk, failingRequests uint64) (DiagnosisAnswer, *OriginDetail, error) {
+	v := walk.Verdict
+	ids := make([]uuid.UUID, 0, 2)
+	for _, r := range v.Ranked[:min(2, len(v.Ranked))] {
+		ids = append(ids, r.Ref.App)
+	}
+	names, err := c.appNames(ctx, ids)
+	if err != nil {
+		return DiagnosisAnswer{}, nil, err
+	}
+	detail := &OriginDetail{AppID: ids[0], App: names[ids[0]], FailingTraces: v.Total, Candidates: []OriginCandidate{}}
+	numbers := map[string]float64{"failing_requests": float64(failingRequests)}
+	if v.Total > 0 {
+		detail.Traces, detail.Share = v.Ranked[0].Traces, v.share(0)
+		for i, id := range ids {
+			detail.Candidates = append(detail.Candidates, OriginCandidate{AppID: id, App: names[id], Traces: v.Ranked[i].Traces, Share: v.share(i)})
+		}
+		numbers["failing_traces"], numbers["traces"], numbers["share"] = float64(v.Total), float64(detail.Traces), detail.Share
+	}
+	switch {
+	case v.Total == 0:
+		return DiagnosisAnswer{State: DiagnosisFound, Reason: "Failures start in " + detail.App, Numbers: numbers}, detail, nil
+	case v.Found:
+		return DiagnosisAnswer{State: DiagnosisFound, Reason: fmt.Sprintf("Failures start in %s (%s of failing traces)", detail.App, pct(detail.Share)), Numbers: numbers}, detail, nil
+	}
+	places := make([]string, len(detail.Candidates))
+	for i, cand := range detail.Candidates {
+		places[i] = fmt.Sprintf("%s (%s)", cand.App, pct(cand.Share))
+	}
+	return DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "Failures start in several places: " + strings.Join(places, ", "), Numbers: numbers}, detail, nil
+}
+
+func (c *Capturer) appNames(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := c.pool.Query(ctx, `SELECT id, name FROM apps WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("incidents: diagnosis app names: %w", err)
+	}
+	defer rows.Close()
+	names := map[uuid.UUID]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("incidents: scan app name: %w", err)
+		}
+		names[id] = name
+	}
+	return names, rows.Err()
+}
+
+// issueRow is the part of an Issue the Code answer reads.
+type issueRow struct {
+	id, project, app uuid.UUID
+	source           string
+	fingerprint      string
+	version          int16
+	frames           []byte
+}
+
+const issueColumns = `i.id, i.project_id, i.app_id, i.source, i.fingerprint, i.fingerprint_version, i.stack_frames`
+
+func (r *issueRow) scan(row pgx.Row) error {
+	return row.Scan(&r.id, &r.project, &r.app, &r.source, &r.fingerprint, &r.version, &r.frames)
+}
+
 // causeCode answers the Code row from the Incident's Cause: the top in-app
 // frame of its representative stack, with the stack kept for the Evidence.
 func (c *Capturer) causeCode(ctx context.Context, id uuid.UUID, red redactors) (DiagnosisAnswer, error) {
-	var issue, project, app uuid.UUID
-	var source, fingerprint string
-	var version int16
-	var frames []byte
-	err := c.pool.QueryRow(ctx, `SELECT i.id, i.project_id, i.app_id, i.source, i.fingerprint, i.fingerprint_version, i.stack_frames
+	var row issueRow
+	err := row.scan(c.pool.QueryRow(ctx, `SELECT `+issueColumns+`
 		FROM incidents inc
 		JOIN issues i ON i.project_id = inc.project_id AND i.fingerprint = inc.cause_fingerprint AND i.app_id = ANY(inc.app_ids)
 		WHERE inc.id = $1
-		ORDER BY i.last_seen DESC, i.id LIMIT 1`, id).Scan(&issue, &project, &app, &source, &fingerprint, &version, &frames)
+		ORDER BY i.last_seen DESC, i.id LIMIT 1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "The Incident has no Cause"}, nil
 	}
 	if err != nil {
 		return DiagnosisAnswer{}, fmt.Errorf("incidents: diagnosis cause: %w", err)
 	}
+	return c.issueCode(ctx, row, red)
+}
+
+// topIssueCode answers the Code row from the Origin app's top Issue in the
+// window, the Fingerprint failing most there.
+func (c *Capturer) topIssueCode(ctx context.Context, origin Scope, red redactors) (DiagnosisAnswer, error) {
+	fingerprints, err := c.reader.topIssueFingerprints(ctx, origin, 10)
+	if err != nil {
+		return DiagnosisAnswer{}, err
+	}
+	for _, fp := range fingerprints {
+		var row issueRow
+		err := row.scan(c.pool.QueryRow(ctx, `SELECT `+issueColumns+` FROM issues i WHERE i.project_id = $1 AND i.app_id = $2 AND i.fingerprint = $3
+			ORDER BY i.last_seen DESC, i.id LIMIT 1`, origin.ProjectID, origin.AppIDs[0], fp))
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return DiagnosisAnswer{}, fmt.Errorf("incidents: diagnosis origin issue: %w", err)
+		}
+		return c.issueCode(ctx, row, red)
+	}
+	return DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "The Origin has no Issue in the window"}, nil
+}
+
+// issueCode answers the Code row from one Issue's stack.
+func (c *Capturer) issueCode(ctx context.Context, row issueRow, red redactors) (DiagnosisAnswer, error) {
 	var stack stacktrace.Stack
-	if len(frames) == 0 || json.Unmarshal(frames, &stack) != nil {
+	if len(row.frames) == 0 || json.Unmarshal(row.frames, &stack) != nil {
 		reason := "The Cause has no stack to read"
-		if source == "response" {
+		if row.source == "response" {
 			reason = "The Cause is an error response without an exception"
 		}
 		return DiagnosisAnswer{State: DiagnosisNotKnown, Reason: reason}, nil
 	}
-	sourcemaps.Apply(ctx, sourcemaps.NewStore(c.reader.conn), project, &stack)
-	text := red.forApp(app)
-	raw, err := c.rawStack(ctx, project, app, fingerprint, version)
+	sourcemaps.Apply(ctx, sourcemaps.NewStore(c.reader.conn), row.project, &stack)
+	text := red.forApp(row.app)
+	raw, err := c.rawStack(ctx, row.project, row.app, row.fingerprint, row.version)
 	if err != nil {
 		return DiagnosisAnswer{}, err
 	}
-	st := &EvidenceStack{IssueID: issue, Untrusted: true, Stack: stack, Raw: text.Text(capUTF8(raw, MaxEvidenceStackBytes))}
+	st := &EvidenceStack{IssueID: row.id, Untrusted: true, Stack: stack, Raw: text.Text(capUTF8(raw, MaxEvidenceStackBytes))}
 	st.redact(text.Text)
 	ans := DiagnosisAnswer{Stack: st}
 	top := stack.TopInApp()
