@@ -231,3 +231,20 @@ describe("errorLogContent", () => {
     expect(out).toEqual({ message: "HTTP 503 on GET /x", payload: "", loggerName: "apilens.http" });
   });
 });
+
+describe("exceptionContent source maps flag", () => {
+  const initial = process.sourceMapsEnabled;
+  afterEach(() => {
+    process.setSourceMapsEnabled(initial);
+  });
+
+  it("carries exception.source_maps when the runtime has source maps enabled", () => {
+    process.setSourceMapsEnabled(true);
+    expect(exceptionContent(new Error("boom")).attributes["exception.source_maps"]).toBe("enabled");
+  });
+
+  it("omits it when source maps are off", () => {
+    process.setSourceMapsEnabled(false);
+    expect(exceptionContent(new Error("boom")).attributes).not.toHaveProperty("exception.source_maps");
+  });
+});
