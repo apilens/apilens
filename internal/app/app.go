@@ -400,7 +400,8 @@ func (a *App) initAlerts(context.Context) (modules.Service, error) {
 	}
 	notifier := alerts.NewNotifier(a.pool, a.jobs, alerts.NotifierOptions{
 		PublicUIURL: a.cfg.Identity.PublicUIURL, Sealer: sealer,
-		Poster: alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}),
+		Poster:   alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}),
+		Evidence: incidents.NewCapturer(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.CaptureOptions{}),
 	}, a.logger, a.registry)
 	jobs.Register(a.workers, alerts.NewNotifyWorker(notifier))
 	jobs.Register(a.workers, alerts.NewDeliverWorker(notifier))
