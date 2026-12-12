@@ -46,6 +46,28 @@ type Diagnosis struct {
 	Code          DiagnosisAnswer `json:"code" required:"true" doc:"The code the Origin fails in."`
 }
 
+// Lines says the Diagnosis in one line per answer, for the notifications: a
+// Found answer as "Label: reason", a Ruled out one as "Label (ruled out):
+// reason". A Not known answer has no line.
+func (d *Diagnosis) Lines() []string {
+	if d == nil {
+		return nil
+	}
+	var lines []string
+	for _, r := range []struct {
+		label  string
+		answer DiagnosisAnswer
+	}{{"Likely origin", d.Origin}, {"Suspect deploy", d.SuspectDeploy}, {"Code", d.Code}} {
+		switch r.answer.State {
+		case DiagnosisFound:
+			lines = append(lines, r.label+": "+r.answer.Reason)
+		case DiagnosisRuledOut:
+			lines = append(lines, r.label+" (ruled out): "+r.answer.Reason)
+		}
+	}
+	return lines
+}
+
 func (d *Diagnosis) normalise() {
 	for _, a := range []*DiagnosisAnswer{&d.Origin, &d.SuspectDeploy, &d.Code} {
 		if a.Numbers == nil {
