@@ -172,4 +172,23 @@ func TestOriginLinks(t *testing.T) {
 			t.Fatalf("links = %+v, want none to a resolved Incident", l)
 		}
 	})
+
+	t.Run("a Dependency Origin writes no link", func(t *testing.T) {
+		f := newOriginFixture(t)
+		f.viaChatty(t, repeat(6, dependencyCall{"https://api.stripe.com/v1/charges", 503, "error"})...)
+		f.openFor(t, f.payments, "Payments")
+		inc := f.openIncident(t, "", 0)
+		f.capture(t)
+
+		d := f.evidence(t, inc.ID, 0).Diagnosis
+		if o := originOf(t, *d); !o.Dependency || strings.Contains(d.Origin.Reason, "INC-") {
+			t.Fatalf("origin = %+v / %+v, want a Dependency with no Incident", d.Origin, o)
+		}
+		if l := f.links(t, inc.ID); len(l) != 0 {
+			t.Fatalf("links = %+v, want none for a Dependency", l)
+		}
+		if n := f.timelineKinds(t, inc.ID, "origin_linked"); n != 0 {
+			t.Fatalf("%d origin_linked entries, want none", n)
+		}
+	})
 }
