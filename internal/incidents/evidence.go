@@ -715,7 +715,7 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 		return err
 	}
 	var linked *LinkedIncident
-	if walk != nil && walk.Verdict.Found && !slices.Contains(inc.AppIDs, walk.App()) {
+	if walk != nil && walk.Verdict.Found && !walk.Ref().dependency() && !slices.Contains(inc.AppIDs, walk.App()) {
 		if linked, err = c.findOriginIncident(ctx, inc, walk.App(), to); err != nil {
 			return err
 		}
