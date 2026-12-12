@@ -72,6 +72,7 @@ type UserContext struct {
 	LastProjectSlug *string             `json:"last_project_slug" doc:"The project the user last opened (preferences.last_project_slug, set with PATCH /api/v1/users/me); null when unset or no longer visible to the user."`
 	Onboarding      OnboardingState     `json:"onboarding"`
 	Sections        Sections            `json:"sections" doc:"The console sections this install has released; the same for every user."`
+	InstanceAdmin   bool                `json:"instance_admin" doc:"Whether the user administers this install: their email is in identity.instance_admins (empty by default). Instance admins create the install's GitHub App; the console hides that page from everyone else."`
 	Capabilities    map[string][]string `json:"capabilities" doc:"Per project slug, the actions the user may perform there (project.read, project.update, project.delete, api_keys.create, api_keys.revoke, capture.manage, alerts.manage, incidents.respond, access.manage, audit.read, ai.content.read, members.invite, members.remove, billing.manage). Every project in orgs has an entry, listing actions in this order. Computed from SpiceDB; the UI gates on these, the server still checks every request."`
 }
 
@@ -85,6 +86,7 @@ type Context struct {
 	svc      ContextService
 	logger   *slog.Logger
 	sections Sections
+	admins   InstanceAdmins
 }
 
 // NewContext returns the user context endpoint over svc.
@@ -96,6 +98,13 @@ func NewContext(svc ContextService, logger *slog.Logger) *Context {
 // (all off when never called).
 func (c *Context) WithSections(s config.SectionsConfig) *Context {
 	c.sections = Sections(s)
+	return c
+}
+
+// WithInstanceAdmins reports whether the user is an instance admin with
+// every context (never when not called).
+func (c *Context) WithInstanceAdmins(a InstanceAdmins) *Context {
+	c.admins = a
 	return c
 }
 
@@ -135,6 +144,12 @@ func (c *Context) get(ctx context.Context, _ *struct{}) (*UserContextOutput, err
 	}
 	out := toUserContext(uc, p.AMR)
 	out.Sections = c.sections
+	if c.admins != nil {
+		if out.InstanceAdmin, err = c.admins.IsInstanceAdmin(ctx, p.UserID); err != nil {
+			c.logger.ErrorContext(ctx, "check instance admin", "error", err)
+			return nil, identity.Err(identity.CodeInternal)
+		}
+	}
 	return &UserContextOutput{Body: out}, nil
 }
 

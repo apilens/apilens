@@ -21,6 +21,10 @@
 //                                                  or the `capabilities` seeded for them; `sections`
 //                                                  as /__fake/sections set them (all off by default)
 //   POST /__fake/sections {incidents?, errors?, notification_channels?, detectors?}
+//   POST /__fake/repository-connection {instance_admin?, app?, connection?: "active"|"broken", repositories?, picked?}
+//                                                  the instance GitHub App, acme's Repository connection and the repositories it grants
+//                                                  (Incidents v2 ticket 18); reset by /__fake/sections. The fake GitHub's browser pages are
+//                                                  POST /__fake/github/settings/apps/new and GET /__fake/github/apps/apilens-fake/installations/new
 //                                                  test hook: the released sections every context
 //                                                  reports; an omitted one is off, so {} resets
 //   GET  /api/v1/users/me/sessions                 the signed-in user's sessions: this one + two seeded
@@ -2075,6 +2079,7 @@ function context(id: string) {
       ...Object.fromEntries(invitedOrgsOf(id).flatMap((o) => o.projects.map((p) => [p.slug, capabilitiesFor("member")]))),
     },
     sections,
+    instance_admin: repoHost.instanceAdmin,
   };
 }
 
@@ -4188,6 +4193,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     issueTriage.clear();
     responseServerCaused = "suggested";
     externalLinks.clear();
+    resetRepoHost();
     return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/query-down") {
@@ -4390,6 +4396,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const code = issueHandoff(String(next ?? "/"), typeof secret === "string" ? secret : undefined, codes, seeded, stale === true, r);
     return send(res, 200, { code });
   }
+  if (await repositoryHost(req, res, path, url)) return;
   if (await alerts(req, res, path, url)) return;
   if (await accessAndAudit(req, res, path, url)) return;
   if (await projectSettings(req, res, path)) return;
@@ -6037,3 +6044,143 @@ createServer((req, res) => {
     if (!res.headersSent) problem(res, 500, "internal_error");
   });
 }).listen(PORT, () => console.log(`fake identity on ${SELF} (ui ${UI_URL})`));
+
+// The GitHub App and the Repository connection (Incidents v2, ticket 18) --------------------
+
+interface RepoHost {
+  instanceAdmin: boolean;
+  app: boolean;
+  /** acme's connection; null until GitHub's install redirect connected it. */
+  connection: "active" | "broken" | null;
+  repositories: string[];
+  /** App id → the repository it picked from the connection. */
+  picked: Map<string, string>;
+}
+
+const repoHostDefaults = (): RepoHost => ({ instanceAdmin: false, app: false, connection: null, repositories: ["acme/shop", "acme/api"], picked: new Map() });
+let repoHost: RepoHost = repoHostDefaults();
+const resetRepoHost = () => {
+  repoHost = repoHostDefaults();
+};
+const MANIFEST_STATE = "fake-manifest-state";
+const INSTALL_STATE = "fake-install-state";
+
+const gitHubApp = () =>
+  repoHost.app
+    ? { created: true, base_url: SELF, app_id: 4242, slug: "apilens-fake", html_url: `${SELF}/__fake/github/apps/apilens-fake`, created_at: new Date().toISOString() }
+    : { created: false };
+
+const repositoryConnection = () => ({
+  kind: "github",
+  base_url: SELF,
+  installation_id: 77,
+  account_login: "acme-gh",
+  status: repoHost.connection,
+  broken_at: repoHost.connection === "broken" ? new Date().toISOString() : null,
+  created_at: new Date().toISOString(),
+});
+
+async function repositoryHost(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<boolean> {
+  if (req.method === "POST" && path === "/__fake/repository-connection") {
+    const b = await readBody(req);
+    repoHost = repoHostDefaults();
+    repoHost.instanceAdmin = b.instance_admin === true;
+    repoHost.app = b.app === true;
+    if (b.connection === "active" || b.connection === "broken") repoHost.connection = b.connection;
+    if (Array.isArray(b.repositories)) repoHost.repositories = b.repositories.map(String);
+    for (const [id, repo] of Object.entries((b.picked ?? {}) as Record<string, string>)) repoHost.picked.set(id, repo);
+    send(res, 204);
+    return true;
+  }
+  // GitHub's own pages, as the browser reaches them: the manifest form post and the App's install page.
+  if (req.method === "POST" && path === "/__fake/github/settings/apps/new") {
+    const state = url.searchParams.get("state") ?? "";
+    res.writeHead(303, { location: `${UI_URL}/settings/github-app?code=fake-code&state=${encodeURIComponent(state)}` });
+    res.end();
+    return true;
+  }
+  if (req.method === "GET" && path === "/__fake/github/apps/apilens-fake/installations/new") {
+    redirect(res, `${UI_URL}/github/installed?installation_id=77&setup_action=install&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`);
+    return true;
+  }
+
+  if (path === "/api/v1/instance/github-app" || path === "/api/v1/instance/github-app/manifest") {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated"), true;
+    if (!repoHost.instanceAdmin) return problem(res, 403, "forbidden"), true;
+    if (req.method === "GET" && path.endsWith("/github-app")) return send(res, 200, gitHubApp()), true;
+    if (req.method === "POST" && path.endsWith("/manifest")) {
+      if (repoHost.app) return problem(res, 409, "github_app_exists"), true;
+      const b = await readBody(req);
+      if (typeof b.base_url !== "string" || !/^https?:\/\/[^/]+$/.test(b.base_url)) return problem(res, 400, "invalid_request"), true;
+      send(res, 200, {
+        post_url: `${SELF}/__fake/github/settings/apps/new?state=${MANIFEST_STATE}`,
+        manifest: JSON.stringify({ name: "APILens fake", hook_attributes: { url: UI_URL, active: false }, default_permissions: { contents: "read", metadata: "read" } }),
+      });
+      return true;
+    }
+    if (req.method === "POST") {
+      const b = await readBody(req);
+      if (repoHost.app) return problem(res, 409, "github_app_exists"), true;
+      if (b.state !== MANIFEST_STATE) return problem(res, 400, "invalid_state"), true;
+      repoHost.app = true;
+      return send(res, 201, gitHubApp()), true;
+    }
+  }
+
+  const org = path.match(/^\/api\/v1\/orgs\/([^/]+)\/repository-connection(\/github)?$/);
+  if (org) {
+    const user = signedInUser(req);
+    if (!user || !membersByUser.has(user)) return problem(res, 401, "unauthenticated"), true;
+    if (decodeURIComponent(org[1]) !== "acme") return problem(res, 404, "not_found"), true;
+    if (roleOf(user) !== "owner" && roleOf(user) !== "admin") return problem(res, 403, "forbidden"), true;
+    if (req.method === "GET" && !org[2]) {
+      send(res, 200, {
+        github_app: gitHubApp(),
+        install_url: repoHost.app ? `${SELF}/__fake/github/apps/apilens-fake/installations/new?state=acme.${INSTALL_STATE}` : null,
+        ...(repoHost.connection ? { connection: repositoryConnection() } : {}),
+      });
+      return true;
+    }
+    if (req.method === "POST" && org[2]) {
+      const b = await readBody(req);
+      if (!repoHost.app) return problem(res, 409, "github_app_not_created"), true;
+      if (b.state !== `acme.${INSTALL_STATE}`) return problem(res, 400, "invalid_state"), true;
+      if (b.installation_id !== 77) return problem(res, 422, "installation_not_found"), true;
+      repoHost.connection = "active";
+      return send(res, 201, repositoryConnection()), true;
+    }
+    if (req.method === "DELETE" && !org[2]) {
+      if (!repoHost.connection) return problem(res, 409, "repository_connection_not_found"), true;
+      repoHost.connection = null;
+      repoHost.picked.clear();
+      return send(res, 204), true;
+    }
+  }
+
+  const app = path.match(/^\/api\/v1\/apps\/([^/]+)\/connected-(repositories|repository)$/);
+  if (app) {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated"), true;
+    const id = decodeURIComponent(app[1]);
+    if (!shopApps.some((a) => a.id === id)) return problem(res, 404, "not_found"), true;
+    if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden"), true;
+    const answer = () => ({
+      connection: repoHost.connection ?? "none",
+      selected: repoHost.picked.get(id) ?? null,
+      repositories: repoHost.connection === "active" ? repoHost.repositories.map((full_name) => ({ full_name, html_url: `${SELF}/${full_name}`, private: false })) : [],
+    });
+    if (req.method === "GET" && app[2] === "repositories") return send(res, 200, answer()), true;
+    if (req.method === "PUT" && app[2] === "repository") {
+      const b = await readBody(req);
+      if (!repoHost.connection) return problem(res, 409, "repository_connection_not_found"), true;
+      if (repoHost.connection === "broken") return problem(res, 409, "repository_connection_broken"), true;
+      const repo = String(b.repository ?? "");
+      if (repo && !repoHost.repositories.includes(repo)) return problem(res, 422, "repository_not_connected"), true;
+      if (repo) repoHost.picked.set(id, repo);
+      else repoHost.picked.delete(id);
+      return send(res, 200, answer()), true;
+    }
+  }
+  return false;
+}

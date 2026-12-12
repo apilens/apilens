@@ -63,8 +63,9 @@ describe("section menus", () => {
     expect(on("/project/shop/incidents/rules", "")).toEqual([]);
   });
 
-  it("shows Audit log to owners and admins only", () => {
-    expect(shown(orgSettingsMenu("acme", "owner"))[0].items).toEqual(["General", "SSO", "Audit log"]);
+  it("shows Repositories and Audit log to owners and admins only", () => {
+    expect(shown(orgSettingsMenu("acme", "owner"))[0].items).toEqual(["General", "SSO", "Repositories", "Audit log"]);
+    expect(shown(orgSettingsMenu("acme", "admin"))[0].items).toEqual(["General", "SSO", "Repositories", "Audit log"]);
     expect(shown(orgSettingsMenu("acme", "member"))[0].items).toEqual(["General", "SSO"]);
     expect(orgSettingsMenu("acme", "owner").groups[0].items[0].href).toBe("/org/acme/general");
   });
@@ -74,5 +75,11 @@ describe("section menus", () => {
     expect(menu.title).toBe("Account settings");
     expect(menu.groups[0].items[0]).toMatchObject({ label: "Profile", href: "/settings" });
     expect(menu.groups[0].items.at(-1)).toMatchObject({ label: "Danger zone", tone: "danger" });
+  });
+
+  it("offers the GitHub App page to instance admins only", () => {
+    const items = (admin: boolean) => accountMenu(admin).groups.flatMap((g) => g.items.filter((i) => !i.hidden)).map((i) => i.label);
+    expect(items(false)).not.toContain("GitHub App");
+    expect(items(true).at(-1)).toBe("GitHub App");
   });
 });

@@ -286,6 +286,10 @@ type IdentityConfig struct {
 	// cross-origin. Empty (the default) disables CORS: the UI calls identity
 	// server-side, and browsers reach it only through top-level navigations.
 	CORSOrigins []string `koanf:"cors_origins"`
+	// InstanceAdmins are the emails of the signed-in users who administer
+	// the install, such as creating its GitHub App. Lower-cased on load;
+	// empty by default, which leaves nobody an instance admin.
+	InstanceAdmins []string `koanf:"instance_admins"`
 	// OIDCProvider configures APILens as an OpenID Connect provider and
 	// OAuth 2.0 authorization server for MCP clients, agents and service
 	// accounts (ADR 0005).
@@ -523,6 +527,7 @@ func Defaults() map[string]any {
 		"identity.webauthn.rp_name":        "APILens",
 		"identity.webauthn.origins":        []string{"http://localhost:3000"},
 		"identity.cors_origins":            []string{},
+		"identity.instance_admins":         []string{},
 		"identity.oidc_provider.enabled":   false,
 		"jobs.enabled":                     true,
 		"jobs.max_workers":                 10,
@@ -643,6 +648,7 @@ var identifierRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 var listKeys = map[string]bool{
 	"target": true, "clickhouse.addr": true, "valkey.addr": true, "identity.webauthn.origins": true,
 	"identity.cors_origins":                true,
+	"identity.instance_admins":             true,
 	"identity.rate_limits.trusted_proxies": true,
 }
 
@@ -804,6 +810,13 @@ func (c *Config) validateIdentity() []error {
 	}
 	if len(id.WebAuthn.Origins) == 0 {
 		errs = append(errs, errors.New("identity.webauthn.origins must not be empty"))
+	}
+	for i, e := range id.InstanceAdmins {
+		e = strings.ToLower(strings.TrimSpace(e))
+		if at := strings.LastIndex(e, "@"); at < 1 || at == len(e)-1 || strings.ContainsAny(e, " \t") {
+			errs = append(errs, fmt.Errorf("identity.instance_admins %q: want an email address", e))
+		}
+		c.Identity.InstanceAdmins[i] = e
 	}
 	for _, o := range id.CORSOrigins {
 		if !isOrigin(o) {
