@@ -75,6 +75,7 @@ import (
 	"github.com/apilens/apilens/internal/query"
 	"github.com/apilens/apilens/internal/repoconn"
 	"github.com/apilens/apilens/internal/sourcemaps"
+	"github.com/apilens/apilens/internal/suspects"
 )
 
 // Module names. Visible ones are role targets (-target=...).
@@ -104,6 +105,7 @@ const (
 	modDeploys    = "deploys-infer"
 	modImpact     = "incident-impact"
 	modEvidence   = "incident-evidence"
+	modSuspects   = "suspect-commits"
 )
 
 // PlannedTargets are roles of the target architecture that later milestones
@@ -209,8 +211,9 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	m.Register(modDeploys, a.initDeploys, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(modImpact, a.initIncidentImpact, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(modEvidence, a.initIncidentEvidence, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modSuspects, a.initSuspects, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modDeploys, modImpact, modEvidence))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modDeploys, modImpact, modEvidence, modSuspects))
 	return a
 }
 
@@ -489,6 +492,27 @@ func (a *App) initIncidentEvidence(context.Context) (modules.Service, error) {
 	a.workers.Periodic(incidents.EvidenceInterval, incidents.EvidenceArgs{})
 	jobs.Register(a.workers, incidents.NewEvidenceRetentionWorker(a.pool, a.logger))
 	a.workers.Periodic(incidents.EvidenceRetentionInterval, incidents.EvidenceRetentionArgs{})
+	return nil, nil
+}
+
+// initSuspects registers the minute job that names the commits likely behind
+// an Issue's fault, asking the organization's repository host. Its token cache
+// is its own: installation tokens are minted per process.
+func (a *App) initSuspects(context.Context) (modules.Service, error) {
+	var sealer *keys.Sealer
+	if a.cfg.Identity.KeyEncryptionKey != "" {
+		kek, err := a.cfg.Identity.KEK()
+		if err != nil {
+			return nil, err
+		}
+		if sealer, err = keys.NewSealer(kek); err != nil {
+			return nil, err
+		}
+	}
+	hosts := suspects.NewHosts(repoconn.New(a.pool, sealer, audit.New(a.pool), a.logger, repoconn.Options{}))
+	job := suspects.New(a.pool, hosts, a.logger, suspects.Options{SourceMaps: sourcemaps.NewStore(a.chConn)})
+	jobs.Register(a.workers, suspects.NewWorker(job))
+	a.workers.Periodic(suspects.Interval, suspects.Args{})
 	return nil, nil
 }
 
