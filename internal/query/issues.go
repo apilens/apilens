@@ -20,6 +20,7 @@ import (
 	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/sourcemaps"
 	"github.com/apilens/apilens/internal/stacktrace"
 )
 
@@ -623,6 +624,7 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 	out.Body.BucketSeconds, out.Body.Buckets = int(w.bucket/time.Second), w.buckets()
 	out.Body.Samples = samples
 	out.Body.Stack = decodeStack(rows[0].stack)
+	s.mapSourceMaps(ctx, p.ProjectID, out.Body.Stack, samples)
 	links, err := extlinks.List(ctx, s.issues, extlinks.IssueTarget(id))
 	if err != nil {
 		return nil, internalError("list links", err)
@@ -693,6 +695,20 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 		return nil, internalError("issue samples", err)
 	}
 	return out, s.sampleRequestIDs(ctx, project, w, r, out)
+}
+
+// mapSourceMaps maps the minified frames of the Issue's stack and of its samples
+// through the project's uploaded source maps (ADR 0021). Only the response is
+// changed; stored frames are not.
+func (s *Service) mapSourceMaps(ctx context.Context, project uuid.UUID, stack *stacktrace.Stack, samples []IssueSample) {
+	if s.ch == nil {
+		return
+	}
+	loader := sourcemaps.NewStore(s.ch)
+	sourcemaps.Apply(ctx, loader, project, stack)
+	for i := range samples {
+		sourcemaps.Apply(ctx, loader, project, samples[i].Stack)
+	}
 }
 
 // decodeStack reads stored frames; nil when there are none or they cannot be read.
