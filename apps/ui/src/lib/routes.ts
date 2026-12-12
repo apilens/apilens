@@ -25,7 +25,7 @@ export function projectHref(slug: string, view?: string, sub?: string): string {
 }
 
 /** The organization pages: the Projects list (no section), Team, and the settings sections. */
-export type OrgSection = "" | "team" | "general" | "sso" | "audit";
+export type OrgSection = "" | "team" | "general" | "sso" | "repositories" | "audit";
 
 /** `/org/<slug>` (its projects) or `/org/<slug>/<section>`. */
 export function orgHref(slug: string, section: OrgSection = ""): string {
@@ -43,7 +43,7 @@ export function newProjectHref(org: string): string {
 }
 
 /** The organization pages that are Organization settings (its rail item is on for each). */
-export const ORG_SETTINGS_ROUTES: readonly OrgSection[] = ["general", "sso", "audit"];
+export const ORG_SETTINGS_ROUTES: readonly OrgSection[] = ["general", "sso", "repositories", "audit"];
 
 /** The org rail's items. */
 export type OrgNavItem = "projects" | "team" | "settings";
@@ -71,6 +71,7 @@ export const TOP_LEVEL_ROUTES: ReadonlySet<string> = new Set([
   "org",
   "orgs",
   "organizations",
+  "github",
   "project",
   "settings",
   "design",

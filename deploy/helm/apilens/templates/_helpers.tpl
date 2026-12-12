@@ -143,6 +143,7 @@ Keys whose value is empty are left out so the binary defaults apply. */}}
   "APILENS_IDENTITY__WEBAUTHN__RP_NAME" $id.webauthn.rpName
   "APILENS_IDENTITY__WEBAUTHN__ORIGINS" (join "," $origins)
   "APILENS_IDENTITY__CORS_ORIGINS" (join "," $id.corsOrigins)
+  "APILENS_IDENTITY__INSTANCE_ADMINS" (join "," $id.instanceAdmins)
   "APILENS_IDENTITY__RATE_LIMITS__TRUSTED_PROXIES" (join "," $id.trustedProxies)
   "APILENS_EMAIL__PROVIDER" $email.provider
   "APILENS_EMAIL__HOST" $email.host

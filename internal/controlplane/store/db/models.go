@@ -119,24 +119,25 @@ type ApiKeyApp struct {
 }
 
 type App struct {
-	ID                 uuid.UUID
-	ProjectID          uuid.UUID
-	Slug               string
-	Name               string
-	Framework          string
-	CreatedAt          time.Time
-	DeletedAt          *time.Time
-	LatencyThresholdMs *int32
-	CreatedBy          string
-	CreatedByKeyID     *uuid.UUID
-	FirstSeenAt        *time.Time
-	ArchivedAt         *time.Time
-	AcknowledgedAt     *time.Time
-	MergedInto         *uuid.UUID
-	IsDefault          bool
-	RepositoryUrl      *string
-	PathFrom           string
-	PathTo             string
+	ID                  uuid.UUID
+	ProjectID           uuid.UUID
+	Slug                string
+	Name                string
+	Framework           string
+	CreatedAt           time.Time
+	DeletedAt           *time.Time
+	LatencyThresholdMs  *int32
+	CreatedBy           string
+	CreatedByKeyID      *uuid.UUID
+	FirstSeenAt         *time.Time
+	ArchivedAt          *time.Time
+	AcknowledgedAt      *time.Time
+	MergedInto          *uuid.UUID
+	IsDefault           bool
+	RepositoryUrl       *string
+	PathFrom            string
+	PathTo              string
+	ConnectedRepository *string
 }
 
 type AppAlias struct {
@@ -364,6 +365,18 @@ type ExternalLink struct {
 	LastSyncedAt      *time.Time
 	CreatedBy         *uuid.UUID
 	CreatedAt         time.Time
+}
+
+type GithubApp struct {
+	Singleton        bool
+	BaseUrl          string
+	AppID            int64
+	Slug             string
+	HtmlUrl          string
+	PrivateKeyEnc    []byte
+	WebhookSecretEnc []byte
+	CreatedBy        *uuid.UUID
+	CreatedAt        time.Time
 }
 
 type HealthCheck struct {
@@ -744,6 +757,18 @@ type RecoveryRequest struct {
 	CancelledAt *time.Time
 	Ip          *netip.Addr
 	UserAgent   string
+}
+
+type RepositoryConnection struct {
+	OrgID          uuid.UUID
+	Kind           string
+	BaseUrl        string
+	InstallationID int64
+	AccountLogin   string
+	Status         string
+	BrokenAt       *time.Time
+	CreatedBy      *uuid.UUID
+	CreatedAt      time.Time
 }
 
 type RequestExport struct {
