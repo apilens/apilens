@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, type ReactNode, type SyntheticEvent, createContext, useCallback, useContext, useEffect, useId, useRef, useState, useTransition } from "react";
-import { type AppActionResult, acknowledgeApp, archiveApp, deleteApp, mergeApp, renameApp, restoreApp } from "@/app/project/[project]/apps/actions";
+import { type AppActionResult, acknowledgeApp, archiveApp, deleteApp, mergeApp, renameApp, restoreApp, saveAppRepository } from "@/app/project/[project]/apps/actions";
 import { MAX_APP_NAME, STATE_LABEL, canDelete, canRestore, checkAppName, doneText, mergeExplainer, mergeTargets, originText, stateText } from "@/lib/app-manage";
 import type { ManagedApp } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
@@ -24,6 +24,7 @@ interface Manage {
   announce: (said: Said) => void;
   rename: (app: ManagedApp) => void;
   merge: (app: ManagedApp) => void;
+  repository: (app: ManagedApp) => void;
 }
 
 const ManageScope = createContext<Manage | null>(null);
@@ -48,14 +49,16 @@ export function AppManager({ project, apps, children }: { project: string; apps:
   const [said, setSaid] = useState<Said>(null);
   const [renaming, setRenaming] = useState<ManagedApp | null>(null);
   const [merging, setMerging] = useState<ManagedApp | null>(null);
+  const [linking, setLinking] = useState<ManagedApp | null>(null);
   return (
-    <ManageScope.Provider value={{ project, apps, canManage, announce: setSaid, rename: setRenaming, merge: setMerging }}>
+    <ManageScope.Provider value={{ project, apps, canManage, announce: setSaid, rename: setRenaming, merge: setMerging, repository: setLinking }}>
       <p className={`ap-said${said ? ` ap-said--${said.tone}` : ""}`} role="status" aria-live="polite">
         {said?.text ?? ""}
       </p>
       {children}
       {renaming ? <RenameDialog app={renaming} onClose={() => setRenaming(null)} /> : null}
       {merging ? <MergeDialog app={merging} onClose={() => setMerging(null)} /> : null}
+      {linking ? <RepositoryDialog app={linking} onClose={() => setLinking(null)} /> : null}
     </ManageScope.Provider>
   );
 }
@@ -116,7 +119,7 @@ function menuKeys(e: KeyboardEvent<HTMLDivElement>) {
  * app, which receives data that names no app). Rendered only for readers who may manage apps.
  */
 export function AppActionsMenu({ app }: { app: ManagedApp }) {
-  const { project, apps, canManage, rename, merge } = useManage();
+  const { project, apps, canManage, rename, merge, repository } = useManage();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -173,6 +176,9 @@ export function AppActionsMenu({ app }: { app: ManagedApp }) {
               </button>
             </>
           )}
+          <button type="button" role="menuitem" className="cp-sitem" onClick={() => pick(() => repository(app))}>
+            <span className="lb">Repository…</span>
+          </button>
         </div>
       </PopMenu>
     </>
@@ -327,6 +333,100 @@ function useModal(onClose: () => void, pending: boolean) {
     if (!pending) onClose();
   };
   return { ref, onCancel };
+}
+
+function RepositoryDialog({ app, onClose }: { app: ManagedApp; onClose: () => void }) {
+  const { project, announce } = useManage();
+  const router = useRouter();
+  const [url, setUrl] = useState(app.repository_url ?? "");
+  const [from, setFrom] = useState(app.path_from);
+  const [to, setTo] = useState(app.path_to);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const modal = useModal(onClose, pending);
+  const ids = { title: useId(), url: useId(), from: useId(), to: useId(), hint: useId(), err: useId() };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (pending) return;
+    start(async () => {
+      const result = await saveAppRepository(project, app.id, { repository_url: url, path_from: from, path_to: to });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      announce({ tone: "ok", text: doneText("repository", app) });
+      onClose();
+      router.refresh();
+    });
+  };
+
+  return (
+    <dialog ref={modal.ref} className="ak-dialog" aria-labelledby={ids.title} onCancel={modal.onCancel}>
+      <form onSubmit={submit} noValidate>
+        <div className="ak-dialog__head">
+          <h2 id={ids.title}>Repository of {app.name}</h2>
+          <p>Stack frames and Deploys link to this repository. Leave it empty to use the project’s.</p>
+        </div>
+        <div className="ak-dialog__body">
+          <div className="ob-f">
+            <label className="ob-l" htmlFor={ids.url}>
+              Repository
+            </label>
+            <div className={`ob-in${error ? " bad" : ""}`}>
+              <input
+                id={ids.url}
+                value={url}
+                placeholder="https://github.com/acme/shop"
+                autoComplete="off"
+                spellCheck={false}
+                // biome-ignore lint/a11y/noAutofocus: the dialog's first field
+                autoFocus
+                aria-invalid={error !== null}
+                aria-describedby={error ? ids.err : undefined}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  setError(null);
+                }}
+              />
+            </div>
+          </div>
+          <div className="ob-f">
+            <label className="ob-l" htmlFor={ids.from}>
+              Stack path prefix
+            </label>
+            <div className="ob-in">
+              <input id={ids.from} value={from} placeholder="/app/" autoComplete="off" spellCheck={false} aria-describedby={ids.hint} onChange={(e) => setFrom(e.target.value)} />
+            </div>
+          </div>
+          <div className="ob-f">
+            <label className="ob-l" htmlFor={ids.to}>
+              Repository path prefix
+            </label>
+            <div className="ob-in">
+              <input id={ids.to} value={to} placeholder="services/payments/" autoComplete="off" spellCheck={false} aria-describedby={ids.hint} onChange={(e) => setTo(e.target.value)} />
+            </div>
+            <p id={ids.hint} className="ak-hint">
+              The path mapping replaces the first prefix with the second in every stack path, so <code>/app/src/charge.py</code> opens the right file.
+            </p>
+            {error ? (
+              <p id={ids.err} className="ob-err" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        <div className="ak-dialog__foot">
+          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose} disabled={pending}>
+            Cancel
+          </button>
+          <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending}>
+            Save repository
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
 }
 
 function RenameDialog({ app, onClose }: { app: ManagedApp; onClose: () => void }) {

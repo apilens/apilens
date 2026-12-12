@@ -1077,7 +1077,7 @@ interface FakeApp {
   name: string;
   managed?: Record<string, unknown>;
 }
-let shopApps: FakeApp[] = [DEFAULT_APP];
+let shopApps: FakeApp[] = [{ ...DEFAULT_APP }];
 /** shop's environments as the context lists them, set by `/__fake/requests` {environments} (#975). */
 let shopEnvironments: string[] = ["production"];
 /** Records the ingest edge rejected for app names (`GET /projects/shop/app-rejections`), seeded by `/__fake/apps`. */
@@ -1105,6 +1105,9 @@ function managedApp(app: FakeApp, i: number): Record<string, unknown> {
     is_default: !anyDefault && i === 0,
     merged_into: null,
     merged_into_slug: null,
+    repository_url: null,
+    path_from: "",
+    path_to: "",
     ...app.managed,
   };
 }
@@ -1690,6 +1693,26 @@ function shopProject(): Record<string, unknown> {
     commit_url_template: known ? `${shopRepository}${known[0]}{commit}` : null,
     release_url_template: known ? `${shopRepository}${known[1]}{release}` : null,
   };
+}
+
+/** The links the API builds for in-app frames of the first app's stack at commit c0ffee (internal/sourcelinks). */
+function linkFrames(stack: { exceptions: { frames: { file?: string; line?: number; in_app: boolean; url?: string }[] }[] }) {
+  const app = managedApp(shopApps[0], 0);
+  const repo = ((app.repository_url as string | null) ?? shopRepository)?.replace(/\/$/, "");
+  if (!repo) return;
+  const host = new URL(repo).host;
+  const from = String(app.path_from);
+  const to = String(app.path_to);
+  for (const e of stack.exceptions) {
+    for (const f of e.frames) {
+      if (!f.in_app || !f.file) continue;
+      const file = (from === "" || f.file.startsWith(from) ? to + f.file.slice(from.length) : f.file).replace(/^\.\//, "").replace(/^\/+/, "");
+      const at = `${f.line ? `#L${f.line}` : ""}`;
+      if (host === "github.com") f.url = `${repo}/blob/c0ffee/${file}${at}`;
+      else if (host === "gitlab.com") f.url = `${repo}/-/blob/c0ffee/${file}${at}`;
+      else if (host === "bitbucket.org") f.url = `${repo}/src/c0ffee/${file}${f.line ? `#${file.split("/").pop()}-${f.line}` : ""}`;
+    }
+  }
 }
 
 /** The API's check of a repository link (NormalizeRepositoryURL): its canonical form, or why not. */
@@ -3154,7 +3177,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     appResourceSeeds.clear();
     shopApps = list.length
       ? list.map((a) => ({ id: String(a.id ?? randomUUID()), slug: String(a.slug), name: String(a.name ?? a.slug), managed: typeof a.managed === "object" && a.managed !== null ? (a.managed as Record<string, unknown>) : undefined }))
-      : [DEFAULT_APP];
+      : [{ ...DEFAULT_APP }];
     list.forEach((a, i) => {
       const id = shopApps[i].id;
       if (typeof a.policy === "object" && a.policy !== null) capturePolicies.set(id, a.policy as Record<string, unknown>);
@@ -3669,6 +3692,21 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     appThresholds.clear();
     return send(res, 204);
   }
+  // An app's repository and path mapping (Incidents v2 source links): saving needs `capture.manage`.
+  const appRepositoryPath = path.match(/^\/api\/v1\/apps\/([^/]+)\/repository$/);
+  if (appRepositoryPath && req.method === "PUT") {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const index = shopApps.findIndex((a) => a.id === decodeURIComponent(appRepositoryPath[1]));
+    if (index < 0) return problem(res, 404, "not_found");
+    if (!capabilitiesOf(user).includes("capture.manage")) return problem(res, 403, "forbidden");
+    const body = await readBody(req);
+    const checked = fakeRepositoryUrl(String(body.repository_url ?? ""));
+    if (!checked.ok) return send(res, 422, { status: 422, title: "Unprocessable Entity", detail: checked.reason }, "application/problem+json");
+    const app = shopApps[index];
+    app.managed = { ...app.managed, repository_url: checked.url || null, path_from: String(body.path_from ?? ""), path_to: String(body.path_to ?? "") };
+    return send(res, 200, { app_id: app.id, latency_threshold_ms: null, apdex_threshold_ms: 500, repository_url: checked.url || null, effective_repository_url: checked.url || shopRepository, path_from: app.managed.path_from, path_to: app.managed.path_to });
+  }
   // An app's response time threshold (#595): null until saved; saving needs `capture.manage`.
   const appSettingsPath = path.match(/^\/api\/v1\/apps\/([^/]+)\/settings$/);
   if (appSettingsPath) {
@@ -3824,6 +3862,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         { relation: "cause", type: "LookupError", message: "77", frames: [{ function: "query", file: "/app/db_client.py", line: 9, in_app: true }] },
       ],
     };
+    linkFrames(stack as { exceptions: { frames: { file?: string; line?: number; in_app: boolean; url?: string }[] }[] });
     const sample = (message: string, environment: string, withStack: boolean) => ({
       timestamp: "2026-11-05T15:00:00Z", environment, message, trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", release: "1.4.0",
       stack_trace: withStack ? 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)' : "goroutine 1 [running]:\nmain.load(0x1)",
@@ -5869,6 +5908,7 @@ async function projectSettings(req: IncomingMessage, res: ServerResponse, path: 
         const checked = fakeRepositoryUrl(String(b.repository_url));
         if (!checked.ok) return invalid(checked.reason), true;
         next.repository = checked.url || null;
+        if (next.repository !== shopRepository && !allowed("capture.manage")) return problem(res, 403, "forbidden"), true;
       }
       if (next.name !== p.name || next.description !== p.description || next.repository !== shopRepository) {
         Object.assign(p, { name: next.name, description: next.description, updated_at: new Date().toISOString() });

@@ -1981,6 +1981,8 @@ export interface EvidenceStack {
   stack: ServerStack;
   /** The raw stack text, cut to 16 KiB. */
   raw?: string;
+  /** What the frames' `url` were built from at capture; absent without a repository or a commit. */
+  links?: { repository: string; commit: string; path_from?: string; path_to?: string };
 }
 
 /** A Deploy checked as the Suspect deploy. `numbers` holds new_*, previous_* (side by side) or before_* (timing) requests, failures and rate. */
@@ -1996,6 +1998,8 @@ export interface DeployCandidate {
   /** True for the Suspect deploy; the other candidates were also deployed. */
   suspect: boolean;
   numbers: Record<string, number> | null;
+  /** The repository's compare view between the previous Deploy's commit and this one's (GitHub and GitLab). */
+  compare_url?: string;
 }
 
 /** The Origin, Suspect deploy and Code of an Incident. Absent from schema version 1 Evidence. */
@@ -2563,6 +2567,8 @@ export interface ServerStackFrame {
   debug_id?: string;
   /** The server mapped this frame through the uploaded source map: file, line and function are the original ones. */
   source_mapped?: boolean;
+  /** Link to the file and line in the app's repository at the occurrence's commit; only on in-app frames with a repository and a commit. */
+  url?: string;
 }
 
 /** An exception of a chain: the raised one first, then its causes. Frames are innermost first. */
@@ -2674,6 +2680,12 @@ export interface ManagedApp {
   is_default: boolean;
   merged_into: string | null;
   merged_into_slug: string | null;
+  /** The app's own repository; null when it uses the project's. */
+  repository_url: string | null;
+  /** The stack-path prefix the path mapping replaces; empty by default. */
+  path_from: string;
+  /** The repository-path prefix that replaces `path_from`. */
+  path_to: string;
 }
 
 /** Why the ingest edge rejected records for an app name. */
@@ -3759,6 +3771,18 @@ export interface AppSettings {
   latency_threshold_ms: number | null;
   /** The threshold in effect for the app's endpoints without their own. */
   apdex_threshold_ms: number;
+  repository_url: string | null;
+  /** The repository source links point at: the app's own, else the project's. */
+  effective_repository_url: string | null;
+  path_from: string;
+  path_to: string;
+}
+
+/** `PUT /apps/{id}/repository`: an empty `repository_url` uses the project's. */
+export interface AppRepositoryBody {
+  repository_url: string;
+  path_from: string;
+  path_to: string;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4221,6 +4245,8 @@ export function createClient(config: ClientConfig) {
       request<AppSettings>("GET", `/apps/${seg(appId)}/settings`, { ...o, query: { project: projectSlug } }),
     putAppSettings: (appId: string, body: { latency_threshold_ms: number | null }, o: Authed) =>
       request<AppSettings>("PUT", `/apps/${seg(appId)}/settings`, { ...o, body }),
+    putAppRepository: (appId: string, body: AppRepositoryBody, o: Authed) =>
+      request<AppSettings>("PUT", `/apps/${seg(appId)}/repository`, { ...o, body }),
 
     // api: project privacy policy (#562, #599) -------------------------------------------
     listPriceOverrides: (projectSlug: string, o: Authed) =>
