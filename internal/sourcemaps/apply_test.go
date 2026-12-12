@@ -46,13 +46,20 @@ func TestLeavesRuntimeMappedFramesAlone(t *testing.T) {
 	}
 }
 
-func TestLeavesFramesWithoutAnUploadedMapAlone(t *testing.T) {
+func TestMarksFramesWithoutAnUploadedMap(t *testing.T) {
 	frame := stacktrace.Frame{Function: "u", File: "/app/dist/orders.min.js", Line: 1, Column: 509, DebugID: ordersID}
 	stack := stackOf(frame)
 	sourcemaps.Apply(context.Background(), fakeLoader{}, uuid.New(), stack)
-	if got := stack.Exceptions[0].Frames[0]; got != frame {
-		t.Errorf("frame changed without a map: %+v", got)
+	want := frame
+	want.SourceMapMissing = true
+	if got := stack.Exceptions[0].Frames[0]; got != want {
+		t.Errorf("frame = %+v, want it unmapped and marked missing", got)
 	}
+}
+
+func TestLeavesFramesOfAnUnreadableMapAlone(t *testing.T) {
+	frame := stacktrace.Frame{Function: "u", File: "/app/dist/orders.min.js", Line: 1, Column: 509, DebugID: ordersID}
+	stack := stackOf(frame)
 	sourcemaps.Apply(context.Background(), fakeLoader{ordersID: []byte("not a map")}, uuid.New(), stack)
 	if got := stack.Exceptions[0].Frames[0]; got != frame {
 		t.Errorf("frame changed by an unreadable map: %+v", got)
