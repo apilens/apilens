@@ -7,6 +7,7 @@ import { type EvidenceLink, curveShape } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { sourceHref } from "@/lib/repository";
 import { FailingRequests } from "./failing-requests";
+import { SuspectCommitsBlock } from "./suspect-commits";
 
 const CURVE_WIDTH = 720;
 const CURVE_HEIGHT = 140;
@@ -190,6 +191,7 @@ export function DiagnosisSection({ project, evidence }: { project: string; evide
                 </Link>
               ) : null}
               {answer.stack ? <CodeFrames stack={answer.stack} /> : null}
+              {key === "code" ? <SuspectCommitsBlock project={project} suspects={answer.suspects} /> : null}
             </li>
           );
         })}

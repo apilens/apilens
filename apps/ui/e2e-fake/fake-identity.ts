@@ -1700,6 +1700,22 @@ function shopProject(): Record<string, unknown> {
 }
 
 /** The links the API builds for in-app frames of the first app's stack at commit c0ffee (internal/sourcelinks). */
+/** The Suspect commits of the seeded Issues: found but partial (…0001), no commit on the Deploy (…0002), no frames (…0003) and still pending (…0004). */
+function fakeSuspectCommits(id: string) {
+  const base = { partial: false, checked: 0, total: 0, commits: [] as object[], untrusted: true };
+  if (id.endsWith("0001")) {
+    const commit = (sha: string, message: string, match: string) => ({ sha, url: `https://github.com/acme/shop/commit/${sha}`, message, author: "Ada Lovelace", time: "2026-11-04T10:00:00Z", file: "/app/orders.py", line: 42, function: "load", match });
+    return {
+      ...base, state: "found", partial: true, checked: 250, total: 300, reason: "Only the latest 250 of 300 commits were checked", base: "base0001", head: "head0001",
+      compare_url: "https://github.com/acme/shop/compare/base0001...head0001",
+      commits: [commit("aaaa0003", "Reject empty order ids", "line"), commit("aaaa0004", "Log order lookups", "file")],
+    };
+  }
+  if (id.endsWith("0002")) return { ...base, state: "not_known", reason: "Deploys don't report their commit: set APILENS_COMMIT" };
+  if (id.endsWith("0003")) return { ...base, state: "not_known", reason: "The stack has no in-app frames" };
+  return { ...base, state: "pending" };
+}
+
 function linkFrames(stack: { exceptions: { frames: { file?: string; line?: number; in_app: boolean; url?: string }[] }[] }) {
   const app = managedApp(shopApps[0], 0);
   const repo = ((app.repository_url as string | null) ?? shopRepository)?.replace(/\/$/, "");
@@ -3883,7 +3899,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       ...(withStack ? { stack } : {}),
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
-    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, stack, samples: [sample("KeyError: order 7 not found", "production", true), sample("KeyError: order 9 not found", "staging", false)] });
+    return send(res, 200, { ...found, links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), suspect_commits: fakeSuspectCommits(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, stack, samples: [sample("KeyError: order 7 not found", "production", true), sample("KeyError: order 9 not found", "staging", false)] });
   }
   const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
   if (issueLinksMatch) {

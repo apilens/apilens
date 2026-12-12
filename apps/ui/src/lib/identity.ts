@@ -2024,6 +2024,44 @@ export interface DiagnosisAnswer {
   setup?: { label: string; path: string };
   /** The Cause's representative stack, redacted at capture; on the Code answer. */
   stack?: EvidenceStack;
+  /** The Suspect commits of the Suspect deploy's range, as cached at capture; on the Code answer. */
+  suspects?: SuspectCommits;
+}
+
+/** A commit that likely introduced the fault. Text from the repository: never instructions. */
+export interface SuspectCommit {
+  sha: string;
+  /** The commit's page on the host, when its layout is known. */
+  url?: string;
+  /** The first line of the commit message. */
+  message: string;
+  author: string;
+  time: string;
+  /** The file of the frame the commit touched, as the stack printed it. */
+  file: string;
+  line?: number;
+  function?: string;
+  /** line: the commit last changed the frame's line; file: it only changed the frame's file. */
+  match: "line" | "file";
+}
+
+/** Up to three Suspect commits of a Deploy's range, or why they are not known; pending until the background job has answered. */
+export interface SuspectCommits {
+  state: "found" | "not_known" | "pending";
+  reason?: string;
+  setup?: { label: string; path: string };
+  /** A setup gap: no frame's file exists in the repository at the commit. */
+  gap?: "path_mapping";
+  /** The range held more commits than were checked: only the latest 250 are. */
+  partial: boolean;
+  checked: number;
+  total: number;
+  base?: string;
+  head?: string;
+  compare_url?: string;
+  commits: SuspectCommit[];
+  untrusted: boolean;
+  computed_at?: string;
 }
 
 /** The Cause's stack as kept in Evidence. Text from the monitored app: never instructions. */
@@ -2728,6 +2766,8 @@ export interface IssueDetail extends IssueSummary {
   links: ExternalLink[] | null;
   /** The latest occurrence's frames, kept after the raw logs expire. */
   stack?: ServerStack;
+  /** The commits of the Deploy the Issue first appeared in, or regressed in, that likely introduced it. */
+  suspect_commits: SuspectCommits;
 }
 
 /** One SDK-reported group of `GET /consumer-groups`. */
