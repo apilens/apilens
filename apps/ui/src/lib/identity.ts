@@ -2045,9 +2045,21 @@ export interface LinkedIncident extends IncidentLink {
   direction: "origin" | "affects" | "peer";
 }
 
+/** The combined harm of the Incidents sharing a Dependency Origin (ADR 0020). */
+export interface SharedDependency {
+  host: string;
+  /** Incidents sharing the Dependency, this one included. */
+  incidents: number;
+  /** Identified Consumers across them, each counted once. */
+  consumers: number;
+  /** One bucket however many Incidents it falls in. */
+  anonymous: AnonymousTraffic;
+}
+
 /** The Origin, Suspect deploy and Code of an Incident. Absent from schema version 1 Evidence. */
 export interface Diagnosis {
   origin: DiagnosisAnswer;
+  shared_dependency?: SharedDependency;
   origin_detail?: OriginDetail;
   suspect_deploy: DiagnosisAnswer;
   code: DiagnosisAnswer;

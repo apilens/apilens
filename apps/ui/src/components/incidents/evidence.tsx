@@ -2,7 +2,7 @@ import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
 import { incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
-import type { DeployCandidate, DiagnosisAnswer, EvidenceStack, IncidentEvidence, LinkedIncident, NamedApp, OriginDetail, ServerStackFrame } from "@/lib/identity";
+import type { DeployCandidate, DiagnosisAnswer, EvidenceStack, IncidentEvidence, LinkedIncident, NamedApp, OriginDetail, ServerStackFrame, SharedDependency } from "@/lib/identity";
 import { type EvidenceLink, curveShape } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { sourceHref } from "@/lib/repository";
@@ -116,6 +116,25 @@ function OriginIncident({ project, incident }: { project: string; incident: Link
   );
 }
 
+/** The other Incidents failing on the same Dependency, and the Consumers hurt across all of them. */
+function AlsoAffected({ project, shared, peers }: { project: string; shared: SharedDependency; peers: LinkedIncident[] }) {
+  const consumers = `${shared.consumers} ${shared.consumers === 1 ? "consumer" : "consumers"}`;
+  return (
+    <span className="inc-diagnosis__detail" aria-label="Also affected">
+      Also affected:{" "}
+      {peers.map((l, i) => (
+        <span key={l.id}>
+          {i > 0 && ", "}
+          <Link className="inc-link" href={incidentHref(project, l.ref)} title={l.title}>
+            {l.app} ({l.reference})
+          </Link>
+        </span>
+      ))}
+      {` · ${consumers} across ${shared.incidents} Incidents${shared.anonymous.failures > 0 ? ", plus anonymous traffic" : ""}`}
+    </span>
+  );
+}
+
 function OriginCandidates({ detail }: { detail: OriginDetail }) {
   if (detail.candidates.length < 2) return null;
   return (
@@ -162,6 +181,8 @@ function CodeFrames({ stack }: { stack: EvidenceStack }) {
   );
 }
 
+const peersOf = (evidence: IncidentEvidence) => (evidence.links ?? []).filter((l) => l.direction === "peer");
+
 /**
  * The Incident's Diagnosis: where the failures start, which deploy changed things and which code
  * fails, each with its state and reason and a link to the setup that would answer it. Nothing
@@ -182,6 +203,9 @@ export function DiagnosisSection({ project, evidence }: { project: string; evide
               <span className="inc-diagnosis__state">{DIAGNOSIS_STATE[answer.state]}</span>
               <span className="inc-diagnosis__reason">{answer.reason}</span>
               {key === "origin" && diagnosis.origin_detail ? <OriginCandidates detail={diagnosis.origin_detail} /> : null}
+              {key === "origin" && diagnosis.shared_dependency && peersOf(evidence).length > 0 ? (
+                <AlsoAffected project={project} shared={diagnosis.shared_dependency} peers={peersOf(evidence)} />
+              ) : null}
               {key === "origin" && diagnosis.origin_detail?.incident ? <OriginIncident project={project} incident={diagnosis.origin_detail.incident} /> : null}
               {key === "suspect_deploy" && diagnosis.deploys?.length ? <SuspectDeployDetail deploys={diagnosis.deploys} start={evidence.window.start} /> : null}
               {answer.setup ? (

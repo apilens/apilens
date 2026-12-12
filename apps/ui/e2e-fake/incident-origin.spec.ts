@@ -153,3 +153,23 @@ test("a Dependency Origin is named by its host, with the code ruled out as outsi
   const frames = rows.nth(2).getByRole("list", { name: "Frames" }).getByRole("listitem");
   await expect(frames.nth(0)).toContainText("/app/billing/charge.py:42");
 });
+
+test("Incidents sharing a Dependency list each other with the combined Consumers", async ({ page }) => {
+  const stripe = { app_id: "00000000-0000-0000-0000-000000000000", app: "api.stripe.com", dependency: true, traces: 6, share: 1 };
+  const orders = { ...paymentsIncident, id: "00000000-0000-0000-0000-0000000000c3", ref: 14, reference: "INC-14", title: "Orders errors", app: "Orders", kind: "shared_dependency", direction: "peer" };
+  const diagnosis = {
+    origin: { state: "found", reason: "Failures start in api.stripe.com (100% of failing traces)", numbers: { share: 1 } },
+    origin_detail: { ...stripe, failing_traces: 6, candidates: [stripe] },
+    shared_dependency: { host: "api.stripe.com", incidents: 2, consumers: 3, anonymous: { requests: 4, failures: 2, share: 0.4 } },
+    suspect_deploy: { state: "not_known", reason: "This Dependency doesn't report to APILens", numbers: {} },
+    code: notKnown,
+  };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis, links: [orders] } } });
+  await post("/__fake/alerts", { linked: { rule: "Checkout 5xx", value: [orders] } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const also = page.getByRole("region", { name: "Diagnosis" }).getByLabel("Also affected");
+  await expect(also.getByRole("link", { name: "Orders (INC-14)" })).toHaveAttribute("href", /\/incidents\/14$/);
+  await expect(also).toContainText("3 consumers across 2 Incidents, plus anonymous traffic");
+  await expect(page.getByLabel("Shares a Dependency with").getByRole("link", { name: "INC-14" })).toHaveAttribute("href", /\/incidents\/14$/);
+});
