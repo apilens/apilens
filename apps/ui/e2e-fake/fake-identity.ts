@@ -770,7 +770,7 @@ const queryDown = new Set<string>();
 function triaged(i: { id: string } & Record<string, unknown>): { id: string } & Record<string, unknown> {
   const t = issueTriage.get(i.id);
   if (!t) return i;
-  const { regressed_at: _gone, ...rest } = i;
+  const { regressed_at: _gone, regressed_in_release: _goneRelease, ...rest } = i;
   return { ...rest, status: t.status, regressed: false, ...(t.status === "resolved" ? { resolved_at: t.at, resolved_by: t.by } : {}), ...(t.status === "ignored" ? { ignored_at: t.at, ignored_by: t.by } : {}) };
 }
 /** The 412 response Issue's server-caused state, as `PUT /projects/shop/issues/server-caused` set it (ticket 13); reset by `/__fake/sections`. */
@@ -3783,14 +3783,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const buckets = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(2026, 10, 5, 10 + i)).toISOString());
     const issue = (id: string, title: string, culprit: string, series: number[], envs: [string, number][], regressed = false) => ({
       id, app_id: "11111111-1111-4111-8111-111111111111", app: "storefront", app_name: "storefront", source: "exception", title, culprit,
-      fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved", regressed, ...(regressed ? { regressed_at: "2026-11-05T14:00:00Z" } : {}),
-      first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z",
+      fingerprint: "9f86d081884c7d65", fingerprint_version: 1, status: "unresolved", regressed, ...(regressed ? { regressed_at: "2026-11-05T14:00:00Z", regressed_in_release: "v6" } : {}),
+      first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z", first_seen_release: "v4",
       occurrences: series.reduce((a, b) => a + b, 0), affected_consumers: 3, series,
       environments: envs.map(([name, n]) => ({ name, occurrences: n, range_occurrences: n, first_seen: "2026-11-05T10:00:00Z", last_seen: "2026-11-05T15:00:00Z" })),
     });
     const responseIssue = {
       ...issue("0a1b2c3d-0000-4000-8000-000000000003", "412 Insufficient disk space", "POST /uploads", [0, 0, 1, 3, 2, 0], [["production", 6]]),
-      source: "response", fingerprint: "aaaaaaaaaaaaaaaa", status_code: 412, example: "Insufficient disk space", server_caused: responseServerCaused,
+      source: "response", first_seen_release: undefined, fingerprint: "aaaaaaaaaaaaaaaa", status_code: 412, example: "Insufficient disk space", server_caused: responseServerCaused,
       status: responseServerCaused === "rejected" ? "ignored" : "unresolved",
     };
     const wantedSource = url.searchParams.get("source") ?? "";
