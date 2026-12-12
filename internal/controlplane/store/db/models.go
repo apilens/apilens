@@ -473,6 +473,9 @@ type Issue struct {
 	IgnoredBy          *uuid.UUID
 	ServerCaused       *string
 	Example            string
+	FirstSeenRelease   *string
+	RegressedInRelease *string
+	StackFrames        []byte
 }
 
 type IssueEnvironmentCount struct {

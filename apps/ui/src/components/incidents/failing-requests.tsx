@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { exploreUrl, makeCond } from "@/lib/explore-query";
 import { windowAround } from "@/lib/explore-detail";
 import { statusText } from "@/lib/http-status";
-import type { EvidenceRequest, EvidenceRole, EvidenceSample, EvidenceSpan, NamedApp, RequestDetailRead, TraceLog, TraceSpan } from "@/lib/identity";
+import type { EvidenceRequest, EvidenceRole, EvidenceSample, EvidenceSpan, NamedApp, RequestDetailRead, ServerStack, TraceLog, TraceSpan } from "@/lib/identity";
 import { SAMPLE_LABEL } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { detailRead, parseHeaders, requestDetailPath, spanFailed, waterfall } from "@/lib/request-detail";
@@ -216,15 +216,32 @@ export function Exceptions({ logs }: { logs: TraceLog[] }) {
   );
 }
 
-/** One stack trace as stored (Python, Node or Java text): its blocks with their frames, or the text as is when it does not parse. */
-export function StackTraceView({ text }: { text: string }) {
-  const parsed = parseException(text);
-  if (parsed.blocks.length === 0) return <pre className="inc-code inc-code--stack">{text}</pre>;
+const RELATION_LABEL = { raised: "Raised", cause: "Caused by", context: "While handling", suppressed: "Suppressed" } as const;
+
+/** The frames the server parsed at ingest (innermost first), one block per exception of the chain, the app's own frames highlighted. */
+export function ServerStackView({ stack }: { stack: ServerStack }) {
   return (
     <div className="inc-exc-group">
-      {parsed.blocks.map((b, j) => (
-        <ExceptionBlockView key={j} block={b} outerFirst={parsed.format === "python"} />
+      {stack.exceptions.map((e, j) => (
+        <ExceptionBlockView
+          key={j}
+          outerFirst={false}
+          block={{
+            relation: e.relation,
+            label: RELATION_LABEL[e.relation],
+            type: e.type,
+            message: e.message ?? "",
+            frames: e.frames.map((f) => ({
+              fn: f.module ? `${f.module}.${f.function ?? ""}` : (f.function ?? ""),
+              file: f.file ?? "",
+              line: f.line ?? null,
+              code: f.source ?? "",
+              inApp: f.in_app,
+            })),
+          }}
+        />
       ))}
+      {stack.truncated ? <p className="inc-note">{stack.truncated} characters of the stack were cut.</p> : null}
     </div>
   );
 }

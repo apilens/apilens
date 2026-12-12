@@ -4,6 +4,7 @@ package issues_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/ch"
+	"github.com/apilens/apilens/internal/stacktrace"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
@@ -64,6 +66,7 @@ func (f *fixture) exception(env, message, payload string, at time.Time, consumer
 		Message: message, LoggerName: "apilens.exception", EndpointMethod: "GET", EndpointPath: "/orders/{id}", StatusCode: 500,
 		ConsumerID: consumer, Payload: payload,
 		Fingerprint: fingerprint.OfLog(message, payload, ""), FingerprintVersion: fingerprint.Version,
+		Frames: stacktrace.Parse(payload).JSON(),
 	}
 }
 
@@ -451,5 +454,53 @@ func TestAnAppWithoutReleasesGivesNeitherAndNoError(t *testing.T) {
 	}
 	if first, regressed := f.releases(t, id); first != nil || regressed != nil {
 		t.Fatalf("releases = %v, %v, want none", first, regressed)
+	}
+}
+
+// storedStack is the representative stack kept on the Issue.
+func (f *fixture) storedStack(t *testing.T, issue uuid.UUID) stacktrace.Stack {
+	t.Helper()
+	var raw []byte
+	if err := f.pool.QueryRow(f.ctx, `SELECT stack_frames FROM issues WHERE id = $1`, issue).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var s stacktrace.Stack
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatalf("stack_frames %q: %v", raw, err)
+	}
+	return s
+}
+
+func TestIssueKeepsTheLatestOccurrencesFramesAfterItsLogsExpire(t *testing.T) {
+	f := newFixture(t)
+	older := "Traceback (most recent call last):\n  File \"/app/orders.py\", line 40, in load\n    raise KeyError(order_id)\nKeyError: 'x'"
+	newer := "Traceback (most recent call last):\n  File \"/app/orders.py\", line 99, in load\n    raise KeyError(order_id)\nKeyError: 'x'"
+	f.insert(t,
+		f.exception("production", "KeyError: 1", older, f.now.Add(-20*time.Minute), "alice"),
+		f.exception("production", "KeyError: 2", newer, f.now.Add(-10*time.Minute), "alice"),
+	)
+	f.run(t)
+	is := f.issues(t)[0]
+	if s := f.storedStack(t, is.ID); s.TopInApp() == nil || s.TopInApp().Line != 99 {
+		t.Fatalf("representative stack = %+v, want the latest occurrence's (line 99)", s)
+	}
+
+	for _, q := range []string{"TRUNCATE TABLE api_logs", "TRUNCATE TABLE api_errors_1m", "TRUNCATE TABLE api_errors_1h"} {
+		if err := f.conn.Exec(f.ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.now = f.now.Add(time.Hour)
+	f.run(t)
+	if s := f.storedStack(t, is.ID); s.TopInApp() == nil || s.TopInApp().Line != 99 {
+		t.Fatalf("stack after the logs expired = %+v", s)
+	}
+
+	later := "Traceback (most recent call last):\n  File \"/app/orders.py\", line 120, in load\n    raise KeyError(order_id)\nKeyError: 'x'"
+	f.insert(t, f.exception("production", "KeyError: 3", later, f.now, "alice"))
+	f.now = f.now.Add(5 * time.Minute)
+	f.run(t)
+	if s := f.storedStack(t, is.ID); s.TopInApp() == nil || s.TopInApp().Line != 120 {
+		t.Fatalf("stack after a newer occurrence = %+v, want line 120", s)
 	}
 }

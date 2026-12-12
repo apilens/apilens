@@ -85,6 +85,9 @@ type LogRow struct {
 	// set at ingest on exception logs only; FingerprintVersion is 0 without one.
 	Fingerprint        string
 	FingerprintVersion uint8
+	// Frames is the JSON of the parsed stack (internal/stacktrace), set at
+	// ingest on exception logs of Python, Node and JVM; empty otherwise.
+	Frames string
 }
 
 // SpanRow is one span (table api_spans).

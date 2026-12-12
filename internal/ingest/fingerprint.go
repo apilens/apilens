@@ -3,11 +3,13 @@ package ingest
 import (
 	"github.com/apilens/apilens/internal/fingerprint"
 	"github.com/apilens/apilens/internal/pipeline"
+	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 // stampFingerprints sets the Fingerprint of every exception log in rows, from
 // the message and stack trace as they are stored (after redaction), so the
-// Issue an exception joins never depends on a value that was masked.
+// Issue an exception joins never depends on a value that was masked. It also
+// parses the stack into frames, stored beside the raw text (ADR 0021).
 func stampFingerprints(rows []pipeline.LogRow) {
 	for i := range rows {
 		r := &rows[i]
@@ -16,6 +18,7 @@ func stampFingerprints(rows []pipeline.LogRow) {
 		}
 		r.Fingerprint = fingerprint.OfLog(r.Message, r.Payload, r.Attributes["exception.type"])
 		r.FingerprintVersion = fingerprint.Version
+		r.Frames = stacktrace.Parse(r.Payload).JSON()
 	}
 }
 

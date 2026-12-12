@@ -2500,12 +2500,44 @@ export interface IssueList {
   issues: IssueSummary[];
 }
 
+/** One frame of a stack the server parsed at ingest. Never holds variables. */
+export interface ServerStackFrame {
+  function?: string;
+  /** Package or class; set for JVM frames. */
+  module?: string;
+  /** File as the runtime printed it. */
+  file?: string;
+  line?: number;
+  column?: number;
+  in_app: boolean;
+  /** The code line, only where the runtime prints it (Python). */
+  source?: string;
+}
+
+/** An exception of a chain: the raised one first, then its causes. Frames are innermost first. */
+export interface ServerStackException {
+  relation: "raised" | "cause" | "context" | "suppressed";
+  type: string;
+  message?: string;
+  frames: ServerStackFrame[];
+}
+
+/** A stack trace parsed into frames at ingest, for Python, Node and JVM; absent for other runtimes. */
+export interface ServerStack {
+  runtime: "python" | "node" | "java";
+  exceptions: ServerStackException[];
+  /** Characters cut from the middle by the SDK or ingest. */
+  truncated?: number;
+}
+
 /** One occurrence of an Issue: its stack trace and the request that raised it. */
 export interface IssueSample {
   timestamp: string;
   environment: string;
   message: string;
   stack_trace: string;
+  /** The stack parsed into frames; absent when the runtime is not read, or for older rows. */
+  stack?: ServerStack;
   trace_id: string;
   release: string;
   request: { method: string; path: string; status_code: number; consumer_id: string };
@@ -2534,6 +2566,8 @@ export interface IssueDetail extends IssueSummary {
   buckets: string[];
   samples: IssueSample[];
   links: ExternalLink[] | null;
+  /** The latest occurrence's frames, kept after the raw logs expire. */
+  stack?: ServerStack;
 }
 
 /** One SDK-reported group of `GET /consumer-groups`. */
