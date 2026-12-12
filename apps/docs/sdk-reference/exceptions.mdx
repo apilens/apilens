@@ -29,6 +29,7 @@ Each exception is sent as a log record with logger name `apilens.exception`, the
 | `exception.type` | The qualified type: `module.QualName` (Python), the error's `name` (TypeScript), the fully qualified class (Java). |
 | `exception.message` | The exception's own message. |
 | `exception.chain_depth` | How many exceptions the chain holds; `1` when there is no cause. |
+| `exception.source_maps` | TypeScript only: `enabled` when Node maps stacks itself (see [TypeScript: readable stacks from compiled code](#typescript-readable-stacks-from-compiled-code)). Absent otherwise. |
 | `exception.mechanism` | TypeScript only: how it was caught, `captureException`, `uncaughtException` or `unhandledRejection`. |
 
 The payload is each runtime's own rendering, with every cause included:
@@ -36,6 +37,19 @@ The payload is each runtime's own rendering, with every cause included:
 - **Python**: `traceback.format_exception` output. Every `__cause__` ("The above exception was the direct cause of…") and `__context__` ("During handling of the above exception…") is printed, root cause first and the raised exception last, and every sub-exception of an `ExceptionGroup` (the standard library's limit of 15 sub-exceptions and depth 10 is lifted).
 - **TypeScript**: `name: message` and the stack, then a `Caused by:` block for each `error.cause` (up to 10 deep, cycles detected) and every member of an `AggregateError`. A thrown value that is not an `Error` is sent as `String(value)` plus a JSON preview. Node keeps only 10 frames per stack by default, so the SDK raises `Error.stackTraceLimit` to `stackTraceLimit` (default **50**) at startup, never lowering a limit your app set higher.
 - **Java**: the `printStackTrace` rendering of the handler's exception, with servlet wrappers (`ServletException`, `NestedServletException`) unwrapped, every `Caused by:` (`getCause()`) and every `Suppressed:` (`getSuppressed()`).
+
+### TypeScript: readable stacks from compiled code
+
+Server code that is compiled or bundled prints stacks that point at the output, not your source. Turn on Node's own source-map support and the stack is already mapped when the SDK reads it:
+
+- the runtime flag: `node --enable-source-maps dist/server.js` (or `NODE_OPTIONS=--enable-source-maps`), or
+- the module API: `process.setSourceMapsEnabled(true)` as early as possible at startup.
+
+Build with source maps emitted (`sourceMap: true` in `tsconfig.json`, or `--sourcemap` in your bundler) and keep the `.map` files next to the output.
+
+When source maps are enabled, the SDK sends `exception.source_maps: enabled` with each exception. APILens then marks its frames as mapped by the runtime and never maps them a second time, so nothing is shifted or double-resolved.
+
+Node reads and applies the map when `error.stack` is first read, which costs time on that first read, more for large bundles and for errors thrown at a high rate. If latency on throwing paths matters, measure before turning it on in production.
 
 ### Size caps
 

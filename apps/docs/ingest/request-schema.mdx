@@ -65,7 +65,7 @@ Log records surface in the request's **Exceptions** tab. The SDKs use this exclu
 | `status_code` | integer | No | |
 | `consumer_id` / `consumer_name` / `consumer_group` | string | No | |
 | `trace_id` / `span_id` | string | No | Required in practice to appear on a request's Trace tab. |
-| `attributes` | object | No | Free-form key/values. Exception logs carry `exception.type`, `exception.message` and `exception.chain_depth`. |
+| `attributes` | object | No | Free-form key/values. Exception logs carry `exception.type`, `exception.message` and `exception.chain_depth`; the TypeScript SDK adds `exception.source_maps: enabled` when Node mapped the stack itself. |
 
 <Note>
 Each record is validated on its own: a malformed record is left out and named in the `200` answer's `errors`, and the rest of the batch is stored (see [Ingest API](/ingest/ingest-api)). Validate locally against these tables, and keep batches ≤ 1,000 records.
