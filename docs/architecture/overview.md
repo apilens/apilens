@@ -282,7 +282,10 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `alert_channel.deleted` | a notification channel is deleted and removed from the rules that used it |
 | `health_check.created` | a health check is created (changes: its URL, environment, expected status and state) |
 | `health_check.deleted` | a health check is deleted |
-| `app_settings.updated` | an app's settings change (changes: `latency_threshold_ms`) |
+| `app_settings.updated` | an app's settings change (changes: `latency_threshold_ms`, `repository_url`, `connected_repository`) |
+| `github_app.created` | an instance admin created the install's GitHub App (metadata: `base_url`, `app_id`, `slug`; never its key or secret; personal, not scoped to an organization) |
+| `repository_connection.created` | an organization admin connected the organization's GitHub installation (metadata: `base_url`, `installation_id`) |
+| `repository_connection.removed` | an organization admin removed the Repository connection |
 | `endpoint_settings.updated` | an endpoint's settings are saved (changes: `expected_status_codes`, `latency_threshold_ms`, `excluded`) |
 | `llm_price_override.created` | an AI price override is added in Project settings, AI pricing (changes: `provider`, `model`, `operation`, `kind`, `discount_pct`, `rates`, `effective_from`, `note`) |
 | `llm_price_override.updated` | an AI price override is changed (changes: the fields that changed) |
