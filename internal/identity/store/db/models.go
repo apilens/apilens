@@ -832,6 +832,22 @@ type SigningKey struct {
 	RetiredAt     *time.Time
 }
 
+type SuspectCommit struct {
+	IssueID       uuid.UUID
+	DeployID      int64
+	Result        []byte
+	ComputedAt    *time.Time
+	AttemptedAt   *time.Time
+	NextAttemptAt *time.Time
+	LastError     string
+}
+
+type SuspectCommitFile struct {
+	Repository string
+	Sha        string
+	Files      []string
+}
+
 type UptimeMonitor struct {
 	AppID       uuid.UUID
 	Environment string
