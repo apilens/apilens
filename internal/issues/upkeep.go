@@ -6,6 +6,8 @@ package issues
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -172,6 +174,7 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 	_ = rows.Close()
 
 	ids := map[identity]uuid.UUID{}
+	exceptions := map[identity]uuid.UUID{}
 	for _, g := range groups {
 		key := identity{g.app, g.fingerprint, g.version}
 		id, ok := ids[key]
@@ -196,6 +199,14 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		if err := addOccurrences(ctx, tx, id, g.environment, g.occurrences, g.firstSeen, g.lastSeen); err != nil {
 			return err
 		}
+		if g.source == SourceException {
+			exceptions[key] = id
+		}
+	}
+	for key, id := range exceptions {
+		if err := u.keepRepresentativeStack(ctx, tx, project, key, id, from, upTo); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO issue_upkeep_state (project_id, synced_through) VALUES ($1, $2)
@@ -203,6 +214,25 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// keepRepresentativeStack stores the frames of the Issue's latest occurrence
+// in [from, upTo) on the Issue, so its stack outlives the raw logs. An Issue
+// whose occurrences carry no frames keeps the stack it has.
+func (u *Upkeep) keepRepresentativeStack(ctx context.Context, q dbtx, project uuid.UUID, key identity, id uuid.UUID, from, upTo time.Time) error {
+	var frames string
+	err := u.ch.QueryRow(ctx, `
+		SELECT frames FROM api_logs
+		WHERE project_id = ? AND app_id = ? AND fingerprint = ? AND fingerprint_version = ? AND frames != '' AND timestamp >= ? AND timestamp < ?
+		ORDER BY timestamp DESC LIMIT 1`, project, key.app, key.fingerprint, key.version, from, upTo).Scan(&frames)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return fmt.Errorf("read representative stack: %w", err)
+	}
+	_, err = q.Exec(ctx, `UPDATE issues SET stack_frames = $2::jsonb WHERE id = $1`, id, frames)
+	return err
 }
 
 // addOccurrences counts occurrences of an Issue in an environment between

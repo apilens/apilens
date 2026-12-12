@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 // The Errors page: Issues. An Issue's identity, status and first and last seen
@@ -131,26 +133,28 @@ type IssueRequest struct {
 
 // IssueSample is one occurrence of an Issue.
 type IssueSample struct {
-	Timestamp   time.Time    `json:"timestamp" doc:"When it was raised."`
-	Environment string       `json:"environment" doc:"Environment name."`
-	Message     string       `json:"message" doc:"The exception message."`
-	StackTrace  string       `json:"stack_trace" doc:"The stack trace."`
-	TraceID     string       `json:"trace_id" doc:"Trace of the request that raised it; empty when unknown."`
-	Release     string       `json:"release" doc:"Release of the app."`
-	Request     IssueRequest `json:"request" doc:"The request that raised it."`
-	RequestID   string       `json:"request_id" doc:"Id of that request for GET /api/v1/requests/{id}; empty when the request is not kept."`
+	Timestamp   time.Time         `json:"timestamp" doc:"When it was raised."`
+	Environment string            `json:"environment" doc:"Environment name."`
+	Message     string            `json:"message" doc:"The exception message."`
+	StackTrace  string            `json:"stack_trace" doc:"The stack trace."`
+	Stack       *stacktrace.Stack `json:"stack,omitempty" doc:"The stack trace parsed into frames at ingest, innermost frame first, for Python, Node and JVM stacks; absent for other runtimes."`
+	TraceID     string            `json:"trace_id" doc:"Trace of the request that raised it; empty when unknown."`
+	Release     string            `json:"release" doc:"Release of the app."`
+	Request     IssueRequest      `json:"request" doc:"The request that raised it."`
+	RequestID   string            `json:"request_id" doc:"Id of that request for GET /api/v1/requests/{id}; empty when the request is not kept."`
 }
 
 type issueDetailOutput struct {
 	Body struct {
 		IssueSummary
-		From          time.Time       `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
-		To            time.Time       `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
-		BucketSeconds int             `json:"bucket_seconds" doc:"Length of a series bucket."`
-		Buckets       []time.Time     `json:"buckets" doc:"Start of each series bucket."`
-		Samples       []IssueSample   `json:"samples" doc:"The latest occurrences in the range, newest first."`
-		Links         []ExternalLink  `json:"links" doc:"URLs people linked to the Issue, oldest first."`
-		Incidents     []IssueIncident `json:"incidents" doc:"The Incidents the Issue caused (role cause) or contributed to (role related), newest first."`
+		From          time.Time         `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
+		To            time.Time         `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
+		BucketSeconds int               `json:"bucket_seconds" doc:"Length of a series bucket."`
+		Buckets       []time.Time       `json:"buckets" doc:"Start of each series bucket."`
+		Samples       []IssueSample     `json:"samples" doc:"The latest occurrences in the range, newest first."`
+		Links         []ExternalLink    `json:"links" doc:"URLs people linked to the Issue, oldest first."`
+		Incidents     []IssueIncident   `json:"incidents" doc:"The Incidents the Issue caused (role cause) or contributed to (role related), newest first."`
+		Stack         *stacktrace.Stack `json:"stack,omitempty" doc:"The Issue's representative stack: the frames of its latest occurrence, kept after the raw logs expire. Absent for response Issues and runtimes the parser does not read."`
 	}
 }
 
@@ -252,7 +256,8 @@ type issueKey struct {
 
 type issueRow struct {
 	IssueSummary
-	key issueKey
+	key   issueKey
+	stack []byte
 }
 
 func (s *Service) issuePool() (db.DBTX, error) {
@@ -272,7 +277,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 	rows, err := pool.Query(ctx, `
 		SELECT i.id, i.app_id, a.slug, a.name, i.source, i.title, i.culprit, i.fingerprint, i.fingerprint_version, i.status, i.first_seen, i.last_seen,
 			i.regressed, i.regressed_at, i.resolved_at, i.resolved_by_system, COALESCE(NULLIF(ru.name, ''), ru.email::text, ''),
-			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example
+			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example, i.stack_frames
 		FROM issues i JOIN apps a ON a.id = i.app_id
 		LEFT JOIN users ru ON ru.id = i.resolved_by LEFT JOIN users iu ON iu.id = i.ignored_by
 		WHERE i.project_id = $1 AND (($2::text = '' AND ($4::uuid IS NOT NULL OR i.status <> 'ignored')) OR i.status = $2) AND ($3::uuid IS NULL OR i.app_id = $3) AND ($4::uuid IS NULL OR i.id = $4) AND ($6::text = '' OR i.source = $6)
@@ -290,7 +295,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 		var bySystem bool
 		var statusCode *int32
 		if err := rows.Scan(&issueID, &appID, &r.App, &r.AppName, &r.Source, &r.Title, &r.Culprit, &r.Fingerprint, &version, &r.Status, &r.FirstSeen, &r.LastSeen,
-			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example); err != nil {
+			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example, &r.stack); err != nil {
 			return nil, internalError("issues", err)
 		}
 		if bySystem {
@@ -615,6 +620,7 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 	out.Body.From, out.Body.To = w.from, w.to
 	out.Body.BucketSeconds, out.Body.Buckets = int(w.bucket/time.Second), w.buckets()
 	out.Body.Samples = samples
+	out.Body.Stack = decodeStack(rows[0].stack)
 	links, err := extlinks.List(ctx, s.issues, extlinks.IssueTarget(id))
 	if err != nil {
 		return nil, internalError("list links", err)
@@ -664,7 +670,7 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 	args = append(args, r.key.app, r.key.fingerprint, r.key.version, w.from, w.to)
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	cur, err := s.ch.Query(qctx, `SELECT timestamp, environment, message, payload, trace_id, release, endpoint_method, endpoint_path, status_code, consumer_id
+	cur, err := s.ch.Query(qctx, `SELECT timestamp, environment, message, payload, frames, trace_id, release, endpoint_method, endpoint_path, status_code, consumer_id
 		FROM api_logs WHERE `+where+` ORDER BY timestamp DESC LIMIT ?`, append(args, issueSamples)...)
 	if err != nil {
 		return nil, internalError("issue samples", err)
@@ -673,16 +679,30 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 	out := []IssueSample{}
 	for cur.Next() {
 		var e IssueSample
-		if err := cur.Scan(&e.Timestamp, &e.Environment, &e.Message, &e.StackTrace, &e.TraceID, &e.Release,
+		var frames string
+		if err := cur.Scan(&e.Timestamp, &e.Environment, &e.Message, &e.StackTrace, &frames, &e.TraceID, &e.Release,
 			&e.Request.Method, &e.Request.Path, &e.Request.StatusCode, &e.Request.ConsumerID); err != nil {
 			return nil, internalError("issue samples", err)
 		}
+		e.Stack = decodeStack([]byte(frames))
 		out = append(out, e)
 	}
 	if err := cur.Err(); err != nil {
 		return nil, internalError("issue samples", err)
 	}
 	return out, s.sampleRequestIDs(ctx, project, w, r, out)
+}
+
+// decodeStack reads stored frames; nil when there are none or they cannot be read.
+func decodeStack(raw []byte) *stacktrace.Stack {
+	if len(raw) == 0 {
+		return nil
+	}
+	var s stacktrace.Stack
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil
+	}
+	return &s
 }
 
 // sampleRequestIDs fills the request id of each sample from the app's request in the sample's

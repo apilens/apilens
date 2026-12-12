@@ -9419,6 +9419,35 @@
         ],
         "type": "object"
       },
+      "Exception": {
+        "additionalProperties": false,
+        "properties": {
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/Frame"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "relation": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation",
+          "type",
+          "frames"
+        ],
+        "type": "object"
+      },
       "ExportFilter": {
         "additionalProperties": false,
         "properties": {
@@ -9650,6 +9679,38 @@
           "value",
           "label",
           "count"
+        ],
+        "type": "object"
+      },
+      "Frame": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "file": {
+            "type": "string"
+          },
+          "function": {
+            "type": "string"
+          },
+          "in_app": {
+            "type": "boolean"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "module": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "in_app"
         ],
         "type": "object"
       },
@@ -11927,6 +11988,10 @@
             ],
             "type": "string"
           },
+          "stack": {
+            "$ref": "#/components/schemas/Stack",
+            "description": "The Issue's representative stack: the frames of its latest occurrence, kept after the raw logs expire. Absent for response Issues and runtimes the parser does not read."
+          },
           "status": {
             "description": "Triage status.",
             "enum": [
@@ -12196,6 +12261,10 @@
           "request_id": {
             "description": "Id of that request for GET /api/v1/requests/{id}; empty when the request is not kept.",
             "type": "string"
+          },
+          "stack": {
+            "$ref": "#/components/schemas/Stack",
+            "description": "The stack trace parsed into frames at ingest, innermost frame first, for Python, Node and JVM stacks; absent for other runtimes."
           },
           "stack_trace": {
             "description": "The stack trace.",
@@ -18922,6 +18991,32 @@
         "required": [
           "client_errors",
           "server_errors"
+        ],
+        "type": "object"
+      },
+      "Stack": {
+        "additionalProperties": false,
+        "properties": {
+          "exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/Exception"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "truncated": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runtime",
+          "exceptions"
         ],
         "type": "object"
       },
