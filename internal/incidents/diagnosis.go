@@ -17,6 +17,7 @@ import (
 	"github.com/apilens/apilens/internal/sourcelinks"
 	"github.com/apilens/apilens/internal/sourcemaps"
 	"github.com/apilens/apilens/internal/stacktrace"
+	"github.com/apilens/apilens/internal/suspects"
 )
 
 // MaxEvidenceStackBytes caps the raw text of a stack in the Evidence. Its
@@ -50,6 +51,8 @@ type DiagnosisAnswer struct {
 	Numbers map[string]float64 `json:"numbers" required:"true" doc:"The numbers behind the answer."`
 	Setup   *SetupLink         `json:"setup,omitempty" doc:"The setup that would answer a Not known answer, when there is one."`
 	Stack   *EvidenceStack     `json:"stack,omitempty" doc:"The representative stack behind the Code answer. Kept even when it has no in-app frames."`
+	// Suspects are read from the cache the Suspect commit job fills, as it was at capture.
+	Suspects *suspects.Result `json:"suspects,omitempty" doc:"The Suspect commits of the Code answer, taken from the Suspect deploy's range: up to three commits that likely introduced the fault, or why they are not known. Pending until the background job has answered."`
 }
 
 // EvidenceStack is the representative stack of a Cause, redacted at capture.
@@ -170,6 +173,9 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 			return nil, err
 		}
 		d.SuspectDeploy, d.Deploys, err = c.suspectDeploy(ctx, app, scope)
+		if err == nil {
+			err = c.attachSuspects(ctx, d)
+		}
 	} else {
 		originScope := Scope{ProjectID: scope.ProjectID, Environment: scope.Environment, AppIDs: []uuid.UUID{app}, From: scope.From, To: scope.To, Failure: walk.Failure.failure(app)}
 		if scope.Failure.latencyOnly() {
@@ -179,12 +185,62 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 			return nil, err
 		}
 		d.SuspectDeploy, d.Deploys, err = c.suspectDeploy(ctx, app, originScope)
+		if err == nil {
+			err = c.attachSuspects(ctx, d)
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	d.normalise()
 	return d, nil
+}
+
+// attachSuspects puts the Suspect commits of the Code answer's Issue, for the
+// Suspect deploy's range, on the Code answer, and asks the background job to
+// work them out when it has not. The answer is read from the cache: pending
+// until the job has run, so a later capture shows it. A frame path that does
+// not exist in the repository turns the Code answer into the setup gap.
+func (c *Capturer) attachSuspects(ctx context.Context, d *Diagnosis) error {
+	code := &d.Code
+	if code.Stack == nil || code.State == DiagnosisRuledOut {
+		return nil
+	}
+	if code.Stack.Stack.TopInApp() == nil {
+		res := suspects.NotKnown(suspects.ReasonNoFrames)
+		code.Suspects = &res
+		return nil
+	}
+	deploy, ok := suspectDeployID(d.Deploys)
+	if !ok {
+		res := suspects.NotKnown(suspects.ReasonNoSuspect)
+		code.Suspects = &res
+		return nil
+	}
+	if err := suspects.Request(ctx, c.pool, code.Stack.IssueID, deploy, c.now()); err != nil {
+		return err
+	}
+	res, err := suspects.Load(ctx, c.pool, code.Stack.IssueID, deploy)
+	if err != nil {
+		return err
+	}
+	code.Suspects = &res
+	if res.Gap == suspects.GapPathMapping {
+		code.State, code.Reason, code.Setup = DiagnosisNotKnown, res.Reason, &SetupLink{Label: res.Setup.Label, Path: res.Setup.Path}
+	}
+	return nil
+}
+
+// suspectDeployID is the id of the candidate marked as the Suspect deploy.
+func suspectDeployID(candidates []DeployCandidate) (int64, bool) {
+	for _, cand := range candidates {
+		if !cand.Suspect {
+			continue
+		}
+		id, err := strconv.ParseInt(cand.ID, 16, 64)
+		return id, err == nil
+	}
+	return 0, false
 }
 
 // originAnswer words the Origin row and keeps the shares behind it.
