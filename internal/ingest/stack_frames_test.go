@@ -1,0 +1,65 @@
+package ingest
+
+import (
+	"encoding/json"
+	"testing"
+
+	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+
+	"github.com/apilens/apilens/internal/stacktrace"
+)
+
+const framesTrace = "Traceback (most recent call last):\n  File \"/app/orders.py\", line 42, in load\n    raise KeyError(order_id)\nKeyError: 'x'"
+
+func decodeFrames(t *testing.T, raw string) stacktrace.Stack {
+	t.Helper()
+	var s stacktrace.Stack
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatalf("frames %q: %v", raw, err)
+	}
+	return s
+}
+
+func TestSDKExceptionLogStoresFramesBesideTheRawText(t *testing.T) {
+	sink := &fakeSink{}
+	h := newEdge(t, fakeVerifier{}, sink)
+	body := `{"logs":[` + exceptionRecord("KeyError: 'x'", framesTrace) + `,` + exceptionRecord("KeyError: y", "no stack here") + `]}`
+	if rec := post(t, h, "/v1/logs", body, nil); rec.Code != 200 || len(sink.logs) != 2 {
+		t.Fatalf("code %d %s", rec.Code, rec.Body)
+	}
+	if sink.logs[0].Payload != framesTrace {
+		t.Fatalf("raw text = %q", sink.logs[0].Payload)
+	}
+	s := decodeFrames(t, sink.logs[0].Frames)
+	if top := s.TopInApp(); s.Runtime != "python" || top == nil || top.File != "/app/orders.py" || top.Line != 42 || top.Function != "load" {
+		t.Fatalf("frames = %+v", s)
+	}
+	if sink.logs[1].Frames != "" {
+		t.Fatalf("an unknown runtime keeps raw text only, got frames %q", sink.logs[1].Frames)
+	}
+}
+
+func TestOTLPExceptionEventLogStoresFrames(t *testing.T) {
+	sink := &fakeSink{}
+	h := newEdge(t, fakeVerifier{}, sink)
+	stack := "Error: boom\n    at loadOrder (/app/src/orders.js:42:11)"
+	span := &tracepb.Span{
+		TraceId: traceID, SpanId: spanID, Name: "POST /charge", Kind: tracepb.Span_SPAN_KIND_SERVER,
+		StartTimeUnixNano: startNs, EndTimeUnixNano: startNs + 25_000_000,
+		Events: []*tracepb.Span_Event{{TimeUnixNano: startNs + 5_000_000, Name: "exception", Attributes: []*commonpb.KeyValue{
+			str("exception.type", "Error"), str("exception.message", "boom"), str("exception.stacktrace", stack),
+		}}},
+	}
+	req := &coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{
+		{Resource: resource("storefront"), ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{span}}}},
+	}}
+	if rec := otlpPost(t, h, "/otlp/v1/traces", req); rec.Code != 200 || len(sink.logs) != 1 {
+		t.Fatalf("code = %d, logs = %d", rec.Code, len(sink.logs))
+	}
+	s := decodeFrames(t, sink.logs[0].Frames)
+	if top := s.TopInApp(); s.Runtime != "node" || top == nil || top.Function != "loadOrder" || top.Column != 11 {
+		t.Fatalf("frames = %+v", s)
+	}
+}
