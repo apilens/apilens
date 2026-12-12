@@ -72,7 +72,7 @@ const SYSTEM_NAMES: Record<string, string> = {
   aws_sqs: "SQS",
 };
 
-const CALLING = new Set(["client", "producer"]);
+const CALLING = new Set(["client", "producer", "http"]);
 
 function attr(s: TraceSpan, ...keys: string[]): string {
   for (const k of keys) {
