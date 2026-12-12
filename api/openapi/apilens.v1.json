@@ -7089,6 +7089,64 @@
         ],
         "type": "object"
       },
+      "Diagnosis": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/DiagnosisAnswer",
+            "description": "The code the Origin fails in."
+          },
+          "origin": {
+            "$ref": "#/components/schemas/DiagnosisAnswer",
+            "description": "Where the failures start."
+          },
+          "suspect_deploy": {
+            "$ref": "#/components/schemas/DiagnosisAnswer",
+            "description": "The Deploy of the Origin that changed things."
+          }
+        },
+        "required": [
+          "origin",
+          "suspect_deploy",
+          "code"
+        ],
+        "type": "object"
+      },
+      "DiagnosisAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "numbers": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "The numbers behind the answer.",
+            "type": "object"
+          },
+          "reason": {
+            "description": "Why the answer is what it is, in a sentence.",
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupLink",
+            "description": "The setup that would answer a Not known answer, when there is one."
+          },
+          "state": {
+            "enum": [
+              "found",
+              "ruled_out",
+              "not_known"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "numbers"
+        ],
+        "type": "object"
+      },
       "EmailChangeInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -9327,6 +9385,10 @@
           },
           "curve": {
             "$ref": "#/components/schemas/EvidenceCurve"
+          },
+          "diagnosis": {
+            "$ref": "#/components/schemas/Diagnosis",
+            "description": "The Origin, Suspect deploy and Code of the Incident. Absent from schema version 1 bundles."
           },
           "frozen": {
             "description": "True once the Incident resolved: a frozen version never changes.",
@@ -18564,6 +18626,23 @@
           "app_id",
           "fingerprint",
           "state"
+        ],
+        "type": "object"
+      },
+      "SetupLink": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "path": {
+            "description": "A console path, relative to the project.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "path"
         ],
         "type": "object"
       },
