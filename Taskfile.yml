@@ -142,6 +142,11 @@ tasks:
     cmds:
       - go test -count=1 -timeout 30m -tags=integration,acceptance -run '^TestDiskFullAcceptanceReplay$' -v ./internal/alerts/
 
+  test:acceptance:cascade:
+    desc: The Incidents v2 cascade acceptance replay, about 45 minutes replayed minute by minute (needs Docker)
+    cmds:
+      - go test -count=1 -timeout 60m -tags=integration,acceptance -run '^TestCascadeAcceptanceReplay$' -v ./internal/alerts/
+
   test:e2e:
     desc: Black-box tests against a running stack (task e2e:up first)
     cmds:
