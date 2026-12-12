@@ -118,6 +118,7 @@ type eventTarget struct {
 	// incident is the Incident id when the notification is about one; its
 	// delivery attempts are recorded on its Timeline.
 	incident   *uuid.UUID
+	resolvedAt *time.Time
 	projectID  uuid.UUID
 	channelIDs []uuid.UUID
 	note       func(kind NotificationKind, uiURL string) Notification
@@ -150,7 +151,7 @@ func (n *Notifier) incidentTarget(ctx context.Context, id uuid.UUID, at time.Tim
 		return eventTarget{}, fmt.Errorf("list alerts: %w", err)
 	}
 	return eventTarget{
-		projectID: inc.ProjectID, channelIDs: inc.ChannelIds, incident: &id,
+		projectID: inc.ProjectID, channelIDs: inc.ChannelIds, incident: &id, resolvedAt: inc.ResolvedAt,
 		note: func(kind NotificationKind, uiURL string) Notification {
 			return IncidentNotificationFromRow(kind, inc, apps, alerts, at, uiURL)
 		},
@@ -169,6 +170,12 @@ type NotifierOptions struct {
 	Poster *Poster
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// Evidence reads and captures Incident Evidence, so opened and resolved
+	// notifications carry the Diagnosis; nil sends them without.
+	Evidence EvidenceSource
+	// DiagnosisWait is how long an opened or resolved notification waits for
+	// its Diagnosis; zero is DefaultDiagnosisWait.
+	DiagnosisWait time.Duration
 }
 
 // Notifier works the notification jobs.
@@ -199,6 +206,9 @@ func newNotifier(store NotifyStore, jobs Enqueuer, inTx func(context.Context, fu
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.DiagnosisWait == 0 {
+		opts.DiagnosisWait = DefaultDiagnosisWait
 	}
 	return &Notifier{
 		store: store, jobs: jobs, inTx: inTx, opts: opts, logger: logger,
@@ -232,6 +242,9 @@ func (n *Notifier) FanOut(ctx context.Context, args NotifyArgs) (int, error) {
 	}
 	if len(row.channelIDs) == 0 {
 		return 0, nil
+	}
+	if err := n.awaitDiagnosis(ctx, args, row); err != nil {
+		return 0, err
 	}
 	count := 0
 	err = n.inTx(ctx, func(tx pgx.Tx, q NotifyStore) error {
@@ -289,6 +302,7 @@ func (n *Notifier) Deliver(ctx context.Context, args DeliverArgs) (bool, error) 
 		return false, river.JobCancel(err)
 	}
 	note := row.note(args.Notification, n.opts.PublicUIURL)
+	note.Incident = n.withDiagnosis(ctx, note.Incident, args, row)
 
 	if typ == ChannelEmail {
 		err = n.inTx(ctx, func(tx pgx.Tx, q NotifyStore) error {
@@ -387,6 +401,10 @@ func NewNotifyWorker(n *Notifier) *NotifyWorker { return &NotifyWorker{notifier:
 // Work fans the event out to its rule's channels.
 func (w *NotifyWorker) Work(ctx context.Context, job *river.Job[NotifyArgs]) error {
 	count, err := w.notifier.FanOut(ctx, job.Args)
+	var snooze *river.JobSnoozeError
+	if errors.As(err, &snooze) {
+		return err
+	}
 	if err != nil {
 		w.notifier.logger.WarnContext(ctx, "alerts: notification fan-out failed",
 			"job_id", job.ID, "event_id", job.Args.EventID, "kind", job.Args.Notification, "attempt", job.Attempt, "error", err)

@@ -48,6 +48,10 @@ type IncidentDetails struct {
 	// Breakdowns are what the Incident's failures are over-represented in;
 	// nil until computed.
 	Breakdowns *incidents.Breakdowns
+	// Diagnosis is the Diagnosis the opened notification (its first) or the
+	// resolved one (its frozen) carries; nil for any other, or when none
+	// was captured in time.
+	Diagnosis *incidents.Diagnosis
 }
 
 // IncidentApp is an app an Incident covers.
@@ -225,6 +229,9 @@ func (n Notification) incidentFacts() []fact {
 	if names := n.incidentThrottled(); len(names) > 0 {
 		f = append(f, fact{"Throttled consumers", strings.Join(names, ", ")})
 	}
+	if lines := n.Incident.Diagnosis.Lines(); len(lines) > 0 {
+		f = append(f, fact{"Diagnosis", strings.Join(lines, "\n")})
+	}
 	f = append(f, fact{"Duration", n.incidentDuration()}, fact{"Started", n.StartedAt.Format(time.RFC1123)})
 	if n.EndedAt != nil {
 		f = append(f, fact{"Resolved", n.EndedAt.Format(time.RFC1123)})
@@ -252,6 +259,9 @@ func (n Notification) incidentEmailData() map[string]any {
 	}
 	if n.EndedAt != nil {
 		d["ended_at"] = n.EndedAt.Format(time.RFC3339)
+	}
+	if lines := n.Incident.Diagnosis.Lines(); len(lines) > 0 {
+		d["diagnosis"] = lines
 	}
 	return d
 }
@@ -283,7 +293,10 @@ type webhookIncident struct {
 	// Breakdown is the most over-represented value of the failures and, for a
 	// 429 burst, the throttled Consumers; absent until computed.
 	Breakdown *webhookBreakdown `json:"breakdown,omitempty"`
-	URL       string            `json:"url"`
+	// Diagnosis is where to look: set on opened (the first Diagnosis) and
+	// resolved (the frozen one), absent otherwise.
+	Diagnosis *incidents.Diagnosis `json:"diagnosis,omitempty"`
+	URL       string               `json:"url"`
 }
 
 type webhookImpact struct {
@@ -348,6 +361,7 @@ func (n Notification) incidentWebhookPayload() ([]byte, error) {
 	if top, throttled := n.incidentBreakdownLine(), n.incidentThrottled(); top != "" || len(throttled) > 0 {
 		ev.Incident.Breakdown = &webhookBreakdown{Top: top, Throttled: throttled}
 	}
+	ev.Incident.Diagnosis = inc.Diagnosis
 	for _, a := range inc.Apps {
 		ev.Incident.Apps = append(ev.Incident.Apps, webhookApp{ID: a.ID, Name: a.Name})
 	}
