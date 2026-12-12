@@ -6,6 +6,9 @@ import (
 	"github.com/apilens/apilens/internal/stacktrace"
 )
 
+// sourceMapsAttr is set by the TypeScript SDK when Node mapped the stack itself.
+const sourceMapsAttr = "exception.source_maps"
+
 // stampFingerprints sets the Fingerprint of every exception log in rows, from
 // the message and stack trace as they are stored (after redaction), so the
 // Issue an exception joins never depends on a value that was masked. It also
@@ -18,7 +21,11 @@ func stampFingerprints(rows []pipeline.LogRow) {
 		}
 		r.Fingerprint = fingerprint.OfLog(r.Message, r.Payload, r.Attributes["exception.type"])
 		r.FingerprintVersion = fingerprint.Version
-		r.Frames = stacktrace.Parse(r.Payload).JSON()
+		stack := stacktrace.Parse(r.Payload)
+		if r.Attributes[sourceMapsAttr] == "enabled" {
+			stack.MarkRuntimeMapped()
+		}
+		r.Frames = stack.JSON()
 	}
 }
 
