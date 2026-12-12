@@ -47,6 +47,9 @@ type Frame struct {
 	// SourceMapped marks a frame whose File, Line, Column and Function were
 	// mapped from an uploaded source map when the Issue was read. Never stored.
 	SourceMapped bool `json:"source_mapped,omitempty"`
+	// SourceMapMissing marks a frame that has a Debug ID but no uploaded map,
+	// so it is still minified. Set when read, never stored.
+	SourceMapMissing bool `json:"source_map_missing,omitempty"`
 }
 
 // Exception is one exception of a chain with its frames, innermost first.

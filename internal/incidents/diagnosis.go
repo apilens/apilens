@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/apilens/apilens/internal/sourcemaps"
 	"github.com/apilens/apilens/internal/stacktrace"
 )
 
@@ -160,6 +161,7 @@ func (c *Capturer) causeCode(ctx context.Context, id uuid.UUID, red redactors) (
 		}
 		return DiagnosisAnswer{State: DiagnosisNotKnown, Reason: reason}, nil
 	}
+	sourcemaps.Apply(ctx, sourcemaps.NewStore(c.reader.conn), project, &stack)
 	text := red.forApp(app)
 	raw, err := c.rawStack(ctx, project, app, fingerprint, version)
 	if err != nil {
@@ -171,6 +173,11 @@ func (c *Capturer) causeCode(ctx context.Context, id uuid.UUID, red redactors) (
 	top := stack.TopInApp()
 	if top == nil {
 		ans.State, ans.Reason = DiagnosisNotKnown, "The Cause's stack has no in-app frames"
+		return ans, nil
+	}
+	if top.SourceMapMissing {
+		ans.State, ans.Reason = DiagnosisNotKnown, "Source map not uploaded"
+		ans.Setup = &SetupLink{Label: "Set up source maps", Path: "/settings/sdk"}
 		return ans, nil
 	}
 	ans.State, ans.Reason = DiagnosisFound, text.Text(describeFrame(*top))
