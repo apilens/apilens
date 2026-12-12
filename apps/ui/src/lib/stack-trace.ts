@@ -24,6 +24,8 @@ export interface StackFrame {
   sourceMapMissing?: boolean;
   /** A line of the block that is not a frame (e.g. `... 5 more`, a cut line). */
   note?: string;
+  /** Link to the frame's file and line in the app's repository. */
+  href?: string;
 }
 
 export interface ExceptionBlock {

@@ -46,6 +46,10 @@ type App struct {
 	New bool
 	// RestorableUntil: when a deleted app's slug stops being reserved.
 	RestorableUntil *time.Time
+	// RepositoryURL is the app's own repository (nil: the project's); PathFrom
+	// and PathTo are its path mapping (internal/sourcelinks).
+	RepositoryURL    *string
+	PathFrom, PathTo string
 }
 
 // Errors returned by Service.
@@ -104,6 +108,7 @@ func (s *Service) List(ctx context.Context, projectID uuid.UUID) ([]App, error) 
 			CreatedByKeyName: r.CreatedByKeyName, CreatedAt: r.CreatedAt, FirstSeenAt: r.FirstSeenAt,
 			ArchivedAt: r.ArchivedAt, DeletedAt: r.DeletedAt, AcknowledgedAt: r.AcknowledgedAt, IsDefault: r.IsDefault,
 			MergedInto: r.MergedInto, MergedIntoSlug: r.MergedIntoSlug, State: StateActive,
+			RepositoryURL: r.RepositoryUrl, PathFrom: r.PathFrom, PathTo: r.PathTo,
 		}
 		if t, ok := last[r.ID]; ok {
 			a.LastSeenAt = &t

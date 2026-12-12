@@ -9,6 +9,7 @@ import { isProjectSlug } from "@/lib/api-keys";
 import { appActionError, checkAppName, isManagedAppId } from "@/lib/app-manage";
 import { appsHref } from "@/lib/apps";
 import { type CallOptions, identity, isApiError } from "@/lib/identity";
+import { checkRepositoryUrl } from "@/lib/repository";
 import { withActionSession } from "@/lib/server-session";
 
 export type AppActionResult = { ok: true } | { ok: false; error: string; code?: string };
@@ -67,4 +68,15 @@ export async function mergeApp(project: string, id: string, into: string): Promi
 /** Deletes app `id`: its name is reserved (data rejected) for 30 days, restorable until then. */
 export async function deleteApp(project: string, id: string): Promise<AppActionResult> {
   return checked(project, id) ?? run(project, (o) => identity().deleteApp(project, id, o));
+}
+
+/** Sets app `id`'s own repository ("" uses the project's) and the path mapping from stack paths to repository paths. */
+export async function saveAppRepository(project: string, id: string, form: { repository_url: string; path_from: string; path_to: string }): Promise<AppActionResult> {
+  const bad = checked(project, id);
+  if (bad) return bad;
+  const { repository_url, path_from, path_to } = form ?? {};
+  if (typeof repository_url !== "string" || typeof path_from !== "string" || typeof path_to !== "string") return { ok: false, error: appActionError("invalid_request"), code: "invalid_request" };
+  const repo = checkRepositoryUrl(repository_url);
+  if (!repo.ok) return { ok: false, error: repo.error, code: "invalid_request" };
+  return run(project, (o) => identity().putAppRepository(id, { repository_url: repo.url, path_from, path_to }, o).then(() => undefined));
 }

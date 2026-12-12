@@ -19,10 +19,10 @@ type Status = { tone: "ok" | "err"; text: string } | null;
 /**
  * `/project/<project>/settings/integrations` (#820): the project's source repository link, which turns
  * commit and release ids on Changes into links, and a pointer to Notification channels for
- * notifications. Holders of `project.update` edit; viewers see the link read-only.
+ * notifications. Holders of `capture.manage` (project admins) edit, because apps without their own repository inherit it; everyone else sees the link read-only.
  */
 export function IntegrationsSettings({ project, projectName, loaded }: { project: string; projectName: string; loaded: Project | null }) {
-  const manage = useCan("project.update").allowed;
+  const manage = useCan("capture.manage").allowed;
   return (
     <div className="page page--measure os int">
       <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Integrations" className="os-head" />
@@ -35,7 +35,7 @@ export function IntegrationsSettings({ project, projectName, loaded }: { project
           {manage ? null : (
             <p className="os-note">
               <ObIcon name="lock" />
-              <span>You can see these settings. Only project admins and editors can change them.</span>
+              <span>You can see these settings. Only project admins can change the repository link.</span>
             </p>
           )}
           <RepositoryCard project={project} initial={loaded.repository_url ?? ""} manage={manage} />

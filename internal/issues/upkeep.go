@@ -276,21 +276,21 @@ func (u *Upkeep) releaseSince(ctx context.Context, project uuid.UUID, g group, s
 }
 
 // keepRepresentativeStack stores the frames of the Issue's latest occurrence
-// in [from, upTo) on the Issue, so its stack outlives the raw logs. An Issue
+// in [from, upTo) and the commit it ran on the Issue, so its stack outlives the raw logs. An Issue
 // whose occurrences carry no frames keeps the stack it has.
 func (u *Upkeep) keepRepresentativeStack(ctx context.Context, q dbtx, project uuid.UUID, key identity, id uuid.UUID, from, upTo time.Time) error {
-	var frames string
+	var frames, commit string
 	err := u.ch.QueryRow(ctx, `
-		SELECT frames FROM api_logs
+		SELECT frames, commit FROM api_logs
 		WHERE project_id = ? AND app_id = ? AND fingerprint = ? AND fingerprint_version = ? AND frames != '' AND timestamp >= ? AND timestamp < ?
-		ORDER BY timestamp DESC LIMIT 1`, project, key.app, key.fingerprint, key.version, from, upTo).Scan(&frames)
+		ORDER BY timestamp DESC LIMIT 1`, project, key.app, key.fingerprint, key.version, from, upTo).Scan(&frames, &commit)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		return fmt.Errorf("read representative stack: %w", err)
 	}
-	_, err = q.Exec(ctx, `UPDATE issues SET stack_frames = $2::jsonb WHERE id = $1`, id, frames)
+	_, err = q.Exec(ctx, `UPDATE issues SET stack_frames = $2::jsonb, stack_commit = $3 WHERE id = $1`, id, frames, commit)
 	return err
 }
 

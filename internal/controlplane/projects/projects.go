@@ -86,6 +86,9 @@ var (
 	ErrNotFound = errors.New("projects: not found")
 	// ErrSlugImmutable: the update asks for a different slug.
 	ErrSlugImmutable = errors.New("projects: slug cannot be changed")
+	// ErrRepositoryLocked: the update changes the repository link and the
+	// caller may not (Update.RepositoryLocked).
+	ErrRepositoryLocked = errors.New("projects: changing the repository needs a project admin")
 	// ErrTooManyEnvironments: the project would have more than
 	// MaxEnvironments environments.
 	ErrTooManyEnvironments = errors.New("projects: too many environments")
@@ -143,6 +146,10 @@ type Update struct {
 	Slug        *string
 	// RepositoryURL sets the repository link; "" removes it.
 	RepositoryURL *string
+	// RepositoryLocked refuses a change of the repository link with
+	// ErrRepositoryLocked: apps without a repository of their own inherit it,
+	// so it takes a project admin. Saving the link as it is stays allowed.
+	RepositoryLocked bool
 }
 
 // creatorRole is the effective project role of a new project's creator:
@@ -422,6 +429,9 @@ func (s *Service) Update(ctx context.Context, user, id uuid.UUID, u Update) (Pro
 			desc = cur.Description
 		}
 		if u.RepositoryURL != nil && !equalPtr(repo, cur.RepositoryUrl) {
+			if u.RepositoryLocked {
+				return nil, ErrRepositoryLocked
+			}
 			prev["repository_url"], next["repository_url"] = ptrValue(cur.RepositoryUrl), ptrValue(repo)
 		} else {
 			repo = cur.RepositoryUrl

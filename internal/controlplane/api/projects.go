@@ -347,7 +347,7 @@ func (p *Projects) Register(api huma.API) {
 		Method:      http.MethodPatch,
 		Path:        ProjectPath,
 		Summary:     "Update a project",
-		Description: "Changes the project's name, description and source repository link. An empty name, a description over 280 characters or a repository link that is not https, names a host that is not allowed, carries credentials, a query or a fragment, or does not name a repository answers `invalid_request`; a slug other than the current one answers `slug_immutable`. A change moves `updated_at` and emits the `project.updated` audit event with the previous and next values. " + edit + hidden,
+		Description: "Changes the project's name, description and source repository link. An empty name, a description over 280 characters or a repository link that is not https, names a host that is not allowed, carries credentials, a query or a fragment, or does not name a repository answers `invalid_request`; a slug other than the current one answers `slug_immutable`. A change moves `updated_at` and emits the `project.updated` audit event with the previous and next values. Changing the repository link also needs `manage_capture` (project admins; 403 `forbidden` for editors), because apps without their own repository inherit it; an editor keeps every other edit and may save the link as it is. " + edit + hidden,
 		Tags:        tags,
 		Security:    security,
 	}, identity.CodeInvalidRequest, identity.CodeUnauthenticated, identity.CodeForbidden, identity.CodeNotFound, identity.CodeSlugImmutable, identity.CodeAuthzUnavailable, identity.CodeInternal), p.update)
@@ -573,6 +573,10 @@ func (p *Projects) problem(ctx context.Context, op string, err error) error {
 		return identity.Err(identity.CodeEnvironmentInUse)
 	case errors.Is(err, projects.ErrSlugImmutable):
 		return identity.Err(identity.CodeSlugImmutable)
+	case errors.Is(err, projects.ErrRepositoryLocked):
+		pr := identity.Err(identity.CodeForbidden)
+		pr.Detail = "Changing the repository needs a project admin: apps without their own repository use it."
+		return pr
 	case errors.Is(err, projects.ErrConfirmMismatch):
 		return identity.Err(identity.CodeConfirmationMismatch)
 	case errors.Is(err, projects.ErrInvalid), errors.Is(err, projects.ErrTooManyEnvironments):
@@ -654,9 +658,22 @@ func (p *Projects) get(ctx context.Context, in *ProjectSlugInput) (*ProjectOutpu
 }
 
 func (p *Projects) update(ctx context.Context, in *UpdateProjectInput) (*ProjectOutput, error) {
+	locked := false
+	if in.Body.RepositoryURL != nil {
+		_, _, err := authorizeProject(ctx, p.guard, p.logger, in.Slug, authz.ProjectManageCapture)
+		var prob *identity.Problem
+		switch {
+		case err == nil:
+		case errors.As(err, &prob) && prob.Code == identity.CodeForbidden:
+			locked = true
+		default:
+			return nil, err
+		}
+	}
 	return p.project(ctx, "update project", in.Slug, authz.ProjectEdit, func(id, user uuid.UUID) (projects.Project, error) {
 		return p.svc.Update(ctx, user, id, projects.Update{
 			Name: in.Body.Name, Description: in.Body.Description, Slug: in.Body.Slug, RepositoryURL: in.Body.RepositoryURL,
+			RepositoryLocked: locked,
 		})
 	})
 }

@@ -57,6 +57,7 @@ type AppSettingsStore interface {
 	GetAppSettings(ctx context.Context, arg db.GetAppSettingsParams) (db.GetAppSettingsRow, error)
 	GetSettingsApp(ctx context.Context, id uuid.UUID) (db.GetSettingsAppRow, error)
 	UpdateAppLatencyThreshold(ctx context.Context, arg db.UpdateAppLatencyThresholdParams) (db.UpdateAppLatencyThresholdRow, error)
+	UpdateAppRepository(ctx context.Context, arg db.UpdateAppRepositoryParams) (db.UpdateAppRepositoryRow, error)
 }
 
 // apdexThresholds are the thresholds a project overrides.
@@ -198,9 +199,13 @@ func (s *Service) apdex(ctx context.Context, t apdexThresholds, where string, ar
 
 // AppSettings are the app-wide settings of an app.
 type AppSettings struct {
-	AppID              string `json:"app_id" format:"uuid" doc:"The app's id."`
-	LatencyThresholdMs *int   `json:"latency_threshold_ms" required:"true" nullable:"true" doc:"Apdex threshold T in milliseconds for the app's endpoints that set none of their own; null means the default of 500 ms."`
-	ApdexThresholdMs   int    `json:"apdex_threshold_ms" doc:"The threshold that applies to the app's endpoints without their own: latency_threshold_ms, or 500."`
+	AppID                  string  `json:"app_id" format:"uuid" doc:"The app's id."`
+	LatencyThresholdMs     *int    `json:"latency_threshold_ms" required:"true" nullable:"true" doc:"Apdex threshold T in milliseconds for the app's endpoints that set none of their own; null means the default of 500 ms."`
+	ApdexThresholdMs       int     `json:"apdex_threshold_ms" doc:"The threshold that applies to the app's endpoints without their own: latency_threshold_ms, or 500."`
+	RepositoryURL          *string `json:"repository_url" required:"true" nullable:"true" doc:"The app's own repository (https); null when it uses the project's."`
+	EffectiveRepositoryURL *string `json:"effective_repository_url" required:"true" nullable:"true" doc:"The repository source links point at: repository_url, else the project's; null when neither is set."`
+	PathFrom               string  `json:"path_from" doc:"The stack-path prefix the path mapping replaces; empty by default."`
+	PathTo                 string  `json:"path_to" doc:"The repository-path prefix that replaces path_from; empty by default."`
 }
 
 type appSettingsOutput struct {
@@ -247,6 +252,11 @@ func registerAppSettings(api huma.API, s *Service, guard *authz.Guard) {
 		}
 		return s.putAppSettings(ctx, projects, in)
 	})
+	var projects ProjectAuthorizer
+	if guard != nil {
+		projects = guard
+	}
+	registerAppRepository(api, s, projects)
 }
 
 func (s *Service) appSettingsStore() (AppSettingsStore, error) {
@@ -277,7 +287,7 @@ func (s *Service) getAppSettings(ctx context.Context, in *getAppSettingsInput) (
 	if err != nil {
 		return nil, internalError("app settings", err)
 	}
-	return &appSettingsOutput{Body: toAppSettings(row.ID, row.LatencyThresholdMs)}, nil
+	return &appSettingsOutput{Body: toAppSettings(row.ID, row.LatencyThresholdMs, row.RepositoryUrl, row.ProjectRepositoryUrl, row.PathFrom, row.PathTo)}, nil
 }
 
 func (s *Service) putAppSettings(ctx context.Context, projects ProjectAuthorizer, in *putAppSettingsInput) (*appSettingsOutput, error) {
@@ -336,11 +346,18 @@ func (s *Service) putAppSettings(ctx context.Context, projects ProjectAuthorizer
 	}); err != nil {
 		return nil, err
 	}
-	return &appSettingsOutput{Body: toAppSettings(row.ID, row.LatencyThresholdMs)}, nil
+	cur, err := store.GetAppSettings(ctx, db.GetAppSettingsParams{ID: app.ID, ProjectID: app.ProjectID})
+	if err != nil {
+		return nil, internalError("app settings", err)
+	}
+	return &appSettingsOutput{Body: toAppSettings(row.ID, row.LatencyThresholdMs, cur.RepositoryUrl, cur.ProjectRepositoryUrl, cur.PathFrom, cur.PathTo)}, nil
 }
 
-func toAppSettings(id uuid.UUID, ms *int32) AppSettings {
-	out := AppSettings{AppID: id.String(), ApdexThresholdMs: defaultApdexThresholdMs}
+func toAppSettings(id uuid.UUID, ms *int32, repo, projectRepo *string, from, to string) AppSettings {
+	out := AppSettings{AppID: id.String(), ApdexThresholdMs: defaultApdexThresholdMs, RepositoryURL: repo, PathFrom: from, PathTo: to}
+	if out.EffectiveRepositoryURL = repo; repo == nil {
+		out.EffectiveRepositoryURL = projectRepo
+	}
 	if ms != nil {
 		v := int(*ms)
 		out.LatencyThresholdMs, out.ApdexThresholdMs = &v, v
