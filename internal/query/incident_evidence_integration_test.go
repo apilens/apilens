@@ -3,6 +3,7 @@
 package query_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -156,10 +157,13 @@ func TestIncidentEvidence(t *testing.T) {
 	if err := json.Unmarshal(body, &parts); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"breakdowns", "samples", "curve", "affected_consumers", "issues", "window", "redaction_version", "versions"} {
+	for _, part := range []string{"breakdowns", "samples", "curve", "affected_consumers", "issues", "window", "diagnosis", "redaction_version", "versions"} {
 		if _, ok := parts[part]; !ok {
 			t.Errorf("bundle has no %s: %s", part, body)
 		}
+	}
+	if view.SchemaVersion != 2 || view.Diagnosis == nil || view.Diagnosis.Origin.State != incidents.DiagnosisFound {
+		t.Fatalf("bundle = %s, want schema version 2 with a Diagnosis", body)
 	}
 	if len(view.Samples) != 3 || len(view.Samples[0].Trace) != 1 || view.AffectedConsumers.Count != 3 {
 		t.Fatalf("bundle = %s, want 3 samples with traces and 3 Affected consumers", body)
@@ -197,5 +201,14 @@ func TestIncidentEvidence(t *testing.T) {
 	}
 	if _, got := get(evidencePath); string(got) != string(frozen) {
 		t.Fatalf("evidence changed after the raw data was deleted:\n%s\n%s", frozen, got)
+	}
+
+	if _, err := pool.Exec(ctx, `INSERT INTO incident_evidence (incident_id, version, schema_version, captured_at, frozen, redaction_version, window_start, window_end, bundle, bundle_bytes)
+		VALUES ($1, 2, 1, $2, true, 'p1-x', $2, $2, '{"truncated":false}', 19)`, inc.ID, started); err != nil {
+		t.Fatal(err)
+	}
+	code, body = get(evidencePath + "?version=2")
+	if code != http.StatusOK || bytes.Contains(body, []byte(`"diagnosis"`)) {
+		t.Fatalf("version 1 bundle: status %d, %s; want 200 without a diagnosis", code, body)
 	}
 }

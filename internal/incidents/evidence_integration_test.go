@@ -5,6 +5,7 @@ package incidents_test
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -322,5 +323,130 @@ func TestEvidenceOfOldResolvedIncident(t *testing.T) {
 	}
 	if v := f.evidence(t, fresh.ID, 0); !v.Captured || !v.Frozen {
 		t.Fatalf("fresh resolved Incident: %+v, want captured and frozen", v)
+	}
+}
+
+// setCause makes the Issue of the Fingerprint the Incident's Cause.
+func (f *evidenceFixture) setCause(t *testing.T, id uuid.UUID, fingerprint string) {
+	t.Helper()
+	if _, err := f.pool.Exec(f.ctx, `UPDATE incidents SET cause_fingerprint = $2, cause_share = 0.8 WHERE id = $1`, id, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestEvidenceDiagnosis: an open Incident gets a Diagnosis with three
+// answers; it changes on refresh when the Cause appears, freezes at resolve,
+// and a reopen captures a fresh version with its own Diagnosis.
+func TestEvidenceDiagnosis(t *testing.T) {
+	f := newEvidenceFixture(t)
+	inc := f.openIncident(t, "", 0)
+	f.failingTraffic(t)
+	f.capture(t)
+
+	d := f.evidence(t, inc.ID, 0).Diagnosis
+	if d == nil {
+		t.Fatal("no Diagnosis in the bundle")
+	}
+	if d.Origin.State != incidents.DiagnosisFound || !strings.Contains(d.Origin.Reason, "Storefront") || d.Origin.Numbers["failing_requests"] != 3 {
+		t.Fatalf("origin = %+v, want Found in the Incident's own app with 3 failing requests", d.Origin)
+	}
+	if d.SuspectDeploy.State != incidents.DiagnosisNotKnown || d.SuspectDeploy.Reason != "Deploys are not tracked yet" {
+		t.Fatalf("suspect deploy = %+v, want Not known: Deploys are not tracked yet", d.SuspectDeploy)
+	}
+	if d.Code.State != incidents.DiagnosisNotKnown || d.Code.Reason == "" {
+		t.Fatalf("code = %+v, want Not known with a reason while there is no Cause", d.Code)
+	}
+
+	f.issue(t, diskFull, "412 Insufficient disk space", 412)
+	if _, err := f.pool.Exec(f.ctx, `UPDATE issues SET culprit = 'billing/charge.py in charge' WHERE fingerprint = $1`, diskFull); err != nil {
+		t.Fatal(err)
+	}
+	f.setCause(t, inc.ID, diskFull)
+	f.clock = f.now.Add(6 * time.Minute)
+	f.capture(t)
+	refreshed := f.evidence(t, inc.ID, 0)
+	if refreshed.Version != 1 {
+		t.Fatalf("version %d, want the same version refreshed", refreshed.Version)
+	}
+	code := refreshed.Diagnosis.Code
+	if code.State != incidents.DiagnosisFound || !strings.Contains(code.Reason, "412 Insufficient disk space") || !strings.Contains(code.Reason, "billing/charge.py in charge") {
+		t.Fatalf("code = %+v, want Found naming the Cause's title and culprit", code)
+	}
+
+	f.resolve(t, inc.ID)
+	f.capture(t)
+	frozen := f.evidence(t, inc.ID, 0)
+	if !frozen.Frozen || frozen.Diagnosis == nil || frozen.Diagnosis.Code.State != incidents.DiagnosisFound {
+		t.Fatalf("frozen = %+v, want a frozen version with its Diagnosis", frozen)
+	}
+	f.setCause(t, inc.ID, rateLimit)
+	f.clock = f.now.Add(time.Hour)
+	f.capture(t)
+	if got := content(f.evidence(t, inc.ID, 1)); got != content(frozen) {
+		t.Fatal("the frozen Diagnosis changed")
+	}
+
+	if _, err := incidents.Reopen(f.ctx, db.New(f.pool), inc.ID, f.actor(t)); err != nil {
+		t.Fatal(err)
+	}
+	f.capture(t)
+	v2 := f.evidence(t, inc.ID, 0)
+	if v2.Version != 2 || v2.Diagnosis == nil || v2.Diagnosis.Origin.State != incidents.DiagnosisFound {
+		t.Fatalf("after reopen: %+v, want version 2 with a fresh Diagnosis", v2)
+	}
+	if v2.Diagnosis.Code.State != incidents.DiagnosisNotKnown {
+		t.Fatalf("reopened code = %+v, want Not known: the Cause's Issue does not exist", v2.Diagnosis.Code)
+	}
+}
+
+// TestEvidenceDiagnosisSurvivesTheSizeLimit: a bundle over MaxEvidenceBytes
+// loses spans but keeps its whole Diagnosis.
+func TestEvidenceDiagnosisSurvivesTheSizeLimit(t *testing.T) {
+	f := newEvidenceFixture(t)
+	inc := f.openIncident(t, "", 0)
+	f.failingTraffic(t)
+	f.capture(t)
+	want := f.evidence(t, inc.ID, 0)
+
+	big := strings.Repeat("x", 20<<10)
+	r := f.request(f.started.Add(11*time.Minute), "GET", "/huge", 500, 5000, "c1")
+	r.TraceID, r.SpanID = fmt.Sprintf("%032x", 99), fmt.Sprintf("%016x", 99)
+	f.insert(t, r)
+	spans := make([]pipeline.SpanRow, incidents.MaxTraceSpans)
+	for i := range spans {
+		spans[i] = f.span(r.TraceID, fmt.Sprintf("%016x", i+1), "", big, f.started.Add(11*time.Minute))
+	}
+	f.insertSpans(t, spans...)
+	f.clock = f.now.Add(6 * time.Minute)
+	f.capture(t)
+
+	got := f.evidence(t, inc.ID, 0)
+	if !got.Truncated {
+		t.Fatal("bundle was not cut; the fixture is too small")
+	}
+	if got.Diagnosis == nil || got.Diagnosis.Origin.State != incidents.DiagnosisFound || got.Diagnosis.Origin.Numbers["failing_requests"] != 4 {
+		t.Fatalf("diagnosis after cut = %+v, want it whole", got.Diagnosis)
+	}
+	if !reflect.DeepEqual(got.Diagnosis.SuspectDeploy, want.Diagnosis.SuspectDeploy) || got.Diagnosis.Code.State != want.Diagnosis.Code.State {
+		t.Fatalf("diagnosis changed with the cut: %+v", got.Diagnosis)
+	}
+}
+
+// TestEvidenceVersionOneBundle: a stored version 1 bundle reads without a
+// Diagnosis and without an error.
+func TestEvidenceVersionOneBundle(t *testing.T) {
+	f := newEvidenceFixture(t)
+	inc := f.openIncident(t, "", 0)
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO incident_evidence (incident_id, version, schema_version, captured_at, frozen, redaction_version, window_start, window_end, bundle, bundle_bytes)
+		VALUES ($1, 1, 1, $2, true, 'p1-x', $2, $2, '{"truncated":false}', 19)`, inc.ID, f.now); err != nil {
+		t.Fatal(err)
+	}
+	v := f.evidence(t, inc.ID, 0)
+	if !v.Captured || v.SchemaVersion != 1 || v.Diagnosis != nil {
+		t.Fatalf("view = %+v, want a captured version 1 bundle without a Diagnosis", v)
+	}
+	raw, _ := json.Marshal(v)
+	if strings.Contains(string(raw), `"diagnosis"`) {
+		t.Fatalf("JSON has a diagnosis key: %s", raw)
 	}
 }

@@ -1,0 +1,85 @@
+// The Diagnosis section of an Incident (incidents v2, ADR 0018) against the fake identity: three rows,
+// Origin, Suspect deploy and Code, each with its state and reason and, when there is one, a setup link.
+// A version 1 Incident, whose Evidence has no Diagnosis, shows no section.
+import { type Page, expect, test } from "@playwright/test";
+
+const IDENTITY = process.env.FAKE_IDENTITY_URL ?? "http://localhost:18080";
+
+async function post(path: string, body: Record<string, unknown>) {
+  const res = await fetch(`${IDENTITY}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  expect(res.status).toBe(204);
+}
+
+async function signIn(page: Page, next: string) {
+  const res = await fetch(`${IDENTITY}/__fake/handoff`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ next }) });
+  const { code } = (await res.json()) as { code: string };
+  await page.goto(`/auth/callback?code=${code}`);
+  await page.waitForURL((url) => url.pathname === new URL(next, "http://x").pathname);
+}
+
+const bundle = {
+  captured: true,
+  version: 1,
+  versions: [1],
+  schema_version: 2,
+  captured_at: "2026-12-01T09:45:00Z",
+  frozen: false,
+  redaction_version: "p1-0123456789ab",
+  window: { start: "2026-12-01T09:00:00Z", end: "2026-12-01T09:40:00Z" },
+  breakdowns: { dimensions: [] },
+  samples: [],
+  curve: { resolution_s: 60, windows: [], alert_bands: [] },
+  affected_consumers: { consumers: [], count: 0, anonymous: { requests: 0, failures: 0, share: 0 } },
+  issues: [],
+  truncated: false,
+};
+
+const diagnosis = {
+  origin: { state: "found", reason: "Failures start in Storefront", numbers: { failing_requests: 412 } },
+  suspect_deploy: {
+    state: "ruled_out",
+    reason: "v2 fails at the same rate as v1",
+    numbers: {},
+    setup: { label: "Connect a repository", path: "/settings/apps" },
+  },
+  code: { state: "not_known", reason: "The Incident has no Cause", numbers: {} },
+};
+
+test.beforeEach(async () => {
+  await post("/__fake/alerts", { reset: true });
+  await post("/__fake/sections", { incidents: true });
+  await post("/__fake/alerts", { rule: { name: "Checkout 5xx", metric: "server_errors" } });
+  await post("/__fake/alerts", { trigger: { rule: "Checkout 5xx", value: 12, minutes_ago: 30 } });
+});
+
+test.afterEach(() => post("/__fake/sections", {}));
+
+test("the Diagnosis shows three rows, each with its state and reason, and a setup link", async ({ page }) => {
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis } } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const section = page.getByRole("region", { name: "Diagnosis" });
+  await expect(section).toBeVisible();
+  const rows = section.getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("Origin");
+  await expect(rows.nth(0)).toContainText("Found");
+  await expect(rows.nth(0)).toContainText("Failures start in Storefront");
+  await expect(rows.nth(1)).toContainText("Suspect deploy");
+  await expect(rows.nth(1)).toContainText("Ruled out");
+  await expect(rows.nth(1)).toContainText("v2 fails at the same rate as v1");
+  await expect(rows.nth(1).getByRole("link", { name: "Connect a repository" })).toHaveAttribute("href", "/project/shop/settings/apps");
+  await expect(rows.nth(2)).toContainText("Code");
+  await expect(rows.nth(2)).toContainText("Not known");
+  await expect(rows.nth(2)).toContainText("The Incident has no Cause");
+
+  await expect(page.locator(".inc-main > section").first()).toHaveAccessibleName("Diagnosis");
+});
+
+test("a version 1 Incident shows no Diagnosis section", async ({ page }) => {
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, schema_version: 1 } } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  await expect(page.getByRole("heading", { name: "Failures over time" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Diagnosis" })).toHaveCount(0);
+});

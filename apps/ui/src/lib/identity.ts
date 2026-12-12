@@ -1963,6 +1963,21 @@ export interface EvidenceIssue {
   status: string;
 }
 
+export interface DiagnosisAnswer {
+  state: "found" | "ruled_out" | "not_known";
+  reason: string;
+  numbers: Record<string, number> | null;
+  /** The setup that would answer a Not known answer; `path` is relative to the project. */
+  setup?: { label: string; path: string };
+}
+
+/** The Origin, Suspect deploy and Code of an Incident. Absent from schema version 1 Evidence. */
+export interface Diagnosis {
+  origin: DiagnosisAnswer;
+  suspect_deploy: DiagnosisAnswer;
+  code: DiagnosisAnswer;
+}
+
 /** `GET /projects/{slug}/incidents/{ref}/evidence`: one version of what explains an Incident, whole. */
 export interface IncidentEvidence {
   captured: boolean;
@@ -1974,6 +1989,7 @@ export interface IncidentEvidence {
   frozen: boolean;
   redaction_version: string;
   window: { start: string; end: string };
+  diagnosis?: Diagnosis;
   breakdowns: { dimensions: { dimension: BreakdownDimensionKey; values: BreakdownValue[] | null }[] | null };
   samples: EvidenceSample[] | null;
   curve: { resolution_s: number; windows: CurveWindow[] | null; alert_bands: AlertBand[] | null };

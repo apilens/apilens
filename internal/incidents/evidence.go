@@ -30,7 +30,7 @@ import (
 
 const (
 	// EvidenceSchemaVersion is the shape version of a bundle.
-	EvidenceSchemaVersion = 1
+	EvidenceSchemaVersion = 2
 	// EvidenceInterval is how often the capture job looks for Incidents to capture.
 	EvidenceInterval = time.Minute
 	// EvidenceEvery is how old an open Incident's Evidence may get before it is captured again.
@@ -169,6 +169,8 @@ type EvidenceIssue struct {
 
 // EvidenceBundle is the content of one Evidence version.
 type EvidenceBundle struct {
+	// Diagnosis is absent from version 1 bundles and is never cut to fit MaxEvidenceBytes.
+	Diagnosis         *Diagnosis        `json:"diagnosis,omitempty" doc:"The Origin, Suspect deploy and Code of the Incident. Absent from schema version 1 bundles."`
 	Breakdowns        Breakdowns        `json:"breakdowns"`
 	Samples           []EvidenceSample  `json:"samples"`
 	Curve             EvidenceCurve     `json:"curve"`
@@ -205,6 +207,9 @@ func emptyEvidenceView() EvidenceView {
 }
 
 func (b *EvidenceBundle) normalise() {
+	if b.Diagnosis != nil {
+		b.Diagnosis.normalise()
+	}
 	if b.Breakdowns.Dimensions == nil {
 		b.Breakdowns.Dimensions = []BreakdownDimension{}
 	}
@@ -407,6 +412,16 @@ func (r *Reader) samples(ctx context.Context, s Scope) ([]EvidenceSample, error)
 		out = append(out, EvidenceSample{Role: role.role, Request: q, Trace: []EvidenceSpan{}})
 	}
 	return out, nil
+}
+
+// failingRequests counts the failing requests of the scope.
+func (r *Reader) failingRequests(ctx context.Context, s Scope) (uint64, error) {
+	where, args := s.evidenceWhere()
+	var n uint64
+	if err := r.conn.QueryRow(ctx, `SELECT count() FROM api_requests WHERE `+where+` AND (`+s.Failure.condition()+`)`, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("incidents: count failing requests: %w", err)
+	}
+	return n, nil
 }
 
 // trace reads the first MaxTraceSpans spans of a trace, oldest first.
@@ -657,13 +672,17 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 	if err != nil {
 		return err
 	}
+	diagnosis, err := c.diagnose(ctx, inc, scope, red)
+	if err != nil {
+		return err
+	}
 	consumers := impact.Consumers
 	count := len(consumers)
 	if count > MaxEvidenceConsumers {
 		consumers = consumers[:MaxEvidenceConsumers]
 	}
 	bundle := EvidenceBundle{
-		Breakdowns: breakdowns, Samples: samples, Curve: curve, Issues: issues,
+		Diagnosis: diagnosis, Breakdowns: breakdowns, Samples: samples, Curve: curve, Issues: issues,
 		AffectedConsumers: EvidenceConsumers{Consumers: consumers, Count: count, Anonymous: impact.Anonymous},
 	}
 	bundle.normalise()

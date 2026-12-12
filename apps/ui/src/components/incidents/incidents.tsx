@@ -12,7 +12,7 @@ import { ExternalLinks } from "../external-links";
 import { BreakdownServerCaused } from "./breakdown-actions";
 import { IncidentCauseSection } from "./cause";
 import { IncidentActivity } from "./activity";
-import { EvidenceSection, IncidentChart } from "./evidence";
+import { DiagnosisSection, EvidenceSection, IncidentChart } from "./evidence";
 import { IncidentRespond } from "./respond";
 import "./incidents.css";
 
@@ -250,6 +250,8 @@ export function IncidentView({
 
       <div className="inc-layout">
         <div className="inc-main">
+          <DiagnosisSection project={project} evidence={evidence ?? null} />
+
           <section className="inc-section" aria-labelledby="inc-chart-h">
             <h2 id="inc-chart-h">Failures over time</h2>
             <IncidentChart evidence={evidence} tz={tz} />

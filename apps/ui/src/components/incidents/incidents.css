@@ -307,3 +307,11 @@
 .inc-fold section > h2, .inc-fold section > h2 + p { display: none; }
 .inc-activity__more { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 400 12.5px/18px var(--font-sans); }
 .inc-detail .inc-side .inc-cause h3 { text-transform: none; letter-spacing: 0; font: 500 12px/16px var(--font-sans); }
+
+.inc-diagnosis { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-card); }
+.inc-diagnosis__row { display: grid; grid-template-columns: 120px 90px 1fr auto; align-items: baseline; gap: var(--space-3); padding: var(--space-3) var(--space-4); font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.inc-diagnosis__row + .inc-diagnosis__row { border-top: 1px solid var(--border); }
+.inc-diagnosis__label { font-weight: 600; }
+.inc-diagnosis__state { color: var(--ink-muted); }
+.inc-diagnosis__row[data-state="found"] .inc-diagnosis__state { color: var(--ink); font-weight: 600; }
+.inc-diagnosis__reason { min-width: 0; overflow-wrap: anywhere; }
