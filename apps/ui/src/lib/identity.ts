@@ -1998,9 +1998,29 @@ export interface DeployCandidate {
   numbers: Record<string, number> | null;
 }
 
+/** A place failing traces start in, and how many. */
+export interface OriginCandidate {
+  app_id: string;
+  app: string;
+  traces: number;
+  /** 0 to 1. */
+  share: number;
+}
+
+/** The shares behind the Origin answer; the top two candidates, most first. Absent before the Origin walk. */
+export interface OriginDetail {
+  app_id: string;
+  app: string;
+  traces: number;
+  failing_traces: number;
+  share: number;
+  candidates: OriginCandidate[];
+}
+
 /** The Origin, Suspect deploy and Code of an Incident. Absent from schema version 1 Evidence. */
 export interface Diagnosis {
   origin: DiagnosisAnswer;
+  origin_detail?: OriginDetail;
   suspect_deploy: DiagnosisAnswer;
   code: DiagnosisAnswer;
   /** The Suspect deploy's candidates, newest first. Absent from Evidence captured before Suspect deploys. */
