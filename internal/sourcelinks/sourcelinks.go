@@ -5,9 +5,16 @@
 package sourcelinks
 
 import (
+	"context"
+	"errors"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 // Template is what a stack stores to link its frames: the repository, the
@@ -107,4 +114,37 @@ func CompareURL(repo, base, head string) string {
 		return repo + "/-/compare/" + base + "..." + head
 	}
 	return ""
+}
+
+// Querier is the part of a pgx pool or transaction Load needs.
+type Querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Load is the link template of the app at commit: the app's own repository,
+// else the project's, with the app's path mapping. The template is empty of a
+// repository when neither is set.
+func Load(ctx context.Context, q Querier, app uuid.UUID, commit string) (Template, error) {
+	t := Template{Commit: commit}
+	err := q.QueryRow(ctx, `SELECT COALESCE(a.repository_url, p.repository_url, ''), a.path_from, a.path_to
+		FROM apps a JOIN projects p ON p.id = a.project_id WHERE a.id = $1`, app).Scan(&t.Repository, &t.PathFrom, &t.PathTo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Template{Commit: commit}, nil
+	}
+	return t, err
+}
+
+// Link sets the URL of every in-app frame of stack (a nil stack is left alone).
+func (t Template) Link(stack *stacktrace.Stack) {
+	if stack == nil {
+		return
+	}
+	for i := range stack.Exceptions {
+		frames := stack.Exceptions[i].Frames
+		for j := range frames {
+			if frames[j].InApp {
+				frames[j].URL = t.FileURL(frames[j].File, frames[j].Line)
+			}
+		}
+	}
 }

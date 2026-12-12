@@ -47,6 +47,9 @@ type Frame struct {
 	// SourceMapped marks a frame whose File, Line, Column and Function were
 	// mapped from an uploaded source map when the Issue was read. Never stored.
 	SourceMapped bool `json:"source_mapped,omitempty"`
+	// URL links an in-app frame to its file and line in the app's repository
+	// (internal/sourcelinks). Built when the stack is read; never stored.
+	URL string `json:"url,omitempty"`
 }
 
 // Exception is one exception of a chain with its frames, innermost first.

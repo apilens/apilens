@@ -134,6 +134,9 @@ type App struct {
 	AcknowledgedAt     *time.Time
 	MergedInto         *uuid.UUID
 	IsDefault          bool
+	RepositoryUrl      *string
+	PathFrom           string
+	PathTo             string
 }
 
 type AppAlias struct {
@@ -498,6 +501,7 @@ type Issue struct {
 	FirstSeenRelease   *string
 	RegressedInRelease *string
 	StackFrames        []byte
+	StackCommit        string
 }
 
 type IssueEnvironmentCount struct {
