@@ -7,12 +7,13 @@ const restoreApp = vi.fn();
 const acknowledgeApp = vi.fn();
 const mergeApp = vi.fn();
 const deleteApp = vi.fn();
+const putAppRepository = vi.fn();
 const revalidatePath = vi.fn();
 
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => revalidatePath(p) }));
 vi.mock("@/lib/identity", async (orig) => ({
   ...(await orig<typeof import("@/lib/identity")>()),
-  identity: () => ({ renameApp, archiveApp, restoreApp, acknowledgeApp, mergeApp, deleteApp }),
+  identity: () => ({ renameApp, archiveApp, restoreApp, acknowledgeApp, mergeApp, deleteApp, putAppRepository }),
 }));
 vi.mock("@/lib/server-session", async (orig) => {
   const real = await orig<typeof import("@/lib/server-session")>();
@@ -62,5 +63,24 @@ describe("app actions", () => {
     restoreApp.mockRejectedValue(new ApiError({ status: 403, code: "forbidden", problem: { detail: "Forbidden" } }));
     expect(await actions.restoreApp("shop", ID)).toEqual({ ok: false, code: "forbidden", error: "You don’t have permission to manage this project’s apps. Ask a project admin." });
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("saveAppRepository", () => {
+  const form = { repository_url: " https://github.com/acme/shop ", path_from: "/app/", path_to: "services/shop/" };
+
+  it("saves the repository and path mapping as the user and revalidates the Apps page", async () => {
+    putAppRepository.mockResolvedValue({});
+    expect(await actions.saveAppRepository("shop", ID, form)).toEqual({ ok: true });
+    expect(putAppRepository).toHaveBeenCalledWith(ID, { repository_url: "https://github.com/acme/shop", path_from: "/app/", path_to: "services/shop/" }, o);
+    expect(revalidatePath).toHaveBeenCalledWith("/project/shop/apps");
+  });
+
+  it("checks the link before calling the API, and answers the API's reason", async () => {
+    expect(await actions.saveAppRepository("shop", ID, { ...form, repository_url: "http://github.com/acme/shop" })).toMatchObject({ ok: false, error: "The repository link must start with https://." });
+    expect(await actions.saveAppRepository("shop", "nope", form)).toMatchObject({ ok: false, code: "not_found" });
+    expect(putAppRepository).not.toHaveBeenCalled();
+    putAppRepository.mockRejectedValue(new ApiError({ status: 403, code: "forbidden", problem: { detail: "Forbidden" } }));
+    expect(await actions.saveAppRepository("shop", ID, form)).toMatchObject({ ok: false, code: "forbidden" });
   });
 });

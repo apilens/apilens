@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRepositoryUrl, commitHref, commitTemplateOf, releaseHref, repositoryError } from "./repository";
+import { checkRepositoryUrl, commitHref, commitTemplateOf, releaseHref, repositoryError, sourceHref } from "./repository";
 
 describe("checkRepositoryUrl", () => {
   it("accepts an empty link (removes it) and an https link, trimmed", () => {
@@ -47,5 +47,15 @@ describe("repositoryError", () => {
     expect(repositoryError("invalid_request")).toMatch(/wasn’t accepted/);
     expect(repositoryError("forbidden")).toMatch(/not change/);
     expect(repositoryError("internal_error")).toMatch(/Couldn’t save/);
+  });
+});
+
+describe("sourceHref", () => {
+  it("passes https links the API built and drops anything else", () => {
+    expect(sourceHref("https://github.com/acme/shop/blob/c0ffee/a.py#L1")).toBe("https://github.com/acme/shop/blob/c0ffee/a.py#L1");
+    expect(sourceHref("javascript:alert(1)")).toBeNull();
+    expect(sourceHref("http://github.com/acme/shop")).toBeNull();
+    expect(sourceHref("")).toBeNull();
+    expect(sourceHref(undefined)).toBeNull();
   });
 });

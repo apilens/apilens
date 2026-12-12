@@ -848,6 +848,8 @@ type Querier interface {
 	// Replaces every editable field of a rule. The app and project never change.
 	UpdateAlertRule(ctx context.Context, arg UpdateAlertRuleParams) (AlertRule, error)
 	UpdateAppLatencyThreshold(ctx context.Context, arg UpdateAppLatencyThresholdParams) (UpdateAppLatencyThresholdRow, error)
+	// Sets the app's own repository (NULL inherits the project's) and path mapping.
+	UpdateAppRepository(ctx context.Context, arg UpdateAppRepositoryParams) (UpdateAppRepositoryRow, error)
 	UpdateEnvironmentSettings(ctx context.Context, arg UpdateEnvironmentSettingsParams) (int64, error)
 	// Replaces a check's editable fields. A changed URL or expected status
 	// clears the latest result (the check shows as not yet checked); its status

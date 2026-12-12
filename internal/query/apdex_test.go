@@ -189,3 +189,7 @@ func TestAppSettings(t *testing.T) {
 		t.Fatalf("unknown app = %v, want 404", err)
 	}
 }
+
+func (f *fakeAppSettingsCatalog) UpdateAppRepository(_ context.Context, arg db.UpdateAppRepositoryParams) (db.UpdateAppRepositoryRow, error) {
+	return db.UpdateAppRepositoryRow{ID: arg.ID, RepositoryUrl: arg.RepositoryUrl, PathFrom: arg.PathFrom, PathTo: arg.PathTo}, nil
+}

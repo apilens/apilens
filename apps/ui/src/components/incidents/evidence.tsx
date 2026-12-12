@@ -4,6 +4,7 @@ import { formatAgo } from "@/lib/first-data";
 import type { DeployCandidate, DiagnosisAnswer, EvidenceStack, IncidentEvidence, NamedApp, OriginDetail, ServerStackFrame } from "@/lib/identity";
 import { type EvidenceLink, curveShape } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
+import { sourceHref } from "@/lib/repository";
 import { FailingRequests } from "./failing-requests";
 
 const CURVE_WIDTH = 720;
@@ -93,6 +94,14 @@ function SuspectDeployDetail({ deploys, start }: { deploys: DeployCandidate[]; s
     <span className="inc-diagnosis__detail">
       {deployLabel(shown)} deployed {beforeStart(shown.deployed_at, start)} · {deployRates(shown)}
       {others.length > 0 ? ` · also deployed: ${others.map((c) => `${deployLabel(c)} ${beforeStart(c.deployed_at, start)}`).join(", ")}` : ""}
+      {sourceHref(shown.compare_url) ? (
+        <>
+          {" · "}
+          <a className="inc-link" href={sourceHref(shown.compare_url) ?? undefined} target="_blank" rel="noreferrer noopener">
+            Compare changes
+          </a>
+        </>
+      ) : null}
     </span>
   );
 }
@@ -127,7 +136,14 @@ function CodeFrames({ stack }: { stack: EvidenceStack }) {
       <ol aria-label="Frames" className="inc-frames" data-untrusted={stack.untrusted}>
         {[...frames, ...rest].map((f, i) => (
           <li key={i} className="inc-frames__frame" data-in-app={f.in_app} data-top={i === 0 && f.in_app}>
-            <code>{frameLocation(f)}</code> <span>{frameName(f)}</span>
+            {sourceHref(f.url) ? (
+              <a className="inc-link" href={sourceHref(f.url) ?? undefined} target="_blank" rel="noreferrer noopener">
+                <code>{frameLocation(f)}</code>
+              </a>
+            ) : (
+              <code>{frameLocation(f)}</code>
+            )}{" "}
+            <span>{frameName(f)}</span>
             {f.source ? <code className="inc-frames__source">{f.source.trim()}</code> : null}
             {f.source_map_missing ? <span className="inc-note"> Source map not uploaded</span> : null}
           </li>
