@@ -53,6 +53,42 @@ func hostOf(repo string) host {
 	return hostUnknown
 }
 
+// Host kinds HostKind reports.
+const (
+	HostGitHub    = "github"
+	HostGitLab    = "gitlab"
+	HostBitbucket = "bitbucket"
+)
+
+// HostKind is the kind of host a repository URL is on, by its hostname:
+// HostGitHub, HostGitLab or HostBitbucket; "" for anything else.
+func HostKind(repo string) string {
+	switch hostOf(repo) {
+	case hostGitHub:
+		return HostGitHub
+	case hostGitLab:
+		return HostGitLab
+	case hostBitbucket:
+		return HostBitbucket
+	}
+	return ""
+}
+
+// CommitURL is the page of one commit, for GitHub and GitLab; "" otherwise.
+func CommitURL(repo, sha string) string {
+	if repo == "" || sha == "" {
+		return ""
+	}
+	repo = strings.TrimRight(repo, "/")
+	switch hostOf(repo) {
+	case hostGitHub:
+		return repo + "/commit/" + sha
+	case hostGitLab:
+		return repo + "/-/commit/" + sha
+	}
+	return ""
+}
+
 // Mapped applies the path mapping to a stack path and returns the repository
 // path: the prefix PathFrom is replaced by PathTo and leading "./" and "/"
 // are dropped.

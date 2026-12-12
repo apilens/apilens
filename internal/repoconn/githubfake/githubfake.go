@@ -3,7 +3,8 @@
 // the Repository connection uses (manifest conversion, App installations,
 // installation tokens, an installation's repositories) and checks what a
 // real GitHub checks: the App JWT's signature, issuer and lifetime, and
-// that an installation token is alive. Tests run against its URL as the
+// that an installation token is alive. Repository routes (compare, commit,
+// contents, GraphQL blame) serve the history tests add with AddCommits. Tests run against its URL as the
 // connection's base URL, so there is no mocked client interface.
 package githubfake
 
@@ -81,6 +82,8 @@ type Server struct {
 	tokens        map[string]*token
 	requests      []Request
 	minted        int
+	repos         map[string]*repoData
+	failures      []*failure
 }
 
 // New starts a fake GitHub that is closed with the test.
@@ -186,7 +189,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, Request{Method: r.Method, Path: r.URL.Path})
 	s.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, "/api/v3")
+	if strings.HasPrefix(path, "/repos/") || path == "/api/graphql" {
+		if s.injected(w, path) {
+			return
+		}
+	}
 	switch {
+	case r.Method == http.MethodPost && path == "/api/graphql":
+		s.graphql(w, r)
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/app-manifests/") && strings.HasSuffix(path, "/conversions"):
 		s.convert(w, strings.TrimSuffix(strings.TrimPrefix(path, "/app-manifests/"), "/conversions"))
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/app/installations/"):
@@ -196,7 +206,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && path == "/installation/repositories":
 		s.repositories(w, r)
 	default:
-		message(w, http.StatusNotFound, "Not Found")
+		if !s.repoAPI(w, r, path) {
+			message(w, http.StatusNotFound, "Not Found")
+		}
 	}
 }
 

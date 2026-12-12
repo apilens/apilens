@@ -23,6 +23,7 @@ import (
 	"github.com/apilens/apilens/internal/sourcelinks"
 	"github.com/apilens/apilens/internal/sourcemaps"
 	"github.com/apilens/apilens/internal/stacktrace"
+	"github.com/apilens/apilens/internal/suspects"
 )
 
 // The Errors page: Issues. An Issue's identity, status and first and last seen
@@ -152,14 +153,15 @@ type IssueSample struct {
 type issueDetailOutput struct {
 	Body struct {
 		IssueSummary
-		From          time.Time         `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
-		To            time.Time         `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
-		BucketSeconds int               `json:"bucket_seconds" doc:"Length of a series bucket."`
-		Buckets       []time.Time       `json:"buckets" doc:"Start of each series bucket."`
-		Samples       []IssueSample     `json:"samples" doc:"The latest occurrences in the range, newest first."`
-		Links         []ExternalLink    `json:"links" doc:"URLs people linked to the Issue, oldest first."`
-		Incidents     []IssueIncident   `json:"incidents" doc:"The Incidents the Issue caused (role cause) or contributed to (role related), newest first."`
-		Stack         *stacktrace.Stack `json:"stack,omitempty" doc:"The Issue's representative stack: the frames of its latest occurrence, kept after the raw logs expire. Absent for response Issues and runtimes the parser does not read."`
+		From           time.Time         `json:"from" doc:"Start of the range (inclusive, bucket-aligned)."`
+		To             time.Time         `json:"to" doc:"End of the range (exclusive, bucket-aligned)."`
+		BucketSeconds  int               `json:"bucket_seconds" doc:"Length of a series bucket."`
+		Buckets        []time.Time       `json:"buckets" doc:"Start of each series bucket."`
+		Samples        []IssueSample     `json:"samples" doc:"The latest occurrences in the range, newest first."`
+		Links          []ExternalLink    `json:"links" doc:"URLs people linked to the Issue, oldest first."`
+		Incidents      []IssueIncident   `json:"incidents" doc:"The Incidents the Issue caused (role cause) or contributed to (role related), newest first."`
+		Stack          *stacktrace.Stack `json:"stack,omitempty" doc:"The Issue's representative stack: the frames of its latest occurrence, kept after the raw logs expire. Absent for response Issues and runtimes the parser does not read."`
+		SuspectCommits suspects.Result   `json:"suspect_commits" doc:"Up to three commits of the Deploy the Issue first appeared in, or regressed in, that likely introduced the fault; or why they are not known. Computed in the background and cached: pending until then."`
 	}
 }
 
@@ -630,6 +632,9 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 	s.mapSourceMaps(ctx, p.ProjectID, out.Body.Stack, samples)
 	if err := s.linkSources(ctx, rows[0], out.Body.Stack, samples); err != nil {
 		return nil, err
+	}
+	if out.Body.SuspectCommits, err = suspects.ForIssue(ctx, s.issues, id, out.Body.Stack); err != nil {
+		return nil, internalError("suspect commits", err)
 	}
 	links, err := extlinks.List(ctx, s.issues, extlinks.IssueTarget(id))
 	if err != nil {

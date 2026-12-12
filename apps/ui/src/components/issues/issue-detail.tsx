@@ -6,6 +6,7 @@ import { ISSUE_LOAD_FAILED, ISSUE_RANGES, ISSUE_RANGE_LABEL, ISSUE_STATUS_LABEL,
 import { formatExact } from "@/lib/passkey-settings";
 import { ExternalLinks } from "../external-links";
 import { PageHeader } from "../page-header";
+import { SuspectCommitsBlock } from "../incidents/suspect-commits";
 import { ErrorState } from "../states";
 import { IssueActions } from "./issue-actions";
 import { IssueEvents } from "./issue-events";
@@ -168,6 +169,11 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
               <IssueEvents project={project} samples={issue.samples} stack={issue.stack} apps={apps} now={now} tz={tz} />
             </section>
           )}
+          {issue.source === "exception" ? (
+            <div className="isd-section">
+              <SuspectCommitsBlock project={project} suspects={issue.suspect_commits} />
+            </div>
+          ) : null}
         </div>
 
         <aside className="isd-side" aria-label="Issue details">
