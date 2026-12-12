@@ -136,6 +136,7 @@
           "additionalProperties": false
         },
         "corsOrigins": { "type": "array", "items": { "type": "string", "pattern": "^https?://.+" } },
+        "instanceAdmins": { "type": "array", "items": { "type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$" } },
         "trustedProxies": { "type": "array", "items": { "type": "string" } }
       },
       "additionalProperties": false
