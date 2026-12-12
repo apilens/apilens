@@ -129,13 +129,16 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Load is the link template of the app at commit: the app's own repository,
-// else the project's, with the app's path mapping. The template is empty of a
-// repository when neither is set.
+// Load is the link template of the app at commit: the repository the app
+// picked from its organization's Repository connection, else its own, else
+// the project's, with the app's path mapping. The template is empty of a
+// repository when none is set.
 func Load(ctx context.Context, q Querier, app uuid.UUID, commit string) (Template, error) {
 	t := Template{Commit: commit}
-	err := q.QueryRow(ctx, `SELECT COALESCE(a.repository_url, p.repository_url, ''), a.path_from, a.path_to
-		FROM apps a JOIN projects p ON p.id = a.project_id WHERE a.id = $1`, app).Scan(&t.Repository, &t.PathFrom, &t.PathTo)
+	err := q.QueryRow(ctx, `SELECT COALESCE(rc.base_url || '/' || a.connected_repository, a.repository_url, p.repository_url, ''), a.path_from, a.path_to
+		FROM apps a JOIN projects p ON p.id = a.project_id
+		LEFT JOIN repository_connections rc ON rc.org_id = p.org_id AND a.connected_repository IS NOT NULL
+		WHERE a.id = $1`, app).Scan(&t.Repository, &t.PathFrom, &t.PathTo)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Template{Commit: commit}, nil
 	}

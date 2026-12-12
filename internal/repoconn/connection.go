@@ -1,0 +1,303 @@
+package repoconn
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/apilens/apilens/internal/identity/audit"
+)
+
+// Connection is an organization's Repository connection.
+type Connection struct {
+	OrgID          uuid.UUID
+	Kind           string
+	BaseURL        string
+	InstallationID int64
+	AccountLogin   string
+	Status         string
+	BrokenAt       *time.Time
+	CreatedAt      time.Time
+}
+
+const connectionColumns = `org_id, kind, base_url, installation_id, account_login, status, broken_at, created_at`
+
+func scanConnection(row pgx.Row) (Connection, error) {
+	var c Connection
+	err := row.Scan(&c.OrgID, &c.Kind, &c.BaseURL, &c.InstallationID, &c.AccountLogin, &c.Status, &c.BrokenAt, &c.CreatedAt)
+	return c, err
+}
+
+// Connection returns the organization's Repository connection, or
+// ErrNotConnected.
+func (s *Service) Connection(ctx context.Context, org uuid.UUID) (Connection, error) {
+	c, err := scanConnection(s.pool.QueryRow(ctx, `SELECT `+connectionColumns+` FROM repository_connections WHERE org_id = $1`, org))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Connection{}, ErrNotConnected
+	}
+	if err != nil {
+		return Connection{}, fmt.Errorf("repoconn: get connection: %w", err)
+	}
+	return c, nil
+}
+
+// InstallURL is where an organization admin installs the App on selected
+// repositories. orgSlug travels in the state, readable, so the console that
+// GitHub sends the admin back to knows which organization it is for.
+func (s *Service) InstallURL(ctx context.Context, user, org uuid.UUID, orgSlug string) (string, error) {
+	app, err := s.appRow(ctx)
+	if err != nil {
+		return "", err
+	}
+	st, err := s.sealState(state{Kind: "install", User: user, Org: org})
+	if err != nil {
+		return "", err
+	}
+	return app.BaseURL + "/apps/" + app.Slug + "/installations/new?state=" + url.QueryEscape(orgSlug+"."+st), nil
+}
+
+// SplitInstallState separates the organization slug from the sealed part of
+// a state value InstallURL issued.
+func SplitInstallState(value string) (orgSlug, sealed string, ok bool) {
+	return strings.Cut(value, ".")
+}
+
+// Connect makes installation id of the App the organization's Repository
+// connection, after GitHub redirected admin user back with it. The
+// installation is confirmed with GitHub, as the App.
+func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installationID int64, stateValue string) (Connection, error) {
+	jwtToken, app, err := s.appJWT(ctx)
+	if err != nil {
+		return Connection{}, err
+	}
+	_, sealed, ok := SplitInstallState(stateValue)
+	if !ok {
+		return Connection{}, ErrBadState
+	}
+	st, err := s.openState(sealed, "install", user)
+	if err != nil {
+		return Connection{}, err
+	}
+	if st.Org != org {
+		return Connection{}, ErrBadState
+	}
+	if installationID <= 0 {
+		return Connection{}, ErrInvalid
+	}
+	var in struct {
+		AppID   int64 `json:"app_id"`
+		Account struct {
+			Login string `json:"login"`
+		} `json:"account"`
+	}
+	res, err := s.call(ctx, http.MethodGet, APIBase(app.BaseURL)+"/app/installations/"+strconv.FormatInt(installationID, 10), jwtToken, nil, &in)
+	switch {
+	case err != nil:
+		return Connection{}, err
+	case res.Status == http.StatusNotFound:
+		return Connection{}, ErrInstallationNotFound
+	case res.Status != http.StatusOK:
+		return Connection{}, res.err()
+	case in.AppID != app.AppID:
+		return Connection{}, ErrInstallationNotFound
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Connection{}, fmt.Errorf("repoconn: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	c, err := scanConnection(tx.QueryRow(ctx, `INSERT INTO repository_connections (org_id, kind, base_url, installation_id, account_login, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (org_id) DO UPDATE SET kind = EXCLUDED.kind, base_url = EXCLUDED.base_url,
+			installation_id = EXCLUDED.installation_id, account_login = EXCLUDED.account_login,
+			status = 'active', broken_at = NULL, created_by = EXCLUDED.created_by, created_at = now()
+		RETURNING `+connectionColumns, org, KindGitHub, app.BaseURL, installationID, in.Account.Login, user))
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return Connection{}, ErrInstallationTaken
+	}
+	if err != nil {
+		return Connection{}, fmt.Errorf("repoconn: store connection: %w", err)
+	}
+	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
+		User: &user, Actor: &user, Org: &org, Kind: audit.RepositoryConnectionCreated,
+		Target: audit.Target{Type: "repository_connection", ID: org.String(), Label: in.Account.Login},
+		Meta:   map[string]any{"kind": KindGitHub, "base_url": app.BaseURL, "installation_id": installationID},
+	}); err != nil {
+		return Connection{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Connection{}, fmt.Errorf("repoconn: commit: %w", err)
+	}
+	s.forget(c)
+	return c, nil
+}
+
+// Disconnect removes the organization's Repository connection and clears
+// the repositories its apps picked from it. The App stays installed on
+// GitHub; uninstalling it there is the organization's to do.
+func (s *Service) Disconnect(ctx context.Context, user, org uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("repoconn: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	c, err := scanConnection(tx.QueryRow(ctx, `DELETE FROM repository_connections WHERE org_id = $1 RETURNING `+connectionColumns, org))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotConnected
+	}
+	if err != nil {
+		return fmt.Errorf("repoconn: delete connection: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE apps SET connected_repository = NULL
+		WHERE connected_repository IS NOT NULL AND project_id IN (SELECT id FROM projects WHERE org_id = $1)`, org); err != nil {
+		return fmt.Errorf("repoconn: clear picked repositories: %w", err)
+	}
+	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
+		User: &user, Actor: &user, Org: &org, Kind: audit.RepositoryConnectionRemoved,
+		Target: audit.Target{Type: "repository_connection", ID: org.String(), Label: c.AccountLogin},
+		Meta:   map[string]any{"kind": c.Kind, "base_url": c.BaseURL, "installation_id": c.InstallationID},
+	}); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("repoconn: commit: %w", err)
+	}
+	s.forget(c)
+	return nil
+}
+
+// Check asks GitHub whether the installation still stands, as the App, and
+// records the answer: an uninstalled or suspended installation turns the
+// connection broken, a working one turns it active again. A GitHub that
+// cannot be reached leaves the status as it was.
+func (s *Service) Check(ctx context.Context, org uuid.UUID) (Connection, error) {
+	c, err := s.Connection(ctx, org)
+	if err != nil {
+		return Connection{}, err
+	}
+	jwtToken, _, err := s.appJWT(ctx)
+	if err != nil {
+		return c, err
+	}
+	res, err := s.call(ctx, http.MethodGet, APIBase(c.BaseURL)+"/app/installations/"+strconv.FormatInt(c.InstallationID, 10), jwtToken, nil, nil)
+	if err != nil {
+		return c, err
+	}
+	switch {
+	case res.Status == http.StatusOK:
+		return s.setStatus(ctx, c, StatusActive)
+	case res.Status == http.StatusNotFound, res.Status == http.StatusUnauthorized, res.Status == http.StatusForbidden && !res.rateLimited():
+		s.forget(c)
+		return s.setStatus(ctx, c, StatusBroken)
+	}
+	return c, nil
+}
+
+func (s *Service) setStatus(ctx context.Context, c Connection, status string) (Connection, error) {
+	if c.Status == status {
+		return c, nil
+	}
+	broken := "NULL"
+	if status == StatusBroken {
+		broken = "now()"
+	}
+	out, err := scanConnection(s.pool.QueryRow(ctx, `UPDATE repository_connections SET status = $2, broken_at = `+broken+`
+		WHERE org_id = $1 RETURNING `+connectionColumns, c.OrgID, status))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Connection{}, ErrNotConnected
+	}
+	if err != nil {
+		return Connection{}, fmt.Errorf("repoconn: set status: %w", err)
+	}
+	return out, nil
+}
+
+// reply is GitHub's answer to one request.
+type reply struct {
+	Status  int
+	Header  http.Header
+	Message string
+}
+
+func (r reply) rateLimited() bool {
+	return r.Status == http.StatusTooManyRequests || (r.Status == http.StatusForbidden &&
+		(r.Header.Get("X-RateLimit-Remaining") == "0" || r.Header.Get("Retry-After") != ""))
+}
+
+// err is the error of an answer the caller did not expect.
+func (r reply) err() error {
+	if r.rateLimited() {
+		return ErrRateLimited
+	}
+	return &UpstreamError{Status: r.Status, Message: r.Message}
+}
+
+// call sends one request to GitHub with a bearer credential and decodes a
+// JSON answer into out when the status is 200 or 201. Other statuses are
+// returned for the caller to judge. Errors never carry the credential.
+func (s *Service) call(ctx context.Context, method, target, bearer string, body, out any) (reply, error) {
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return reply{}, fmt.Errorf("repoconn: encode request: %w", err)
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, rd)
+	if err != nil {
+		return reply{}, fmt.Errorf("repoconn: request: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return reply{}, fmt.Errorf("repoconn: github unreachable: %w", scrub(err))
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return reply{}, fmt.Errorf("repoconn: read response: %w", err)
+	}
+	res := reply{Status: resp.StatusCode, Header: resp.Header}
+	if out != nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated) {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return res, &UpstreamError{Status: resp.StatusCode, Message: "unreadable response"}
+		}
+	}
+	if resp.StatusCode >= 400 {
+		var m struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(raw, &m)
+		res.Message = m.Message
+	}
+	return res, nil
+}
+
+// scrub drops the request URL from a transport error, keeping errors short.
+func scrub(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
