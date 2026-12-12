@@ -76,6 +76,7 @@ type OriginDetail struct {
 	FailingTraces int               `json:"failing_traces" required:"true" doc:"The failing traces followed: failing requests of the Incident, one per trace."`
 	Share         float64           `json:"share" required:"true" doc:"Traces as a fraction, 0 to 1, of FailingTraces."`
 	Candidates    []OriginCandidate `json:"candidates" required:"true" doc:"The top two places failing traces start in, most first."`
+	Incident      *LinkedIncident   `json:"incident,omitempty" doc:"The Origin app's open Incident this Incident links to (ADR 0020)."`
 }
 
 // Diagnosis is the three answers of an Incident, kept in its Evidence.
@@ -124,7 +125,7 @@ func (d *Diagnosis) normalise() {
 // diagnose computes the Diagnosis of an Incident as the scope sees it: the
 // Origin from the walk of its failing traces, then the Suspect deploy and the
 // Code of the Origin (ADR 0018). walk is nil for an Incident with no app.
-func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, red redactors, walk *originWalk) (*Diagnosis, error) {
+func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, red redactors, walk *originWalk, linked *LinkedIncident) (*Diagnosis, error) {
 	failing, err := c.reader.failingRequests(ctx, scope)
 	if err != nil {
 		return nil, err
@@ -143,7 +144,7 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 		d.normalise()
 		return d, nil
 	}
-	origin, detail, err := c.originAnswer(ctx, *walk, failing)
+	origin, detail, err := c.originAnswer(ctx, *walk, failing, linked)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +163,7 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 		d.SuspectDeploy, d.Deploys, err = c.suspectDeploy(ctx, app, scope)
 	} else {
 		originScope := Scope{ProjectID: scope.ProjectID, Environment: scope.Environment, AppIDs: []uuid.UUID{app}, From: scope.From, To: scope.To, Failure: walk.Failure.failure(app)}
-		if d.Code, err = c.topIssueCode(ctx, originScope, red); err != nil {
+		if d.Code, err = c.originCode(ctx, linked, originScope, red); err != nil {
 			return nil, err
 		}
 		d.SuspectDeploy, d.Deploys, err = c.suspectDeploy(ctx, app, originScope)
@@ -175,7 +176,7 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 }
 
 // originAnswer words the Origin row and keeps the shares behind it.
-func (c *Capturer) originAnswer(ctx context.Context, walk originWalk, failingRequests uint64) (DiagnosisAnswer, *OriginDetail, error) {
+func (c *Capturer) originAnswer(ctx context.Context, walk originWalk, failingRequests uint64, linked *LinkedIncident) (DiagnosisAnswer, *OriginDetail, error) {
 	v := walk.Verdict
 	ids := make([]uuid.UUID, 0, 2)
 	for _, r := range v.Ranked[:min(2, len(v.Ranked))] {
@@ -194,11 +195,16 @@ func (c *Capturer) originAnswer(ctx context.Context, walk originWalk, failingReq
 		}
 		numbers["failing_traces"], numbers["traces"], numbers["share"] = float64(v.Total), float64(detail.Traces), detail.Share
 	}
+	name := detail.App
+	if linked != nil {
+		detail.Incident = linked
+		name = fmt.Sprintf("%s (%s)", detail.App, linked.Reference)
+	}
 	switch {
 	case v.Total == 0:
-		return DiagnosisAnswer{State: DiagnosisFound, Reason: "Failures start in " + detail.App, Numbers: numbers}, detail, nil
+		return DiagnosisAnswer{State: DiagnosisFound, Reason: "Failures start in " + name, Numbers: numbers}, detail, nil
 	case v.Found:
-		return DiagnosisAnswer{State: DiagnosisFound, Reason: fmt.Sprintf("Failures start in %s (%s of failing traces)", detail.App, pct(detail.Share)), Numbers: numbers}, detail, nil
+		return DiagnosisAnswer{State: DiagnosisFound, Reason: fmt.Sprintf("Failures start in %s (%s of failing traces)", name, pct(detail.Share)), Numbers: numbers}, detail, nil
 	}
 	places := make([]string, len(detail.Candidates))
 	for i, cand := range detail.Candidates {
@@ -278,6 +284,18 @@ func (c *Capturer) topIssueCode(ctx context.Context, origin Scope, red redactors
 		return c.issueCode(ctx, row, red)
 	}
 	return DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "The Origin has no Issue in the window"}, nil
+}
+
+// originCode answers the Code row for an Origin in another app: the Cause of
+// its linked Incident, or, with no link or no Cause, its top Issue.
+func (c *Capturer) originCode(ctx context.Context, linked *LinkedIncident, origin Scope, red redactors) (DiagnosisAnswer, error) {
+	if linked != nil {
+		ans, err := c.causeCode(ctx, linked.ID, red)
+		if err != nil || ans.Stack != nil || ans.State == DiagnosisFound {
+			return ans, err
+		}
+	}
+	return c.topIssueCode(ctx, origin, red)
 }
 
 // issueCode answers the Code row from one Issue's stack.
