@@ -9555,6 +9555,16 @@
               "null"
             ]
           },
+          "links": {
+            "description": "The Incident's links to other Incidents when captured, in both directions. Absent from bundles captured before links existed.",
+            "items": {
+              "$ref": "#/components/schemas/LinkedIncident"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "redaction_version": {
             "description": "Names the redaction policies applied at capture.",
             "type": "string"
@@ -10921,6 +10931,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "linked_incidents": {
+            "description": "The Incidents this one is linked to, in both directions, oldest link first. direction origin: the linked Incident is this one's likely origin; affects: this Incident is the linked one's likely origin.",
+            "items": {
+              "$ref": "#/components/schemas/LinkedIncident"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "links": {
             "description": "URLs people linked to the Incident, oldest first.",
             "items": {
@@ -11025,6 +11045,7 @@
           "alerts",
           "timeline",
           "links",
+          "linked_incidents",
           "id",
           "ref",
           "reference",
@@ -13522,6 +13543,68 @@
         ],
         "type": "object"
       },
+      "LinkedIncident": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "description": "The linked Incident's first app.",
+            "type": "string"
+          },
+          "direction": {
+            "description": "origin: the linked Incident is this one's likely origin. affects: this Incident is the linked one's likely origin. peer: they share a Dependency.",
+            "enum": [
+              "origin",
+              "affects",
+              "peer"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "origin",
+              "shared_dependency"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reference": {
+            "examples": [
+              "INC-42"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "The linked Incident's state when read.",
+            "enum": [
+              "open",
+              "acknowledged",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "reference",
+          "title",
+          "state",
+          "app",
+          "kind",
+          "direction"
+        ],
+        "type": "object"
+      },
       "LinksOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -14975,6 +15058,10 @@
             "description": "The failing traces followed: failing requests of the Incident, one per trace.",
             "format": "int64",
             "type": "integer"
+          },
+          "incident": {
+            "$ref": "#/components/schemas/LinkedIncident",
+            "description": "The Origin app's open Incident this Incident links to (ADR 0020)."
           },
           "share": {
             "description": "Traces as a fraction, 0 to 1, of FailingTraces.",
