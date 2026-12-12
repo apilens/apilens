@@ -2473,6 +2473,10 @@ export interface IssueSummary {
   /** Resolved, then seen again; cleared by the next triage action. */
   regressed: boolean;
   regressed_at?: string;
+  /** The Release of the Issue's first occurrence; absent when the app reports no Release. */
+  first_seen_release?: string;
+  /** The Release of the first occurrence after the Issue was resolved; absent when the app reports no Release. */
+  regressed_in_release?: string;
   resolved_at?: string;
   /** A person's name or email, or "system" for the 14-day auto-resolve. */
   resolved_by?: string;
