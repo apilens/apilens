@@ -610,6 +610,23 @@ func (c *Capturer) Run(ctx context.Context) error {
 	return first
 }
 
+// CaptureIncident captures one Incident now, as a due run would, so its first
+// Diagnosis exists as soon as it opens.
+func (c *Capturer) CaptureIncident(ctx context.Context, id uuid.UUID) error {
+	var d dueEvidence
+	err := c.pool.QueryRow(ctx, `SELECT id, project_id, environment, app_ids, started_at, resolved_at FROM incidents WHERE id = $1`, id).
+		Scan(&d.ID, &d.ProjectID, &d.Environment, &d.AppIDs, &d.StartedAt, &d.ResolvedAt)
+	if err != nil {
+		return fmt.Errorf("incidents: read incident to capture: %w", err)
+	}
+	return c.capture(ctx, d, c.now().UTC())
+}
+
+// Evidence reads one version of an Incident's Evidence (0 is the latest).
+func (c *Capturer) Evidence(ctx context.Context, id uuid.UUID, version int) (EvidenceView, error) {
+	return LoadEvidence(ctx, c.pool, id, version)
+}
+
 func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) error {
 	q := db.New(c.pool)
 	failure, err := FailureForIncident(ctx, q, inc.ID, inc.ProjectID, inc.AppIDs)

@@ -38,6 +38,9 @@ type Frame struct {
 	InApp  bool   `json:"in_app"`
 	// Source is the code line, only where the runtime prints it (Python).
 	Source string `json:"source,omitempty"`
+	// RuntimeMapped marks a frame the runtime already mapped through source
+	// maps (Node's own support). Reads never map such a frame again (ADR 0021).
+	RuntimeMapped bool `json:"runtime_mapped,omitempty"`
 }
 
 // Exception is one exception of a chain with its frames, innermost first.
@@ -120,6 +123,18 @@ func (s *Stack) TopInApp() *Frame {
 		}
 	}
 	return nil
+}
+
+// MarkRuntimeMapped flags every frame as already mapped by the runtime.
+func (s *Stack) MarkRuntimeMapped() {
+	if s == nil {
+		return
+	}
+	for i := range s.Exceptions {
+		for j := range s.Exceptions[i].Frames {
+			s.Exceptions[i].Frames[j].RuntimeMapped = true
+		}
+	}
 }
 
 // JSON is the stack as stored beside the raw text; empty for a nil stack.

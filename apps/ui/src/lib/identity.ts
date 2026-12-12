@@ -2540,6 +2540,8 @@ export interface ServerStackFrame {
   in_app: boolean;
   /** The code line, only where the runtime prints it (Python). */
   source?: string;
+  /** Node already mapped this frame through source maps; it is never mapped again. */
+  runtime_mapped?: boolean;
 }
 
 /** An exception of a chain: the raised one first, then its causes. Frames are innermost first. */

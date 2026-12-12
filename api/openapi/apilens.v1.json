@@ -6280,7 +6280,7 @@
             "type": "string"
           },
           "deployed_at": {
-            "description": "When the deploy happened, as reported.",
+            "description": "When the deploy happened: the reported time when a report merged into it, else when its release was first seen.",
             "format": "date-time",
             "type": "string"
           },
@@ -6288,12 +6288,35 @@
             "description": "Environment deployed to.",
             "type": "string"
           },
+          "first_seen": {
+            "description": "When requests of the release and commit were first seen.",
+            "format": "date-time",
+            "type": "string"
+          },
           "id": {
-            "description": "The deploy's id: a stable hash of its report, for GET /api/v1/deploys/{id}.",
+            "description": "The deploy's id, for GET /api/v1/deploys/{id}.",
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "When requests of the release and commit were last seen.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "previous_id": {
+            "description": "The deploy first seen right before this one of the same app and environment; absent for the first.",
             "type": "string"
           },
           "release": {
             "description": "Release name or version that was deployed.",
+            "type": "string"
+          },
+          "source": {
+            "description": "inferred from requests, reported to POST /v1/deploys, or both.",
+            "enum": [
+              "inferred",
+              "reported",
+              "both"
+            ],
             "type": "string"
           },
           "url": {
@@ -6304,6 +6327,9 @@
         "required": [
           "id",
           "deployed_at",
+          "first_seen",
+          "last_seen",
+          "source",
           "release",
           "commit",
           "environment",
@@ -9797,6 +9823,9 @@
           },
           "module": {
             "type": "string"
+          },
+          "runtime_mapped": {
+            "type": "boolean"
           },
           "source": {
             "type": "string"
@@ -25884,7 +25913,7 @@
     },
     "/api/v1/deploys": {
       "get": {
-        "description": "Deploy markers (POST /v1/deploys) of the range, newest first, to draw on charts. env narrows to one environment. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
+        "description": "Deploy markers (inferred from requests, merged with POST /v1/deploys reports) of the range, newest first, to draw on charts. env narrows to one environment. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
         "operationId": "list-deploys",
         "parameters": [
           {

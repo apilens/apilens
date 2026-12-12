@@ -41,6 +41,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/purge"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/controlplane/usercontext"
+	"github.com/apilens/apilens/internal/deploys"
 	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/account"
@@ -98,6 +99,7 @@ const (
 	modPurge      = "purge"
 	modLlmLink    = "llm-reconcile"
 	modIssues     = "issues-upkeep"
+	modDeploys    = "deploys-infer"
 	modImpact     = "incident-impact"
 	modEvidence   = "incident-evidence"
 )
@@ -202,10 +204,11 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	// Issues are kept fresh from the error rollups every minute, also in the
 	// all-in-one process until the M4 worker role exists.
 	m.Register(modIssues, a.initIssues, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modDeploys, a.initDeploys, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(modImpact, a.initIncidentImpact, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(modEvidence, a.initIncidentEvidence, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modImpact, modEvidence))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modDeploys, modImpact, modEvidence))
 	return a
 }
 
@@ -397,7 +400,8 @@ func (a *App) initAlerts(context.Context) (modules.Service, error) {
 	}
 	notifier := alerts.NewNotifier(a.pool, a.jobs, alerts.NotifierOptions{
 		PublicUIURL: a.cfg.Identity.PublicUIURL, Sealer: sealer,
-		Poster: alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}),
+		Poster:   alerts.NewPoster(alerts.PosterOptions{AllowPrivateNetworks: a.cfg.Alerts.WebhooksAllowPrivate}),
+		Evidence: incidents.NewCapturer(a.pool, incidents.NewReader(a.chConn), a.logger, incidents.CaptureOptions{}),
 	}, a.logger, a.registry)
 	jobs.Register(a.workers, alerts.NewNotifyWorker(notifier))
 	jobs.Register(a.workers, alerts.NewDeliverWorker(notifier))
@@ -454,6 +458,14 @@ func (a *App) initPurge(context.Context) (modules.Service, error) {
 func (a *App) initIssues(context.Context) (modules.Service, error) {
 	jobs.Register(a.workers, issues.NewWorker(issues.New(a.pool, a.chConn, a.logger, issues.Options{})))
 	a.workers.Periodic(issues.Interval, issues.Args{})
+	return nil, nil
+}
+
+// initDeploys registers the minute job that infers Deploys from the request
+// telemetry and merges explicit reports into them (ADR 0019).
+func (a *App) initDeploys(context.Context) (modules.Service, error) {
+	jobs.Register(a.workers, deploys.NewWorker(deploys.New(a.pool, a.chConn, a.logger, deploys.Options{})))
+	a.workers.Periodic(deploys.Interval, deploys.Args{})
 	return nil, nil
 }
 
@@ -564,6 +576,7 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 	svc.WithHealthCheckPrivateNetworks(a.cfg.Alerts.HealthChecksAllowPrivate)
 	svc.WithAudit(a.pool, audit.New(a.pool))
 	svc.WithIssues(a.pool)
+	svc.WithDeploys(a.pool)
 	query.Register(api, svc, guard)
 	return nil, nil
 }

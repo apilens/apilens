@@ -162,7 +162,7 @@ var dashboardDescriptions = map[string]string{
 		"consumers and the last occurrence. Expected status codes and excluded endpoints are left out.",
 	"get-trace": "The spans and correlated log records of one trace, restricted to the caller's project even when another project " +
 		"shares the trace id. 404 when the project has neither spans nor logs for it.",
-	"list-deploys": "Deploy markers (POST /v1/deploys) of the range, newest first, to draw on charts. env narrows to one environment.",
+	"list-deploys": "Deploy markers (inferred from requests, merged with POST /v1/deploys reports) of the range, newest first, to draw on charts. env narrows to one environment.",
 }
 
 // Register mounts the dashboard operations on api. s may be nil when only the
@@ -927,17 +927,21 @@ func (s *Service) deploys(ctx context.Context, in *RangeInput) (*deploysOutput, 
 	if err != nil {
 		return nil, err
 	}
-	where, args := tenantFilter(p.ProjectID, in.Env)
+	pool, err := s.deployPool()
+	if err != nil {
+		return nil, err
+	}
+	where, args := deployFilter(p.ProjectID, in.Env, "", w.from, w.to)
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	rows, err := s.ch.Query(qctx, `
-		SELECT deployed_at, release, commit, environment, url
-		FROM api_deploys WHERE `+where+` AND deployed_at >= ? AND deployed_at < ?
-		ORDER BY deployed_at DESC LIMIT 100`, append(args, w.from, w.to)...)
+	rows, err := pool.Query(qctx, `
+		SELECT `+deployedAtExpr+`, release, commit, environment, url
+		FROM deploys WHERE `+where+`
+		ORDER BY `+deployedAtExpr+` DESC, id DESC LIMIT 100`, args...)
 	if err != nil {
 		return nil, internalError("deploys", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 	out := &deploysOutput{}
 	out.Body.Deploys = []deployOut{}
 	for rows.Next() {

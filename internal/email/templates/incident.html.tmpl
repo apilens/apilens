@@ -17,6 +17,9 @@
 {{- if .throttled}}
 <tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Throttled consumers</td><td style="padding:2px 0;">{{.throttled}}</td></tr>
 {{- end}}
+{{- range (index . "diagnosis")}}
+<tr><td colspan="2" style="padding:2px 0;">{{.}}</td></tr>
+{{- end}}
 <tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Duration</td><td style="padding:2px 0;">{{.duration}}</td></tr>
 <tr><td class="muted" style="padding:2px 16px 2px 0;color:#556070;">Started</td><td style="padding:2px 0;">{{datetime .started_at}}</td></tr>
 {{- if .ended_at}}
