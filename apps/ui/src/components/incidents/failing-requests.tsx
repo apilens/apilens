@@ -9,6 +9,7 @@ import { statusText } from "@/lib/http-status";
 import type { EvidenceRequest, EvidenceRole, EvidenceSample, EvidenceSpan, NamedApp, RequestDetailRead, ServerStack, TraceLog, TraceSpan } from "@/lib/identity";
 import { SAMPLE_LABEL } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
+import { sourceHref } from "@/lib/repository";
 import { detailRead, parseHeaders, requestDetailPath, spanFailed, waterfall } from "@/lib/request-detail";
 import { EXCEPTION_LOGGER, type ExceptionBlock, exceptionLogs, frameLocation, parseException } from "@/lib/stack-trace";
 import { formatLatency } from "@/lib/traffic";
@@ -180,7 +181,13 @@ export function ExceptionBlockView({ block, outerFirst, setupHref }: { block: Ex
                 <span className="inc-actor">{f.note}</span>
               ) : (
                 <>
-                  <span className="inc-frames__loc">{frameLocation(f)}</span>
+                  {f.href ? (
+                    <a className="inc-frames__loc inc-link" href={f.href} target="_blank" rel="noreferrer noopener">
+                      {frameLocation(f)}
+                    </a>
+                  ) : (
+                    <span className="inc-frames__loc">{frameLocation(f)}</span>
+                  )}
                   {f.inApp ? <span className="inc-frames__tag">In app</span> : null}
                   {f.code ? <code className="inc-frames__code">{f.code}</code> : null}
                   {f.sourceMapMissing ? (
@@ -251,6 +258,7 @@ export function ServerStackView({ stack, project }: { stack: ServerStack; projec
               line: f.line ?? null,
               code: f.source ?? "",
               inApp: f.in_app,
+              href: sourceHref(f.url) ?? undefined,
               sourceMapMissing: f.source_map_missing,
             })),
           }}

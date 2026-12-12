@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/apilens/apilens/internal/sourcelinks"
 )
 
 // The Suspect deploy rule (ADR 0018): the Origin's Deploys that started in the
@@ -46,6 +48,8 @@ type DeployCandidate struct {
 	Basis      string             `json:"basis" required:"true" enum:"side_by_side,timing" doc:"How the new Release was compared: with the previous Release in the same minutes, or with the hour before the Deploy."`
 	Suspect    bool               `json:"suspect" required:"true" doc:"True for the Suspect deploy; the other candidates are also deployed."`
 	Numbers    map[string]float64 `json:"numbers" required:"true"`
+	// CompareURL is stored as built at capture; empty without a repository, a commit on either side, or for Bitbucket.
+	CompareURL string `json:"compare_url,omitempty" doc:"The repository's compare view between the previous Deploy's commit and this one's, as it was at capture. GitHub and GitLab only; absent without a repository, or when either Deploy has no commit."`
 	// RolledBack is set on the Suspect deploy when a Rollback of the Origin followed it and failures stopped.
 	RolledBack *RolledBack `json:"rolled_back,omitempty" doc:"Set on the Suspect deploy when the app was rolled back after the Incident started and failures stopped after it."`
 }
@@ -116,12 +120,17 @@ func (c *Capturer) suspectDeploy(ctx context.Context, appID uuid.UUID, scope Sco
 	if err != nil {
 		return DiagnosisAnswer{}, nil, err
 	}
+	repo, err := sourcelinks.Load(ctx, c.pool, appID, "")
+	if err != nil {
+		return DiagnosisAnswer{}, nil, fmt.Errorf("incidents: source links: %w", err)
+	}
 	candidates := make([]DeployCandidate, 0, len(found))
 	for _, d := range found {
 		cand, err := c.reader.judgeDeploy(ctx, appID, scope, endpoints, d)
 		if err != nil {
 			return DiagnosisAnswer{}, nil, err
 		}
+		cand.CompareURL = sourcelinks.CompareURL(repo.Repository, d.prevCommit, d.commit)
 		candidates = append(candidates, cand)
 	}
 	answer := summariseCandidates(candidates)

@@ -20,6 +20,7 @@ import (
 	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/sourcelinks"
 	"github.com/apilens/apilens/internal/sourcemaps"
 	"github.com/apilens/apilens/internal/stacktrace"
 )
@@ -145,6 +146,7 @@ type IssueSample struct {
 	Release     string            `json:"release" doc:"Release of the app."`
 	Request     IssueRequest      `json:"request" doc:"The request that raised it."`
 	RequestID   string            `json:"request_id" doc:"Id of that request for GET /api/v1/requests/{id}; empty when the request is not kept."`
+	commit      string
 }
 
 type issueDetailOutput struct {
@@ -259,8 +261,9 @@ type issueKey struct {
 
 type issueRow struct {
 	IssueSummary
-	key   issueKey
-	stack []byte
+	key         issueKey
+	stack       []byte
+	stackCommit string
 }
 
 func (s *Service) issuePool() (db.DBTX, error) {
@@ -280,7 +283,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 	rows, err := pool.Query(ctx, `
 		SELECT i.id, i.app_id, a.slug, a.name, i.source, i.title, i.culprit, i.fingerprint, i.fingerprint_version, i.status, i.first_seen, i.last_seen,
 			i.regressed, i.regressed_at, COALESCE(i.first_seen_release, ''), COALESCE(i.regressed_in_release, ''), i.resolved_at, i.resolved_by_system, COALESCE(NULLIF(ru.name, ''), ru.email::text, ''),
-			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example, i.stack_frames
+			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example, i.stack_frames, i.stack_commit
 		FROM issues i JOIN apps a ON a.id = i.app_id
 		LEFT JOIN users ru ON ru.id = i.resolved_by LEFT JOIN users iu ON iu.id = i.ignored_by
 		WHERE i.project_id = $1 AND (($2::text = '' AND ($4::uuid IS NOT NULL OR i.status <> 'ignored')) OR i.status = $2) AND ($3::uuid IS NULL OR i.app_id = $3) AND ($4::uuid IS NULL OR i.id = $4) AND ($6::text = '' OR i.source = $6)
@@ -298,7 +301,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 		var bySystem bool
 		var statusCode *int32
 		if err := rows.Scan(&issueID, &appID, &r.App, &r.AppName, &r.Source, &r.Title, &r.Culprit, &r.Fingerprint, &version, &r.Status, &r.FirstSeen, &r.LastSeen,
-			&r.Regressed, &r.RegressedAt, &r.FirstSeenRelease, &r.RegressedInRelease, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example, &r.stack); err != nil {
+			&r.Regressed, &r.RegressedAt, &r.FirstSeenRelease, &r.RegressedInRelease, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example, &r.stack, &r.stackCommit); err != nil {
 			return nil, internalError("issues", err)
 		}
 		if bySystem {
@@ -625,6 +628,9 @@ func (s *Service) getIssue(ctx context.Context, in *issueInput) (*issueDetailOut
 	out.Body.Samples = samples
 	out.Body.Stack = decodeStack(rows[0].stack)
 	s.mapSourceMaps(ctx, p.ProjectID, out.Body.Stack, samples)
+	if err := s.linkSources(ctx, rows[0], out.Body.Stack, samples); err != nil {
+		return nil, err
+	}
 	links, err := extlinks.List(ctx, s.issues, extlinks.IssueTarget(id))
 	if err != nil {
 		return nil, internalError("list links", err)
@@ -674,7 +680,7 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 	args = append(args, r.key.app, r.key.fingerprint, r.key.version, w.from, w.to)
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	cur, err := s.ch.Query(qctx, `SELECT timestamp, environment, message, payload, frames, trace_id, release, endpoint_method, endpoint_path, status_code, consumer_id
+	cur, err := s.ch.Query(qctx, `SELECT timestamp, environment, message, payload, frames, trace_id, release, commit, endpoint_method, endpoint_path, status_code, consumer_id
 		FROM api_logs WHERE `+where+` ORDER BY timestamp DESC LIMIT ?`, append(args, issueSamples)...)
 	if err != nil {
 		return nil, internalError("issue samples", err)
@@ -684,7 +690,7 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 	for cur.Next() {
 		var e IssueSample
 		var frames string
-		if err := cur.Scan(&e.Timestamp, &e.Environment, &e.Message, &e.StackTrace, &frames, &e.TraceID, &e.Release,
+		if err := cur.Scan(&e.Timestamp, &e.Environment, &e.Message, &e.StackTrace, &frames, &e.TraceID, &e.Release, &e.commit,
 			&e.Request.Method, &e.Request.Path, &e.Request.StatusCode, &e.Request.ConsumerID); err != nil {
 			return nil, internalError("issue samples", err)
 		}
@@ -709,6 +715,25 @@ func (s *Service) mapSourceMaps(ctx context.Context, project uuid.UUID, stack *s
 	for i := range samples {
 		sourcemaps.Apply(ctx, loader, project, samples[i].Stack)
 	}
+}
+
+// linkSources links the in-app frames of the Issue's stack and of its samples to
+// the app's repository, at the commit each stack ran. Only the response is changed.
+func (s *Service) linkSources(ctx context.Context, r issueRow, stack *stacktrace.Stack, samples []IssueSample) error {
+	app, err := uuid.Parse(r.AppID)
+	if err != nil {
+		return internalError("issue app", err)
+	}
+	t, err := sourcelinks.Load(ctx, s.issues, app, r.stackCommit)
+	if err != nil {
+		return internalError("source links", err)
+	}
+	t.Link(stack)
+	for i := range samples {
+		t.Commit = samples[i].commit
+		t.Link(samples[i].Stack)
+	}
+	return nil
 }
 
 // decodeStack reads stored frames; nil when there are none or they cannot be read.

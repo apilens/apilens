@@ -82,3 +82,8 @@ export function repositoryError(code: string | undefined, detail?: string): stri
       return "Couldn’t save the repository link. Try again in a moment.";
   }
 }
+
+/** A link the API built from the app's repository: only https ones are ever put in an `href`. */
+export function sourceHref(url: string | null | undefined): string | null {
+  return url?.startsWith("https://") ? url : null;
+}

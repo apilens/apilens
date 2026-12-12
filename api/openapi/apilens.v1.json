@@ -3521,6 +3521,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "effective_repository_url": {
+            "description": "The repository source links point at: repository_url, else the project's; null when neither is set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "latency_threshold_ms": {
             "description": "Apdex threshold T in milliseconds for the app's endpoints that set none of their own; null means the default of 500 ms.",
             "format": "int64",
@@ -3528,12 +3535,31 @@
               "integer",
               "null"
             ]
+          },
+          "path_from": {
+            "description": "The stack-path prefix the path mapping replaces; empty by default.",
+            "type": "string"
+          },
+          "path_to": {
+            "description": "The repository-path prefix that replaces path_from; empty by default.",
+            "type": "string"
+          },
+          "repository_url": {
+            "description": "The app's own repository (https); null when it uses the project's.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "app_id",
           "latency_threshold_ms",
-          "apdex_threshold_ms"
+          "apdex_threshold_ms",
+          "repository_url",
+          "effective_repository_url",
+          "path_from",
+          "path_to"
         ],
         "type": "object"
       },
@@ -6268,6 +6294,10 @@
             "type": "string"
           },
           "commit": {
+            "type": "string"
+          },
+          "compare_url": {
+            "description": "The repository's compare view between the previous Deploy's commit and this one's, as it was at capture. GitHub and GitLab only; absent without a repository, or when either Deploy has no commit.",
             "type": "string"
           },
           "deployed_at": {
@@ -9488,6 +9518,10 @@
             "description": "The Issue the stack belongs to: the Incident's Cause.",
             "type": "string"
           },
+          "links": {
+            "$ref": "#/components/schemas/Template",
+            "description": "The repository, commit and path mapping the in-app frames' url were built from, as they were at capture. Absent when the app has no repository or the occurrence no commit."
+          },
           "raw": {
             "description": "The raw stack text, cut to 16 KiB.",
             "type": "string"
@@ -9933,6 +9967,9 @@
           },
           "source_mapped": {
             "type": "boolean"
+          },
+          "url": {
+            "type": "string"
           }
         },
         "required": [
@@ -13979,6 +14016,21 @@
             "description": "Created by the SDK in the last 7 days and not acknowledged.",
             "type": "boolean"
           },
+          "path_from": {
+            "description": "The stack-path prefix the path mapping replaces; empty by default.",
+            "type": "string"
+          },
+          "path_to": {
+            "description": "The repository-path prefix that replaces path_from.",
+            "type": "string"
+          },
+          "repository_url": {
+            "description": "The app's own repository; null when it uses the project's. Change it with PUT /apps/{id}/repository.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "restorable_until": {
             "description": "For a deleted app: until when it can be restored and its slug stays reserved.",
             "format": "date-time",
@@ -14020,7 +14072,10 @@
           "new",
           "is_default",
           "merged_into",
-          "merged_into_slug"
+          "merged_into_slug",
+          "repository_url",
+          "path_from",
+          "path_to"
         ],
         "type": "object"
       },
@@ -16130,6 +16185,36 @@
           "environments",
           "quota"
         ],
+        "type": "object"
+      },
+      "PutAppRepositoryInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/PutAppRepositoryInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "path_from": {
+            "description": "The prefix of the paths in the app's stacks to replace, e.g. /app/. Empty matches every path.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "path_to": {
+            "description": "The repository path that replaces path_from, e.g. services/payments/. Empty drops the prefix.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "repository_url": {
+            "description": "The https URL of the app's repository, e.g. https://github.com/acme/shop. Empty means the app uses the project's repository.",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "PutAppSettingsInputBody": {
@@ -19621,6 +19706,32 @@
         ],
         "type": "object"
       },
+      "Template": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "The commit the occurrence ran.",
+            "type": "string"
+          },
+          "path_from": {
+            "description": "The stack-path prefix the path mapping replaces.",
+            "type": "string"
+          },
+          "path_to": {
+            "description": "The repository-path prefix it is replaced with.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository's https URL.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "commit"
+        ],
+        "type": "object"
+      },
       "TestSSOConnectionInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -22589,6 +22700,66 @@
           }
         ],
         "summary": "Get what an app's SDKs reported on startup",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/apps/{id}/repository": {
+      "put": {
+        "description": "Sets the repository the app's source links point at (empty: the project's) and the path mapping from the stack paths to the repository paths (empty: none). Needs a user session with `manage_capture` on the app's project (project admins, organization owners and admins; 403 for other members). Audited as `app_settings.updated`. An unknown app, or one in another project, answers 404.",
+        "operationId": "put-app-repository",
+        "parameters": [
+          {
+            "description": "The app's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The app's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutAppRepositoryInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Replace the repository and path mapping of an app",
         "tags": [
           "Projects"
         ]
@@ -37822,7 +37993,7 @@
         ]
       },
       "patch": {
-        "description": "Changes the project's name, description and source repository link. An empty name, a description over 280 characters or a repository link that is not https, names a host that is not allowed, carries credentials, a query or a fragment, or does not name a repository answers `invalid_request`; a slug other than the current one answers `slug_immutable`. A change moves `updated_at` and emits the `project.updated` audit event with the previous and next values. Needs `edit` on the project (project admins and editors; 403 `forbidden` for viewers). A project that does not exist or the user cannot view answers `not_found` (404), so the cases cannot be told apart; `authz_unavailable` (503) when permissions cannot be checked.",
+        "description": "Changes the project's name, description and source repository link. An empty name, a description over 280 characters or a repository link that is not https, names a host that is not allowed, carries credentials, a query or a fragment, or does not name a repository answers `invalid_request`; a slug other than the current one answers `slug_immutable`. A change moves `updated_at` and emits the `project.updated` audit event with the previous and next values. Changing the repository link also needs `manage_capture` (project admins; 403 `forbidden` for editors), because apps without their own repository inherit it; an editor keeps every other edit and may save the link as it is. Needs `edit` on the project (project admins and editors; 403 `forbidden` for viewers). A project that does not exist or the user cannot view answers `not_found` (404), so the cases cannot be told apart; `authz_unavailable` (503) when permissions cannot be checked.",
         "operationId": "update-project",
         "parameters": [
           {
