@@ -48,6 +48,8 @@ type mapFrame struct {
 	Column       int    `json:"column"`
 	Function     string `json:"function"`
 	SourceMapped bool   `json:"source_mapped"`
+	// SourceMapMissing: the frame has a Debug ID with no uploaded map.
+	SourceMapMissing bool `json:"source_map_missing"`
 }
 
 // TestUploadedSourceMapMapsAnIssueStackWhenRead uploads a map through the
@@ -159,7 +161,7 @@ func TestUploadedSourceMapMapsAnIssueStackWhenRead(t *testing.T) {
 	}
 
 	// Without an upload the frames read as the SDK sent them.
-	if top, _ := issueFrames(mine, "order not found"); top[0].File != minifiedFile || top[0].SourceMapped {
+	if top, _ := issueFrames(mine, "order not found"); top[0].File != minifiedFile || top[0].SourceMapped || !top[0].SourceMapMissing {
 		t.Fatalf("before upload: %+v", top)
 	}
 
@@ -183,7 +185,7 @@ func TestUploadedSourceMapMapsAnIssueStackWhenRead(t *testing.T) {
 	}
 
 	// A frame the runtime already mapped is not mapped again.
-	if frames, _ := issueFrames(mine, "already mapped by node"); frames[0].File != "/app/dist/node-mapped.min.js" || frames[0].Line != 1 || frames[0].SourceMapped {
+	if frames, _ := issueFrames(mine, "already mapped by node"); frames[0].File != "/app/dist/node-mapped.min.js" || frames[0].Line != 1 || frames[0].SourceMapped || frames[0].SourceMapMissing {
 		t.Errorf("runtime-mapped frame changed: %+v", frames[0])
 	}
 

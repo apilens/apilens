@@ -2567,6 +2567,8 @@ export interface ServerStackFrame {
   debug_id?: string;
   /** The server mapped this frame through the uploaded source map: file, line and function are the original ones. */
   source_mapped?: boolean;
+  /** The frame has a Debug ID but no uploaded source map, so it is still minified. */
+  source_map_missing?: boolean;
 }
 
 /** An exception of a chain: the raised one first, then its causes. Frames are innermost first. */

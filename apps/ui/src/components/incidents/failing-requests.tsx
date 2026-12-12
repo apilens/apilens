@@ -158,7 +158,7 @@ export function useLiveDetail(project: string, id: string | null): Live {
 /** Frames of a block shown before "Show all frames": the app's own frames, else the last few. */
 const SHOWN_FRAMES = 6;
 
-export function ExceptionBlockView({ block, outerFirst }: { block: ExceptionBlock; outerFirst: boolean }) {
+export function ExceptionBlockView({ block, outerFirst, setupHref }: { block: ExceptionBlock; outerFirst: boolean; setupHref?: string }) {
   const [all, setAll] = useState(false);
   const inApp = block.frames.filter((f) => f.inApp && !f.note);
   // Innermost frame first, the way the error reads from where it was raised; Python prints the outermost first.
@@ -183,6 +183,19 @@ export function ExceptionBlockView({ block, outerFirst }: { block: ExceptionBloc
                   <span className="inc-frames__loc">{frameLocation(f)}</span>
                   {f.inApp ? <span className="inc-frames__tag">In app</span> : null}
                   {f.code ? <code className="inc-frames__code">{f.code}</code> : null}
+                  {f.sourceMapMissing ? (
+                    <span className="inc-note">
+                      Source map not uploaded
+                      {setupHref ? (
+                        <>
+                          {" "}
+                          <Link className="inc-link" href={setupHref}>
+                            Set up source maps
+                          </Link>
+                        </>
+                      ) : null}
+                    </span>
+                  ) : null}
                 </>
               )}
             </li>
@@ -219,13 +232,14 @@ export function Exceptions({ logs }: { logs: TraceLog[] }) {
 const RELATION_LABEL = { raised: "Raised", cause: "Caused by", context: "While handling", suppressed: "Suppressed" } as const;
 
 /** The frames the server parsed at ingest (innermost first), one block per exception of the chain, the app's own frames highlighted. */
-export function ServerStackView({ stack }: { stack: ServerStack }) {
+export function ServerStackView({ stack, project }: { stack: ServerStack; project?: string }) {
   return (
     <div className="inc-exc-group">
       {stack.exceptions.map((e, j) => (
         <ExceptionBlockView
           key={j}
           outerFirst={false}
+          setupHref={project ? `/project/${project}/settings/sdk` : undefined}
           block={{
             relation: e.relation,
             label: RELATION_LABEL[e.relation],
@@ -237,6 +251,7 @@ export function ServerStackView({ stack }: { stack: ServerStack }) {
               line: f.line ?? null,
               code: f.source ?? "",
               inApp: f.in_app,
+              sourceMapMissing: f.source_map_missing,
             })),
           }}
         />

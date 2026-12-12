@@ -119,6 +119,7 @@ function CodeFrames({ stack }: { stack: EvidenceStack }) {
           <li key={i} className="inc-frames__frame" data-in-app={f.in_app} data-top={i === 0 && f.in_app}>
             <code>{frameLocation(f)}</code> <span>{frameName(f)}</span>
             {f.source ? <code className="inc-frames__source">{f.source.trim()}</code> : null}
+            {f.source_map_missing ? <span className="inc-note"> Source map not uploaded</span> : null}
           </li>
         ))}
       </ol>
