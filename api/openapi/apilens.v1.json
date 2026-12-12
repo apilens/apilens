@@ -6295,6 +6295,10 @@
           "release": {
             "type": "string"
           },
+          "rolled_back": {
+            "$ref": "#/components/schemas/RolledBack",
+            "description": "Set on the Suspect deploy when the app was rolled back after the Incident started and failures stopped after it."
+          },
           "state": {
             "enum": [
               "found",
@@ -6376,6 +6380,10 @@
             "description": "Release name or version that was deployed.",
             "type": "string"
           },
+          "rollback": {
+            "description": "A release that served before, was replaced and was absent for 10 minutes, serving again.",
+            "type": "boolean"
+          },
           "source": {
             "description": "inferred from requests, reported to POST /v1/deploys, or both.",
             "enum": [
@@ -6396,6 +6404,7 @@
           "first_seen",
           "last_seen",
           "source",
+          "rollback",
           "release",
           "commit",
           "environment",
@@ -6766,6 +6775,10 @@
             "description": "Release name or version that was deployed.",
             "type": "string"
           },
+          "rollback": {
+            "description": "A release that served before, was replaced and was absent for 10 minutes, serving again.",
+            "type": "boolean"
+          },
           "url": {
             "description": "Link to the release or CI run; empty when not reported.",
             "type": "string"
@@ -6776,7 +6789,8 @@
           "release",
           "commit",
           "environment",
-          "url"
+          "url",
+          "rollback"
         ],
         "type": "object"
       },
@@ -18041,6 +18055,24 @@
         },
         "required": [
           "revoked"
+        ],
+        "type": "object"
+      },
+      "RolledBack": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "release": {
+            "description": "The Release rolled back to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "release",
+          "at"
         ],
         "type": "object"
       },
