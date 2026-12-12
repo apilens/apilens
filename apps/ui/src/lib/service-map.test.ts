@@ -43,6 +43,19 @@ describe("serviceMap", () => {
     expect(m.edges[0]).toMatchObject({ from: "client", to: "svc:motadata-backend", calls: 1, totalMs: 120 });
   });
 
+  it("draws SDK http spans as calls, to a reporting app and to a host that does not report", () => {
+    const spans = [
+      span({ span_id: "root", kind: "server" }),
+      span({ span_id: "toApp", parent_span_id: "root", kind: "http", duration_ms: 40, attributes: { "server.address": "127.0.0.1", "server.port": "8000", "http.request.method": "POST", "url.full": "http://127.0.0.1:8000/runs" } }),
+      span({ span_id: "m", parent_span_id: "toApp", kind: "server", service_name: "mira-ai", duration_ms: 35 }),
+      span({ span_id: "toHost", parent_span_id: "root", kind: "http", duration_ms: 20, attributes: { "http.request.method": "GET", "url.full": "https://api.stripe.com/v1/charges" } }),
+    ];
+    const m = serviceMap(spans, REQ);
+    expect(m.nodes.map((n) => n.name)).toEqual(["Browser", "motadata-backend", "api.stripe.com", "mira-ai"]);
+    expect(m.edges.find((e) => e.to === "svc:mira-ai")).toMatchObject({ from: "svc:motadata-backend", calls: 1 });
+    expect(m.edges.find((e) => e.to === "http:api.stripe.com")).toMatchObject({ from: "svc:motadata-backend", calls: 1, ops: [{ name: "GET /v1/charges", calls: 1 }] });
+  });
+
   it("joins a service that reported its own spans, and what it called", () => {
     const spans = [
       span({ span_id: "root", kind: "server" }),
