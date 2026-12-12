@@ -26,3 +26,11 @@ test("source-mapped frames render with their original paths", async ({ page }) =
   await expect(samples).toContainText("src/orders.ts:9 in handler");
   await expect(samples).not.toContainText("orders.min.js");
 });
+
+test("a frame whose source map was not uploaded says so and links to the setup", async ({ page }) => {
+  await signIn(page, "/project/shop/errors/0a1b2c3d-0000-4000-8000-000000000004");
+  const samples = page.getByRole("region", { name: "Sample events" }).getByRole("region", { name: "Event" });
+  await expect(samples).toContainText("/app/dist/orders.min.js:1");
+  await expect(samples.getByText("Source map not uploaded")).toBeVisible();
+  await expect(samples.getByRole("link", { name: "Set up source maps" })).toHaveAttribute("href", "/project/shop/settings/sdk");
+});
