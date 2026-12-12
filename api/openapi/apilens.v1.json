@@ -9910,6 +9910,9 @@
           "source": {
             "type": "string"
           },
+          "source_map_missing": {
+            "type": "boolean"
+          },
           "source_mapped": {
             "type": "boolean"
           }

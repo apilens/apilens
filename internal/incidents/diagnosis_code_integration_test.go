@@ -24,9 +24,19 @@ const pyCharge = "Traceback (most recent call last):\n" +
 // log of its latest occurrence, and returns its id.
 func (f *evidenceFixture) stackIssue(t *testing.T, fingerprint, payload string) uuid.UUID {
 	t.Helper()
+	return f.stackIssueWithDebugIDs(t, fingerprint, payload, nil)
+}
+
+// stackIssueWithDebugIDs is stackIssue for frames the SDK sent Debug IDs for.
+func (f *evidenceFixture) stackIssueWithDebugIDs(t *testing.T, fingerprint, payload string, debugIDs map[string]string) uuid.UUID {
+	t.Helper()
+	parsed := stacktrace.Parse(payload)
+	if parsed != nil {
+		parsed.AttachDebugIDs(debugIDs)
+	}
 	var frames any
-	if s := stacktrace.Parse(payload); s != nil {
-		frames = s.JSON()
+	if parsed != nil {
+		frames = parsed.JSON()
 	}
 	id := uuid.New()
 	if _, err := f.pool.Exec(f.ctx, `INSERT INTO issues (id, project_id, app_id, fingerprint, fingerprint_version, source, title, culprit, stack_frames, first_seen, last_seen)
@@ -37,7 +47,7 @@ func (f *evidenceFixture) stackIssue(t *testing.T, fingerprint, payload string) 
 	if err := pipeline.ClickHouseInserters(f.conn).Logs(f.ctx, []pipeline.LogRow{{
 		ProjectID: f.seed.ProjectID, AppID: f.seed.AppID, Environment: "production", Timestamp: f.started.Add(3 * time.Minute),
 		Level: "ERROR", Message: "card declined", LoggerName: "apilens.exception", Payload: payload,
-		Fingerprint: fingerprint, FingerprintVersion: 1, Frames: stacktrace.Parse(payload).JSON(),
+		Fingerprint: fingerprint, FingerprintVersion: 1, Frames: parsed.JSON(),
 	}}); err != nil {
 		t.Fatal(err)
 	}

@@ -3796,6 +3796,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const wantedSource = url.searchParams.get("source") ?? "";
     const issues = [
       ...(wantedSource === "response" || issueMatch[1] ? [responseIssue] : []),
+      // Only openable by id: a minified error whose source map was never uploaded.
+      ...(issueMatch[1] ? [issue("0a1b2c3d-0000-4000-8000-000000000004", "Error: bad qty", "/app/dist/orders.min.js:u", [1, 0, 0, 0, 0, 0], [["production", 1]], true)] : []),
       ...(wantedSource === "response" ? [] : [issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
       issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]], true)]),
     ].map((i) => triaged(i));
@@ -3814,7 +3816,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         { function: "handler", file: "src/orders.ts", line: 9, column: 3, in_app: true, debug_id: "85314830-023f-4cf1-a267-535f4e37bb17", source_mapped: true },
       ] }],
     };
-    const stack = found.id.endsWith("0002") ? mappedNodeStack : {
+    // A minified Node stack whose Debug ID has no uploaded map.
+    const unmappedNodeStack = {
+      runtime: "node",
+      exceptions: [{ relation: "raised", type: "Error", message: "bad qty", frames: [
+        { function: "u", file: "/app/dist/orders.min.js", line: 1, column: 509, in_app: true, debug_id: "85314830-023f-4cf1-a267-535f4e37bb17", source_map_missing: true },
+      ] }],
+    };
+    const stack = found.id.endsWith("0002") ? mappedNodeStack : found.id.endsWith("0004") ? unmappedNodeStack : {
       runtime: "python",
       exceptions: [
         { relation: "raised", type: "KeyError", message: "'x'", frames: [
