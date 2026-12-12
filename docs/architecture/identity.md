@@ -885,9 +885,9 @@ Rules:
 | `sso_untested` | 409 Conflict | Sign in through single sign-on at least once before you enforce it, so nobody gets locked out. |
 | `sso_domain_taken` | 409 Conflict | Another organization already requires single sign-on for this domain. |
 | `github_app_not_created` | 409 Conflict | This install has no GitHub App yet. An instance admin creates it first. |
-| `github_app_exists` | 409 Conflict | This install already has a GitHub App. |
+| `github_app_exists` | 409 Conflict | This install has already created its GitHub App. |
 | `invalid_state` | 400 Bad Request | That link isn't valid or has expired. Start again. |
-| `installation_not_found` | 422 Unprocessable Entity | GitHub doesn't know that installation of this install's GitHub App. |
+| `installation_not_found` | 422 Unprocessable Entity | GitHub doesn't recognise that installation of this install's GitHub App. |
 | `installation_taken` | 409 Conflict | Another organization already connected that installation. |
 | `repository_connection_not_found` | 409 Conflict | This organization hasn't connected its repositories yet. |
 | `repository_connection_broken` | 409 Conflict | GitHub no longer honours this organization's installation. Connect again. |
