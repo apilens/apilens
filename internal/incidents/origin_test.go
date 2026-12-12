@@ -7,8 +7,8 @@ import (
 )
 
 func TestDecideOrigin(t *testing.T) {
-	a, b, c := originRef{uuid.MustParse("00000000-0000-0000-0000-00000000000a")}, originRef{uuid.MustParse("00000000-0000-0000-0000-00000000000b")}, originRef{uuid.MustParse("00000000-0000-0000-0000-00000000000c")}
-	own := originRef{uuid.MustParse("00000000-0000-0000-0000-0000000000ff")}
+	a, b, c := originRef{App: uuid.MustParse("00000000-0000-0000-0000-00000000000a")}, originRef{App: uuid.MustParse("00000000-0000-0000-0000-00000000000b")}, originRef{App: uuid.MustParse("00000000-0000-0000-0000-00000000000c")}
+	own := originRef{App: uuid.MustParse("00000000-0000-0000-0000-0000000000ff")}
 	for _, tc := range []struct {
 		name   string
 		counts map[originRef]int
@@ -52,5 +52,41 @@ func TestTraceGraphOrigin(t *testing.T) {
 	}
 	if got, _ := g.origin(g.requests["g"], appFailures{pay: {"aa": true}}, 0); got.App != pay {
 		t.Fatalf("a server-caused 412 fails the callee: origin = %v, want payments", got)
+	}
+}
+
+func TestNormalizeHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://API.Stripe.com:443/v1/charges": "api.stripe.com",
+		"http://api.stripe.com:80/x":            "api.stripe.com",
+		"api.stripe.com":                        "api.stripe.com",
+		"API.Stripe.com:443":                    "api.stripe.com",
+		"https://api.stripe.com./v1":            "api.stripe.com",
+		"https://api.stripe.com:8443/v1":        "api.stripe.com:8443",
+		"http://api.stripe.com:443/v1":          "api.stripe.com:443",
+		"https://user:pw@Pay.Example.com/x?q=1": "pay.example.com",
+		"":                                      "",
+		"/relative/path":                        "",
+	} {
+		if got := normalizeHost(in); got != want {
+			t.Errorf("normalizeHost(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDependencyFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		span walkSpan
+		want bool
+	}{
+		{"a 503", walkSpan{Status: "error", StatusCode: 503}, true},
+		{"a timeout has no status", walkSpan{Status: "error"}, true},
+		{"a 400 is the caller's", walkSpan{Status: "error", StatusCode: 400}, false},
+		{"a 200", walkSpan{Status: "ok", StatusCode: 200}, false},
+	} {
+		if got := tc.span.dependencyFailed(); got != tc.want {
+			t.Errorf("%s: dependencyFailed = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

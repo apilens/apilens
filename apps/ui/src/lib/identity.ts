@@ -2005,7 +2005,10 @@ export interface DeployCandidate {
 /** A place failing traces start in, and how many. */
 export interface OriginCandidate {
   app_id: string;
+  /** The app's name; the normalised host of a Dependency. */
   app: string;
+  /** A service that does not report to APILens. */
+  dependency?: boolean;
   traces: number;
   /** 0 to 1. */
   share: number;
@@ -2014,7 +2017,10 @@ export interface OriginCandidate {
 /** The shares behind the Origin answer; the top two candidates, most first. Absent before the Origin walk. */
 export interface OriginDetail {
   app_id: string;
+  /** The app's name; the normalised host of a Dependency. */
   app: string;
+  /** The Origin is a Dependency: a service that does not report to APILens. */
+  dependency?: boolean;
   traces: number;
   failing_traces: number;
   share: number;
