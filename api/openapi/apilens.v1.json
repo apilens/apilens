@@ -11821,6 +11821,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "first_seen_release": {
+            "description": "The Release of the Issue's first occurrence; absent when the app reports no Release.",
+            "type": "string"
+          },
           "from": {
             "description": "Start of the range (inclusive, bucket-aligned).",
             "format": "date-time",
@@ -11877,6 +11881,10 @@
           "regressed_at": {
             "description": "The minute the Issue came back, when regressed.",
             "format": "date-time",
+            "type": "string"
+          },
+          "regressed_in_release": {
+            "description": "The Release of the first occurrence after the Issue was resolved, when regressed; absent when the app reports no Release.",
             "type": "string"
           },
           "resolved_at": {
@@ -12285,6 +12293,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "first_seen_release": {
+            "description": "The Release of the Issue's first occurrence; absent when the app reports no Release.",
+            "type": "string"
+          },
           "id": {
             "description": "Issue id (UUID).",
             "type": "string"
@@ -12316,6 +12328,10 @@
           "regressed_at": {
             "description": "The minute the Issue came back, when regressed.",
             "format": "date-time",
+            "type": "string"
+          },
+          "regressed_in_release": {
+            "description": "The Release of the first occurrence after the Issue was resolved, when regressed; absent when the app reports no Release.",
             "type": "string"
           },
           "resolved_at": {
