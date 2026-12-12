@@ -6,6 +6,8 @@ package issues
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -184,6 +186,9 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		if id == uuid.Nil {
 			continue // a client error nobody marked as server-caused
 		}
+		if err := u.recordReleases(ctx, tx, project, id, g, upTo); err != nil {
+			return err
+		}
 		// A resolved Issue seen again after the minute it was resolved in is a
 		// Regression: unresolved again, flagged, with the minute it came back.
 		if _, err := tx.Exec(ctx, `
@@ -203,6 +208,62 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// recordReleases stamps the Issue with the Release of its first occurrence
+// when g holds it, and, when g brings back a resolved Issue, with the Release
+// of the first occurrence after it was resolved. Both are NULL when the app
+// reports no Release.
+func (u *Upkeep) recordReleases(ctx context.Context, tx pgx.Tx, project, id uuid.UUID, g group, upTo time.Time) error {
+	var firstSeen time.Time
+	var unstamped bool
+	var status string
+	var resolvedAt *time.Time
+	if err := tx.QueryRow(ctx, `SELECT first_seen, first_seen_release IS NULL, status, resolved_at FROM issues WHERE id = $1`, id).
+		Scan(&firstSeen, &unstamped, &status, &resolvedAt); err != nil {
+		return err
+	}
+	if g.firstSeen.Before(firstSeen) || (g.firstSeen.Equal(firstSeen) && unstamped) {
+		release, err := u.releaseSince(ctx, project, g, g.firstSeen, upTo)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE issues SET first_seen_release = $2 WHERE id = $1`, id, release); err != nil {
+			return err
+		}
+	}
+	if status == "resolved" && resolvedAt != nil && g.lastSeen.After(resolvedAt.UTC().Truncate(time.Minute)) {
+		release, err := u.releaseSince(ctx, project, g, resolvedAt.UTC().Truncate(time.Minute).Add(time.Minute), upTo)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE issues SET regressed_in_release = $2 WHERE id = $1`, id, release); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// releaseSince is the Release of the earliest raw occurrence of g's
+// Fingerprint in its environment in [since, upTo): nil when it reports none or
+// the raw row has aged out.
+func (u *Upkeep) releaseSince(ctx context.Context, project uuid.UUID, g group, since, upTo time.Time) (*string, error) {
+	table := "api_logs"
+	if g.source == SourceResponse {
+		table = "api_requests"
+	}
+	var release string
+	err := u.ch.QueryRow(ctx, `
+		SELECT release FROM `+table+`
+		WHERE project_id = ? AND app_id = ? AND environment = ? AND fingerprint = ? AND fingerprint_version = ? AND timestamp >= ? AND timestamp < ?
+		ORDER BY timestamp ASC LIMIT 1`, project, g.app, g.environment, g.fingerprint, g.version, since, upTo).Scan(&release)
+	if errors.Is(err, sql.ErrNoRows) || release == "" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("issues: release of first occurrence: %w", err)
+	}
+	return &release, nil
 }
 
 // addOccurrences counts occurrences of an Issue in an environment between
@@ -230,7 +291,7 @@ func (u *Upkeep) autoResolve(ctx context.Context, project uuid.UUID) error {
 	now := u.opts.Now().UTC()
 	_, err := u.pool.Exec(ctx, `
 		UPDATE issues SET status = 'resolved', resolved_at = $2, resolved_by = NULL, resolved_by_system = true,
-			regressed = false, regressed_at = NULL, updated_at = now()
+			regressed = false, regressed_at = NULL, regressed_in_release = NULL, updated_at = now()
 		WHERE project_id = $1 AND status = 'unresolved' AND last_seen < $3`, project, now, now.Add(-AutoResolveAfter))
 	if err != nil {
 		return fmt.Errorf("auto-resolve: %w", err)
