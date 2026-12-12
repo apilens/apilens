@@ -44,6 +44,8 @@ describe("incidents", () => {
     expect(timelineText(entry({ kind: "link_added", payload: { url: "https://github.com/acme/shop/issues/1", title: "Fix the cart" } }))).toBe("Linked Fix the cart");
     expect(timelineText(entry({ kind: "link_added", payload: { url: "https://example.com/t", title: "" } }))).toBe("Linked https://example.com/t");
     expect(timelineText(entry({ kind: "link_removed", payload: { url: "https://example.com/t", title: "" } }))).toBe("Removed link https://example.com/t");
+    expect(timelineText(entry({ kind: "origin_linked", payload: { direction: "origin", reference: "INC-12", app: "Payments" } }))).toBe("Linked to INC-12 (Payments) as its likely origin");
+    expect(timelineText(entry({ kind: "origin_linked", payload: { direction: "affects", reference: "INC-3", app: "Chatty" } }))).toBe("INC-3 (Chatty) is affected by this Incident");
     expect(timelineText(entry({ kind: "resolved", payload: { firing_alerts: [{ alert_id: "a", name: "x" }] } }))).toBe("Incident resolved with 1 alert still firing");
   });
 

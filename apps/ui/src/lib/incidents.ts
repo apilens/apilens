@@ -73,6 +73,12 @@ export function timelineText(e: TimelineEntry): string {
       return `Linked ${linkLabel(e)}`;
     case "link_removed":
       return `Removed link ${linkLabel(e)}`;
+    case "origin_linked":
+      return e.payload.direction === "affects"
+        ? `${linkedName(e)} is affected by this Incident`
+        : `Linked to ${linkedName(e)} as its likely origin`;
+    case "origin_unlinked":
+      return e.payload.direction === "affects" ? `${linkedName(e)} is no longer affected by this Incident` : `No longer linked to ${linkedName(e)} as its likely origin`;
     case "notification_sent":
       return `Notified ${channelName(e)}`;
     case "notification_failed":
@@ -82,6 +88,11 @@ export function timelineText(e: TimelineEntry): string {
     case "mute_active":
       return "Mute active: not notified";
   }
+}
+
+function linkedName(e: TimelineEntry): string {
+  const app = typeof e.payload.app === "string" && e.payload.app ? ` (${e.payload.app})` : "";
+  return `${String(e.payload.reference ?? "An Incident")}${app}`;
 }
 
 const SOURCE_LABEL: Record<IncidentAlert["source"]["kind"], string> = {

@@ -4,7 +4,7 @@ import { formatSpan, incidentHref } from "@/lib/alerts";
 import { formatAgo } from "@/lib/first-data";
 import { formatCount } from "@/lib/consumers";
 import { formatPercent } from "@/lib/format";
-import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, NamedApp } from "@/lib/identity";
+import type { IncidentAlert, IncidentBreakdowns, IncidentDetail, IncidentEvidence, IncidentImpact, IncidentState, IncidentSummary, LinkedIncident, NamedApp } from "@/lib/identity";
 import { DIMENSION_LABEL, STATE_LABEL, alertObserved, alertSourceHref, alertSourceLabel, anonymousNudge, evidenceLinks, incidentDuration, incidentFacts, incidentTitle, splitDimensions } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import "../traffic/traffic.css";
@@ -145,6 +145,20 @@ function SharedTraits({ project, breakdowns, impact, now }: { project: string; b
 type AlertGroup = { key: string; alert: IncidentAlert; count: number; firing: number; endpoints: string[] };
 
 /** Alerts of the same source in one row, with how many fired and how many still fire. */
+const linkedIncidents = (incident: IncidentDetail, direction: LinkedIncident["direction"]) => (incident.linked_incidents ?? []).filter((l) => l.direction === direction);
+
+function linkedIncidentLink(project: string, l: LinkedIncident, i: number) {
+  return (
+    <span key={l.id}>
+      {i > 0 && ", "}
+      <Link className="inc-link" href={incidentHref(project, l.ref)} title={l.title}>
+        {l.reference}
+      </Link>{" "}
+      <span className="inc-note">{l.app}</span>
+    </span>
+  );
+}
+
 function groupAlerts(alerts: readonly IncidentAlert[]): AlertGroup[] {
   const groups = new Map<string, AlertGroup>();
   for (const a of alerts) {
@@ -298,6 +312,18 @@ export function IncidentView({
                       {incident.recurrence_of.reference}
                     </Link>
                   </dd>
+                </div>
+              )}
+              {linkedIncidents(incident, "origin").length > 0 && (
+                <div>
+                  <dt>Likely origin</dt>
+                  <dd>{linkedIncidents(incident, "origin").map((l, i) => linkedIncidentLink(project, l, i))}</dd>
+                </div>
+              )}
+              {linkedIncidents(incident, "affects").length > 0 && (
+                <div>
+                  <dt>Affects</dt>
+                  <dd aria-label="Affects">{linkedIncidents(incident, "affects").map((l, i) => linkedIncidentLink(project, l, i))}</dd>
                 </div>
               )}
               {(incident.recurrences ?? []).length > 0 && (

@@ -4785,6 +4785,8 @@ type FakeEvent = {
   breakdowns?: { dimensions: { dimension: string; values: Record<string, unknown>[] }[] };
   /** The Evidence `/__fake/alerts {evidence}` seeded, as the capture job stores it (ticket 22). */
   evidence?: Record<string, unknown>;
+  /** The Incident links `/__fake/alerts {linked}` seeded, in both directions (incidents v2, ADR 0020). */
+  linked?: Record<string, unknown>[];
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
   /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */
   cause?: { issue: string; edited: boolean };
@@ -4889,6 +4891,7 @@ function incidentDetailOut(e: FakeEvent) {
     cause: e.cause ? { ...causeIssue(CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!, e.cause.edited ? null : CAUSE_ISSUES.find((c) => c.id === e.cause!.issue)!.share), edited: e.cause.edited } : null,
     related_issues: e.cause ? CAUSE_ISSUES.filter((c) => c.id !== e.cause!.issue).map((c) => causeIssue(c, c.share)) : [],
     links: externalLinks.get(`incident:${e.ref}`) ?? [],
+    linked_incidents: e.linked ?? [],
     alerts: [
       { id: e.id, source, scope: { app_id: r?.app_id ?? null, environment: String(r?.environment ?? "") }, state: e.state, value: e.value, started_at: e.started_at, ended_at: e.ended_at },
     ],
@@ -5054,6 +5057,13 @@ async function alerts(req: IncomingMessage, res: ServerResponse, path: string, u
       const latest = alertEvents.find((e) => e.rule_id === r?.id);
       if (!latest) return problem(res, 404, "not_found"), true;
       latest.evidence = seededEvidence.value;
+    }
+    const seededLinks = b.linked as { rule?: string; value?: FakeEvent["linked"] } | undefined;
+    if (seededLinks) {
+      const r = alertRules.find((x) => x.name === seededLinks.rule);
+      const latest = alertEvents.find((e) => e.rule_id === r?.id);
+      if (!latest) return problem(res, 404, "not_found"), true;
+      latest.linked = seededLinks.value;
     }
     if (typeof b.resolve === "string") {
       const r = alertRules.find((x) => x.name === b.resolve);
