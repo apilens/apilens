@@ -1,6 +1,8 @@
 package ingest
 
 import (
+	"encoding/json"
+
 	"github.com/apilens/apilens/internal/fingerprint"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/stacktrace"
@@ -8,6 +10,9 @@ import (
 
 // sourceMapsAttr is set by the TypeScript SDK when Node mapped the stack itself.
 const sourceMapsAttr = "exception.source_maps"
+
+// debugIDsAttr is the TypeScript SDK's JSON object of Debug ID by frame file.
+const debugIDsAttr = "exception.debug_ids"
 
 // stampFingerprints sets the Fingerprint of every exception log in rows, from
 // the message and stack trace as they are stored (after redaction), so the
@@ -24,6 +29,10 @@ func stampFingerprints(rows []pipeline.LogRow) {
 		stack := stacktrace.Parse(r.Payload)
 		if r.Attributes[sourceMapsAttr] == "enabled" {
 			stack.MarkRuntimeMapped()
+		}
+		var debugIDs map[string]string
+		if json.Unmarshal([]byte(r.Attributes[debugIDsAttr]), &debugIDs) == nil {
+			stack.AttachDebugIDs(debugIDs)
 		}
 		r.Frames = stack.JSON()
 	}
