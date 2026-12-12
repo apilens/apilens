@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
 import { formatAgo } from "@/lib/first-data";
-import type { IncidentEvidence, NamedApp } from "@/lib/identity";
+import type { DiagnosisAnswer, IncidentEvidence, NamedApp } from "@/lib/identity";
 import { type EvidenceLink, curveShape } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { FailingRequests } from "./failing-requests";
@@ -53,6 +53,45 @@ export function IncidentChart({ evidence, tz }: { evidence: IncidentEvidence | n
         <span>{clock(w.to, tz)}</span>
       </div>
     </figure>
+  );
+}
+
+const DIAGNOSIS_ROWS = [
+  { key: "origin", label: "Origin" },
+  { key: "suspect_deploy", label: "Suspect deploy" },
+  { key: "code", label: "Code" },
+] as const;
+const DIAGNOSIS_STATE: Record<DiagnosisAnswer["state"], string> = { found: "Found", ruled_out: "Ruled out", not_known: "Not known" };
+
+/**
+ * The Incident's Diagnosis: where the failures start, which deploy changed things and which code
+ * fails, each with its state and reason and a link to the setup that would answer it. Nothing
+ * renders for Evidence without a Diagnosis (schema version 1).
+ */
+export function DiagnosisSection({ project, evidence }: { project: string; evidence: IncidentEvidence | null }) {
+  const diagnosis = evidence?.diagnosis;
+  if (!diagnosis) return null;
+  return (
+    <section className="inc-section" aria-labelledby="inc-diagnosis-h">
+      <h2 id="inc-diagnosis-h">Diagnosis</h2>
+      <ul className="inc-diagnosis">
+        {DIAGNOSIS_ROWS.map(({ key, label }) => {
+          const answer = diagnosis[key];
+          return (
+            <li key={key} className="inc-diagnosis__row" data-state={answer.state}>
+              <span className="inc-diagnosis__label">{label}</span>
+              <span className="inc-diagnosis__state">{DIAGNOSIS_STATE[answer.state]}</span>
+              <span className="inc-diagnosis__reason">{answer.reason}</span>
+              {answer.setup ? (
+                <Link className="inc-link" href={`/project/${project}${answer.setup.path}`}>
+                  {answer.setup.label}
+                </Link>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
