@@ -3417,6 +3417,52 @@
         ],
         "type": "object"
       },
+      "AppRepositoriesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/AppRepositoriesBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "connection": {
+            "description": "none: the organization has no Repository connection; broken: GitHub no longer honours it.",
+            "enum": [
+              "none",
+              "active",
+              "broken"
+            ],
+            "type": "string"
+          },
+          "repositories": {
+            "description": "The repositories the connection grants; empty unless the connection is active.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectedRepository"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "selected": {
+            "description": "The repository the app picked (owner/name); null when none, which leaves its own or the project's repository URL.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connection",
+          "selected",
+          "repositories"
+        ],
+        "type": "object"
+      },
       "AppSDK": {
         "additionalProperties": false,
         "properties": {
@@ -4637,6 +4683,59 @@
         },
         "required": [
           "body"
+        ],
+        "type": "object"
+      },
+      "ConnectRepositoryInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ConnectRepositoryInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "installation_id": {
+            "description": "The installation GitHub redirected back with.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "state": {
+            "description": "The state GitHub redirected back with (the install_url's).",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "installation_id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ConnectedRepository": {
+        "additionalProperties": false,
+        "properties": {
+          "full_name": {
+            "description": "owner/name.",
+            "type": "string"
+          },
+          "html_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "private": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "full_name",
+          "html_url",
+          "private"
         ],
         "type": "object"
       },
@@ -10051,6 +10150,51 @@
         },
         "type": "object"
       },
+      "GitHubAppBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/GitHubAppBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The App's id on GitHub.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "base_url": {
+            "description": "The GitHub host the App lives on: https://github.com or an Enterprise Server's origin.",
+            "format": "uri",
+            "type": "string"
+          },
+          "created": {
+            "description": "Whether the install has created its GitHub App.",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "html_url": {
+            "description": "The App's page on GitHub.",
+            "format": "uri",
+            "type": "string"
+          },
+          "slug": {
+            "description": "The App's slug on GitHub.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created"
+        ],
+        "type": "object"
+      },
       "HandoffBody": {
         "additionalProperties": false,
         "properties": {
@@ -14162,6 +14306,89 @@
         ],
         "type": "object"
       },
+      "ManifestCompleteInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ManifestCompleteInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "code": {
+            "description": "The temporary code GitHub redirected back with.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "state": {
+            "description": "The state GitHub redirected back with.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ManifestStartInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ManifestStartInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "base_url": {
+            "description": "The GitHub host to create the App on: https://github.com, or the origin of a GitHub Enterprise Server (no path; http only for localhost).",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_url"
+        ],
+        "type": "object"
+      },
+      "ManifestStartOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ManifestStartOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "manifest": {
+            "description": "The App manifest, a JSON document, as the manifest form field's value. Webhooks are off.",
+            "type": "string"
+          },
+          "post_url": {
+            "description": "Where to POST the manifest to, as a form field named manifest.",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "post_url",
+          "manifest"
+        ],
+        "type": "object"
+      },
       "Me": {
         "additionalProperties": false,
         "properties": {
@@ -16397,6 +16624,29 @@
         ],
         "type": "object"
       },
+      "PutConnectedRepositoryInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/PutConnectedRepositoryInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository to pick, owner/name, from the ones the connection grants. Empty clears the pick.",
+            "maxLength": 512,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository"
+        ],
+        "type": "object"
+      },
       "PutEndpointSettingsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -17110,6 +17360,103 @@
         },
         "required": [
           "names"
+        ],
+        "type": "object"
+      },
+      "RepositoryConnectionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RepositoryConnectionBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "account_login": {
+            "description": "The GitHub account the App is installed on.",
+            "type": "string"
+          },
+          "base_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "broken_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "installation_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "The host kind.",
+            "enum": [
+              "github"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "broken: GitHub no longer honours the installation, so repositories cannot be read; connect again.",
+            "enum": [
+              "active",
+              "broken"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "base_url",
+          "installation_id",
+          "account_login",
+          "status",
+          "broken_at",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "RepositoryConnectionState": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/RepositoryConnectionState.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "connection": {
+            "$ref": "#/components/schemas/RepositoryConnectionBody",
+            "description": "The organization's connection; absent when it has none."
+          },
+          "github_app": {
+            "$ref": "#/components/schemas/GitHubAppBody",
+            "description": "The install's GitHub App; created false is the setup gap an instance admin closes."
+          },
+          "install_url": {
+            "description": "Where an organization admin installs the App on selected repositories; null until the App is created.",
+            "format": "uri",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "github_app",
+          "install_url"
         ],
         "type": "object"
       },
@@ -20947,6 +21294,10 @@
             "description": "Per project slug, the actions the user may perform there (project.read, project.update, project.delete, api_keys.create, api_keys.revoke, capture.manage, alerts.manage, incidents.respond, access.manage, audit.read, ai.content.read, members.invite, members.remove, billing.manage). Every project in orgs has an entry, listing actions in this order. Computed from SpiceDB; the UI gates on these, the server still checks every request.",
             "type": "object"
           },
+          "instance_admin": {
+            "description": "Whether the user administers this install: their email is in identity.instance_admins (empty by default). Instance admins create the install's GitHub App; the console hides that page from everyone else.",
+            "type": "boolean"
+          },
           "last_project_slug": {
             "description": "The project the user last opened (preferences.last_project_slug, set with PATCH /api/v1/users/me); null when unset or no longer visible to the user.",
             "type": [
@@ -20981,6 +21332,7 @@
           "last_project_slug",
           "onboarding",
           "sections",
+          "instance_admin",
           "capabilities"
         ],
         "type": "object"
@@ -22334,6 +22686,279 @@
           }
         ],
         "summary": "Replace an app's capture policy",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/apps/{id}/connected-repositories": {
+      "get": {
+        "description": "Returns the repositories the organization's Repository connection grants and the one the app picked. Needs `manage_capture` on the app's project (project admins, organization owners and admins). An unknown app, or one in a project the caller cannot view, answers 404.",
+        "operationId": "get-app-connected-repositories",
+        "parameters": [
+          {
+            "description": "The app's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The app's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppRepositoriesBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Gateway. Codes: `github_unavailable`.",
+            "x-apilens-codes": [
+              "github_unavailable"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List the repositories an app can pick",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/apps/{id}/connected-repository": {
+      "put": {
+        "description": "Picks the repository the app's source links point at, from the ones the connection grants; it replaces the app's repository URL and the project's. An empty `repository` clears the pick. Needs `manage_capture` on the app's project. Answers `repository_connection_not_found` (409) without a connection, `repository_connection_broken` (409) for a broken one and `repository_not_connected` (422) for a repository it does not grant. Audited as `app_settings.updated`.",
+        "operationId": "put-app-connected-repository",
+        "parameters": [
+          {
+            "description": "The app's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The app's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutConnectedRepositoryInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppRepositoriesBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `repository_connection_broken`, `repository_connection_not_found`.",
+            "x-apilens-codes": [
+              "repository_connection_broken",
+              "repository_connection_not_found"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity. Codes: `repository_not_connected`.",
+            "x-apilens-codes": [
+              "repository_not_connected"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Gateway. Codes: `github_unavailable`.",
+            "x-apilens-codes": [
+              "github_unavailable"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Pick an app's repository from the connection",
         "tags": [
           "Projects"
         ]
@@ -27782,6 +28407,288 @@
         ]
       }
     },
+    "/api/v1/instance/github-app": {
+      "get": {
+        "description": "Returns whether the install has created its GitHub App, and which. The private key and webhook secret are never returned. Needs an instance admin: a signed-in user whose email is in `identity.instance_admins` (empty by default), so an organization owner gets 403 `forbidden` unless listed. ",
+        "operationId": "get-instance-github-app",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubAppBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Get the install's GitHub App",
+        "tags": [
+          "Organizations"
+        ]
+      },
+      "post": {
+        "description": "Exchanges the code GitHub redirected back with for the App's id, private key and webhook secret, stored encrypted with the key-encryption key and never returned. Needs an instance admin: a signed-in user whose email is in `identity.instance_admins` (empty by default), so an organization owner gets 403 `forbidden` unless listed. Audited as `github_app.created`. Answers `invalid_state` (400) for a state that is not this admin's or expired, and `invalid_request` for a code GitHub does not know.",
+        "operationId": "create-instance-github-app",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManifestCompleteInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubAppBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`, `invalid_state`.",
+            "x-apilens-codes": [
+              "invalid_request",
+              "invalid_state"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `github_app_exists`.",
+            "x-apilens-codes": [
+              "github_app_exists"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Gateway. Codes: `github_unavailable`.",
+            "x-apilens-codes": [
+              "github_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Finish creating the install's GitHub App",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
+    "/api/v1/instance/github-app/manifest": {
+      "post": {
+        "description": "Returns the App manifest and the GitHub URL the console POSTs it to (GitHub's manifest flow), on github.com or a GitHub Enterprise Server base URL. Webhooks are off. Needs an instance admin: a signed-in user whose email is in `identity.instance_admins` (empty by default), so an organization owner gets 403 `forbidden` unless listed. Answers `github_app_exists` (409) once the App is created and `invalid_request` for an unusable base URL.",
+        "operationId": "start-github-app-manifest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManifestStartInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManifestStartOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_request`.",
+            "x-apilens-codes": [
+              "invalid_request"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `github_app_exists`.",
+            "x-apilens-codes": [
+              "github_app_exists"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start creating the install's GitHub App",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
     "/api/v1/issues": {
       "get": {
         "description": "The project's Issues with occurrences in the range, each with its app, status, first and last seen, occurrences, affected consumers, a sparkline and its environments. Filter by status, app and environment; sort by last seen or occurrences. Callers authenticate with a project read key or a user session; with a session, project names the project and the caller needs project.view. An ingest key answers 403.",
@@ -30747,6 +31654,388 @@
         "summary": "Restore a deleted project",
         "tags": [
           "Projects"
+        ]
+      }
+    },
+    "/api/v1/orgs/{slug}/repository-connection": {
+      "delete": {
+        "description": "Removes the connection and the repositories the organization's apps picked from it. The App stays installed on GitHub. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `repository_connection_not_found` (409) without one. Audited as `repository_connection.removed`.",
+        "operationId": "delete-repository-connection",
+        "parameters": [
+          {
+            "description": "The organization's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The organization's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `repository_connection_not_found`.",
+            "x-apilens-codes": [
+              "repository_connection_not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove the organization's Repository connection",
+        "tags": [
+          "Organizations"
+        ]
+      },
+      "get": {
+        "description": "Returns the install's GitHub App state, where to install it, and the organization's connection. A connection is confirmed with GitHub on every read: an uninstalled or suspended installation shows as `broken`. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). ",
+        "operationId": "get-repository-connection",
+        "parameters": [
+          {
+            "description": "The organization's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The organization's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryConnectionState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Get the organization's Repository connection",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{slug}/repository-connection/github": {
+      "post": {
+        "description": "Makes the installation GitHub redirected back with the organization's Repository connection, after confirming it with GitHub. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `github_app_not_created` (409), `invalid_state` (400), `installation_not_found` (422) and `installation_taken` (409). Audited as `repository_connection.created`.",
+        "operationId": "connect-repository-github",
+        "parameters": [
+          {
+            "description": "The organization's slug.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "description": "The organization's slug.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectRepositoryInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryConnectionBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request. Codes: `invalid_state`.",
+            "x-apilens-codes": [
+              "invalid_state"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized. Codes: `unauthenticated`.",
+            "x-apilens-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden. Codes: `forbidden`.",
+            "x-apilens-codes": [
+              "forbidden"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found. Codes: `not_found`.",
+            "x-apilens-codes": [
+              "not_found"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict. Codes: `github_app_not_created`, `installation_taken`.",
+            "x-apilens-codes": [
+              "github_app_not_created",
+              "installation_taken"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity. Codes: `installation_not_found`.",
+            "x-apilens-codes": [
+              "installation_not_found"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error. Codes: `internal_error`.",
+            "x-apilens-codes": [
+              "internal_error"
+            ]
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Gateway. Codes: `github_unavailable`.",
+            "x-apilens-codes": [
+              "github_unavailable"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable. Codes: `authz_unavailable`.",
+            "x-apilens-codes": [
+              "authz_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Connect the organization's GitHub installation",
+        "tags": [
+          "Organizations"
         ]
       }
     },

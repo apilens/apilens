@@ -73,6 +73,7 @@ import (
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
 	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/repoconn"
 	"github.com/apilens/apilens/internal/sourcemaps"
 )
 
@@ -659,6 +660,10 @@ func (a *App) initAPI(context.Context) (modules.Service, error) {
 
 		SSO:    orgs.NewSSOConnections(a.pool, audit.New(a.pool), sealer),
 		Issuer: a.cfg.Identity.Issuer,
+
+		Repositories:   repoconn.New(a.pool, sealer, audit.New(a.pool), a.logger, repoconn.Options{}),
+		InstanceAdmins: repoconn.NewAdmins(a.pool, a.cfg.Identity.InstanceAdmins),
+		PublicUIURL:    a.cfg.Identity.PublicUIURL,
 	})
 	return nil, nil
 }

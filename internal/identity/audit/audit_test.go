@@ -180,6 +180,7 @@ func TestCatalogue(t *testing.T) {
 		"project.purged",
 		"llm_price_override.created", "llm_price_override.updated", "llm_price_override.deleted",
 		"detector_settings.updated", "detector_exclusion.created", "detector_exclusion.deleted", "mute.created", "mute.deleted",
+		"github_app.created", "repository_connection.created", "repository_connection.removed",
 	}
 	got := Kinds()
 	if len(got) != len(want) {

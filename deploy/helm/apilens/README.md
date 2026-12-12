@@ -73,6 +73,7 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `identity.cookieDomain` | — (host-only) | Session cookie domain |
 | `identity.webauthn.rpId` / `rpName` / `origins` | dashboard host / `APILens` / dashboard origin | WebAuthn relying party (passkeys) |
 | `identity.corsOrigins` | `[]` | Browser origins allowed to call `/api/v1/auth/*` cross-origin; the dashboard does not need it |
+| `identity.instanceAdmins` | `[]` | Emails of the instance admins, who create the GitHub App organizations connect their repositories through |
 | `identity.trustedProxies` | `[]` | IPs/CIDRs whose `X-Forwarded-For` the auth rate limits trust; set to your ingress controller's pod CIDR |
 | `email.provider` | `log` | `log` writes sign-in codes and invitations to the pod log; `smtp` delivers them |
 | `email.host` / `port` / `username` / `from` / `replyTo` | — / `587` | SMTP relay; `host` and `from` are required for `smtp`. The password comes from `smtp-password` |

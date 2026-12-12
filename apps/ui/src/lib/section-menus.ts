@@ -130,8 +130,8 @@ export function orgSettingsMenu(org: string, role: OrgRole): SectionMenuSpec {
   };
 }
 
-/** Account settings (`/settings/*`). */
-export function accountMenu(): SectionMenuSpec {
+/** Account settings (`/settings/*`); GitHub App is for instance admins only. */
+export function accountMenu(instanceAdmin = false): SectionMenuSpec {
   return {
     title: ACCOUNT_SETTINGS.label,
     groups: [
@@ -141,6 +141,9 @@ export function accountMenu(): SectionMenuSpec {
           href: accountSectionHref(s),
           tone: s.slug === "danger" ? ("danger" as const) : undefined,
         })),
+      },
+      {
+        items: [{ label: "GitHub App", href: "/settings/github-app", hidden: !instanceAdmin }],
       },
     ],
   };

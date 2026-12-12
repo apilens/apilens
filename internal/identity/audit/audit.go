@@ -155,6 +155,14 @@ const (
 	DetectorExclusionDeleted Kind = "detector_exclusion.deleted"
 	MuteCreated              Kind = "mute.created"
 	MuteDeleted              Kind = "mute.deleted"
+	// GitHubAppCreated: an instance admin created the install's GitHub App
+	// (instance-wide, so never scoped to an organization).
+	// RepositoryConnectionCreated and RepositoryConnectionRemoved: an
+	// organization admin connected, or removed, the organization's
+	// Repository connection.
+	GitHubAppCreated            Kind = "github_app.created"
+	RepositoryConnectionCreated Kind = "repository_connection.created"
+	RepositoryConnectionRemoved Kind = "repository_connection.removed"
 )
 
 var kinds = []Kind{
@@ -177,6 +185,7 @@ var kinds = []Kind{
 	ProjectPurged,
 	LLMPriceOverrideCreated, LLMPriceOverrideUpdated, LLMPriceOverrideDeleted,
 	DetectorSettingsUpdated, DetectorExclusionCreated, DetectorExclusionDeleted, MuteCreated, MuteDeleted,
+	GitHubAppCreated, RepositoryConnectionCreated, RepositoryConnectionRemoved,
 }
 
 // Kinds returns every known event kind, in catalogue order.

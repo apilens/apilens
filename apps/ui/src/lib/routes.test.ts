@@ -38,7 +38,7 @@ describe("orgNavActive (the org rail)", () => {
 
   it("marks Organization settings on every settings route", () => {
     for (const s of ORG_SETTINGS_ROUTES) expect(orgNavActive(s)).toBe("settings");
-    expect(ORG_SETTINGS_ROUTES).toEqual(["general", "sso", "audit"]);
+    expect(ORG_SETTINGS_ROUTES).toEqual(["general", "sso", "repositories", "audit"]);
   });
 
   it("marks nothing elsewhere", () => {

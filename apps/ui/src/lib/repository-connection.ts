@@ -1,0 +1,78 @@
+// The Repository connection (Incidents v2): the sentences the pages show for the API's error
+// codes, and the checks on what GitHub sends the browser back with. The server stays the
+// authority; these only spare a round trip. Pure; safe in Client Components and Server Actions.
+import type { OrgRole } from "./identity";
+
+/** Owners and admins connect or remove an organization's repositories (`org.manage`). */
+export function canManageRepositories(role: OrgRole): boolean {
+  return role === "owner" || role === "admin";
+}
+
+/** The sentence a page shows for an API error `code`. */
+export function repositoryError(code: string): string {
+  switch (code) {
+    case "github_app_not_created":
+      return "GitHub App not created. An instance admin creates it first, then you can connect repositories.";
+    case "github_app_exists":
+      return "This install already has a GitHub App.";
+    case "invalid_state":
+      return "That link isn’t valid or has expired. Start again.";
+    case "installation_not_found":
+      return "GitHub doesn’t know that installation of the APILens App. Install it again.";
+    case "installation_taken":
+      return "Another organization already connected that installation.";
+    case "repository_connection_not_found":
+      return "This organization hasn’t connected its repositories.";
+    case "repository_connection_broken":
+      return "GitHub no longer honours this connection. Connect again.";
+    case "repository_not_connected":
+      return "That repository isn’t one the connection grants.";
+    case "github_unavailable":
+      return "GitHub couldn’t be reached or refused the request. Try again shortly.";
+    case "invalid_request":
+    case "validation_failed":
+      return "Some values weren’t accepted. Check them and try again.";
+    case "forbidden":
+      return "You don’t have permission to do this.";
+    case "not_found":
+      return "This no longer exists, or you’re no longer a member.";
+    case "rate_limited":
+      return "Too many changes in a row. Wait a moment and try again.";
+    case "network_error":
+    case "timeout":
+    case "unavailable":
+      return "We couldn’t reach APILens. Check your connection and try again.";
+    default:
+      return "Something went wrong. Try again in a moment.";
+  }
+}
+
+/**
+ * What GitHub redirects back to `/github/installed` with after an installation: the installation
+ * id and the `state` of the install link (`<org slug>.<sealed>`). Null when either is unusable.
+ */
+export function parseInstalled(installationId: unknown, state: unknown): { org: string; installationId: number; state: string } | null {
+  if (typeof installationId !== "string" || !/^[1-9][0-9]{0,17}$/.test(installationId)) return null;
+  if (typeof state !== "string" || state.length > 2048) return null;
+  const dot = state.indexOf(".");
+  const org = dot > 0 ? state.slice(0, dot) : "";
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(org) || dot === state.length - 1) return null;
+  return { org, installationId: Number(installationId), state };
+}
+
+/** A GitHub host for the manifest flow: https://github.com or an Enterprise Server's origin. */
+export function checkGitHubBaseUrl(raw: string): { ok: true; url: string } | { ok: false; error: string } {
+  const value = raw.trim();
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    return { ok: false, error: "Enter the address of your GitHub, like https://github.com." };
+  }
+  const loopback = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && loopback)) return { ok: false, error: "The address must use https." };
+  if (u.username || u.password || u.search || u.hash || (u.pathname !== "/" && u.pathname !== "")) {
+    return { ok: false, error: "Use only the origin, like https://github.example.com, without a path." };
+  }
+  return { ok: true, url: u.origin };
+}
