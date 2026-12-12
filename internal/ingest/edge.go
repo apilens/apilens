@@ -55,17 +55,18 @@ type AppResolver interface {
 
 // Edge serves the ingest endpoints.
 type Edge struct {
-	verifier Verifier
-	apps     AppResolver
-	sink     pipeline.Sink
-	privacy  PolicySource  // nil: built-in defaults only
-	metadata MetadataStore // nil: /v1/metadata answers 503
-	quota    Quota         // nil: no per-project quotas
-	capture  CaptureSource // nil: default payload cap for every app
-	stats    StatsStore    // nil: no per-app health counters
-	cfg      config.IngestConfig
-	logger   *slog.Logger
-	now      func() time.Time
+	verifier   Verifier
+	apps       AppResolver
+	sink       pipeline.Sink
+	privacy    PolicySource   // nil: built-in defaults only
+	metadata   MetadataStore  // nil: /v1/metadata answers 503
+	sourceMaps SourceMapStore // nil: /v1/sourcemaps answers 503
+	quota      Quota          // nil: no per-project quotas
+	capture    CaptureSource  // nil: default payload cap for every app
+	stats      StatsStore     // nil: no per-app health counters
+	cfg        config.IngestConfig
+	logger     *slog.Logger
+	now        func() time.Time
 
 	heartbeats     HeartbeatStore // nil: /v1/heartbeat answers 503
 	heartbeatCache HeartbeatCache // nil: no heartbeat rate limit or last-seen key
@@ -174,6 +175,8 @@ func (e *Edge) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/llm-calls", e.handleLlmCalls)
 	mux.HandleFunc("POST /v1/metadata", e.handleMetadata)
 	mux.HandleFunc("POST /v1/heartbeat", e.handleHeartbeat)
+	mux.HandleFunc("PUT /v1/sourcemaps/{debug_id}", e.handleSourceMapUpload)
+	mux.HandleFunc("GET /v1/sourcemaps/{debug_id}", e.handleSourceMapStat)
 	mux.HandleFunc("POST /otlp/v1/traces", e.handleOTLPTraces)
 	mux.HandleFunc("POST /otlp/v1/logs", e.handleOTLPLogs)
 }

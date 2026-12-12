@@ -83,3 +83,21 @@ func TestSourceMappedExceptionStoresFramesMarkedRuntimeMapped(t *testing.T) {
 		t.Fatalf("unflagged exception frames = %+v", plain)
 	}
 }
+
+func TestExceptionStoresTheDebugIDsOfItsFrameFiles(t *testing.T) {
+	sink := &fakeSink{}
+	h := newEdge(t, fakeVerifier{}, sink)
+	node := "Error: boom\n    at u (/app/dist/orders.min.js:1:509)\n    at run (file:///app/dist/other.js:3:9)"
+	ids := `{\"/app/dist/orders.min.js\":\"85314830-023f-4cf1-a267-535f4e37bb17\",\"/app/dist/missing.js\":\"11111111-1111-4111-8111-111111111111\"}`
+	withIDs := strings.TrimSuffix(exceptionRecord("Error: boom", node), "}") + `,"attributes":{"exception.debug_ids":"` + ids + `"}}`
+	if rec := post(t, h, "/v1/logs", `{"logs":[`+withIDs+`]}`, nil); rec.Code != 200 || len(sink.logs) != 1 {
+		t.Fatalf("code %d %s", rec.Code, rec.Body)
+	}
+	frames := decodeFrames(t, sink.logs[0].Frames).Exceptions[0].Frames
+	if frames[0].DebugID != "85314830-023f-4cf1-a267-535f4e37bb17" {
+		t.Errorf("frame 0 debug id = %q", frames[0].DebugID)
+	}
+	if frames[1].DebugID != "" {
+		t.Errorf("a file with no Debug ID must carry none, got %q", frames[1].DebugID)
+	}
+}

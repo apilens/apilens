@@ -3807,7 +3807,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const found = issues.find((i) => i.id === issueMatch[1]);
     if (!found) return problem(res, 404, "not_found");
     // The server's frames: a raised exception with a library frame under its in-app one, and its cause. The second sample has none (an unread runtime), so it shows raw text.
-    const stack = {
+    const mappedNodeStack = {
+      runtime: "node",
+      exceptions: [{ relation: "raised", type: "Error", message: "bad qty", frames: [
+        { function: "loadOrder", file: "src/orders.ts", line: 3, column: 11, in_app: true, debug_id: "85314830-023f-4cf1-a267-535f4e37bb17", source_mapped: true },
+        { function: "handler", file: "src/orders.ts", line: 9, column: 3, in_app: true, debug_id: "85314830-023f-4cf1-a267-535f4e37bb17", source_mapped: true },
+      ] }],
+    };
+    const stack = found.id.endsWith("0002") ? mappedNodeStack : {
       runtime: "python",
       exceptions: [
         { relation: "raised", type: "KeyError", message: "'x'", frames: [

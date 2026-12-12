@@ -2542,6 +2542,10 @@ export interface ServerStackFrame {
   source?: string;
   /** Node already mapped this frame through source maps; it is never mapped again. */
   runtime_mapped?: boolean;
+  /** Debug ID of the file, sent by the SDK; it finds the file's uploaded source map. */
+  debug_id?: string;
+  /** The server mapped this frame through the uploaded source map: file, line and function are the original ones. */
+  source_mapped?: boolean;
 }
 
 /** An exception of a chain: the raised one first, then its causes. Frames are innermost first. */

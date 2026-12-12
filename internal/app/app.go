@@ -73,6 +73,7 @@ import (
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
 	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/sourcemaps"
 )
 
 // Module names. Visible ones are role targets (-target=...).
@@ -525,6 +526,7 @@ func (a *App) initEdge(context.Context) (modules.Service, error) {
 	}
 	edge.WithHeartbeat(a.queries, heartbeats)
 	edge.WithKeyApps(a.queries)
+	edge.WithSourceMaps(sourcemaps.NewStore(a.chConn))
 	// Environments come from the SDK as well: unknown names are registered
 	// (bounded per project) and last seen moves forward, off the request
 	// path.

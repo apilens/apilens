@@ -41,6 +41,12 @@ type Frame struct {
 	// RuntimeMapped marks a frame the runtime already mapped through source
 	// maps (Node's own support). Reads never map such a frame again (ADR 0021).
 	RuntimeMapped bool `json:"runtime_mapped,omitempty"`
+	// DebugID is the Debug ID of the file, sent by the SDK; it finds the
+	// file's uploaded source map.
+	DebugID string `json:"debug_id,omitempty"`
+	// SourceMapped marks a frame whose File, Line, Column and Function were
+	// mapped from an uploaded source map when the Issue was read. Never stored.
+	SourceMapped bool `json:"source_mapped,omitempty"`
 }
 
 // Exception is one exception of a chain with its frames, innermost first.
@@ -133,6 +139,20 @@ func (s *Stack) MarkRuntimeMapped() {
 	for i := range s.Exceptions {
 		for j := range s.Exceptions[i].Frames {
 			s.Exceptions[i].Frames[j].RuntimeMapped = true
+		}
+	}
+}
+
+// AttachDebugIDs sets the Debug ID of every frame whose file is in ids, keyed
+// by file without a file:// prefix.
+func (s *Stack) AttachDebugIDs(ids map[string]string) {
+	if s == nil || len(ids) == 0 {
+		return
+	}
+	for i := range s.Exceptions {
+		for j := range s.Exceptions[i].Frames {
+			f := &s.Exceptions[i].Frames[j]
+			f.DebugID = ids[strings.TrimPrefix(f.File, "file://")]
 		}
 	}
 }

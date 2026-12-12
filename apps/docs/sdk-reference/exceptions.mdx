@@ -30,6 +30,7 @@ Each exception is sent as a log record with logger name `apilens.exception`, the
 | `exception.message` | The exception's own message. |
 | `exception.chain_depth` | How many exceptions the chain holds; `1` when there is no cause. |
 | `exception.source_maps` | TypeScript only: `enabled` when Node maps stacks itself (see [TypeScript: readable stacks from compiled code](#typescript-readable-stacks-from-compiled-code)). Absent otherwise. |
+| `exception.debug_ids` | TypeScript only: JSON object of file to Debug ID for the files in the stack that have one (see [TypeScript: source maps without shipping them](#typescript-source-maps-without-shipping-them)). Absent when none do. |
 | `exception.mechanism` | TypeScript only: how it was caught, `captureException`, `uncaughtException` or `unhandledRejection`. |
 
 The payload is each runtime's own rendering, with every cause included:
@@ -50,6 +51,19 @@ Build with source maps emitted (`sourceMap: true` in `tsconfig.json`, or `--sour
 When source maps are enabled, the SDK sends `exception.source_maps: enabled` with each exception. APILens then marks its frames as mapped by the runtime and never maps them a second time, so nothing is shifted or double-resolved.
 
 Node reads and applies the map when `error.stack` is first read, which costs time on that first read, more for large bundles and for errors thrown at a high rate. If latency on throwing paths matters, measure before turning it on in production.
+
+### TypeScript: source maps without shipping them
+
+If you do not ship source maps to production, upload them to APILens and keep the compiled output as is. The build gives each generated file a Debug ID (a UUID in a `//# debugId=` comment and in the map's `debugId`), and registers it in the `_sentryDebugIds` or `_debugIds` global. The SDK reads both and sends the Debug ID of every file in an exception's stack as `exception.debug_ids`.
+
+Upload each map with an API key that has the `ingest` scope. The map is stored for the key's project and is never visible to another project:
+
+```bash
+curl -X PUT "$APILENS_URL/v1/sourcemaps/85314830-023f-4cf1-a267-535f4e37bb17" \
+  -H "X-API-Key: $APILENS_API_KEY" --data-binary @dist/orders.js.map
+```
+
+`GET /v1/sourcemaps/{debug_id}` tells you whether the project already has a map. APILens maps the frames of an Issue's stack when the Issue is read, to the original file, line and function; stored events are never rewritten. Frames Node already mapped (`exception.source_maps: enabled`) are left alone. Maps are kept as long as logs. Indexed maps (`sections`) are not supported.
 
 ### Size caps
 

@@ -33,4 +33,6 @@ var ClickHouseTables = []string{
 	// LLM call content (P8.1)
 	"api_llm_content",       // call -> message mapping
 	"api_llm_content_blobs", // messages by sha256
+	// source maps (Incidents v2)
+	"api_source_maps", // uploaded maps by Debug ID
 }
