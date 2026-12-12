@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
 import { formatAgo } from "@/lib/first-data";
-import type { DiagnosisAnswer, EvidenceStack, IncidentEvidence, NamedApp, ServerStackFrame } from "@/lib/identity";
+import type { DeployCandidate, DiagnosisAnswer, EvidenceStack, IncidentEvidence, NamedApp, ServerStackFrame } from "@/lib/identity";
 import { type EvidenceLink, curveShape } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { FailingRequests } from "./failing-requests";
@@ -63,6 +63,40 @@ const DIAGNOSIS_ROWS = [
 ] as const;
 const DIAGNOSIS_STATE: Record<DiagnosisAnswer["state"], string> = { found: "Found", ruled_out: "Ruled out", not_known: "Not known" };
 
+function percent(rate: number | undefined): string {
+  return `${Math.round((rate ?? 0) * 1000) / 10}%`;
+}
+
+function beforeStart(deployedAt: string, start: string): string {
+  const minutes = Math.round((new Date(start).getTime() - new Date(deployedAt).getTime()) / 60_000);
+  if (minutes < 1) return "when the incident started";
+  if (minutes < 60) return `${minutes} min before the incident started`;
+  return `${Math.round(minutes / 60)} h before the incident started`;
+}
+
+function deployRates(c: DeployCandidate): string {
+  const n = c.numbers ?? {};
+  if (c.basis === "side_by_side") return `${c.release} fails ${percent(n.new_rate)}, ${c.previous} fails ${percent(n.previous_rate)}`;
+  return `${c.release} fails ${percent(n.new_rate)}, ${percent(n.before_rate)} in the hour before`;
+}
+
+function deployLabel(c: DeployCandidate): string {
+  return c.commit ? `${c.release} (${c.commit.slice(0, 7)})` : c.release;
+}
+
+/** The Release and commit, when it deployed and both failure rates of the Suspect deploy, and the other Deploys of the hour. */
+function SuspectDeployDetail({ deploys, start }: { deploys: DeployCandidate[]; start: string }) {
+  const shown = deploys.find((c) => c.suspect) ?? deploys[0];
+  if (!shown) return null;
+  const others = deploys.filter((c) => c !== shown);
+  return (
+    <span className="inc-diagnosis__detail">
+      {deployLabel(shown)} deployed {beforeStart(shown.deployed_at, start)} · {deployRates(shown)}
+      {others.length > 0 ? ` · also deployed: ${others.map((c) => `${deployLabel(c)} ${beforeStart(c.deployed_at, start)}`).join(", ")}` : ""}
+    </span>
+  );
+}
+
 const frameLocation = (f: ServerStackFrame) => `${f.file ?? ""}${f.line ? `:${f.line}` : ""}`;
 const frameName = (f: ServerStackFrame) => [f.module, f.function].filter(Boolean).join(".");
 
@@ -98,8 +132,8 @@ function CodeFrames({ stack }: { stack: EvidenceStack }) {
  * renders for Evidence without a Diagnosis (schema version 1).
  */
 export function DiagnosisSection({ project, evidence }: { project: string; evidence: IncidentEvidence | null }) {
-  const diagnosis = evidence?.diagnosis;
-  if (!diagnosis) return null;
+  if (!evidence?.diagnosis) return null;
+  const diagnosis = evidence.diagnosis;
   return (
     <section className="inc-section" aria-labelledby="inc-diagnosis-h">
       <h2 id="inc-diagnosis-h">Diagnosis</h2>
@@ -111,6 +145,7 @@ export function DiagnosisSection({ project, evidence }: { project: string; evide
               <span className="inc-diagnosis__label">{label}</span>
               <span className="inc-diagnosis__state">{DIAGNOSIS_STATE[answer.state]}</span>
               <span className="inc-diagnosis__reason">{answer.reason}</span>
+              {key === "suspect_deploy" && diagnosis.deploys?.length ? <SuspectDeployDetail deploys={diagnosis.deploys} start={evidence.window.start} /> : null}
               {answer.setup ? (
                 <Link className="inc-link" href={`/project/${project}${answer.setup.path}`}>
                   {answer.setup.label}

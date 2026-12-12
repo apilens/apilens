@@ -1983,11 +1983,28 @@ export interface EvidenceStack {
   raw?: string;
 }
 
+/** A Deploy checked as the Suspect deploy. `numbers` holds new_*, previous_* (side by side) or before_* (timing) requests, failures and rate. */
+export interface DeployCandidate {
+  id: string;
+  release: string;
+  commit: string;
+  previous: string;
+  deployed_at: string;
+  state: DiagnosisAnswer["state"];
+  reason: string;
+  basis: "side_by_side" | "timing";
+  /** True for the Suspect deploy; the other candidates were also deployed. */
+  suspect: boolean;
+  numbers: Record<string, number> | null;
+}
+
 /** The Origin, Suspect deploy and Code of an Incident. Absent from schema version 1 Evidence. */
 export interface Diagnosis {
   origin: DiagnosisAnswer;
   suspect_deploy: DiagnosisAnswer;
   code: DiagnosisAnswer;
+  /** The Suspect deploy's candidates, newest first. Absent from Evidence captured before Suspect deploys. */
+  deploys?: DeployCandidate[];
 }
 
 /** `GET /projects/{slug}/incidents/{ref}/evidence`: one version of what explains an Incident, whole. */

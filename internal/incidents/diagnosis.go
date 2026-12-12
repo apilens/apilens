@@ -62,6 +62,8 @@ type Diagnosis struct {
 	Origin        DiagnosisAnswer `json:"origin" required:"true" doc:"Where the failures start."`
 	SuspectDeploy DiagnosisAnswer `json:"suspect_deploy" required:"true" doc:"The Deploy of the Origin that changed things."`
 	Code          DiagnosisAnswer `json:"code" required:"true" doc:"The code the Origin fails in."`
+	// Deploys are the candidates of the Suspect deploy, newest first, each with its comparison numbers.
+	Deploys []DeployCandidate `json:"deploys" required:"true" doc:"The Deploys checked as the Suspect deploy, newest first. The Suspect deploy is marked; the others are also deployed."`
 }
 
 // Lines says the Diagnosis in one line per answer, for the notifications: a
@@ -87,6 +89,9 @@ func (d *Diagnosis) Lines() []string {
 }
 
 func (d *Diagnosis) normalise() {
+	if d.Deploys == nil {
+		d.Deploys = []DeployCandidate{}
+	}
 	for _, a := range []*DiagnosisAnswer{&d.Origin, &d.SuspectDeploy, &d.Code} {
 		if a.Numbers == nil {
 			a.Numbers = map[string]float64{}
@@ -112,10 +117,18 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 	if err != nil {
 		return nil, err
 	}
+	suspect := DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "The Incident has no app"}
+	var candidates []DeployCandidate
+	if len(inc.AppIDs) > 0 {
+		if suspect, candidates, err = c.suspectDeploy(ctx, inc.AppIDs[0], scope); err != nil {
+			return nil, err
+		}
+	}
 	d := &Diagnosis{
 		Origin:        origin,
-		SuspectDeploy: DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "Deploys are not tracked yet"},
+		SuspectDeploy: suspect,
 		Code:          code,
+		Deploys:       candidates,
 	}
 	d.normalise()
 	return d, nil

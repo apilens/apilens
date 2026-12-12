@@ -84,6 +84,70 @@ test("a version 1 Incident shows no Diagnosis section", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Diagnosis" })).toHaveCount(0);
 });
 
+const candidate = {
+  id: "1f",
+  release: "v5",
+  commit: "abcdef1234567",
+  previous: "v4",
+  deployed_at: "2026-12-01T08:50:00Z",
+  state: "found",
+  reason: "v5 fails 18% of requests on the failing endpoints, v4 fails 2%",
+  basis: "side_by_side",
+  suspect: true,
+  numbers: { new_requests: 100, new_failures: 18, new_rate: 0.18, previous_requests: 200, previous_failures: 4, previous_rate: 0.02 },
+};
+
+const verdicts = [
+  {
+    name: "found side by side",
+    deploys: [candidate],
+    answer: { state: "found", reason: candidate.reason, numbers: candidate.numbers },
+    state: "Found",
+    detail: ["v5 (abcdef1) deployed 10 min before the incident started", "v5 fails 18%, v4 fails 2%"],
+  },
+  {
+    name: "found by timing only",
+    deploys: [{ ...candidate, basis: "timing", previous: "v4", numbers: { new_rate: 0.4, before_rate: 0.02 }, reason: "v5 fails 40% since it deployed, they failed 2% in the hour before" }],
+    answer: { state: "found", reason: "v5 fails 40% since it deployed, they failed 2% in the hour before", numbers: {} },
+    state: "Found",
+    detail: ["v5 fails 40%, 2% in the hour before"],
+  },
+  {
+    name: "ruled out",
+    deploys: [{ ...candidate, state: "ruled_out", suspect: false, reason: "v5 fails at the same rate as v4 (10% and 10%)", numbers: { new_rate: 0.1, previous_rate: 0.1 } }],
+    answer: { state: "ruled_out", reason: "v5 fails at the same rate as v4 (10% and 10%)", numbers: {} },
+    state: "Ruled out",
+    detail: ["v5 fails 10%, v4 fails 10%"],
+  },
+  {
+    name: "not known",
+    deploys: [{ ...candidate, state: "not_known", suspect: false, reason: "Too little traffic to tell", numbers: { new_rate: 0.5, previous_rate: 0.1 } }],
+    answer: { state: "not_known", reason: "Too little traffic to tell", numbers: {} },
+    state: "Not known",
+    detail: ["v5 fails 50%, v4 fails 10%"],
+  },
+  {
+    name: "two deploys, the second also deployed",
+    deploys: [candidate, { ...candidate, id: "20", release: "v6", commit: "", deployed_at: "2026-12-01T08:55:00Z", suspect: false }],
+    answer: { state: "found", reason: candidate.reason, numbers: {} },
+    state: "Found",
+    detail: ["also deployed: v6 5 min before the incident started"],
+  },
+] as const;
+
+for (const v of verdicts) {
+  test(`the Suspect deploy row renders ${v.name} with its numbers`, async ({ page }) => {
+    const d = { ...diagnosis, suspect_deploy: v.answer, deploys: v.deploys };
+    await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, window: { start: "2026-12-01T09:00:00Z", end: "2026-12-01T09:40:00Z" }, diagnosis: d } } });
+    await signIn(page, "/project/shop/incidents/1");
+
+    const row = page.getByRole("region", { name: "Diagnosis" }).getByRole("listitem").nth(1);
+    await expect(row).toContainText(v.state);
+    await expect(row).toContainText(v.answer.reason);
+    for (const text of v.detail) await expect(row).toContainText(text);
+  });
+}
+
 test("the Code row lists the Cause's frames, in-app first, and links to the side-column Cause", async ({ page }) => {
   const frame = (file: string, line: number, fn: string, in_app: boolean) => ({ file, line, function: fn, in_app });
   const code = {

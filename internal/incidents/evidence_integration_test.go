@@ -350,8 +350,8 @@ func TestEvidenceDiagnosis(t *testing.T) {
 	if d.Origin.State != incidents.DiagnosisFound || !strings.Contains(d.Origin.Reason, "Storefront") || d.Origin.Numbers["failing_requests"] != 3 {
 		t.Fatalf("origin = %+v, want Found in the Incident's own app with 3 failing requests", d.Origin)
 	}
-	if d.SuspectDeploy.State != incidents.DiagnosisNotKnown || d.SuspectDeploy.Reason != "Deploys are not tracked yet" {
-		t.Fatalf("suspect deploy = %+v, want Not known: Deploys are not tracked yet", d.SuspectDeploy)
+	if d.SuspectDeploy.State != incidents.DiagnosisNotKnown || !strings.Contains(d.SuspectDeploy.Reason, "doesn't report its Release") {
+		t.Fatalf("suspect deploy = %+v, want Not known: no Release reported", d.SuspectDeploy)
 	}
 	if d.Code.State != incidents.DiagnosisNotKnown || d.Code.Reason == "" {
 		t.Fatalf("code = %+v, want Not known with a reason while there is no Cause", d.Code)
