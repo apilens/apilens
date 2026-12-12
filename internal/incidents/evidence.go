@@ -206,6 +206,17 @@ func emptyEvidenceView() EvidenceView {
 	return v
 }
 
+// linkFrames builds the url of each in-app frame from the stack's stored link
+// template. Frames carry no URL in storage.
+func (b *EvidenceBundle) linkFrames() {
+	if b.Diagnosis == nil {
+		return
+	}
+	if st := b.Diagnosis.Code.Stack; st != nil && st.Links != nil {
+		st.Links.Link(&st.Stack)
+	}
+}
+
 func (b *EvidenceBundle) normalise() {
 	if b.Diagnosis != nil {
 		b.Diagnosis.normalise()
@@ -799,6 +810,7 @@ func LoadEvidence(ctx context.Context, q db.DBTX, id uuid.UUID, version int) (Ev
 		return EvidenceView{}, fmt.Errorf("incidents: decode evidence: %w", err)
 	}
 	v.EvidenceBundle.normalise()
+	v.EvidenceBundle.linkFrames()
 	v.CapturedAt, v.Window.Start, v.Window.End = v.CapturedAt.UTC(), v.Window.Start.UTC(), v.Window.End.UTC()
 	return v, nil
 }

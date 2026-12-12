@@ -66,6 +66,14 @@ func (t Template) Mapped(file string) string {
 	return strings.TrimLeft(file, "/")
 }
 
+func escapePath(p string) string {
+	segments := strings.Split(p, "/")
+	for i, s := range segments {
+		segments[i] = url.PathEscape(s)
+	}
+	return strings.Join(segments, "/")
+}
+
 // FileURL is the link to file at line on the commit; "" when there is no
 // repository, commit or file, or the repository's host is not GitHub, GitLab
 // or Bitbucket. Line 0 links the file.
@@ -73,7 +81,7 @@ func (t Template) FileURL(file string, line int) string {
 	if t.Repository == "" || t.Commit == "" || file == "" {
 		return ""
 	}
-	path := t.Mapped(file)
+	path := escapePath(t.Mapped(file))
 	if path == "" {
 		return ""
 	}

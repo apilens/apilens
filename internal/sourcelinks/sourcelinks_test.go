@@ -1,6 +1,10 @@
 package sourcelinks
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/apilens/apilens/internal/stacktrace"
+)
 
 func TestFileURLPerHost(t *testing.T) {
 	for _, tc := range []struct {
@@ -65,4 +69,25 @@ func TestCompareURL(t *testing.T) {
 	if CompareURL("https://github.com/a/b", "", "bbb") != "" || CompareURL("https://github.com/a/b", "aaa", "") != "" {
 		t.Error("a compare link needs both commits")
 	}
+}
+
+func TestPathIsEscapedPerSegment(t *testing.T) {
+	got := Template{Repository: "https://github.com/a/b", Commit: "c"}.FileURL("src/my file#1?.py", 3)
+	want := "https://github.com/a/b/blob/c/src/my%20file%231%3F.py#L3"
+	if got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+func TestLinkSetsInAppFramesOnly(t *testing.T) {
+	stack := &stacktrace.Stack{Exceptions: []stacktrace.Exception{{Frames: []stacktrace.Frame{
+		{File: "/app/a.py", Line: 1, InApp: true},
+		{File: "/usr/lib/python3/site-packages/x.py", Line: 2},
+	}}}}
+	Template{Repository: "https://github.com/a/b", Commit: "c"}.Link(stack)
+	frames := stack.Exceptions[0].Frames
+	if frames[0].URL != "https://github.com/a/b/blob/c/app/a.py#L1" || frames[1].URL != "" {
+		t.Errorf("frames = %+v", frames)
+	}
+	Template{}.Link(nil) // a nil stack is left alone
 }
