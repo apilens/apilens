@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -28,6 +29,9 @@ const (
 	// overlap is how far each run re-reads behind the last one, for rows
 	// still in the sink's batches. Re-reading is idempotent.
 	overlap = 10 * time.Minute
+	// rollbackGap is how long a replaced Release must be absent before it
+	// serving again is a Rollback.
+	rollbackGap = 10 * time.Minute
 	// reportLookback is how long a report is retried against Deploys not yet
 	// inferred; after reportGrace an unmatched report becomes a Deploy itself.
 	reportLookback = 26 * time.Hour
@@ -107,6 +111,10 @@ func (i *Inferrer) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	returns, err := i.readReturns(ctx, tx, pairs, from, now)
+	if err != nil {
+		return err
+	}
 	touched := map[uuid.UUID]bool{}
 	for _, p := range pairs {
 		inserted, err := upsertInferred(ctx, tx, p)
@@ -115,6 +123,15 @@ func (i *Inferrer) Run(ctx context.Context) error {
 		}
 		if inserted {
 			touched[p.project] = true
+		}
+	}
+	for _, r := range returns {
+		inserted, err := insertRollback(ctx, tx, r)
+		if err != nil {
+			return err
+		}
+		if inserted {
+			touched[r.project] = true
 		}
 	}
 	reports, err := i.readReports(ctx, reportsFrom)
@@ -167,6 +184,87 @@ func (i *Inferrer) readPairs(ctx context.Context, from, to time.Time) ([]pair, e
 	return out, rows.Err()
 }
 
+// returned is a Release serving again after rollbackGap without a request;
+// it is a Rollback when another Release replaced it meanwhile.
+type returned struct {
+	project, app    uuid.UUID
+	environment     string
+	release, commit string
+	at              time.Time
+}
+
+// readReturns finds the Releases that served again after rollbackGap: within
+// the minutes read, and against the last time the stored Deploy was seen for a
+// Release whose first request in the window is after that. It must run before
+// the pairs are written, as that moves last_seen.
+func (i *Inferrer) readReturns(ctx context.Context, tx pgx.Tx, pairs []pair, from, to time.Time) ([]returned, error) {
+	rows, err := i.ch.Query(ctx, `
+		SELECT project_id, app_id, environment, release, commit, ts FROM (
+			SELECT project_id, app_id, environment, release, commit, ts,
+				lagInFrame(ts) OVER (PARTITION BY project_id, app_id, environment, release, commit ORDER BY ts
+					ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS prev
+			FROM (
+				SELECT project_id, app_id, environment, release, commit, toStartOfMinute(timestamp) AS ts
+				FROM api_requests
+				WHERE timestamp >= ? AND timestamp < ? AND (release != '' OR commit != '')
+				GROUP BY project_id, app_id, environment, release, commit, ts))
+		WHERE toUnixTimestamp(prev) > 0 AND toUnixTimestamp(ts) - toUnixTimestamp(prev) >= ?
+		ORDER BY ts`, from, to, int64(rollbackGap/time.Second))
+	if err != nil {
+		return nil, fmt.Errorf("deploys: read returns: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []returned
+	for rows.Next() {
+		var r returned
+		if err := rows.Scan(&r.project, &r.app, &r.environment, &r.release, &r.commit, &r.at); err != nil {
+			return nil, fmt.Errorf("deploys: read returns: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, p := range pairs {
+		var lastSeen time.Time
+		err := tx.QueryRow(ctx, `SELECT last_seen FROM deploys
+			WHERE project_id = $1 AND app_id = $2 AND environment = $3 AND release = $4 AND commit = $5 AND NOT rollback`,
+			p.project, p.app, p.environment, p.release, p.commit).Scan(&lastSeen)
+		if err == pgx.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("deploys: read last seen: %w", err)
+		}
+		if p.firstSeen.Sub(lastSeen) >= rollbackGap {
+			out = append(out, returned{p.project, p.app, p.environment, p.release, p.commit, p.firstSeen.Truncate(time.Minute)})
+		}
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].at.Before(out[b].at) })
+	return out, nil
+}
+
+// insertRollback records a returned Release as a Rollback Deploy when a
+// Deploy of another Release of the app and environment came after the
+// Release was last deployed, whether first or as a Rollback. It reports
+// whether a row was written.
+func insertRollback(ctx context.Context, tx pgx.Tx, r returned) (bool, error) {
+	var inserted bool
+	err := tx.QueryRow(ctx, `
+		INSERT INTO deploys (project_id, app_id, environment, release, commit, first_seen, last_seen, source, rollback)
+		SELECT $1, $2, $3, $4, $5, $6, $6, 'inferred', true
+		WHERE EXISTS (SELECT 1 FROM deploys o WHERE o.project_id = $1 AND o.app_id = $2 AND o.environment = $3
+				AND (o.release, o.commit) <> ($4, $5) AND o.first_seen < $6
+				AND o.first_seen > (SELECT max(first_seen) FROM deploys s
+					WHERE s.project_id = $1 AND s.app_id = $2 AND s.environment = $3 AND s.release = $4 AND s.commit = $5 AND s.first_seen < $6))
+		ON CONFLICT (project_id, app_id, environment, release, commit, first_seen) WHERE rollback DO NOTHING
+		RETURNING true`, r.project, r.app, r.environment, r.release, r.commit, r.at).Scan(&inserted)
+	if err != nil && err != pgx.ErrNoRows {
+		return false, fmt.Errorf("deploys: write rollback: %w", err)
+	}
+	return inserted, nil
+}
+
 func (i *Inferrer) readReports(ctx context.Context, since time.Time) ([]report, error) {
 	rows, err := i.ch.Query(ctx, `
 		SELECT project_id, app_id, environment, release, commit, url, deployed_at, received_at
@@ -194,7 +292,7 @@ func upsertInferred(ctx context.Context, tx pgx.Tx, p pair) (bool, error) {
 	err := tx.QueryRow(ctx, `
 		INSERT INTO deploys (project_id, app_id, environment, release, commit, first_seen, last_seen, source)
 		SELECT id, $2, $3, $4, $5, $6, $7, 'inferred' FROM projects WHERE id = $1 AND deleted_at IS NULL
-		ON CONFLICT (project_id, app_id, environment, release, commit) DO UPDATE SET
+		ON CONFLICT (project_id, app_id, environment, release, commit) WHERE NOT rollback DO UPDATE SET
 			first_seen = CASE WHEN deploys.source = 'reported' THEN EXCLUDED.first_seen ELSE LEAST(deploys.first_seen, EXCLUDED.first_seen) END,
 			last_seen  = GREATEST(deploys.last_seen, EXCLUDED.last_seen),
 			source     = CASE WHEN deploys.source = 'reported' THEN 'both' ELSE deploys.source END
@@ -216,7 +314,7 @@ func mergeReport(ctx context.Context, tx pgx.Tx, r report, now time.Time) (bool,
 	tag, err := tx.Exec(ctx, `
 		UPDATE deploys SET reported_at = $6, url = CASE WHEN $7 <> '' THEN $7 ELSE url END,
 			source = CASE WHEN source = 'inferred' THEN 'both' ELSE source END
-		WHERE project_id = $1 AND environment = $2 AND release = $3
+		WHERE NOT rollback AND project_id = $1 AND environment = $2 AND release = $3
 			AND ($4 = '' OR commit = $4) AND ($5 = '00000000-0000-0000-0000-000000000000'::uuid OR app_id = $5)`,
 		r.project, r.environment, r.release, r.commit, r.app, r.deployedAt, r.url)
 	if err != nil {
@@ -229,7 +327,7 @@ func mergeReport(ctx context.Context, tx pgx.Tx, r report, now time.Time) (bool,
 	err = tx.QueryRow(ctx, `
 		INSERT INTO deploys (project_id, app_id, environment, release, commit, first_seen, last_seen, source, url, reported_at)
 		SELECT id, $2, $3, $4, $5, $6, $6, 'reported', $7, $6 FROM projects WHERE id = $1 AND deleted_at IS NULL
-		ON CONFLICT (project_id, app_id, environment, release, commit) DO NOTHING
+		ON CONFLICT (project_id, app_id, environment, release, commit) WHERE NOT rollback DO NOTHING
 		RETURNING true`, r.project, r.app, r.environment, r.release, r.commit, r.deployedAt, r.url).Scan(&inserted)
 	if err != nil && err != pgx.ErrNoRows {
 		return false, fmt.Errorf("deploys: write reported deploy: %w", err)
