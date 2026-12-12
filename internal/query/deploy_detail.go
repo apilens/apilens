@@ -7,10 +7,12 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // The caps of one deploy comparison: rows a reader can still take in.
@@ -159,32 +161,28 @@ type deployAround struct {
 	where                       string // tenant, environment and app of the deploy
 	args                        []any
 	appID                       uuid.UUID
+	n                           int64 // the deploys row id
 }
 
 var errDeployNotFound = errors.New("deploy not found")
 
 // findDeploy reads the deploy id names in project and the windows around it.
 func (s *Service) findDeploy(ctx context.Context, project uuid.UUID, id string) (deployAround, error) {
-	rows, err := s.ch.Query(ctx, `
-		SELECT `+deployIDExpr+` AS id, deployed_at, release, commit, environment, url, app_id, received_at
-		FROM api_deploys WHERE project_id = ? AND id = ?
-		ORDER BY received_at LIMIT 1`, project, id)
+	pool, err := s.deployPool()
 	if err != nil {
-		return deployAround{}, internalError("deploy", err)
+		return deployAround{}, err
 	}
-	defer func() { _ = rows.Close() }()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return deployAround{}, internalError("deploy", err)
-		}
+	n, err := strconv.ParseInt(id, 16, 64)
+	if err != nil {
 		return deployAround{}, errDeployNotFound
 	}
-	var a deployAround
-	if err := rows.Scan(&a.d.ID, &a.d.DeployedAt, &a.d.Release, &a.d.Commit, &a.d.Environment, &a.d.URL, &a.appID, &a.d.ReceivedAt); err != nil {
-		return deployAround{}, internalError("deploy", err)
+	a := deployAround{n: n}
+	err = scanDeploy(pool.QueryRow(ctx, `SELECT `+deployColumns+`, created_at FROM deploys WHERE project_id = $1 AND id = $2`, project, n), &a.d.deployChange, &a.appID, &a.d.ReceivedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return deployAround{}, errDeployNotFound
 	}
-	if a.appID != uuid.Nil {
-		a.d.AppID = a.appID.String()
+	if err != nil {
+		return deployAround{}, internalError("deploy", err)
 	}
 	a.from, a.minute, a.afterFrom, a.to, a.partial = impactSides(a.d.DeployedAt, s.now())
 	a.d.AfterPartial = a.partial
@@ -246,19 +244,19 @@ func (s *Service) adjacentDeploy(ctx context.Context, project uuid.UUID, a deplo
 	if after {
 		cmp, order = ">", "ASC"
 	}
-	rows, err := s.ch.Query(ctx, `
-		SELECT `+deployIDExpr+`, release, deployed_at FROM api_deploys
-		WHERE project_id = ? AND app_id = ? AND environment = ? AND deployed_at `+cmp+` ?
-		ORDER BY deployed_at `+order+`, release LIMIT 1`, project, a.appID, a.d.Environment, a.d.DeployedAt)
+	pool, err := s.deployPool()
 	if err != nil {
-		return nil, internalError("adjacent deploy", err)
-	}
-	defer func() { _ = rows.Close() }()
-	if !rows.Next() {
-		return nil, rows.Err()
+		return nil, err
 	}
 	var r deployRef
-	if err := rows.Scan(&r.ID, &r.Release, &r.DeployedAt); err != nil {
+	err = pool.QueryRow(ctx, `
+		SELECT to_hex(id), release, `+deployedAtExpr+` FROM deploys
+		WHERE project_id = $1 AND app_id = $2 AND environment = $3 AND (first_seen, id) `+cmp+` ($4, $5)
+		ORDER BY first_seen `+order+`, id `+order+` LIMIT 1`, project, a.appID, a.d.Environment, a.d.FirstSeen, a.n).Scan(&r.ID, &r.Release, &r.DeployedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, internalError("adjacent deploy", err)
 	}
 	return &r, nil
