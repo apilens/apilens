@@ -181,6 +181,18 @@ export function IssueDetailView({ project, query: q, issue, apps = [], now, tz =
                 <dt>First seen</dt>
                 <dd title={formatExact(issue.first_seen, tz)}>{formatAgo(issue.first_seen, now)}</dd>
               </div>
+              {issue.first_seen_release && (
+                <div>
+                  <dt>First seen release</dt>
+                  <dd>{issue.first_seen_release}</dd>
+                </div>
+              )}
+              {issue.regressed_in_release && (
+                <div>
+                  <dt>Regressed in</dt>
+                  <dd>{issue.regressed_in_release}</dd>
+                </div>
+              )}
               <div>
                 <dt>App</dt>
                 <dd>{issue.app_name}</dd>

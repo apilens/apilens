@@ -109,7 +109,7 @@ func markServerCaused(ctx context.Context, pg dbtx, conn driver.Conn, project, a
 			resolved_at = CASE WHEN $2 = 'rejected' THEN NULL ELSE resolved_at END,
 			resolved_by = CASE WHEN $2 = 'rejected' THEN NULL ELSE resolved_by END,
 			resolved_by_system = CASE WHEN $2 = 'rejected' THEN false ELSE resolved_by_system END,
-			regressed = false, regressed_at = NULL, updated_at = now()
+			regressed = false, regressed_at = NULL, regressed_in_release = NULL, updated_at = now()
 		WHERE id = $1 AND server_caused IS DISTINCT FROM $2`, id, state, now.UTC(), user)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("issues: set server-caused: %w", err)

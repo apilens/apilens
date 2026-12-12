@@ -104,6 +104,8 @@ type IssueSummary struct {
 	Example            string             `json:"example,omitempty" doc:"One redacted example of the raw response message, for a response Issue."`
 	Regressed          bool               `json:"regressed" doc:"True when the Issue was resolved and then occurred again; cleared by the next triage action."`
 	RegressedAt        *time.Time         `json:"regressed_at,omitempty" doc:"The minute the Issue came back, when regressed."`
+	FirstSeenRelease   string             `json:"first_seen_release,omitempty" doc:"The Release of the Issue's first occurrence; absent when the app reports no Release."`
+	RegressedInRelease string             `json:"regressed_in_release,omitempty" doc:"The Release of the first occurrence after the Issue was resolved, when regressed; absent when the app reports no Release."`
 	ResolvedAt         *time.Time         `json:"resolved_at,omitempty" doc:"When the Issue was resolved, while it is resolved."`
 	ResolvedBy         string             `json:"resolved_by,omitempty" doc:"Who resolved it: the person's name or email, or \"system\" for the 14-day auto-resolve."`
 	IgnoredAt          *time.Time         `json:"ignored_at,omitempty" doc:"When the Issue was ignored, while it is ignored."`
@@ -271,7 +273,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 	}
 	rows, err := pool.Query(ctx, `
 		SELECT i.id, i.app_id, a.slug, a.name, i.source, i.title, i.culprit, i.fingerprint, i.fingerprint_version, i.status, i.first_seen, i.last_seen,
-			i.regressed, i.regressed_at, i.resolved_at, i.resolved_by_system, COALESCE(NULLIF(ru.name, ''), ru.email::text, ''),
+			i.regressed, i.regressed_at, COALESCE(i.first_seen_release, ''), COALESCE(i.regressed_in_release, ''), i.resolved_at, i.resolved_by_system, COALESCE(NULLIF(ru.name, ''), ru.email::text, ''),
 			i.ignored_at, COALESCE(NULLIF(iu.name, ''), iu.email::text, ''), i.status_code, COALESCE(i.server_caused, ''), i.example
 		FROM issues i JOIN apps a ON a.id = i.app_id
 		LEFT JOIN users ru ON ru.id = i.resolved_by LEFT JOIN users iu ON iu.id = i.ignored_by
@@ -290,7 +292,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 		var bySystem bool
 		var statusCode *int32
 		if err := rows.Scan(&issueID, &appID, &r.App, &r.AppName, &r.Source, &r.Title, &r.Culprit, &r.Fingerprint, &version, &r.Status, &r.FirstSeen, &r.LastSeen,
-			&r.Regressed, &r.RegressedAt, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example); err != nil {
+			&r.Regressed, &r.RegressedAt, &r.FirstSeenRelease, &r.RegressedInRelease, &r.ResolvedAt, &bySystem, &r.ResolvedBy, &r.IgnoredAt, &r.IgnoredBy, &statusCode, &r.ServerCaused, &r.Example); err != nil {
 			return nil, internalError("issues", err)
 		}
 		if bySystem {
@@ -478,7 +480,7 @@ func (s *Service) setIssueStatus(ctx context.Context, in *setIssueStatusInput) (
 			resolved_by_system = false,
 			ignored_at = CASE WHEN $3 = 'ignored' THEN $4::timestamptz END,
 			ignored_by = CASE WHEN $3 = 'ignored' THEN $5::uuid END,
-			regressed = false, regressed_at = NULL, updated_at = now()
+			regressed = false, regressed_at = NULL, regressed_in_release = NULL, updated_at = now()
 		WHERE id = $1 AND project_id = $2 AND status <> $3`, id, t.ProjectID, status, now, user)
 	if err != nil {
 		return nil, internalError("set issue status", err)
