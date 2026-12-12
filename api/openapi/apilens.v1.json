@@ -9793,6 +9793,9 @@
           "module": {
             "type": "string"
           },
+          "runtime_mapped": {
+            "type": "boolean"
+          },
           "source": {
             "type": "string"
           }
