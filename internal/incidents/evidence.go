@@ -170,7 +170,9 @@ type EvidenceIssue struct {
 // EvidenceBundle is the content of one Evidence version.
 type EvidenceBundle struct {
 	// Diagnosis is absent from version 1 bundles and is never cut to fit MaxEvidenceBytes.
-	Diagnosis         *Diagnosis        `json:"diagnosis,omitempty" doc:"The Origin, Suspect deploy and Code of the Incident. Absent from schema version 1 bundles."`
+	Diagnosis *Diagnosis `json:"diagnosis,omitempty" doc:"The Origin, Suspect deploy and Code of the Incident. Absent from schema version 1 bundles."`
+	// Links are the Incident's links in both directions when captured; they freeze with the Evidence.
+	Links             []LinkedIncident  `json:"links,omitempty" doc:"The Incident's links to other Incidents when captured, in both directions. Absent from bundles captured before links existed."`
 	Breakdowns        Breakdowns        `json:"breakdowns"`
 	Samples           []EvidenceSample  `json:"samples"`
 	Curve             EvidenceCurve     `json:"curve"`
@@ -712,7 +714,22 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 	if err != nil {
 		return err
 	}
-	diagnosis, err := c.diagnose(ctx, inc, scope, red, walk)
+	var linked *LinkedIncident
+	if walk != nil && walk.Verdict.Found && !walk.Ref().dependency() && !slices.Contains(inc.AppIDs, walk.App()) {
+		if linked, err = c.findOriginIncident(ctx, inc, walk.App(), to); err != nil {
+			return err
+		}
+	}
+	diagnosis, err := c.diagnose(ctx, inc, scope, red, walk, linked)
+	if err != nil {
+		return err
+	}
+	if walk != nil {
+		if err := c.syncOriginLink(ctx, inc, linked); err != nil {
+			return err
+		}
+	}
+	links, err := LoadLinks(ctx, c.pool, inc.ID)
 	if err != nil {
 		return err
 	}
@@ -722,7 +739,7 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 		consumers = consumers[:MaxEvidenceConsumers]
 	}
 	bundle := EvidenceBundle{
-		Diagnosis: diagnosis, Breakdowns: breakdowns, Samples: samples, Curve: curve, Issues: issues,
+		Diagnosis: diagnosis, Links: links, Breakdowns: breakdowns, Samples: samples, Curve: curve, Issues: issues,
 		AffectedConsumers: EvidenceConsumers{Consumers: consumers, Count: count, Anonymous: impact.Anonymous},
 	}
 	bundle.normalise()

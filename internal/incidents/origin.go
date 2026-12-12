@@ -31,9 +31,14 @@ const (
 	traceSlack = 5 * time.Minute
 )
 
-// originRef is a place failures start in. Today only an app is one; a
-// Dependency (ticket 11) adds a normalised host beside the app.
-type originRef struct{ App uuid.UUID }
+// originRef is a place failures start in: an app of the project, or a
+// Dependency named by its normalised host (App is then the zero value).
+type originRef struct {
+	App  uuid.UUID
+	Host string
+}
+
+func (r originRef) dependency() bool { return r.Host != "" }
 
 // walkSpan is a span of a trace, as the walk needs it.
 type walkSpan struct {
@@ -42,13 +47,19 @@ type walkSpan struct {
 	Kind       string
 	Status     string
 	StatusCode uint16
+	DurationMs float64
+	URL        string
 }
 
 // outbound is whether a span is a call to another service.
 func (s walkSpan) outbound() bool { return s.Kind == "http" || s.Kind == "client" }
 
-// failed is whether an outbound call itself failed: a throw or a 5xx.
-func (s walkSpan) failed() bool { return s.Status == "error" || s.StatusCode >= 500 }
+// dependencyFailed is whether a call to a Dependency failed on the
+// Dependency's side: a 5xx, or an error with no HTTP answer at all, such as a
+// timeout or a refused connection. A 4xx is the caller's mistake.
+func (s walkSpan) dependencyFailed() bool {
+	return s.StatusCode >= 500 || (s.Status == "error" && s.StatusCode < 400)
+}
 
 // walkRequest is the request a server span of an app answered.
 type walkRequest struct {
@@ -56,6 +67,7 @@ type walkRequest struct {
 	App         uuid.UUID
 	Status      uint16
 	Fingerprint string
+	DurationMs  float64
 }
 
 // call is an outbound call of a request. Callee is the request of an app in
@@ -140,19 +152,54 @@ func (g traceGraph) origin(r walkRequest, fails appFailures, depth int) (originR
 			if d+1 > bestDepth {
 				best, bestDepth = ref, d+1
 			}
-		case c.Callee == nil && c.Out.failed():
-			// A failing call to a host that is not an app of the project: the
-			// caller is where the failure starts. Ticket 11 returns the host.
-			if ref := dependencyOrigin(r, c); bestDepth == 0 {
-				best = ref
+		case c.Callee == nil && c.Out.dependencyFailed():
+			if ref := dependencyOrigin(r, c); ref.dependency() && bestDepth == 0 {
+				best, bestDepth = ref, 1
 			}
 		}
 	}
 	return best, bestDepth
 }
 
-// dependencyOrigin is the Origin of a failing call that reached no app.
-func dependencyOrigin(caller walkRequest, _ call) originRef { return originRef{App: caller.App} }
+// dependencyOrigin is the Origin of a failing call that reached no app of the
+// project: the Dependency named by the call's host, or the caller when the
+// call names none.
+func dependencyOrigin(caller walkRequest, c call) originRef {
+	if host := normalizeHost(c.Out.URL); host != "" {
+		return originRef{Host: host}
+	}
+	return originRef{App: caller.App}
+}
+
+// normalizeHost names a Dependency: the host of a url, or a bare host[:port],
+// in lowercase with no trailing dot and without the default port of its
+// scheme (80 for http, 443 for https; both when there is no scheme).
+func normalizeHost(raw string) string {
+	raw = strings.TrimSpace(raw)
+	scheme := ""
+	if i := strings.Index(raw, "://"); i >= 0 {
+		scheme, raw = strings.ToLower(raw[:i]), raw[i+3:]
+	}
+	if i := strings.IndexAny(raw, "/?#"); i >= 0 {
+		raw = raw[:i]
+	}
+	if i := strings.LastIndex(raw, "@"); i >= 0 {
+		raw = raw[i+1:]
+	}
+	host, port := strings.ToLower(raw), ""
+	if i := strings.LastIndex(host, ":"); i >= 0 && !strings.HasSuffix(host, "]") {
+		host, port = host[:i], host[i+1:]
+	}
+	host = strings.TrimSuffix(host, ".")
+	if host == "" {
+		return ""
+	}
+	switch {
+	case port == "", scheme == "http" && port == "80", scheme == "https" && port == "443", scheme == "" && (port == "80" || port == "443"):
+		return host
+	}
+	return host + ":" + port
+}
 
 // originVerdict is the shares of the failing traces and what they decide.
 type originVerdict struct {
@@ -187,7 +234,7 @@ func decideOrigin(counts map[originRef]int, own originRef) originVerdict {
 		return v
 	}
 	slices.SortFunc(v.Ranked, func(a, b originCount) int {
-		return cmp.Or(cmp.Compare(b.Traces, a.Traces), strings.Compare(a.Ref.App.String(), b.Ref.App.String()))
+		return cmp.Or(cmp.Compare(b.Traces, a.Traces), strings.Compare(a.Ref.App.String(), b.Ref.App.String()), strings.Compare(a.Ref.Host, b.Ref.Host))
 	})
 	lead := float64(v.Ranked[0].Traces) / float64(v.Total)
 	v.Found = lead >= OriginShare && (len(v.Ranked) == 1 || v.Ranked[0].Traces > v.Ranked[1].Traces)
@@ -227,6 +274,9 @@ type originWalk struct {
 // App is the Origin app, or the leading candidate when the answer is Not known.
 func (w originWalk) App() uuid.UUID { return w.Verdict.Ranked[0].Ref.App }
 
+// Ref is the Origin, or the leading candidate when the answer is Not known.
+func (w originWalk) Ref() originRef { return w.Verdict.Ranked[0].Ref }
+
 // walkOrigin follows the Incident's failing requests down through the
 // project's apps. Failing requests with no trace have nothing to follow and
 // count for their own app.
@@ -245,7 +295,12 @@ func (c *Capturer) walkOrigin(ctx context.Context, inc dueEvidence, scope Scope)
 		return originWalk{}, err
 	}
 	for _, root := range roots {
-		ref, _ := graphs[root.Trace].origin(root.walkRequest, fails, 0)
+		var ref originRef
+		if scope.Failure.latencyOnly() {
+			ref = graphs[root.Trace].slowOrigin(root.walkRequest, 0)
+		} else {
+			ref, _ = graphs[root.Trace].origin(root.walkRequest, fails, 0)
+		}
 		counts[ref]++
 	}
 	return originWalk{Verdict: decideOrigin(counts, originRef{App: inc.AppIDs[0]}), Failure: fails}, nil
@@ -261,7 +316,7 @@ type failingRoot struct {
 func (r *Reader) failingRoots(ctx context.Context, s Scope, counts map[originRef]int) ([]failingRoot, error) {
 	where, args := s.evidenceWhere()
 	failed := "(" + s.Failure.condition() + ")"
-	rows, err := r.conn.Query(ctx, `SELECT trace_id, argMin(span_id, timestamp), argMin(app_id, timestamp), argMin(status_code, timestamp), argMin(fingerprint, timestamp)
+	rows, err := r.conn.Query(ctx, `SELECT trace_id, argMin(span_id, timestamp), argMin(app_id, timestamp), argMin(status_code, timestamp), argMin(fingerprint, timestamp), argMin(response_time_ms, timestamp)
 		FROM api_requests WHERE `+where+` AND `+failed+` AND trace_id != ''
 		GROUP BY trace_id ORDER BY cityHash64(trace_id) LIMIT ?`, append(args, MaxOriginTraces)...)
 	if err != nil {
@@ -270,7 +325,7 @@ func (r *Reader) failingRoots(ctx context.Context, s Scope, counts map[originRef
 	var roots []failingRoot
 	for rows.Next() {
 		var root failingRoot
-		if err := rows.Scan(&root.Trace, &root.Span, &root.App, &root.Status, &root.Fingerprint); err != nil {
+		if err := rows.Scan(&root.Trace, &root.Span, &root.App, &root.Status, &root.Fingerprint, &root.DurationMs); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("incidents: scan failing trace: %w", err)
 		}
@@ -308,7 +363,7 @@ func (r *Reader) traceGraphs(ctx context.Context, s Scope, roots []failingRoot) 
 		traces[i] = root.Trace
 		graphs[root.Trace] = traceGraph{children: map[string][]walkSpan{}, requests: map[string]walkRequest{}}
 	}
-	spans, err := r.conn.Query(ctx, `SELECT trace_id, span_id, parent_span_id, app_id, kind, status, status_code FROM api_spans
+	spans, err := r.conn.Query(ctx, `SELECT trace_id, span_id, parent_span_id, app_id, kind, status, status_code, duration_ms, attributes['http.url'] FROM api_spans
 		WHERE project_id = ? AND environment = ? AND trace_id IN ? ORDER BY timestamp, span_id`, s.ProjectID, s.Environment, traces)
 	if err != nil {
 		return nil, fmt.Errorf("incidents: origin spans: %w", err)
@@ -316,7 +371,7 @@ func (r *Reader) traceGraphs(ctx context.Context, s Scope, roots []failingRoot) 
 	for spans.Next() {
 		var trace string
 		var sp walkSpan
-		if err := spans.Scan(&trace, &sp.ID, &sp.Parent, &sp.App, &sp.Kind, &sp.Status, &sp.StatusCode); err != nil {
+		if err := spans.Scan(&trace, &sp.ID, &sp.Parent, &sp.App, &sp.Kind, &sp.Status, &sp.StatusCode, &sp.DurationMs, &sp.URL); err != nil {
 			_ = spans.Close()
 			return nil, fmt.Errorf("incidents: scan origin span: %w", err)
 		}
@@ -327,7 +382,7 @@ func (r *Reader) traceGraphs(ctx context.Context, s Scope, roots []failingRoot) 
 	}
 	_ = spans.Close()
 
-	requests, err := r.conn.Query(ctx, `SELECT trace_id, span_id, app_id, status_code, fingerprint FROM api_requests
+	requests, err := r.conn.Query(ctx, `SELECT trace_id, span_id, app_id, status_code, fingerprint, response_time_ms FROM api_requests
 		WHERE project_id = ? AND environment = ? AND trace_id IN ? AND timestamp >= ? AND timestamp <= ?`,
 		s.ProjectID, s.Environment, traces, s.From.Add(-traceSlack).UTC(), s.To.Add(traceSlack).UTC())
 	if err != nil {
@@ -337,7 +392,7 @@ func (r *Reader) traceGraphs(ctx context.Context, s Scope, roots []failingRoot) 
 	for requests.Next() {
 		var trace string
 		var req walkRequest
-		if err := requests.Scan(&trace, &req.Span, &req.App, &req.Status, &req.Fingerprint); err != nil {
+		if err := requests.Scan(&trace, &req.Span, &req.App, &req.Status, &req.Fingerprint, &req.DurationMs); err != nil {
 			return nil, fmt.Errorf("incidents: scan origin request: %w", err)
 		}
 		graphs[trace].requests[req.Span] = req

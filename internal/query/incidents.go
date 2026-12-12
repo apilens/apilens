@@ -149,13 +149,14 @@ type IncidentCause struct {
 // IncidentDetail is one Incident with its Alerts and Timeline.
 type IncidentDetail struct {
 	IncidentSummary
-	Cause         *IncidentCause  `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
-	RelatedIssues []IncidentIssue `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
-	RecurrenceOf  *IncidentLink   `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
-	Recurrences   []IncidentLink  `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
-	Alerts        []IncidentAlert `json:"alerts" doc:"Oldest first."`
-	Timeline      []TimelineEntry `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
-	Links         []ExternalLink  `json:"links" doc:"URLs people linked to the Incident, oldest first."`
+	Cause           *IncidentCause             `json:"cause" required:"true" doc:"The Issue behind at least half of the failing requests, looked for when the Incident opens and every 5 minutes while it is unresolved, or the one a person chose. Null when there is none."`
+	RelatedIssues   []IncidentIssue            `json:"related_issues" doc:"The Issues behind 10 to 50% of the failures, the largest share first."`
+	RecurrenceOf    *IncidentLink              `json:"recurrence_of" required:"true" doc:"The earlier Incident with the same cause that this one is a Recurrence of."`
+	Recurrences     []IncidentLink             `json:"recurrences" doc:"The later Incidents that are Recurrences of this one, oldest first."`
+	Alerts          []IncidentAlert            `json:"alerts" doc:"Oldest first."`
+	Timeline        []TimelineEntry            `json:"timeline" doc:"Oldest first; the append-only record of the Incident."`
+	Links           []ExternalLink             `json:"links" doc:"URLs people linked to the Incident, oldest first."`
+	LinkedIncidents []incidents.LinkedIncident `json:"linked_incidents" doc:"The Incidents this one is linked to, in both directions, oldest link first. direction origin: the linked Incident is this one's likely origin; affects: this Incident is the linked one's likely origin."`
 }
 
 type listIncidentsInput struct {
@@ -624,6 +625,9 @@ func incidentDetail(ctx context.Context, q *db.Queries, pool db.DBTX, project uu
 		out.Body.Recurrences = append(out.Body.Recurrences, IncidentLink{ID: l.ID.String(), Ref: l.Ref, Reference: incidents.Reference(l.Ref)})
 	}
 	out.Body.Links = links
+	if out.Body.LinkedIncidents, err = incidents.LoadLinks(ctx, pool, inc.ID); err != nil {
+		return nil, internalError("list linked incidents", err)
+	}
 	if out.Body.Cause, out.Body.RelatedIssues, err = incidentCauses(ctx, q, inc); err != nil {
 		return nil, err
 	}

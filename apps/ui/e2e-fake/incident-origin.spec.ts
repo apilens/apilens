@@ -83,3 +83,73 @@ test("a Not known Origin lists its two candidates", async ({ page }) => {
   await expect(candidates).toContainText("Payments 50%");
   await expect(candidates).toContainText("Chatty 50%");
 });
+
+const paymentsIncident = {
+  id: "00000000-0000-0000-0000-0000000000c1",
+  ref: 12,
+  reference: "INC-12",
+  title: "Charge errors on Payments · production",
+  state: "open",
+  app: "Payments",
+  kind: "origin",
+};
+
+test("the caller shows the likely origin Incident, with a link to it", async ({ page }) => {
+  const diagnosis = {
+    origin: { state: "found", reason: "Failures start in Payments (INC-12) (100% of failing traces)", numbers: { share: 1 } },
+    origin_detail: { ...payments, share: 1, traces: 6, failing_traces: 6, candidates: [{ ...payments, share: 1, traces: 6 }], incident: { ...paymentsIncident, direction: "origin" } },
+    suspect_deploy: notKnown,
+    code: notKnown,
+  };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis } } });
+  await post("/__fake/alerts", { linked: { rule: "Checkout 5xx", value: [{ ...paymentsIncident, direction: "origin" }] } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const row = page.getByRole("region", { name: "Diagnosis" }).getByRole("listitem").nth(0);
+  await expect(row).toContainText("Failures start in Payments (INC-12)");
+  await expect(row.getByRole("link", { name: "Likely origin: Payments INC-12" })).toHaveAttribute("href", /\/incidents\/12$/);
+  await expect(page.getByText("Likely origin", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "INC-12", exact: true })).toHaveAttribute("href", /\/incidents\/12$/);
+});
+
+test("the Origin's Incident lists the Incidents it affects", async ({ page }) => {
+  const chatty = { ...paymentsIncident, id: "00000000-0000-0000-0000-0000000000c2", ref: 3, reference: "INC-3", title: "Slow orders on Chatty", app: "Chatty", direction: "affects" };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: bundle } });
+  await post("/__fake/alerts", { linked: { rule: "Checkout 5xx", value: [chatty] } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const affects = page.getByLabel("Affects");
+  await expect(affects.getByRole("link", { name: "INC-3" })).toHaveAttribute("href", /\/incidents\/3$/);
+  await expect(affects).toContainText("Chatty");
+});
+
+test("a Dependency Origin is named by its host, with the code ruled out as outside your code", async ({ page }) => {
+  const stripe = { app_id: "00000000-0000-0000-0000-000000000000", app: "api.stripe.com", dependency: true, traces: 6, share: 1 };
+  const diagnosis = {
+    origin: { state: "found", reason: "Failures start in api.stripe.com (100% of failing traces)", numbers: { share: 1 } },
+    origin_detail: { ...stripe, failing_traces: 6, candidates: [stripe] },
+    suspect_deploy: { state: "not_known", reason: "This Dependency doesn't report to APILens", numbers: {} },
+    code: {
+      state: "ruled_out",
+      reason: "The failure is outside your code, called from /app/billing/charge.py:42 in charge",
+      numbers: {},
+      stack: {
+        issue_id: "00000000-0000-0000-0000-000000000001",
+        untrusted: true,
+        raw: "",
+        stack: { runtime: "python", exceptions: [{ relation: "raised", type: "ValueError", frames: [{ file: "/app/billing/charge.py", line: 42, function: "charge", in_app: true }] }] },
+      },
+    },
+  };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis } } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const rows = page.getByRole("region", { name: "Diagnosis" }).getByRole("listitem");
+  await expect(rows.nth(0)).toContainText("Failures start in api.stripe.com");
+  await expect(rows.nth(1)).toContainText("Not known");
+  await expect(rows.nth(1)).toContainText("This Dependency doesn't report to APILens");
+  await expect(rows.nth(2)).toContainText("Ruled out");
+  await expect(rows.nth(2)).toContainText("outside your code");
+  const frames = rows.nth(2).getByRole("list", { name: "Frames" }).getByRole("listitem");
+  await expect(frames.nth(0)).toContainText("/app/billing/charge.py:42");
+});
