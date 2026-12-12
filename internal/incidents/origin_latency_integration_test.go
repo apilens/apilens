@@ -103,15 +103,15 @@ func TestLatencyOrigin(t *testing.T) {
 		}
 	})
 
-	t.Run("a slow call to a Dependency holding most of the time stops at its caller", func(t *testing.T) {
+	t.Run("a slow call to a Dependency holding most of the time names the Dependency", func(t *testing.T) {
 		f := newOriginFixture(t)
 		f.slowCascade(t, 6,
 			slowHop{f.seed.AppID, "/checkout", 2000, 1950},
 			slowHop{f.chatty, "/orders", 1900, 1700})
 		d := f.latencyDiagnosis(t)
 
-		if o := originOf(t, d); d.Origin.State != incidents.DiagnosisFound || o.AppID != f.chatty {
-			t.Fatalf("origin = %+v / %+v, want the call's caller, Chatty", d.Origin, o)
+		if o := originOf(t, d); d.Origin.State != incidents.DiagnosisFound || !o.Dependency || o.App != "api.stripe.com" {
+			t.Fatalf("origin = %+v / %+v, want the Dependency api.stripe.com", d.Origin, o)
 		}
 	})
 
