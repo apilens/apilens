@@ -357,10 +357,7 @@ func TestEvidenceDiagnosis(t *testing.T) {
 		t.Fatalf("code = %+v, want Not known with a reason while there is no Cause", d.Code)
 	}
 
-	f.issue(t, diskFull, "412 Insufficient disk space", 412)
-	if _, err := f.pool.Exec(f.ctx, `UPDATE issues SET culprit = 'billing/charge.py in charge' WHERE fingerprint = $1`, diskFull); err != nil {
-		t.Fatal(err)
-	}
+	f.stackIssue(t, diskFull, pyCharge)
 	f.setCause(t, inc.ID, diskFull)
 	f.clock = f.now.Add(6 * time.Minute)
 	f.capture(t)
@@ -369,8 +366,8 @@ func TestEvidenceDiagnosis(t *testing.T) {
 		t.Fatalf("version %d, want the same version refreshed", refreshed.Version)
 	}
 	code := refreshed.Diagnosis.Code
-	if code.State != incidents.DiagnosisFound || !strings.Contains(code.Reason, "412 Insufficient disk space") || !strings.Contains(code.Reason, "billing/charge.py in charge") {
-		t.Fatalf("code = %+v, want Found naming the Cause's title and culprit", code)
+	if code.State != incidents.DiagnosisFound || !strings.Contains(code.Reason, "/app/billing/charge.py:42 in charge") {
+		t.Fatalf("code = %+v, want Found naming the Cause's top in-app frame", code)
 	}
 
 	f.resolve(t, inc.ID)

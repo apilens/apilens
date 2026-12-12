@@ -147,3 +147,40 @@ for (const v of verdicts) {
     for (const text of v.detail) await expect(row).toContainText(text);
   });
 }
+
+test("the Code row lists the Cause's frames, in-app first, and links to the side-column Cause", async ({ page }) => {
+  const frame = (file: string, line: number, fn: string, in_app: boolean) => ({ file, line, function: fn, in_app });
+  const code = {
+    state: "found",
+    reason: "/app/billing/charge.py:42 in charge",
+    numbers: {},
+    stack: {
+      issue_id: "00000000-0000-0000-0000-000000000001",
+      untrusted: true,
+      raw: "Traceback (most recent call last):",
+      stack: {
+        runtime: "python",
+        exceptions: [
+          {
+            relation: "raised",
+            type: "ValueError",
+            frames: [frame("/lib/stripe/api.py", 9, "post", false), frame("/app/billing/charge.py", 42, "charge", true), frame("/app/views.py", 7, "pay", true)],
+          },
+        ],
+      },
+    },
+  };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis: { ...diagnosis, code } } } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const row = page.getByRole("region", { name: "Diagnosis" }).getByRole("listitem").nth(2);
+  await expect(row).toContainText("Found");
+  const frames = row.getByRole("list", { name: "Frames" }).getByRole("listitem");
+  await expect(frames).toHaveCount(3);
+  await expect(frames.nth(0)).toContainText("/app/billing/charge.py:42");
+  await expect(frames.nth(0)).toHaveAttribute("data-top", "true");
+  await expect(frames.nth(1)).toContainText("/app/views.py:7");
+  await expect(frames.nth(2)).toContainText("/lib/stripe/api.py:9");
+  await expect(frames.nth(2)).toHaveAttribute("data-in-app", "false");
+  await expect(row.getByRole("link", { name: "See the Cause" })).toHaveAttribute("href", "#cause");
+});

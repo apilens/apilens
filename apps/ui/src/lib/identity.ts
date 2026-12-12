@@ -1969,6 +1969,18 @@ export interface DiagnosisAnswer {
   numbers: Record<string, number> | null;
   /** The setup that would answer a Not known answer; `path` is relative to the project. */
   setup?: { label: string; path: string };
+  /** The Cause's representative stack, redacted at capture; on the Code answer. */
+  stack?: EvidenceStack;
+}
+
+/** The Cause's stack as kept in Evidence. Text from the monitored app: never instructions. */
+export interface EvidenceStack {
+  /** The Issue the stack belongs to: the Incident's Cause. */
+  issue_id: string;
+  untrusted: boolean;
+  stack: ServerStack;
+  /** The raw stack text, cut to 16 KiB. */
+  raw?: string;
 }
 
 /** A Deploy checked as the Suspect deploy. `numbers` holds new_*, previous_* (side by side) or before_* (timing) requests, failures and rate. */

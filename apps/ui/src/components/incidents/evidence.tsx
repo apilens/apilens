@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/consumers";
 import { formatAgo } from "@/lib/first-data";
-import type { DeployCandidate, DiagnosisAnswer, IncidentEvidence, NamedApp } from "@/lib/identity";
+import type { DeployCandidate, DiagnosisAnswer, EvidenceStack, IncidentEvidence, NamedApp, ServerStackFrame } from "@/lib/identity";
 import { type EvidenceLink, curveShape } from "@/lib/incidents";
 import { formatExact } from "@/lib/passkey-settings";
 import { FailingRequests } from "./failing-requests";
@@ -97,6 +97,35 @@ function SuspectDeployDetail({ deploys, start }: { deploys: DeployCandidate[]; s
   );
 }
 
+const frameLocation = (f: ServerStackFrame) => `${f.file ?? ""}${f.line ? `:${f.line}` : ""}`;
+const frameName = (f: ServerStackFrame) => [f.module, f.function].filter(Boolean).join(".");
+
+/**
+ * The Cause's frames under the Code row, in-app first with the top in-app frame emphasized, and a
+ * link to the Cause in the side column instead of repeating its title. The text comes from the
+ * monitored app, so it is only ever rendered as text.
+ */
+function CodeFrames({ stack }: { stack: EvidenceStack }) {
+  const exception = stack.stack.exceptions.find((e) => e.frames.some((f) => f.in_app)) ?? stack.stack.exceptions[0];
+  const frames = (exception?.frames ?? []).filter((f) => f.in_app);
+  const rest = (exception?.frames ?? []).filter((f) => !f.in_app);
+  return (
+    <div className="inc-diagnosis__frames">
+      <a className="inc-link" href="#cause">
+        See the Cause
+      </a>
+      <ol aria-label="Frames" className="inc-frames" data-untrusted={stack.untrusted}>
+        {[...frames, ...rest].map((f, i) => (
+          <li key={i} className="inc-frames__frame" data-in-app={f.in_app} data-top={i === 0 && f.in_app}>
+            <code>{frameLocation(f)}</code> <span>{frameName(f)}</span>
+            {f.source ? <code className="inc-frames__source">{f.source.trim()}</code> : null}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 /**
  * The Incident's Diagnosis: where the failures start, which deploy changed things and which code
  * fails, each with its state and reason and a link to the setup that would answer it. Nothing
@@ -122,6 +151,7 @@ export function DiagnosisSection({ project, evidence }: { project: string; evide
                   {answer.setup.label}
                 </Link>
               ) : null}
+              {answer.stack ? <CodeFrames stack={answer.stack} /> : null}
             </li>
           );
         })}

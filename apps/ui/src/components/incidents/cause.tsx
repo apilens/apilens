@@ -52,7 +52,7 @@ export function IncidentCauseSection({ project, incidentRef, cause, related }: {
   };
 
   return (
-    <section className="inc-cause" aria-label="Cause">
+    <section id="cause" className="inc-cause" aria-label="Cause">
       <h2>Cause</h2>
       {cause ? (
         <div className="inc-cause__card" role="group" aria-label="Cause card">
