@@ -326,6 +326,12 @@ export function IncidentView({
                   <dd aria-label="Affects">{linkedIncidents(incident, "affects").map((l, i) => linkedIncidentLink(project, l, i))}</dd>
                 </div>
               )}
+              {linkedIncidents(incident, "peer").length > 0 && (
+                <div>
+                  <dt>Also affected</dt>
+                  <dd aria-label="Shares a Dependency with">{linkedIncidents(incident, "peer").map((l, i) => linkedIncidentLink(project, l, i))}</dd>
+                </div>
+              )}
               {(incident.recurrences ?? []).length > 0 && (
                 <div>
                   <dt>Recurred as</dt>

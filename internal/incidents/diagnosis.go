@@ -85,10 +85,11 @@ type OriginDetail struct {
 
 // Diagnosis is the three answers of an Incident, kept in its Evidence.
 type Diagnosis struct {
-	Origin        DiagnosisAnswer `json:"origin" required:"true" doc:"Where the failures start."`
-	OriginDetail  *OriginDetail   `json:"origin_detail,omitempty" doc:"The shares behind the Origin answer."`
-	SuspectDeploy DiagnosisAnswer `json:"suspect_deploy" required:"true" doc:"The Deploy of the Origin that changed things."`
-	Code          DiagnosisAnswer `json:"code" required:"true" doc:"The code the Origin fails in."`
+	Origin           DiagnosisAnswer   `json:"origin" required:"true" doc:"Where the failures start."`
+	OriginDetail     *OriginDetail     `json:"origin_detail,omitempty" doc:"The shares behind the Origin answer."`
+	SuspectDeploy    DiagnosisAnswer   `json:"suspect_deploy" required:"true" doc:"The Deploy of the Origin that changed things."`
+	Code             DiagnosisAnswer   `json:"code" required:"true" doc:"The code the Origin fails in."`
+	SharedDependency *SharedDependency `json:"shared_dependency,omitempty" doc:"The combined harm when other Incidents share this one's Dependency Origin (ADR 0020)."`
 	// Deploys are the candidates of the Suspect deploy, newest first, each with its comparison numbers.
 	Deploys []DeployCandidate `json:"deploys" required:"true" doc:"The Deploys checked as the Suspect deploy, newest first. The Suspect deploy is marked; the others are also deployed."`
 }
