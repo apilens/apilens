@@ -6256,6 +6256,72 @@
         ],
         "type": "object"
       },
+      "DeployCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "description": "How the new Release was compared: with the previous Release in the same minutes, or with the hour before the Deploy.",
+            "enum": [
+              "side_by_side",
+              "timing"
+            ],
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "deployed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The Deploy's id.",
+            "type": "string"
+          },
+          "numbers": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "previous": {
+            "description": "The Release it replaced, empty when none was seen.",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "release": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "found",
+              "ruled_out",
+              "not_known"
+            ],
+            "type": "string"
+          },
+          "suspect": {
+            "description": "True for the Suspect deploy; the other candidates are also deployed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "release",
+          "commit",
+          "previous",
+          "deployed_at",
+          "state",
+          "reason",
+          "basis",
+          "suspect",
+          "numbers"
+        ],
+        "type": "object"
+      },
       "DeployChange": {
         "additionalProperties": false,
         "properties": {
@@ -7122,6 +7188,16 @@
             "$ref": "#/components/schemas/DiagnosisAnswer",
             "description": "The code the Origin fails in."
           },
+          "deploys": {
+            "description": "The Deploys checked as the Suspect deploy, newest first. The Suspect deploy is marked; the others are also deployed.",
+            "items": {
+              "$ref": "#/components/schemas/DeployCandidate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "origin": {
             "$ref": "#/components/schemas/DiagnosisAnswer",
             "description": "Where the failures start."
@@ -7134,7 +7210,8 @@
         "required": [
           "origin",
           "suspect_deploy",
-          "code"
+          "code",
+          "deploys"
         ],
         "type": "object"
       },
