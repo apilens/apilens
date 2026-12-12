@@ -432,6 +432,14 @@ type IncidentEvidence struct {
 	BundleBytes      int32
 }
 
+type IncidentLink struct {
+	ID                int64
+	Kind              string
+	IncidentID        uuid.UUID
+	RelatedIncidentID uuid.UUID
+	CreatedAt         time.Time
+}
+
 type IncidentRef struct {
 	ProjectID uuid.UUID
 	LastRef   int32
