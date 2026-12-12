@@ -162,6 +162,9 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 		d.SuspectDeploy, d.Deploys, err = c.suspectDeploy(ctx, app, scope)
 	} else {
 		originScope := Scope{ProjectID: scope.ProjectID, Environment: scope.Environment, AppIDs: []uuid.UUID{app}, From: scope.From, To: scope.To, Failure: walk.Failure.failure(app)}
+		if scope.Failure.latencyOnly() {
+			originScope.Failure = scope.Failure
+		}
 		if d.Code, err = c.topIssueCode(ctx, originScope, red); err != nil {
 			return nil, err
 		}

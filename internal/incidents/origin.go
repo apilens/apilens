@@ -42,6 +42,7 @@ type walkSpan struct {
 	Kind       string
 	Status     string
 	StatusCode uint16
+	DurationMs float64
 }
 
 // outbound is whether a span is a call to another service.
@@ -56,6 +57,7 @@ type walkRequest struct {
 	App         uuid.UUID
 	Status      uint16
 	Fingerprint string
+	DurationMs  float64
 }
 
 // call is an outbound call of a request. Callee is the request of an app in
@@ -245,7 +247,12 @@ func (c *Capturer) walkOrigin(ctx context.Context, inc dueEvidence, scope Scope)
 		return originWalk{}, err
 	}
 	for _, root := range roots {
-		ref, _ := graphs[root.Trace].origin(root.walkRequest, fails, 0)
+		var ref originRef
+		if scope.Failure.latencyOnly() {
+			ref = graphs[root.Trace].slowOrigin(root.walkRequest, 0)
+		} else {
+			ref, _ = graphs[root.Trace].origin(root.walkRequest, fails, 0)
+		}
 		counts[ref]++
 	}
 	return originWalk{Verdict: decideOrigin(counts, originRef{App: inc.AppIDs[0]}), Failure: fails}, nil
@@ -261,7 +268,7 @@ type failingRoot struct {
 func (r *Reader) failingRoots(ctx context.Context, s Scope, counts map[originRef]int) ([]failingRoot, error) {
 	where, args := s.evidenceWhere()
 	failed := "(" + s.Failure.condition() + ")"
-	rows, err := r.conn.Query(ctx, `SELECT trace_id, argMin(span_id, timestamp), argMin(app_id, timestamp), argMin(status_code, timestamp), argMin(fingerprint, timestamp)
+	rows, err := r.conn.Query(ctx, `SELECT trace_id, argMin(span_id, timestamp), argMin(app_id, timestamp), argMin(status_code, timestamp), argMin(fingerprint, timestamp), argMin(response_time_ms, timestamp)
 		FROM api_requests WHERE `+where+` AND `+failed+` AND trace_id != ''
 		GROUP BY trace_id ORDER BY cityHash64(trace_id) LIMIT ?`, append(args, MaxOriginTraces)...)
 	if err != nil {
@@ -270,7 +277,7 @@ func (r *Reader) failingRoots(ctx context.Context, s Scope, counts map[originRef
 	var roots []failingRoot
 	for rows.Next() {
 		var root failingRoot
-		if err := rows.Scan(&root.Trace, &root.Span, &root.App, &root.Status, &root.Fingerprint); err != nil {
+		if err := rows.Scan(&root.Trace, &root.Span, &root.App, &root.Status, &root.Fingerprint, &root.DurationMs); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("incidents: scan failing trace: %w", err)
 		}
@@ -308,7 +315,7 @@ func (r *Reader) traceGraphs(ctx context.Context, s Scope, roots []failingRoot) 
 		traces[i] = root.Trace
 		graphs[root.Trace] = traceGraph{children: map[string][]walkSpan{}, requests: map[string]walkRequest{}}
 	}
-	spans, err := r.conn.Query(ctx, `SELECT trace_id, span_id, parent_span_id, app_id, kind, status, status_code FROM api_spans
+	spans, err := r.conn.Query(ctx, `SELECT trace_id, span_id, parent_span_id, app_id, kind, status, status_code, duration_ms FROM api_spans
 		WHERE project_id = ? AND environment = ? AND trace_id IN ? ORDER BY timestamp, span_id`, s.ProjectID, s.Environment, traces)
 	if err != nil {
 		return nil, fmt.Errorf("incidents: origin spans: %w", err)
@@ -316,7 +323,7 @@ func (r *Reader) traceGraphs(ctx context.Context, s Scope, roots []failingRoot) 
 	for spans.Next() {
 		var trace string
 		var sp walkSpan
-		if err := spans.Scan(&trace, &sp.ID, &sp.Parent, &sp.App, &sp.Kind, &sp.Status, &sp.StatusCode); err != nil {
+		if err := spans.Scan(&trace, &sp.ID, &sp.Parent, &sp.App, &sp.Kind, &sp.Status, &sp.StatusCode, &sp.DurationMs); err != nil {
 			_ = spans.Close()
 			return nil, fmt.Errorf("incidents: scan origin span: %w", err)
 		}
@@ -327,7 +334,7 @@ func (r *Reader) traceGraphs(ctx context.Context, s Scope, roots []failingRoot) 
 	}
 	_ = spans.Close()
 
-	requests, err := r.conn.Query(ctx, `SELECT trace_id, span_id, app_id, status_code, fingerprint FROM api_requests
+	requests, err := r.conn.Query(ctx, `SELECT trace_id, span_id, app_id, status_code, fingerprint, response_time_ms FROM api_requests
 		WHERE project_id = ? AND environment = ? AND trace_id IN ? AND timestamp >= ? AND timestamp <= ?`,
 		s.ProjectID, s.Environment, traces, s.From.Add(-traceSlack).UTC(), s.To.Add(traceSlack).UTC())
 	if err != nil {
@@ -337,7 +344,7 @@ func (r *Reader) traceGraphs(ctx context.Context, s Scope, roots []failingRoot) 
 	for requests.Next() {
 		var trace string
 		var req walkRequest
-		if err := requests.Scan(&trace, &req.Span, &req.App, &req.Status, &req.Fingerprint); err != nil {
+		if err := requests.Scan(&trace, &req.Span, &req.App, &req.Status, &req.Fingerprint, &req.DurationMs); err != nil {
 			return nil, fmt.Errorf("incidents: scan origin request: %w", err)
 		}
 		graphs[trace].requests[req.Span] = req
