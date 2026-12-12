@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -61,5 +62,24 @@ func TestOTLPExceptionEventLogStoresFrames(t *testing.T) {
 	s := decodeFrames(t, sink.logs[0].Frames)
 	if top := s.TopInApp(); s.Runtime != "node" || top == nil || top.Function != "loadOrder" || top.Column != 11 {
 		t.Fatalf("frames = %+v", s)
+	}
+}
+
+func TestSourceMappedExceptionStoresFramesMarkedRuntimeMapped(t *testing.T) {
+	sink := &fakeSink{}
+	h := newEdge(t, fakeVerifier{}, sink)
+	node := "Error: boom\n    at loadOrder (/app/src/orders.ts:42:11)"
+	flagged := strings.TrimSuffix(exceptionRecord("Error: boom", node), "}") + `,"attributes":{"exception.source_maps":"enabled"}}`
+	body := `{"logs":[` + flagged + `,` + exceptionRecord("Error: boom", node) + `]}`
+	if rec := post(t, h, "/v1/logs", body, nil); rec.Code != 200 || len(sink.logs) != 2 {
+		t.Fatalf("code %d %s", rec.Code, rec.Body)
+	}
+	mapped := decodeFrames(t, sink.logs[0].Frames)
+	if top := mapped.TopInApp(); top == nil || !top.RuntimeMapped {
+		t.Fatalf("flagged exception frames = %+v", mapped)
+	}
+	plain := decodeFrames(t, sink.logs[1].Frames)
+	if top := plain.TopInApp(); top == nil || top.RuntimeMapped {
+		t.Fatalf("unflagged exception frames = %+v", plain)
 	}
 }

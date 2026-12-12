@@ -41,6 +41,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/purge"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/controlplane/usercontext"
+	"github.com/apilens/apilens/internal/deploys"
 	"github.com/apilens/apilens/internal/email"
 	"github.com/apilens/apilens/internal/identity"
 	"github.com/apilens/apilens/internal/identity/account"
@@ -98,6 +99,7 @@ const (
 	modPurge      = "purge"
 	modLlmLink    = "llm-reconcile"
 	modIssues     = "issues-upkeep"
+	modDeploys    = "deploys-infer"
 	modImpact     = "incident-impact"
 	modEvidence   = "incident-evidence"
 )
@@ -202,10 +204,11 @@ func New(cfg *config.Config, logger *slog.Logger) *App {
 	// Issues are kept fresh from the error rollups every minute, also in the
 	// all-in-one process until the M4 worker role exists.
 	m.Register(modIssues, a.initIssues, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
+	m.Register(modDeploys, a.initDeploys, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(modImpact, a.initIncidentImpact, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(modEvidence, a.initIncidentEvidence, modules.Invisible(), modules.DependsOn(modPostgres, modClickHouse, modJobs))
 	m.Register(TargetAll, func(context.Context) (modules.Service, error) { return nil, nil },
-		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modImpact, modEvidence))
+		modules.DependsOn(TargetEdge, TargetQuery, TargetAPI, TargetIdentity, modAlerts, modExports, modPurge, modLlmLink, modIssues, modDeploys, modImpact, modEvidence))
 	return a
 }
 
@@ -458,6 +461,14 @@ func (a *App) initIssues(context.Context) (modules.Service, error) {
 	return nil, nil
 }
 
+// initDeploys registers the minute job that infers Deploys from the request
+// telemetry and merges explicit reports into them (ADR 0019).
+func (a *App) initDeploys(context.Context) (modules.Service, error) {
+	jobs.Register(a.workers, deploys.NewWorker(deploys.New(a.pool, a.chConn, a.logger, deploys.Options{})))
+	a.workers.Periodic(deploys.Interval, deploys.Args{})
+	return nil, nil
+}
+
 // initIncidentImpact registers the minute job that keeps the Impact summary of
 // every Incident fresh from the raw requests.
 func (a *App) initIncidentImpact(context.Context) (modules.Service, error) {
@@ -565,6 +576,7 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 	svc.WithHealthCheckPrivateNetworks(a.cfg.Alerts.HealthChecksAllowPrivate)
 	svc.WithAudit(a.pool, audit.New(a.pool))
 	svc.WithIssues(a.pool)
+	svc.WithDeploys(a.pool)
 	query.Register(api, svc, guard)
 	return nil, nil
 }

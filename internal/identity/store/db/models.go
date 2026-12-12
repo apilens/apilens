@@ -257,6 +257,28 @@ type CapturePolicy struct {
 	ResourcesDisabled     []string
 }
 
+type Deploy struct {
+	ID          int64
+	ProjectID   uuid.UUID
+	AppID       uuid.UUID
+	Environment string
+	Release     string
+	Commit      string
+	FirstSeen   time.Time
+	LastSeen    time.Time
+	Source      string
+	Url         string
+	ReportedAt  *time.Time
+	Rollback    bool
+	PreviousID  *int64
+	CreatedAt   time.Time
+}
+
+type DeployInferenceState struct {
+	Singleton     bool
+	SyncedThrough time.Time
+}
+
 type DetectorAppSetting struct {
 	ProjectID   uuid.UUID
 	Detector    string
