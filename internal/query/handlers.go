@@ -910,6 +910,7 @@ type deployOut struct {
 	Commit      string    `json:"commit" doc:"Commit that was deployed; empty when not reported."`
 	Environment string    `json:"environment" doc:"Environment deployed to."`
 	URL         string    `json:"url" doc:"Link to the release or CI run; empty when not reported."`
+	Rollback    bool      `json:"rollback" doc:"A release that served before, was replaced and was absent for 10 minutes, serving again."`
 }
 
 type deploysOutput struct {
@@ -935,7 +936,7 @@ func (s *Service) deploys(ctx context.Context, in *RangeInput) (*deploysOutput, 
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
 	rows, err := pool.Query(qctx, `
-		SELECT `+deployedAtExpr+`, release, commit, environment, url
+		SELECT `+deployedAtExpr+`, release, commit, environment, url, rollback
 		FROM deploys WHERE `+where+`
 		ORDER BY `+deployedAtExpr+` DESC, id DESC LIMIT 100`, args...)
 	if err != nil {
@@ -946,7 +947,7 @@ func (s *Service) deploys(ctx context.Context, in *RangeInput) (*deploysOutput, 
 	out.Body.Deploys = []deployOut{}
 	for rows.Next() {
 		var d deployOut
-		if err := rows.Scan(&d.DeployedAt, &d.Release, &d.Commit, &d.Environment, &d.URL); err != nil {
+		if err := rows.Scan(&d.DeployedAt, &d.Release, &d.Commit, &d.Environment, &d.URL, &d.Rollback); err != nil {
 			return nil, internalError("deploys", err)
 		}
 		out.Body.Deploys = append(out.Body.Deploys, d)

@@ -1464,6 +1464,8 @@ export interface DeployChange {
   url: string;
   /** The deployed app's id; empty for a project-wide deploy. */
   app_id: string;
+  /** A Release that served before, was replaced and was absent for 10 minutes, serving again. */
+  rollback?: boolean;
   /** The hour before the deploy's minute. */
   before: DeploySide;
   /** The hour after the deploy's minute; the minute itself is in neither side. */
@@ -2000,6 +2002,8 @@ export interface DeployCandidate {
   numbers: Record<string, number> | null;
   /** The repository's compare view between the previous Deploy's commit and this one's (GitHub and GitLab). */
   compare_url?: string;
+  /** On the Suspect deploy: the Rollback after the Incident started, after which failures stopped. */
+  rolled_back?: { release: string; at: string };
 }
 
 /** The Origin, Suspect deploy and Code of an Incident. Absent from schema version 1 Evidence. */
@@ -2569,6 +2573,8 @@ export interface ServerStackFrame {
   source_mapped?: boolean;
   /** Link to the file and line in the app's repository at the occurrence's commit; only on in-app frames with a repository and a commit. */
   url?: string;
+  /** The frame has a Debug ID but no uploaded source map, so it is still minified. */
+  source_map_missing?: boolean;
 }
 
 /** An exception of a chain: the raised one first, then its causes. Frames are innermost first. */

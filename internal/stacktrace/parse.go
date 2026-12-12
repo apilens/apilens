@@ -50,6 +50,9 @@ type Frame struct {
 	// URL links an in-app frame to its file and line in the app's repository
 	// (internal/sourcelinks). Built when the stack is read; never stored.
 	URL string `json:"url,omitempty"`
+	// SourceMapMissing marks a frame that has a Debug ID but no uploaded map,
+	// so it is still minified. Set when read, never stored.
+	SourceMapMissing bool `json:"source_map_missing,omitempty"`
 }
 
 // Exception is one exception of a chain with its frames, innermost first.

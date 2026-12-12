@@ -16,26 +16,33 @@ type Loader interface {
 
 // Apply maps, in place, every frame of stack that carries a Debug ID, was not
 // mapped by the runtime and has an uploaded map. A frame whose map is missing,
-// unreadable or does not cover its position keeps the minified position. Each
+// unreadable or does not cover its position keeps the minified position; one
+// whose map was never uploaded is marked SourceMapMissing. Each
 // map is loaded once per call. Nothing is stored: the stored frames stay as
 // they arrived.
 func Apply(ctx context.Context, loader Loader, project uuid.UUID, stack *stacktrace.Stack) {
 	if stack == nil {
 		return
 	}
-	maps := map[string]*Map{}
-	mapOf := func(debugID string) *Map {
-		if m, seen := maps[debugID]; seen {
-			return m
+	type loaded struct {
+		m       *Map
+		missing bool
+	}
+	maps := map[string]loaded{}
+	mapOf := func(debugID string) loaded {
+		if l, seen := maps[debugID]; seen {
+			return l
 		}
-		var m *Map
-		if raw, err := loader.Load(ctx, project, debugID); err == nil && raw != nil {
-			if decoded, err := Decode(raw); err == nil {
-				m = decoded
+		var l loaded
+		if raw, err := loader.Load(ctx, project, debugID); err == nil {
+			if raw == nil {
+				l.missing = true
+			} else if decoded, err := Decode(raw); err == nil {
+				l.m = decoded
 			}
 		}
-		maps[debugID] = m
-		return m
+		maps[debugID] = l
+		return l
 	}
 	for i := range stack.Exceptions {
 		for j := range stack.Exceptions[i].Frames {
@@ -43,11 +50,14 @@ func Apply(ctx context.Context, loader Loader, project uuid.UUID, stack *stacktr
 			if f.DebugID == "" || f.RuntimeMapped || f.SourceMapped {
 				continue
 			}
-			m := mapOf(f.DebugID)
-			if m == nil {
+			l := mapOf(f.DebugID)
+			if l.missing {
+				f.SourceMapMissing = true
+			}
+			if l.m == nil {
 				continue
 			}
-			pos, ok := m.Original(f.Line, f.Column)
+			pos, ok := l.m.Original(f.Line, f.Column)
 			if !ok {
 				continue
 			}

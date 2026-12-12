@@ -135,6 +135,7 @@ function CodeFrames({ stack }: { stack: EvidenceStack }) {
             )}{" "}
             <span>{frameName(f)}</span>
             {f.source ? <code className="inc-frames__source">{f.source.trim()}</code> : null}
+            {f.source_map_missing ? <span className="inc-note"> Source map not uploaded</span> : null}
           </li>
         ))}
       </ol>

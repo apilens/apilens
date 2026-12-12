@@ -20,6 +20,8 @@ export interface StackFrame {
   code: string;
   /** True when the frame is the app's own code rather than a library or the runtime. */
   inApp: boolean;
+  /** The frame is minified: its Debug ID has no uploaded source map. */
+  sourceMapMissing?: boolean;
   /** A line of the block that is not a frame (e.g. `... 5 more`, a cut line). */
   note?: string;
   /** Link to the frame's file and line in the app's repository. */

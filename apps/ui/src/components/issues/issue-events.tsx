@@ -33,7 +33,7 @@ export function IssueEvents({ project, samples, stack, apps, now, tz }: { projec
         {stack ? (
           <div id="isd-latest-stack" className="inc-block">
             <h4>Latest stack</h4>
-            <ServerStackView stack={stack} />
+            <ServerStackView stack={stack} project={project} />
           </div>
         ) : null}
       </>
@@ -136,7 +136,7 @@ export function IssueEvents({ project, samples, stack, apps, now, tz }: { projec
 
         <div id="isd-exception" className="inc-block">
           <h4>Exception</h4>
-          {sample.stack ? <ServerStackView stack={sample.stack} /> : <pre className="inc-code inc-code--stack">{sample.stack_trace || sample.message}</pre>}
+          {sample.stack ? <ServerStackView stack={sample.stack} project={project} /> : <pre className="inc-code inc-code--stack">{sample.stack_trace || sample.message}</pre>}
         </div>
 
         {live.kind === "loading" ? (

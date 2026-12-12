@@ -47,7 +47,7 @@ const quantilesIf = "quantilesTDigestMergeIf(0.5, 0.75, 0.9, 0.95, 0.99)(latency
 const deployedAtExpr = "COALESCE(reported_at, first_seen)"
 
 // deployColumns are the columns of a Deploy that deployChange scans, in order.
-const deployColumns = "to_hex(id), " + deployedAtExpr + ", release, commit, environment, url, app_id, first_seen, last_seen, source, COALESCE(to_hex(previous_id), '')"
+const deployColumns = "to_hex(id), " + deployedAtExpr + ", release, commit, environment, url, app_id, first_seen, last_seen, source, COALESCE(to_hex(previous_id), ''), rollback"
 
 // WithDeploys enables the deploy operations over the Postgres pool, where
 // inferred and reported Deploys live (ADR 0019); without it they answer 503.
@@ -65,7 +65,7 @@ func (s *Service) deployPool() (db.DBTX, error) {
 
 // scanDeploy reads the deployColumns of one row, then any extra columns.
 func scanDeploy(row pgx.Row, d *deployChange, app *uuid.UUID, extra ...any) error {
-	if err := row.Scan(append([]any{&d.ID, &d.DeployedAt, &d.Release, &d.Commit, &d.Environment, &d.URL, app, &d.FirstSeen, &d.LastSeen, &d.Source, &d.PreviousID}, extra...)...); err != nil {
+	if err := row.Scan(append([]any{&d.ID, &d.DeployedAt, &d.Release, &d.Commit, &d.Environment, &d.URL, app, &d.FirstSeen, &d.LastSeen, &d.Source, &d.PreviousID, &d.Rollback}, extra...)...); err != nil {
 		return err
 	}
 	if *app != uuid.Nil {
@@ -113,6 +113,7 @@ type deployChange struct {
 	LastSeen     time.Time `json:"last_seen" doc:"When requests of the release and commit were last seen."`
 	Source       string    `json:"source" enum:"inferred,reported,both" doc:"inferred from requests, reported to POST /v1/deploys, or both."`
 	PreviousID   string    `json:"previous_id,omitempty" doc:"The deploy first seen right before this one of the same app and environment; absent for the first."`
+	Rollback     bool      `json:"rollback" doc:"A release that served before, was replaced and was absent for 10 minutes, serving again."`
 	Release      string    `json:"release" doc:"Release name or version that was deployed."`
 	Commit       string    `json:"commit" doc:"Commit that was deployed; empty when not reported."`
 	Environment  string    `json:"environment" doc:"Environment deployed to."`

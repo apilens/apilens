@@ -76,6 +76,28 @@ test("the Diagnosis shows three rows, each with its state and reason, and a setu
   await expect(page.locator(".inc-main > section").first()).toHaveAccessibleName("Diagnosis");
 });
 
+test("the Code row of a minified frame says the source map is not uploaded and links to the setup", async ({ page }) => {
+  const code = {
+    state: "not_known",
+    reason: "Source map not uploaded",
+    numbers: {},
+    setup: { label: "Set up source maps", path: "/settings/sdk" },
+    stack: {
+      issue_id: "0a1b2c3d-0000-4000-8000-000000000004",
+      untrusted: true,
+      raw: "",
+      stack: { runtime: "node", exceptions: [{ relation: "raised", type: "Error", frames: [{ function: "u", file: "/app/dist/orders.min.js", line: 1, in_app: true, source_map_missing: true }] }] },
+    },
+  };
+  await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, diagnosis: { ...diagnosis, code } } } });
+  await signIn(page, "/project/shop/incidents/1");
+
+  const row = page.getByRole("region", { name: "Diagnosis" }).getByRole("listitem").nth(2);
+  await expect(row).toContainText("Source map not uploaded");
+  await expect(row.getByRole("link", { name: "Set up source maps" })).toHaveAttribute("href", "/project/shop/settings/sdk");
+  await expect(row.getByRole("list", { name: "Frames" })).toContainText("Source map not uploaded");
+});
+
 test("a version 1 Incident shows no Diagnosis section", async ({ page }) => {
   await post("/__fake/alerts", { evidence: { rule: "Checkout 5xx", value: { ...bundle, schema_version: 1 } } });
   await signIn(page, "/project/shop/incidents/1");
@@ -132,6 +154,13 @@ const verdicts = [
     answer: { state: "found", reason: candidate.reason, numbers: {} },
     state: "Found",
     detail: ["also deployed: v6 5 min before the incident started"],
+  },
+  {
+    name: "found with a rollback after which failures stopped",
+    deploys: [{ ...candidate, rolled_back: { release: "v4", at: "2026-12-01T09:12:00Z" } }],
+    answer: { state: "found", reason: `${candidate.reason}; rolled back to v4 at 09:12, failures stopped`, numbers: {} },
+    state: "Found",
+    detail: ["rolled back to v4 at 09:12, failures stopped"],
   },
 ] as const;
 
