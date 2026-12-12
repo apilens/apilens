@@ -628,6 +628,8 @@ export interface UserContext {
   capabilities: Record<string, string[]>;
   /** Absent from a server that predates the switches: then no section is released. */
   sections?: Sections;
+  /** Whether the user's email is in `identity.instance_admins`; absent from an older server. */
+  instance_admin?: boolean;
 }
 
 /** `GET /users/me/sessions` item (SessionInfo in the spec): one live sign-in of the user. */
@@ -688,6 +690,55 @@ export interface SSOConnection {
   updated_at: string;
   /** The last successful sign-in through the connection; null if none yet. */
   last_login_at: string | null;
+}
+
+/** `GET /instance/github-app`: the install's own GitHub App; its key and webhook secret are never returned. */
+export interface GitHubApp {
+  created: boolean;
+  base_url?: string;
+  app_id?: number;
+  slug?: string;
+  html_url?: string;
+  created_at?: string;
+}
+
+/** `POST /instance/github-app/manifest`: what the browser POSTs to GitHub to create the App. */
+export interface GitHubManifestStart {
+  post_url: string;
+  manifest: string;
+}
+
+/** An organization's Repository connection (`kind` github). `broken`: GitHub no longer honours the installation. */
+export interface RepositoryConnection {
+  kind: "github";
+  base_url: string;
+  installation_id: number;
+  account_login: string;
+  status: "active" | "broken";
+  broken_at: string | null;
+  created_at: string;
+}
+
+/** `GET /orgs/{slug}/repository-connection`. */
+export interface RepositoryConnectionState {
+  github_app: GitHubApp;
+  /** Where an organization admin installs the App; null until the App is created. */
+  install_url: string | null;
+  connection?: RepositoryConnection;
+}
+
+/** A repository a connection grants. */
+export interface ConnectedRepository {
+  full_name: string;
+  html_url: string;
+  private: boolean;
+}
+
+/** `GET /apps/{id}/connected-repositories`: what an app can pick from and what it picked. */
+export interface AppConnectedRepositories {
+  connection: "none" | "active" | "broken";
+  selected: string | null;
+  repositories: ConnectedRepository[] | null;
 }
 
 /** `PUT /orgs/{slug}/sso` (#300). Omit `client_secret` (or send the mask) to keep the stored one. */
@@ -3969,6 +4020,26 @@ export function createClient(config: ClientConfig) {
     deleteOrgSSO: (slug: string, o: Authed) => request<void>("DELETE", `/orgs/${seg(slug)}/sso`, o),
     testOrgSSO: (slug: string, issuer: string | undefined, o: Authed) =>
       request<SSOTestResult>("POST", `/orgs/${seg(slug)}/sso/test`, { ...o, body: issuer ? { issuer } : {} }),
+
+    // api: instance GitHub App and the organization's Repository connection (Incidents v2) ----
+    getGitHubApp: (o: Authed) => request<GitHubApp>("GET", "/instance/github-app", o),
+    startGitHubManifest: (baseUrl: string, o: Authed) =>
+      request<GitHubManifestStart>("POST", "/instance/github-app/manifest", { ...o, body: { base_url: baseUrl } }),
+    createGitHubApp: (code: string, state: string, o: Authed) =>
+      request<GitHubApp>("POST", "/instance/github-app", { ...o, body: { code, state } }),
+    getRepositoryConnection: (slug: string, o: Authed) =>
+      request<RepositoryConnectionState>("GET", `/orgs/${seg(slug)}/repository-connection`, o),
+    connectGitHub: (slug: string, installationId: number, state: string, o: Authed) =>
+      request<RepositoryConnection>("POST", `/orgs/${seg(slug)}/repository-connection/github`, {
+        ...o,
+        body: { installation_id: installationId, state },
+      }),
+    deleteRepositoryConnection: (slug: string, o: Authed) =>
+      request<void>("DELETE", `/orgs/${seg(slug)}/repository-connection`, o),
+    getAppConnectedRepositories: (appId: string, o: Authed) =>
+      request<AppConnectedRepositories>("GET", `/apps/${seg(appId)}/connected-repositories`, o),
+    putAppConnectedRepository: (appId: string, repository: string, o: Authed) =>
+      request<AppConnectedRepositories>("PUT", `/apps/${seg(appId)}/connected-repository`, { ...o, body: { repository } }),
 
     // api: organization members (#280) and invitations (#281) ---------------------------------
     listMembers: (slug: string, o: Authed) =>

@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, type ReactNode, type SyntheticEvent, createContext, useCallback, useContext, useEffect, useId, useRef, useState, useTransition } from "react";
-import { type AppActionResult, acknowledgeApp, archiveApp, deleteApp, mergeApp, renameApp, restoreApp, saveAppRepository } from "@/app/project/[project]/apps/actions";
+import { type AppActionResult, acknowledgeApp, archiveApp, deleteApp, loadConnectedRepositories, mergeApp, renameApp, restoreApp, saveAppRepository, saveConnectedRepository } from "@/app/project/[project]/apps/actions";
 import { MAX_APP_NAME, STATE_LABEL, canDelete, canRestore, checkAppName, doneText, mergeExplainer, mergeTargets, originText, stateText } from "@/lib/app-manage";
-import type { ManagedApp } from "@/lib/identity";
+import type { AppConnectedRepositories, ManagedApp } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import { ObIcon } from "../onboarding/ob";
 import { PopMenu } from "../pop-menu";
@@ -344,7 +344,21 @@ function RepositoryDialog({ app, onClose }: { app: ManagedApp; onClose: () => vo
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const modal = useModal(onClose, pending);
-  const ids = { title: useId(), url: useId(), from: useId(), to: useId(), hint: useId(), err: useId() };
+  const ids = { title: useId(), url: useId(), from: useId(), to: useId(), hint: useId(), err: useId(), picked: useId() };
+  // What the organization's Repository connection offers; null until it has answered.
+  const [offer, setOffer] = useState<AppConnectedRepositories | null>(null);
+  const [picked, setPicked] = useState("");
+  useEffect(() => {
+    let live = true;
+    loadConnectedRepositories(project, app.id).then((r) => {
+      if (!live || !r.ok) return;
+      setOffer(r.data);
+      setPicked(r.data.selected ?? "");
+    });
+    return () => {
+      live = false;
+    };
+  }, [project, app.id]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -354,6 +368,13 @@ function RepositoryDialog({ app, onClose }: { app: ManagedApp; onClose: () => vo
       if (!result.ok) {
         setError(result.error);
         return;
+      }
+      if (offer && offer.connection === "active" && picked !== (offer.selected ?? "")) {
+        const pick = await saveConnectedRepository(project, app.id, picked);
+        if (!pick.ok) {
+          setError(pick.error);
+          return;
+        }
       }
       announce({ tone: "ok", text: doneText("repository", app) });
       onClose();
@@ -369,6 +390,25 @@ function RepositoryDialog({ app, onClose }: { app: ManagedApp; onClose: () => vo
           <p>Stack frames and Deploys link to this repository. Leave it empty to use the project’s.</p>
         </div>
         <div className="ak-dialog__body">
+          {offer?.connection === "active" ? (
+            <div className="ob-f">
+              <label className="ob-l" htmlFor={ids.picked}>
+                Connected repository<small>replaces the link below</small>
+              </label>
+              <select id={ids.picked} value={picked} onChange={(e) => setPicked(e.target.value)}>
+                <option value="">None, use the link below</option>
+                {(offer.repositories ?? []).map((r) => (
+                  <option key={r.full_name} value={r.full_name}>
+                    {r.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : offer?.connection === "broken" ? (
+            <p className="ob-err" role="alert">
+              The organization’s GitHub connection is broken, so its repositories can’t be listed. An organization admin connects it again under Organization settings, Repositories.
+            </p>
+          ) : null}
           <div className="ob-f">
             <label className="ob-l" htmlFor={ids.url}>
               Repository
