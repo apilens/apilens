@@ -15064,11 +15064,16 @@
         "additionalProperties": false,
         "properties": {
           "app": {
-            "description": "The app's name when the Diagnosis was captured.",
+            "description": "The app's name when the Diagnosis was captured; the normalised host of a Dependency.",
             "type": "string"
           },
           "app_id": {
+            "description": "The zero UUID for a Dependency.",
             "type": "string"
+          },
+          "dependency": {
+            "description": "True when this is a Dependency, a service that does not report to APILens.",
+            "type": "boolean"
           },
           "share": {
             "description": "Traces as a fraction, 0 to 1, of the failing traces.",
@@ -15093,10 +15098,11 @@
         "additionalProperties": false,
         "properties": {
           "app": {
+            "description": "The app's name; the normalised host of a Dependency.",
             "type": "string"
           },
           "app_id": {
-            "description": "The Origin app; when the answer is Not known, the leading candidate.",
+            "description": "The Origin app; when the answer is Not known, the leading candidate. The zero UUID for a Dependency.",
             "type": "string"
           },
           "candidates": {
@@ -15108,6 +15114,10 @@
               "array",
               "null"
             ]
+          },
+          "dependency": {
+            "description": "True when the Origin is a Dependency, a service that does not report to APILens.",
+            "type": "boolean"
           },
           "failing_traces": {
             "description": "The failing traces followed: failing requests of the Incident, one per trace.",
