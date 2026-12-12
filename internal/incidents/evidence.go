@@ -728,6 +728,18 @@ func (c *Capturer) capture(ctx context.Context, inc dueEvidence, now time.Time) 
 		if err := c.syncOriginLink(ctx, inc, linked); err != nil {
 			return err
 		}
+		var host string
+		if walk.Verdict.Found {
+			host = walk.Ref().Host
+		}
+		peers, err := c.sharedPeers(ctx, inc, host, to)
+		if err != nil {
+			return err
+		}
+		if err := c.syncSharedLinks(ctx, inc, peers); err != nil {
+			return err
+		}
+		diagnosis.SharedDependency = combineImpact(host, impact, peers)
 	}
 	links, err := LoadLinks(ctx, c.pool, inc.ID)
 	if err != nil {

@@ -7250,6 +7250,10 @@
             "$ref": "#/components/schemas/OriginDetail",
             "description": "The shares behind the Origin answer."
           },
+          "shared_dependency": {
+            "$ref": "#/components/schemas/SharedDependency",
+            "description": "The combined harm when other Incidents share this one's Dependency Origin (ADR 0020)."
+          },
           "suspect_deploy": {
             "$ref": "#/components/schemas/DiagnosisAnswer",
             "description": "The Deploy of the Origin that changed things."
@@ -19195,6 +19199,36 @@
         },
         "required": [
           "severity"
+        ],
+        "type": "object"
+      },
+      "SharedDependency": {
+        "additionalProperties": false,
+        "properties": {
+          "anonymous": {
+            "$ref": "#/components/schemas/AnonymousTraffic",
+            "description": "The anonymous traffic across those Incidents, one bucket however many Incidents it falls in."
+          },
+          "consumers": {
+            "description": "The identified Consumers affected across those Incidents, each counted once.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "host": {
+            "description": "The normalised host of the shared Dependency.",
+            "type": "string"
+          },
+          "incidents": {
+            "description": "How many Incidents share it, this one included.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "incidents",
+          "consumers",
+          "anonymous"
         ],
         "type": "object"
       },
