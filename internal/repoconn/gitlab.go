@@ -15,13 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
-	"github.com/apilens/apilens/internal/identity/audit"
 )
-
-// KindGitLab is the kind of a connection to GitLab.com or a self-managed
-// GitLab, made through an OAuth application the organization registers.
-const KindGitLab = "gitlab"
 
 // GitLabScope is the only scope the OAuth application is asked for: read
 // access to the API, which covers compare, commits, blame and files.
@@ -199,37 +193,21 @@ func (s *Service) ConnectGitLab(ctx context.Context, user, org uuid.UUID, code, 
 	if tag.RowsAffected() == 0 {
 		return Connection{}, ErrBadState
 	}
-	if err := clearOtherPicks(ctx, tx, org, KindGitLab, p.base); err != nil {
-		return Connection{}, err
-	}
-	c, err := scanConnection(tx.QueryRow(ctx, `INSERT INTO repository_connections (org_id, kind, base_url, installation_id, account_login, created_by)
-		VALUES ($1, $2, $3, 0, $4, $5)
-		ON CONFLICT (org_id) DO UPDATE SET kind = EXCLUDED.kind, base_url = EXCLUDED.base_url,
-			installation_id = 0, account_login = EXCLUDED.account_login,
-			status = 'active', broken_at = NULL, created_by = EXCLUDED.created_by, created_at = now()
-		RETURNING `+connectionColumns, org, KindGitLab, p.base, me.Username, user))
-	if err != nil {
-		return Connection{}, fmt.Errorf("repoconn: store connection: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO gitlab_credentials (org_id, application_id, redirect_uri, client_secret_enc, access_token_enc, refresh_token_enc, expires_at, refreshed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (org_id) DO UPDATE SET application_id = EXCLUDED.application_id, redirect_uri = EXCLUDED.redirect_uri,
-			client_secret_enc = EXCLUDED.client_secret_enc, access_token_enc = EXCLUDED.access_token_enc,
-			refresh_token_enc = EXCLUDED.refresh_token_enc, expires_at = EXCLUDED.expires_at, refreshed_at = EXCLUDED.refreshed_at`,
-		org, p.applicationID, p.redirectURI, p.secretEnc, accessEnc, refreshEnc, tok.expiry(s.now()), s.now()); err != nil {
-		return Connection{}, fmt.Errorf("repoconn: store credentials: %w", err)
-	}
-	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
-		User: &user, Actor: &user, Org: &org, Kind: audit.RepositoryConnectionCreated,
-		Target: audit.Target{Type: "repository_connection", ID: org.String(), Label: me.Username},
-		Meta:   map[string]any{"kind": KindGitLab, "base_url": p.base, "application_id": p.applicationID},
-	}); err != nil {
-		return Connection{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Connection{}, fmt.Errorf("repoconn: commit: %w", err)
-	}
-	return c, nil
+	return s.saveConnection(ctx, tx, user, org, newConnection{
+		kind: KindGitLab, base: p.base, login: me.Username,
+		meta: map[string]any{"application_id": p.applicationID},
+		keep: func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO gitlab_credentials (org_id, application_id, redirect_uri, client_secret_enc, access_token_enc, refresh_token_enc, expires_at, refreshed_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				ON CONFLICT (org_id) DO UPDATE SET application_id = EXCLUDED.application_id, redirect_uri = EXCLUDED.redirect_uri,
+					client_secret_enc = EXCLUDED.client_secret_enc, access_token_enc = EXCLUDED.access_token_enc,
+					refresh_token_enc = EXCLUDED.refresh_token_enc, expires_at = EXCLUDED.expires_at, refreshed_at = EXCLUDED.refreshed_at`,
+				org, p.applicationID, p.redirectURI, p.secretEnc, accessEnc, refreshEnc, tok.expiry(s.now()), s.now()); err != nil {
+				return fmt.Errorf("repoconn: store credentials: %w", err)
+			}
+			return nil
+		},
+	})
 }
 
 func (s *Service) sealTokens(org uuid.UUID, tok gitLabTokens) (access, refresh []byte, err error) {
@@ -341,6 +319,21 @@ func (s *Service) gitLabToken(ctx context.Context, c Connection, stale string) (
 		}
 	}
 	return tok.Access, nil
+}
+
+// gitLabHost is the host of a GitLab connection.
+type gitLabHost struct{ s *Service }
+
+func (h gitLabHost) check(ctx context.Context, c Connection) (Connection, error) {
+	return h.s.checkGitLab(ctx, c)
+}
+
+func (h gitLabHost) fetch(ctx context.Context, c Connection, method, path string, body, out any) (http.Header, error) {
+	return h.s.fetchGitLab(ctx, c, method, path, body, out)
+}
+
+func (h gitLabHost) repositories(ctx context.Context, c Connection) ([]Repository, error) {
+	return h.s.gitLabRepositories(ctx, c.OrgID)
 }
 
 // fetchGitLab is Fetch for a GitLab connection: path is under /api/v4. A

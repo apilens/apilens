@@ -31,9 +31,37 @@ import (
 	"github.com/apilens/apilens/internal/identity/keys"
 )
 
-// KindGitHub is the kind of a connection to GitHub or GitHub Enterprise
-// Server.
-const KindGitHub = "github"
+// Kind is the host kind of a Repository connection.
+type Kind string
+
+// The kinds of connection.
+const (
+	// KindGitHub: GitHub or GitHub Enterprise Server, through the install's
+	// GitHub App.
+	KindGitHub Kind = "github"
+	// KindGitLab: GitLab.com or a self-managed GitLab, through an OAuth
+	// application the organization registers (gitlab.go).
+	KindGitLab Kind = "gitlab"
+)
+
+// host is what differs between GitHub and GitLab once a connection exists.
+type host interface {
+	// check asks the host whether it still honours the connection and
+	// records the answer.
+	check(ctx context.Context, c Connection) (Connection, error)
+	// fetch calls the host's API as the connection (see Fetch).
+	fetch(ctx context.Context, c Connection, method, path string, body, out any) (http.Header, error)
+	// repositories lists what the connection grants (see Repositories).
+	repositories(ctx context.Context, c Connection) ([]Repository, error)
+}
+
+// hostOf is the one place a connection's kind picks its host.
+func (s *Service) hostOf(c Connection) host {
+	if c.Kind == KindGitLab {
+		return gitLabHost{s}
+	}
+	return gitHubHost{s}
+}
 
 // Connection statuses.
 const (

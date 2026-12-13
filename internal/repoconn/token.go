@@ -97,9 +97,11 @@ func (s *Service) Fetch(ctx context.Context, org uuid.UUID, method, path string,
 	if err != nil {
 		return nil, err
 	}
-	if c.Kind == KindGitLab {
-		return s.fetchGitLab(ctx, c, method, path, body, out)
-	}
+	return s.hostOf(c).fetch(ctx, c, method, path, body, out)
+}
+
+func (h gitHubHost) fetch(ctx context.Context, c Connection, method, path string, body, out any) (http.Header, error) {
+	s := h.s
 	target := APIBase(c.BaseURL) + path
 	if path == "/graphql" {
 		target = graphQLURL(c.BaseURL)
@@ -147,20 +149,21 @@ func (s *Service) Repositories(ctx context.Context, org uuid.UUID) ([]Repository
 	if err != nil {
 		return nil, err
 	}
-	if c.Kind == KindGitLab {
-		return s.gitLabRepositories(ctx, org)
-	}
+	return s.hostOf(c).repositories(ctx, c)
+}
+
+func (h gitHubHost) repositories(ctx context.Context, c Connection) ([]Repository, error) {
 	all := []Repository{}
 	for page := 1; page <= maxRepositoryPages; page++ {
 		var out struct {
 			Repositories []Repository `json:"repositories"`
 		}
-		h, err := s.Fetch(ctx, org, http.MethodGet, "/installation/repositories?per_page=100&page="+strconv.Itoa(page), nil, &out)
+		hdr, err := h.fetch(ctx, c, http.MethodGet, "/installation/repositories?per_page=100&page="+strconv.Itoa(page), nil, &out)
 		if err != nil {
 			return nil, fmt.Errorf("list repositories: %w", err)
 		}
 		all = append(all, out.Repositories...)
-		if !strings.Contains(h.Get("Link"), `rel="next"`) {
+		if !strings.Contains(hdr.Get("Link"), `rel="next"`) {
 			break
 		}
 	}

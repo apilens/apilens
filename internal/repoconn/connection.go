@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -23,7 +24,7 @@ import (
 // Connection is an organization's Repository connection.
 type Connection struct {
 	OrgID          uuid.UUID
-	Kind           string
+	Kind           Kind
 	BaseURL        string
 	InstallationID int64
 	AccountLogin   string
@@ -123,7 +124,42 @@ func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installation
 		return Connection{}, fmt.Errorf("repoconn: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := clearOtherPicks(ctx, tx, org, KindGitHub, app.BaseURL); err != nil {
+	c, err := s.saveConnection(ctx, tx, user, org, newConnection{
+		kind: KindGitHub, base: app.BaseURL, installationID: installationID, login: in.Account.Login,
+		meta: map[string]any{"installation_id": installationID},
+		keep: func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `DELETE FROM gitlab_credentials WHERE org_id = $1`, org); err != nil {
+				return fmt.Errorf("repoconn: drop gitlab credentials: %w", err)
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		return Connection{}, err
+	}
+	s.forget(c)
+	return c, nil
+}
+
+// newConnection is a Repository connection to store: its host, and what its
+// kind audits and keeps beside it.
+type newConnection struct {
+	kind           Kind
+	base           string
+	installationID int64
+	login          string
+	// meta is the audit metadata beside kind and base_url.
+	meta map[string]any
+	// keep writes, in the same transaction, what the kind keeps beside the
+	// connection row.
+	keep func(tx pgx.Tx) error
+}
+
+// saveConnection makes n the organization's Repository connection within
+// tx, replacing any other and clearing the repositories its apps picked
+// from another host, audits it as created by user and commits.
+func (s *Service) saveConnection(ctx context.Context, tx pgx.Tx, user, org uuid.UUID, n newConnection) (Connection, error) {
+	if err := clearOtherPicks(ctx, tx, org, n.kind, n.base); err != nil {
 		return Connection{}, err
 	}
 	c, err := scanConnection(tx.QueryRow(ctx, `INSERT INTO repository_connections (org_id, kind, base_url, installation_id, account_login, created_by)
@@ -131,7 +167,7 @@ func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installation
 		ON CONFLICT (org_id) DO UPDATE SET kind = EXCLUDED.kind, base_url = EXCLUDED.base_url,
 			installation_id = EXCLUDED.installation_id, account_login = EXCLUDED.account_login,
 			status = 'active', broken_at = NULL, created_by = EXCLUDED.created_by, created_at = now()
-		RETURNING `+connectionColumns, org, KindGitHub, app.BaseURL, installationID, in.Account.Login, user))
+		RETURNING `+connectionColumns, org, n.kind, n.base, n.installationID, n.login, user))
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return Connection{}, ErrInstallationTaken
@@ -139,20 +175,21 @@ func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installation
 	if err != nil {
 		return Connection{}, fmt.Errorf("repoconn: store connection: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM gitlab_credentials WHERE org_id = $1`, org); err != nil {
-		return Connection{}, fmt.Errorf("repoconn: drop gitlab credentials: %w", err)
+	if err := n.keep(tx); err != nil {
+		return Connection{}, err
 	}
+	meta := map[string]any{"kind": n.kind, "base_url": n.base}
+	maps.Copy(meta, n.meta)
 	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
 		User: &user, Actor: &user, Org: &org, Kind: audit.RepositoryConnectionCreated,
-		Target: audit.Target{Type: "repository_connection", ID: org.String(), Label: in.Account.Login},
-		Meta:   map[string]any{"kind": KindGitHub, "base_url": app.BaseURL, "installation_id": installationID},
+		Target: audit.Target{Type: "repository_connection", ID: org.String(), Label: n.login},
+		Meta:   meta,
 	}); err != nil {
 		return Connection{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Connection{}, fmt.Errorf("repoconn: commit: %w", err)
 	}
-	s.forget(c)
 	return c, nil
 }
 
@@ -224,7 +261,7 @@ func (s *Service) proveAccess(ctx context.Context, installationID int64, code st
 // clearOtherPicks clears the repositories the organization's apps picked
 // from a connection to another host than kind at base: they name
 // repositories the new connection does not have.
-func clearOtherPicks(ctx context.Context, tx pgx.Tx, org uuid.UUID, kind, base string) error {
+func clearOtherPicks(ctx context.Context, tx pgx.Tx, org uuid.UUID, kind Kind, base string) error {
 	if _, err := tx.Exec(ctx, `UPDATE apps SET connected_repository = NULL
 		WHERE connected_repository IS NOT NULL AND project_id IN (SELECT id FROM projects WHERE org_id = $1)
 			AND EXISTS (SELECT 1 FROM repository_connections WHERE org_id = $1 AND (kind <> $2 OR base_url <> $3))`, org, kind, base); err != nil {
@@ -278,9 +315,14 @@ func (s *Service) Check(ctx context.Context, org uuid.UUID) (Connection, error) 
 	if err != nil {
 		return Connection{}, err
 	}
-	if c.Kind == KindGitLab {
-		return s.checkGitLab(ctx, c)
-	}
+	return s.hostOf(c).check(ctx, c)
+}
+
+// gitHubHost is the host of a GitHub connection.
+type gitHubHost struct{ s *Service }
+
+func (h gitHubHost) check(ctx context.Context, c Connection) (Connection, error) {
+	s := h.s
 	jwtToken, _, err := s.appJWT(ctx)
 	if err != nil {
 		return c, err
