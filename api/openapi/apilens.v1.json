@@ -18775,7 +18775,7 @@
             "type": "string"
           },
           "partial": {
-            "description": "True when the range held more commits than were checked: only the latest 250 are.",
+            "description": "True when the range held more commits than were checked (only the latest 250 are), or the host cut the range's diffs short (GitLab).",
             "type": "boolean"
           },
           "reason": {

@@ -36,6 +36,10 @@ type Comparison struct {
 	// FilesTruncated is true when the host may have listed fewer files than
 	// the range changed.
 	FilesTruncated bool
+	// DiffsIncomplete is true when the host cut the range's diffs short (a
+	// GitLab comparison that timed out, or a too large diff), so the search
+	// is partial even though every commit was listed.
+	DiffsIncomplete bool
 }
 
 // BlameRange is a run of lines of a file last changed by one commit.
