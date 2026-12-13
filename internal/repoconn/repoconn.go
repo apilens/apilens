@@ -64,25 +64,26 @@ var (
 	ErrInstallationTaken = errors.New("repoconn: installation connected to another organization")
 	// ErrNotConnected: the organization has no Repository connection.
 	ErrNotConnected = errors.New("repoconn: not connected")
-	// ErrBroken: GitHub no longer honours the organization's installation.
+	// ErrBroken: GitHub no longer honours the organization's installation,
+	// or GitLab refused to refresh its token.
 	ErrBroken = errors.New("repoconn: connection broken")
 	// ErrUnknownApp: no active app has the id.
 	ErrUnknownApp = errors.New("repoconn: unknown app")
 	// ErrRepositoryNotConnected: the repository is not among the
 	// installation's repositories.
 	ErrRepositoryNotConnected = errors.New("repoconn: repository not in the connection")
-	// ErrRateLimited: GitHub answered with a rate limit.
+	// ErrRateLimited: GitHub or GitLab answered with a rate limit.
 	ErrRateLimited = errors.New("repoconn: github rate limit")
 )
 
-// UpstreamError is a response of GitHub the caller did not expect.
+// UpstreamError is a response of GitHub or GitLab the caller did not expect.
 type UpstreamError struct {
 	Status  int
 	Message string
 }
 
 func (e *UpstreamError) Error() string {
-	return fmt.Sprintf("repoconn: github answered %d: %s", e.Status, e.Message)
+	return fmt.Sprintf("repoconn: repository host answered %d: %s", e.Status, e.Message)
 }
 
 // Auditor records audit events; *audit.Recorder satisfies it.
@@ -219,7 +220,12 @@ type state struct {
 	User uuid.UUID `json:"u"`
 	Org  uuid.UUID `json:"o,omitzero"`
 	Base string    `json:"b,omitempty"`
-	Exp  int64     `json:"e"`
+	// App, Secret and Redirect are a GitLab OAuth application's id, secret
+	// and redirect URI, carried from authorizing to connecting.
+	App      string `json:"a,omitempty"`
+	Secret   string `json:"s,omitempty"`
+	Redirect string `json:"r,omitempty"`
+	Exp      int64  `json:"e"`
 }
 
 func (s *Service) sealState(st state) (string, error) {

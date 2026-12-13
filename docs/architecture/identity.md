@@ -893,6 +893,7 @@ Rules:
 | `repository_connection_broken` | 409 Conflict | GitHub no longer honours this organization's installation. Connect again. |
 | `repository_not_connected` | 422 Unprocessable Entity | That repository isn't one the organization's connection grants. |
 | `github_unavailable` | 502 Bad Gateway | GitHub couldn't be reached or refused the request. Try again shortly. |
+| `gitlab_unavailable` | 502 Bad Gateway | GitLab couldn't be reached or refused the request. Try again shortly. |
 | `forbidden` | 403 Forbidden | You don't have permission to do that. |
 | `not_found` | 404 Not Found | We couldn't find that, or you don't have access to it. |
 | `authz_unavailable` | 503 Service Unavailable | We couldn't check your permissions. Try again in {retry_after} seconds. |

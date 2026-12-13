@@ -379,6 +379,17 @@ type GithubApp struct {
 	CreatedAt        time.Time
 }
 
+type GitlabCredential struct {
+	OrgID           uuid.UUID
+	ApplicationID   string
+	RedirectUri     string
+	ClientSecretEnc []byte
+	AccessTokenEnc  []byte
+	RefreshTokenEnc []byte
+	ExpiresAt       time.Time
+	RefreshedAt     time.Time
+}
+
 type HealthCheck struct {
 	ID             uuid.UUID
 	ProjectID      uuid.UUID
@@ -830,6 +841,22 @@ type SigningKey struct {
 	CreatedAt     time.Time
 	ActivatedAt   *time.Time
 	RetiredAt     *time.Time
+}
+
+type SuspectCommit struct {
+	IssueID       uuid.UUID
+	DeployID      int64
+	Result        []byte
+	ComputedAt    *time.Time
+	AttemptedAt   *time.Time
+	NextAttemptAt *time.Time
+	LastError     string
+}
+
+type SuspectCommitFile struct {
+	Repository string
+	Sha        string
+	Files      []string
 }
 
 type UptimeMonitor struct {
