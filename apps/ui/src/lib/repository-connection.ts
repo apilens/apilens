@@ -12,19 +12,19 @@ export function canManageRepositories(role: OrgRole): boolean {
 export function repositoryError(code: string): string {
   switch (code) {
     case "github_app_not_created":
-      return "GitHub App not created. An instance admin creates it first, then you can connect repositories.";
+      return "This install has no GitHub App yet. An instance admin creates it first.";
     case "github_app_exists":
       return "This install already has a GitHub App.";
     case "invalid_state":
       return "That link isn’t valid or has expired. Start again.";
     case "installation_not_found":
-      return "GitHub doesn’t know that installation of the APILens App. Install it again.";
+      return "GitHub doesn’t recognise that installation of this install’s GitHub App, or your GitHub account can’t access it.";
     case "installation_taken":
       return "Another organization already connected that installation.";
     case "repository_connection_not_found":
-      return "This organization hasn’t connected its repositories.";
+      return "This organization hasn’t connected its repositories yet.";
     case "repository_connection_broken":
-      return "GitHub or GitLab no longer honours this connection. Connect again.";
+      return "GitHub or GitLab no longer honours this organization’s connection. Connect again.";
     case "repository_not_connected":
       return "That repository isn’t one the connection grants.";
     case "github_unavailable":

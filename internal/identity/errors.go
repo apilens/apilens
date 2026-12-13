@@ -156,8 +156,8 @@ const (
 	// CodeRepositoryConnectionNotFound: the organization has no Repository
 	// connection.
 	CodeRepositoryConnectionNotFound ErrCode = "repository_connection_not_found"
-	// CodeRepositoryConnectionBroken: GitHub no longer honours the
-	// organization's installation; connect again.
+	// CodeRepositoryConnectionBroken: GitHub or GitLab no longer honours the
+	// organization's connection; connect again.
 	CodeRepositoryConnectionBroken ErrCode = "repository_connection_broken"
 	// CodeRepositoryNotConnected: the repository is not among the ones the
 	// organization's connection grants.
@@ -265,7 +265,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeInstallationNotFound:         {http.StatusUnprocessableEntity, "Installation not recognised", "GitHub does not recognise that installation of this install's GitHub App, or your GitHub account cannot access it."},
 	CodeInstallationTaken:            {http.StatusConflict, "Installation connected elsewhere", "Another organization already connected this installation."},
 	CodeRepositoryConnectionNotFound: {http.StatusConflict, "Repositories not connected", "This organization has not connected its repositories."},
-	CodeRepositoryConnectionBroken:   {http.StatusConflict, "Connection broken", "GitHub no longer honours this organization's installation. Connect again."},
+	CodeRepositoryConnectionBroken:   {http.StatusConflict, "Connection broken", "GitHub or GitLab no longer honours this organization's connection. Connect again."},
 	CodeRepositoryNotConnected:       {http.StatusUnprocessableEntity, "Repository not connected", "This repository is not one the organization's connection grants."},
 	CodeGitHubUnavailable:            {http.StatusBadGateway, "GitHub unavailable", "GitHub could not be reached or refused the request. Try again shortly."},
 	CodeGitLabUnavailable:            {http.StatusBadGateway, "GitLab unavailable", "GitLab could not be reached or refused the request. Try again shortly."},

@@ -890,7 +890,7 @@ Rules:
 | `installation_not_found` | 422 Unprocessable Entity | GitHub doesn't recognise that installation of this install's GitHub App, or your GitHub account can't access it. |
 | `installation_taken` | 409 Conflict | Another organization already connected that installation. |
 | `repository_connection_not_found` | 409 Conflict | This organization hasn't connected its repositories yet. |
-| `repository_connection_broken` | 409 Conflict | GitHub no longer honours this organization's installation. Connect again. |
+| `repository_connection_broken` | 409 Conflict | GitHub or GitLab no longer honours this organization's connection. Connect again. |
 | `repository_not_connected` | 422 Unprocessable Entity | That repository isn't one the organization's connection grants. |
 | `github_unavailable` | 502 Bad Gateway | GitHub couldn't be reached or refused the request. Try again shortly. |
 | `gitlab_unavailable` | 502 Bad Gateway | GitLab couldn't be reached or refused the request. Try again shortly. |

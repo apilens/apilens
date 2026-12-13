@@ -40,8 +40,11 @@ describe("checkGitHubBaseUrl", () => {
 });
 
 describe("repositoryError", () => {
-  it("names the setup gap in the sentence the spec gives", () => {
-    expect(repositoryError("github_app_not_created")).toMatch(/GitHub App not created/);
+  it("says what the error catalogue's UI copy says", () => {
+    expect(repositoryError("github_app_not_created")).toBe("This install has no GitHub App yet. An instance admin creates it first.");
+    expect(repositoryError("installation_not_found")).toBe("GitHub doesn’t recognise that installation of this install’s GitHub App, or your GitHub account can’t access it.");
+    expect(repositoryError("repository_connection_not_found")).toBe("This organization hasn’t connected its repositories yet.");
+    expect(repositoryError("repository_connection_broken")).toBe("GitHub or GitLab no longer honours this organization’s connection. Connect again.");
   });
 
   it("falls back for unknown codes", () => {
