@@ -190,7 +190,7 @@ func TestRepositoryConnectionFlow(t *testing.T) {
 	if st := jsonOf[RepositoryConnectionState](t, body); st.GitHubApp.Created || st.InstallURL != nil || st.Connection != nil {
 		t.Fatalf("before app = %+v", st)
 	}
-	code, body = f.send(http.MethodPost, admin, connPath+"/github", map[string]any{"installation_id": 1, "state": "acme.x"})
+	code, body = f.send(http.MethodPost, admin, connPath+"/github", map[string]any{"installation_id": 1, "code": "x", "state": "acme.x"})
 	f.expect(t, "connect before app", code, body, http.StatusConflict, "github_app_not_created")
 
 	// Manifest flow: webhooks are off, the App only reads contents.
@@ -209,11 +209,16 @@ func TestRepositoryConnectionFlow(t *testing.T) {
 		Hook struct {
 			Active bool `json:"active"`
 		} `json:"hook_attributes"`
-		Perms    map[string]string `json:"default_permissions"`
-		Redirect string            `json:"redirect_url"`
-		Setup    string            `json:"setup_url"`
+		Perms     map[string]string `json:"default_permissions"`
+		Redirect  string            `json:"redirect_url"`
+		Setup     string            `json:"setup_url"`
+		OAuth     bool              `json:"request_oauth_on_install"`
+		Callbacks []string          `json:"callback_urls"`
 	}](t, start.Manifest)
-	if mf.Hook.Active || mf.Perms["contents"] != "read" || len(mf.Perms) != 2 || mf.Redirect != rcUIURL+"/settings/github-app" || mf.Setup != rcUIURL+"/github/installed" {
+	// The installing admin authorizes the App as their GitHub user, which
+	// proves they can reach the installation; GitHub then skips setup_url.
+	if mf.Hook.Active || mf.Perms["contents"] != "read" || len(mf.Perms) != 2 || mf.Redirect != rcUIURL+"/settings/github-app" ||
+		!mf.OAuth || len(mf.Callbacks) != 1 || mf.Callbacks[0] != rcUIURL+"/github/installed" || mf.Setup != "" {
 		t.Fatalf("manifest = %s", start.Manifest)
 	}
 	state := mustQuery(t, start.PostURL, "state")
@@ -234,12 +239,12 @@ func TestRepositoryConnectionFlow(t *testing.T) {
 	code, body = f.send(http.MethodPost, f.root, InstanceGitHubAppPath, map[string]any{"code": f.gh.ManifestCode(), "state": state})
 	f.expect(t, "create twice", code, body, http.StatusConflict, "github_app_exists")
 
-	// The key and the webhook secret are stored sealed, and only there.
-	var keyEnc, secretEnc []byte
-	if err := f.pool.QueryRow(f.ctx, `SELECT private_key_enc, webhook_secret_enc FROM github_apps`).Scan(&keyEnc, &secretEnc); err != nil {
+	// The key, the webhook secret and the client secret are stored sealed, and only there.
+	var keyEnc, secretEnc, clientSecretEnc []byte
+	if err := f.pool.QueryRow(f.ctx, `SELECT private_key_enc, webhook_secret_enc, client_secret_enc FROM github_apps`).Scan(&keyEnc, &secretEnc, &clientSecretEnc); err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(keyEnc, []byte("PRIVATE KEY")) || bytes.Contains(secretEnc, []byte(f.gh.WebhookSecret)) {
+	if bytes.Contains(keyEnc, []byte("PRIVATE KEY")) || bytes.Contains(secretEnc, []byte(f.gh.WebhookSecret)) || bytes.Contains(clientSecretEnc, []byte(f.gh.ClientSecret)) {
 		t.Fatal("secret stored in the clear")
 	}
 	if pem, err := f.sealer.Open(keyEnc, []byte("github_app:private_key")); err != nil || string(pem) != f.gh.PEM {
@@ -265,18 +270,24 @@ func TestRepositoryConnectionFlow(t *testing.T) {
 	code, body = f.get(stranger, connPath)
 	f.expect(t, "stranger get", code, body, http.StatusNotFound, "not_found")
 	adminState := f.installState(t, admin, "acme")
-	connect := func(user uuid.UUID, installation int64, st string) (int, string) {
-		return f.send(http.MethodPost, user, connPath+"/github", map[string]any{"installation_id": installation, "state": st})
+	connect := func(user uuid.UUID, installation int64, ghCode, st string) (int, string) {
+		return f.send(http.MethodPost, user, connPath+"/github", map[string]any{"installation_id": installation, "code": ghCode, "state": st})
 	}
-	code, body = connect(member, 77, adminState)
+	code, body = connect(member, 77, f.gh.UserCode(77), adminState)
 	f.expect(t, "member connects", code, body, http.StatusForbidden, "forbidden")
-	code, body = connect(owner, 77, adminState)
+	code, body = connect(owner, 77, f.gh.UserCode(77), adminState)
 	f.expect(t, "state of another admin", code, body, http.StatusBadRequest, "invalid_state")
-	code, body = connect(admin, 77, "acme.garbage")
+	code, body = connect(admin, 77, f.gh.UserCode(77), "acme.garbage")
 	f.expect(t, "garbled state", code, body, http.StatusBadRequest, "invalid_state")
-	code, body = connect(admin, 999, adminState)
+	code, body = connect(admin, 999, f.gh.UserCode(999), adminState)
 	f.expect(t, "unknown installation", code, body, http.StatusUnprocessableEntity, "installation_not_found")
-	code, body = connect(admin, 77, adminState)
+	code, body = connect(admin, 77, "unknown-code", adminState)
+	f.expect(t, "user authorization GitHub does not know", code, body, http.StatusBadRequest, "invalid_request")
+	// The admin's GitHub user cannot reach installation 77 (it belongs to
+	// someone else's account): it cannot be claimed.
+	code, body = connect(admin, 77, f.gh.UserCode(), adminState)
+	f.expect(t, "installation the admin's GitHub user cannot access", code, body, http.StatusUnprocessableEntity, "installation_not_found")
+	code, body = connect(admin, 77, f.gh.UserCode(77), adminState)
 	f.expect(t, "connect", code, body, http.StatusCreated, "")
 	conn := jsonOf[RepositoryConnectionBody](t, body)
 	if conn.Kind != "github" || conn.InstallationID != 77 || conn.AccountLogin != "acme-gh" || conn.Status != "active" || conn.BaseURL != f.gh.URL {
@@ -285,7 +296,7 @@ func TestRepositoryConnectionFlow(t *testing.T) {
 
 	// Another organization cannot claim the same installation.
 	f.mustCreate(t, stranger, "Elsewhere", "elsewhere")
-	code, body = f.send(http.MethodPost, stranger, OrgsPath+"/elsewhere/repository-connection/github", map[string]any{"installation_id": 77, "state": f.installState(t, stranger, "elsewhere")})
+	code, body = f.send(http.MethodPost, stranger, OrgsPath+"/elsewhere/repository-connection/github", map[string]any{"installation_id": 77, "code": f.gh.UserCode(77), "state": f.installState(t, stranger, "elsewhere")})
 	f.expect(t, "installation taken", code, body, http.StatusConflict, "installation_taken")
 
 	code, body = f.get(owner, connPath)
@@ -378,7 +389,7 @@ func mustQuery(t *testing.T, raw, key string) string {
 // webhook secret or an installation token.
 func (f *rcFixture) assertNoSecrets(t *testing.T) {
 	t.Helper()
-	secrets := []string{f.gh.WebhookSecret, "PRIVATE KEY", "ghs_", strings.TrimSpace(strings.Split(f.gh.PEM, "\n")[1])}
+	secrets := []string{f.gh.WebhookSecret, f.gh.ClientSecret, "PRIVATE KEY", "ghs_", "ghu_", strings.TrimSpace(strings.Split(f.gh.PEM, "\n")[1])}
 	haystacks := append([]string{f.logs.String()}, f.bodies...)
 	for _, h := range haystacks {
 		for _, s := range secrets {
@@ -397,7 +408,7 @@ func TestInstallationTokens(t *testing.T) {
 	f.gh.Install(5, "acme-gh",
 		githubfake.Repo{FullName: "acme/e"}, githubfake.Repo{FullName: "acme/b"}, githubfake.Repo{FullName: "acme/d"},
 		githubfake.Repo{FullName: "acme/a"}, githubfake.Repo{FullName: "acme/c"})
-	code, body := f.send(http.MethodPost, admin, OrgsPath+"/acme/repository-connection/github", map[string]any{"installation_id": 5, "state": f.installState(t, admin, "acme")})
+	code, body := f.send(http.MethodPost, admin, OrgsPath+"/acme/repository-connection/github", map[string]any{"installation_id": 5, "code": f.gh.UserCode(5), "state": f.installState(t, admin, "acme")})
 	f.expect(t, "connect", code, body, http.StatusCreated, "")
 	org := uuid.MustParse(f.org.String())
 

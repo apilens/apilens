@@ -14,6 +14,7 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/incidents"
+	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/testutil"
 )
@@ -99,7 +100,9 @@ func (f *evidenceFixture) failingTraffic(t *testing.T) {
 	worst.RequestPayload = `{"card_number":"4111","note":"ok","loyaltyid":"LX-9912"}`
 	worst.RequestHeaders = `{"Authorization":"Bearer abc","Accept":"application/json"}`
 	worst.ResponsePayload = `{"message":"upstream timeout"}`
-	f.insert(t, f.request(at(0), "GET", "/cart", 200, 10, "ok"), first, worst, latest, f.request(at(10), "GET", "/cart", 200, 10, "ok"))
+	rows := []pipeline.RequestRow{f.request(at(0), "GET", "/cart", 200, 10, "ok"), first, worst, latest, f.request(at(10), "GET", "/cart", 200, 10, "ok")}
+	ingest.StampResponseFingerprints(rows)
+	f.insert(t, rows...)
 	f.insertSpans(t,
 		f.span(first.TraceID, first.SpanID, "", "GET /cart", at(1)),
 		f.span(worst.TraceID, worst.SpanID, "", "POST /pay", at(5)),
@@ -356,9 +359,15 @@ func TestEvidenceDiagnosis(t *testing.T) {
 	if d.Code.State != incidents.DiagnosisNotKnown || d.Code.Reason == "" {
 		t.Fatalf("code = %+v, want Not known with a reason while there is no Cause", d.Code)
 	}
+	want := []incidents.NotKnownAnswer{
+		{Answer: "suspect_deploy", Reason: d.SuspectDeploy.Reason, Setup: d.SuspectDeploy.Setup},
+		{Answer: "code", Reason: d.Code.Reason, Setup: d.Code.Setup},
+	}
+	if !reflect.DeepEqual(d.NotKnown, want) {
+		t.Fatalf("not-known list = %+v, want every Not known answer with its reason and setup: %+v", d.NotKnown, want)
+	}
 
-	f.stackIssue(t, diskFull, pyCharge)
-	f.setCause(t, inc.ID, diskFull)
+	f.stackIssue(t, inc.ID, pyCharge)
 	f.clock = f.now.Add(6 * time.Minute)
 	f.capture(t)
 	refreshed := f.evidence(t, inc.ID, 0)

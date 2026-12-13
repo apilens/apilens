@@ -2,21 +2,24 @@ import { describe, expect, it } from "vitest";
 import { canManageRepositories, checkGitHubBaseUrl, checkGitLabBaseUrl, parseGitLabAuthorized, parseInstalled, repositoryError } from "./repository-connection";
 
 describe("parseInstalled", () => {
-  it("splits the organization slug off the state", () => {
-    expect(parseInstalled("77", "acme.AbC_-123")).toEqual({ org: "acme", installationId: 77, state: "acme.AbC_-123" });
+  it("splits the organization slug off the state and keeps the user authorization code", () => {
+    expect(parseInstalled("77", "c0de", "acme.AbC_-123")).toEqual({ org: "acme", installationId: 77, code: "c0de", state: "acme.AbC_-123" });
   });
 
   it.each([
-    ["no installation", undefined, "acme.x"],
-    ["zero installation", "0", "acme.x"],
-    ["non-numeric installation", "7x", "acme.x"],
-    ["no separator", "1", "acmex"],
-    ["empty slug", "1", ".x"],
-    ["empty sealed part", "1", "acme."],
-    ["bad slug", "1", "Acme.x"],
-    ["repeated installation", ["1", "2"], "acme.x"],
-  ])("refuses %s", (_, id, state) => {
-    expect(parseInstalled(id, state)).toBeNull();
+    ["no installation", undefined, "c", "acme.x"],
+    ["zero installation", "0", "c", "acme.x"],
+    ["non-numeric installation", "7x", "c", "acme.x"],
+    ["no code", "1", undefined, "acme.x"],
+    ["empty code", "1", "", "acme.x"],
+    ["overlong code", "1", "c".repeat(257), "acme.x"],
+    ["no separator", "1", "c", "acmex"],
+    ["empty slug", "1", "c", ".x"],
+    ["empty sealed part", "1", "c", "acme."],
+    ["bad slug", "1", "c", "Acme.x"],
+    ["repeated installation", ["1", "2"], "c", "acme.x"],
+  ])("refuses %s", (_, id, code, state) => {
+    expect(parseInstalled(id, code, state)).toBeNull();
   });
 });
 
@@ -37,8 +40,11 @@ describe("checkGitHubBaseUrl", () => {
 });
 
 describe("repositoryError", () => {
-  it("names the setup gap in the sentence the spec gives", () => {
-    expect(repositoryError("github_app_not_created")).toMatch(/GitHub App not created/);
+  it("says what the error catalogue's UI copy says", () => {
+    expect(repositoryError("github_app_not_created")).toBe("This install has no GitHub App yet. An instance admin creates it first.");
+    expect(repositoryError("installation_not_found")).toBe("GitHub doesn’t recognise that installation of this install’s GitHub App, or your GitHub account can’t access it.");
+    expect(repositoryError("repository_connection_not_found")).toBe("This organization hasn’t connected its repositories yet.");
+    expect(repositoryError("repository_connection_broken")).toBe("GitHub or GitLab no longer honours this organization’s connection. Connect again.");
   });
 
   it("falls back for unknown codes", () => {

@@ -49,7 +49,7 @@ func newGitLabFixture(t *testing.T) (*fixture, *gitlabfake.Server) {
 	f.svc = repoconn.New(pool, sealer, audit.New(pool), testutil.Logger(t), repoconn.Options{Now: func() time.Time { return f.now }})
 	f.exec(t, `INSERT INTO users (id, email) VALUES ($1, 'admin@example.com')`, f.user)
 
-	authorize, err := f.svc.AuthorizeGitLab(f.user, seed.OrgID, "acme", gl.URL, gl.ClientID, gl.ClientSecret, "https://console.example.com/gitlab/authorized")
+	authorize, err := f.svc.AuthorizeGitLab(ctx, f.user, seed.OrgID, "acme", gl.URL, gl.ClientID, gl.ClientSecret, "https://console.example.com/gitlab/authorized")
 	if err != nil {
 		t.Fatal(err)
 	}

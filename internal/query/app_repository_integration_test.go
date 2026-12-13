@@ -29,6 +29,7 @@ import (
 	"github.com/apilens/apilens/internal/platform/server"
 	"github.com/apilens/apilens/internal/platform/spicedb"
 	"github.com/apilens/apilens/internal/query"
+	"github.com/apilens/apilens/internal/suspects"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
@@ -84,7 +85,7 @@ func TestAppRepositorySettings(t *testing.T) {
 	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
 	guard := authz.NewGuard(client, authz.NewPGResolver(pool), authz.GuardOptions{}, logger)
 	api.UseMiddleware(query.AuthMiddleware(api, verifier, guard))
-	query.Register(api, query.NewService(nil, q).WithAudit(pool, audit.New(pool)), guard)
+	query.Register(api, query.NewService(nil, q).WithAudit(pool, audit.New(pool)).WithPathMappingCheck(mismatchEverywhere{}), guard)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -117,6 +118,10 @@ func TestAppRepositorySettings(t *testing.T) {
 		EffectiveRepositoryURL *string `json:"effective_repository_url"`
 		PathFrom               string  `json:"path_from"`
 		PathTo                 string  `json:"path_to"`
+		PathCheck              *struct {
+			State  string `json:"state"`
+			Reason string `json:"reason"`
+		} `json:"path_check"`
 	}
 	settingsPath := "/api/v1/apps/" + seed.AppID.String() + "/settings?project=shop"
 	repoPath := "/api/v1/apps/" + seed.AppID.String() + "/repository"
@@ -149,6 +154,10 @@ func TestAppRepositorySettings(t *testing.T) {
 		got.PathFrom != "/app/" || got.PathTo != "services/ledger/" {
 		t.Fatalf("admin write = %d %+v", code, got)
 	}
+	// Saving checks the mapping against the connected repository and says so.
+	if got.PathCheck == nil || got.PathCheck.State != "mismatch" || got.PathCheck.Reason == "" {
+		t.Fatalf("path check = %+v, want the mismatch reported on save", got.PathCheck)
+	}
 	var changes []byte
 	if err := pool.QueryRow(ctx, `SELECT changes FROM audit_events WHERE event = $1 AND target_id = $2 ORDER BY id DESC LIMIT 1`,
 		string(audit.AppSettingsUpdated), seed.AppID.String()).Scan(&changes); err != nil {
@@ -172,4 +181,11 @@ func TestAppRepositorySettings(t *testing.T) {
 		got.RepositoryURL != nil || !eq(got.EffectiveRepositoryURL, "https://github.com/acme/monorepo") || got.PathFrom != "" {
 		t.Fatalf("cleared = %d %+v", code, got)
 	}
+}
+
+// mismatchEverywhere is a path mapping check that finds no frame file.
+type mismatchEverywhere struct{}
+
+func (mismatchEverywhere) CheckPathMapping(context.Context, uuid.UUID) (*suspects.PathCheck, error) {
+	return &suspects.PathCheck{State: suspects.PathMismatch, Reason: "frames don't match this mapping", File: "src/a.py", Commit: "abc123"}, nil
 }

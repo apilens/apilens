@@ -3943,6 +3943,17 @@ export interface AppSettings {
   effective_repository_url: string | null;
   path_from: string;
   path_to: string;
+  /** Only from `PUT /apps/{id}/repository`, when the app picked its repository from a Repository connection. */
+  path_check?: PathCheck;
+}
+
+/** Whether the latest Issue's top in-app frame exists in the connected repository through the saved path mapping. */
+export interface PathCheck {
+  state: "match" | "mismatch" | "not_checked";
+  reason?: string;
+  /** The repository path the mapping gave the frame. */
+  file?: string;
+  commit?: string;
 }
 
 /** `PUT /apps/{id}/repository`: an empty `repository_url` uses the project's. */
@@ -4119,10 +4130,10 @@ export function createClient(config: ClientConfig) {
       request<GitHubApp>("POST", "/instance/github-app", { ...o, body: { code, state } }),
     getRepositoryConnection: (slug: string, o: Authed) =>
       request<RepositoryConnectionState>("GET", `/orgs/${seg(slug)}/repository-connection`, o),
-    connectGitHub: (slug: string, installationId: number, state: string, o: Authed) =>
+    connectGitHub: (slug: string, installationId: number, code: string, state: string, o: Authed) =>
       request<RepositoryConnection>("POST", `/orgs/${seg(slug)}/repository-connection/github`, {
         ...o,
-        body: { installation_id: installationId, state },
+        body: { installation_id: installationId, code, state },
       }),
     authorizeGitLab: (slug: string, body: { base_url: string; application_id: string; secret: string }, o: Authed) =>
       request<GitLabAuthorize>("POST", `/orgs/${seg(slug)}/repository-connection/gitlab/authorize`, { ...o, body }),

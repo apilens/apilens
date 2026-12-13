@@ -29,11 +29,10 @@ func TestCodeRowLinksFramesAsCaptured(t *testing.T) {
 	f.setRepository(t, "https://github.com/acme/monorepo", "", "/app/", "services/billing/")
 	inc := f.openIncident(t, "", 0)
 	f.failingTraffic(t)
-	issue := f.stackIssue(t, "c0c0c0c0c0c0c0c0", pyCharge)
+	issue := f.stackIssue(t, inc.ID, pyCharge)
 	if _, err := f.pool.Exec(f.ctx, `UPDATE issues SET stack_commit = 'c0ffee' WHERE id = $1`, issue); err != nil {
 		t.Fatal(err)
 	}
-	f.setCause(t, inc.ID, "c0c0c0c0c0c0c0c0")
 
 	code := f.codeRow(t, inc.ID)
 	wantTemplate := "https://github.com/acme/monorepo|c0ffee|/app/|services/billing/"
@@ -76,11 +75,10 @@ func TestCodeRowHasNoLinkWithoutCommitOrRepository(t *testing.T) {
 			f.setRepository(t, tc.repo, "", "", "")
 			inc := f.openIncident(t, "", 0)
 			f.failingTraffic(t)
-			issue := f.stackIssue(t, "c0c0c0c0c0c0c0c0", pyCharge)
+			issue := f.stackIssue(t, inc.ID, pyCharge)
 			if _, err := f.pool.Exec(f.ctx, `UPDATE issues SET stack_commit = $2 WHERE id = $1`, issue, tc.commit); err != nil {
 				t.Fatal(err)
 			}
-			f.setCause(t, inc.ID, "c0c0c0c0c0c0c0c0")
 			f.codeRow(t, inc.ID)
 			frames := f.evidence(t, inc.ID, 0).Diagnosis.Code.Stack.Stack.Exceptions[0].Frames
 			if frames[0].URL != "" {

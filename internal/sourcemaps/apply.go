@@ -51,9 +51,7 @@ func Apply(ctx context.Context, loader Loader, project uuid.UUID, stack *stacktr
 				continue
 			}
 			l := mapOf(f.DebugID)
-			if l.missing {
-				f.SourceMapMissing = true
-			}
+			f.SourceMapMissing = l.missing
 			if l.m == nil {
 				continue
 			}

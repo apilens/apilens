@@ -3582,6 +3582,10 @@
               "null"
             ]
           },
+          "path_check": {
+            "$ref": "#/components/schemas/PathCheck",
+            "description": "Only when the repository settings are saved and the app picked its repository from a Repository connection: whether the latest Issue's top in-app frame exists in it through this mapping."
+          },
           "path_from": {
             "description": "The stack-path prefix the path mapping replaces; empty by default.",
             "type": "string"
@@ -4784,6 +4788,12 @@
             "readOnly": true,
             "type": "string"
           },
+          "code": {
+            "description": "The code of the user authorization GitHub redirected back with: the installing admin authorized the App as their GitHub user, which proves they can access the installation.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
           "installation_id": {
             "description": "The installation GitHub redirected back with.",
             "format": "int64",
@@ -4799,6 +4809,7 @@
         },
         "required": [
           "installation_id",
+          "code",
           "state"
         ],
         "type": "object"
@@ -7413,6 +7424,10 @@
       "Diagnosis": {
         "additionalProperties": false,
         "properties": {
+          "cause_stack": {
+            "$ref": "#/components/schemas/EvidenceStack",
+            "description": "The representative stack of the Incident's Cause, when it is not the Code answer's stack, which is the Origin's Cause."
+          },
           "code": {
             "$ref": "#/components/schemas/DiagnosisAnswer",
             "description": "The code the Origin fails in."
@@ -7421,6 +7436,16 @@
             "description": "The Deploys checked as the Suspect deploy, newest first. The Suspect deploy is marked; the others are also deployed.",
             "items": {
               "$ref": "#/components/schemas/DeployCandidate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "not_known": {
+            "description": "Every Not known answer, with its reason and the setup that would answer it: what the Diagnosis could not tell.",
+            "items": {
+              "$ref": "#/components/schemas/NotKnownAnswer"
             },
             "type": [
               "array",
@@ -7448,7 +7473,8 @@
           "origin",
           "suspect_deploy",
           "code",
-          "deploys"
+          "deploys",
+          "not_known"
         ],
         "type": "object"
       },
@@ -9708,7 +9734,7 @@
         "additionalProperties": false,
         "properties": {
           "issue_id": {
-            "description": "The Issue the stack belongs to: the Incident's Cause.",
+            "description": "The Issue the stack belongs to: the Cause, or for a response Cause the exception logged most often in its failing requests' traces.",
             "type": "string"
           },
           "links": {
@@ -10337,7 +10363,7 @@
             "type": "string"
           },
           "secret": {
-            "description": "The OAuth application's secret. Stored encrypted once connected; never returned.",
+            "description": "The OAuth application's secret. Stored encrypted; never returned.",
             "maxLength": 512,
             "minLength": 1,
             "type": "string"
@@ -14989,6 +15015,33 @@
         },
         "type": "object"
       },
+      "NotKnownAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "The answer that is Not known.",
+            "enum": [
+              "origin",
+              "suspect_deploy",
+              "code",
+              "suspect_commits"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupLink",
+            "description": "The setup that would answer it, when there is one."
+          }
+        },
+        "required": [
+          "answer",
+          "reason"
+        ],
+        "type": "object"
+      },
       "NotificationChannel": {
         "additionalProperties": false,
         "properties": {
@@ -15771,6 +15824,36 @@
         "required": [
           "challenge_id",
           "response"
+        ],
+        "type": "object"
+      },
+      "PathCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "The commit the file was looked up at: the one the latest Issue's occurrence ran.",
+            "type": "string"
+          },
+          "file": {
+            "description": "The repository path the mapping gave the frame.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What was found, in a sentence.",
+            "type": "string"
+          },
+          "state": {
+            "description": "match: the top in-app frame's file exists in the repository at its commit; mismatch: it does not, so frames don't match this mapping; not_checked: there was nothing to check, or the host could not be asked.",
+            "enum": [
+              "match",
+              "mismatch",
+              "not_checked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -23728,7 +23811,7 @@
     },
     "/api/v1/apps/{id}/repository": {
       "put": {
-        "description": "Sets the repository the app's source links point at (empty: the project's) and the path mapping from the stack paths to the repository paths (empty: none). Needs a user session with `manage_capture` on the app's project (project admins, organization owners and admins; 403 for other members). Audited as `app_settings.updated`. An unknown app, or one in another project, answers 404.",
+        "description": "Sets the repository the app's source links point at (empty: the project's) and the path mapping from the stack paths to the repository paths (empty: none). Needs a user session with `manage_capture` on the app's project (project admins, organization owners and admins; 403 for other members). Audited as `app_settings.updated`. An unknown app, or one in another project, answers 404. When the app picked its repository from a Repository connection, the mapping is checked: the top in-app frame of the app's latest Issue is looked up at its commit, and `path_check` says whether frames match this mapping.",
         "operationId": "put-app-repository",
         "parameters": [
           {
@@ -31958,7 +32041,7 @@
     },
     "/api/v1/orgs/{slug}/repository-connection": {
       "delete": {
-        "description": "Removes the connection and the repositories the organization's apps picked from it. The App stays installed on GitHub. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `repository_connection_not_found` (409) without one. Audited as `repository_connection.removed`.",
+        "description": "Removes the connection, its stored credentials and the repositories the organization's apps picked from it. Nothing changes on the host: a GitHub App stays installed and a GitLab OAuth application stays authorized until the organization removes them there. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `repository_connection_not_found` (409) without one. Audited as `repository_connection.removed`.",
         "operationId": "delete-repository-connection",
         "parameters": [
           {
@@ -32172,7 +32255,7 @@
     },
     "/api/v1/orgs/{slug}/repository-connection/github": {
       "post": {
-        "description": "Makes the installation GitHub redirected back with the organization's Repository connection, after confirming it with GitHub. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `github_app_not_created` (409), `invalid_state` (400), `installation_not_found` (422) and `installation_taken` (409). Audited as `repository_connection.created`.",
+        "description": "Makes the installation GitHub redirected back with the organization's Repository connection, after confirming it with GitHub and that the admin's GitHub user, through the user authorization `code`, can access it. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `github_app_not_created` (409), `invalid_state` (400), `invalid_request` (400) for a code GitHub does not know, `installation_not_found` (422) for an installation GitHub does not know or the admin's GitHub user cannot access, and `installation_taken` (409). Audited as `repository_connection.created`.",
         "operationId": "connect-repository-github",
         "parameters": [
           {
@@ -32216,8 +32299,9 @@
                 }
               }
             },
-            "description": "Bad Request. Codes: `invalid_state`.",
+            "description": "Bad Request. Codes: `invalid_request`, `invalid_state`.",
             "x-apilens-codes": [
+              "invalid_request",
               "invalid_state"
             ]
           },
@@ -32482,7 +32566,7 @@
     },
     "/api/v1/orgs/{slug}/repository-connection/gitlab/authorize": {
       "post": {
-        "description": "Returns GitLab's authorization page for the organization's OAuth application (instance- or group-owned on self-managed, group- or user-owned on GitLab.com; registered with `gitlab_redirect_uri` and scope `read_api`). The application's id and secret travel sealed in the state and are stored only once connected. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `invalid_request` for an unusable base URL.",
+        "description": "Returns GitLab's authorization page for the organization's OAuth application (instance- or group-owned on self-managed, group- or user-owned on GitLab.com; registered with `gitlab_redirect_uri` and scope `read_api`). The application's id and secret wait on the server, the secret encrypted with the key-encryption key, for an hour; the state carries only an opaque id, used once. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `invalid_request` for an unusable base URL.",
         "operationId": "authorize-repository-gitlab",
         "parameters": [
           {

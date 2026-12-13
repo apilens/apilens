@@ -1,7 +1,9 @@
 // Package githubfake is a fake GitHub (or GitHub Enterprise Server) HTTP
 // server for tests, built on httptest. It speaks the parts of the REST API
 // the Repository connection uses (manifest conversion, App installations,
-// installation tokens, an installation's repositories) and checks what a
+// installation tokens, an installation's repositories, the user
+// authorization an installing admin grants and the installations their
+// GitHub user can access) and checks what a
 // real GitHub checks: the App JWT's signature, issuer and lifetime, and
 // that an installation token is alive. Repository routes (compare, commit,
 // contents, GraphQL blame) serve the history tests add with AddCommits. Tests run against its URL as the
@@ -59,12 +61,15 @@ type token struct {
 type Server struct {
 	*httptest.Server
 
-	// AppID, Slug, PEM and WebhookSecret are what manifest conversion
-	// returns. The key is generated when the server starts.
+	// AppID, Slug, PEM, WebhookSecret, ClientID and ClientSecret are what
+	// manifest conversion returns. The key is generated when the server
+	// starts.
 	AppID         int64
 	Slug          string
 	PEM           string
 	WebhookSecret string
+	ClientID      string
+	ClientSecret  string
 
 	// Now is the clock tokens expire by; nil is time.Now.
 	Now func() time.Time
@@ -78,6 +83,8 @@ type Server struct {
 
 	mu            sync.Mutex
 	codes         map[string]bool
+	userCodes     map[string][]int64
+	userTokens    map[string][]int64
 	installations map[int64]*installation
 	tokens        map[string]*token
 	requests      []Request
@@ -97,10 +104,14 @@ func New(t testing.TB) *Server {
 		AppID:         424242,
 		Slug:          "apilens-test",
 		WebhookSecret: "whsec-" + randHex(8),
+		ClientID:      "Iv1." + randHex(8),
+		ClientSecret:  "cs-" + randHex(10),
 		TokenTTL:      time.Hour,
 		PageSize:      100,
 		key:           key,
 		codes:         map[string]bool{},
+		userCodes:     map[string][]int64{},
+		userTokens:    map[string][]int64{},
 		installations: map[int64]*installation{},
 		tokens:        map[string]*token{},
 		PEM: string(pem.EncodeToMemory(&pem.Block{
@@ -132,6 +143,17 @@ func (s *Server) ManifestCode() string {
 	defer s.mu.Unlock()
 	code := randHex(10)
 	s.codes[code] = true
+	return code
+}
+
+// UserCode is the code GitHub sends the App's callback URL with after a
+// GitHub user who can access the installations ids authorized the App while
+// installing it; the token endpoint accepts it once.
+func (s *Server) UserCode(ids ...int64) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	code := randHex(10)
+	s.userCodes[code] = ids
 	return code
 }
 
@@ -195,6 +217,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/login/oauth/access_token":
+		s.userToken(w, r)
+	case r.Method == http.MethodGet && path == "/user/installations":
+		s.userInstallations(w, r)
 	case r.Method == http.MethodPost && path == "/api/graphql":
 		s.graphql(w, r)
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/app-manifests/") && strings.HasSuffix(path, "/conversions"):
@@ -235,8 +261,8 @@ func (s *Server) convert(w http.ResponseWriter, code string) {
 	}
 	reply(w, http.StatusCreated, map[string]any{
 		"id": s.AppID, "slug": s.Slug, "name": "APILens " + s.Slug,
-		"html_url": s.URL + "/apps/" + s.Slug, "client_id": "Iv1." + randHex(8),
-		"client_secret": "cs-" + randHex(10), "webhook_secret": s.WebhookSecret, "pem": s.PEM,
+		"html_url": s.URL + "/apps/" + s.Slug, "client_id": s.ClientID,
+		"client_secret": s.ClientSecret, "webhook_secret": s.WebhookSecret, "pem": s.PEM,
 	})
 }
 
@@ -355,4 +381,64 @@ func (s *Server) repositories(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	reply(w, http.StatusOK, map[string]any{"total_count": len(in.repos), "repositories": out})
+}
+
+// userToken exchanges a user authorization code for a user access token, as
+// GitHub's web flow does: a bad code or client answers 200 with an error.
+func (s *Server) userToken(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		message(w, http.StatusBadRequest, "Bad Request")
+		return
+	}
+	s.mu.Lock()
+	ids, ok := s.userCodes[r.Form.Get("code")]
+	delete(s.userCodes, r.Form.Get("code"))
+	s.mu.Unlock()
+	if r.Form.Get("client_id") != s.ClientID || r.Form.Get("client_secret") != s.ClientSecret {
+		reply(w, http.StatusOK, map[string]string{"error": "incorrect_client_credentials"})
+		return
+	}
+	if !ok {
+		reply(w, http.StatusOK, map[string]string{"error": "bad_verification_code"})
+		return
+	}
+	value := "ghu_" + randHex(16)
+	s.mu.Lock()
+	s.userTokens[value] = ids
+	s.mu.Unlock()
+	reply(w, http.StatusOK, map[string]any{"access_token": value, "token_type": "bearer", "scope": ""})
+}
+
+// userInstallations lists the App's installations the user token's GitHub
+// user can access, paged like GitHub.
+func (s *Server) userInstallations(w http.ResponseWriter, r *http.Request) {
+	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	s.mu.Lock()
+	ids, ok := s.userTokens[raw]
+	var visible []*installation
+	for _, id := range ids {
+		if in := s.installations[id]; in != nil && !in.revoked {
+			visible = append(visible, in)
+		}
+	}
+	s.mu.Unlock()
+	if !ok {
+		message(w, http.StatusUnauthorized, "Bad credentials")
+		return
+	}
+	page := 1
+	if p, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && p > 0 {
+		page = p
+	}
+	perPage := 30
+	if n, err := strconv.Atoi(r.URL.Query().Get("per_page")); err == nil && n > 0 && n <= 100 {
+		perPage = n
+	}
+	start := min((page-1)*perPage, len(visible))
+	end := min(start+perPage, len(visible))
+	out := make([]map[string]any, 0, end-start)
+	for _, in := range visible[start:end] {
+		out = append(out, map[string]any{"id": in.id, "app_id": s.AppID, "account": map[string]any{"login": in.login}})
+	}
+	reply(w, http.StatusOK, map[string]any{"total_count": len(visible), "installations": out})
 }

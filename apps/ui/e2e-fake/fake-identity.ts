@@ -6084,6 +6084,7 @@ const MANIFEST_STATE = "fake-manifest-state";
 const INSTALL_STATE = "fake-install-state";
 const GITLAB_STATE = "fake-gitlab-state";
 const GITLAB_CODE = "fake-gitlab-code";
+const GITHUB_USER_CODE = "fake-github-user-code";
 
 const gitHubApp = () =>
   repoHost.app
@@ -6121,7 +6122,7 @@ async function repositoryHost(req: IncomingMessage, res: ServerResponse, path: s
     return true;
   }
   if (req.method === "GET" && path === "/__fake/github/apps/apilens-fake/installations/new") {
-    redirect(res, `${UI_URL}/github/installed?installation_id=77&setup_action=install&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`);
+    redirect(res, `${UI_URL}/github/installed?code=${GITHUB_USER_CODE}&installation_id=77&setup_action=install&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`);
     return true;
   }
 
@@ -6190,6 +6191,7 @@ async function repositoryHost(req: IncomingMessage, res: ServerResponse, path: s
       const b = await readBody(req);
       if (!repoHost.app) return problem(res, 409, "github_app_not_created"), true;
       if (b.state !== `acme.${INSTALL_STATE}`) return problem(res, 400, "invalid_state"), true;
+      if (b.code !== GITHUB_USER_CODE) return problem(res, 400, "invalid_request"), true;
       if (b.installation_id !== 77) return problem(res, 422, "installation_not_found"), true;
       repoHost.kind = "github";
       repoHost.connection = "active";

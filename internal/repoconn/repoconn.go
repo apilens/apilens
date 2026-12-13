@@ -31,9 +31,37 @@ import (
 	"github.com/apilens/apilens/internal/identity/keys"
 )
 
-// KindGitHub is the kind of a connection to GitHub or GitHub Enterprise
-// Server.
-const KindGitHub = "github"
+// Kind is the host kind of a Repository connection.
+type Kind string
+
+// The kinds of connection.
+const (
+	// KindGitHub: GitHub or GitHub Enterprise Server, through the install's
+	// GitHub App.
+	KindGitHub Kind = "github"
+	// KindGitLab: GitLab.com or a self-managed GitLab, through an OAuth
+	// application the organization registers (gitlab.go).
+	KindGitLab Kind = "gitlab"
+)
+
+// host is what differs between GitHub and GitLab once a connection exists.
+type host interface {
+	// check asks the host whether it still honours the connection and
+	// records the answer.
+	check(ctx context.Context, c Connection) (Connection, error)
+	// fetch calls the host's API as the connection (see Fetch).
+	fetch(ctx context.Context, c Connection, method, path string, body, out any) (http.Header, error)
+	// repositories lists what the connection grants (see Repositories).
+	repositories(ctx context.Context, c Connection) ([]Repository, error)
+}
+
+// hostOf is the one place a connection's kind picks its host.
+func (s *Service) hostOf(c Connection) host {
+	if c.Kind == KindGitLab {
+		return gitLabHost{s}
+	}
+	return gitHubHost{s}
+}
 
 // Connection statuses.
 const (
@@ -57,7 +85,8 @@ var (
 	// ErrBadState: a state value is not one this install issued for this
 	// caller, or it expired.
 	ErrBadState = errors.New("repoconn: invalid or expired state")
-	// ErrInstallationNotFound: GitHub knows no such installation of the App.
+	// ErrInstallationNotFound: GitHub knows no such installation of the App,
+	// or the connecting admin's GitHub user cannot access it.
 	ErrInstallationNotFound = errors.New("repoconn: installation not found")
 	// ErrInstallationTaken: another organization already connected the
 	// installation.
@@ -179,7 +208,9 @@ type GitHubApp struct {
 
 type appRow struct {
 	GitHubApp
-	privateKeyEnc []byte
+	privateKeyEnc   []byte
+	clientID        string
+	clientSecretEnc []byte
 }
 
 // App returns the install's GitHub App, or nil when it has not been created.
@@ -196,8 +227,8 @@ func (s *Service) App(ctx context.Context) (*GitHubApp, error) {
 
 func (s *Service) appRow(ctx context.Context) (appRow, error) {
 	var r appRow
-	err := s.pool.QueryRow(ctx, `SELECT base_url, app_id, slug, html_url, created_at, private_key_enc FROM github_apps`).
-		Scan(&r.BaseURL, &r.AppID, &r.Slug, &r.HTMLURL, &r.CreatedAt, &r.privateKeyEnc)
+	err := s.pool.QueryRow(ctx, `SELECT base_url, app_id, slug, html_url, created_at, private_key_enc, client_id, client_secret_enc FROM github_apps`).
+		Scan(&r.BaseURL, &r.AppID, &r.Slug, &r.HTMLURL, &r.CreatedAt, &r.privateKeyEnc, &r.clientID, &r.clientSecretEnc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return appRow{}, ErrNoApp
 	}
@@ -210,6 +241,7 @@ func (s *Service) appRow(ctx context.Context) (appRow, error) {
 const (
 	aadPrivateKey    = "github_app:private_key"
 	aadWebhookSecret = "github_app:webhook_secret"
+	aadClientSecret  = "github_app:client_secret"
 	stateLifetime    = time.Hour
 )
 
@@ -220,12 +252,7 @@ type state struct {
 	User uuid.UUID `json:"u"`
 	Org  uuid.UUID `json:"o,omitzero"`
 	Base string    `json:"b,omitempty"`
-	// App, Secret and Redirect are a GitLab OAuth application's id, secret
-	// and redirect URI, carried from authorizing to connecting.
-	App      string `json:"a,omitempty"`
-	Secret   string `json:"s,omitempty"`
-	Redirect string `json:"r,omitempty"`
-	Exp      int64  `json:"e"`
+	Exp  int64     `json:"e"`
 }
 
 func (s *Service) sealState(st state) (string, error) {

@@ -887,10 +887,10 @@ Rules:
 | `github_app_not_created` | 409 Conflict | This install has no GitHub App yet. An instance admin creates it first. |
 | `github_app_exists` | 409 Conflict | This install has already created its GitHub App. |
 | `invalid_state` | 400 Bad Request | That link isn't valid or has expired. Start again. |
-| `installation_not_found` | 422 Unprocessable Entity | GitHub doesn't recognise that installation of this install's GitHub App. |
+| `installation_not_found` | 422 Unprocessable Entity | GitHub doesn't recognise that installation of this install's GitHub App, or your GitHub account can't access it. |
 | `installation_taken` | 409 Conflict | Another organization already connected that installation. |
 | `repository_connection_not_found` | 409 Conflict | This organization hasn't connected its repositories yet. |
-| `repository_connection_broken` | 409 Conflict | GitHub no longer honours this organization's installation. Connect again. |
+| `repository_connection_broken` | 409 Conflict | GitHub or GitLab no longer honours this organization's connection. Connect again. |
 | `repository_not_connected` | 422 Unprocessable Entity | That repository isn't one the organization's connection grants. |
 | `github_unavailable` | 502 Bad Gateway | GitHub couldn't be reached or refused the request. Try again shortly. |
 | `gitlab_unavailable` | 502 Bad Gateway | GitLab couldn't be reached or refused the request. Try again shortly. |

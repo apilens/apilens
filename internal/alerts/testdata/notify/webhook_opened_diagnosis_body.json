@@ -40,7 +40,13 @@
         "reason": "payments/charge.py:88",
         "numbers": {}
       },
-      "deploys": []
+      "deploys": [],
+      "not_known": [
+        {
+          "answer": "suspect_deploy",
+          "reason": "Deploys are not tracked yet"
+        }
+      ]
     },
     "url": "https://app.example.com/project/shop/incidents/42"
   },

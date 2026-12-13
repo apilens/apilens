@@ -214,8 +214,10 @@ func (b *EvidenceBundle) linkFrames() {
 	if b.Diagnosis == nil {
 		return
 	}
-	if st := b.Diagnosis.Code.Stack; st != nil && st.Links != nil {
-		st.Links.Link(&st.Stack)
+	for _, st := range []*EvidenceStack{b.Diagnosis.Code.Stack, b.Diagnosis.CauseStack} {
+		if st != nil && st.Links != nil {
+			st.Links.Link(&st.Stack)
+		}
 	}
 }
 

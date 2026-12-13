@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/ch"
+	"github.com/apilens/apilens/internal/sourcemaps"
 	"github.com/apilens/apilens/internal/stacktrace"
 	"github.com/apilens/apilens/internal/testutil"
 )
@@ -502,5 +505,37 @@ func TestIssueKeepsTheLatestOccurrencesFramesAfterItsLogsExpire(t *testing.T) {
 	f.run(t)
 	if s := f.storedStack(t, is.ID); s.TopInApp() == nil || s.TopInApp().Line != 120 {
 		t.Fatalf("stack after a newer occurrence = %+v, want line 120", s)
+	}
+}
+
+// TestRepresentativeStackIsSourceMappedWhenWritten: a minified occurrence
+// whose map was uploaded is stored on the Issue at its original frames, while
+// its raw log keeps the minified ones.
+func TestRepresentativeStackIsSourceMappedWhenWritten(t *testing.T) {
+	f := newFixture(t)
+	const debugID = "85314830-023f-4cf1-a267-535f4e37bb17"
+	const file = "/app/dist/orders.min.js"
+	raw, err := os.ReadFile("../sourcemaps/testdata/orders.min.js.map")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sourcemaps.NewStore(f.conn).Put(f.ctx, f.seed.ProjectID, debugID, raw, f.now); err != nil {
+		t.Fatal(err)
+	}
+	minified := "Error: order not found\n    at u (" + file + ":1:509)\n    at h (" + file + ":1:561)"
+	row := f.exception("production", "Error: order not found", minified, f.now.Add(-10*time.Minute), "alice")
+	stack := stacktrace.Parse(minified)
+	stack.AttachDebugIDs(map[string]string{file: debugID})
+	row.Frames = stack.JSON()
+	f.insert(t, row)
+	f.run(t)
+
+	top := f.storedStack(t, f.issues(t)[0].ID).Exceptions[0].Frames[0]
+	if top.File != "../orders.ts" || top.Line != 3 || top.Function != "loadOrder" || !top.SourceMapped {
+		t.Fatalf("stored frame = %+v, want the original frame", top)
+	}
+	var frames string
+	if err := f.conn.QueryRow(f.ctx, `SELECT frames FROM api_logs WHERE project_id = ?`, f.seed.ProjectID).Scan(&frames); err != nil || !strings.Contains(frames, file) {
+		t.Fatalf("raw frames %q (%v), want the log row untouched", frames, err)
 	}
 }

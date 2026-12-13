@@ -7,6 +7,7 @@ package issues
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +22,8 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/apilens/apilens/internal/fingerprint"
+	"github.com/apilens/apilens/internal/sourcemaps"
+	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 // Interval is how often the upkeep job runs.
@@ -277,7 +280,9 @@ func (u *Upkeep) releaseSince(ctx context.Context, project uuid.UUID, g group, s
 
 // keepRepresentativeStack stores the frames of the Issue's latest occurrence
 // in [from, upTo) and the commit it ran on the Issue, so its stack outlives the raw logs. An Issue
-// whose occurrences carry no frames keeps the stack it has.
+// whose occurrences carry no frames keeps the stack it has. The frames are
+// stored source-mapped with the maps uploaded by then; the raw log keeps them
+// as they arrived (ADR 0021).
 func (u *Upkeep) keepRepresentativeStack(ctx context.Context, q dbtx, project uuid.UUID, key identity, id uuid.UUID, from, upTo time.Time) error {
 	var frames, commit string
 	err := u.ch.QueryRow(ctx, `
@@ -289,6 +294,11 @@ func (u *Upkeep) keepRepresentativeStack(ctx context.Context, q dbtx, project uu
 			return nil
 		}
 		return fmt.Errorf("read representative stack: %w", err)
+	}
+	var stack stacktrace.Stack
+	if json.Unmarshal([]byte(frames), &stack) == nil {
+		sourcemaps.Apply(ctx, sourcemaps.NewStore(u.ch), project, &stack)
+		frames = stack.JSON()
 	}
 	_, err = q.Exec(ctx, `UPDATE issues SET stack_frames = $2::jsonb, stack_commit = $3 WHERE id = $1`, id, frames, commit)
 	return err

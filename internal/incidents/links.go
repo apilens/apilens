@@ -27,6 +27,12 @@ const (
 	LinkSharedDependency LinkKind = "shared_dependency"
 )
 
+// The Timeline entries an origin link writes on both Incidents.
+const (
+	TimelineOriginLinked   TimelineKind = "origin_linked"
+	TimelineOriginUnlinked TimelineKind = "origin_unlinked"
+)
+
 // LinkDirection is how a linked Incident relates to the one asked about.
 type LinkDirection string
 
@@ -140,7 +146,7 @@ func (c *Capturer) syncOriginLink(ctx context.Context, inc dueEvidence, target *
 			return err
 		}
 		for _, id := range unlinked {
-			if err := c.linkEntries(ctx, tx, inc.ID, id, "origin_unlinked"); err != nil {
+			if err := c.linkEntries(ctx, tx, inc.ID, id, TimelineOriginUnlinked); err != nil {
 				return err
 			}
 		}
@@ -154,13 +160,13 @@ func (c *Capturer) syncOriginLink(ctx context.Context, inc dueEvidence, target *
 		if tag.RowsAffected() == 0 {
 			return nil
 		}
-		return c.linkEntries(ctx, tx, inc.ID, target.ID, "origin_linked")
+		return c.linkEntries(ctx, tx, inc.ID, target.ID, TimelineOriginLinked)
 	})
 }
 
 // linkEntries writes the Timeline entry of a link change on the caller and on
 // its Origin, each naming the other.
-func (c *Capturer) linkEntries(ctx context.Context, tx pgx.Tx, caller, origin uuid.UUID, kind string) error {
+func (c *Capturer) linkEntries(ctx context.Context, tx pgx.Tx, caller, origin uuid.UUID, kind TimelineKind) error {
 	for _, e := range []struct{ on, other uuid.UUID }{{caller, origin}, {origin, caller}} {
 		var ref int32
 		var app string

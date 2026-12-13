@@ -24,16 +24,20 @@ type ManifestStart struct {
 }
 
 // Manifest is GitHub's App manifest. Webhooks are off: GitHub never needs to
-// reach the install. The App reads repository contents and metadata only.
+// reach the install. The App reads repository contents and metadata only. The
+// admin who installs it also authorizes it as their GitHub user, which proves
+// they can access the installation; GitHub then sends them to the callback
+// URL instead of a setup URL.
 type manifest struct {
-	Name               string            `json:"name"`
-	URL                string            `json:"url"`
-	HookAttributes     hookAttributes    `json:"hook_attributes"`
-	RedirectURL        string            `json:"redirect_url"`
-	SetupURL           string            `json:"setup_url"`
-	Public             bool              `json:"public"`
-	DefaultPermissions map[string]string `json:"default_permissions"`
-	DefaultEvents      []string          `json:"default_events"`
+	Name                  string            `json:"name"`
+	URL                   string            `json:"url"`
+	HookAttributes        hookAttributes    `json:"hook_attributes"`
+	RedirectURL           string            `json:"redirect_url"`
+	CallbackURLs          []string          `json:"callback_urls"`
+	RequestOAuthOnInstall bool              `json:"request_oauth_on_install"`
+	Public                bool              `json:"public"`
+	DefaultPermissions    map[string]string `json:"default_permissions"`
+	DefaultEvents         []string          `json:"default_events"`
 }
 
 type hookAttributes struct {
@@ -44,7 +48,7 @@ type hookAttributes struct {
 // StartManifest prepares creating the install's GitHub App on the host at
 // baseURL on behalf of user. uiURL is the console's origin: GitHub sends the
 // admin back to uiURL/settings/github-app and, after an installation, to
-// uiURL/github/installed.
+// uiURL/github/installed with the user authorization's code.
 func (s *Service) StartManifest(ctx context.Context, user uuid.UUID, baseURL, uiURL string) (ManifestStart, error) {
 	base, err := NormalizeBaseURL(baseURL)
 	if err != nil {
@@ -63,14 +67,15 @@ func (s *Service) StartManifest(ctx context.Context, user uuid.UUID, baseURL, ui
 	suffix := make([]byte, 3)
 	_, _ = rand.Read(suffix)
 	raw, err := json.Marshal(manifest{
-		Name:               "APILens " + hex.EncodeToString(suffix),
-		URL:                ui,
-		HookAttributes:     hookAttributes{URL: ui + "/github/webhook-unused", Active: false},
-		RedirectURL:        ui + "/settings/github-app",
-		SetupURL:           ui + "/github/installed",
-		Public:             true,
-		DefaultPermissions: map[string]string{"contents": "read", "metadata": "read"},
-		DefaultEvents:      []string{},
+		Name:                  "APILens " + hex.EncodeToString(suffix),
+		URL:                   ui,
+		HookAttributes:        hookAttributes{URL: ui + "/github/webhook-unused", Active: false},
+		RedirectURL:           ui + "/settings/github-app",
+		CallbackURLs:          []string{ui + "/github/installed"},
+		RequestOAuthOnInstall: true,
+		Public:                true,
+		DefaultPermissions:    map[string]string{"contents": "read", "metadata": "read"},
+		DefaultEvents:         []string{},
 	})
 	if err != nil {
 		return ManifestStart{}, fmt.Errorf("repoconn: encode manifest: %w", err)
@@ -84,11 +89,13 @@ type conversion struct {
 	HTMLURL       string `json:"html_url"`
 	PEM           string `json:"pem"`
 	WebhookSecret string `json:"webhook_secret"`
+	ClientID      string `json:"client_id"`
+	ClientSecret  string `json:"client_secret"`
 }
 
 // CompleteManifest finishes creating the GitHub App: GitHub redirected the
 // admin back with code and state, and the code is exchanged for the App's
-// id, private key and webhook secret, which are stored sealed.
+// id, private key, webhook secret and OAuth client, the secrets stored sealed.
 func (s *Service) CompleteManifest(ctx context.Context, user uuid.UUID, code, stateValue string) (GitHubApp, error) {
 	st, err := s.openState(stateValue, "manifest", user)
 	if err != nil {
@@ -113,7 +120,7 @@ func (s *Service) CompleteManifest(ctx context.Context, user uuid.UUID, code, st
 	if res.Status != http.StatusCreated {
 		return GitHubApp{}, res.err()
 	}
-	if conv.ID == 0 || conv.Slug == "" || conv.WebhookSecret == "" {
+	if conv.ID == 0 || conv.Slug == "" || conv.WebhookSecret == "" || conv.ClientID == "" || conv.ClientSecret == "" {
 		return GitHubApp{}, &UpstreamError{Status: res.Status, Message: "unreadable manifest conversion"}
 	}
 	if _, err := parseKey([]byte(conv.PEM)); err != nil {
@@ -127,14 +134,18 @@ func (s *Service) CompleteManifest(ctx context.Context, user uuid.UUID, code, st
 	if err != nil {
 		return GitHubApp{}, fmt.Errorf("repoconn: seal webhook secret: %w", err)
 	}
+	clientSecretEnc, err := s.sealer.Seal([]byte(conv.ClientSecret), []byte(aadClientSecret))
+	if err != nil {
+		return GitHubApp{}, fmt.Errorf("repoconn: seal client secret: %w", err)
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return GitHubApp{}, fmt.Errorf("repoconn: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	app := GitHubApp{BaseURL: st.Base, AppID: conv.ID, Slug: conv.Slug, HTMLURL: conv.HTMLURL}
-	tag, err := tx.Exec(ctx, `INSERT INTO github_apps (base_url, app_id, slug, html_url, private_key_enc, webhook_secret_enc, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`, app.BaseURL, app.AppID, app.Slug, app.HTMLURL, keyEnc, secretEnc, user)
+	tag, err := tx.Exec(ctx, `INSERT INTO github_apps (base_url, app_id, slug, html_url, private_key_enc, webhook_secret_enc, client_id, client_secret_enc, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`, app.BaseURL, app.AppID, app.Slug, app.HTMLURL, keyEnc, secretEnc, conv.ClientID, clientSecretEnc, user)
 	if err != nil {
 		return GitHubApp{}, fmt.Errorf("repoconn: store github app: %w", err)
 	}

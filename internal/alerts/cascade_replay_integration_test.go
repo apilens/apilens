@@ -27,15 +27,14 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 	"github.com/apilens/apilens/internal/deploys"
 	"github.com/apilens/apilens/internal/email"
-	"github.com/apilens/apilens/internal/fingerprint"
 	"github.com/apilens/apilens/internal/incidents"
+	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/issues"
 	"github.com/apilens/apilens/internal/migrations"
 	"github.com/apilens/apilens/internal/pipeline"
 	"github.com/apilens/apilens/internal/platform/ch"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/jobs"
-	"github.com/apilens/apilens/internal/stacktrace"
 	"github.com/apilens/apilens/internal/testutil"
 )
 
@@ -373,7 +372,6 @@ func cascadeTraffic(t *testing.T, ctx context.Context, conn driver.Conn, project
 	var spans []pipeline.SpanRow
 	var logs []pipeline.LogRow
 	seq := 0
-	excFingerprint := fingerprint.OfLog("ValueError: card declined", cascadeCharge, "")
 	for m := -cascadeHistory; m <= cascadeEnd; m++ {
 		for i := 0; i < callsPerMinute; i++ {
 			seq++
@@ -417,19 +415,20 @@ func cascadeTraffic(t *testing.T, ctx context.Context, conn driver.Conn, project
 				},
 				server(payments, paySpan, call, payStatus, "POST /charge", spanStatus))
 			if failing {
-				// The failing request carries the exception's Fingerprint, so
-				// the exception's Issue is the Cause, as the Incidents v2 suites assume.
-				requests[len(requests)-1].Fingerprint, requests[len(requests)-1].FingerprintVersion = excFingerprint, fingerprint.Version
+				requests[len(requests)-1].ResponsePayload = `{"message":"internal error"}`
 				logs = append(logs, pipeline.LogRow{
 					ProjectID: project, AppID: payments, Environment: "production", Timestamp: at, Level: "ERROR",
 					Message: "ValueError: card declined", LoggerName: "apilens.exception", EndpointMethod: "POST", EndpointPath: "/charge",
 					StatusCode: payStatus, TraceID: trace, SpanID: paySpan, Payload: cascadeCharge, Release: payRelease, Commit: payCommit,
-					Fingerprint: excFingerprint, FingerprintVersion: fingerprint.Version,
-					Frames: stacktrace.Parse(cascadeCharge).JSON(),
+					Attributes: map[string]string{"exception.type": "ValueError"},
 				})
 			}
 		}
 	}
+	// Rows are fingerprinted as ingest does: the failing requests by their
+	// response, the exceptions in their traces by their stack.
+	ingest.StampResponseFingerprints(requests)
+	ingest.StampFingerprints(logs)
 	ins := pipeline.ClickHouseInserters(conn)
 	if err := ins.Requests(ctx, requests); err != nil {
 		t.Fatal(err)

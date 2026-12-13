@@ -2,6 +2,8 @@ package repoconn
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,13 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
-	"github.com/apilens/apilens/internal/identity/audit"
 )
-
-// KindGitLab is the kind of a connection to GitLab.com or a self-managed
-// GitLab, made through an OAuth application the organization registers.
-const KindGitLab = "gitlab"
 
 // GitLabScope is the only scope the OAuth application is asked for: read
 // access to the API, which covers compare, commits, blame and files.
@@ -44,9 +40,10 @@ const maxGitLabField = 512
 
 // AuthorizeGitLab returns where an organization admin authorizes the
 // organization's GitLab OAuth application (registered on the GitLab at
-// baseURL with redirectURI). The application's id and secret travel to the
-// callback sealed in the state, which carries orgSlug readable in front.
-func (s *Service) AuthorizeGitLab(user, org uuid.UUID, orgSlug, baseURL, applicationID, secret, redirectURI string) (string, error) {
+// baseURL with redirectURI). The application's id and secret wait on the
+// server, the secret sealed, for an hour; the state carries orgSlug readable
+// in front of an opaque random id.
+func (s *Service) AuthorizeGitLab(ctx context.Context, user, org uuid.UUID, orgSlug, baseURL, applicationID, secret, redirectURI string) (string, error) {
 	base, err := NormalizeBaseURL(baseURL)
 	if err != nil {
 		return "", err
@@ -55,15 +52,57 @@ func (s *Service) AuthorizeGitLab(user, org uuid.UUID, orgSlug, baseURL, applica
 	if applicationID == "" || secret == "" || len(applicationID) > maxGitLabField || len(secret) > maxGitLabField {
 		return "", ErrInvalid
 	}
-	st, err := s.sealState(state{Kind: KindGitLab, User: user, Org: org, Base: base, App: applicationID, Secret: secret, Redirect: redirectURI})
+	if s.sealer == nil {
+		return "", ErrUnavailable
+	}
+	secretEnc, err := s.sealer.Seal([]byte(secret), aadGitLab("client_secret", org))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("repoconn: seal secret: %w", err)
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("repoconn: state id: %w", err)
+	}
+	id := base64.RawURLEncoding.EncodeToString(raw)
+	now := s.now()
+	if _, err := s.pool.Exec(ctx, `DELETE FROM gitlab_pending_authorizations WHERE expires_at <= $1`, now); err != nil {
+		return "", fmt.Errorf("repoconn: drop lapsed authorizations: %w", err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO gitlab_pending_authorizations (id, org_id, user_id, base_url, application_id, redirect_uri, client_secret_enc, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, id, org, user, base, applicationID, redirectURI, secretEnc, now.Add(stateLifetime)); err != nil {
+		return "", fmt.Errorf("repoconn: store pending authorization: %w", err)
 	}
 	q := url.Values{
 		"client_id": {applicationID}, "redirect_uri": {redirectURI}, "response_type": {"code"},
-		"state": {orgSlug + "." + st}, "scope": {GitLabScope},
+		"state": {orgSlug + "." + id}, "scope": {GitLabScope},
 	}
 	return base + "/oauth/authorize?" + q.Encode(), nil
+}
+
+// pendingGitLab is an authorization waiting for GitLab to send its admin back.
+type pendingGitLab struct {
+	id, base, applicationID, redirectURI string
+	secretEnc                            []byte
+}
+
+// pendingAuthorization reads the authorization the state names, issued to
+// user for org and not lapsed; ErrBadState otherwise.
+func (s *Service) pendingAuthorization(ctx context.Context, user, org uuid.UUID, stateValue string) (pendingGitLab, error) {
+	_, id, ok := SplitInstallState(stateValue)
+	if !ok || id == "" {
+		return pendingGitLab{}, ErrBadState
+	}
+	p := pendingGitLab{id: id}
+	err := s.pool.QueryRow(ctx, `SELECT base_url, application_id, redirect_uri, client_secret_enc FROM gitlab_pending_authorizations
+		WHERE id = $1 AND user_id = $2 AND org_id = $3 AND expires_at > $4`, id, user, org, s.now()).
+		Scan(&p.base, &p.applicationID, &p.redirectURI, &p.secretEnc)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pendingGitLab{}, ErrBadState
+	}
+	if err != nil {
+		return pendingGitLab{}, fmt.Errorf("repoconn: read pending authorization: %w", err)
+	}
+	return p, nil
 }
 
 type gitLabTokens struct {
@@ -100,24 +139,24 @@ func (s *Service) oauthToken(ctx context.Context, base string, grant url.Values)
 // organization's Repository connection: the code GitLab redirected back with
 // is exchanged for tokens, stored sealed with the application's secret.
 func (s *Service) ConnectGitLab(ctx context.Context, user, org uuid.UUID, code, stateValue string) (Connection, error) {
-	_, sealed, ok := SplitInstallState(stateValue)
-	if !ok {
-		return Connection{}, ErrBadState
+	if s.sealer == nil {
+		return Connection{}, ErrUnavailable
 	}
-	st, err := s.openState(sealed, KindGitLab, user)
+	p, err := s.pendingAuthorization(ctx, user, org, stateValue)
 	if err != nil {
 		return Connection{}, err
-	}
-	if st.Org != org {
-		return Connection{}, ErrBadState
 	}
 	code = strings.TrimSpace(code)
 	if code == "" {
 		return Connection{}, ErrInvalid
 	}
-	tok, res, err := s.oauthToken(ctx, st.Base, url.Values{
-		"client_id": {st.App}, "client_secret": {st.Secret}, "code": {code},
-		"grant_type": {"authorization_code"}, "redirect_uri": {st.Redirect},
+	secret, err := s.sealer.Open(p.secretEnc, aadGitLab("client_secret", org))
+	if err != nil {
+		return Connection{}, fmt.Errorf("repoconn: open secret: %w", err)
+	}
+	tok, res, err := s.oauthToken(ctx, p.base, url.Values{
+		"client_id": {p.applicationID}, "client_secret": {string(secret)}, "code": {code},
+		"grant_type": {"authorization_code"}, "redirect_uri": {p.redirectURI},
 	})
 	switch {
 	case err != nil:
@@ -132,16 +171,12 @@ func (s *Service) ConnectGitLab(ctx context.Context, user, org uuid.UUID, code, 
 	var me struct {
 		Username string `json:"username"`
 	}
-	if res, err = s.callAs(ctx, "application/json", http.MethodGet, gitLabAPI(st.Base)+"/user", tok.Access, nil, &me); err != nil {
+	if res, err = s.callAs(ctx, "application/json", http.MethodGet, gitLabAPI(p.base)+"/user", tok.Access, nil, &me); err != nil {
 		return Connection{}, err
 	} else if res.Status != http.StatusOK {
 		return Connection{}, res.err()
 	}
 
-	secretEnc, err := s.sealer.Seal([]byte(st.Secret), aadGitLab("client_secret", org))
-	if err != nil {
-		return Connection{}, fmt.Errorf("repoconn: seal secret: %w", err)
-	}
 	accessEnc, refreshEnc, err := s.sealTokens(org, tok)
 	if err != nil {
 		return Connection{}, err
@@ -151,37 +186,28 @@ func (s *Service) ConnectGitLab(ctx context.Context, user, org uuid.UUID, code, 
 		return Connection{}, fmt.Errorf("repoconn: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := clearOtherPicks(ctx, tx, org, KindGitLab, st.Base); err != nil {
-		return Connection{}, err
-	}
-	c, err := scanConnection(tx.QueryRow(ctx, `INSERT INTO repository_connections (org_id, kind, base_url, installation_id, account_login, created_by)
-		VALUES ($1, $2, $3, 0, $4, $5)
-		ON CONFLICT (org_id) DO UPDATE SET kind = EXCLUDED.kind, base_url = EXCLUDED.base_url,
-			installation_id = 0, account_login = EXCLUDED.account_login,
-			status = 'active', broken_at = NULL, created_by = EXCLUDED.created_by, created_at = now()
-		RETURNING `+connectionColumns, org, KindGitLab, st.Base, me.Username, user))
+	tag, err := tx.Exec(ctx, `DELETE FROM gitlab_pending_authorizations WHERE id = $1`, p.id)
 	if err != nil {
-		return Connection{}, fmt.Errorf("repoconn: store connection: %w", err)
+		return Connection{}, fmt.Errorf("repoconn: use pending authorization: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO gitlab_credentials (org_id, application_id, redirect_uri, client_secret_enc, access_token_enc, refresh_token_enc, expires_at, refreshed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (org_id) DO UPDATE SET application_id = EXCLUDED.application_id, redirect_uri = EXCLUDED.redirect_uri,
-			client_secret_enc = EXCLUDED.client_secret_enc, access_token_enc = EXCLUDED.access_token_enc,
-			refresh_token_enc = EXCLUDED.refresh_token_enc, expires_at = EXCLUDED.expires_at, refreshed_at = EXCLUDED.refreshed_at`,
-		org, st.App, st.Redirect, secretEnc, accessEnc, refreshEnc, tok.expiry(s.now()), s.now()); err != nil {
-		return Connection{}, fmt.Errorf("repoconn: store credentials: %w", err)
+	if tag.RowsAffected() == 0 {
+		return Connection{}, ErrBadState
 	}
-	if err := s.audit.Record(audit.WithTx(ctx, tx), audit.Event{
-		User: &user, Actor: &user, Org: &org, Kind: audit.RepositoryConnectionCreated,
-		Target: audit.Target{Type: "repository_connection", ID: org.String(), Label: me.Username},
-		Meta:   map[string]any{"kind": KindGitLab, "base_url": st.Base, "application_id": st.App},
-	}); err != nil {
-		return Connection{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Connection{}, fmt.Errorf("repoconn: commit: %w", err)
-	}
-	return c, nil
+	return s.saveConnection(ctx, tx, user, org, newConnection{
+		kind: KindGitLab, base: p.base, login: me.Username,
+		meta: map[string]any{"application_id": p.applicationID},
+		keep: func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO gitlab_credentials (org_id, application_id, redirect_uri, client_secret_enc, access_token_enc, refresh_token_enc, expires_at, refreshed_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				ON CONFLICT (org_id) DO UPDATE SET application_id = EXCLUDED.application_id, redirect_uri = EXCLUDED.redirect_uri,
+					client_secret_enc = EXCLUDED.client_secret_enc, access_token_enc = EXCLUDED.access_token_enc,
+					refresh_token_enc = EXCLUDED.refresh_token_enc, expires_at = EXCLUDED.expires_at, refreshed_at = EXCLUDED.refreshed_at`,
+				org, p.applicationID, p.redirectURI, p.secretEnc, accessEnc, refreshEnc, tok.expiry(s.now()), s.now()); err != nil {
+				return fmt.Errorf("repoconn: store credentials: %w", err)
+			}
+			return nil
+		},
+	})
 }
 
 func (s *Service) sealTokens(org uuid.UUID, tok gitLabTokens) (access, refresh []byte, err error) {
@@ -293,6 +319,21 @@ func (s *Service) gitLabToken(ctx context.Context, c Connection, stale string) (
 		}
 	}
 	return tok.Access, nil
+}
+
+// gitLabHost is the host of a GitLab connection.
+type gitLabHost struct{ s *Service }
+
+func (h gitLabHost) check(ctx context.Context, c Connection) (Connection, error) {
+	return h.s.checkGitLab(ctx, c)
+}
+
+func (h gitLabHost) fetch(ctx context.Context, c Connection, method, path string, body, out any) (http.Header, error) {
+	return h.s.fetchGitLab(ctx, c, method, path, body, out)
+}
+
+func (h gitLabHost) repositories(ctx context.Context, c Connection) ([]Repository, error) {
+	return h.s.gitLabRepositories(ctx, c.OrgID)
 }
 
 // fetchGitLab is Fetch for a GitLab connection: path is under /api/v4. A

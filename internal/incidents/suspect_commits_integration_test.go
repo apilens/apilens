@@ -40,8 +40,7 @@ func TestCodeRowReadsSuspectCommitsFromTheCache(t *testing.T) {
 	f.traffic(t, "v5", during, 100, 18)
 	f.traffic(t, "v4", during, 200, 4)
 	inc := f.openIncident(t, "", 0)
-	issue := f.stackIssue(t, "c0c0c0c0c0c0c0c0", pyCharge)
-	f.setCause(t, inc.ID, "c0c0c0c0c0c0c0c0")
+	issue := f.stackIssue(t, inc.ID, pyCharge)
 
 	code := f.codeRow(t, inc.ID)
 	if code.Suspects == nil || code.Suspects.State != suspects.StatePending {
@@ -94,9 +93,9 @@ func TestCodeRowReadsSuspectCommitsFromTheCache(t *testing.T) {
 func TestCodeRowSuspectCommitsWithoutASuspectDeploy(t *testing.T) {
 	f := newSuspectFixture(t)
 	f.deploy(t, "v5", -3*time.Hour)
+	f.traffic(t, "v5", during, 50, 10)
 	inc := f.openIncident(t, "", 0)
-	f.stackIssue(t, "c0c0c0c0c0c0c0c0", pyCharge)
-	f.setCause(t, inc.ID, "c0c0c0c0c0c0c0c0")
+	f.stackIssue(t, inc.ID, pyCharge)
 	if s := f.codeRow(t, inc.ID).Suspects; s == nil || s.State != suspects.StateNotKnown || s.Reason != suspects.ReasonNoSuspect {
 		t.Fatalf("suspects = %+v, want Not known: no Suspect deploy", s)
 	}

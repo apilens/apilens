@@ -12,19 +12,19 @@ export function canManageRepositories(role: OrgRole): boolean {
 export function repositoryError(code: string): string {
   switch (code) {
     case "github_app_not_created":
-      return "GitHub App not created. An instance admin creates it first, then you can connect repositories.";
+      return "This install has no GitHub App yet. An instance admin creates it first.";
     case "github_app_exists":
       return "This install already has a GitHub App.";
     case "invalid_state":
       return "That link isn’t valid or has expired. Start again.";
     case "installation_not_found":
-      return "GitHub doesn’t know that installation of the APILens App. Install it again.";
+      return "GitHub doesn’t recognise that installation of this install’s GitHub App, or your GitHub account can’t access it.";
     case "installation_taken":
       return "Another organization already connected that installation.";
     case "repository_connection_not_found":
-      return "This organization hasn’t connected its repositories.";
+      return "This organization hasn’t connected its repositories yet.";
     case "repository_connection_broken":
-      return "GitHub or GitLab no longer honours this connection. Connect again.";
+      return "GitHub or GitLab no longer honours this organization’s connection. Connect again.";
     case "repository_not_connected":
       return "That repository isn’t one the connection grants.";
     case "github_unavailable":
@@ -53,13 +53,20 @@ export function repositoryError(code: string): string {
 
 /**
  * What GitHub redirects back to `/github/installed` with after an installation: the installation
- * id and the `state` of the install link (`<org slug>.<sealed>`). Null when either is unusable.
+ * id, the `code` of the user authorization the admin granted while installing (it proves their
+ * GitHub user can access the installation) and the `state` of the install link
+ * (`<org slug>.<sealed>`). Null when any is unusable.
  */
-export function parseInstalled(installationId: unknown, state: unknown): { org: string; installationId: number; state: string } | null {
+export function parseInstalled(
+  installationId: unknown,
+  code: unknown,
+  state: unknown,
+): { org: string; installationId: number; code: string; state: string } | null {
   if (typeof installationId !== "string" || !/^[1-9][0-9]{0,17}$/.test(installationId)) return null;
+  if (typeof code !== "string" || code.length === 0 || code.length > 256) return null;
   const org = orgOfState(state, 2048);
   if (!org || typeof state !== "string") return null;
-  return { org, installationId: Number(installationId), state };
+  return { org, installationId: Number(installationId), code, state };
 }
 
 /** The organization slug in front of a state value (`<org slug>.<sealed>`); null when unusable. */

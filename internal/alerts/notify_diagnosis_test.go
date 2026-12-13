@@ -21,6 +21,7 @@ var sampleDiagnosis = &incidents.Diagnosis{
 	SuspectDeploy: incidents.DiagnosisAnswer{State: incidents.DiagnosisNotKnown, Reason: "Deploys are not tracked yet", Numbers: map[string]float64{}},
 	Code:          incidents.DiagnosisAnswer{State: incidents.DiagnosisFound, Reason: "payments/charge.py:88", Numbers: map[string]float64{}},
 	Deploys:       []incidents.DeployCandidate{},
+	NotKnown:      []incidents.NotKnownAnswer{{Answer: "suspect_deploy", Reason: "Deploys are not tracked yet"}},
 }
 
 // fakeEvidence is an EvidenceSource: versions of one Incident's Evidence, and a

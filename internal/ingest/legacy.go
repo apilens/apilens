@@ -217,7 +217,7 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 			InstanceID:       truncate(strings.TrimSpace(rec.InstanceID), maxInstanceIDChars),
 		})
 	}
-	stampResponseFingerprints(rows)
+	StampResponseFingerprints(rows)
 	if err := e.sink.SubmitRequests(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 		for _, row := range rows {
@@ -331,7 +331,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if len(rows) > 0 {
-		stampFingerprints(rows)
+		StampFingerprints(rows)
 		if err := e.sink.SubmitLogs(r.Context(), rows); err != nil {
 			e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 			for _, row := range rows {

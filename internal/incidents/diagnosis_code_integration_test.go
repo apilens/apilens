@@ -3,6 +3,7 @@
 package incidents_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -10,9 +11,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/fingerprint"
 	"github.com/apilens/apilens/internal/incidents"
+	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/pipeline"
-	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 const pyCharge = "Traceback (most recent call last):\n" +
@@ -20,38 +22,87 @@ const pyCharge = "Traceback (most recent call last):\n" +
 	"  File \"/app/billing/charge.py\", line 42, in charge\n    gateway.post(token=\"tok_live_9912\")\n" +
 	"ValueError: card declined for token=tok_live_9912"
 
-// stackIssue inserts an exception Issue holding the stack of payload, with the
-// log of its latest occurrence, and returns its id.
-func (f *evidenceFixture) stackIssue(t *testing.T, fingerprint, payload string) uuid.UUID {
+// stackIssue makes the Incident's Cause, as production does, the response
+// Issue of its app's most common failing response, with payload logged as an
+// exception in those requests' traces. It returns the exception Issue's id.
+func (f *evidenceFixture) stackIssue(t *testing.T, incident uuid.UUID, payload string) uuid.UUID {
 	t.Helper()
-	return f.stackIssueWithDebugIDs(t, fingerprint, payload, nil)
+	return f.stackIssueWithDebugIDs(t, incident, payload, nil)
 }
 
 // stackIssueWithDebugIDs is stackIssue for frames the SDK sent Debug IDs for.
-func (f *evidenceFixture) stackIssueWithDebugIDs(t *testing.T, fingerprint, payload string, debugIDs map[string]string) uuid.UUID {
+func (f *evidenceFixture) stackIssueWithDebugIDs(t *testing.T, incident uuid.UUID, payload string, debugIDs map[string]string) uuid.UUID {
 	t.Helper()
-	parsed := stacktrace.Parse(payload)
-	if parsed != nil {
-		parsed.AttachDebugIDs(debugIDs)
+	cause, issue := f.exceptionsWithDebugIDs(t, f.seed.AppID, "", payload, 0, debugIDs)
+	f.setCause(t, incident, cause)
+	return issue
+}
+
+// exceptionsIn logs payload as an exception in up to n (0: every) traces of
+// app's failing requests on path (any path when empty) answered with their
+// most common response, fingerprinted as ingest does, and keeps the Issues
+// upkeep would: the response one and the exception one with its stack. It
+// returns the response Fingerprint and the exception Issue's id.
+func (f *impactFixture) exceptionsIn(t *testing.T, app uuid.UUID, path, payload string, n int) (string, uuid.UUID) {
+	t.Helper()
+	return f.exceptionsWithDebugIDs(t, app, path, payload, n, nil)
+}
+
+func (f *impactFixture) exceptionsWithDebugIDs(t *testing.T, app uuid.UUID, path, payload string, n int, debugIDs map[string]string) (string, uuid.UUID) {
+	t.Helper()
+	var response string
+	var status uint16
+	if err := f.conn.QueryRow(f.ctx, `SELECT fingerprint, any(status_code) FROM api_requests
+		WHERE project_id = ? AND app_id = ? AND fingerprint != '' AND (? = '' OR path = ?)
+		GROUP BY fingerprint ORDER BY count() DESC, fingerprint LIMIT 1`, f.seed.ProjectID, app, path, path).Scan(&response, &status); err != nil {
+		t.Fatalf("no fingerprinted failing request of the app: %v", err)
 	}
+	limit := uint64(n)
+	if n == 0 {
+		limit = 1 << 20
+	}
+	rows, err := f.conn.Query(f.ctx, `SELECT trace_id, span_id, timestamp, environment FROM api_requests
+		WHERE project_id = ? AND app_id = ? AND fingerprint = ? ORDER BY timestamp, trace_id LIMIT ?`, f.seed.ProjectID, app, response, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attrs := map[string]string{"exception.type": "ValueError"}
+	if debugIDs != nil {
+		raw, _ := json.Marshal(debugIDs)
+		attrs["exception.debug_ids"] = string(raw)
+	}
+	var logs []pipeline.LogRow
+	for rows.Next() {
+		l := pipeline.LogRow{ProjectID: f.seed.ProjectID, AppID: app, Level: "ERROR", Message: "card declined", LoggerName: "apilens.exception", Payload: payload, Attributes: attrs}
+		if err := rows.Scan(&l.TraceID, &l.SpanID, &l.Timestamp, &l.Environment); err != nil {
+			t.Fatal(err)
+		}
+		logs = append(logs, l)
+	}
+	if err := rows.Err(); err != nil || len(logs) == 0 {
+		t.Fatalf("no traces to log the exception in (%v)", err)
+	}
+	ingest.StampFingerprints(logs)
+	if err := pipeline.ClickHouseInserters(f.conn).Logs(f.ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO issues (project_id, app_id, fingerprint, fingerprint_version, source, status_code, title, first_seen, last_seen)
+		VALUES ($1, $2, $3, $4, 'response', $5, 'error response', $6, $6) ON CONFLICT DO NOTHING`,
+		f.seed.ProjectID, app, response, fingerprint.Version, int(status), f.started); err != nil {
+		t.Fatal(err)
+	}
+	var id uuid.UUID
 	var frames any
-	if parsed != nil {
-		frames = parsed.JSON()
+	if logs[0].Frames != "" {
+		frames = logs[0].Frames
 	}
-	id := uuid.New()
-	if _, err := f.pool.Exec(f.ctx, `INSERT INTO issues (id, project_id, app_id, fingerprint, fingerprint_version, source, title, culprit, stack_frames, first_seen, last_seen)
-		VALUES ($1, $2, $3, $4, 1, 'exception', 'ValueError: card declined', 'billing/charge.py in charge', $5::jsonb, $6, $6)`,
-		id, f.seed.ProjectID, f.seed.AppID, fingerprint, frames, f.started); err != nil {
+	if err := f.pool.QueryRow(f.ctx, `INSERT INTO issues (project_id, app_id, fingerprint, fingerprint_version, source, title, culprit, stack_frames, first_seen, last_seen)
+		VALUES ($1, $2, $3, $4, 'exception', 'ValueError: card declined', 'billing/charge.py in charge', $5::jsonb, $6, $6)
+		ON CONFLICT (project_id, app_id, fingerprint_version, fingerprint) DO UPDATE SET updated_at = now() RETURNING id`,
+		f.seed.ProjectID, app, logs[0].Fingerprint, logs[0].FingerprintVersion, frames, f.started).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	if err := pipeline.ClickHouseInserters(f.conn).Logs(f.ctx, []pipeline.LogRow{{
-		ProjectID: f.seed.ProjectID, AppID: f.seed.AppID, Environment: "production", Timestamp: f.started.Add(3 * time.Minute),
-		Level: "ERROR", Message: "card declined", LoggerName: "apilens.exception", Payload: payload,
-		Fingerprint: fingerprint, FingerprintVersion: 1, Frames: parsed.JSON(),
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	return id
+	return response, id
 }
 
 func (f *evidenceFixture) codeRow(t *testing.T, id uuid.UUID) incidents.DiagnosisAnswer {
@@ -65,15 +116,14 @@ func (f *evidenceFixture) codeRow(t *testing.T, id uuid.UUID) incidents.Diagnosi
 	return d.Code
 }
 
-// TestCodeRowShowsTheCausesFrames: the Cause's Python stack gives a Found code
-// row naming its top in-app frame, and the Evidence holds the frames and the
-// raw text.
+// TestCodeRowShowsTheCausesFrames: the exception logged in the traces of the
+// Cause's error responses gives a Found code row naming its top in-app frame,
+// and the Evidence holds the frames and the raw text.
 func TestCodeRowShowsTheCausesFrames(t *testing.T) {
 	f := newEvidenceFixture(t)
 	inc := f.openIncident(t, "", 0)
 	f.failingTraffic(t)
-	issue := f.stackIssue(t, "c0c0c0c0c0c0c0c0", pyCharge)
-	f.setCause(t, inc.ID, "c0c0c0c0c0c0c0c0")
+	issue := f.stackIssue(t, inc.ID, pyCharge)
 
 	code := f.codeRow(t, inc.ID)
 	if code.State != incidents.DiagnosisFound || !strings.Contains(code.Reason, "/app/billing/charge.py:42") || !strings.Contains(code.Reason, "charge") {
@@ -92,6 +142,9 @@ func TestCodeRowShowsTheCausesFrames(t *testing.T) {
 	}
 	if !strings.HasPrefix(st.Raw, "Traceback (most recent call last):") {
 		t.Fatalf("raw = %q, want the raw stack text", st.Raw)
+	}
+	if d := f.evidence(t, inc.ID, 0).Diagnosis; d.CauseStack != nil {
+		t.Fatalf("cause stack = %+v, want it stored once, as the code row's", d.CauseStack)
 	}
 }
 
@@ -113,8 +166,7 @@ func TestCodeRowIsNotKnownWithItsReason(t *testing.T) {
 	}
 
 	libOnly := "Traceback (most recent call last):\n  File \"/usr/lib/python3.12/site-packages/stripe/api.py\", line 9, in post\n    send()\nValueError: x"
-	f.stackIssue(t, "b2b2b2b2b2b2b2b2", libOnly)
-	f.setCause(t, inc.ID, "b2b2b2b2b2b2b2b2")
+	f.stackIssue(t, inc.ID, libOnly)
 	code := f.codeRow(t, inc.ID)
 	if code.State != incidents.DiagnosisNotKnown || !strings.Contains(code.Reason, "no in-app frames") {
 		t.Fatalf("library-only stack: %+v", code)
@@ -130,8 +182,7 @@ func TestCodeRowRedactsTheStack(t *testing.T) {
 	f := newEvidenceFixture(t)
 	inc := f.openIncident(t, "", 0)
 	f.failingTraffic(t)
-	f.stackIssue(t, "c0c0c0c0c0c0c0c0", pyCharge)
-	f.setCause(t, inc.ID, "c0c0c0c0c0c0c0c0")
+	f.stackIssue(t, inc.ID, pyCharge)
 
 	code := f.codeRow(t, inc.ID)
 	st := code.Stack
@@ -172,8 +223,7 @@ func TestCodeRowStackSurvivesTheSizeLimit(t *testing.T) {
 			f := newEvidenceFixture(t)
 			inc := f.openIncident(t, "", 0)
 			f.failingTraffic(t)
-			f.stackIssue(t, "d3d3d3d3d3d3d3d3", payload)
-			f.setCause(t, inc.ID, "d3d3d3d3d3d3d3d3")
+			f.stackIssue(t, inc.ID, payload)
 
 			big := strings.Repeat("x", 20<<10)
 			r := f.request(f.started.Add(11*time.Minute), "GET", "/huge", 500, 5000, "c1")

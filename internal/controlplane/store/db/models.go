@@ -377,6 +377,8 @@ type GithubApp struct {
 	WebhookSecretEnc []byte
 	CreatedBy        *uuid.UUID
 	CreatedAt        time.Time
+	ClientID         string
+	ClientSecretEnc  []byte
 }
 
 type GitlabCredential struct {
@@ -388,6 +390,17 @@ type GitlabCredential struct {
 	RefreshTokenEnc []byte
 	ExpiresAt       time.Time
 	RefreshedAt     time.Time
+}
+
+type GitlabPendingAuthorization struct {
+	ID              string
+	OrgID           uuid.UUID
+	UserID          uuid.UUID
+	BaseUrl         string
+	ApplicationID   string
+	RedirectUri     string
+	ClientSecretEnc []byte
+	ExpiresAt       time.Time
 }
 
 type HealthCheck struct {

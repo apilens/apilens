@@ -14,11 +14,11 @@ const sourceMapsAttr = "exception.source_maps"
 // debugIDsAttr is the TypeScript SDK's JSON object of Debug ID by frame file.
 const debugIDsAttr = "exception.debug_ids"
 
-// stampFingerprints sets the Fingerprint of every exception log in rows, from
+// StampFingerprints sets the Fingerprint of every exception log in rows, from
 // the message and stack trace as they are stored (after redaction), so the
 // Issue an exception joins never depends on a value that was masked. It also
 // parses the stack into frames, stored beside the raw text (ADR 0021).
-func stampFingerprints(rows []pipeline.LogRow) {
+func StampFingerprints(rows []pipeline.LogRow) {
 	for i := range rows {
 		r := &rows[i]
 		if r.LoggerName != exceptionLogger || (r.Level != "ERROR" && r.Level != "CRITICAL") {
@@ -38,9 +38,9 @@ func stampFingerprints(rows []pipeline.LogRow) {
 	}
 }
 
-// stampResponseFingerprints sets the Fingerprint of every error response in
+// StampResponseFingerprints sets the Fingerprint of every error response in
 // rows, from the response body as it is stored (after redaction).
-func stampResponseFingerprints(rows []pipeline.RequestRow) {
+func StampResponseFingerprints(rows []pipeline.RequestRow) {
 	for i := range rows {
 		r := &rows[i]
 		if r.StatusCode < 400 {
