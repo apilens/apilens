@@ -31999,7 +31999,7 @@
     },
     "/api/v1/orgs/{slug}/repository-connection": {
       "delete": {
-        "description": "Removes the connection and the repositories the organization's apps picked from it. The App stays installed on GitHub. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `repository_connection_not_found` (409) without one. Audited as `repository_connection.removed`.",
+        "description": "Removes the connection, its stored credentials and the repositories the organization's apps picked from it. Nothing changes on the host: a GitHub App stays installed and a GitLab OAuth application stays authorized until the organization removes them there. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `repository_connection_not_found` (409) without one. Audited as `repository_connection.removed`.",
         "operationId": "delete-repository-connection",
         "parameters": [
           {

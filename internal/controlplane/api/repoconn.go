@@ -273,7 +273,7 @@ func (r *RepositoryConnections) Register(api huma.API) {
 	huma.Register(api, identity.Operation(api, huma.Operation{
 		OperationID: "delete-repository-connection", Method: http.MethodDelete, Path: RepositoryConnectionPath, DefaultStatus: http.StatusNoContent,
 		Summary: "Remove the organization's Repository connection",
-		Description: "Removes the connection and the repositories the organization's apps picked from it. The App stays installed on GitHub. " + orgAdmin +
+		Description: "Removes the connection, its stored credentials and the repositories the organization's apps picked from it. Nothing changes on the host: a GitHub App stays installed and a GitLab OAuth application stays authorized until the organization removes them there. " + orgAdmin +
 			"Answers `repository_connection_not_found` (409) without one. Audited as `repository_connection.removed`.",
 		Tags: []string{server.TagOrganizations}, Security: security, Middlewares: guard,
 	}, append(orgErrs, identity.CodeRepositoryConnectionNotFound)...), r.disconnect)

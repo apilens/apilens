@@ -233,9 +233,10 @@ func clearOtherPicks(ctx context.Context, tx pgx.Tx, org uuid.UUID, kind, base s
 	return nil
 }
 
-// Disconnect removes the organization's Repository connection and clears
-// the repositories its apps picked from it. The App stays installed on
-// GitHub; uninstalling it there is the organization's to do.
+// Disconnect removes the organization's Repository connection, with its
+// GitLab credentials, and clears the repositories its apps picked from it.
+// Nothing changes on the host: uninstalling the GitHub App or revoking the
+// GitLab application there is the organization's to do.
 func (s *Service) Disconnect(ctx context.Context, user, org uuid.UUID) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
