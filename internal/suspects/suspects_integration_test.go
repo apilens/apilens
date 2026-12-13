@@ -102,7 +102,7 @@ func (f *fixture) connect(t *testing.T) {
 		t.Fatal(err)
 	}
 	iu, _ := url.Parse(install)
-	if _, err := f.svc.Connect(f.ctx, f.user, f.seed.OrgID, 7, iu.Query().Get("state")); err != nil {
+	if _, err := f.svc.Connect(f.ctx, f.user, f.seed.OrgID, 7, f.gh.UserCode(7), iu.Query().Get("state")); err != nil {
 		t.Fatal(err)
 	}
 	app, err := f.svc.AppByID(f.ctx, f.seed.AppID)

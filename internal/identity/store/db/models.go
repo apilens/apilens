@@ -377,6 +377,8 @@ type GithubApp struct {
 	WebhookSecretEnc []byte
 	CreatedBy        *uuid.UUID
 	CreatedAt        time.Time
+	ClientID         string
+	ClientSecretEnc  []byte
 }
 
 type GitlabCredential struct {

@@ -57,7 +57,8 @@ var (
 	// ErrBadState: a state value is not one this install issued for this
 	// caller, or it expired.
 	ErrBadState = errors.New("repoconn: invalid or expired state")
-	// ErrInstallationNotFound: GitHub knows no such installation of the App.
+	// ErrInstallationNotFound: GitHub knows no such installation of the App,
+	// or the connecting admin's GitHub user cannot access it.
 	ErrInstallationNotFound = errors.New("repoconn: installation not found")
 	// ErrInstallationTaken: another organization already connected the
 	// installation.
@@ -179,7 +180,9 @@ type GitHubApp struct {
 
 type appRow struct {
 	GitHubApp
-	privateKeyEnc []byte
+	privateKeyEnc   []byte
+	clientID        string
+	clientSecretEnc []byte
 }
 
 // App returns the install's GitHub App, or nil when it has not been created.
@@ -196,8 +199,8 @@ func (s *Service) App(ctx context.Context) (*GitHubApp, error) {
 
 func (s *Service) appRow(ctx context.Context) (appRow, error) {
 	var r appRow
-	err := s.pool.QueryRow(ctx, `SELECT base_url, app_id, slug, html_url, created_at, private_key_enc FROM github_apps`).
-		Scan(&r.BaseURL, &r.AppID, &r.Slug, &r.HTMLURL, &r.CreatedAt, &r.privateKeyEnc)
+	err := s.pool.QueryRow(ctx, `SELECT base_url, app_id, slug, html_url, created_at, private_key_enc, client_id, client_secret_enc FROM github_apps`).
+		Scan(&r.BaseURL, &r.AppID, &r.Slug, &r.HTMLURL, &r.CreatedAt, &r.privateKeyEnc, &r.clientID, &r.clientSecretEnc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return appRow{}, ErrNoApp
 	}
@@ -210,6 +213,7 @@ func (s *Service) appRow(ctx context.Context) (appRow, error) {
 const (
 	aadPrivateKey    = "github_app:private_key"
 	aadWebhookSecret = "github_app:webhook_secret"
+	aadClientSecret  = "github_app:client_secret"
 	stateLifetime    = time.Hour
 )
 

@@ -75,9 +75,11 @@ func SplitInstallState(value string) (orgSlug, sealed string, ok bool) {
 }
 
 // Connect makes installation id of the App the organization's Repository
-// connection, after GitHub redirected admin user back with it. The
-// installation is confirmed with GitHub, as the App.
-func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installationID int64, stateValue string) (Connection, error) {
+// connection, after GitHub redirected admin user back with it and the code
+// of the user authorization they granted while installing. The installation
+// is confirmed with GitHub, as the App, and the code proves the admin's
+// GitHub user can access it, so no organization claims another's.
+func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installationID int64, code, stateValue string) (Connection, error) {
 	jwtToken, app, err := s.appJWT(ctx)
 	if err != nil {
 		return Connection{}, err
@@ -112,6 +114,9 @@ func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installation
 		return Connection{}, res.err()
 	case in.AppID != app.AppID:
 		return Connection{}, ErrInstallationNotFound
+	}
+	if err := s.proveAccess(ctx, installationID, code); err != nil {
+		return Connection{}, err
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -149,6 +154,71 @@ func (s *Service) Connect(ctx context.Context, user, org uuid.UUID, installation
 	}
 	s.forget(c)
 	return c, nil
+}
+
+// proveAccess exchanges the code of the admin's user authorization for a user
+// access token and checks the installation is among those their GitHub user
+// can access. The token is used for this alone and never kept.
+func (s *Service) proveAccess(ctx context.Context, installationID int64, code string) error {
+	if code == "" || len(code) > 256 {
+		return ErrInvalid
+	}
+	r, err := s.appRow(ctx)
+	if err != nil {
+		return err
+	}
+	if r.clientID == "" || len(r.clientSecretEnc) == 0 {
+		return ErrNoApp
+	}
+	secret, err := s.sealer.Open(r.clientSecretEnc, []byte(aadClientSecret))
+	if err != nil {
+		return fmt.Errorf("repoconn: open client secret: %w", err)
+	}
+	form := url.Values{"client_id": {r.clientID}, "client_secret": {string(secret)}, "code": {code}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.BaseURL+"/login/oauth/access_token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return fmt.Errorf("repoconn: request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	var tok struct {
+		AccessToken string `json:"access_token"`
+		Error       string `json:"error"`
+	}
+	res, err := s.send(req, &tok)
+	switch {
+	case err != nil:
+		return err
+	case res.Status != http.StatusOK:
+		return res.err()
+	case tok.AccessToken == "":
+		// GitHub answers 200 with an error for a code it does not know.
+		return ErrInvalid
+	}
+	const perPage = 100
+	for page := 1; page <= 100; page++ {
+		var list struct {
+			Installations []struct {
+				ID int64 `json:"id"`
+			} `json:"installations"`
+		}
+		res, err := s.call(ctx, http.MethodGet, fmt.Sprintf("%s/user/installations?per_page=%d&page=%d", APIBase(r.BaseURL), perPage, page), tok.AccessToken, nil, &list)
+		if err != nil {
+			return err
+		}
+		if res.Status != http.StatusOK {
+			return res.err()
+		}
+		for _, in := range list.Installations {
+			if in.ID == installationID {
+				return nil
+			}
+		}
+		if len(list.Installations) < perPage {
+			break
+		}
+	}
+	return ErrInstallationNotFound
 }
 
 // clearOtherPicks clears the repositories the organization's apps picked

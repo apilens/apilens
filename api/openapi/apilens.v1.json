@@ -4784,6 +4784,12 @@
             "readOnly": true,
             "type": "string"
           },
+          "code": {
+            "description": "The code of the user authorization GitHub redirected back with: the installing admin authorized the App as their GitHub user, which proves they can access the installation.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
           "installation_id": {
             "description": "The installation GitHub redirected back with.",
             "format": "int64",
@@ -4799,6 +4805,7 @@
         },
         "required": [
           "installation_id",
+          "code",
           "state"
         ],
         "type": "object"
@@ -32172,7 +32179,7 @@
     },
     "/api/v1/orgs/{slug}/repository-connection/github": {
       "post": {
-        "description": "Makes the installation GitHub redirected back with the organization's Repository connection, after confirming it with GitHub. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `github_app_not_created` (409), `invalid_state` (400), `installation_not_found` (422) and `installation_taken` (409). Audited as `repository_connection.created`.",
+        "description": "Makes the installation GitHub redirected back with the organization's Repository connection, after confirming it with GitHub and that the admin's GitHub user, through the user authorization `code`, can access it. Needs an organization owner or admin (403 `forbidden` otherwise, 404 `not_found` for an organization the user cannot view). Answers `github_app_not_created` (409), `invalid_state` (400), `invalid_request` (400) for a code GitHub does not know, `installation_not_found` (422) for an installation GitHub does not know or the admin's GitHub user cannot access, and `installation_taken` (409). Audited as `repository_connection.created`.",
         "operationId": "connect-repository-github",
         "parameters": [
           {
@@ -32216,8 +32223,9 @@
                 }
               }
             },
-            "description": "Bad Request. Codes: `invalid_state`.",
+            "description": "Bad Request. Codes: `invalid_request`, `invalid_state`.",
             "x-apilens-codes": [
+              "invalid_request",
               "invalid_state"
             ]
           },

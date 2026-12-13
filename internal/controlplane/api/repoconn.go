@@ -36,7 +36,7 @@ type RepositoryService interface {
 	StartManifest(ctx context.Context, user uuid.UUID, baseURL, uiURL string) (repoconn.ManifestStart, error)
 	CompleteManifest(ctx context.Context, user uuid.UUID, code, state string) (repoconn.GitHubApp, error)
 	InstallURL(ctx context.Context, user, org uuid.UUID, orgSlug string) (string, error)
-	Connect(ctx context.Context, user, org uuid.UUID, installationID int64, state string) (repoconn.Connection, error)
+	Connect(ctx context.Context, user, org uuid.UUID, installationID int64, code, state string) (repoconn.Connection, error)
 	AuthorizeGitLab(ctx context.Context, user, org uuid.UUID, orgSlug, baseURL, applicationID, secret, redirectURI string) (string, error)
 	ConnectGitLab(ctx context.Context, user, org uuid.UUID, code, state string) (repoconn.Connection, error)
 	Disconnect(ctx context.Context, user, org uuid.UUID) error
@@ -125,6 +125,7 @@ type ConnectRepositoryInput struct {
 	OrgSlugInput
 	Body struct {
 		InstallationID int64  `json:"installation_id" minimum:"1" doc:"The installation GitHub redirected back with."`
+		Code           string `json:"code" minLength:"1" maxLength:"256" doc:"The code of the user authorization GitHub redirected back with: the installing admin authorized the App as their GitHub user, which proves they can access the installation."`
 		State          string `json:"state" minLength:"1" maxLength:"2048" doc:"The state GitHub redirected back with (the install_url's)."`
 	}
 }
@@ -248,10 +249,10 @@ func (r *RepositoryConnections) Register(api huma.API) {
 	huma.Register(api, identity.Operation(api, huma.Operation{
 		OperationID: "connect-repository-github", Method: http.MethodPost, Path: RepositoryConnectionGitHub, DefaultStatus: http.StatusCreated,
 		Summary: "Connect the organization's GitHub installation",
-		Description: "Makes the installation GitHub redirected back with the organization's Repository connection, after confirming it with GitHub. " + orgAdmin +
-			"Answers `github_app_not_created` (409), `invalid_state` (400), `installation_not_found` (422) and `installation_taken` (409). Audited as `repository_connection.created`.",
+		Description: "Makes the installation GitHub redirected back with the organization's Repository connection, after confirming it with GitHub and that the admin's GitHub user, through the user authorization `code`, can access it. " + orgAdmin +
+			"Answers `github_app_not_created` (409), `invalid_state` (400), `invalid_request` (400) for a code GitHub does not know, `installation_not_found` (422) for an installation GitHub does not know or the admin's GitHub user cannot access, and `installation_taken` (409). Audited as `repository_connection.created`.",
 		Tags: []string{server.TagOrganizations}, Security: security, Middlewares: guard,
-	}, append(orgErrs, identity.CodeGitHubAppNotCreated, identity.CodeInvalidState, identity.CodeInstallationNotFound, identity.CodeInstallationTaken, identity.CodeGitHubUnavailable)...), r.connect)
+	}, append(orgErrs, identity.CodeGitHubAppNotCreated, identity.CodeInvalidState, identity.CodeInvalidRequest, identity.CodeInstallationNotFound, identity.CodeInstallationTaken, identity.CodeGitHubUnavailable)...), r.connect)
 
 	huma.Register(api, identity.Operation(api, huma.Operation{
 		OperationID: "authorize-repository-gitlab", Method: http.MethodPost, Path: GitLabAuthorizePath,
@@ -457,7 +458,7 @@ func (r *RepositoryConnections) connect(ctx context.Context, in *ConnectReposito
 		return nil, err
 	}
 	t, _ := authz.TargetFromContext(ctx)
-	c, err := r.svc.Connect(ctx, uid, t.OrgID, in.Body.InstallationID, in.Body.State)
+	c, err := r.svc.Connect(ctx, uid, t.OrgID, in.Body.InstallationID, in.Body.Code, in.Body.State)
 	if err != nil {
 		return nil, r.problem(ctx, "connect repository", err)
 	}

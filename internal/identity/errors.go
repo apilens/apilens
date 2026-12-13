@@ -147,7 +147,8 @@ const (
 	// issued to the caller, or it expired; start again.
 	CodeInvalidState ErrCode = "invalid_state"
 	// CodeInstallationNotFound: GitHub knows no such installation of the
-	// install's GitHub App.
+	// install's GitHub App, or the connecting admin's GitHub user cannot
+	// access it.
 	CodeInstallationNotFound ErrCode = "installation_not_found"
 	// CodeInstallationTaken: another organization already connected the
 	// installation.
@@ -261,7 +262,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeGitHubAppNotCreated:          {http.StatusConflict, "GitHub App not created", "This install has not created its GitHub App yet. An instance admin creates it first."},
 	CodeGitHubAppExists:              {http.StatusConflict, "GitHub App already created", "This install has already created its GitHub App."},
 	CodeInvalidState:                 {http.StatusBadRequest, "Invalid state", "This link is not valid or has expired. Start again."},
-	CodeInstallationNotFound:         {http.StatusUnprocessableEntity, "Installation not recognised", "GitHub does not recognise that installation of this install's GitHub App."},
+	CodeInstallationNotFound:         {http.StatusUnprocessableEntity, "Installation not recognised", "GitHub does not recognise that installation of this install's GitHub App, or your GitHub account cannot access it."},
 	CodeInstallationTaken:            {http.StatusConflict, "Installation connected elsewhere", "Another organization already connected this installation."},
 	CodeRepositoryConnectionNotFound: {http.StatusConflict, "Repositories not connected", "This organization has not connected its repositories."},
 	CodeRepositoryConnectionBroken:   {http.StatusConflict, "Connection broken", "GitHub no longer honours this organization's installation. Connect again."},

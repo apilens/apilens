@@ -4119,10 +4119,10 @@ export function createClient(config: ClientConfig) {
       request<GitHubApp>("POST", "/instance/github-app", { ...o, body: { code, state } }),
     getRepositoryConnection: (slug: string, o: Authed) =>
       request<RepositoryConnectionState>("GET", `/orgs/${seg(slug)}/repository-connection`, o),
-    connectGitHub: (slug: string, installationId: number, state: string, o: Authed) =>
+    connectGitHub: (slug: string, installationId: number, code: string, state: string, o: Authed) =>
       request<RepositoryConnection>("POST", `/orgs/${seg(slug)}/repository-connection/github`, {
         ...o,
-        body: { installation_id: installationId, state },
+        body: { installation_id: installationId, code, state },
       }),
     authorizeGitLab: (slug: string, body: { base_url: string; application_id: string; secret: string }, o: Authed) =>
       request<GitLabAuthorize>("POST", `/orgs/${seg(slug)}/repository-connection/gitlab/authorize`, { ...o, body }),
