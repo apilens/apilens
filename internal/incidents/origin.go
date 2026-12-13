@@ -13,7 +13,7 @@ import (
 	"github.com/apilens/apilens/internal/fingerprint"
 )
 
-// The Origin rule (ADR 0018). From each failing request of the Incident, the
+// The Origin rule. From each failing request of the Incident, the
 // walk follows failed outbound calls into the project's apps, joined through
 // the trace, and stops at the deepest failing hop whose own outbound calls
 // succeeded. The Incident's Origin is where at least OriginShare of its

@@ -1,4 +1,4 @@
--- Deploys (Incidents v2 ticket 05, ADR 0019): a Deploy is inferred from the
+-- Deploys (Incidents v2): a Deploy is inferred from the
 -- first request carrying a new (release, commit) pair per project,
 -- environment and app. An explicit POST /v1/deploys report (ClickHouse
 -- api_deploys) is merged into the matching Deploy, adding its exact time

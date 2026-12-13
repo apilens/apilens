@@ -123,7 +123,7 @@ func originOf(t *testing.T, d incidents.Diagnosis) *incidents.OriginDetail {
 	return d.OriginDetail
 }
 
-// TestOriginAmongApps: the Origin rule over the project's apps (ADR 0018).
+// TestOriginAmongApps: the Origin rule over the project's apps.
 func TestOriginAmongApps(t *testing.T) {
 	t.Run("a chain names the deepest app that fails at its own work", func(t *testing.T) {
 		f := newOriginFixture(t)

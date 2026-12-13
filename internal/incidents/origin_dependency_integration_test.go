@@ -94,7 +94,7 @@ func repeat(n int, c dependencyCall) []dependencyCall {
 }
 
 // TestDependencyOrigin: a service that reports nothing to APILens can be the
-// Origin, named by its host (ADR 0018).
+// Origin, named by its host.
 func TestDependencyOrigin(t *testing.T) {
 	t.Run("a failing Dependency is the Origin, outside your code and not deployed by you", func(t *testing.T) {
 		f := newOriginFixture(t)

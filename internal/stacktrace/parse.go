@@ -1,5 +1,5 @@
 // Package stacktrace parses the raw stack text of an exception into frames at
-// ingest (ADR 0021), for Python, Node and JVM stacks; any other runtime yields
+// ingest, for Python, Node and JVM stacks; any other runtime yields
 // no frames and keeps raw text only. It is ported from the console's stack
 // parser and shares the Fingerprint's in-app rule (fingerprint.InApp), so the
 // top in-app frame here is the frame the Fingerprint hashes.
@@ -39,7 +39,7 @@ type Frame struct {
 	// Source is the code line, only where the runtime prints it (Python).
 	Source string `json:"source,omitempty"`
 	// RuntimeMapped marks a frame the runtime already mapped through source
-	// maps (Node's own support). Reads never map such a frame again (ADR 0021).
+	// maps (Node's own support). Reads never map such a frame again.
 	RuntimeMapped bool `json:"runtime_mapped,omitempty"`
 	// DebugID is the Debug ID of the file, sent by the SDK; it finds the
 	// file's uploaded source map.

@@ -4649,7 +4649,7 @@ type FakeEvent = {
   breakdowns?: { dimensions: { dimension: string; values: Record<string, unknown>[] }[] };
   /** The Evidence `/__fake/alerts {evidence}` seeded, as the capture job stores it (ticket 22). */
   evidence?: Record<string, unknown>;
-  /** The Incident links `/__fake/alerts {linked}` seeded, in both directions (incidents v2, ADR 0020). */
+  /** The Incident links `/__fake/alerts {linked}` seeded, in both directions (incidents v2). */
   linked?: Record<string, unknown>[];
   /** What people did to the Incident (ticket 09); the Alert's own state is never touched. */
   /** The Cause `/__fake/alerts {cause: rule}` seeded and what people chose (ticket 15): the 412 response Issue at 70% and the KeyError exception Issue at 30%. */

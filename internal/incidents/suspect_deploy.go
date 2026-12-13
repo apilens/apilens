@@ -13,7 +13,7 @@ import (
 	"github.com/apilens/apilens/internal/sourcelinks"
 )
 
-// The Suspect deploy rule (ADR 0018): the Origin's Deploys that started in the
+// The Suspect deploy rule: the Origin's Deploys that started in the
 // hour before the Incident are checked newest first, and the first Found wins.
 const (
 	// SuspectDeployWindow is how long before the Incident a Deploy is a candidate.

@@ -512,7 +512,7 @@ func (a *App) initIssues(context.Context) (modules.Service, error) {
 }
 
 // initDeploys registers the minute job that infers Deploys from the request
-// telemetry and merges explicit reports into them (ADR 0019).
+// telemetry and merges explicit reports into them.
 func (a *App) initDeploys(context.Context) (modules.Service, error) {
 	jobs.Register(a.workers, deploys.NewWorker(deploys.New(a.pool, a.chConn, a.logger, deploys.Options{})))
 	a.workers.Periodic(deploys.Interval, deploys.Args{})

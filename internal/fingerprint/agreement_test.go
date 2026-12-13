@@ -29,7 +29,7 @@ func TestStackParserTopInAppFrameEqualsTheFingerprintsFrame(t *testing.T) {
 }
 
 // Fingerprints computed before the in-app rule was shared. Existing Issues are
-// keyed by them, so they must never move without a Version bump (ADR 0017).
+// keyed by them, so they must never move without a Version bump.
 func TestFingerprintsOfExistingStacksAreUnchanged(t *testing.T) {
 	for name, want := range map[string]string{
 		"java":   "3ad2e2a898f60c08",

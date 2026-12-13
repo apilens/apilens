@@ -1,4 +1,4 @@
-// The Origin row of an Incident's Diagnosis (incidents v2, ADR 0018) against the fake identity: another
+// The Origin row of an Incident's Diagnosis (incidents v2) against the fake identity: another
 // app named with its share of the failing traces, and a Not known Origin listing its two candidates.
 import { type Page, expect, test } from "@playwright/test";
 

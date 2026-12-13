@@ -13,7 +13,7 @@ import (
 )
 
 // SharedDependency is the combined harm of the Incidents that share a failing
-// Dependency (ADR 0020).
+// Dependency.
 type SharedDependency struct {
 	Host      string           `json:"host" required:"true" doc:"The normalised host of the shared Dependency."`
 	Incidents int              `json:"incidents" required:"true" doc:"How many Incidents share it, this one included."`

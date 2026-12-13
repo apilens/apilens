@@ -78,7 +78,7 @@ func (f *originFixture) sharedWith(t *testing.T, id uuid.UUID) []incidents.Linke
 }
 
 // TestSharedDependencyLinks: Incidents of one project and environment that
-// overlap in time and share a Dependency Origin list each other (ADR 0020).
+// overlap in time and share a Dependency Origin list each other.
 func TestSharedDependencyLinks(t *testing.T) {
 	t.Run("two apps failing on Stripe list each other and the combined Consumers count each once", func(t *testing.T) {
 		f := newOriginFixture(t)

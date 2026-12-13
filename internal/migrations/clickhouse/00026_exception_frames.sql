@@ -1,4 +1,4 @@
--- Parsed stack frames of an exception log (ADR 0021, Incidents v2 ticket 03):
+-- Parsed stack frames of an exception log (Incidents v2):
 -- the JSON of internal/stacktrace's Stack, written at ingest beside the raw
 -- stack text in payload. Empty for logs without a stack of a known runtime
 -- (Python, Node, JVM) and for rows written before this. Rows are never

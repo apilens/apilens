@@ -1,4 +1,4 @@
-// The Diagnosis section of an Incident (incidents v2, ADR 0018) against the fake identity: three rows,
+// The Diagnosis section of an Incident (incidents v2) against the fake identity: three rows,
 // Origin, Suspect deploy and Code, each with its state and reason and, when there is one, a setup link.
 // A version 1 Incident, whose Evidence has no Diagnosis, shows no section.
 import { type Page, expect, test } from "@playwright/test";

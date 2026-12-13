@@ -212,7 +212,7 @@ func TestIncidentEvidence(t *testing.T) {
 		t.Fatalf("version 1 bundle: status %d, %s; want 200 without a diagnosis", code, body)
 	}
 
-	// Incidents linked to each other (ADR 0020): each answers its links in
+	// Incidents linked to each other: each answers its links in
 	// both directions.
 	payments := uuid.New()
 	if _, err := pool.Exec(ctx, `INSERT INTO apps (id, project_id, slug, name) VALUES ($1, $2, 'payments', 'Payments')`, payments, seed.ProjectID); err != nil {

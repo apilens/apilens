@@ -7340,7 +7340,7 @@
           },
           "shared_dependency": {
             "$ref": "#/components/schemas/SharedDependency",
-            "description": "The combined harm when other Incidents share this one's Dependency Origin (ADR 0020)."
+            "description": "The combined harm when other Incidents share this one's Dependency Origin."
           },
           "suspect_deploy": {
             "$ref": "#/components/schemas/DiagnosisAnswer",
@@ -15591,7 +15591,7 @@
           },
           "incident": {
             "$ref": "#/components/schemas/LinkedIncident",
-            "description": "The Origin app's open Incident this Incident links to (ADR 0020)."
+            "description": "The Origin app's open Incident this Incident links to."
           },
           "share": {
             "description": "Traces as a fraction, 0 to 1, of FailingTraces.",

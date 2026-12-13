@@ -50,7 +50,7 @@ const deployedAtExpr = "COALESCE(reported_at, first_seen)"
 const deployColumns = "to_hex(id), " + deployedAtExpr + ", release, commit, environment, url, app_id, first_seen, last_seen, source, COALESCE(to_hex(previous_id), ''), rollback"
 
 // WithDeploys enables the deploy operations over the Postgres pool, where
-// inferred and reported Deploys live (ADR 0019); without it they answer 503.
+// inferred and reported Deploys live; without it they answer 503.
 func (s *Service) WithDeploys(pool db.DBTX) *Service {
 	s.deployStore = pool
 	return s

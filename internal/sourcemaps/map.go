@@ -1,6 +1,6 @@
 // Package sourcemaps stores source maps by Debug ID and maps the minified
 // frames of an Issue's stack back to their original file, line and function
-// when the stack is read (ADR 0021). Stored frames are never rewritten.
+// when the stack is read. Stored frames are never rewritten.
 package sourcemaps
 
 import (

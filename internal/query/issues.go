@@ -715,7 +715,7 @@ func (s *Service) exceptionSamples(ctx context.Context, project uuid.UUID, w iss
 }
 
 // mapSourceMaps maps the minified frames of the Issue's stack and of its samples
-// through the project's uploaded source maps (ADR 0021). Only the response is
+// through the project's uploaded source maps. Only the response is
 // changed; stored frames are not.
 func (s *Service) mapSourceMaps(ctx context.Context, project uuid.UUID, stack *stacktrace.Stack, samples []IssueSample) {
 	if s.ch == nil {

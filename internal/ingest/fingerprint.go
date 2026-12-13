@@ -17,7 +17,7 @@ const debugIDsAttr = "exception.debug_ids"
 // StampFingerprints sets the Fingerprint of every exception log in rows, from
 // the message and stack trace as they are stored (after redaction), so the
 // Issue an exception joins never depends on a value that was masked. It also
-// parses the stack into frames, stored beside the raw text (ADR 0021).
+// parses the stack into frames, stored beside the raw text.
 func StampFingerprints(rows []pipeline.LogRow) {
 	for i := range rows {
 		r := &rows[i]

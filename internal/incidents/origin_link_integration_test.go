@@ -61,7 +61,7 @@ func (f *originFixture) timelineKinds(t *testing.T, id uuid.UUID, kind string) i
 }
 
 // TestOriginLinks: an Incident whose Origin is another app links to that
-// app's open Incident, and the two stay separate (ADR 0020).
+// app's open Incident, and the two stay separate.
 func TestOriginLinks(t *testing.T) {
 	// chattyCascade is Chatty failing because Payments does, the top Issue of
 	// Payments being a different one from its Incident's Cause.

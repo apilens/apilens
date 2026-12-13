@@ -13,7 +13,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 )
 
-// Incident links (ADR 0020): Incidents of different apps stay separate and
+// Incident links: Incidents of different apps stay separate and
 // point at each other instead of merging.
 
 // LinkKind is why two Incidents are linked.

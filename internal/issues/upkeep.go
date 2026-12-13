@@ -299,7 +299,7 @@ func (u *Upkeep) releaseSince(ctx context.Context, project uuid.UUID, g group, s
 // in [from, upTo) and the commit it ran on the Issue, so its stack outlives the raw logs. An Issue
 // whose occurrences carry no frames keeps the stack it has. The frames are
 // stored source-mapped with the maps uploaded by then; the raw log keeps them
-// as they arrived (ADR 0021).
+// as they arrived.
 func (u *Upkeep) keepRepresentativeStack(ctx context.Context, q dbtx, project uuid.UUID, key identity, id uuid.UUID, from, upTo time.Time) error {
 	var frames, commit string
 	err := u.ch.QueryRow(ctx, `

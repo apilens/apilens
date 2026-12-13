@@ -1,4 +1,4 @@
-// Package deploys infers Deploys from request telemetry (ADR 0019). The first
+// Package deploys infers Deploys from request telemetry. The first
 // request carrying a new (release, commit) pair, per project, environment
 // and app, is a Deploy; explicit reports in api_deploys merge into it. The
 // Postgres rows are the durable state, ordered by first-seen time, never by

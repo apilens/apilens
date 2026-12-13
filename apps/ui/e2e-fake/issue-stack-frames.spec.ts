@@ -1,4 +1,4 @@
-// The Issue page renders the server's frames (ADR 0021, Incidents v2 ticket 03) against the fake
+// The Issue page renders the server's frames (Incidents v2) against the fake
 // identity: in-app frames highlighted, the chain of exceptions, and raw text when an event has no frames.
 import { type Page, expect, test } from "@playwright/test";
 

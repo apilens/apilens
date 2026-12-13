@@ -1,4 +1,4 @@
-// Inferred Deploys (ADR 0019) against the fake identity (e2e-fake/fake-identity.ts): the app page's
+// Inferred Deploys against the fake identity (e2e-fake/fake-identity.ts): the app page's
 // Recent deploys and the Resources chart markers show Deploys no one reported (source "inferred",
 // no URL), as `GET /deploys/changes?app=` answers what `/__fake/apps` {deploys} seeded. No email is
 // sent by any test here.

@@ -2907,7 +2907,7 @@ export interface OriginDetail {
   failing_traces: number;
   share: number;
   candidates: OriginCandidate[];
-  /** The Origin app's open Incident this Incident links to (ADR 0020). */
+  /** The Origin app's open Incident this Incident links to. */
   incident?: LinkedIncident;
 }
 
@@ -2923,7 +2923,7 @@ export interface LinkedIncident extends IncidentLink {
   direction: "origin" | "affects" | "peer";
 }
 
-/** The combined harm of the Incidents sharing a Dependency Origin (ADR 0020). */
+/** The combined harm of the Incidents sharing a Dependency Origin. */
 export interface SharedDependency {
   host: string;
   /** Incidents sharing the Dependency, this one included. */

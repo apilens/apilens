@@ -25,7 +25,7 @@ import (
 // frames are never cut.
 const MaxEvidenceStackBytes = 16 << 10
 
-// The Diagnosis of an Incident (ADR 0018) answers three questions in order,
+// The Diagnosis of an Incident answers three questions in order,
 // each narrowing the next: the Origin, the Suspect deploy and the Code. Every
 // answer is always present, as Found, Ruled out or Not known with its reason.
 
@@ -84,7 +84,7 @@ type OriginDetail struct {
 	FailingTraces int               `json:"failing_traces" required:"true" doc:"The failing traces followed: failing requests of the Incident, one per trace."`
 	Share         float64           `json:"share" required:"true" doc:"Traces as a fraction, 0 to 1, of FailingTraces."`
 	Candidates    []OriginCandidate `json:"candidates" required:"true" doc:"The top two places failing traces start in, most first."`
-	Incident      *LinkedIncident   `json:"incident,omitempty" doc:"The Origin app's open Incident this Incident links to (ADR 0020)."`
+	Incident      *LinkedIncident   `json:"incident,omitempty" doc:"The Origin app's open Incident this Incident links to."`
 }
 
 // Diagnosis is the three answers of an Incident, kept in its Evidence.
@@ -95,7 +95,7 @@ type Diagnosis struct {
 	Code          DiagnosisAnswer `json:"code" required:"true" doc:"The code the Origin fails in."`
 	// CauseStack is absent when the Code answer's stack is the Cause's: it is stored once.
 	CauseStack       *EvidenceStack    `json:"cause_stack,omitempty" doc:"The representative stack of the Incident's Cause, when it is not the Code answer's stack, which is the Origin's Cause."`
-	SharedDependency *SharedDependency `json:"shared_dependency,omitempty" doc:"The combined harm when other Incidents share this one's Dependency Origin (ADR 0020)."`
+	SharedDependency *SharedDependency `json:"shared_dependency,omitempty" doc:"The combined harm when other Incidents share this one's Dependency Origin."`
 	// Deploys are the candidates of the Suspect deploy, newest first, each with its comparison numbers.
 	Deploys []DeployCandidate `json:"deploys" required:"true" doc:"The Deploys checked as the Suspect deploy, newest first. The Suspect deploy is marked; the others are also deployed."`
 	// NotKnown is derived from the answers, never stored on its own.
@@ -167,7 +167,7 @@ func (d *Diagnosis) keepCauseStack(cause DiagnosisAnswer) {
 
 // diagnose computes the Diagnosis of an Incident as the scope sees it: the
 // Origin from the walk of its failing traces, then the Suspect deploy and the
-// Code of the Origin (ADR 0018). walk is nil for an Incident with no app.
+// Code of the Origin. walk is nil for an Incident with no app.
 func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, red redactors, walk *originWalk, linked *LinkedIncident) (*Diagnosis, error) {
 	failing, err := c.reader.failingRequests(ctx, scope)
 	if err != nil {

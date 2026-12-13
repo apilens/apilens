@@ -1,4 +1,4 @@
--- Incident links (Incidents v2, ADR 0020): a record between two Incidents of
+-- Incident links (Incidents v2): a record between two Incidents of
 -- one project that stay separate. kind origin: incident_id (the caller)
 -- names related_incident_id, the open Incident of its Origin app, as its
 -- likely origin. kind shared_dependency (later): both depend on one failing

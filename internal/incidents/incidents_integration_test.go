@@ -100,7 +100,7 @@ func TestReferences(t *testing.T) {
 
 // TestFingerprintAlertStaysInItsEnvironmentAndApp: an Issue Alert never
 // reopens, or becomes a Recurrence of, a resolved Incident in another
-// environment or app, even with the same Fingerprint (ADR 0015).
+// environment or app, even with the same Fingerprint.
 func TestFingerprintAlertStaysInItsEnvironmentAndApp(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.MigratedPostgres(t)

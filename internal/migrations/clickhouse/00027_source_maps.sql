@@ -1,4 +1,4 @@
--- Source maps uploaded by Debug ID (ADR 0021, Incidents v2 ticket 22): the map
+-- Source maps uploaded by Debug ID (Incidents v2): the map
 -- JSON, compressed, keyed by project and Debug ID. Frames that carry a Debug ID
 -- are mapped when an Issue's stack is read; stored frames are never rewritten.
 -- Kept as long as logs: `apilens migrate` sets the TTL with the logs period.

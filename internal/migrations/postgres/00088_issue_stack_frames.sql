@@ -1,4 +1,4 @@
--- The representative stack of an Issue (ADR 0021, Incidents v2 ticket 03): the
+-- The representative stack of an Issue (Incidents v2): the
 -- parsed frames (internal/stacktrace) of its latest occurrence, kept by the
 -- upkeep job so the Issue page still shows a stack after the raw logs have
 -- aged out of ClickHouse. NULL for response Issues and for exceptions of a
