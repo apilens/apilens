@@ -177,12 +177,12 @@ func (c *Capturer) noteRollback(ctx context.Context, appID uuid.UUID, scope Scop
 	if len(rollbacks) == 0 {
 		return nil
 	}
-	before, err := c.reader.releaseCount(ctx, appID, scope, endpoints, "", "", suspect.DeployedAt.Add(-SuspectDeployWindow), suspect.DeployedAt.Add(-time.Nanosecond), false)
+	before, err := c.reader.releaseCount(ctx, appID, scope, endpoints, nil, suspect.DeployedAt.Add(-SuspectDeployWindow), suspect.DeployedAt.Add(-time.Nanosecond))
 	if err != nil {
 		return err
 	}
 	for _, r := range rollbacks {
-		since, err := c.reader.releaseCount(ctx, appID, scope, endpoints, "", "", r.At, r.At.Add(RollbackRecovery), false)
+		since, err := c.reader.releaseCount(ctx, appID, scope, endpoints, nil, r.At, r.At.Add(RollbackRecovery))
 		if err != nil {
 			return err
 		}
@@ -243,7 +243,7 @@ func age(d time.Duration) string {
 // judgeDeploy applies the verdict rules to one candidate.
 func (r *Reader) judgeDeploy(ctx context.Context, appID uuid.UUID, scope Scope, endpoints []endpointRef, d deployRow) (DeployCandidate, error) {
 	cand := DeployCandidate{ID: d.id, Release: d.release, Commit: d.commit, Previous: d.prevRel, DeployedAt: d.deployedAt, Numbers: map[string]float64{}}
-	newest, err := r.releaseCount(ctx, appID, scope, endpoints, d.release, d.commit, scope.From, scope.To, true)
+	newest, err := r.releaseCount(ctx, appID, scope, endpoints, &releaseRef{name: d.release, commit: d.commit}, scope.From, scope.To)
 	if err != nil {
 		return cand, err
 	}
@@ -251,7 +251,7 @@ func (r *Reader) judgeDeploy(ctx context.Context, appID uuid.UUID, scope Scope, 
 
 	var prev failureCount
 	if d.prevRel != "" {
-		if prev, err = r.releaseCount(ctx, appID, scope, endpoints, d.prevRel, d.prevCommit, scope.From, scope.To, true); err != nil {
+		if prev, err = r.releaseCount(ctx, appID, scope, endpoints, &releaseRef{name: d.prevRel, commit: d.prevCommit}, scope.From, scope.To); err != nil {
 			return cand, err
 		}
 	}
@@ -273,7 +273,7 @@ func (r *Reader) judgeDeploy(ctx context.Context, appID uuid.UUID, scope Scope, 
 	}
 
 	cand.Basis = BasisTiming
-	before, err := r.releaseCount(ctx, appID, scope, endpoints, "", "", d.deployedAt.Add(-SuspectDeployWindow), d.deployedAt.Add(-time.Nanosecond), false)
+	before, err := r.releaseCount(ctx, appID, scope, endpoints, nil, d.deployedAt.Add(-SuspectDeployWindow), d.deployedAt.Add(-time.Nanosecond))
 	if err != nil {
 		return cand, err
 	}
@@ -352,10 +352,12 @@ func (r *Reader) failingEndpoints(ctx context.Context, s Scope) ([]endpointRef, 
 	return out, rows.Err()
 }
 
+// releaseRef is a Release, and its commit when known.
+type releaseRef struct{ name, commit string }
+
 // releaseCount counts the requests and failures of one app on the endpoints in
-// a time range. With byRelease it counts one Release (and commit when known);
-// otherwise every Release.
-func (r *Reader) releaseCount(ctx context.Context, appID uuid.UUID, s Scope, endpoints []endpointRef, release, commit string, from, to time.Time, byRelease bool) (failureCount, error) {
+// a time range: of the one Release only, or of every Release when only is nil.
+func (r *Reader) releaseCount(ctx context.Context, appID uuid.UUID, s Scope, endpoints []endpointRef, only *releaseRef, from, to time.Time) (failureCount, error) {
 	if len(endpoints) == 0 {
 		return failureCount{}, nil
 	}
@@ -366,12 +368,12 @@ func (r *Reader) releaseCount(ctx context.Context, appID uuid.UUID, s Scope, end
 	q := `SELECT count(), countIf(` + s.Failure.condition() + `) FROM api_requests
 		WHERE project_id = ? AND environment = ? AND app_id = ? AND timestamp >= ? AND timestamp <= ? AND (method, path) IN (` + strings.Join(pairs, ", ") + `)`
 	args := []any{s.ProjectID, s.Environment, appID, from.UTC(), to.UTC()}
-	if byRelease {
+	if only != nil {
 		q += ` AND release = ?`
-		args = append(args, release)
-		if commit != "" {
+		args = append(args, only.name)
+		if only.commit != "" {
 			q += ` AND commit = ?`
-			args = append(args, commit)
+			args = append(args, only.commit)
 		}
 	}
 	var c failureCount
