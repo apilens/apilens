@@ -10,9 +10,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apilens/apilens/internal/fingerprint"
 	"github.com/apilens/apilens/internal/incidents"
+	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/pipeline"
-	"github.com/apilens/apilens/internal/stacktrace"
 )
 
 // originFixture is an Incident in the gateway app (the fixture's own app),
@@ -36,17 +37,18 @@ func newOriginFixture(t *testing.T) *originFixture {
 	return f
 }
 
-// hop is one app's request in a trace: it answers with status, and the next hop
-// is the app it calls.
+// hop is one app's request in a trace: it answers with status and body, and
+// the next hop is the app it calls.
 type hop struct {
-	app         uuid.UUID
-	path        string
-	status      uint16
-	fingerprint string
+	app    uuid.UUID
+	path   string
+	status uint16
+	body   string
 }
 
 // cascade records n traces in which each hop calls the next: a server span per
 // hop, and an outbound http span in every caller whose status is the callee's.
+// Requests are fingerprinted as ingest does.
 func (f *originFixture) cascade(t *testing.T, n int, hops ...hop) {
 	t.Helper()
 	var requests []pipeline.RequestRow
@@ -60,10 +62,7 @@ func (f *originFixture) cascade(t *testing.T, n int, hops ...hop) {
 			server := fmt.Sprintf("%016x", f.seq*100+i*2)
 			outbound := fmt.Sprintf("%016x", f.seq*100+i*2+1)
 			r := f.request(at, "POST", h.path, h.status, 40, "")
-			r.AppID, r.TraceID, r.SpanID, r.Fingerprint = h.app, trace, server, h.fingerprint
-			if h.fingerprint != "" {
-				r.FingerprintVersion = 1
-			}
+			r.AppID, r.TraceID, r.SpanID, r.ResponsePayload = h.app, trace, server, h.body
 			requests = append(requests, r)
 			spans = append(spans, pipeline.SpanRow{
 				ProjectID: f.seed.ProjectID, AppID: h.app, Environment: "production", Timestamp: at, TraceID: trace, SpanID: server,
@@ -84,6 +83,7 @@ func (f *originFixture) cascade(t *testing.T, n int, hops ...hop) {
 			parent = outbound
 		}
 	}
+	ingest.StampResponseFingerprints(requests)
 	f.insert(t, requests...)
 	f.insertSpans(t, spans...)
 }
@@ -115,24 +115,6 @@ func (f *originFixture) appTraffic(t *testing.T, app uuid.UUID, path, release st
 	f.insert(t, rows...)
 }
 
-// appIssue inserts an exception Issue of an app holding the stack of payload,
-// with its raw log, and the failing requests that carry its fingerprint.
-func (f *originFixture) appIssue(t *testing.T, app uuid.UUID, fingerprint, payload string) {
-	t.Helper()
-	if _, err := f.pool.Exec(f.ctx, `INSERT INTO issues (id, project_id, app_id, fingerprint, fingerprint_version, source, title, culprit, stack_frames, first_seen, last_seen)
-		VALUES ($1, $2, $3, $4, 1, 'exception', 'ValueError: card declined', 'billing/charge.py in charge', $5::jsonb, $6, $6)`,
-		uuid.New(), f.seed.ProjectID, app, fingerprint, stacktrace.Parse(payload).JSON(), f.started); err != nil {
-		t.Fatal(err)
-	}
-	if err := pipeline.ClickHouseInserters(f.conn).Logs(f.ctx, []pipeline.LogRow{{
-		ProjectID: f.seed.ProjectID, AppID: app, Environment: "production", Timestamp: f.started.Add(3 * time.Minute),
-		Level: "ERROR", Message: "card declined", LoggerName: "apilens.exception", Payload: payload,
-		Fingerprint: fingerprint, FingerprintVersion: 1, Frames: stacktrace.Parse(payload).JSON(),
-	}}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func originOf(t *testing.T, d incidents.Diagnosis) *incidents.OriginDetail {
 	t.Helper()
 	if d.OriginDetail == nil {
@@ -146,7 +128,7 @@ func TestOriginAmongApps(t *testing.T) {
 	t.Run("a chain names the deepest app that fails at its own work", func(t *testing.T) {
 		f := newOriginFixture(t)
 		gateway := f.seed.AppID
-		f.cascade(t, 8, hop{gateway, "/checkout", 503, ""}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 500, "aaaaaaaaaaaaaaaa"})
+		f.cascade(t, 8, hop{gateway, "/checkout", 503, ""}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 500, ""})
 		f.cascade(t, 2, hop{gateway, "/health", 500, ""})
 		d := f.diagnosis(t)
 
@@ -186,11 +168,10 @@ func TestOriginAmongApps(t *testing.T) {
 	t.Run("the code row shows the Origin's top Issue frames", func(t *testing.T) {
 		f := newOriginFixture(t)
 		gateway := f.seed.AppID
-		const fp = "d1d1d1d1d1d1d1d1"
-		f.cascade(t, 6, hop{gateway, "/checkout", 503, ""}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 500, fp})
-		f.appIssue(t, f.payments, fp, pyCharge)
-		// a quieter Issue of the same app must not win
-		f.appIssue(t, f.payments, "e2e2e2e2e2e2e2e2", pyCharge)
+		f.cascade(t, 6, hop{gateway, "/checkout", 503, ""}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 500, `{"message":"card declined"}`})
+		f.exceptionsIn(t, f.payments, "/charge", pyCharge, 0)
+		// a quieter exception in the same traces must not win
+		f.exceptionsIn(t, f.payments, "/charge", pyOther, 2)
 		d := f.diagnosis(t)
 
 		if d.Code.State != incidents.DiagnosisFound || !strings.Contains(d.Code.Reason, "/app/billing/charge.py:42") {
@@ -242,13 +223,13 @@ func TestOriginAmongApps(t *testing.T) {
 	t.Run("a server-caused 412 from the callee counts as failing", func(t *testing.T) {
 		f := newOriginFixture(t)
 		gateway := f.seed.AppID
-		const fp = "f3f3f3f3f3f3f3f3"
+		fp := fingerprint.Response(412, "Insufficient disk space")
 		if _, err := f.pool.Exec(f.ctx, `INSERT INTO issues (id, project_id, app_id, fingerprint, fingerprint_version, source, title, status_code, server_caused, first_seen, last_seen)
 			VALUES ($1, $2, $3, $4, 1, 'response', '412 Insufficient disk space', 412, 'confirmed', $5, $5)`,
 			uuid.New(), f.seed.ProjectID, f.payments, fp, f.started); err != nil {
 			t.Fatal(err)
 		}
-		f.cascade(t, 6, hop{gateway, "/checkout", 503, ""}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 412, fp})
+		f.cascade(t, 6, hop{gateway, "/checkout", 503, ""}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 412, "Insufficient disk space"})
 		d := f.diagnosis(t)
 
 		if o := originOf(t, d); d.Origin.State != incidents.DiagnosisFound || o.AppID != f.payments || o.Share != 1 {
@@ -259,7 +240,7 @@ func TestOriginAmongApps(t *testing.T) {
 	t.Run("a 412 that is not server-caused leaves the caller as the Origin", func(t *testing.T) {
 		f := newOriginFixture(t)
 		gateway := f.seed.AppID
-		f.cascade(t, 6, hop{gateway, "/checkout", 503, ""}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 412, "f3f3f3f3f3f3f3f3"})
+		f.cascade(t, 6, hop{gateway, "/checkout", 503, ""}, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 412, "Insufficient disk space"})
 		d := f.diagnosis(t)
 
 		if o := originOf(t, d); o.AppID != f.chatty {

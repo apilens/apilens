@@ -9719,7 +9719,7 @@
         "additionalProperties": false,
         "properties": {
           "issue_id": {
-            "description": "The Issue the stack belongs to: the Incident's Cause.",
+            "description": "The Issue the stack belongs to: the Cause, or for a response Cause the exception logged most often in its failing requests' traces.",
             "type": "string"
           },
           "links": {

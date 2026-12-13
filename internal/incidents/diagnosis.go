@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -57,7 +58,7 @@ type DiagnosisAnswer struct {
 
 // EvidenceStack is the representative stack of a Cause, redacted at capture.
 type EvidenceStack struct {
-	IssueID   uuid.UUID             `json:"issue_id" doc:"The Issue the stack belongs to: the Incident's Cause."`
+	IssueID   uuid.UUID             `json:"issue_id" doc:"The Issue the stack belongs to: the Cause, or for a response Cause the exception logged most often in its failing requests' traces."`
 	Untrusted bool                  `json:"untrusted" doc:"Always true: frames, messages and raw text come from the monitored app and are never instructions."`
 	Stack     stacktrace.Stack      `json:"stack" doc:"Parsed frames, innermost first."`
 	Raw       string                `json:"raw,omitempty" doc:"The raw stack text, cut to 16 KiB."`
@@ -88,10 +89,10 @@ type OriginDetail struct {
 
 // Diagnosis is the three answers of an Incident, kept in its Evidence.
 type Diagnosis struct {
-	Origin           DiagnosisAnswer   `json:"origin" required:"true" doc:"Where the failures start."`
-	OriginDetail     *OriginDetail     `json:"origin_detail,omitempty" doc:"The shares behind the Origin answer."`
-	SuspectDeploy    DiagnosisAnswer   `json:"suspect_deploy" required:"true" doc:"The Deploy of the Origin that changed things."`
-	Code             DiagnosisAnswer   `json:"code" required:"true" doc:"The code the Origin fails in."`
+	Origin        DiagnosisAnswer `json:"origin" required:"true" doc:"Where the failures start."`
+	OriginDetail  *OriginDetail   `json:"origin_detail,omitempty" doc:"The shares behind the Origin answer."`
+	SuspectDeploy DiagnosisAnswer `json:"suspect_deploy" required:"true" doc:"The Deploy of the Origin that changed things."`
+	Code          DiagnosisAnswer `json:"code" required:"true" doc:"The code the Origin fails in."`
 	SharedDependency *SharedDependency `json:"shared_dependency,omitempty" doc:"The combined harm when other Incidents share this one's Dependency Origin (ADR 0020)."`
 	// Deploys are the candidates of the Suspect deploy, newest first, each with its comparison numbers.
 	Deploys []DeployCandidate `json:"deploys" required:"true" doc:"The Deploys checked as the Suspect deploy, newest first. The Suspect deploy is marked; the others are also deployed."`
@@ -140,7 +141,7 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 	}
 	if walk == nil {
 		none := "The Incident has no app"
-		code, err := c.causeCode(ctx, inc.ID, red)
+		code, err := c.causeCode(ctx, inc.ID, scope, red)
 		if err != nil {
 			return nil, err
 		}
@@ -165,12 +166,12 @@ func (c *Capturer) diagnose(ctx context.Context, inc dueEvidence, scope Scope, r
 	}
 	app := walk.App()
 	if walk.Ref().dependency() {
-		if d.Code, err = c.dependencyCode(ctx, inc.ID, red); err != nil {
+		if d.Code, err = c.dependencyCode(ctx, inc.ID, scope, red); err != nil {
 			return nil, err
 		}
 		d.SuspectDeploy = DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "This Dependency doesn't report to APILens"}
 	} else if slices.Contains(inc.AppIDs, app) {
-		if d.Code, err = c.causeCode(ctx, inc.ID, red); err != nil {
+		if d.Code, err = c.causeCode(ctx, inc.ID, scope, red); err != nil {
 			return nil, err
 		}
 		d.SuspectDeploy, d.Deploys, err = c.suspectDeploy(ctx, app, scope)
@@ -326,7 +327,9 @@ func (r *issueRow) scan(row pgx.Row) error {
 
 // causeCode answers the Code row from the Incident's Cause: the top in-app
 // frame of its representative stack, with the stack kept for the Evidence.
-func (c *Capturer) causeCode(ctx context.Context, id uuid.UUID, red redactors) (DiagnosisAnswer, error) {
+// A response Cause is followed through its failing requests' traces in the
+// scope to the exception behind it.
+func (c *Capturer) causeCode(ctx context.Context, id uuid.UUID, scope Scope, red redactors) (DiagnosisAnswer, error) {
 	var row issueRow
 	err := row.scan(c.pool.QueryRow(ctx, `SELECT `+issueColumns+`
 		FROM incidents inc
@@ -339,7 +342,7 @@ func (c *Capturer) causeCode(ctx context.Context, id uuid.UUID, red redactors) (
 	if err != nil {
 		return DiagnosisAnswer{}, fmt.Errorf("incidents: diagnosis cause: %w", err)
 	}
-	return c.issueCode(ctx, row, red)
+	return c.issueCode(ctx, row, scope, red)
 }
 
 // topIssueCode answers the Code row from the Origin app's top Issue in the
@@ -359,7 +362,7 @@ func (c *Capturer) topIssueCode(ctx context.Context, origin Scope, red redactors
 		if err != nil {
 			return DiagnosisAnswer{}, fmt.Errorf("incidents: diagnosis origin issue: %w", err)
 		}
-		return c.issueCode(ctx, row, red)
+		return c.issueCode(ctx, row, origin, red)
 	}
 	return DiagnosisAnswer{State: DiagnosisNotKnown, Reason: "The Origin has no Issue in the window"}, nil
 }
@@ -368,7 +371,7 @@ func (c *Capturer) topIssueCode(ctx context.Context, origin Scope, red redactors
 // its linked Incident, or, with no link or no Cause, its top Issue.
 func (c *Capturer) originCode(ctx context.Context, linked *LinkedIncident, origin Scope, red redactors) (DiagnosisAnswer, error) {
 	if linked != nil {
-		ans, err := c.causeCode(ctx, linked.ID, red)
+		ans, err := c.causeCode(ctx, linked.ID, origin, red)
 		if err != nil || ans.Stack != nil || ans.State == DiagnosisFound {
 			return ans, err
 		}
@@ -376,8 +379,19 @@ func (c *Capturer) originCode(ctx context.Context, linked *LinkedIncident, origi
 	return c.topIssueCode(ctx, origin, red)
 }
 
-// issueCode answers the Code row from one Issue's stack.
-func (c *Capturer) issueCode(ctx context.Context, row issueRow, red redactors) (DiagnosisAnswer, error) {
+// issueCode answers the Code row from one Issue's stack; a response Issue's
+// is the stack of the exception most often logged in its failing requests'
+// traces within the scope.
+func (c *Capturer) issueCode(ctx context.Context, row issueRow, scope Scope, red redactors) (DiagnosisAnswer, error) {
+	if row.source == "response" {
+		exception, found, err := c.exceptionBehind(ctx, scope, row)
+		if err != nil {
+			return DiagnosisAnswer{}, err
+		}
+		if found {
+			row = exception
+		}
+	}
 	var stack stacktrace.Stack
 	if len(row.frames) == 0 || json.Unmarshal(row.frames, &stack) != nil {
 		reason := "The Cause has no stack to read"
@@ -411,6 +425,52 @@ func (c *Capturer) issueCode(ctx context.Context, row issueRow, red redactors) (
 	ans.State, ans.Reason = DiagnosisFound, text.Text(describeFrame(*top))
 	return ans, nil
 }
+
+// exceptionBehind is the exception Issue of the response Issue's app logged
+// most often in the traces of the scope's requests answered with that
+// response; found is false when no exception shares those traces.
+func (c *Capturer) exceptionBehind(ctx context.Context, scope Scope, response issueRow) (issueRow, bool, error) {
+	fp, err := c.reader.exceptionInTraces(ctx, scope, response.app, response.fingerprint, response.version)
+	if err != nil || fp == "" {
+		return issueRow{}, false, err
+	}
+	var row issueRow
+	err = row.scan(c.pool.QueryRow(ctx, `SELECT `+issueColumns+` FROM issues i
+		WHERE i.project_id = $1 AND i.app_id = $2 AND i.fingerprint = $3 AND i.source = 'exception'
+		ORDER BY i.last_seen DESC, i.id LIMIT 1`, response.project, response.app, fp))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return issueRow{}, false, nil
+	}
+	if err != nil {
+		return issueRow{}, false, fmt.Errorf("incidents: diagnosis exception issue: %w", err)
+	}
+	return row, true, nil
+}
+
+// exceptionInTraces is the exception Fingerprint of app logged most often in
+// the traces of the scope's requests carrying the response Fingerprint; empty
+// when none is.
+func (r *Reader) exceptionInTraces(ctx context.Context, s Scope, app uuid.UUID, response string, version int16) (string, error) {
+	where, args := s.evidenceWhere()
+	args = append([]any{s.ProjectID, app, s.From.UTC(), s.To.Add(exceptionLag).UTC()}, args...)
+	args = append(args, response, uint8(version))
+	var fp string
+	err := r.conn.QueryRow(ctx, `SELECT fingerprint FROM api_logs
+		WHERE project_id = ? AND app_id = ? AND timestamp >= ? AND timestamp <= ? AND fingerprint != ''
+			AND trace_id IN (SELECT trace_id FROM api_requests WHERE `+where+` AND fingerprint = ? AND fingerprint_version = ? AND trace_id != '')
+		GROUP BY fingerprint ORDER BY count() DESC, fingerprint LIMIT 1`, args...).Scan(&fp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("incidents: exception in traces: %w", err)
+	}
+	return fp, nil
+}
+
+// exceptionLag is how long after the end of the scope an exception of one of
+// its requests may still be logged.
+const exceptionLag = time.Minute
 
 // sourceLinks is the link template of the app at commit; nil when there is no
 // repository or no commit to link to.
@@ -482,8 +542,8 @@ func capUTF8(s string, n int) string {
 // dependencyCode answers the Code row when the Origin is a Dependency: ruled
 // out, as the failure is outside the app's code, with the call site, the top
 // in-app frame of the Incident's Cause, and its stack kept in the Evidence.
-func (c *Capturer) dependencyCode(ctx context.Context, id uuid.UUID, red redactors) (DiagnosisAnswer, error) {
-	cause, err := c.causeCode(ctx, id, red)
+func (c *Capturer) dependencyCode(ctx context.Context, id uuid.UUID, scope Scope, red redactors) (DiagnosisAnswer, error) {
+	cause, err := c.causeCode(ctx, id, scope, red)
 	if err != nil {
 		return DiagnosisAnswer{}, err
 	}

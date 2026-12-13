@@ -36,8 +36,7 @@ func (f *evidenceFixture) minifiedCause(t *testing.T) db.Incident {
 	t.Helper()
 	inc := f.openIncident(t, "", 0)
 	f.failingTraffic(t)
-	f.stackIssueWithDebugIDs(t, "e5e5e5e5e5e5e5e5", minifiedStack, map[string]string{minifiedFile: minifiedDebugID})
-	f.setCause(t, inc.ID, "e5e5e5e5e5e5e5e5")
+	f.stackIssueWithDebugIDs(t, inc.ID, minifiedStack, map[string]string{minifiedFile: minifiedDebugID})
 	return inc
 }
 

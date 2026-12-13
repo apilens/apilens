@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/incidents"
+	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/pipeline"
 )
 
@@ -41,7 +42,8 @@ func (f *suspectFixture) deploy(t *testing.T, release string, offset time.Durati
 }
 
 // traffic is requests to /pay served by a Release, failing of them with a 500,
-// spread from the offset over the next minutes.
+// spread from the offset over the next minutes, each in its own trace and
+// fingerprinted as ingest does.
 func (f *suspectFixture) traffic(t *testing.T, release string, offset time.Duration, requests, failing int) {
 	t.Helper()
 	rows := make([]pipeline.RequestRow, 0, requests)
@@ -52,8 +54,10 @@ func (f *suspectFixture) traffic(t *testing.T, release string, offset time.Durat
 		}
 		r := f.request(f.started.Add(offset+time.Duration(i%20)*time.Second), "POST", "/pay", status, 20, "")
 		r.Release, r.Commit = release, "sha-"+release
+		r.TraceID, r.SpanID = strings.ReplaceAll(uuid.NewString(), "-", ""), fmt.Sprintf("%016x", i+1)
 		rows = append(rows, r)
 	}
+	ingest.StampResponseFingerprints(rows)
 	f.insert(t, rows...)
 }
 

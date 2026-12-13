@@ -66,16 +66,17 @@ func TestOriginLinks(t *testing.T) {
 	// chattyCascade is Chatty failing because Payments does, the top Issue of
 	// Payments being a different one from its Incident's Cause.
 	chattyCascade := func(f *originFixture) {
-		f.cascade(t, 6, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 500, "d1d1d1d1d1d1d1d1"})
+		f.cascade(t, 6, hop{f.chatty, "/orders", 502, ""}, hop{f.payments, "/charge", 500, `{"message":"sweep failed"}`})
 	}
 
 	t.Run("Chatty links to Payments' Incident, which lists Chatty's, and the code row shows its Cause", func(t *testing.T) {
 		f := newOriginFixture(t)
 		chattyCascade(f)
-		f.appIssue(t, f.payments, "c1c1c1c1c1c1c1c1", pyCharge)
-		f.appIssue(t, f.payments, "d1d1d1d1d1d1d1d1", pyOther)
+		f.cascade(t, 2, hop{f.payments, "/refund", 500, `{"message":"card declined"}`})
+		f.exceptionsIn(t, f.payments, "/charge", pyOther, 0)
+		cause, _ := f.exceptionsIn(t, f.payments, "/refund", pyCharge, 0)
 		chatty, payments := f.openFor(t, f.chatty, "Chatty"), f.openFor(t, f.payments, "Payments")
-		f.setCause(t, payments.ID, "c1c1c1c1c1c1c1c1")
+		f.setCause(t, payments.ID, cause)
 		f.capture(t)
 		f.recapture(t)
 

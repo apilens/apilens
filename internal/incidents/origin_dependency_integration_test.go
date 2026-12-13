@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/incidents"
+	"github.com/apilens/apilens/internal/ingest"
 	"github.com/apilens/apilens/internal/pipeline"
 )
 
@@ -59,6 +60,7 @@ func (f *originFixture) viaChatty(t *testing.T, calls ...dependencyCall) {
 			Attributes: map[string]string{"http.url": c.url},
 		})
 	}
+	ingest.StampResponseFingerprints(requests)
 	f.insert(t, requests...)
 	f.insertSpans(t, spans...)
 }
@@ -66,9 +68,7 @@ func (f *originFixture) viaChatty(t *testing.T, calls ...dependencyCall) {
 func (f *originFixture) diagnoseWithCause(t *testing.T) incidents.Diagnosis {
 	t.Helper()
 	inc := f.openIncident(t, "", 0)
-	const fp = "c1c1c1c1c1c1c1c1"
-	f.stackIssue(t, fp, pyCharge)
-	f.setCause(t, inc.ID, fp)
+	f.stackIssue(t, inc.ID, pyCharge)
 	f.capture(t)
 	d := f.evidence(t, inc.ID, 0).Diagnosis
 	if d == nil {
