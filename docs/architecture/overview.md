@@ -284,8 +284,8 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `health_check.deleted` | a health check is deleted |
 | `app_settings.updated` | an app's settings change (changes: `latency_threshold_ms`, `repository_url`, `connected_repository`) |
 | `github_app.created` | an instance admin created the install's GitHub App (metadata: `base_url`, `app_id`, `slug`; never its key or secret; personal, not scoped to an organization) |
-| `repository_connection.created` | an organization admin connected the organization's GitHub installation (metadata: `base_url`, `installation_id`) |
-| `repository_connection.removed` | an organization admin removed the Repository connection |
+| `repository_connection.created` | an organization admin connected the organization's GitHub installation or GitLab OAuth application (metadata: `kind`, `base_url`, and `installation_id` for GitHub or `application_id` for GitLab; never a secret or token) |
+| `repository_connection.removed` | an organization admin removed the Repository connection (metadata: `kind`, `base_url`, `installation_id`, which is 0 for GitLab) |
 | `endpoint_settings.updated` | an endpoint's settings are saved (changes: `expected_status_codes`, `latency_threshold_ms`, `excluded`) |
 | `llm_price_override.created` | an AI price override is added in Project settings, AI pricing (changes: `provider`, `model`, `operation`, `kind`, `discount_pct`, `rates`, `effective_from`, `note`) |
 | `llm_price_override.updated` | an AI price override is changed (changes: the fields that changed) |
