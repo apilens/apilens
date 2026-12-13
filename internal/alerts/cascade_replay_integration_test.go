@@ -196,11 +196,13 @@ func TestCascadeAcceptanceReplay(t *testing.T) {
 		if _, err := evaluator.ResolveQuietIncidents(ctx, clock); err != nil {
 			t.Fatalf("minute %d sweep: %v", m, err)
 		}
-		for name, run := range map[string]func(context.Context) error{
-			"deploys": inferrer.Run, "issues": upkeep.Run, "refresh": refresher.Run, "capture": capturer.Run,
-		} {
-			if err := run(ctx); err != nil {
-				t.Fatalf("minute %d %s: %v", m, name, err)
+		// Capture runs after upkeep, so the first capture sees the minute's Issues.
+		for _, job := range []struct {
+			name string
+			run  func(context.Context) error
+		}{{"deploys", inferrer.Run}, {"issues", upkeep.Run}, {"refresh", refresher.Run}, {"capture", capturer.Run}} {
+			if err := job.run(ctx); err != nil {
+				t.Fatalf("minute %d %s: %v", m, job.name, err)
 			}
 		}
 		work()
