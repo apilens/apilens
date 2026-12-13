@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { isProjectSlug } from "@/lib/api-keys";
 import { appActionError, checkAppName, isManagedAppId } from "@/lib/app-manage";
 import { appsHref } from "@/lib/apps";
-import { type AppConnectedRepositories, type CallOptions, identity, isApiError } from "@/lib/identity";
+import { type AppConnectedRepositories, type CallOptions, identity, isApiError, type PathCheck } from "@/lib/identity";
 import { repositoryError } from "@/lib/repository-connection";
 import { checkRepositoryUrl } from "@/lib/repository";
 import { withActionSession } from "@/lib/server-session";
@@ -71,15 +71,30 @@ export async function deleteApp(project: string, id: string): Promise<AppActionR
   return checked(project, id) ?? run(project, (o) => identity().deleteApp(project, id, o));
 }
 
-/** Sets app `id`'s own repository ("" uses the project's) and the path mapping from stack paths to repository paths. */
-export async function saveAppRepository(project: string, id: string, form: { repository_url: string; path_from: string; path_to: string }): Promise<AppActionResult> {
+/** What saving an app's repository answers: `mismatch` says why frames don't match the saved mapping in the connected repository. */
+export type AppRepositoryResult = { ok: true; mismatch?: string } | { ok: false; error: string; code?: string };
+
+/**
+ * Sets app `id`'s own repository ("" uses the project's) and the path mapping from stack paths to repository paths. With a
+ * repository picked from the organization's connection, the API checks the mapping against it.
+ */
+export async function saveAppRepository(project: string, id: string, form: { repository_url: string; path_from: string; path_to: string }): Promise<AppRepositoryResult> {
   const bad = checked(project, id);
   if (bad) return bad;
   const { repository_url, path_from, path_to } = form ?? {};
   if (typeof repository_url !== "string" || typeof path_from !== "string" || typeof path_to !== "string") return { ok: false, error: appActionError("invalid_request"), code: "invalid_request" };
   const repo = checkRepositoryUrl(repository_url);
   if (!repo.ok) return { ok: false, error: repo.error, code: "invalid_request" };
-  return run(project, (o) => identity().putAppRepository(id, { repository_url: repo.url, path_from, path_to }, o).then(() => undefined));
+  let check: PathCheck | undefined;
+  const result = await run(project, (o) =>
+    identity()
+      .putAppRepository(id, { repository_url: repo.url, path_from, path_to }, o)
+      .then((saved) => {
+        check = saved?.path_check;
+      }),
+  );
+  if (result.ok && check?.state === "mismatch") return { ok: true, mismatch: check.reason || "Frames don’t match this mapping." };
+  return result;
 }
 
 export type ConnectedRepositoriesResult = { ok: true; data: AppConnectedRepositories } | { ok: false; error: string; code?: string };

@@ -364,11 +364,7 @@ function RepositoryDialog({ app, onClose }: { app: ManagedApp; onClose: () => vo
     e.preventDefault();
     if (pending) return;
     start(async () => {
-      const result = await saveAppRepository(project, app.id, { repository_url: url, path_from: from, path_to: to });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
+      // The pick goes first, so saving the mapping checks it against the repository just picked.
       if (offer && offer.connection === "active" && picked !== (offer.selected ?? "")) {
         const pick = await saveConnectedRepository(project, app.id, picked);
         if (!pick.ok) {
@@ -376,7 +372,13 @@ function RepositoryDialog({ app, onClose }: { app: ManagedApp; onClose: () => vo
           return;
         }
       }
-      announce({ tone: "ok", text: doneText("repository", app) });
+      const result = await saveAppRepository(project, app.id, { repository_url: url, path_from: from, path_to: to });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      if (result.mismatch) announce({ tone: "err", text: `${doneText("repository", app)} ${result.mismatch}` });
+      else announce({ tone: "ok", text: doneText("repository", app) });
       onClose();
       router.refresh();
     });

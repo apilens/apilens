@@ -14,11 +14,26 @@ import (
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/suspects"
 )
 
 // AppRepositoryPath is the repository and path mapping of an app, which its
 // source links are built from.
 const AppRepositoryPath = server.APIPrefix + "/apps/{id}/repository"
+
+// PathMappingChecker checks an app's path mapping against the repository it
+// picked from its organization's Repository connection; nil without one.
+// *suspects.Job satisfies it.
+type PathMappingChecker interface {
+	CheckPathMapping(ctx context.Context, app uuid.UUID) (*suspects.PathCheck, error)
+}
+
+// WithPathMappingCheck checks the path mapping each time an app's
+// repository settings are saved, and answers what it found.
+func (s *Service) WithPathMappingCheck(c PathMappingChecker) *Service {
+	s.pathCheck = c
+	return s
+}
 
 type putAppRepositoryInput struct {
 	ID   string `path:"id" format:"uuid" doc:"The app's id."`
@@ -37,7 +52,8 @@ func registerAppRepository(api huma.API, s *Service, guard ProjectAuthorizer) {
 		Summary:     "Replace the repository and path mapping of an app",
 		Description: "Sets the repository the app's source links point at (empty: the project's) and the path mapping from the stack paths to the repository paths (empty: none). " +
 			"Needs a user session with `manage_capture` on the app's project (project admins, organization owners and admins; 403 for other members). " +
-			"Audited as `app_settings.updated`. An unknown app, or one in another project, answers 404.",
+			"Audited as `app_settings.updated`. An unknown app, or one in another project, answers 404. " +
+			"When the app picked its repository from a Repository connection, the mapping is checked: the top in-app frame of the app's latest Issue is looked up at its commit, and `path_check` says whether frames match this mapping.",
 		Tags:     []string{server.TagProjects},
 		Security: []map[string][]string{{authn.SchemeSession: {}}},
 	}, func(ctx context.Context, in *putAppRepositoryInput) (*appSettingsOutput, error) {
@@ -107,5 +123,13 @@ func (s *Service) putAppRepository(ctx context.Context, projectsAuthz ProjectAut
 	}); err != nil {
 		return nil, err
 	}
-	return &appSettingsOutput{Body: toAppSettings(row.ID, cur.LatencyThresholdMs, row.RepositoryUrl, cur.ProjectRepositoryUrl, row.PathFrom, row.PathTo)}, nil
+	out := &appSettingsOutput{Body: toAppSettings(row.ID, cur.LatencyThresholdMs, row.RepositoryUrl, cur.ProjectRepositoryUrl, row.PathFrom, row.PathTo)}
+	if s.pathCheck != nil {
+		check, err := s.pathCheck.CheckPathMapping(ctx, app.ID)
+		if err != nil {
+			check = &suspects.PathCheck{State: suspects.PathUnchecked, Reason: "The mapping could not be checked"}
+		}
+		out.Body.PathCheck = check
+	}
+	return out, nil
 }

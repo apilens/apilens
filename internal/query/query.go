@@ -57,6 +57,7 @@ type Service struct {
 	alerts       *alertDeps         // nil: the alert operations answer 503
 	issues       db.DBTX            // nil: the Issue operations answer 503
 	deployStore  db.DBTX            // nil: the deploy operations answer 503
+	pathCheck    PathMappingChecker // nil: saving an app's path mapping does not check it
 
 	healthChecksPrivate bool // health check URLs may point to private addresses
 

@@ -76,6 +76,14 @@ describe("saveAppRepository", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/project/shop/apps");
   });
 
+  it("says when the saved mapping doesn't match the connected repository's files", async () => {
+    const reason = "billing/charge.py isn't in acme/shop at abc123: frames don't match this mapping";
+    putAppRepository.mockResolvedValue({ path_check: { state: "mismatch", reason } });
+    expect(await actions.saveAppRepository("shop", ID, form)).toEqual({ ok: true, mismatch: reason });
+    putAppRepository.mockResolvedValue({ path_check: { state: "match", reason: "Frames match this mapping" } });
+    expect(await actions.saveAppRepository("shop", ID, form)).toEqual({ ok: true });
+  });
+
   it("checks the link before calling the API, and answers the API's reason", async () => {
     expect(await actions.saveAppRepository("shop", ID, { ...form, repository_url: "http://github.com/acme/shop" })).toMatchObject({ ok: false, error: "The repository link must start with https://." });
     expect(await actions.saveAppRepository("shop", "nope", form)).toMatchObject({ ok: false, code: "not_found" });

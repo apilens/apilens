@@ -460,3 +460,29 @@ func TestSuspectCommitsBrokenConnection(t *testing.T) {
 		t.Fatalf("result = %+v, want the broken connection setup gap", got)
 	}
 }
+
+// TestPathMappingCheck: with a Repository connection, the top in-app frame
+// of the app's latest Issue is looked up at its commit through the path
+// mapping, so a mapping that names no file in the repository is reported
+// when it is saved, before any Incident.
+func TestPathMappingCheck(t *testing.T) {
+	f := newFixture(t)
+	f.exec(t, `UPDATE issues SET stack_commit = 'head0001' WHERE id = $1`, f.issue)
+	f.gh.AddFile(repo, "head0001", chargePath)
+
+	check, err := f.job.CheckPathMapping(f.ctx, f.seed.AppID)
+	if err != nil || check == nil || check.State != suspects.PathMatches || check.File != chargePath || check.Commit != "head0001" {
+		t.Fatalf("check = %+v, %v, want the frame's file found", check, err)
+	}
+
+	f.exec(t, `UPDATE apps SET path_to = 'src/' WHERE id = $1`, f.seed.AppID)
+	check, err = f.job.CheckPathMapping(f.ctx, f.seed.AppID)
+	if err != nil || check == nil || check.State != suspects.PathMismatch || check.File != "src/"+chargePath || !strings.Contains(check.Reason, "frames don't match this mapping") {
+		t.Fatalf("check = %+v, %v, want the mismatch reported", check, err)
+	}
+
+	f.exec(t, `UPDATE apps SET connected_repository = NULL WHERE id = $1`, f.seed.AppID)
+	if check, err = f.job.CheckPathMapping(f.ctx, f.seed.AppID); err != nil || check != nil {
+		t.Fatalf("check = %+v, %v, want none without a repository from the connection", check, err)
+	}
+}

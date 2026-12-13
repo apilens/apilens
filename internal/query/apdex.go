@@ -16,6 +16,7 @@ import (
 	"github.com/apilens/apilens/internal/identity/audit"
 	"github.com/apilens/apilens/internal/platform/authn"
 	"github.com/apilens/apilens/internal/platform/server"
+	"github.com/apilens/apilens/internal/suspects"
 )
 
 // Apdex (Application Performance Index) scores requests against a response
@@ -206,6 +207,8 @@ type AppSettings struct {
 	EffectiveRepositoryURL *string `json:"effective_repository_url" required:"true" nullable:"true" doc:"The repository source links point at: repository_url, else the project's; null when neither is set."`
 	PathFrom               string  `json:"path_from" doc:"The stack-path prefix the path mapping replaces; empty by default."`
 	PathTo                 string  `json:"path_to" doc:"The repository-path prefix that replaces path_from; empty by default."`
+	// PathCheck is answered by PUT /apps/{id}/repository only.
+	PathCheck *suspects.PathCheck `json:"path_check,omitempty" doc:"Only when the repository settings are saved and the app picked its repository from a Repository connection: whether the latest Issue's top in-app frame exists in it through this mapping."`
 }
 
 type appSettingsOutput struct {

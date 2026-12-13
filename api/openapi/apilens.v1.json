@@ -3582,6 +3582,10 @@
               "null"
             ]
           },
+          "path_check": {
+            "$ref": "#/components/schemas/PathCheck",
+            "description": "Only when the repository settings are saved and the app picked its repository from a Repository connection: whether the latest Issue's top in-app frame exists in it through this mapping."
+          },
           "path_from": {
             "description": "The stack-path prefix the path mapping replaces; empty by default.",
             "type": "string"
@@ -15781,6 +15785,36 @@
         ],
         "type": "object"
       },
+      "PathCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "The commit the file was looked up at: the one the latest Issue's occurrence ran.",
+            "type": "string"
+          },
+          "file": {
+            "description": "The repository path the mapping gave the frame.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What was found, in a sentence.",
+            "type": "string"
+          },
+          "state": {
+            "description": "match: the top in-app frame's file exists in the repository at its commit; mismatch: it does not, so frames don't match this mapping; not_checked: there was nothing to check, or the host could not be asked.",
+            "enum": [
+              "match",
+              "mismatch",
+              "not_checked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "Percentiles": {
         "additionalProperties": false,
         "properties": {
@@ -23735,7 +23769,7 @@
     },
     "/api/v1/apps/{id}/repository": {
       "put": {
-        "description": "Sets the repository the app's source links point at (empty: the project's) and the path mapping from the stack paths to the repository paths (empty: none). Needs a user session with `manage_capture` on the app's project (project admins, organization owners and admins; 403 for other members). Audited as `app_settings.updated`. An unknown app, or one in another project, answers 404.",
+        "description": "Sets the repository the app's source links point at (empty: the project's) and the path mapping from the stack paths to the repository paths (empty: none). Needs a user session with `manage_capture` on the app's project (project admins, organization owners and admins; 403 for other members). Audited as `app_settings.updated`. An unknown app, or one in another project, answers 404. When the app picked its repository from a Repository connection, the mapping is checked: the top in-app frame of the app's latest Issue is looked up at its commit, and `path_check` says whether frames match this mapping.",
         "operationId": "put-app-repository",
         "parameters": [
           {

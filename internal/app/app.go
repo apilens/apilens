@@ -604,6 +604,10 @@ func (a *App) initQuery(context.Context) (modules.Service, error) {
 	svc.WithAudit(a.pool, audit.New(a.pool))
 	svc.WithIssues(a.pool)
 	svc.WithDeploys(a.pool)
+	// Saving an app's path mapping checks it against its connected
+	// repository (story 68).
+	hosts := suspects.NewHosts(repoconn.New(a.pool, sealer, audit.New(a.pool), a.logger, repoconn.Options{}))
+	svc.WithPathMappingCheck(suspects.New(a.pool, hosts, a.logger, suspects.Options{SourceMaps: sourcemaps.NewStore(a.chConn)}))
 	query.Register(api, svc, guard)
 	return nil, nil
 }

@@ -3943,6 +3943,17 @@ export interface AppSettings {
   effective_repository_url: string | null;
   path_from: string;
   path_to: string;
+  /** Only from `PUT /apps/{id}/repository`, when the app picked its repository from a Repository connection. */
+  path_check?: PathCheck;
+}
+
+/** Whether the latest Issue's top in-app frame exists in the connected repository through the saved path mapping. */
+export interface PathCheck {
+  state: "match" | "mismatch" | "not_checked";
+  reason?: string;
+  /** The repository path the mapping gave the frame. */
+  file?: string;
+  commit?: string;
 }
 
 /** `PUT /apps/{id}/repository`: an empty `repository_url` uses the project's. */
